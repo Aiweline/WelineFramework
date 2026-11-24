@@ -127,6 +127,11 @@ class WebsitesQueryProvider implements QueryProviderInterface
             'adminRequest'           => $this->adminRequest($params),
             'getStoreCatalogV1'      => $this->getStoreCatalogV1($params),
             'getSalesChannelCatalogV1' => $this->getSalesChannelCatalogV1($params),
+            // 兼容 Promotion/Affiliate/Catalog/Inquiry 遗留调用：
+            // 店铺/渠道下拉在 V1 目录重构后改名，此处保留旧操作名做别名。
+            'getStoreList'          => $this->getStoreCatalogV1($params),
+            'getChannelList'        => $this->legacyGetChannelList($params),
+            'getCurrentWebsiteId'   => $this->legacyGetCurrentWebsiteId($params),
             default => throw new \InvalidArgumentException(
                 (string)__('Websites 查询器不支持的操作：%{1}', $operation)
             ),
@@ -708,6 +713,62 @@ class WebsitesQueryProvider implements QueryProviderInterface
         ));
 
         return \array_map(static fn(SalesChannelSummary $channel): array => $channel->toArray(), $channels);
+    }
+
+    /**
+     * 兼容遗留 getChannelList：调用方传 website_id + store_id 或 store_code，
+     * 统一解析为 store_id 后走 V1 目录（含对象鉴权过滤）。
+     *
+     * @param array<string, mixed> $params
+     * @return list<array<string, mixed>>
+     */
+    private function legacyGetChannelList(array $params): array
+    {
+        $websiteId = (int)($params['website_id'] ?? 0);
+        // store_id=0 是默认店铺的合法 ID，必须用 null 区分「未传参」与「默认店铺」
+        $storeId = null;
+        if (array_key_exists('store_id', $params) && $params['store_id'] !== '' && $params['store_id'] !== null) {
+            $storeId = (int)$params['store_id'];
+        }
+        $storeCode = trim((string)($params['store_code'] ?? ''));
+
+        if ($storeId === null && $storeCode !== '' && $websiteId >= 0) {
+            try {
+                foreach ($this->storeCatalog->byWebsite($websiteId) as $store) {
+                    if ($store->code === $storeCode) {
+                        $storeId = $store->id;
+                        break;
+                    }
+                }
+            } catch (\Throwable) {
+                return [];
+            }
+        }
+        if ($storeId === null || $storeId < 0) {
+            return [];
+        }
+
+        try {
+            return $this->getSalesChannelCatalogV1(['store_id' => $storeId]);
+        } catch (\Throwable $e) {
+            if (function_exists('w_log_error')) {
+                w_log_error('legacyGetChannelList store_id=' . $storeId . ' : ' . $e->getMessage());
+            }
+            return [];
+        }
+    }
+
+    /**
+     * 兼容遗留 getCurrentWebsiteId：返回当前请求上下文的网站 ID。
+     */
+    private function legacyGetCurrentWebsiteId(array $params): int
+    {
+        try {
+            return ObjectManager::getInstance(\Weline\Websites\Service\WebsiteAclGrantService::class)
+                ->currentWebsiteId();
+        } catch (\Throwable) {
+            return Website::ID_DEFAULT;
+        }
     }
 
     /**
@@ -2441,7 +2502,23 @@ class WebsitesQueryProvider implements QueryProviderInterface
             return ['success' => false, 'message' => (string)__('AI 服务不可用，无法润色需求')];
         }
 
-        $result = $service->polishDescription($description, $fakeMode, $contentLocale, $planLocale, $languageCodes);
+        $modelCode = '';
+        try {
+            /** @var \Weline\Websites\Service\AiWorkbench\AiModelOptionService $modelOptions */
+            $modelOptions = ObjectManager::getInstance(\Weline\Websites\Service\AiWorkbench\AiModelOptionService::class);
+            $modelCode = $modelOptions->normalizeCode($params['ai_model_code'] ?? '');
+        } catch (\Throwable) {
+            $modelCode = '';
+        }
+
+        $result = $service->polishDescription(
+            $description,
+            $fakeMode,
+            $contentLocale,
+            $planLocale,
+            $languageCodes,
+            $modelCode !== '' ? $modelCode : null
+        );
         $out = [
             'success' => (bool)($result['success'] ?? false),
             'message' => (string)($result['message'] ?? ''),
