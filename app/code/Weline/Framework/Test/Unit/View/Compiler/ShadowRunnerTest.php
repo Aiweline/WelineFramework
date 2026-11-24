@@ -61,6 +61,22 @@ final class ShadowRunnerTest extends TestCase
         self::assertFalse($config->isTagShadowed('lang'));
     }
 
+    public function testConfigParsesKeep(): void
+    {
+        $nested = ShadowConfig::fromArray([
+            'engine' => ['shadow' => ['enabled' => true, 'keep' => 5]],
+        ]);
+        self::assertSame(5, $nested->keep);
+
+        $flat = ShadowConfig::fromArray([
+            'engine' => ['shadow' => '1', 'shadow_keep' => 7],
+        ]);
+        self::assertSame(7, $flat->keep);
+
+        $default = ShadowConfig::fromArray(['engine' => ['shadow' => '1']]);
+        self::assertSame(3, $default->keep);
+    }
+
     public function testEqualSampleProducesNoDiffFile(): void
     {
         $dir = \sys_get_temp_dir() . '/weline-shadow-test-' . \bin2hex(\random_bytes(4));
@@ -111,5 +127,57 @@ final class ShadowRunnerTest extends TestCase
         $files = \glob($dir . '/*.diff') ?: [];
         self::assertCount(1, $files);
         self::assertStringContainsString('deliberately-different', (string)\file_get_contents($files[0]));
+    }
+
+    public function testDiffRetentionKeepsOnlyLatestPerTemplate(): void
+    {
+        $dir = \sys_get_temp_dir() . '/weline-shadow-test-' . \bin2hex(\random_bytes(4));
+        $source = '<div><lang>你好</lang></div>';
+        $runner = new ShadowRunner($this->registry(), $this->matcher(), $dir, 3);
+
+        // 同一模板、不同 legacy 产物 → 内容 hash 不同，每次都落一个新 diff。
+        // 注意：第 4 份写入就会触发清理，所以先写满 3 份并拉开 mtime 再继续写。
+        $runner->compare($source, 'shadow-keep-a.phtml', 'legacy-a-0');
+        $runner->compare($source, 'shadow-keep-a.phtml', 'legacy-a-1');
+        $runner->compare($source, 'shadow-keep-a.phtml', 'legacy-a-2');
+        // 手工拉开 mtime，让「最老」判定确定（mtime 只精确到秒，连续写入会撞车）。
+        foreach ((\glob($dir . '/*.diff') ?: []) as $file) {
+            $content = (string)\file_get_contents($file);
+            if (\preg_match('/legacy-a-(\d)/', $content, $m) === 1) {
+                \touch($file, 1000 + (int)$m[1]);
+            }
+        }
+
+        // 两轮清理：a-3 写入删 a-0，a-4 写入删 a-1；最终留 a-2/a-3/a-4。
+        $runner->compare($source, 'shadow-keep-a.phtml', 'legacy-a-3');
+        $runner->compare($source, 'shadow-keep-a.phtml', 'legacy-a-4');
+
+        // 另一模板独立成组，同样只留最新 3 份。
+        $runner->compare($source, 'shadow-keep-b.phtml', 'legacy-b-0');
+        $runner->compare($source, 'shadow-keep-b.phtml', 'legacy-b-1');
+        $runner->compare($source, 'shadow-keep-b.phtml', 'legacy-b-2');
+        foreach ((\glob($dir . '/*.diff') ?: []) as $file) {
+            $content = (string)\file_get_contents($file);
+            if (\preg_match('/legacy-b-(\d)/', $content, $m) === 1) {
+                \touch($file, 2000 + (int)$m[1]);
+            }
+        }
+        $runner->compare($source, 'shadow-keep-b.phtml', 'legacy-b-3');
+
+        $files = \glob($dir . '/*.diff') ?: [];
+        self::assertCount(6, $files);
+        $contents = \implode("\n", \array_map(
+            static fn (string $f): string => (string)\file_get_contents($f),
+            $files,
+        ));
+        self::assertStringContainsString('legacy-a-4', $contents);
+        self::assertStringContainsString('legacy-a-3', $contents);
+        self::assertStringContainsString('legacy-a-2', $contents);
+        self::assertStringNotContainsString('legacy-a-0', $contents);
+        self::assertStringNotContainsString('legacy-a-1', $contents);
+        self::assertStringContainsString('legacy-b-3', $contents);
+        self::assertStringContainsString('legacy-b-2', $contents);
+        self::assertStringContainsString('legacy-b-1', $contents);
+        self::assertStringNotContainsString('legacy-b-0', $contents);
     }
 }

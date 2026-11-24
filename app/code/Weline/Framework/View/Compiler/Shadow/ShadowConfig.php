@@ -31,6 +31,7 @@ final class ShadowConfig
         public readonly array $tags = [],
         public readonly array $shadowTags = [],
         public readonly array $templates = [],
+        public readonly int $keep = 3,
     ) {
     }
 
@@ -47,13 +48,18 @@ final class ShadowConfig
                 : self::flag($engine['shadow'] ?? false),
             v3: self::flag($engine['v3'] ?? false),
             tags: self::names($engine['tags'] ?? []),
-            // `shadow` 允许两种写法：布尔开关，或 `['enabled'=>bool,'tags'=>[...]]`。
+            // `shadow` 允许两种写法：布尔开关，或 `['enabled'=>bool,'tags'=>[...],'keep'=>int]`。
             shadowTags: self::names(
                 \is_array($engine['shadow'] ?? null)
                     ? ($engine['shadow']['tags'] ?? [])
                     : ($engine['shadow_tags'] ?? [])
             ),
             templates: self::paths($engine['templates'] ?? []),
+            keep: self::keepCount(
+                \is_array($engine['shadow'] ?? null)
+                    ? ($engine['shadow']['keep'] ?? null)
+                    : ($engine['shadow_keep'] ?? null)
+            ),
         );
     }
 
@@ -107,6 +113,19 @@ final class ShadowConfig
     private static function flag(mixed $value): bool
     {
         return \in_array(\strtolower(\trim((string)$value)), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    /**
+     * 每个模板最多保留的 diff 份数；缺省/非法值回落 3。
+     */
+    private static function keepCount(mixed $value): int
+    {
+        if (!\is_numeric($value)) {
+            return 3;
+        }
+        $keep = (int)$value;
+
+        return $keep >= 1 ? $keep : 3;
     }
 
     /**

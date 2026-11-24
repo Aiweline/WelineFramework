@@ -9,7 +9,8 @@ declare(strict_types=1);
  * 只有 `compileSourceBytes` 那一处知道旧产物，应由它调用本类。
  *
  * 本类**不写回、不替换**任何东西：只返回报告，必要时把差异落到
- * `var/compile/shadow/<hash>.diff`，供 S3「差异白名单」逐条签核。
+ * `var/compile/shadow/<tplHash>-<hash>.diff`，供 S3「差异白名单」逐条签核。
+ * 同一模板只保留最新 `keep` 份，新 diff 落盘时顺带清掉该组最老的。
  *
  * @author Aiweline
  */
@@ -31,6 +32,7 @@ final class ShadowRunner
         private readonly Registry $registry,
         private readonly TagNameMatcherInterface $matcher,
         private readonly ?string $diffDir = null,
+        private readonly int $keep = 3,
     ) {
     }
 
@@ -41,10 +43,11 @@ final class ShadowRunner
         \Weline\Framework\View\Compiler\Tag\Adapter\CompiledTagRegistry $modules,
         \Weline\Framework\View\Compiler\Tag\TagNameMatcherInterface $matcher,
         ?string $diffDir = null,
+        int $keep = 3,
     ): self {
         $registry = new Registry([...$modules->build()->all(), ...BuiltinRegistry::descriptors()]);
 
-        return new self($registry, $matcher, $diffDir);
+        return new self($registry, $matcher, $diffDir, $keep);
     }
 
     /**
@@ -255,6 +258,34 @@ final class ShadowRunner
         $hash = \substr(\hash('sha256', $fileName . '|' . $legacy), 0, 16);
         $payload = "file: {$fileName}\nfirst_diff_at: {$firstDiffAt}\n"
             . "---- legacy ----\n{$legacy}\n---- v3 ----\n{$v3}\n";
-        @\file_put_contents(\rtrim($this->diffDir, '/\\') . DIRECTORY_SEPARATOR . $hash . '.diff', $payload);
+        $dir = \rtrim($this->diffDir, '/\\');
+        // 文件名带模板 hash 前缀：同一模板的 diff 聚成一组，写完只清本组，
+        // 避免每次写入都全目录扫描。
+        $templateKey = \substr(\hash('sha256', \str_replace('\\', '/', $fileName)), 0, 12);
+        $path = $dir . DIRECTORY_SEPARATOR . $templateKey . '-' . $hash . '.diff';
+        @\file_put_contents($path, $payload);
+        $this->pruneTemplateDiffs($dir, $templateKey);
+    }
+
+    /**
+     * 每模板只留最新 `keep` 份 diff：超出部分按 mtime 升序删最老的。
+     * 只 glob 本模板前缀，目录再大也只是本组几个文件的 stat。
+     */
+    private function pruneTemplateDiffs(string $dir, string $templateKey): void
+    {
+        if ($this->keep < 1) {
+            return;
+        }
+        $files = \glob($dir . DIRECTORY_SEPARATOR . $templateKey . '-*.diff') ?: [];
+        if (\count($files) <= $this->keep) {
+            return;
+        }
+        \usort(
+            $files,
+            static fn (string $a, string $b): int => (int)\filemtime($a) <=> (int)\filemtime($b),
+        );
+        foreach (\array_slice($files, 0, \count($files) - $this->keep) as $old) {
+            @\unlink($old);
+        }
     }
 }

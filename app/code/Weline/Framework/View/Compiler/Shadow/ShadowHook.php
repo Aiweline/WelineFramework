@@ -10,7 +10,8 @@ declare(strict_types=1);
  * 2. **fail-open**：任何异常（缺标签、模块回调状态、diff 目录不可写）都只记日志，
  *    绝不影响旧产物、绝不阻断编译；
  * 3. **只读**：不写回 `$compiled`、不碰 `generated/`，差异只落
- *    `var/compile/shadow/<hash>.diff` 供 S3 白名单签核。
+ *    `var/compile/shadow/<tplHash>-<hash>.diff` 供 S3 白名单签核；
+ *    每个模板最多保留 `keep` 份，写新 diff 时顺带删掉本组最老的。
  *
  * 注册表用 `CompiledTagRegistry`（模块标签）+ `BuiltinRegistry`（已转正内置标签），
  * 与语料 S1 的脚本保持同一份名单，避免「影子跑通了、S1 却是另一套」。
@@ -70,7 +71,7 @@ final class ShadowHook
                 return null;
             }
 
-            $runner = self::runner($diffDir);
+            $runner = self::runner($diffDir, $config->keep);
             if ($runner === null) {
                 return null;
             }
@@ -88,7 +89,7 @@ final class ShadowHook
         }
     }
 
-    private static function runner(?string $diffDir): ?ShadowRunner
+    private static function runner(?string $diffDir, int $keep = 3): ?ShadowRunner
     {
         if (self::$unavailable) {
             return null;
@@ -119,7 +120,7 @@ final class ShadowHook
 
         $dir = $diffDir ?? (defined('BP') ? BP . self::DEFAULT_DIFF_DIR : null);
 
-        return new ShadowRunner(self::$registry, self::$matcher, $dir);
+        return new ShadowRunner(self::$registry, self::$matcher, $dir, $keep);
     }
 
     private static function logOnce(string $fileName, \Throwable $exception): void
