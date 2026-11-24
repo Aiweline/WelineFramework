@@ -23,7 +23,7 @@ class CapacitySampleFlush implements CronTaskInterface
 
     public function execute_name(): string
     {
-        return '容量采样落盘';
+        return 'server_capacity_sample_flush';
     }
 
     public function tip(): string
