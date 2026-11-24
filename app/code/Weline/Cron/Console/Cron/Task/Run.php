@@ -511,13 +511,17 @@ class Run implements CommandInterface
                         } catch (\Throwable $throwable) {
                             SetupDatabaseAccessLock::publishSharedHandoffDecision($handoffToken, false);
                             SetupDatabaseAccessLock::cleanupSharedHandoff($handoffToken);
+                            $spawnDetail = (string)$throwable->getMessage();
+                            for ($prev = $throwable->getPrevious(); $prev !== null; $prev = $prev->getPrevious()) {
+                                $spawnDetail .= ' <= ' . $prev->getMessage();
+                            }
                             $this->markLaunchFailure(
                                 (int)$taskModel->getId(),
                                 $runStart,
                                 $handoffToken,
                                 0,
                                 0,
-                                (string)__('进程创建失败！请检查进程状态！%{1}', [$throwable->getMessage()]),
+                                (string)__('进程创建失败！请检查进程状态！%{1}', [$spawnDetail]),
                             );
                             continue;
                         }
