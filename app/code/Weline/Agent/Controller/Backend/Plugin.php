@@ -65,8 +65,8 @@ class Plugin extends BackendController
     public function postScan()
     {
         try {
-            $result = $this->scanner->scan();
-            return $this->respondMutation([
+            $result = $this->scanner->sync();
+            $payload = [
                 'success' => true,
                 'msg' => sprintf(
                     __('插件扫描完成：扫描 %d，登记 %d，缺失 %d'),
@@ -74,10 +74,14 @@ class Plugin extends BackendController
                     (int)($result['upserted'] ?? 0),
                     (int)($result['missing'] ?? 0)
                 ),
-            ], '*/backend/plugin/listing');
+            ];
         } catch (\Throwable $e) {
-            return $this->respondMutation(['success' => false, 'msg' => $e->getMessage()], '*/backend/plugin/listing');
+            if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
+                throw $e;
+            }
+            $payload = ['success' => false, 'msg' => $e->getMessage()];
         }
+        return $this->respondMutation($payload, '*/backend/plugin/listing');
     }
 
     #[Acl('Weline_Agent::plugin_toggle', '切换状态', '', '启用/禁用插件')]
@@ -87,22 +91,28 @@ class Plugin extends BackendController
         try {
             $plugin = $this->pluginModel->clearData()->load($id)->fetch();
             if (!$plugin->getId()) {
-                return $this->respondMutation(['success' => false, 'msg' => __('插件不存在')], '*/backend/plugin/listing');
+                $payload = ['success' => false, 'msg' => __('插件不存在')];
+            } else {
+                $status = (string)$plugin->getData(AgentPlugin::schema_fields_STATUS);
+                $next = match ($status) {
+                    AgentPlugin::STATUS_ENABLED => AgentPlugin::STATUS_DISABLED,
+                    AgentPlugin::STATUS_DISABLED, AgentPlugin::STATUS_INSTALLED => AgentPlugin::STATUS_ENABLED,
+                    default => $status,
+                };
+                if ($next === $status) {
+                    $payload = ['success' => false, 'msg' => __('当前状态不可切换')];
+                } else {
+                    $plugin->setData(AgentPlugin::schema_fields_STATUS, $next);
+                    $plugin->save();
+                    $payload = ['success' => true, 'msg' => __('状态已更新')];
+                }
             }
-            $status = (string)$plugin->getData(AgentPlugin::schema_fields_STATUS);
-            $next = match ($status) {
-                AgentPlugin::STATUS_ENABLED => AgentPlugin::STATUS_DISABLED,
-                AgentPlugin::STATUS_DISABLED, AgentPlugin::STATUS_INSTALLED => AgentPlugin::STATUS_ENABLED,
-                default => $status,
-            };
-            if ($next === $status) {
-                return $this->respondMutation(['success' => false, 'msg' => __('当前状态不可切换')], '*/backend/plugin/listing');
-            }
-            $plugin->setData(AgentPlugin::schema_fields_STATUS, $next);
-            $plugin->save();
-            return $this->respondMutation(['success' => true, 'msg' => __('状态已更新')], '*/backend/plugin/listing');
         } catch (\Throwable $e) {
-            return $this->respondMutation(['success' => false, 'msg' => $e->getMessage()], '*/backend/plugin/listing');
+            if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
+                throw $e;
+            }
+            $payload = ['success' => false, 'msg' => $e->getMessage()];
         }
+        return $this->respondMutation($payload, '*/backend/plugin/listing');
     }
 }

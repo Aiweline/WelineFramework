@@ -75,12 +75,17 @@ class Flow extends BackendController
         try {
             $flow = $this->flowModel->clearData()->load($id)->fetch();
             if (!$flow->getId()) {
-                return $this->respondMutation(['success' => false, 'msg' => __('流程不存在')], '*/backend/flow/listing');
+                $payload = ['success' => false, 'msg' => __('流程不存在')];
+            } else {
+                $flow->delete();
+                $payload = ['success' => true, 'msg' => __('流程已删除')];
             }
-            $flow->delete();
-            return $this->respondMutation(['success' => true, 'msg' => __('流程已删除')], '*/backend/flow/listing');
         } catch (\Throwable $e) {
-            return $this->respondMutation(['success' => false, 'msg' => $e->getMessage()], '*/backend/flow/listing');
+            if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
+                throw $e;
+            }
+            $payload = ['success' => false, 'msg' => $e->getMessage()];
         }
+        return $this->respondMutation($payload, '*/backend/flow/listing');
     }
 }
