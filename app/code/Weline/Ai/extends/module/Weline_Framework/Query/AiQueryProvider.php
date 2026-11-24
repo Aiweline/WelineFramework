@@ -58,6 +58,8 @@ class AiQueryProvider implements QueryProviderInterface
             'resolveModel' => $this->resolveModel($params),
             'adminRequest' => $this->adminRequest($params),
             'listModels' => $this->listModels($params),
+            'getActiveModels' => $this->getActiveModels($params),
+            'getActiveAdapters' => $this->getActiveAdapters($params),
             'getAdapterModelBindings' => $this->getAdapterModelBindings($params),
             'styleCatalog',
             'styleSave',
@@ -325,6 +327,39 @@ class AiQueryProvider implements QueryProviderInterface
         return $this->aiService->listModels(
             $this->optionalString($params, 'primary_modality') ?? $this->optionalString($params, 'modality')
         );
+    }
+
+    /**
+     * 兼容 Agent 侧 w_query('ai','getActiveModels')：返回激活模型原始行。
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function getActiveModels(array $params): array
+    {
+        $rows = ObjectManager::getInstance(AiModel::class)->reset()
+            ->where(AiModel::schema_fields_STATUS, AiModel::STATUS_ACTIVE)
+            ->order(AiModel::schema_fields_SUPPLIER, 'ASC')
+            ->order(AiModel::schema_fields_NAME, 'ASC')
+            ->select()
+            ->fetchArray();
+
+        return is_array($rows) ? $rows : [];
+    }
+
+    /**
+     * 兼容 Agent 侧 w_query('ai','getActiveAdapters')：返回激活场景适配器原始行。
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function getActiveAdapters(array $params): array
+    {
+        $rows = ObjectManager::getInstance(AiScenarioAdapter::class)->reset()
+            ->where(AiScenarioAdapter::schema_fields_IS_ACTIVE, 1)
+            ->order(AiScenarioAdapter::schema_fields_NAME, 'ASC')
+            ->select()
+            ->fetchArray();
+
+        return is_array($rows) ? $rows : [];
     }
 
     private function getAdapterModelBindings(array $params): array

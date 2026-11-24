@@ -10,6 +10,7 @@ use Weline\Agent\Service\RoleConfigAssistant;
 use Weline\Framework\Acl\Acl;
 use Weline\Framework\App\Controller\BackendController;
 use Weline\Framework\App\Env;
+use Weline\Framework\Manager\ObjectManager;
 
 /**
  * Backend role management.
@@ -342,22 +343,24 @@ class Role extends BackendController
     private function getAvailableModels(): array
     {
         try {
-            $raw = w_query('ai', 'getActiveModels', []) ?? [];
+            $items = ObjectManager::getInstance(\Weline\Ai\Model\AiModel::class)->reset()
+                ->where(\Weline\Ai\Model\AiModel::schema_fields_STATUS, \Weline\Ai\Model\AiModel::STATUS_ACTIVE)
+                ->order(\Weline\Ai\Model\AiModel::schema_fields_SUPPLIER, 'ASC')
+                ->order(\Weline\Ai\Model\AiModel::schema_fields_NAME, 'ASC')
+                ->select()
+                ->fetchArray();
         } catch (\Throwable) {
             return [];
         }
         $models = [];
 
-        foreach ((array) $raw as $item) {
-            if ($item instanceof \Weline\Ai\Model\AiModel) {
-                $item = $item->getData();
-            }
+        foreach ((array) $items as $item) {
             if (!is_array($item)) {
                 continue;
             }
 
-            $id = (int) ($item['id'] ?? $item['model_id'] ?? 0);
-            $modelCode = (string) ($item['model_code'] ?? $item['code'] ?? '');
+            $id = (int) ($item[\Weline\Ai\Model\AiModel::schema_fields_ID] ?? 0);
+            $modelCode = (string) ($item[\Weline\Ai\Model\AiModel::schema_fields_MODEL_CODE] ?? '');
             if ($id <= 0 || $modelCode === '') {
                 continue;
             }
@@ -365,9 +368,9 @@ class Role extends BackendController
             $models[] = [
                 'id' => $id,
                 'model_code' => $modelCode,
-                'name' => (string) ($item['name'] ?? $item['model_name'] ?? $modelCode),
-                'provider' => (string) ($item['provider'] ?? $item['provider_code'] ?? ''),
-                'is_default' => (int) ($item['is_default'] ?? 0),
+                'name' => (string) ($item[\Weline\Ai\Model\AiModel::schema_fields_NAME] ?? $modelCode),
+                'provider' => (string) ($item[\Weline\Ai\Model\AiModel::schema_fields_SUPPLIER] ?? ''),
+                'is_default' => (int) ($item[\Weline\Ai\Model\AiModel::schema_fields_IS_DEFAULT] ?? 0),
             ];
         }
 
@@ -380,26 +383,30 @@ class Role extends BackendController
     private function getAvailableAdapters(): array
     {
         try {
-            $raw = w_query('ai', 'getActiveAdapters', []) ?? [];
+            $items = ObjectManager::getInstance(\Weline\Ai\Model\AiScenarioAdapter::class)->reset()
+                ->where(\Weline\Ai\Model\AiScenarioAdapter::schema_fields_IS_ACTIVE, 1)
+                ->order(\Weline\Ai\Model\AiScenarioAdapter::schema_fields_NAME, 'ASC')
+                ->select()
+                ->fetchArray();
         } catch (\Throwable) {
             return [];
         }
         $adapters = [];
 
-        foreach ((array) $raw as $item) {
+        foreach ((array) $items as $item) {
             if (!is_array($item)) {
                 continue;
             }
 
-            $code = (string) ($item['code'] ?? '');
+            $code = (string) ($item[\Weline\Ai\Model\AiScenarioAdapter::schema_fields_CODE] ?? '');
             if ($code === '') {
                 continue;
             }
 
             $adapters[] = [
                 'code' => $code,
-                'name' => (string) ($item['name'] ?? $code),
-                'description' => (string) ($item['description'] ?? ''),
+                'name' => (string) ($item[\Weline\Ai\Model\AiScenarioAdapter::schema_fields_NAME] ?? $code),
+                'description' => (string) ($item[\Weline\Ai\Model\AiScenarioAdapter::schema_fields_DESCRIPTION] ?? ''),
             ];
         }
 
