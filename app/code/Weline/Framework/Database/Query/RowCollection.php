@@ -77,7 +77,7 @@ final class RowCollection implements \IteratorAggregate, \ArrayAccess, \Countabl
             return null;
         }
 
-        return new $this->modelClass($this->rows[0]);
+        return $this->hydrateRow($this->rows[0]);
     }
 
     /**
@@ -105,12 +105,28 @@ final class RowCollection implements \IteratorAggregate, \ArrayAccess, \Countabl
         if ($this->modelClass === '' || !\class_exists($this->modelClass)) {
             return [];
         }
-        $class = $this->modelClass;
         $out = [];
         foreach ($this->rows as $row) {
-            $out[] = new $class($row);
+            $out[] = $this->hydrateRow($row);
         }
         return $out;
+    }
+
+    /**
+     * 单行水合。普通 Model 构造首参即 `array $data`，可直接 `new $class($row)`；
+     * EavModel 等构造首参是 DI 对象（EavEntity/EavAttribute），`new $class($row)`
+     * 会 TypeError（2026-10-31 数组优先重构回归，queue 消费 cron 全挂）。
+     * 此类模型走 ObjectManager 依赖注入并把行数据注入 `data` 形参。
+     */
+    private function hydrateRow(array $row): object
+    {
+        $class = $this->modelClass;
+        $ctor = (new \ReflectionClass($class))->getConstructor();
+        $firstType = $ctor?->getParameters()[0]?->getType();
+        if ($firstType instanceof \ReflectionNamedType && !$firstType->isBuiltin()) {
+            return \Weline\Framework\Manager\ObjectManager::make($class, ['data' => $row]);
+        }
+        return new $class($row);
     }
 
     public function isEmpty(): bool
