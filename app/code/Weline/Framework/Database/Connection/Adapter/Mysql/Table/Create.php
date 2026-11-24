@@ -63,7 +63,9 @@ class Create extends AbstractTable implements CreateInterface
                 $length = 1;
             }
             $type = 'tinyint';
-        } elseif ($type === TableInterface::column_type_INTEGER || $type === TableInterface::column_type_SMALLINT) {
+        } elseif ($type === TableInterface::column_type_SMALLINT) {
+            $type = 'smallint';
+        } elseif ($type === TableInterface::column_type_INTEGER) {
             if (!$length) {
                 $length = 11;
             }
