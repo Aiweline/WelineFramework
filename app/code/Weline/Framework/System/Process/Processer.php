@@ -11796,7 +11796,13 @@ POWERSHELL;
     public static function writeNameIndex(array $data): bool
     {
         $path = self::getNameIndexFile();
-        return self::atomicWrite($path, \json_encode($data, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE));
+        // 进程名可含 UTF-8 业务名（如中文 execute_name）；个别来源可能带入
+        // 非法字节序列，缺 SUBSTITUTE 时 json_encode 返回 false → atomicWrite
+        // TypeError → 整个 managed lease 发布失败（cron 中文任务实测全挂）。
+        return self::atomicWrite($path, \json_encode(
+            $data,
+            \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE | \JSON_INVALID_UTF8_SUBSTITUTE
+        ));
     }
     
     /**
@@ -11837,7 +11843,7 @@ POWERSHELL;
         
         \ftruncate($fp, 0);
         \rewind($fp);
-        \fwrite($fp, \json_encode($data, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE));
+        \fwrite($fp, \json_encode($data, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE | \JSON_INVALID_UTF8_SUBSTITUTE));
         \fflush($fp);
         \flock($fp, \LOCK_UN);
         \fclose($fp);
@@ -11876,7 +11882,10 @@ POWERSHELL;
     public static function writePidIndex(array $data): bool
     {
         $path = self::getPidIndexFile();
-        return self::atomicWrite($path, \json_encode($data, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE));
+        return self::atomicWrite($path, \json_encode(
+            $data,
+            \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE | \JSON_INVALID_UTF8_SUBSTITUTE
+        ));
     }
     
     /**
@@ -11910,7 +11919,10 @@ POWERSHELL;
     public static function writePortIndex(array $data): bool
     {
         $path = self::getPortIndexFile();
-        return self::atomicWrite($path, \json_encode($data, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE));
+        return self::atomicWrite($path, \json_encode(
+            $data,
+            \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE | \JSON_INVALID_UTF8_SUBSTITUTE
+        ));
     }
     
     /*----------------------------------------name_index 一对多查询 API------------------------------------------*/
