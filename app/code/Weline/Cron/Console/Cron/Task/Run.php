@@ -1123,6 +1123,13 @@ class Run implements CommandInterface
      */
     private function updateTaskIf(array $expected, array $updates): bool
     {
+        // 子进程 stderr/异常消息可能按字节截断在多字节字符中间（实测 0xe6 0x2d 0xb7），
+        // 带病写入 runtime_error 会让 Pgsql 报 invalid byte sequence，连带本次派发中断。
+        foreach ($updates as $field => $value) {
+            if (is_string($value)) {
+                $updates[$field] = mb_scrub($value, 'UTF-8');
+            }
+        }
         /** @var CronTask $query */
         $query = ObjectManager::make(CronTask::class)->reset();
         foreach ($expected as $field => $value) {
