@@ -858,7 +858,14 @@ class AiTranslationService
                 ->fetch();
 
             if ($existing->getId()) {
-                $patch = [LocaleDictionary::schema_fields_TRANSLATE => $translation];
+                // md5 由 word+locale 派生：同 md5 下 word 必须一致。历史脏数据
+                // （CSV/旧管线把 \n、\b 等转义写成真实控制字符）会让 word 列与
+                // 词典源词不一致，pending 反连接 l.word=d.word 永假 → 队列原地
+                // 循环。更新时回写规范 word 自愈。
+                $patch = [
+                    LocaleDictionary::schema_fields_WORD => $word,
+                    LocaleDictionary::schema_fields_TRANSLATE => $translation,
+                ];
                 if ($isAi) {
                     $patch[LocaleDictionary::schema_fields_IS_AI] = 1;
                     if ($sourceModule !== '') {
