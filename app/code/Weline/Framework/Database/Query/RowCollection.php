@@ -29,13 +29,22 @@ final class RowCollection implements \IteratorAggregate, \ArrayAccess, \Countabl
     private string $modelClass;
 
     /**
+     * 分页状态来源模型：`$model->pagination()->select()->fetch()` 链路中，
+     * pagination 元数据（page/pageSize/totalSize/lastPage）存在模型上而非本容器。
+     * 保留引用使 `getPagination()/getPaginationData()/getPaginationState()`
+     * 在容器上可用，兼容 fetch() 返回对象化之前的调用形态。
+     */
+    private ?\Weline\Framework\Database\AbstractModel $paginationSource = null;
+
+    /**
      * @param array<int, array<string, mixed>> $rows
      * @param class-string $modelClass 仅用于 `fetchModel()`/`firstModel()` 按需水合，不参与缓存
      */
-    public function __construct(array $rows, string $modelClass = '')
+    public function __construct(array $rows, string $modelClass = '', ?\Weline\Framework\Database\AbstractModel $paginationSource = null)
     {
         $this->rows = \array_values($rows);
         $this->modelClass = $modelClass;
+        $this->paginationSource = $paginationSource;
     }
 
     /**
@@ -56,6 +65,53 @@ final class RowCollection implements \IteratorAggregate, \ArrayAccess, \Countabl
     public function toArray(): array
     {
         return $this->rows;
+    }
+
+    /**
+     * 兼容旧 fetch() 返回模型对象时的 `->getOriginData()` 调用：
+     * 对象时代返回模型原始数据，对数组行时代返回行列表本身。
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getOriginData(): array
+    {
+        return $this->rows;
+    }
+
+    /**
+     * 分页 HTML（委托给产生本结果的模型；无分页来源时返回空串）。
+     */
+    public function getPagination(string $pagination_style = 'pagination-rounded', string $url_path = '', bool $use_backend_url = false): string
+    {
+        if ($this->paginationSource === null) {
+            return '';
+        }
+
+        return $this->paginationSource->getPagination($pagination_style, $url_path, $use_backend_url);
+    }
+
+    /**
+     * 分页数据（含 html/totalSize/lastPage 等），委托给来源模型。
+     */
+    public function getPaginationData(string $url_path = '', string $pagination_style = 'pagination-rounded', bool $use_backend_url = false): array
+    {
+        if ($this->paginationSource === null) {
+            return ['page' => 1, 'pageSize' => 0, 'totalSize' => 0, 'lastPage' => 0, 'html' => ''];
+        }
+
+        return $this->paginationSource->getPaginationData($url_path, $pagination_style, $use_backend_url);
+    }
+
+    /**
+     * 分页状态（page/pageSize/totalSize/lastPage），委托给来源模型。
+     */
+    public function getPaginationState(): array
+    {
+        if ($this->paginationSource === null) {
+            return ['page' => 1, 'pageSize' => 0, 'totalSize' => 0, 'lastPage' => 0];
+        }
+
+        return $this->paginationSource->getPaginationState();
     }
 
     /**

@@ -7,6 +7,7 @@ use Weline\Framework\App\Controller\BackendController;
 use Weline\Framework\Acl\Acl;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Manager\Message;
+use Weline\Seo\Service\Admin\SeoAdminSitemapService;
 use Weline\Seo\Service\SeoPlatformCapabilityService;
 use Weline\Seo\Service\SeoWebsiteDirectory;
 use Weline\Seo\Service\SitemapRegistryService;
@@ -45,29 +46,25 @@ class Sitemap extends BackendController
     public function index(): string
     {
         try {
-            // 获取所有站点
-            $websites = $this->getAllWebsites();
-            
-            // 获取所有注册的 SitemapProvider
-            $providers = $this->getRegisteredProviders();
-            
-            // 获取 pub/sitemaps 目录下各模块生成的 sitemap（包含错误信息）
-            $moduleSitemaps = $this->getModuleSitemapsWithStatus($websites);
-            $websiteStats = $this->getWebsiteStats();
-            
-            $this->assign('websites', $websites);
-            $this->assign('providers', $providers);
-            $this->assign('module_sitemaps', $moduleSitemaps);
-            $this->assign('website_stats', $websiteStats);
-            
+            // 模板消费 dashboard() 的 websites(含 sitemap_file_tree)/providers/summary；
+            // 旧的 getModuleSitemapsWithStatus 会在 GET 页面里对缺失站点同步执行
+            // generateSitemapFiles（全量 URL 进内存 + 原子发布 + CDN 清除），
+            // website_id=550 有 10 万+ 活跃 URL，直接打爆 256MB worker（503）。
+            /** @var SeoAdminSitemapService $admin */
+            $admin = ObjectManager::getInstance(SeoAdminSitemapService::class);
+            $dashboard = $admin->dashboard();
+
+            $this->assign('websites', $dashboard['websites'] ?? []);
+            $this->assign('providers', $dashboard['providers'] ?? []);
+            $this->assign('summary', $dashboard['summary'] ?? []);
+
             return $this->fetch();
-            
+
         } catch (\Exception $e) {
             Message::error(__('加载Sitemap管理失败：%{1}', $e->getMessage()));
             $this->assign('websites', []);
             $this->assign('providers', []);
-            $this->assign('module_sitemaps', []);
-            $this->assign('website_stats', []);
+            $this->assign('summary', []);
             return $this->fetch();
         }
     }

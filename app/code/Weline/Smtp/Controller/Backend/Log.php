@@ -61,7 +61,7 @@ class Log extends BackendController
         }
 
         $listings = $query->pagination()->select()->fetch();
-        $logs = $listings->getOriginData();
+        $logs = $listings->getItems();
         $channelNameMap = [];
         foreach ($channels as $ch) {
             $code = (string)($ch['code'] ?? '');

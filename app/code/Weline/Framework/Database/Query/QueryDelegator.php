@@ -141,7 +141,7 @@ final class QueryDelegator
             // 多行查询：返回数组形态容器，不再逐行构造模型对象。
             // 每行是关联数组；getItems() 保持可用，故既有 ->fetch()->getItems() 调用点零改动。
             $rows = \is_array($query_data) ? $query_data : $model->getFetchData();
-            return new RowCollection(\is_array($rows) ? $rows : [], $model::class);
+            return new RowCollection(\is_array($rows) ? $rows : [], $model::class, $model);
         }
         if (in_array($method, ['getPrepareSql', 'getSql'], true)) {
             return $query_data;

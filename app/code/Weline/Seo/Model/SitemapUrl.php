@@ -245,35 +245,60 @@ class SitemapUrl extends Model
      */
     public function getScopeStats(int $websiteId): array
     {
-        $urls = $this->reset()
+        // 旧实现把该站全部活跃 URL 拉进内存再 PHP 分组：website_id=550 已 11 万+ 行，
+        // 后台 sitemap 页一次 getAllWebsiteStats 就打爆 256MB worker（503）。
+        // 改为 SQL 侧 GROUP BY 聚合，返回形状保持不变。
+        $scopeRows = $this->reset()
             ->where(self::schema_fields_WEBSITE_ID, $websiteId)
             ->where(self::schema_fields_STATUS, 1)
+            ->fields([
+                self::schema_fields_SCOPE,
+                self::schema_fields_MODULE,
+                'COUNT(*) as count',
+            ])
+            ->group(self::schema_fields_SCOPE . ', ' . self::schema_fields_MODULE)
             ->select()
             ->fetchArray();
 
-        $stats = [];
-        foreach ($urls as $url) {
-            $scope = $url[self::schema_fields_SCOPE] ?? '';
-            $module = $url[self::schema_fields_MODULE] ?? '';
-            $key = $scope . '|' . $module;
+        $localeRows = $this->reset()
+            ->where(self::schema_fields_WEBSITE_ID, $websiteId)
+            ->where(self::schema_fields_STATUS, 1)
+            ->fields([
+                self::schema_fields_SCOPE,
+                self::schema_fields_MODULE,
+                self::schema_fields_LOCALE,
+            ])
+            ->group(self::schema_fields_SCOPE . ', ' . self::schema_fields_MODULE . ', ' . self::schema_fields_LOCALE)
+            ->select()
+            ->fetchArray();
 
-            if (!isset($stats[$key])) {
-                $stats[$key] = [
-                    'scope' => $scope,
-                    'module' => $module,
-                    'count' => 0,
-                    'locales' => [],
-                ];
+        $localesByKey = [];
+        foreach ($localeRows as $row) {
+            if (!is_array($row)) {
+                continue;
             }
-            $stats[$key]['count']++;
-            $locale = (string)($url[self::schema_fields_LOCALE] ?? '');
-            $stats[$key]['locales'][$locale === '' ? 'default' : $locale] = true;
+            $key = ($row[self::schema_fields_SCOPE] ?? '') . '|' . ($row[self::schema_fields_MODULE] ?? '');
+            $locale = (string)($row[self::schema_fields_LOCALE] ?? '');
+            $localesByKey[$key][$locale === '' ? 'default' : $locale] = true;
         }
 
-        return array_map(static function (array $row): array {
-            $row['locales'] = array_keys($row['locales']);
-            return $row;
-        }, array_values($stats));
+        $stats = [];
+        foreach ($scopeRows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $scope = $row[self::schema_fields_SCOPE] ?? '';
+            $module = $row[self::schema_fields_MODULE] ?? '';
+            $key = $scope . '|' . $module;
+            $stats[] = [
+                'scope' => $scope,
+                'module' => $module,
+                'count' => (int)($row['count'] ?? 0),
+                'locales' => array_keys($localesByKey[$key] ?? []),
+            ];
+        }
+
+        return $stats;
     }
 
     /**

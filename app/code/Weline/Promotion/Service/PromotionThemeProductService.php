@@ -524,6 +524,46 @@ final class PromotionThemeProductService
     }
 
     /** @param array{website_id:int,store_code:string,channel_code:string} $scope @param list<int> $orderedIds @return list<array<string,mixed>> */
+    /**
+     * 该 scope 下全部已发布商品行（request 级记忆化）。
+     *
+     * rowsByIds 原先对每个商品绑定各跑一次 $reader->search() 全量扫描；
+     * 促销运营台一次要解析 24 个主题 × 若干绑定，等于把同一目录扫几十遍
+     * （实测 action_execute 21~24s）。结果只依赖 scope+filters，按请求缓存。
+     *
+     * @param array{website_id:int,store_code:string,channel_code:string} $scope
+     * @return iterable<array<string,mixed>>
+     */
+    private function searchAllPublishedRows(array $scope): iterable
+    {
+        $reader = $this->productReader();
+        if ($reader === null) {
+            return [];
+        }
+
+        $filters = $this->readerFilters($scope, ['status' => 'published']);
+        $memoKey = 'promotion.published_rows.' . md5(serialize([(int)$scope['website_id'], $filters]));
+        if (\Weline\Framework\Runtime\RequestContext::isInitialized()
+            && \Weline\Framework\Runtime\RequestContext::has($memoKey)
+        ) {
+            $memo = \Weline\Framework\Runtime\RequestContext::get($memoKey);
+
+            return \is_array($memo) ? $memo : [];
+        }
+
+        $rows = [];
+        foreach ($reader->search((int)$scope['website_id'], $filters) as $row) {
+            if (\is_array($row)) {
+                $rows[] = $row;
+            }
+        }
+        if (\Weline\Framework\Runtime\RequestContext::isInitialized()) {
+            \Weline\Framework\Runtime\RequestContext::set($memoKey, $rows);
+        }
+
+        return $rows;
+    }
+
     private function rowsByIds(array $scope, array $orderedIds): array
     {
         $reader = $this->productReader();
@@ -533,7 +573,7 @@ final class PromotionThemeProductService
 
         $allowed = array_fill_keys($orderedIds, true);
         $items = [];
-        foreach ($reader->search((int)$scope['website_id'], $this->readerFilters($scope, ['status' => 'published'])) as $row) {
+        foreach ($this->searchAllPublishedRows($scope) as $row) {
             $productId = (int)($row['product_id'] ?? 0);
             if ($productId <= 0 || !isset($allowed[$productId])) {
                 continue;

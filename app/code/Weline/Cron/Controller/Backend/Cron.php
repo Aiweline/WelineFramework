@@ -62,7 +62,7 @@ class Cron extends \Weline\Framework\App\Controller\BackendController
 
         $cronTask->order('id', 'ASC');
         $listings = $cronTask->pagination()->select()->fetch();
-        $tasks = $listings->getOriginData();
+        $tasks = $listings->getItems();
         $now = time();
         foreach ($tasks as &$task) {
             $task['out_run'] = false;

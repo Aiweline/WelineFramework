@@ -33,6 +33,7 @@ use Weline\Framework\Cache\Contract\NamespaceScopedCachePoolInterface;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Service\Query\FrameworkQueryService;
+use Weline\Framework\View\Cache\ViewCache;
 
 # 数组点号语法取值（支持嵌套数组）
 if (!function_exists('w_array_get')) {
