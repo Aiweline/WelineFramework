@@ -28,24 +28,26 @@ class Password implements CommandInterface
     {
         $formatArgs = $args['format'] ?? [];
         array_shift($formatArgs);
+        $email = $formatArgs['email'] ?? $args['email'] ?? '';
+        $password = $formatArgs['password'] ?? $args['password'] ?? '';
         /**@var Printing $printer */
         $printer = ObjectManager::getInstance(Printing::class);
-        if (empty($formatArgs['email'])) {
+        if (empty($email)) {
             $printer->error(__('用户邮箱不能为空'));
             return;
         }
-        if (empty($formatArgs['password'])) {
+        if (empty($password)) {
             $printer->error(__('用户密码不能为空'));
             return;
         }
         /**@var BackendUser $user */
         $user = ObjectManager::getInstance(BackendUser::class);
-        $user->load('email', $formatArgs['email']);
+        $user->load('email', $email);
         if(!$user->getId()) {
             $printer->error(__('用户不存在'));
             return;
         }
-        $user->setPassword($formatArgs['password'])
+        $user->setPassword($password)
             ->save();
         $printer->success(__('重置成功'));
     }
