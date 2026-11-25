@@ -2,4 +2,21 @@
 <config xmlns:xs="http://www.w3.org/2001/XMLSchema-instance"
         xs:noNamespaceSchemaLocation="urn:Weline_Framework::Event/etc/xsd/event.xsd"
         xmlns="urn:Weline_Framework::Event/etc/xsd/event.xsd">
+    <!-- 订单支付成功 → commit checkout 库存预占 -->
+    <event name="Weline_Order::order_paid">
+        <observer name="weline_inventory_order_paid_reservation"
+                  instance="Weline\Inventory\Observer\OrderReservationObserver"
+                  disabled="false"
+                  shared="true"
+                  sort="20"/>
+    </event>
+
+    <!-- 订单取消 → release checkout 库存预占 -->
+    <event name="Weline_Order::order_cancelled">
+        <observer name="weline_inventory_order_cancelled_reservation"
+                  instance="Weline\Inventory\Observer\OrderReservationObserver"
+                  disabled="false"
+                  shared="true"
+                  sort="20"/>
+    </event>
 </config>

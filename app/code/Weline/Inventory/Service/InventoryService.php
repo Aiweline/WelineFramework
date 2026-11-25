@@ -1131,6 +1131,63 @@ final class InventoryService implements
     }
 
     /**
+     * List `reserved` rows that never acquired a lease (checkout-path
+     * reservations) and are older than $createdBeforeSql. lease_version=0 rows
+     * are invisible to listExpiredReservations, so without this sweep they
+     * leak stock forever when the order never reaches paid/cancelled.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listStaleUnleasedReservations(string $createdBeforeSql, int $limit = 500): array
+    {
+        $createdBeforeSql = $this->normalizeSqlDatetimeUtc($createdBeforeSql);
+        if ($limit < 1 || $limit > 1000) {
+            throw new \InvalidArgumentException(__('stale reservation batch limit 必须在 1..1000'));
+        }
+        if ($this->memory !== null) {
+            $out = [];
+            foreach ($this->memory as $bucket) {
+                foreach ($bucket['reservations'] as $row) {
+                    if ((string)$row['state'] !== Reservation::STATE_RESERVED) {
+                        continue;
+                    }
+                    if ((int)($row['lease_version'] ?? 0) !== 0) {
+                        continue;
+                    }
+                    $created = (string)($row['created_at'] ?? '');
+                    if ($created !== '' && $created <= $createdBeforeSql) {
+                        $out[] = $row;
+                    }
+                }
+            }
+            usort($out, static function (array $left, array $right): int {
+                $byCreated = strcmp(
+                    (string)($left['created_at'] ?? ''),
+                    (string)($right['created_at'] ?? ''),
+                );
+                return $byCreated !== 0
+                    ? $byCreated
+                    : strcmp(
+                        (string)($left['reservation_uuid'] ?? ''),
+                        (string)($right['reservation_uuid'] ?? ''),
+                    );
+            });
+            return array_slice($out, 0, $limit);
+        }
+        $model = $this->newReservation();
+        $rows = $model->clear()
+            ->where(Reservation::schema_fields_STATE, Reservation::STATE_RESERVED)
+            ->where(Reservation::schema_fields_LEASE_VERSION, 0)
+            ->where(Reservation::schema_fields_CREATED_AT, $createdBeforeSql, '<=')
+            ->order(Reservation::schema_fields_CREATED_AT, 'ASC')
+            ->order(Reservation::schema_fields_ID, 'ASC')
+            ->limit($limit)
+            ->select()
+            ->fetchArray();
+        return is_array($rows) ? $rows : [];
+    }
+
+    /**
      * @param list<int> $offerIds
      * @return array{
      *   stock_items:int,
