@@ -589,7 +589,7 @@ try {
             </div>
         <?php else: ?>
         <?php if ($code === 'hang-orders'): ?>
-        <link rel="stylesheet" href="@static(Weline_B2B::css/b2b-storefront.css)&v=20260912-hang-compact1">
+        <link rel="stylesheet" href="@static(Weline_B2B::css/b2b-storefront.css)?v=20260912-hang-compact1">
         <div data-weline-load="b2bOrderChat"></div>
         <?php
         $hangTab = strtolower(trim((string)($this->getData('hang_tab') ?? 'awaiting')));
