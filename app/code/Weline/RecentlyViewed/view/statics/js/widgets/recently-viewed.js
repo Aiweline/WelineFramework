@@ -257,7 +257,6 @@
     if (!track) {
       return;
     }
-
     root.setAttribute('data-pdp-hydrating', '1');
     root.classList.remove('is-hydrate-failed');
     root.setAttribute('aria-busy', 'true');

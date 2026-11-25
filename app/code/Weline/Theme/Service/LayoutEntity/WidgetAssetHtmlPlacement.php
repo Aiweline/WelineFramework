@@ -111,6 +111,14 @@ final class WidgetAssetHtmlPlacement
         ) {
             return $tag;
         }
+        // Already deferred upstream: WidgetAssetOptimizer late-source CSS emits one compound
+        // string (media="print" + onload + own <noscript> fallback). Re-deferring must not
+        // happen: the end-anchored onload injection below lands on the enclosing </noscript>
+        // bracket, media="print" stays, and the bundle never applies — 2026-11-25 prod PDP
+        // widget cards rendered unstyled full-width because of exactly this.
+        if (\preg_match('/\sonload=/i', $tag) === 1 || \stripos($tag, '<noscript') !== false) {
+            return $tag;
+        }
         $preload = \preg_replace('/\brel=(["\'])stylesheet\1/i', 'rel=$1preload$1 as="style"', $tag, 1);
         if (!\is_string($preload)) {
             return $tag;
