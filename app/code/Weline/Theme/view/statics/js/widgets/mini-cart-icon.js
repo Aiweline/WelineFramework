@@ -2841,7 +2841,7 @@
         if (cssLeafInPage('mini-cart-drawer.css') || cssLeafInPage('mini-cart-drawer-qty-hit.css')) {
             return;
         }
-        var cssStamp = '20261014-extras-tabs-unify-v4';
+        var cssStamp = '20261125-css-var-fallbacks';
         var assetVersion = '';
         try {
             var cfgNode = document.getElementById('weline-frontend-runtime-config');
