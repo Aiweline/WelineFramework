@@ -24,6 +24,7 @@ use Weline\Framework\Session\Session;
 use Weline\Framework\Session\SessionCookieNameResolver;
 use Weline\Framework\Session\SessionFactory;
 use Weline\Framework\Session\Strategy\WlsStrategy;
+use Weline\Inventory\Service\InventoryService;
 use Weline\Order\Api\OrderFacadeInterface;
 use Weline\Order\Model\Order;
 use Weline\Order\Model\OrderItem;
@@ -56,25 +57,136 @@ function rel_paypal_fail(string $message): never
 }
 
 /**
+ * Probe DB for published products with purchasable stock on the website default
+ * store (store_id=0) and derive candidate PDP paths (/product/{slug-from-sku}).
+ * Returns up to 8 paths; HTTP reachability is still verified by the caller.
+ *
+ * @return list<string>
+ */
+function rel_paypal_stocked_pdp_candidates(): array
+{
+    try {
+        $query = ObjectManager::getInstance()
+            ->get(\Weline\Framework\Database\ConnectionFactory::class)
+            ->getConnection()
+            ->getQuery();
+        $rows = $query->query(
+            "SELECT p.product_id, p.sku
+               FROM w_product_ws_0_product p
+               INNER JOIN w_product_ws_0_offer o
+                 ON o.product_id = p.product_id AND o.status = 'published'
+               INNER JOIN w_weline_inventory_stock s
+                 ON s.offer_id = o.offer_id AND s.store_id = 0 AND s.website_id = 0
+              WHERE p.status = 'published'
+                AND p.sku IS NOT NULL AND p.sku <> ''
+                AND (s.on_hand_minor - s.reserved_minor - s.oversell_allowance - s.preorder_allowance) > 0
+              GROUP BY p.product_id, p.sku
+              ORDER BY p.product_id
+              LIMIT 40"
+        )->fetchArray() ?: [];
+    } catch (\Throwable) {
+        return [];
+    }
+
+    $paths = [];
+    $seen = [];
+    foreach ($rows as $row) {
+        $sku = (string)($row['sku'] ?? '');
+        // 与 StorefrontCatalogViewService::publicSlugFromSku 同规则。
+        $slug = strtolower(trim($sku));
+        $slug = (string)preg_replace('/[^a-z0-9]+/', '-', $slug);
+        $slug = trim($slug, '-');
+        if ($slug === '' || preg_match('#^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$#D', $slug) !== 1) {
+            continue;
+        }
+        if (isset($seen[$slug])) {
+            continue;
+        }
+        $seen[$slug] = true;
+        $paths[] = [
+            'path' => '/product/' . $slug,
+            'product_id' => (int)($row['product_id'] ?? 0),
+        ];
+        if (count($paths) >= 8) {
+            break;
+        }
+    }
+
+    return $paths;
+}
+
+/**
+ * Top up store-0 stock for every published offer of the resolved PDP product.
+ *
+ * 商品级探测只保证「该商品任一 offer 有货」，但 PDP buy-now 可能默认选中
+ * 已售罄的 offer（多规格商品各规格独立库存）。prepare 阶段把该商品全部
+ * 已发布 offer 的 store-0 可售量钉到安全水位，避免下游「库存不足」假根因。
+ * 失败只记日志不阻断（best-effort）。
+ */
+function rel_paypal_ensure_product_stock(int $productId): void
+{
+    if ($productId <= 0) {
+        return;
+    }
+    try {
+        $om = ObjectManager::getInstance();
+        $query = $om->get(\Weline\Framework\Database\ConnectionFactory::class)
+            ->getConnection()
+            ->getQuery();
+        $offers = $query->query(
+            "SELECT offer_id FROM w_product_ws_0_offer
+              WHERE product_id = " . $productId . " AND status = 'published'"
+        )->fetchArray() ?: [];
+        /** @var InventoryService $inventory */
+        $inventory = $om->get(InventoryService::class);
+        foreach ($offers as $offer) {
+            $offerId = (int)($offer['offer_id'] ?? 0);
+            if ($offerId <= 0) {
+                continue;
+            }
+            $key = 'e2e-pdp-restock-' . $offerId . '-' . gmdate('Ymd');
+            $inventory->setOnHand(
+                0,
+                0,
+                $offerId,
+                100,
+                $key,
+                hash('sha256', $key)
+            );
+        }
+    } catch (\Throwable $e) {
+        error_log('[rel-paypal-fixture] ensure_product_stock failed: ' . $e->getMessage());
+    }
+}
+
+/**
  * Prefer env tip; else probe known storefront PDP paths against local worker (no dialect SQL).
  * Hardcoded legacy slug may 301→/products/ after catalog churn — never trust it without HTTP check.
  */
-function rel_paypal_resolve_pdp_path(): string
+function rel_paypal_resolve_pdp_path(?int &$resolvedProductId = null): string
 {
+    $resolvedProductId = 0;
     $forced = trim((string)(getenv('WELINE_E2E_PDP_PATH') ?: getenv('CHECKOUT_PDP_PATH') ?: ''));
     $candidates = [];
     if ($forced !== '') {
-        $candidates[] = $forced;
+        $candidates[] = ['path' => $forced, 'product_id' => 0];
+    }
+    // 在售 PDP 动态探测：优先取默认店（store_id=0）有可用库存的已发布商品。
+    // 硬编码 slug 只验证 HTTP 200，不验证可购性——库存清零后照样命中，
+    // 下游加购才报「库存不足」假根因（2026-11-24 产品 113 全规格售罄实证）。
+    foreach (rel_paypal_stocked_pdp_candidates() as $stocked) {
+        $candidates[] = $stocked;
     }
     // 在售 PDP（2026-10-29 实测默认站与 B2B 渠道均 200 且含 product-add-to-cart）。
     // 必须排在两位旧 slug 之前：旧 slug 探测会落到 404 / 商品页内存超限路径，
     // 探测不过又会被旧逻辑当成可用路径回落到下游 → 假根因（90s waitForFunction 超时）。
-    $candidates[] = '/product/yueyanichang-4d375d6d-c7370-s7ca5';
-    $candidates[] = '/product/yue-ya-ni-shang-yue-ya-ni-shang-zhang-an-yi-yuan-chuang-zheng-pin-tang-zhi-4d375d6d/';
-    $candidates[] = '/product/qi-ta-xin-kuan-hei-shan-cha-han-fu-nu-chun-qiu-ji-he-zi-qun-guo-11ae8001/';
+    $candidates[] = ['path' => '/product/yueyanichang-4d375d6d-c7370-s7ca5', 'product_id' => 0];
+    $candidates[] = ['path' => '/product/yue-ya-ni-shang-yue-ya-ni-shang-zhang-an-yi-yuan-chuang-zheng-pin-tang-zhi-4d375d6d/', 'product_id' => 0];
+    $candidates[] = ['path' => '/product/qi-ta-xin-kuan-hei-shan-cha-han-fu-nu-chun-qiu-ji-he-zi-qun-guo-11ae8001/', 'product_id' => 0];
 
-    foreach ($candidates as $raw) {
-        $path = trim((string)$raw);
+    foreach ($candidates as $candidate) {
+        $raw = is_array($candidate) ? (string)($candidate['path'] ?? '') : (string)$candidate;
+        $path = trim($raw);
         if ($path === '') {
             continue;
         }
@@ -82,6 +194,7 @@ function rel_paypal_resolve_pdp_path(): string
             $path = '/' . $path;
         }
         if (rel_paypal_pdp_responds_ok($path)) {
+            $resolvedProductId = is_array($candidate) ? (int)($candidate['product_id'] ?? 0) : 0;
             return $path;
         }
     }
@@ -160,7 +273,9 @@ function rel_paypal_prepare(?string $token): array
         rel_paypal_fail('customer_register_failed');
     }
 
-    $pdpPath = rel_paypal_resolve_pdp_path();
+    $resolvedProductId = 0;
+    $pdpPath = rel_paypal_resolve_pdp_path($resolvedProductId);
+    rel_paypal_ensure_product_stock($resolvedProductId);
 
     return [
         'customer_id' => $customerId,
