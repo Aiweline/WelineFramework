@@ -152,7 +152,12 @@ moduleDescribe(test, MODULE, 'P2E-003 Checkout server UI current-source', () => 
         const response = await page.request.get(`${origin}/checkout`);
         expect(response.status()).toBe(200);
         const html = await response.text();
-        expect(html).not.toMatch(FATAL);
+        // 访客像素配置会内嵌历史 JS 错误 incident 的 JSON（含 "Uncaught" 字样），
+        // 先剥掉 script/style 再匹配，避免把遥测负载误判为页面致命错误。
+        const visibleHtml = html
+          .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+          .replace(/<style\b[\s\S]*?<\/style>/gi, '');
+        expect(visibleHtml).not.toMatch(FATAL);
         expect(html).toContain('data-checkout-items-hook');
         expect(html).toContain('<div class="weline-checkout__item" data-checkout-item>');
         expect(html).toContain(offer.name);
