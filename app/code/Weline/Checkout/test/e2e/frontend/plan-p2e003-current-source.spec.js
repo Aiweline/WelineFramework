@@ -198,6 +198,7 @@ moduleDescribe(test, MODULE, 'P2E-003 Checkout server UI current-source', () => 
         quoteTokens.push(frozen.quote_token);
         const submitted = checkoutPayload(await api(page, 'checkout', 'submitV2', {
           quote_token: frozen.quote_token,
+          payment_method: 'fake_card',
           idempotency_key: `${prepared.run}-p2e003`,
         }));
         expect(submitted.success, JSON.stringify(submitted)).toBeTruthy();

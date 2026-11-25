@@ -25,14 +25,27 @@ use Weline\Checkout\Service\OrmCheckoutSessionStore;
 use Weline\Checkout\Service\ShippingAllocationService;
 use Weline\Customer\Model\Customer;
 use Weline\Customer\Service\CustomerAccountService;
+use Weline\Framework\App\Env;
 use Weline\Framework\Database\AbstractModel;
 use Weline\Framework\Database\ConnectionFactory;
 use Weline\Framework\Database\Service\DatabaseTransactionRunnerInterface;
+use Weline\Framework\Http\CookieScope;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Session\Auth\AreaConfig;
+use Weline\Framework\Session\Auth\AuthenticatedSession;
+use Weline\Framework\Session\Session;
+use Weline\Framework\Session\SessionCookieNameResolver;
+use Weline\Framework\Runtime\RuntimeControlBroadcasterInterface;
+use Weline\Framework\Runtime\RuntimeProviderResolver;
+use Weline\Framework\Session\SessionFactory;
+use Weline\Framework\Session\Strategy\WlsStrategy;
+use Weline\Inventory\Api\DefaultWarehouseResolverInterface;
 use Weline\Inventory\Api\InventoryCapabilityInterface;
 use Weline\Inventory\Model\InventoryLedger;
 use Weline\Inventory\Model\InventoryStock;
 use Weline\Inventory\Model\Reservation;
+use Weline\Inventory\Model\WarehouseQuota;
+use Weline\Inventory\Model\WarehouseStoreAuthorization;
 use Weline\Inventory\Service\InventoryService;
 use Weline\Order\Api\Data\CreateCheckoutGroupCommand;
 use Weline\Order\Api\Data\CreateCheckoutGroupResult;
@@ -57,6 +70,7 @@ use Weline\Shipping\Model\ShippingProfileService;
 use Weline\Shipping\Model\ShippingService;
 use Weline\Shipping\Service\ScopedShippingQuoteService;
 use Weline\Shipping\Service\ShippingProfileResolver;
+use Weline\Websites\Model\Website;
 
 require dirname(__DIR__, 7) . '/app/bootstrap.php';
 
@@ -124,6 +138,25 @@ function p2e002_prepare(): array
     $run = 'p2e002_' . substr(bin2hex(random_bytes(8)), 0, 12);
     $now = gmdate('Y-m-d H:i:s');
     $country = 'XZ';
+
+    // 店面展示币种跟随 Website 0 default_currency（当前 USD）。夹具商品/运费模板
+    // 必须与之同币种，否则 freeze 时 cart USD vs line CNY 触发 currency_conflict；
+    // 币种漂移用例改用「非展示币种」的对照商品触发。
+    $displayCurrency = 'CNY';
+    try {
+        $websiteRow = (new Website())
+            ->where(Website::schema_fields_ID, 0)
+            ->find()
+            ->fetch();
+        $candidate = strtoupper(trim((string)($websiteRow instanceof Website
+            ? $websiteRow->getData(Website::schema_fields_DEFAULT_CURRENCY)
+            : '')));
+        if (preg_match('/^[A-Z]{3}$/', $candidate) === 1) {
+            $displayCurrency = $candidate;
+        }
+    } catch (Throwable) {
+    }
+    $conflictCurrency = $displayCurrency === 'USD' ? 'EUR' : 'USD';
 
     $region = new Region();
     $region->setData([
@@ -216,7 +249,7 @@ function p2e002_prepare(): array
         RateTemplate::schema_fields_VOLUME_UNIT => 'm3',
         RateTemplate::schema_fields_VOLUME_RATE => '0',
         RateTemplate::schema_fields_QUANTITY_RATE => '0',
-        RateTemplate::schema_fields_CURRENCY_CODE => 'CNY',
+        RateTemplate::schema_fields_CURRENCY_CODE => $displayCurrency,
         RateTemplate::schema_fields_IS_ACTIVE => 1,
         RateTemplate::schema_fields_CREATED_AT => $now,
         RateTemplate::schema_fields_UPDATED_AT => $now,
@@ -363,14 +396,14 @@ function p2e002_prepare(): array
             'split_key' => 'usd',
             'legal_entity' => 'entity-shared',
             'requires_shipping' => true,
-            'currency' => 'USD',
+            'currency' => $conflictCurrency,
         ],
     ];
     foreach ($offers as $offer) {
         CartHarnessCatalog::put((string)$offer['uuid'], [
             'name' => (string)$offer['name'],
             'sku' => strtoupper(str_replace('_', '-', $run)),
-            'currency' => (string)($offer['currency'] ?? 'CNY'),
+            'currency' => (string)($offer['currency'] ?? $displayCurrency),
             'unit_price_minor' => (int)$offer['unit_price_minor'],
             'stock' => 20,
             'sellable' => true,
@@ -406,6 +439,38 @@ function p2e002_prepare(): array
         }
     }
 
+    // 分仓确定性：FulfillmentSplitPlanService 会把可发货行按授权仓聚合成 wh:{id}
+    // split_key，同仓多行合并为一个订单。为让 physical_b 落到与 physical_a 不同的仓，
+    // 在默认仓上给 physical_b 写 qty_minor=0 配额行（无配额行=允许），迫使它落到下一授权仓。
+    $pinWarehouseId = 0;
+    try {
+        $assignment = ObjectManager::getInstance(DefaultWarehouseResolverInterface::class)
+            ->resolveDefault(0, 0);
+        $pinWarehouseId = (int)($assignment->warehouseId ?? 0);
+    } catch (Throwable) {
+        $pinWarehouseId = 0;
+    }
+    if ($pinWarehouseId <= 0) {
+        $authRow = (new WarehouseStoreAuthorization())->reset()
+            ->where(WarehouseStoreAuthorization::schema_fields_WEBSITE_ID, 0)
+            ->where(WarehouseStoreAuthorization::schema_fields_STORE_ID, 0)
+            ->where(WarehouseStoreAuthorization::schema_fields_ENABLED, 1)
+            ->where(WarehouseStoreAuthorization::schema_fields_IS_DEFAULT, 1)
+            ->select()
+            ->fetch();
+        $pinWarehouseId = $authRow instanceof WarehouseStoreAuthorization
+            ? (int)$authRow->getData(WarehouseStoreAuthorization::schema_fields_WAREHOUSE_ID)
+            : 0;
+    }
+    if ($pinWarehouseId > 0) {
+        (new WarehouseQuota())->setData([
+            WarehouseQuota::schema_fields_WEBSITE_ID => 0,
+            WarehouseQuota::schema_fields_WAREHOUSE_ID => $pinWarehouseId,
+            WarehouseQuota::schema_fields_OFFER_ID => (int)$offers['physical_b']['offer_id'],
+            WarehouseQuota::schema_fields_QTY_MINOR => 0,
+        ])->save();
+    }
+
     $email = $run . '@example.test';
     $password = 'P2e002CheckoutPass9';
     /** @var CustomerAccountService $accounts */
@@ -425,11 +490,22 @@ function p2e002_prepare(): array
     /** @var ShippingQuoteServiceInterface $quotes */
     $quotes = ObjectManager::getInstance(ShippingQuoteServiceInterface::class);
 
+    // 配送读模型有 L1/L2 缓存：prepare 写完必须等 worker 缓存清理落地，
+    // 否则紧随其后的 freeze 会拿到旧白名单/航线（shipping_split_family_unavailable 抖动）。
+    try {
+        $broadcaster = ObjectManager::getInstance(RuntimeProviderResolver::class)
+            ->resolve(RuntimeControlBroadcasterInterface::class);
+        if ($broadcaster instanceof RuntimeControlBroadcasterInterface) {
+            $broadcaster->cacheClearAndWait(null, 5.0);
+        }
+    } catch (Throwable) {
+    }
+
     return [
         'run' => $run,
         'country_code' => $country,
         'address' => ['country_code' => $country],
-        'currency' => 'CNY',
+        'currency' => $displayCurrency,
         'service_code' => $run,
         'shipping_amount_minor' => 1500,
         'config_version' => $quotes->activeConfigVersion(),
@@ -500,6 +576,8 @@ function p2e002_verify(string $quoteToken, string $groupUuid): array
             ->select()
             ->fetch();
         foreach ($collection->getItems() as $order) {
+            // fetch() 多行返回 RowCollection（数组行）；单行语义才是模型实例。
+            $order = $order instanceof Order ? $order : (is_array($order) ? new Order($order) : null);
             if (!$order instanceof Order) {
                 continue;
             }
@@ -649,7 +727,7 @@ function p2e002_atomic_failure(array $fixture): array
         address: (array)($fixture['address'] ?? []),
         scope: ['website_id' => 0, 'store_id' => 0],
         serviceCode: (string)($fixture['service_code'] ?? ''),
-        currency: 'CNY',
+        currency: (string)($fixture['currency'] ?? 'CNY'),
         configVersion: (string)($fixture['config_version'] ?? ''),
         cartHash: hash('sha256', (string)($fixture['run'] ?? 'atomic')),
     );
@@ -713,6 +791,7 @@ function p2e002_cleanup(array $fixture, array $quoteTokens, array $groupUuids): 
             ->select()
             ->fetch();
         foreach ($orders->getItems() as $order) {
+            $order = $order instanceof Order ? $order : (is_array($order) ? new Order($order) : null);
             if (!$order instanceof Order) {
                 continue;
             }
@@ -738,6 +817,7 @@ function p2e002_cleanup(array $fixture, array $quoteTokens, array $groupUuids): 
             (new Reservation())->where(Reservation::schema_fields_OFFER_ID, $offerId)->delete();
             (new InventoryLedger())->where(InventoryLedger::schema_fields_OFFER_ID, $offerId)->delete();
             (new InventoryStock())->where(InventoryStock::schema_fields_OFFER_ID, $offerId)->delete();
+            (new WarehouseQuota())->where(WarehouseQuota::schema_fields_OFFER_ID, $offerId)->delete();
         }
         $uuid = (string)($offer['uuid'] ?? '');
         if ($uuid !== '') {
@@ -794,6 +874,93 @@ function p2e002_cleanup(array $fixture, array $quoteTokens, array $groupUuids): 
     }
 }
 
+/**
+ * CLI 铸造已登录客户会话（WLS shared store + canonical scoped cookie 名）。
+ * account.login 走 QueryBin 会触发人机校验，e2e 环境无法通过；与
+ * release-paypal-account-lifecycle-fixture.php 的 mint_session 同路径。
+ *
+ * @param array<string, mixed> $input
+ */
+function p2e002_mint_session(array $input): array
+{
+    $email = trim((string)($input['email'] ?? ''));
+    $host = trim((string)($input['host'] ?? ''));
+    if ($email === '') {
+        throw new InvalidArgumentException('mint_session_email_required');
+    }
+    /** @var CustomerAccountService $accounts */
+    $accounts = ObjectManager::getInstance()->get(CustomerAccountService::class);
+    $customer = $accounts->findByEmail($email);
+    if ($customer === null || !$customer->getId()) {
+        throw new RuntimeException('mint_session_customer_not_found:' . $email);
+    }
+
+    SessionFactory::getInstance()->resetRequestInstances();
+    Session::resetRequestState();
+    $sessionConfig = (array)Env::getInstance()->getConfig('session');
+    $ttl = (int)($sessionConfig['lifetime'] ?? $sessionConfig['session_ttl'] ?? 3600);
+    $factory = SessionFactory::getInstance();
+    $storage = $factory->createStorage('wls');
+    $strategy = new WlsStrategy($storage, [
+        'lifetime' => $ttl,
+        'cookie_path' => $sessionConfig['cookie_path'] ?? '/',
+        'cookie_domain' => $sessionConfig['cookie_domain'] ?? '',
+        'cookie_secure' => $sessionConfig['cookie_secure'] ?? null,
+        'cookie_httponly' => $sessionConfig['cookie_httponly'] ?? true,
+        'cookie_samesite' => $sessionConfig['cookie_samesite'] ?? 'Lax',
+        'cookie_lifetime' => (int)($sessionConfig['cookie_lifetime'] ?? 86400 * 30),
+    ]);
+    $raw = new Session($storage, $strategy, $ttl);
+    $session = new AuthenticatedSession($raw, new AreaConfig('frontend'));
+    $session->start(null);
+    $session->login($customer);
+    $sessionId = trim((string)$session->getId());
+    if ($sessionId === '') {
+        throw new RuntimeException('mint_session_empty_id');
+    }
+    $customer->setSessionId($sessionId)->setLoginIp('127.0.0.1')->save();
+    $rawSession = $session->getSession();
+    $rawSession->save();
+    if ($rawSession instanceof Session) {
+        $rawSession->getStrategy()->writeClose();
+    }
+    Session::flushRequestSessions();
+
+    $websiteId = max(0, (int)($input['website_id'] ?? 0));
+    CookieScope::setPolicyResolverOverride(static function () use ($websiteId): array {
+        return [
+            'active' => true,
+            'name_suffix' => '_w' . $websiteId,
+            'name_suffix_pattern' => '/_w\d+$/',
+            'mount_path' => '/',
+            'expire_unscoped_aliases' => true,
+            'revision' => 'e2e_mint_session|w' . $websiteId,
+        ];
+    });
+    try {
+        $cookieName = SessionCookieNameResolver::resolve(
+            $host !== '' ? $host : null,
+            'frontend',
+        );
+    } finally {
+        CookieScope::setPolicyResolverOverride(null);
+    }
+    if ($cookieName === '') {
+        $cookieName = SessionCookieNameResolver::CUSTOMER_NAME . '_w' . $websiteId;
+    }
+    $unscoped = SessionCookieNameResolver::CUSTOMER_NAME;
+
+    return [
+        'customer_id' => (int)$customer->getId(),
+        'email' => $email,
+        'session_id' => $sessionId,
+        'cookie_name' => $cookieName,
+        'cookie_names' => array_values(array_unique([$cookieName, $unscoped])),
+        'website_id' => $websiteId,
+        'storage' => 'wls',
+    ];
+}
+
 try {
     $input = p2e002_input();
     $action = (string)($input['action'] ?? '');
@@ -823,6 +990,9 @@ try {
             array_values(array_map('strval', (array)($input['group_uuids'] ?? []))),
         );
         p2e002_output(['ok' => true, 'cleaned' => true]);
+    }
+    if ($action === 'mint_session') {
+        p2e002_output(['ok' => true] + p2e002_mint_session($input));
     }
     throw new InvalidArgumentException('unknown fixture action: ' . $action);
 } catch (Throwable $throwable) {
