@@ -285,7 +285,7 @@ final class CartService
                 $message = (string)__('「%{1}」库存不足', [$stockName]);
             }
             throw new CartConflictException(
-                self::ERROR_NOT_SELLABLE,
+                $this->snapshotSellabilityCode($snapshot),
                 $message !== '' ? $message : (string)__('该商品暂不可售'),
             );
         }
@@ -975,7 +975,7 @@ final class CartService
             }
             if (!$snapshot->sellable) {
                 throw new CartConflictException(
-                    self::ERROR_NOT_SELLABLE,
+                    $this->snapshotSellabilityCode($snapshot),
                     $this->humanizeSnapshotMessage($snapshot),
                 );
             }
@@ -1975,6 +1975,16 @@ final class CartService
         }
 
         return $message;
+    }
+
+    /**
+     * Snapshot 级可售诊断码（如 price_cleared_at_scope）优先于笼统的 cart_item_not_sellable。
+     */
+    private function snapshotSellabilityCode(CartItemSnapshot $snapshot): string
+    {
+        $code = trim((string)($snapshot->fulfillmentMetadata['sellability_code'] ?? ''));
+
+        return $code !== '' ? $code : self::ERROR_NOT_SELLABLE;
     }
 
     /**

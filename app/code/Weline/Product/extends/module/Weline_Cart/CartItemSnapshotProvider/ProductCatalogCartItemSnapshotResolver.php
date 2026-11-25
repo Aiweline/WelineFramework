@@ -186,6 +186,7 @@ final class ProductCatalogCartItemSnapshotResolver
                 $sku,
                 $name,
                 $currency,
+                'price_cleared_at_scope',
             );
         }
         $fxUnavailable = !empty($priced['fx_unavailable']);
@@ -645,6 +646,7 @@ final class ProductCatalogCartItemSnapshotResolver
                     $sku,
                     (string)$facts['name'],
                     $currency,
+                    'price_cleared_at_scope',
                 );
                 continue;
             }
@@ -1706,6 +1708,7 @@ final class ProductCatalogCartItemSnapshotResolver
         string $sku = '',
         string $name = '',
         string $currency = 'CNY',
+        ?string $sellabilityCode = null,
     ): CartItemSnapshot {
         return new CartItemSnapshot(
             offer: $identity,
@@ -1718,6 +1721,9 @@ final class ProductCatalogCartItemSnapshotResolver
             selection: $selection,
             sourceModule: 'Weline_Product',
             sourceApp: 'Weline',
+            fulfillmentMetadata: $sellabilityCode !== null && $sellabilityCode !== ''
+                ? ['sellability_code' => $sellabilityCode]
+                : [],
         );
     }
 

@@ -9,16 +9,27 @@ declare(strict_types=1);
  * stdout JSON: ok + ids
  */
 
+use Weline\Cart\Service\CartHarnessCatalog;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Inventory\Service\InventoryService;
+use Weline\Framework\Runtime\ScopeIdentity;
 use Weline\Product\Model\Shard\Offer;
+use Weline\Product\Model\Shard\Product;
+use Weline\Product\Repository\AttributeValueRepository;
 use Weline\Product\Repository\OfferRepository;
 use Weline\Product\Repository\PriceRepository;
+use Weline\Product\Repository\ProductRepository;
 
 require dirname(__DIR__, 7) . '/app/bootstrap.php';
 
 const P2A06_PRODUCT_BASE = 910600;
 const P2A06_CURRENCY = 'CNY';
 const P2A06_PARENT_MINOR = 2599;
+// 本环境 storefront scope 解析到 store_id=0（website 0 唯一 default 店），
+// store 覆盖与 website 价同层；CNY 父价占住 (store0,CNY) 行，cleared 只能落在其它展示币种。
+// 展示币种由 RequestContext::route.currency 决定（本环境实测 USD）。
+const P2A06_OVERLAY_CURRENCIES = ['USD'];
+const P2A06_OVERLAY_STORE_ID = 0;
 
 /**
  * @return array<string, mixed>
@@ -65,11 +76,13 @@ function p2a06_scope(array $input): array
 
 function p2a06_delete_prices(PriceRepository $prices, int $websiteId, int $offerId, string $currency): void
 {
-    foreach ([0, 1, 2, 3, 4, 5] as $storeId) {
-        try {
-            $prices->deleteOverlay($websiteId, $storeId, $offerId, $currency);
-        } catch (Throwable) {
-            // best-effort
+    foreach (P2A06_OVERLAY_CURRENCIES as $overlayCurrency) {
+        foreach ([0, 1, 2, 3, 4, 5] as $storeId) {
+            try {
+                $prices->deleteOverlay($websiteId, $storeId, $offerId, $overlayCurrency);
+            } catch (Throwable) {
+                // best-effort
+            }
         }
     }
 }
@@ -100,12 +113,32 @@ function p2a06_prepare(array $input): array
     $websiteId = $scope['website_id'];
     $storeId = $scope['store_id'];
     $currency = $scope['currency'];
-    $productId = $scope['product_id'];
 
     /** @var OfferRepository $offers */
     $offers = $om->get(OfferRepository::class);
     /** @var PriceRepository $prices */
     $prices = $om->get(PriceRepository::class);
+    /** @var ProductRepository $products */
+    $products = $om->get(ProductRepository::class);
+    /** @var AttributeValueRepository $attributes */
+    $attributes = $om->get(AttributeValueRepository::class);
+
+    // cart.add 快照解析要求真实已发布 Product + Offer（draft offer 会报「Offer 未发布」）。
+    $productUuid = 'e2e-p2a06-p-' . bin2hex(random_bytes(6));
+    $offerUuid = 'e2e-p2a06-' . bin2hex(random_bytes(6));
+    $sku = 'E2E-P2A06-' . substr($offerUuid, -10);
+
+    $product = $products->create($websiteId, [
+        Product::schema_fields_SKU => $sku,
+        Product::schema_fields_GLOBAL_PRODUCT_UUID => $productUuid,
+    ]);
+    $productId = (int)$product->getId();
+    if ($productId <= 0) {
+        p2a06_fail('product create failed');
+    }
+    $attributes->writeExplicit($websiteId, 0, 'product', $productId, 'name', '', 'E2E P2A06 Price Cleared', true);
+    $attributes->writeExplicit($websiteId, 0, 'product', $productId, 'product_type', '', 'simple', true);
+    $products->publish($websiteId, $productId, 0);
 
     $existing = p2a06_find_offer_by_product($websiteId, $productId);
     if ($existing !== null) {
@@ -115,19 +148,42 @@ function p2a06_prepare(array $input): array
 
     $offer = $offers->create($websiteId, [
         Offer::schema_fields_PRODUCT_ID => $productId,
-        Offer::schema_fields_GLOBAL_OFFER_UUID => 'e2e-p2a06-' . bin2hex(random_bytes(6)),
-        Offer::schema_fields_STATUS => 'published',
+        Offer::schema_fields_GLOBAL_OFFER_UUID => $offerUuid,
     ]);
     $offerId = (int)$offer->getId();
     if ($offerId <= 0) {
         p2a06_fail('offer create failed');
     }
+    $offers->publish($websiteId, $offerId, 0);
+
+    // 匿名快照兼容路径：harness Offer（无 catalog Product/Offer 也可加购）。
+    $fakeOfferUuid = 'e2e-p2a06-fake-' . bin2hex(random_bytes(6));
+    CartHarnessCatalog::put($fakeOfferUuid, [
+        'name' => 'E2E Fake Snapshot Compat',
+        'sku' => 'E2E-FAKE-P2A06',
+        'currency' => $currency,
+        'unit_price_minor' => 123,
+        'stock' => 99,
+        'sellable' => true,
+        'found' => true,
+        'product_type' => 'simple',
+    ]);
 
     $prices->writeExplicit($websiteId, 0, $offerId, $currency, P2A06_PARENT_MINOR);
-    $prices->writeCleared($websiteId, $storeId, $offerId, $currency);
+    foreach (P2A06_OVERLAY_CURRENCIES as $overlayCurrency) {
+        $prices->writeCleared($websiteId, P2A06_OVERLAY_STORE_ID, $offerId, $overlayCurrency);
+    }
+
+    // 真实 Offer 走目录快照 → 库存闸门也要有货（对齐 commerce-r43 fixture）。
+    /** @var InventoryService $inventory */
+    $inventory = $om->get(InventoryService::class);
+    foreach ([0, $storeId] as $stockStoreId) {
+        $stockKey = 'e2e-p2a06-stock-' . $offerId . '-' . $stockStoreId;
+        $inventory->setOnHand($websiteId, $stockStoreId, $offerId, 50, $stockKey, hash('sha256', $stockKey));
+    }
 
     try {
-        $prices->assertSellable($websiteId, $storeId, $offerId, $currency);
+        $prices->assertSellable($websiteId, $storeId, $offerId, P2A06_OVERLAY_CURRENCIES[0]);
         p2a06_fail('expected assertSellable to throw after writeCleared');
     } catch (\Weline\Product\Service\CatalogConflictException $e) {
         if ($e->errorCode() !== 'price_cleared_at_scope') {
@@ -143,9 +199,16 @@ function p2a06_prepare(array $input): array
         'currency' => $currency,
         'product_id' => $productId,
         'offer_id' => $offerId,
+        'offer_uuid' => $offerUuid,
+        'fake_offer_uuid' => $fakeOfferUuid,
+        'provider_code' => 'product',
+        'website_code' => 'default',
+        'store_code' => 'default',
+        'channel_code' => 'default',
+        'store_mode' => ScopeIdentity::MODE_NORMAL,
         'parent_amount_minor' => P2A06_PARENT_MINOR,
         'name' => 'E2E P2A06 Price Cleared',
-        'sku' => 'E2E-P2A06-' . $offerId,
+        'sku' => $sku,
         'price' => round(P2A06_PARENT_MINOR / 100, 2),
     ];
 }
@@ -165,7 +228,9 @@ function p2a06_restore(array $input): array
 
     /** @var PriceRepository $prices */
     $prices = ObjectManager::getInstance()->get(PriceRepository::class);
-    $prices->deleteOverlay($websiteId, $storeId, $offerId, $currency);
+    foreach (P2A06_OVERLAY_CURRENCIES as $overlayCurrency) {
+        $prices->deleteOverlay($websiteId, P2A06_OVERLAY_STORE_ID, $offerId, $overlayCurrency);
+    }
     $amount = $prices->assertSellable($websiteId, $storeId, $offerId, $currency);
 
     return [
@@ -194,10 +259,12 @@ function p2a06_clear_store(array $input): array
 
     /** @var PriceRepository $prices */
     $prices = ObjectManager::getInstance()->get(PriceRepository::class);
-    $prices->writeCleared($websiteId, $storeId, $offerId, $currency);
+    foreach (P2A06_OVERLAY_CURRENCIES as $overlayCurrency) {
+        $prices->writeCleared($websiteId, P2A06_OVERLAY_STORE_ID, $offerId, $overlayCurrency);
+    }
 
     try {
-        $prices->assertSellable($websiteId, $storeId, $offerId, $currency);
+        $prices->assertSellable($websiteId, $storeId, $offerId, P2A06_OVERLAY_CURRENCIES[0]);
         p2a06_fail('expected assertSellable to throw after clear_store');
     } catch (\Weline\Product\Service\CatalogConflictException $e) {
         if ($e->errorCode() !== 'price_cleared_at_scope') {
@@ -243,6 +310,19 @@ function p2a06_cleanup(array $input): array
             p2a06_delete_prices($prices, $websiteId, $oid, $currency);
             $existing->delete();
             $offerId = $oid;
+        }
+    }
+
+    if ($productId > 0) {
+        try {
+            $product = ObjectManager::create(Product::class, [], false)
+                ->forWebsite($websiteId)
+                ->load($productId);
+            if ($product instanceof Product && (int)$product->getId() === $productId) {
+                $product->delete();
+            }
+        } catch (Throwable) {
+            // best-effort
         }
     }
 
