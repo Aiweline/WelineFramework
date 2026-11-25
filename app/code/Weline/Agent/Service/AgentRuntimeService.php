@@ -1036,7 +1036,20 @@ final class AgentRuntimeService
             }
         }
 
-        return $prompt . "\n\n【团队派单结果】\n" . implode("\n", $results);
+        // 决策点就近引导（dispatch-relay-identity）：系统提示里的身份纪律离决策点
+        // 太远，弱模型实测仍扮演被派单角色；在结果块尾部直接立法——本回合只确认
+        // 派单，执行回报稍后由转述回合呈现。
+        $hasQueued = false;
+        foreach ($results as $line) {
+            if (str_contains((string)$line, '已排队') || str_contains((string)$line, '队列消费中')) {
+                $hasQueued = true;
+                break;
+            }
+        }
+        $tail = $hasQueued
+            ? "\n（主持人守则：以上任务正在由被 @ 角色本人异步执行。你只需用一两句向用户确认派单已发出、结果稍后由你转述；禁止代替该角色回答任务内容，禁止以第一人称扮演它。）"
+            : "\n（主持人守则：以上是被 @ 角色的真实执行回报。请用第三人称向用户转述要点并点名来源角色；禁止以第一人称扮演它。）";
+        return $prompt . "\n\n【团队派单结果】\n" . implode("\n", $results) . $tail;
     }
 
     /**

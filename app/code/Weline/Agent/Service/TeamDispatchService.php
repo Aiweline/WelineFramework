@@ -89,16 +89,7 @@ final class TeamDispatchService
         if (!$fromSession) {
             return ['success' => false, 'error' => 'source session not found'];
         }
-        $projectId = (int)$fromSession->getData(AgentChatSession::schema_fields_PROJECT_ID);
-        if ($projectId <= 0 && $projectIdOverride !== null) {
-            // 会话未绑项目时的显式兜底（流程节点会话 → flow.project_id 等）
-            $projectId = $projectIdOverride;
-        }
-        if ($projectId <= 0) {
-            return ['success' => false, 'error' => 'dispatch requires a project-bound session'];
-        }
-
-        // 目标角色解析
+        // 目标角色解析（提前于项目门禁：角色自身项目归属可作项目解析兜底）
         $runtime = $this->runtime ?? ObjectManager::getInstance(AgentRuntimeService::class);
         try {
             $role = $runtime->resolveRole(['role_code' => $toRoleCode]);
@@ -108,6 +99,22 @@ final class TeamDispatchService
         // resolveRole 按 code 未命中时会落到默认角色——必须校验确实命中了目标 code
         if ((string)$role->getData(AgentRole::schema_fields_CODE) !== $toRoleCode) {
             return ['success' => false, 'error' => "role '{$toRoleCode}' not found"];
+        }
+
+        $projectId = (int)$fromSession->getData(AgentChatSession::schema_fields_PROJECT_ID);
+        if ($projectId <= 0 && $projectIdOverride !== null) {
+            // 会话未绑项目时的显式兜底（流程节点会话 → flow.project_id 等）
+            $projectId = $projectIdOverride;
+        }
+        if ($projectId <= 0) {
+            // 用户最常见的入口是个人会话（无项目绑定）：目标角色若属某项目，
+            // 任务天然归属该项目——按目标角色项目兜底，不再硬死
+            $projectId = (int)$role->getData(AgentRole::schema_fields_PROJECT_ID);
+        }
+        if ($projectId <= 0) {
+            return ['success' => false, 'error' => 'dispatch requires a project-bound session'
+                . '（会话未绑定项目且目标角色为组织级无项目角色：请先用 org.route action=projects 查项目，'
+                . '并在 dispatch/escalate 参数里带 project_id 或 project 名称）'];
         }
 
         // 递归深度：来源会话若是某任务的实例会话，继承该任务回合深度+1；
@@ -961,6 +968,59 @@ final class TeamDispatchService
         }
     }
 
+    /**
+     * 派单结果转述回合（dispatch-relay-identity §AC-3/AC-4）：
+     * 来源会话空闲时以主持人角色跑一个轻量回合——读 system 回报并第三人称
+     * 转述给用户。skip_mentions 防再派单；kind=dispatch_relay 标记触发指令
+     * 消息供前端隐藏；任何失败静默（转述是增强不是阻断点）。
+     */
+    private function triggerRelayTurn(AgentChatSession $source, AgentTask $task, int $taskId, string $statusText, string $excerpt = ''): void
+    {
+        try {
+            $sm = $this->sessionManager ?? ObjectManager::getInstance(ChatSessionManager::class);
+            // 快队列环境下回流常落在来源回合在途期间——等待排水（6×10s 上限），
+            // 否则转述永远不发、用户只能看到裸 system 回报。排水失败则放弃
+            // （system 消息已在库，前端「协作回流」仍可见，不丢失）。
+            for ($i = 0; $i < 6; $i++) {
+                $act = $sm->sessionActivity($source);
+                $busy = (($act['activity_status'] ?? '') === 'running'
+                    && (int)($act['activity_at'] ?? 0) > 0
+                    && (time() - (int)$act['activity_at']) < 300);
+                if (!$busy) {
+                    break;
+                }
+                sleep(10);
+            }
+            $act = $sm->sessionActivity($source);
+            if (($act['activity_status'] ?? '') === 'running'
+                && (int)($act['activity_at'] ?? 0) > 0
+                && (time() - (int)$act['activity_at']) < 300) {
+                return; // 60s 未排水——放弃转述，回报本身不丢
+            }
+            $assigneeLabel = (string)$task->getData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE);
+            // 回报正文直接嵌入指令——早期版本让模型「见上方系统消息」，
+            // 实测它锚定到原用户消息里的「已排队」占位块（同前缀【团队派单结果】）
+            // 而看不见真正回报。嵌正文后零歧义。
+            $relayPrompt = "【转述指令】派单任务 #{$taskId}（@{$assigneeLabel}，{$statusText}）。"
+                . "以下是该角色真实执行后的回报正文：\n----------\n{$excerpt}\n----------\n"
+                . "请以你的主持人身份用第三人称向用户转述以上回报："
+                . "开头点名这是谁的回报，正文如实转述要点（长回报可适当归纳但不得遗漏关键结论），"
+                . "末尾可补一句你的简要点评或下一步建议。禁止以第一人称扮演该角色，禁止重新派单。";
+            $runtime = $this->runtime ?? ObjectManager::getInstance(AgentRuntimeService::class);
+            $runtime->runTurn([
+                'prompt' => $relayPrompt,
+                'session_id' => (int)$source->getId(),
+                'project_id' => (int)$source->getData(AgentChatSession::schema_fields_PROJECT_ID),
+                'channel' => AgentChatSession::CHANNEL_AGENT,
+                'skip_mentions' => true,
+                'guard_concurrent' => true,
+                'meta_json_extra' => ['kind' => 'dispatch_relay', 'task_id' => $taskId],
+            ]);
+        } catch (\Throwable) {
+            // 并发护栏命中/会话异常等——静默，回报 system 消息已在库不丢失
+        }
+    }
+
     /** 结果回流：来源会话 system 消息 + mention 按 task_id 回填 + 轨迹事件 */
     private function writebackResult(AgentTask $task, int $taskId, int $projectId, AgentRole $role, string $prompt, mixed $result, ?string $error, string $finalStatus): void
     {
@@ -991,6 +1051,12 @@ final class TeamDispatchService
                         '',
                         ['kind' => 'dispatch_result', 'task_id' => $taskId, 'status' => $finalStatus]
                     );
+                    // 转述回合：仅 queue 档——sync/interrupt 结果本就在用户回合上下文
+                    // 内呈现，无需转述；且 sync writeback 发生在用户在途回合内，
+                    // 触发转述会与自己的回合并发冲突、等待循环卡死在途回合。
+                    if ((string)$task->getData(AgentTask::schema_fields_DELIVERY_MODE) === 'queue') {
+                        $this->triggerRelayTurn($source, $task, $taskId, $statusText, $excerpt);
+                    }
                 }
             } catch (\Throwable) {
             }

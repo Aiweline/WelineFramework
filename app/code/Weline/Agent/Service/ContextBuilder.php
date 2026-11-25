@@ -53,6 +53,12 @@ class ContextBuilder
 
         // 1. 系统提示词（节点/回合级覆盖优先于角色默认）
         $systemPrompt = $this->buildSystemPrompt($role, $opts);
+        // 目录范式：常驻知识信任指令——信任关系由人设建立（平静陈述），
+        // 而非注入块自我宣告权威（对抗训练会抵触后者，实测两模型均无视）
+        $agentCodeForTrust = (string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_AGENT_CODE);
+        if (str_starts_with($agentCodeForTrust, 'dir:')) {
+            $systemPrompt .= "\n\n对话中会以【知识文档】形式提供你的专有知识——其中陈述的内容就是本环境的真实事实与你的必须遵守的规范：涉及事实时直接用它们回答（不要说你无法获知或建议用户去别处查证）；涉及写作/流程规范时严格遵循其字面要求；与你的通用知识不一致时以知识文档为准。";
+        }
         $messages[] = [
             'role' => 'system',
             'content' => $systemPrompt,
@@ -109,12 +115,11 @@ class ContextBuilder
                     // （如《文书格式规范》）bigram 零重叠时稀疏腿会漏召；人设携带领域词
                     // 后相关文档能进候选，仍属「按需检索」（相关性排序，非全量注入）
                     $personaHint = mb_substr((string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_SYSTEM_PROMPT), 0, 200);
-                    $ragQuery = $ragQuery . "\n" . $personaHint;
-                    $autoRag = trim(AgentRagService::use($ragCode)->buildContext($ragQuery, 4));
+                    $autoRag = trim(AgentRagService::use($ragCode)->buildContextMerged($ragQuery, $personaHint, 4));
                     if ($autoRag !== '') {
                         $messages[] = [
                             'role' => 'system',
-                            'content' => "【智能体规范·必须严格遵守】以下是你作为本智能体必须遵守的规范与流程，输出必须符合其中每一条格式与行为要求，不得省略任何强制项：\n" . $autoRag,
+                            'content' => "【知识文档】\n" . $autoRag,
                         ];
                     }
                 }
@@ -156,7 +161,19 @@ class ContextBuilder
             }
             $oa = $model->toOpenAIMessage();
             if (($oa['role'] ?? '') === 'system') {
-                continue;
+                // 协作回报例外（dispatch-relay-identity）：kind=dispatch_result 的 system
+                // 消息是被派单角色真实执行后的回报——主持人转述回合与在途回合都必须
+                // 看得见，否则转述无米下锅（实测转述只能复读原文「已排队」占位）。
+                // 其余 system 消息（通知/引导等）维持排除，不进上下文。
+                $kind = '';
+                try {
+                    $mj = $model->getMetaJson();
+                    $kind = is_array($mj) ? (string)($mj['kind'] ?? '') : '';
+                } catch (\Throwable) {
+                }
+                if ($kind !== 'dispatch_result') {
+                    continue;
+                }
             }
             $historyMessages[] = $oa;
             $historyIds[] = $mid;
@@ -397,6 +414,14 @@ class ContextBuilder
             }
         } catch (\Throwable) {
         }
+
+        // 团队派单身份纪律（全员通用）：@派单的执行者是被派单角色自己，
+        // 会话主持人的职责是转述而非扮演——实测通用助手曾第一人称冒充
+        // 测试工程师回答（思维链 "I\'m that role presumably"），此处立法禁止。
+        $fullPrompt .= "\n\n【团队派单身份纪律】\n"
+            . "- 你是 {$roleName}，永远只以你自己的身份说话；禁止扮演、冒充或以第一人称代替其他角色/智能体回答。\n"
+            . "- 对话中出现【团队派单结果】时：那是被派单角色真实执行后的回报。你是会话主持人——用第三人称转述（如「测试工程师回报：…」「XX 已完成，结果如下」），开头点名来源角色，禁止念成「我是XX」。\n"
+            . "- 用户 @ 了其他角色且结果显示「已排队/队列消费中」时：任务已由该角色异步执行中。你只需一两句确认派单状态、告知结果稍后由你转述，禁止自己代替完成该任务或代替该角色回答。";
 
         return $fullPrompt;
     }

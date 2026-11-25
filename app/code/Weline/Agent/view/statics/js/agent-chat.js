@@ -1108,6 +1108,12 @@
                         if (mid > self._lastMsgId) self._lastMsgId = mid;
                     }
                     const mr = String(m.role || '');
+                    // 转述触发指令（dispatch-relay-identity）：内部唤醒消息，不进气泡流
+                    if (mr === 'user' && m.meta_json) {
+                        let rlMeta = null;
+                        try { rlMeta = typeof m.meta_json === 'string' ? JSON.parse(m.meta_json) : m.meta_json; } catch (eRl) { rlMeta = null; }
+                        if (rlMeta && rlMeta.kind === 'dispatch_relay') return;
+                    }
                     // 工具行历史重建（与 openSession 同口径）：不渲染裸 JSON
                     if (mr === 'assistant' && m.tool_calls) {
                         let tcs = null;
@@ -1312,11 +1318,38 @@
         const changed = nextRoleId !== this.roleId;
         this.roleId = nextRoleId;
         this.roleCode = r ? r.code : '';
+        // 项目跟随角色（默认行为）：角色绑定了项目且与当前不同 → 项目选择器跟随切换。
+        // 全局角色（project_id=0）无项目可跟随 → 保持用户当前项目上下文不动。
+        if (r) this.followRoleProject(r);
+        // 智能体跟随角色：手动绑定的任务型智能体在切换角色时回到「默认（跟随角色）」。
+        // 不重置的话旧绑定覆盖新角色行为——用户点了角色但对话行为毫无变化。
+        if (changed && this.agentCode) {
+            this.agentCode = '';
+            if (this.$agent) this.$agent.value = '';
+            if (this.agentPicker && this.agentPicker._syncFromSelect) this.agentPicker._syncFromSelect();
+            try { localStorage.removeItem('agent_chat_agent_code'); } catch (e) {}
+        }
         this.renderWelcomeRole();
         // 会话-角色绑定：开着会话时切换角色 → 切到该角色自己的会话（没有则新会话草稿）
         if (this.sessionId && changed) {
             this.switchToRoleSession(nextRoleId);
         }
+    };
+
+    /* 项目跟随角色：角色 project_id>0 且 ≠ 当前项目 → 同步项目选择器。
+       静默过滤角色列表（角色属目标项目必然幸存，不会反噬当前选择）；
+       项目不在已加载列表（数据未就绪/已删除）→ 放弃跟随，不制造悬空状态。 */
+    AgentChatApp.prototype.followRoleProject = function (role) {
+        var rpid = parseInt(role.project_id, 10) || 0;
+        if (rpid <= 0) return;   // 全局角色：无项目可跟随
+        var cur = parseInt(this.projectId, 10) || 0;
+        if (rpid === cur) return;
+        var known = (this.projects || []).some(function (x) { return parseInt(x.id, 10) === rpid; });
+        if (!known) return;
+        this.projectId = rpid;
+        if (this.$project) this.$project.value = String(rpid);
+        if (this.projectPicker && this.projectPicker._syncFromSelect) this.projectPicker._syncFromSelect();
+        this.applyRoleFilter({ silent: true });
     };
 
     /* 切换智能体 = 打开/新建该角色的会话（OPS switchAgent 对齐）：
@@ -2299,8 +2332,15 @@
     AgentChatApp.prototype.toggleVoiceInput = function () {
         var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         var btn = this.$micBtn, input = this.$input;
-        if (!SR || !btn || !input) return;
+        if (!btn || !input) return;
+        // 服务端录音转写进行中/进行SR识别中 → 再点停止
+        if (this._mediaRec || this._mediaRecStarting) {
+            if (this._mediaRec) { try { this._mediaRec.stop(); } catch (e) {} }
+            return;
+        }
         if (this._voiceRec) { this._voiceRec.stop(); return; }
+        // 已知 SR 不可用或根本不支持 → 直接走服务端转写
+        if (!SR || this._sttServerSide) { this._startServerStt(); return; }
         var self = this;
         var launch = function () {
             var rec = new SR();
@@ -2328,10 +2368,15 @@
             rec.onerror = function (e) {
                 var err = e && e.error;
                 var msg = null;
-                if (err === 'not-allowed' || err === 'service-not-allowed') {
+                if (err === 'not-allowed') {
                     msg = '麦克风权限被拒绝：点击浏览器地址栏左侧的权限图标，允许麦克风后重试';
-                } else if (err === 'network') {
-                    msg = '语音识别服务不可达：浏览器需联网调用语音识别服务，请检查网络或代理设置后重试';
+                } else if (err === 'network' || err === 'service-not-allowed') {
+                    // 浏览器语音识别服务不可达/被禁 → 自动切服务端录音转写
+                    self._sttServerSide = true;
+                    self.appendMessage('system', '浏览器语音识别不可用（' + (err === 'network' ? '识别服务不可达' : '识别服务被禁用') + '），已切换录音转写模式', { meta: '语音输入' });
+                    done();
+                    setTimeout(function () { self._startServerStt(); }, 300);
+                    return;
                 } else if (err === 'audio-capture') {
                     msg = '未检测到麦克风设备，请检查系统音频输入设置';
                 } else if (err === 'no-speech') {
@@ -2357,6 +2402,113 @@
         } else {
             launch();
         }
+    };
+
+    /* 服务端录音转写：MediaRecorder 录音 → POST /chat/transcribe → 文本回填输入框。
+       触发场景：浏览器不支持 Web Speech API、SR 报 network/service-not-allowed，
+       或用户上次已切到本模式（_sttServerSide 记忆，避免每次先空等 SR 失败）。 */
+    AgentChatApp.prototype._startServerStt = function () {
+        var self = this, btn = this.$micBtn, input = this.$input;
+        if (!btn || !input) return;
+        if (this._mediaRec || this._mediaRecStarting) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+            this.appendMessage('system', '当前浏览器不支持录音转写，请使用最新版 Chrome/Edge/Safari', { meta: '语音输入' });
+            return;
+        }
+        this._mediaRecStarting = true;
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+            self._mediaRecStarting = false;
+            if (self._mediaRec || self._voiceRec) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+            var mime = '';
+            ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].forEach(function (m) {
+                if (!mime && MediaRecorder.isTypeSupported(m)) mime = m;
+            });
+            var rec;
+            try {
+                rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+            } catch (e) {
+                stream.getTracks().forEach(function (t) { t.stop(); });
+                self.appendMessage('system', '录音初始化失败：' + e.message, { meta: '语音输入' });
+                return;
+            }
+            self._mediaStream = stream;
+            self._mediaRec = rec;
+            var chunks = [];
+            rec.ondataavailable = function (e) { if (e.data && e.data.size > 0) chunks.push(e.data); };
+            rec.onstop = function () {
+                stream.getTracks().forEach(function (t) { t.stop(); });
+                self._mediaRec = null;
+                self._mediaStream = null;
+                btn.classList.remove('ac-rec');
+                btn.title = '语音输入';
+                var type = rec.mimeType || mime || 'audio/webm';
+                var blob = new Blob(chunks, { type: type });
+                if (!blob.size) {
+                    self.appendMessage('system', '未录到音频内容，请重试', { meta: '语音输入' });
+                    return;
+                }
+                self._transcribeBlob(blob, input);
+            };
+            try {
+                rec.start();
+            } catch (e) {
+                self._mediaRec = null;
+                stream.getTracks().forEach(function (t) { t.stop(); });
+                self.appendMessage('system', '录音启动失败：' + e.message, { meta: '语音输入' });
+                return;
+            }
+            btn.classList.add('ac-rec');
+            btn.title = '录音中，点击停止并转写';
+        }).catch(function (err) {
+            self._mediaRecStarting = false;
+            var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+            self.appendMessage('system', denied
+                ? '麦克风权限被拒绝：点击浏览器地址栏左侧的权限图标，允许麦克风后重试'
+                : '无法访问麦克风：' + ((err && err.message) || '设备不可用'), { meta: '语音输入' });
+        });
+    };
+
+    /* blob → base64 → POST 转写 → 回填输入框（不自动发送，用户校对后发） */
+    AgentChatApp.prototype._transcribeBlob = function (blob, input) {
+        var self = this, btn = this.$micBtn;
+        btn.classList.add('ac-rec');
+        btn.title = '转写中…';
+        var reader = new FileReader();
+        reader.onload = function () {
+            var dataUrl = String(reader.result || '');
+            var comma = dataUrl.indexOf(',');
+            var b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+            var type = (blob.type || '').toLowerCase();
+            var fmt = type.indexOf('mp4') >= 0 || type.indexOf('m4a') >= 0 ? 'mp4'
+                : (type.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
+            apiPost(self.apiBase + '/transcribe', { audio_base64: b64, format: fmt }).then(function (res) {
+                btn.classList.remove('ac-rec');
+                btn.title = '语音输入';
+                if (res && res.success && res.data && res.data.text) {
+                    var txt = String(res.data.text).trim();
+                    if (txt) {
+                        var cur = (input.value || '').trim();
+                        input.value = cur ? cur + ' ' + txt : txt;
+                        input.dispatchEvent(new Event('input'));
+                        input.focus();
+                    } else {
+                        self.appendMessage('system', '未识别到语音内容，请重试', { meta: '语音输入' });
+                    }
+                } else {
+                    self.appendMessage('system', '语音转写失败：' + ((res && res.msg) || '未知错误'), { meta: '语音输入' });
+                }
+            }).catch(function () {
+                btn.classList.remove('ac-rec');
+                btn.title = '语音输入';
+                self.appendMessage('system', '语音转写请求失败，请检查网络后重试', { meta: '语音输入' });
+            });
+        };
+        reader.onerror = function () {
+            btn.classList.remove('ac-rec');
+            btn.title = '语音输入';
+            self.appendMessage('system', '音频读取失败，请重试', { meta: '语音输入' });
+        };
+        reader.readAsDataURL(blob);
     };
 
     /* 剪贴板中的图片文件 → 待发队列（非图片内容不拦截，走默认粘贴） */
@@ -3122,6 +3274,13 @@
                         if (mid0 > self._lastMsgId) self._lastMsgId = mid0;
                         if (mid0 > 0) self._pollAppendIds[mid0] = true;
                         self.appendChoiceCard(msgMeta, { messageId: mid0 });
+                        return;
+                    }
+                    // 转述触发指令（dispatch-relay-identity）：内部唤醒消息，不进气泡流
+                    if (role === 'user' && msgMeta && msgMeta.kind === 'dispatch_relay') {
+                        const midRl = parseInt(m.message_id || 0, 10) || 0;
+                        if (midRl > self._lastMsgId) self._lastMsgId = midRl;
+                        if (midRl > 0) self._pollAppendIds[midRl] = true;
                         return;
                     }
                     if (role === 'user' && msgMeta && Array.isArray(msgMeta.images) && msgMeta.images.length) {
@@ -4799,9 +4958,20 @@
         stream.addEventListener('iteration', onPayload(function (p) {
             self.appendEvent('dispatch', { text: '🔁 ' + (p.iteration || '?') + '/' + (p.max || '?') });
         }));
+        // agent_status 是瞬态状态（如「正在调用 AI...」每轮迭代都会发）——原地更新同一行，
+        // 不追加新行，否则一次工具循环会刷屏 N 条重复状态且永久残留在消息流里
+        self._agentStatusRow = null;
         stream.addEventListener('agent_status', onPayload(function (p) {
             const msg = p.message || p.status || '';
-            if (msg) self.appendEvent('agent', { text: String(msg) });
+            if (!msg) return;
+            const row = self._agentStatusRow;
+            if (row && row.isConnected) {
+                const body = row.querySelector('span:last-child') || row.lastChild;
+                if (body) body.textContent = String(msg);
+                self.scrollBottom();
+                return;
+            }
+            self._agentStatusRow = self.appendEvent('agent', { text: String(msg) });
         }));
         stream.addEventListener('chunk', onPayload(function (p) {
             const chunk = p.chunk || '';
