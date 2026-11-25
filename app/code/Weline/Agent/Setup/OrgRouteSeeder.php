@@ -20,8 +20,26 @@ final class OrgRouteSeeder
     public const SKILL_CODE = 'org.route';
     private const SKILL_CLASS = 'Weline\\Agent\\Skill\\OrgRouteSkill';
 
+    /**
+     * schema 事实源是技能类本身——这里仅作「类不可加载」时的兜底快照。
+     * 历史教训：此副本曾冻结漂移两轮（缺 deliverable_get/projects），
+     * 模型侧 schema 现已类优先（SkillPackageManager::resolveEffectiveParameters），
+     * 本方法只服务 DB 注册行的展示一致性。
+     */
     private static function skillParameters(): array
     {
+        if (class_exists(self::SKILL_CLASS)) {
+            try {
+                $instance = \Weline\Framework\Manager\ObjectManager::getInstance(self::SKILL_CLASS);
+                if ($instance instanceof \Weline\Agent\Interface\SkillInterface) {
+                    $params = $instance->getParameters();
+                    if (is_array($params) && $params !== []) {
+                        return $params;
+                    }
+                }
+            } catch (\Throwable) {
+            }
+        }
         return [
             'type' => 'object',
             'properties' => [
@@ -84,6 +102,12 @@ final class OrgRouteSeeder
             return;
         }
         $dirty = false;
+        // schema/描述漂移自愈：DB 快照与类不一致时刷新为类版本
+        $freshParams = json_encode(self::skillParameters(), JSON_UNESCAPED_UNICODE);
+        if ((string)$skill->getData(AgentSkill::schema_fields_PARAMETERS) !== $freshParams) {
+            $skill->setData(AgentSkill::schema_fields_PARAMETERS, $freshParams);
+            $dirty = true;
+        }
         if ((string)$skill->getData(AgentSkill::schema_fields_CLASS_NAME) !== self::SKILL_CLASS) {
             $skill->setData(AgentSkill::schema_fields_CLASS_NAME, self::SKILL_CLASS);
             $dirty = true;

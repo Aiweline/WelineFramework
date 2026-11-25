@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Weline\Agent\Service;
 
+use Weline\Agent\Interface\SkillInterface;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentSkill;
+use Weline\Framework\Manager\ObjectManager;
 
 class SkillPackageManager
 {
@@ -64,7 +66,10 @@ class SkillPackageManager
         $tools = [];
 
         foreach ($skills as $skill) {
-            $parameters = $skill->getParameters();
+            // schema 单一事实源是技能类：DB parameters/description 只是注册快照，
+            // 类迭代后快照漂移会让模型永远看不见新动作（org.route 实测漂移过两轮）。
+            // class_name 可解析时以类为准，无类技能（API 包安装型）回落 DB 快照。
+            $parameters = $this->resolveEffectiveParameters($skill);
             if (!is_array($parameters) || empty($parameters)) {
                 $parameters = [
                     'type' => 'object',
@@ -74,12 +79,67 @@ class SkillPackageManager
 
             $tools[] = [
                 'name' => (string)$skill->getData(AgentSkill::schema_fields_CODE),
-                'description' => (string)($skill->getData(AgentSkill::schema_fields_DESCRIPTION) ?? ''),
+                'description' => $this->resolveEffectiveDescription($skill),
                 'parameters' => $parameters,
             ];
         }
 
         return $tools;
+    }
+
+    /** 类优先解析有效 schema；无类/类异常回落 DB 快照 */
+    private function resolveEffectiveParameters(AgentSkill $skill): array
+    {
+        $instance = $this->resolveSkillInstance($skill);
+        if ($instance instanceof SkillInterface) {
+            try {
+                $params = $instance->getParameters();
+                if (is_array($params) && $params !== []) {
+                    return $params;
+                }
+            } catch (\Throwable) {
+            }
+        }
+        return $skill->getParameters();
+    }
+
+    /** 类优先解析有效描述；无类/空描述回落 DB 快照 */
+    private function resolveEffectiveDescription(AgentSkill $skill): string
+    {
+        $instance = $this->resolveSkillInstance($skill);
+        if ($instance instanceof SkillInterface) {
+            try {
+                $desc = trim((string)$instance->getDescription());
+                if ($desc !== '') {
+                    return $desc;
+                }
+            } catch (\Throwable) {
+            }
+        }
+        return (string)($skill->getData(AgentSkill::schema_fields_DESCRIPTION) ?? '');
+    }
+
+    /** class_name → 技能实例（不可解析返回 null）；按类名静态缓存避免回合内重复构造 */
+    private function resolveSkillInstance(AgentSkill $skill): ?SkillInterface
+    {
+        static $pool = [];
+        $class = trim((string)$skill->getData(AgentSkill::schema_fields_CLASS_NAME));
+        if ($class === '' || !class_exists($class)) {
+            return null;
+        }
+        if (array_key_exists($class, $pool)) {
+            return $pool[$class];
+        }
+        $instance = null;
+        try {
+            $candidate = ObjectManager::getInstance($class);
+            if ($candidate instanceof SkillInterface) {
+                $instance = $candidate;
+            }
+        } catch (\Throwable) {
+        }
+        $pool[$class] = $instance;
+        return $instance;
     }
 
     public function install(array $skillData): AgentSkill

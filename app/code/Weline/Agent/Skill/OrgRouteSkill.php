@@ -49,7 +49,7 @@ class OrgRouteSkill implements SkillInterface
 
     public function getDescription(): string
     {
-        return (string)__('组织协作路由：查看组织位置(chart)、向直属下属派单(dispatch)、向上级反馈决策(escalate)、登记/查询项目交付物(deliverable_register/deliverable_list)');
+        return (string)__('组织协作路由：查看组织位置(chart)、向直属下属派单(dispatch)、向上级反馈决策(escalate)、登记/查询项目交付物(deliverable_register/deliverable_list)、按名查项目(projects——会话未绑定项目时先这里拿 project_id)');
     }
 
     public function getCategory(): string
@@ -64,7 +64,7 @@ class OrgRouteSkill implements SkillInterface
             'properties' => [
                 'action' => [
                     'type' => 'string',
-                    'enum' => ['chart', 'dispatch', 'escalate', 'deliverable_register', 'deliverable_list', 'deliverable_get'],
+                    'enum' => ['chart', 'dispatch', 'escalate', 'deliverable_register', 'deliverable_list', 'deliverable_get', 'projects'],
                     'description' => (string)__('操作类型'),
                 ],
                 'role_code' => ['type' => 'string', 'description' => (string)__('dispatch 目标角色 code（必须是你的直属下属，chart 可查）')],
@@ -80,7 +80,9 @@ class OrgRouteSkill implements SkillInterface
                 'path' => ['type' => 'string', 'description' => (string)__('交付物文件路径')],
                 'status' => ['type' => 'string', 'description' => (string)__('deliverable_list 筛选状态：draft/review/approved/published/archived')],
                 'deliverable_id' => ['type' => 'integer', 'description' => (string)__('deliverable_get 交付物ID（deliverable_list 返回的 deliverable_id）')],
-                'project_id' => ['type' => 'integer', 'description' => (string)__('项目ID（可选，缺省用会话/流程绑定项目）')],
+                'project_id' => ['type' => 'integer', 'description' => (string)__('项目ID（可选，缺省用会话/流程绑定项目；不知道ID时先 action=projects 按名查）')],
+                'project' => ['type' => 'string', 'description' => (string)__('项目名称/项目key（可选，自动解析为 project_id——不知道数字ID时直接传名字）')],
+                'query' => ['type' => 'string', 'description' => (string)__('projects 动作：按名称/key/workdir 模糊过滤（可选，缺省列全部活跃项目）')],
             ],
             'required' => ['action'],
         ];
@@ -123,6 +125,7 @@ class OrgRouteSkill implements SkillInterface
             'deliverable_register' => $this->actionDeliverableRegister($params, $context),
             'deliverable_list' => $this->actionDeliverableList($params, $context),
             'deliverable_get' => $this->actionDeliverableGet($params, $context),
+            'projects' => $this->actionProjects($params),
             default => SkillResult::error('未知 action: ' . $action),
         };
     }
@@ -283,7 +286,7 @@ class OrgRouteSkill implements SkillInterface
     {
         $projectId = $this->resolveProjectId($params, $context);
         if ($projectId <= 0) {
-            return SkillResult::error('无法确定项目ID：会话未绑定项目且未传 project_id');
+            return SkillResult::error('无法确定项目ID：会话未绑定项目且未传 project_id——先 action=projects 按名称查项目拿 ID（或直接传 project=项目名）');
         }
         $data = [
             'name' => (string)($params['name'] ?? ''),
@@ -317,7 +320,7 @@ class OrgRouteSkill implements SkillInterface
     {
         $projectId = $this->resolveProjectId($params, $context);
         if ($projectId <= 0) {
-            return SkillResult::error('无法确定项目ID：会话未绑定项目且未传 project_id');
+            return SkillResult::error('无法确定项目ID：会话未绑定项目且未传 project_id——先 action=projects 按名称查项目拿 ID（或直接传 project=项目名）');
         }
         $status = trim((string)($params['status'] ?? ''));
         try {
@@ -356,11 +359,106 @@ class OrgRouteSkill implements SkillInterface
 
     /* ================= 项目解析 ================= */
 
+    /**
+     * 项目目录查询（projects 动作）：活跃项目名录，支持名称/key/workdir 模糊过滤。
+     * 无需会话项目绑定——个人会话（无项目）的 agent 靠它把「长安汉服」这样的人话
+     * 解析成 project_id，再驱动 deliverable_list 等需要项目上下文的动作。
+     */
+    private function actionProjects(array $params): SkillResult
+    {
+        $query = mb_strtolower(trim((string)($params['query'] ?? '')));
+        $out = [];
+        try {
+            $rows = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentProject::class))
+                ->reset()->clearQuery()
+                ->where(\Weline\Agent\Model\AgentProject::schema_fields_STATUS, \Weline\Agent\Model\AgentProject::STATUS_ACTIVE)
+                ->order(\Weline\Agent\Model\AgentProject::schema_fields_PROJECT_ID, 'ASC')
+                ->limit(100)
+                ->select()->fetchArray();
+            foreach ((array)$rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $pid = (int)($row[\Weline\Agent\Model\AgentProject::schema_fields_PROJECT_ID] ?? 0);
+                $name = (string)($row[\Weline\Agent\Model\AgentProject::schema_fields_NAME] ?? '');
+                $key = (string)($row[\Weline\Agent\Model\AgentProject::schema_fields_PROJECT_KEY] ?? '');
+                $workdir = (string)($row[\Weline\Agent\Model\AgentProject::schema_fields_WORKDIR] ?? '');
+                if ($pid <= 0) {
+                    continue;
+                }
+                if ($query !== '') {
+                    $hay = mb_strtolower($name . ' ' . $key . ' ' . $workdir);
+                    if (!str_contains($hay, $query)) {
+                        continue;
+                    }
+                }
+                $out[] = [
+                    'project_id' => $pid,
+                    'name' => $name,
+                    'project_key' => $key,
+                    'workdir' => $workdir,
+                ];
+            }
+        } catch (\Throwable $e) {
+            return SkillResult::error('项目查询失败: ' . $e->getMessage());
+        }
+        return SkillResult::success([
+            'count' => count($out),
+            'projects' => $out,
+            'note' => count($out) > 0
+                ? '用 project_id 或 project=名称 调用 deliverable_list 等动作'
+                : '无匹配项目——换关键词或缺省 query 列全部',
+        ]);
+    }
+
+    /** 按名称/key 解析项目ID：精确（name/key）优先，退化为唯一模糊命中；多义/无命中返回 0 */
+    private function findProjectIdByName(string $name): int
+    {
+        try {
+            $rows = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentProject::class))
+                ->reset()->clearQuery()
+                ->where(\Weline\Agent\Model\AgentProject::schema_fields_STATUS, \Weline\Agent\Model\AgentProject::STATUS_ACTIVE)
+                ->limit(100)
+                ->select()->fetchArray();
+            $fuzzy = [];
+            foreach ((array)$rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $pid = (int)($row[\Weline\Agent\Model\AgentProject::schema_fields_PROJECT_ID] ?? 0);
+                $pname = (string)($row[\Weline\Agent\Model\AgentProject::schema_fields_NAME] ?? '');
+                $pkey = (string)($row[\Weline\Agent\Model\AgentProject::schema_fields_PROJECT_KEY] ?? '');
+                if ($pid <= 0) {
+                    continue;
+                }
+                if (strcasecmp($pname, $name) === 0 || strcasecmp($pkey, $name) === 0) {
+                    return $pid;
+                }
+                if (mb_strpos($pname, $name) !== false || mb_strpos($pkey, $name) !== false) {
+                    $fuzzy[$pid] = true;
+                }
+            }
+            if (count($fuzzy) === 1) {
+                return (int)array_key_first($fuzzy);
+            }
+        } catch (\Throwable) {
+        }
+        return 0;
+    }
+
     private function resolveProjectId(array $params, SkillContext $context): int
     {
         $pid = (int)($params['project_id'] ?? 0);
         if ($pid > 0) {
             return $pid;
+        }
+        // project 名称/key 直传自动解析（个人会话无绑定时的主路径——agent 不知 ID 只知名）
+        $pname = trim((string)($params['project'] ?? ''));
+        if ($pname !== '') {
+            $found = $this->findProjectIdByName($pname);
+            if ($found > 0) {
+                return $found;
+            }
         }
         try {
             $pid = (int)$context->getSession()->getData(AgentChatSession::schema_fields_PROJECT_ID);
