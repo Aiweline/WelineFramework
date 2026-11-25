@@ -143,19 +143,28 @@ moduleDescribe(test, MODULE, '计划 Price cleared Cart/Checkout 闸门', () => 
       expect(probe.__no_operation, 'cart 资源必须提供 summary').toBeUndefined();
       await runResourceApi(page, 'cart', 'clear');
 
+      const keepResult = { keepBusinessResult: true, silent: true };
+
+      // 游客加购需要 guest_token（cart_guest_token_required）。
+      const tokenRes = await runResourceApi(page, 'cart', 'issueGuestToken', {}, keepResult);
+      const guestToken = String(
+        (tokenRes && (tokenRes.guest_token || (tokenRes.data && tokenRes.data.guest_token))) || '',
+      );
+      expect(guestToken, 'issueGuestToken 必须返回 guest_token').not.toBe('');
+
       const addParams = {
-        product_id: fixture.product_id,
-        offer_id: fixture.offer_id,
+        provider_code: fixture.provider_code,
+        global_offer_uuid: fixture.offer_uuid,
+        legacy_product_id: fixture.product_id,
         website_id: fixture.website_id,
-        store_id: fixture.store_id,
+        website_code: fixture.website_code,
+        store_code: fixture.store_code,
+        channel_code: fixture.channel_code,
+        store_mode: fixture.store_mode,
         currency: fixture.currency,
         qty: 1,
-        name: fixture.name,
-        sku: fixture.sku,
-        price: fixture.price,
+        guest_token: guestToken,
       };
-
-      const keepResult = { keepBusinessResult: true, silent: true };
 
       const blocked = await runResourceApi(page, 'cart', 'add', addParams, keepResult);
       expect(blocked.__error, `cart.add 不应抛 JS 异常：${JSON.stringify(blocked)}`).toBeUndefined();
@@ -176,11 +185,17 @@ moduleDescribe(test, MODULE, '计划 Price cleared Cart/Checkout 闸门', () => 
       expect(isSuccess(allowed), `恢复父价后必须成功：${JSON.stringify(allowed)}`).toBeTruthy();
 
       const fake = await runResourceApi(page, 'cart', 'add', {
-        product_id: 990001,
+        provider_code: 'product',
+        global_offer_uuid: fixture.fake_offer_uuid,
+        legacy_product_id: 990001,
+        website_id: fixture.website_id,
+        website_code: fixture.website_code,
+        store_code: fixture.store_code,
+        channel_code: fixture.channel_code,
+        store_mode: fixture.store_mode,
+        currency: fixture.currency,
         qty: 1,
-        name: 'E2E Fake Snapshot Compat',
-        sku: 'E2E-FAKE-P2A06',
-        price: 1.23,
+        guest_token: guestToken,
       }, keepResult);
       expect(isSuccess(fake), `无 Offer 假 product_id 仍应可加购：${JSON.stringify(fake)}`).toBeTruthy();
 
@@ -203,6 +218,7 @@ moduleDescribe(test, MODULE, '计划 Price cleared Cart/Checkout 闸门', () => 
 
       const placeParams = {
         guest_email: 'e2e.p2a06.checkout@example.test',
+        guest_token: guestToken,
         shipping_method: 'e2e_dummy_shipping',
         payment_method: 'e2e_dummy_payment',
         shipping_address: {
