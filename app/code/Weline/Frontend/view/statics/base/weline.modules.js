@@ -339,7 +339,7 @@
         },
         youMayLike: {
             origin_paths: ["app/code/Weline/Product/view/statics/js/widgets/you-may-like.js"],
-            paths: ["Weline_Product::js/widgets/you-may-like.js"],
+            paths: ["Weline_Product::js/widgets/you-may-like.js?v=20261125-hydrate-cards1"],
             globalVar: null,
             description: "猜你喜欢轮播/网格"
         },
@@ -377,7 +377,7 @@
         },
         recentlyViewed: {
             origin_paths: ["app/code/Weline/RecentlyViewed/view/statics/js/widgets/recently-viewed.js"],
-            paths: ["Weline_RecentlyViewed::js/widgets/recently-viewed.js"],
+            paths: ["Weline_RecentlyViewed::js/widgets/recently-viewed.js?v=20261125-hydrate-cards1"],
             globalVar: null,
             description: "最近浏览轮播/网格"
         },
@@ -552,18 +552,25 @@
             description: "商品卡对比/快速查看/对比栏"
         },
         agentChat: {
-            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-chat.js?v=20261201-agent-chat-4"],
-            paths: ["Weline_Agent::js/agent-chat.js?v=20261201-agent-chat-4"],
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-tree-select.js?v=20261219-tree-select-2", "app/code/Weline/Agent/view/statics/js/agent-chat.js?v=20261219-agent-chat-52"],
+            paths: ["Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-tree-select.js?v=20261219-tree-select-2", "Weline_Agent::js/agent-chat.js?v=20261219-agent-chat-52"],
             globalVar: null,
             load: "eager",
             description: "通用智能体聊天页"
         },
         agentFlow: {
-            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-flow.js?v=20261203-agent-flow-6"],
-            paths: ["Weline_Agent::js/agent-flow.js?v=20261203-agent-flow-6"],
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-flow.js?v=20261219-agent-flow-26"],
+            paths: ["Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-flow.js?v=20261219-agent-flow-26"],
             globalVar: null,
             load: "eager",
             description: "可视化角色流程编辑/运行页"
+        },
+        agentTeam: {
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-team.js?v=20261225-agent-team-7"],
+            paths: ["Weline_Agent::js/agent-team.js?v=20261225-agent-team-7"],
+            globalVar: null,
+            load: "eager",
+            description: "团队平台页（组织/项目/任务/监控/流程/产出）"
         },
         affiliateAccount: {
             origin_paths: ["app/code/Weline/Affiliate/view/statics/js/affiliate-account.js"],

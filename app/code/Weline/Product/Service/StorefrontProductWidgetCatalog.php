@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\Product\Service;
 
+use Weline\Currency\Helper\CurrencySymbol;
 use Weline\Framework\Context;
 use Weline\Framework\Cache\Service\StorefrontScopeHotCache;
 use Weline\Framework\Manager\ObjectManager;
@@ -1168,6 +1169,14 @@ final class StorefrontProductWidgetCatalog
             && !$quoteOnly
             && $priceMinor > 0;
 
+        // 客户端水合卡（you-may-like/recently-viewed）唯一价格权威：与 SSR
+        // product-card.phtml / ProductCardRenderer::normalizeProduct 同走
+        // CurrencySymbol::formatAmount，禁前端自建符号表；无价/询价给空串
+        $formattedPrice = '';
+        if (!$quoteOnly && empty($offer['currency_unavailable']) && $price > 0) {
+            $formattedPrice = CurrencySymbol::formatAmount($price, $currency);
+        }
+
         return [
             'id' => $productId,
             'product_id' => $productId,
@@ -1180,6 +1189,7 @@ final class StorefrontProductWidgetCatalog
             'price' => $price,
             'original_price' => $originalPrice,
             'currency' => $currency,
+            'formatted_price' => $formattedPrice,
             'sku' => trim((string)($offer['sku'] ?? '')),
             'has_deal' => $hasDeal,
             'campaign_label' => $campaignLabel,

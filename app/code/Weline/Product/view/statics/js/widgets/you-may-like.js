@@ -62,6 +62,11 @@
     return mount + '/' + path;
   }
 
+  // Markup mirrors the canonical server card (partials/product-card.phtml):
+  // .weline-product-card > .wpc-media.w-frame > a.wpc-media-link > img.wpc-image
+  //                      + .wpc-body > .wpc-title + .wpc-price.
+  // The widget bundle only styles that structure — diverging classes render
+  // unstyled (natural-size images overflow the grid track, 2026-11-25 prod).
   function cardHtml(card, cardClass) {
     var id = parseInt(card && (card.id || card.product_id), 10) || 0;
     if (id <= 0) {
@@ -70,18 +75,27 @@
     var url = storefrontProductHref(card, id);
     var name = String((card && card.name) || '');
     var image = String((card && (card.image || card.thumbnail)) || '');
+    var fallback = String((card && card.image_fallback) || '');
     var priceLabel = formatCardPrice(card);
     var priceHtml = priceLabel !== ''
-      ? '<span class="wym-hydrate-price">' + esc(priceLabel) + '</span>'
+      ? '<div class="wpc-price"><span class="wpc-price-now">' + esc(priceLabel) + '</span></div>'
+      : '';
+    var imageHtml = image !== ''
+      ? '<img src="' + esc(image) + '" alt="' + esc(name) + '" class="wpc-image" width="800" height="800" loading="lazy" decoding="async" data-storefront-img' +
+        (fallback !== '' ? ' data-fallback="' + esc(fallback) + '"' : '') + '>'
       : '';
     return (
-      '<a class="wpc-listing-card ' + cardClass + ' wym-hydrate-card" href="' + esc(url) + '" data-product-id="' + id + '">' +
-        '<span class="wym-hydrate-media">' +
-          (image ? '<img src="' + esc(image) + '" alt="' + esc(name) + '" loading="lazy">' : '') +
-        '</span>' +
-        '<span class="wym-hydrate-name">' + esc(name) + '</span>' +
-        priceHtml +
-      '</a>'
+      '<article class="weline-product-card product-card density-standard ' + cardClass + ' wym-hydrate-card" data-product-id="' + id + '">' +
+        '<div class="wpc-media w-frame" data-ratio="1" data-fit="cover">' +
+          '<a class="wpc-media-link" href="' + esc(url) + '" aria-label="' + esc(name) + '">' +
+            imageHtml +
+          '</a>' +
+        '</div>' +
+        '<div class="wpc-body">' +
+          '<h3 class="wpc-title w-lines" data-lines="2"><a href="' + esc(url) + '">' + esc(name) + '</a></h3>' +
+          priceHtml +
+        '</div>' +
+      '</article>'
     );
   }
 

@@ -22,7 +22,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     youMayLike: {
         paths: [
-            "Weline_Product::js/widgets/you-may-like.js"
+            "Weline_Product::js/widgets/you-may-like.js?v=20261125-hydrate-cards1"
         ],
         globalVar: null,
         description: "猜你喜欢轮播/网格"

@@ -157,6 +157,9 @@
       : '';
   }
 
+  // Markup mirrors the canonical server card (Weline_Product partials/product-card.phtml):
+  // the widget bundle only styles that structure — diverging classes render
+  // unstyled (natural-size images overflow the track, 2026-11-25 prod).
   function cardHtml(card) {
     var id = parseInt(card && (card.id || card.product_id), 10) || 0;
     if (id <= 0) {
@@ -165,18 +168,27 @@
     var url = String((card && card.url) || ('/product/' + id));
     var name = String((card && card.name) || '');
     var image = String((card && (card.image || card.thumbnail)) || '');
+    var fallback = String((card && card.image_fallback) || '');
     var priceLabel = formatCardPrice(card);
     var priceHtml = priceLabel !== ''
-      ? '<span class="wrv-hydrate-price">' + esc(priceLabel) + '</span>'
+      ? '<div class="wpc-price"><span class="wpc-price-now">' + esc(priceLabel) + '</span></div>'
+      : '';
+    var imageHtml = image !== ''
+      ? '<img src="' + esc(image) + '" alt="' + esc(name) + '" class="wpc-image" width="800" height="800" loading="lazy" decoding="async" data-storefront-img' +
+        (fallback !== '' ? ' data-fallback="' + esc(fallback) + '"' : '') + '>'
       : '';
     return (
-      '<a class="wpc-listing-card wrv-card wrv-hydrate-card" href="' + esc(url) + '" data-product-id="' + id + '">' +
-        '<span class="wrv-hydrate-media">' +
-          (image ? '<img src="' + esc(image) + '" alt="' + esc(name) + '" loading="lazy">' : '') +
-        '</span>' +
-        '<span class="wrv-hydrate-name">' + esc(name) + '</span>' +
-        priceHtml +
-      '</a>'
+      '<article class="weline-product-card product-card density-standard wrv-card wrv-hydrate-card" data-product-id="' + id + '">' +
+        '<div class="wpc-media w-frame" data-ratio="1" data-fit="cover">' +
+          '<a class="wpc-media-link" href="' + esc(url) + '" aria-label="' + esc(name) + '">' +
+            imageHtml +
+          '</a>' +
+        '</div>' +
+        '<div class="wpc-body">' +
+          '<h3 class="wpc-title w-lines" data-lines="2"><a href="' + esc(url) + '">' + esc(name) + '</a></h3>' +
+          priceHtml +
+        '</div>' +
+      '</article>'
     );
   }
 
