@@ -279,6 +279,13 @@ class Upgrade extends CommandAbstract
         } catch (\Throwable $exception) {
             $this->printer->warning(__('静态资源版本目录发布失败（不影响 legacy 树）：') . $exception->getMessage());
         }
+        try {
+            $gc = \Weline\Framework\Deploy\StaticBuildGc::prune($staticRoot);
+            if ($gc['deleted'] !== []) {
+                $this->printer->note(__('静态构建代 GC：删除 %{1} 个旧代', [\count($gc['deleted'])]));
+            }
+        } catch (\Throwable) {
+        }
         $this->printer->success('静态文件部署完毕！');
     }
 

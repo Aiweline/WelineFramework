@@ -97,6 +97,11 @@ final class ThemeStaticRuntimeCompileService
             $report['errors'][] = 'integrity: ' . $error->getMessage();
         }
 
+        try {
+            \Weline\Framework\Deploy\StaticBuildGc::prune($report['static_root']);
+        } catch (\Throwable) {
+        }
+
         return $report;
     }
 }

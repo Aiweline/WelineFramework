@@ -113,9 +113,25 @@ final class StaticAssetHtmlRewriter
             $html,
         ) ?? $html;
 
-        return \preg_replace_callback(
+        $html = \preg_replace_callback(
             '#(url\(\s*["\']?)(/static/[^"\')\s]+)(["\']?\s*\))#i',
             $flat,
+            $html,
+        ) ?? $html;
+
+        return \preg_replace_callback(
+            '#(srcset\s*=\s*["\'])([^"\']*)(["\'])#i',
+            static function (array $match): string {
+                $candidates = \preg_split('/\s*,\s*/', \trim($match[2])) ?: [];
+                foreach ($candidates as &$candidate) {
+                    if (\preg_match('#^(/static/\S+)(\s+.+)?$#', \trim($candidate), $urlMatch) === 1) {
+                        $candidate = StaticBuildId::stablePath($urlMatch[1]) . ($urlMatch[2] ?? '');
+                    }
+                }
+                unset($candidate);
+
+                return $match[1] . \implode(', ', $candidates) . $match[3];
+            },
             $html,
         ) ?? $html;
     }

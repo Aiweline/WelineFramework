@@ -60,7 +60,7 @@ final class StaticBuildPublisher
             }
             $relative = \substr($item->getPathname(), \strlen($root) + 1);
             $relative = \str_replace(DIRECTORY_SEPARATOR, '/', $relative);
-            if (self::isBuildMetadata($relative)) {
+            if (self::isExcludedFromBuild($relative)) {
                 continue;
             }
             $sha = @\hash_file('sha256', $item->getPathname());
@@ -87,7 +87,7 @@ final class StaticBuildPublisher
             }
             $relative = \substr($item->getPathname(), \strlen($root) + 1);
             $relative = \str_replace(DIRECTORY_SEPARATOR, '/', $relative);
-            if (self::isBuildMetadata($relative)) {
+            if (self::isExcludedFromBuild($relative)) {
                 continue;
             }
             $target = $staging . '/' . \str_replace('/', DIRECTORY_SEPARATOR, $relative);
@@ -104,10 +104,19 @@ final class StaticBuildPublisher
         }
     }
 
-    private static function isBuildMetadata(string $relative): bool
+    private static function isExcludedFromBuild(string $relative): bool
     {
-        return $relative === StaticBuildId::MANIFEST
-            || $relative === StaticBuildId::MANIFEST . '.tmp';
+        if ($relative === StaticBuildId::MANIFEST
+            || $relative === StaticBuildId::MANIFEST . '.tmp') {
+            return true;
+        }
+        $base = \basename($relative);
+        return $base === '.DS_Store'
+            || $base === 'Thumbs.db'
+            || $base === 'desktop.ini'
+            || \str_ends_with($base, '.lock')
+            || \str_ends_with($base, '.tmp')
+            || \str_ends_with($base, '.log');
     }
 
     /**
@@ -123,7 +132,7 @@ final class StaticBuildPublisher
                     return true;
                 }
                 $name = $item->getFilename();
-                if (\str_starts_with($name, '.tmp-')) {
+                if (\str_starts_with($name, '.tmp-') || $name === '__MACOSX') {
                     return false;
                 }
                 // 主题更新代次根（pub/static/tu-*）不参与构建哈希与版本树复制。
