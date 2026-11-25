@@ -1512,25 +1512,46 @@ final class CheckoutGroupSubmitService
      */
     private function bucketBySplitKey(array $lines): array
     {
+        // 同一 split_key 下混入多个法务主体时必须拆桶：否则多主体行会被并成
+        // 一个订单、legal_entity 被后者覆盖，绕过 ShippingAllocationService
+        // 的 combo_blocked 校验（仓粒度 split_key=wh:{id} 引入后同仓异主体可合并）。
+        $entitiesBySplit = [];
+        foreach ($lines as $line) {
+            if (!is_array($line) || !(bool) ($line['requires_shipping'] ?? true)) {
+                continue;
+            }
+            $split = trim((string) ($line['split_key'] ?? 'default')) ?: 'default';
+            $entity = trim((string) ($line['legal_entity'] ?? 'default')) ?: 'default';
+            $entitiesBySplit[$split][$entity] = true;
+        }
+
         $buckets = [];
         foreach ($lines as $i => $line) {
             $split = trim((string) ($line['split_key'] ?? 'default')) ?: 'default';
-            $buckets[$split] ??= [
-                'split_key' => $split,
+            $requires = (bool) ($line['requires_shipping'] ?? true);
+            $entity = trim((string) ($line['legal_entity'] ?? 'default')) ?: 'default';
+            $bucketKey = $split;
+            if ($requires
+                && isset($entitiesBySplit[$split])
+                && count($entitiesBySplit[$split]) > 1
+            ) {
+                $bucketKey = $split . '|e:' . $entity;
+            }
+            $buckets[$bucketKey] ??= [
+                'split_key' => $bucketKey,
                 'requires_shipping' => false,
                 'legal_entity' => (string) ($line['legal_entity'] ?? 'default'),
                 'items' => [],
                 'subtotal_minor' => 0,
             ];
             if (isset($line['legal_entity'])) {
-                $buckets[$split]['legal_entity'] = (string) $line['legal_entity'];
+                $buckets[$bucketKey]['legal_entity'] = (string) $line['legal_entity'];
             }
             $qty = (int) ($line['qty_minor'] ?? 1);
             $unit = (int) ($line['unit_price_minor'] ?? 0);
             $row = $qty * $unit;
-            $requires = (bool) ($line['requires_shipping'] ?? true);
             $uuid = (string) ($line['line_uuid'] ?? ('line-' . $split . '-' . $i));
-            $buckets[$split]['items'][] = array_merge([
+            $buckets[$bucketKey]['items'][] = array_merge([
                 'line_uuid' => $uuid,
                 'name' => (string) ($line['name'] ?? $uuid),
                 'sku' => (string) ($line['sku'] ?? ''),
@@ -1544,9 +1565,9 @@ final class CheckoutGroupSubmitService
                 'weight_minor' => max(0, (int) ($line['weight_minor'] ?? 0)),
                 'volume_minor' => max(0, (int) ($line['volume_minor'] ?? 0)),
             ], $this->pricingChromeFromLine($line), $this->catalogIdentityFromLine($line));
-            $buckets[$split]['subtotal_minor'] += $row;
+            $buckets[$bucketKey]['subtotal_minor'] += $row;
             if ($requires) {
-                $buckets[$split]['requires_shipping'] = true;
+                $buckets[$bucketKey]['requires_shipping'] = true;
             }
         }
         ksort($buckets);

@@ -856,45 +856,45 @@
                 }
                 return ApiModule;
             },
-            call: async (provider, operation, params, options) => {
+            async call(provider, operation, params, options) {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.call(provider, operation, params, options);
             },
-            graph: async (graph, options) => {
+            async graph(graph, options) {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.graph(graph, options);
             },
-            stream: async (channel, params, options) => {
+            async stream(channel, params, options) {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.stream(channel, params, options);
             },
-            resource: async (provider, optionalMap) => {
+            async resource(provider, optionalMap) {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.resource(provider, optionalMap);
             },
             /**
              * 发送请求
              */
-            request: async (url, options) => {
+            async request(url, options) {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.request(url, options);
             },
-            enableAutoRequests: async () => {
+            async enableAutoRequests() {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.enableAutoRequests();
             },
-            disableAutoRequests: async () => {
+            async disableAutoRequests() {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.disableAutoRequests();
             },
-            bootstrapScope: async () => {
+            async bootstrapScope() {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 if (ApiModule && typeof ApiModule.bootstrapScope === 'function') {
                     return ApiModule.bootstrapScope();
                 }
                 return null;
             },
-            getClient: async () => {
+            async getClient() {
                 const ApiModule = this._promoteFullApi(await moduleLoader.loadModule('api'));
                 return ApiModule.getClient();
             },

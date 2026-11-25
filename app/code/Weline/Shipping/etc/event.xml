@@ -32,4 +32,102 @@
                   shared="true"
                   disabled="false"/>
     </event>
+
+    <!-- 配送配置写后失效 shipping ScopeSharedMemo（L1+L2），否则报价读模型最长陈旧 600s。 -->
+    <event name="Weline_Shipping_Model_Carrier_model_save_after">
+        <observer name="Weline_Shipping::carrier_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_carriers_model_delete_after">
+        <observer name="Weline_Shipping::carrier_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_CarrierRegion_model_save_after">
+        <observer name="Weline_Shipping::carrier_region_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_carrier_regions_model_delete_after">
+        <observer name="Weline_Shipping::carrier_region_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_DestinationRegion_model_save_after">
+        <observer name="Weline_Shipping::destination_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_destination_regions_model_delete_after">
+        <observer name="Weline_Shipping::destination_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_EmbargoRegion_model_save_after">
+        <observer name="Weline_Shipping::embargo_region_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_embargo_regions_model_delete_after">
+        <observer name="Weline_Shipping::embargo_region_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_EmbargoReason_model_save_after">
+        <observer name="Weline_Shipping::embargo_reason_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_embargo_reasons_model_delete_after">
+        <observer name="Weline_Shipping::embargo_reason_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ShippingService_model_save_after">
+        <observer name="Weline_Shipping::service_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_services_model_delete_after">
+        <observer name="Weline_Shipping::service_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ServiceRegion_model_save_after">
+        <observer name="Weline_Shipping::service_region_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_service_regions_model_delete_after">
+        <observer name="Weline_Shipping::service_region_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_RateTemplate_model_save_after">
+        <observer name="Weline_Shipping::rate_template_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_rate_templates_model_delete_after">
+        <observer name="Weline_Shipping::rate_template_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ShippingProfile_model_save_after">
+        <observer name="Weline_Shipping::profile_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_profiles_model_delete_after">
+        <observer name="Weline_Shipping::profile_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ShippingProfileService_model_save_after">
+        <observer name="Weline_Shipping::profile_service_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_profile_services_model_delete_after">
+        <observer name="Weline_Shipping::profile_service_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ShippingAddress_model_save_after">
+        <observer name="Weline_Shipping::address_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_addresses_model_delete_after">
+        <observer name="Weline_Shipping::address_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_WarehouseShippingOrigin_model_save_after">
+        <observer name="Weline_Shipping::warehouse_origin_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_warehouse_origins_model_delete_after">
+        <observer name="Weline_Shipping::warehouse_origin_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_FreeShippingRule_model_save_after">
+        <observer name="Weline_Shipping::free_rule_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_free_shipping_rules_model_delete_after">
+        <observer name="Weline_Shipping::free_rule_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ShippingSurchargeRule_model_save_after">
+        <observer name="Weline_Shipping::surcharge_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_surcharge_rules_model_delete_after">
+        <observer name="Weline_Shipping::surcharge_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_ShippingSeasonalRule_model_save_after">
+        <observer name="Weline_Shipping::seasonal_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_seasonal_rules_model_delete_after">
+        <observer name="Weline_Shipping::seasonal_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="Weline_Shipping_Model_Region_model_save_after">
+        <observer name="Weline_Shipping::region_save_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
+    <event name="w_shipping_regions_model_delete_after">
+        <observer name="Weline_Shipping::region_delete_cache" instance="Weline\Shipping\Observer\ShippingConfigCacheObserver" delivery="sync" failure="isolated" sort="90" shared="true" disabled="false"/>
+    </event>
 </config>
