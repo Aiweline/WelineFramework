@@ -46,6 +46,21 @@ final class GlobalRegion
         if ($region === '' || !\in_array($region, GlobalRegionSourceRewriter::REGIONS, true)) {
             return '';
         }
+        // 全局区是店面契约：后台布局在编译期同样会被改写器注入区域锚点
+        // （view/tpl/backend_* 产物里能看到 01-banner_global-region_body_end），
+        // 渲染期必须按请求区域兜底返回空，否则 consentBanner 等店面部件
+        // 会带着 data-weline-load 水合进后台 DOM（/Weline/Backend/... 404）。
+        // 只信请求级信号；State::$is_backend 是进程级静态量，FPC 预热等
+        // 跨请求渲染场景会拿到上一请求的残留值，故不取。
+        try {
+            if ((bool)\Weline\Framework\Env\WelineEnv::get('is_backend', false)
+                || (bool)\Weline\Framework\Env\WelineEnv::get('route.is_backend', false)
+                || \Weline\Framework\Runtime\RequestContext::getWelineArea()
+                    === \Weline\Framework\Runtime\RequestContext::AREA_BACKEND) {
+                return '';
+            }
+        } catch (\Throwable) {
+        }
         if (isset(self::$rendered[$region])) {
             return '';
         }
