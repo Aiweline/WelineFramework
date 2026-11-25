@@ -95,7 +95,9 @@ final class RoleAgentResolver
     public function resolveDispatchTarget(array $mention): ?array
     {
         $type = strtolower(trim((string)($mention['type'] ?? '')));
-        if ($type === 'kb' || $type === 'file') {
+        // project/kb/file=纯上下文引用（非派单目标）——project 的 id 是项目主键，
+        // 绝不能落入下方 role_id 回退链被误解析成角色派单
+        if ($type === 'kb' || $type === 'file' || $type === 'project') {
             return null;
         }
 

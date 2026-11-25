@@ -337,6 +337,41 @@
         this.$model = root.querySelector('#agentModelSelect');
         this.$modelRefresh = root.querySelector('#agentModelRefresh');
         this.$badge = root.querySelector('#agentSessionBadge');
+        if (this.$badge) {
+            this.$badge.addEventListener('click', function () {
+                var id = parseInt(this.sessionId, 10);
+                if (!id) return;
+                var text = String(id);
+                var done = function () {
+                    this.$badge.classList.add('copied');
+                    var orig = this.$badge.dataset.origText || '';
+                    if (!orig) { this.$badge.dataset.origText = this.$badge.textContent; orig = this.$badge.dataset.origText; }
+                    this.$badge.textContent = t('copied', '已复制') + ' #' + id;
+                    setTimeout(function () {
+                        this.$badge.classList.remove('copied');
+                        this.syncSessionBadge();
+                        this.$badge.dataset.origText = '';
+                    }.bind(this), 1200);
+                }.bind(this);
+                var legacyCopy = function () {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.cssText = 'position:fixed;opacity:0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    var ok = false;
+                    try { ok = document.execCommand('copy'); } catch (e) {}
+                    document.body.removeChild(ta);
+                    if (ok) done();
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    // 剪贴板 API 被拒（权限/非焦点/自动化浏览器）时降级 execCommand，不再静默吞
+                    navigator.clipboard.writeText(text).then(done, legacyCopy);
+                } else {
+                    legacyCopy();
+                }
+            }.bind(this));
+        }
         this.$sessionList = root.querySelector('#agentSessionList');
         this.$sessionFilter = root.querySelector('#agentSessionFilter');
         this.$archivedToggle = root.querySelector('#agentArchivedToggle');
@@ -414,6 +449,7 @@
         this._mentionIndex = 0;
         this._mentionQuery = '';
         this._mentionStart = -1;
+        this._mentionSearchToggled = {};  // 搜索态用户手动展开/收起覆盖
         this._slashIndex = 0;
         this._slashMatches = [];
 
@@ -697,6 +733,50 @@
                 searchPlaceholder: '搜索项目（名称 / workdir）…',
             });
         }
+        if (this.$agent) {
+            this.agentPicker = WelineTreeSelect.attach(this.$agent, {
+                nodes: this.buildAgentNodes(),
+                placeholder: '选择智能体',
+                searchPlaceholder: '搜索智能体（名称 / code / 模块）…',
+            });
+        }
+    };
+
+    /* 任务型智能体节点：默认跟随角色置顶；其余按 module 分组（无模块平铺）。
+       与角色/项目/模型选择器同组件同视觉——修复智能体下拉裸奔原生样式的不一致 */
+    AgentChatApp.prototype.buildAgentNodes = function () {
+        var nodes = [];
+        (this.agents || []).forEach(function (a) {
+            // data 由模板组装：name 已带「 · 模块」后缀——入分组后标签剥掉后缀防冗余
+            var label = a.name || a.code || '';
+            if (a.module && label.slice(-(a.module.length + 3)) === ' · ' + a.module) {
+                label = label.slice(0, -(a.module.length + 3));
+            }
+            nodes.push({
+                value: String(a.code != null ? a.code : ''),
+                label: label,
+                sub: a.description ? String(a.description).slice(0, 40) : (a.code || ''),
+                search: label + ' ' + (a.code || '') + ' ' + (a.module || ''),
+                _module: a.module || '',
+            });
+        });
+        // 按 module 分组：无模块的（含默认项）保持顶层，有模块的归入分组节点
+        var top = [];
+        var groups = {};
+        var order = [];
+        nodes.forEach(function (n) {
+            var m = n._module;
+            if (!m) { top.push(n); return; }
+            if (!groups[m]) { groups[m] = []; order.push(m); }
+            groups[m].push(n);
+        });
+        order.sort();
+        order.forEach(function (m) {
+            var kids = groups[m];
+            kids.forEach(function (k) { delete k._module; });
+            top.push({ label: m, count: kids.length, children: kids });
+        });
+        return top;
     };
 
     AgentChatApp.prototype.buildRoleTreeNodes = function () {
@@ -1646,6 +1726,11 @@
         }
         if (this.$mentionMenu) this.$mentionMenu.hidden = true;
         this._mentionQuery = null;
+        // @token 失配（删光/移开光标）= 提及会话结束：mode 步骤一并复位，
+        // 否则重输 @ 只显示过期目标的派单按钮而非候选树（浏览器实测暴露）
+        this._mentionStep = 'tree';
+        this._mentionModeTarget = null;
+        this._mentionSearchToggled = {};
     };
 
     AgentChatApp.prototype.renderSlashMenu = function (matches) {
@@ -1799,6 +1884,8 @@
     AgentChatApp.prototype.nodeMention = function (n, delivery) {
         if (n.kind === 'kb') return { type: 'kb', id: n.id, label: n.label };
         if (n.kind === 'file') return { type: 'file', id: n.id, label: n.label };
+        // 项目=纯上下文引用（同 kb/file 非派单目标）：点选即提及，不走派单模式二步
+        if (n.kind === 'project') return { type: 'project', id: n.id, project_id: n.id, label: n.label };
         if (n.kind === 'agent') {
             return { type: 'agent', code: n.code, role_id: n.role_id, project_id: n.project_id, label: n.label, delivery: delivery || '' };
         }
@@ -1826,9 +1913,20 @@
         return false;
     };
 
+    AgentChatApp.prototype.mentionSelfMatch = function (n, q) {
+        return q !== '' && this.nodeSearchText(n).indexOf(q) >= 0;
+    };
+
+    /* 搜索态展开逻辑（2026-11-26 层级搜索修正）：
+       - 非搜索：用户手动展开态
+       - 搜索态用户点过箭头：以用户为准（_mentionSearchToggled）
+       - 搜索态默认：命中路径（自身或后代命中）展开——自身命中的节点展开一层露直接下级
+         （下级本身不命中则保持收起，可手动再点）；仅因祖先命中而级联可见的节点收起 */
     AgentChatApp.prototype.mentionNodeOpen = function (n, q) {
-        if (q !== '') return true; // 搜索态：命中分支全展开
-        return !!this._mentionExpanded[n.nid];
+        if (q === '') return !!this._mentionExpanded[n.nid];
+        var t = this._mentionSearchToggled || {};
+        if (Object.prototype.hasOwnProperty.call(t, n.nid)) return !!t[n.nid];
+        return this.mentionNodeVisible(n, q);
     };
 
     AgentChatApp.prototype.renderMentionMenu = function () {
@@ -1885,12 +1983,11 @@
                 + '</div>';
         }
 
-        function roleHtml(n, depth, q) {
-            if (!self.mentionNodeVisible(n, q)) return '';
+        function roleHtml(n, depth, q, am) {
+            // am=祖先自身命中：级联可见（搜项目名可下钻选其下角色/智能体，2026-11-26）
+            if (!am && !self.mentionNodeVisible(n, q)) return '';
             var open = self.mentionNodeOpen(n, q);
-            var kids = (n.instances || []).map(function (a) {
-                return a.kind === 'agent' && self.mentionNodeVisible(a, q) ? leafRow(a, depth + 1) : '';
-            }).join('');
+            var childAm = am || self.mentionSelfMatch(n, q);
             var hasKids = (n.instances || []).length > 0 || (n.children || []).length > 0;
             var toggle = hasKids ? '<span class="ac-mtoggle" data-act="toggle" data-nid="' + escapeHtmlLocal(n.nid) + '">' + (open ? '▾' : '▸') + '</span>' : '<span class="ac-mtoggle"></span>';
             var m = self.nodeMention(n, '');
@@ -1907,27 +2004,29 @@
             if (open && hasKids) {
                 html += '<div class="ac-mchildren">';
                 (n.children || []).forEach(function (c) {
-                    html += orgHtml(c, depth + 1, q);
+                    html += orgHtml(c, depth + 1, q, childAm);
                 });
                 (n.instances || []).forEach(function (a) {
-                    if (self.mentionNodeVisible(a, q)) html += leafRow(a, depth + 1);
+                    if (childAm || self.mentionNodeVisible(a, q)) html += leafRow(a, depth + 1);
                 });
                 html += '</div>';
             }
             return html;
         }
 
-        function orgHtml(n, depth, q) { return roleHtml(n, depth, q); }
+        function orgHtml(n, depth, q, am) { return roleHtml(n, depth, q, am); }
 
-        function projectHtml(p, depth, q) {
-            if (!self.mentionNodeVisible(p, q)) return '';
+        function projectHtml(p, depth, q, am) {
+            if (!am && !self.mentionNodeVisible(p, q)) return '';
             var open = self.mentionNodeOpen(p, q);
+            var childAm = am || self.mentionSelfMatch(p, q);
             var toggle = '<span class="ac-mtoggle" data-act="toggle" data-nid="' + escapeHtmlLocal(p.nid) + '">' + (open ? '▾' : '▸') + '</span>';
             var psub = p.sub || '';
             if (self.projectId > 0 && (p.id | 0) === (self.projectId | 0)) {
                 psub = (psub ? psub + ' · ' : '') + '当前';
             }
-            var html = '<div class="ac-mnode" data-act="toggle" data-nid="' + escapeHtmlLocal(p.nid) + '"'
+            // 项目行可点选（纯上下文提及，非派单目标）；箭头专职展开/收起
+            var html = '<div class="ac-mnode ac-popup-item" data-act="pickproject" data-nid="' + escapeHtmlLocal(p.nid) + '"'
                 + ' style="padding-left:' + (10 + depth * 16) + 'px">'
                 + toggle + '<span class="ac-popup-icon">🗂</span>' + escapeHtmlLocal(p.label || '')
                 + (psub ? '<span class="ac-popup-sub">' + escapeHtmlLocal(psub) + '</span>' : '')
@@ -1935,7 +2034,7 @@
             if (open) {
                 html += '<div class="ac-mchildren">';
                 (p.roles || []).forEach(function (r) {
-                    html += roleHtml(r, depth + 1, q);
+                    html += roleHtml(r, depth + 1, q, childAm);
                 });
                 html += '</div>';
             }
@@ -1948,7 +2047,15 @@
             var visible = g.nodes.some(function (n) { return self.mentionNodeVisible(n, q); });
             if (!visible) return;
             anyNode = true;
-            var gOpen = q !== '' || self.mentionNodeOpen({ nid: 'grp_' + g.key }, '');
+            var gNid = 'grp_' + g.key;
+            var gOpen;
+            if (q !== '') {
+                // 搜索态默认展开，用户点过组头箭头则尊重手动收起
+                var st = self._mentionSearchToggled || {};
+                gOpen = Object.prototype.hasOwnProperty.call(st, gNid) ? !!st[gNid] : true;
+            } else {
+                gOpen = self.mentionNodeOpen({ nid: gNid }, '');
+            }
             var head = document.createElement('div');
             head.className = 'ac-mgroup';
             head.innerHTML = '<span data-act="group" data-nid="grp_' + g.key + '" style="cursor:pointer">'
@@ -1963,8 +2070,8 @@
                     else if (self.mentionNodeVisible(n, q)) html += leafRow(n, 0);
                 });
                 wrap.innerHTML = html;
-                // 收集可点选项（pick 叶子 + pickrole 角色行；pickrole 需要二次解析 mention）
-                wrap.querySelectorAll('[data-act="pick"], [data-act="pickrole"]').forEach(function (el) {
+                // 收集可点选项（pick 叶子 + pickrole 角色行 + pickproject 项目行）
+                wrap.querySelectorAll('[data-act="pick"], [data-act="pickrole"], [data-act="pickproject"]').forEach(function (el) {
                     var nid = el.dataset.nid;
                     var node = self.findMentionNode(tree, nid);
                     if (!node) return;
@@ -2062,8 +2169,12 @@
         var tog = e.target.closest('[data-act="toggle"], [data-act="group"]');
         if (tog) {
             var nid = tog.dataset.nid;
-            if (tog.dataset.act === 'group') {
-                this._mentionExpanded[nid] = !this._mentionExpanded[nid];
+            var qNow = (this._mentionQuery || '').toLowerCase();
+            if (qNow !== '') {
+                // 搜索态：展开默认由命中路径决定，用户点箭头=显式覆盖（读当前箭头字形取反）
+                var isOpenNow = (tog.textContent || '').trim().charAt(0) === '▾';
+                this._mentionSearchToggled = this._mentionSearchToggled || {};
+                this._mentionSearchToggled[nid] = !isOpenNow;
             } else {
                 this._mentionExpanded[nid] = !this._mentionExpanded[nid];
             }
@@ -2085,11 +2196,17 @@
             if (mention) this.insertAtMention(mention);
             return;
         }
-        var item = e.target.closest('[data-act="pick"], [data-act="pickrole"]');
+        var item = e.target.closest('[data-act="pick"], [data-act="pickrole"], [data-act="pickproject"]');
         if (!item) return;
         var nid = item.dataset.nid;
         var node = this.findMentionNode(this._mentionTree || this.buildMentionTree(), nid);
         if (!node) return;
+        // 项目=纯上下文提及：直插不走派单模式二步
+        if (node.kind === 'project') {
+            var pm = this.nodeMention(node, '');
+            if (pm) this.insertAtMention(pm);
+            return;
+        }
         if (node.kind === 'agent' || node.kind === 'role') {
             // 可派单目标 → 二步选模式
             this._mentionStep = 'mode';
@@ -2134,6 +2251,7 @@
         this._mentionQuery = null;
         this._mentionStep = 'tree';
         this._mentionModeTarget = null;
+        this._mentionSearchToggled = {};
         this.autosize();
         ta.focus();
     };
@@ -2464,7 +2582,7 @@
         if (!sess) {
             if (this.sessionId) {
                 this.$badge.textContent = '#' + this.sessionId;
-                this.$badge.title = '';
+                this.$badge.title = t('clickCopySessionId', '点击复制会话 ID');
             } else {
                 this.$badge.textContent = '';
                 this.$badge.title = '';
@@ -2474,7 +2592,7 @@
         var title = String(sess.title || '').trim();
         var id = '#' + (sess.session_id || sess.id || this.sessionId || '');
         this.$badge.textContent = title ? (title + ' · ' + id) : id;
-        this.$badge.title = title || id;
+        this.$badge.title = (title ? title + '\n' : '') + t('clickCopySessionId', '点击复制会话 ID') + ' ' + id;
     };
 
     AgentChatApp.prototype.roleNameOf = function (roleId) {
@@ -4636,7 +4754,7 @@
             lease_id: handle.lease_id,
         }, {
             eventTypes: [
-                'attempt_reset', 'chunk', 'thinking', 'agent_info', 'tool_call', 'tool_result',
+                'attempt_reset', 'chunk', 'thinking', 'agent_info', 'tool_call', 'tool_result', 'content_replace',
                 'tool_request', 'iteration', 'agent_status',
                 'team_dispatch', 'mention_reply', 'dispatch_result', 'approval_request', 'approval_result', 'goal_round',
                 'done', 'completed', 'failed', 'cancelled',
@@ -4692,6 +4810,16 @@
             self.activeText += chunk;
             self.queueStreamRender();
             self._pumpReveal();
+        }));
+        stream.addEventListener('content_replace', onPayload(function (p) {
+            // 输出校验回路终态替换：SSE 流式下发的是模型原文，落库前被 turn.before_finish
+            // 改写（补全落款/编号等硬保证）——用终态全文替换已渲染内容，免刷新即见补全版
+            if (typeof p.content !== 'string' || p.content === '' || !self._turnVisible()) return;
+            if (!self.activeMd) self.beginAssistantStream();
+            self.activeText = p.content;
+            self._revealed = p.content.length;
+            if (self._mdFrame) { cancelAnimationFrame(self._mdFrame); self._mdFrame = 0; }
+            self.updateAssistantStream();
         }));
         stream.addEventListener('agent_info', onPayload(function (p) {
             if (p.session_id) self._adoptTurnSession(p.session_id);

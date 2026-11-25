@@ -380,7 +380,7 @@ final class TeamDispatchService
                 'project_id' => $auditProjectId,
                 'session_id' => $fromSessionId,
                 'actor_role_id' => (int)$fromSession->getData(AgentChatSession::schema_fields_ROLE_ID),
-                'target_type' => in_array($mentionType, ['kb', 'file'], true) ? $mentionType : 'unknown',
+                'target_type' => in_array($mentionType, ['kb', 'file', 'project'], true) ? $mentionType : 'unknown',
                 'target_label' => (string)($mention['label'] ?? ''),
                 'delivery_mode' => '',
                 'prompt' => $prompt,

@@ -897,7 +897,7 @@ final class AgentRuntimeService
                     continue;
                 }
                 $type = strtolower(trim((string)($m['type'] ?? '')));
-                if (!in_array($type, ['role', 'agent', 'kb', 'file'], true)) {
+                if (!in_array($type, ['role', 'agent', 'kb', 'file', 'project'], true)) {
                     continue;
                 }
                 $mention = [
@@ -918,7 +918,7 @@ final class AgentRuntimeService
                 if ((int)$mention['project_id'] <= 0) {
                     $mention['project_id'] = $mentionBaseProjectId;
                 }
-                $delivery = in_array($type, ['kb', 'file'], true)
+                $delivery = in_array($type, ['kb', 'file', 'project'], true)
                     ? ''
                     : strtolower(trim((string)($m['delivery'] ?? $m['mode'] ?? '')));
                 $res = $dispatcher->dispatchMention(
