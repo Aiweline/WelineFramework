@@ -131,8 +131,14 @@ final class AgentFlowRunTaskHandler implements ResumableTaskStartHandlerInterfac
             $context->emit($type, ['attempt' => $context->attempt()] + $data);
         };
 
+        // 节点回合心跳：工具审批/文件锁等待等长耗时无事件区间需续约 runner 租约并响应停止
+        $heartbeat = static function () use ($context): void {
+            $context->throwIfStopRequested();
+            $context->heartbeat();
+        };
+
         try {
-            $runner->run($run, $flow, $onEvent);
+            $runner->run($run, $flow, $onEvent, [], $heartbeat);
         } catch (\Throwable $e) {
             $run->setData(AgentFlowRun::schema_fields_STATUS, AgentFlowRun::STATUS_FAILED);
             $run->setData(AgentFlowRun::schema_fields_FINISHED_TIME, time());

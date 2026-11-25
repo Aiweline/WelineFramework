@@ -157,7 +157,7 @@ class AgentSkill extends Model
         return (bool) $this->getData(self::schema_fields_IS_ACTIVE);
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         $now = time();
         if (!$this->getId()) {
@@ -178,6 +178,7 @@ class AgentSkill extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

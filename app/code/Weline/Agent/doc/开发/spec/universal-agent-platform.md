@@ -164,7 +164,7 @@ updated: 2026-11-23
 | flow_id / flow_version | int | |
 | project_id | int | 冗余便于检索 |
 | task_id | varchar(64) null | 关联 Resumable Task（`agent.flow_run`） |
-| status | varchar(16) | `queued`/`running`/`awaiting_approval`/`done`/`failed`/`cancelled` |
+| status | varchar(32) | `queued`/`running`/`awaiting_approval`/`done`/`failed`/`cancelled` |
 | input_text | mediumtext | 用户原始需求 |
 | result_json | mediumtext | 汇总结果 + 各节点输出摘要 |
 | started_time / finished_time | int null | |
@@ -193,8 +193,8 @@ updated: 2026-11-23
 | flow_run_id | int null | 来源流程运行（可空） |
 | assignee_role_id / assignee_agent_code | | 至少其一 |
 | prompt | mediumtext | |
-| require_approval | tinyint | 1 时完成前进入 `awaiting_approval` |
-| status | varchar(16) | `queued`/`running`/`awaiting_approval`/`done`/`failed`/`cancelled` |
+| require_approval | tinyint | 1 时停在 `awaiting_approval` 等人工批准（`POST /agent/api/v1/task/approve` 放行 / `reject` 取消） |
+| status | varchar(32) | `queued`/`running`/`awaiting_approval`/`done`/`failed`/`cancelled` |
 | result_json / error | | |
 | idempotency_key | varchar(128) unique | `agent_task:{project_id}:{uuid}` |
 | created_by_type/id、created_time、started_time、finished_time | | |
@@ -415,7 +415,12 @@ effective_skills(role) = role.skills ∪ ⋃_{p ∈ role.plugins, p.status=enabl
 - `AgentFlowRunTaskHandler`：
   1. 校验 flow.status=active、project 一致、输入文本非空。
   2. `FlowGraphValidator` 拓扑排序 → 串行逐节点执行（v1 不并发）。
-  3. 每节点构造 turn：`{role_id, agent_code?, model_code?, project_id, prompt_override}`；prompt = `【流程节点 {i}/{n}：{role_name}】\n{上游汇总}\n\n【原始需求】\n{input_text}\n\n【你的任务】\n{prompt_override || '基于以上上下文完成本环节工作并输出可交接结论'}`。上游汇总 = 上一节点 output 截断 8KB；首节点无上游。
+  3. 每节点构造 turn：`{role_id, agent_code?, model_code?, project_id, prompt_override, flow_node:{position,total}}`；`model_code` 取节点 `graph_json.nodes[].model_code`（编辑器节点表单「执行模型」下拉，空=角色默认模型；模型目录 `GET /flow/models`）。`flow_node` 使系统提示词追加【流程节点契约】块（最高指示不可改 + 承上启下 + 必须输出【交接背景】）。用户侧输入为四段式（`FlowRunner::buildNodeInput`）：
+     - `【最高指示·总背景（不可修改）】`：项目名 + 流程名/描述 + 原始需求原文，任何节点不得改写；
+     - `【上游交接链】`：全部祖先节点按拓扑序（`upstreamChain` 反向 BFS，仅含已产出者），每环给 `交接背景`（末尾【交接背景】块，直接上游额度大/间接祖先额度小）+ `产出物`（deliverable），★标记直接前驱，全局预算封顶；
+     - `【本节点任务】`：先理解总背景与上游 → 承上启下 → 回复末尾输出【交接背景】四段块（需求理解/已完成工作与产出物清单/关键结论与数据/遗留事项与风险）；
+     - `【输出契约】`：节点自定义契约，缺省用 `FlowLintService::DEFAULT_OUTPUT_CONTRACT`（已含交接背景要求）。
+     节点输出经 `splitNodeOutput` 拆分为 deliverable + handoff 存 `AgentFlowRun::$packages`（v2 交接结构），供下游节点消费；无交接块时 deliverable=全文。
   4. 每节点经 `AgentRuntimeService::runTurn`，emit `node_start/node_chunk/node_tool/node_done/node_error`（在 turn 事件上加 `node_key` 包装）。
   5. 全部节点完成 → `flow_run.result_json` 汇总（各节点 output 拼接 + 元信息），写 `flow_node_run` 逐条记录；任一节点失败 → run=failed（v1 不重试不跳过；重试策略后续）。
 - 节点内可用角色技能（含插件）；节点执行产生的 `AgentToolCall` 记录 `session_id` 置空、`meta` 记 `flow_run_id+node_key`（施工期确认 tool_call 表是否加列或复用 meta）。
@@ -442,6 +447,44 @@ effective_skills(role) = role.skills ∪ ⋃_{p ∈ role.plugins, p.status=enabl
 - `OpsSession.website_id` ≈ `Project.website_id` 的运营特化；`OpsTask` ≈ `weline_agent_task` 的站点运营类型。
 - 远期：Ops 任务可改写为「project=该网站运营项目 + assignee=ops 角色」的 agent_task；Ops Desk 展示层不变。
 - 本期红线：不改 `Weline_Ops` 任何文件；两模块通过 `project.website_id` 字段约定对齐，冲突时 Ops 为准（另一会话在施工）。
+
+### 9.4 组织协作规则（org.route，2026-11-26）
+
+角色智能体按组织各司其职协作，禁止越界硬做。组织结构由 `w_weline_agent_role.parent_role_id` 汇报链定义（`RoleHierarchyService`：`chain/parentOf/directReports/reportLineText`）。
+
+- **规则注入**：`ContextBuilder` 对绑定 `org.route` 技能的角色注入【组织协作规则】块——当前位置（汇报链+直属下属名单）、三条路由（下属更合适→dispatch；平级/缺能力→escalate 给直属上级；顶层无下属→向用户说明缺口）、禁止越级/私自平级协作、任务去向须带 task_id、产出物须 deliverable_register。
+- **技能 `org.route`**（`Weline\Agent\Skill\OrgRouteSkill`，全 enabled 角色经 `OrgRouteSeeder` 幂等绑定，Upgrade 2.1.0）：
+  - `chart`：自查汇报链/直属上级/下属名单；
+  - `dispatch`：**硬校验目标必须是自己的直属下属**（`directReports`），平级/上级/无关角色返回错误并引导 escalate；经 `TeamDispatchService::dispatch` 同步执行，AgentTask 留痕（created_by=来源角色 code）；
+  - `escalate`：只发给**直属上级**（`parentOf`），顶层返回「请向用户说明能力缺口」；请求体含决策选项（改派/新建角色/自行处理/驳回）；
+  - `deliverable_register`/`deliverable_list`：项目交付物台账（`DeliverableService`，ref_type=`session`，ref_id=会话 id，同名升版本）；
+  - `dispatch` 可选 `require_approval=true`：任务建后停 `awaiting_approval` 不执行（`AgentTask.status`/`AgentFlowRun.status` 已拓宽至 varchar(32)——`awaiting_approval` 17 字符超出原 varchar(16) 会 22001 报错），人工经 `POST /agent/api/v1/task/approve {task_id}` 调 `TeamDispatchService::approve` 放行执行、`reject` 置 cancelled；放行后走正常 executeTask→实例会话→结果回流；
+  - 项目解析：`params.project_id` → `session.project_id` → `session.metadata.flow_scope.flow_id → flow.project_id` 兜底。
+- **递归深度闸**：`TeamDispatchService::dispatch` 新增 `mention_depth` 传播——来源会话若是某任务的实例会话，取该运行中任务的深度+1，超过 `MAX_MENTION_DEPTH=3` 返回 `mention_depth_exceeded`；防止 dispatch/escalate 跨任务无限套娃（用户会话深度 0，最多 3 跳 agent 链）。
+- **引擎错误透传（修复）**：`AgentEngine` 技能执行循环原先忽略 `SkillResult::isSuccess()/error`——所有技能错误退化为 `result=null`（org「回执 null 不可靠」的根因）。现失败结果写入 `tool_result.error` 并以 `{"error":...}` 回给模型。
+- **DeliverableService 修复**：`findByRef` 原用 `select()->fetch()`（RowCollection 无 `getId()`）导致 `register` 必抛错——交付物登记自始不可用；改 `find()->fetch()` 装载。`register` 更新路径与 `setStatus` 原用 `clearData()->load()`（丢 UPDATE 跟踪→save 误判 INSERT），改查询装载/复用已装载模型。
+- **验收**：`dev/session/org_route_accept.php`（chart/dispatch/escalate/deliverable 四场景真实 LLM 链路）；`dev/session/org_approval_accept.php`（require_approval 全链路 14 断言：awaiting 落库→approve 真实执行 done→结果回流→reject 后 approve 被拒）；单测 `OrgRouteSkillTest` 7 例（边界拒绝/顶层/下属放行/chart）。
+
+### 9.5 编排器与层级巡检（team.setup + role 巡检，2026-11-26）
+
+「建立一个团队」由通用助手编排落地，管理层全部带硬编码定时巡检，汇报沿组织链上行。
+
+- **`team.setup` 技能**（`Weline\Agent\Skill\TeamSetupSkill`，general 角色绑定，`TeamSetupSeeder` + Upgrade 2.4.0）：
+  - `bootstrap`：访谈参数齐备后一键落地——按名查/建 `AgentProject`（`config.team={lead_role_id,lead_code,lead_name,report_session_id}`）；牵头人按 `lead_role_id/lead_code/lead_name` 复用（幂等补齐 LEAD_SKILLS）或新建项目私有角色（skills=org.route/role.manage/flow.canvas/schedule.manage/todo.write/todo.read，agent_code=chat_agent）；`FlowCanvasService::createDraftFlow` 建主流程草稿；`upsertProjectPatrol` 给牵头人挂项目巡检（默认 3600s）；组装结构化建团简报 → `TeamDispatchService::dispatch(..., DELIVERY_QUEUE)` **队列异步**派给牵头人，由其自主用工具完成成员创建/流程编排/定时任务（`schedules` 参数落成 `schedule.manage`/AgentSchedule）。
+  - `status`：汇报项目团队配置/牵头人/流程/任务/巡检近况。
+- **`schedule.manage` 技能**（`Weline\Agent\Skill\ScheduleManageSkill`）：AgentSchedule CRUD——list/save/delete/toggle，`when` 支持 cron 或自然语言（NaturalTimeParser→cron），供牵头人把「要不要定时」从用户需求落成调度。
+- **层级巡检 `AgentPatrol.scope='role'`**（`PatrolService::syncRolePatrols`，`runDue` cron `*/5 * * * *` 顺带执行）：
+  - 任何 `parent_role_id>0` 的启用下属存在 ⇒ 其父角色自动获得 role 巡检（interval=3600s 硬编码）；下属清空/角色停用 ⇒ 孤儿巡检自动 `disabled`（保留行可恢复）。
+  - 状态 hash `roleStateHash`：聚合每个直属下属的活动指纹（最近任务终结时间 f / 未结任务数 o / 最近轨迹 t），下属有任何动静 hash 即变 → 只更新 hash 不烧 AI；连续 `UNCHANGED_THRESHOLD=3` 次无变化且过 `expect_by` → `deepPatrol`。
+  - `deepPatrol(role)`：真实 LLM 回合（`max_iterations=15`），提示词注入 `rolePatrolBrief`（逐个下属近况：最近活动/未结任务/最近轨迹），指引管理者对失联下属用 `org.route dispatch` 向下询问（仅直属下属硬校验）、需上级决策备结论；支持 `<!--RELAUNCH:角色code-->` 重拉、`<!--REPORT-->…<!--/REPORT-->` 汇报标记。
+- **汇报路由 `routePatrolReport`（硬编码，REPORT 标记门控）**：
+  1. 角色是某 active 项目 `config.team.lead_role_id` 且配 `report_session_id` → 用户会话 system 消息（`kind=team_report` + patrol_scope/ref/role_id/project_id）——**牵头人向用户汇报，不走上级 agent**；
+  2. 角色有 `parent_role_id` 且项目上下文>0 → `dispatchForProject` 向上级 agent 派单（project 级队列）；
+  3. 兜底仅写 `patrol_report` 轨迹。无 REPORT 标记一律不汇报（防刷屏）。
+- **未读角标**：`SessionOpsService::reportMessageTimes`（team_report/dispatch_result 的 system 消息时间戳）+ `sessionDigest.unread_reports`（晚于 `metadata.last_report_read_at` 计数）；前端会话列表渲染 `.ac-session-unread` 角标，`POST /agent/api/v1/chat/report-read {session_id}` 打开即已读。
+- **工具迭代上限 `max_iterations`**：`AgentEngine` 原硬编码 5 轮——编排类多步任务（建角色+编排+定时）必超。现 `turnOpts.max_iterations`（钳制 1-50）：交互回合默认 5，派单任务 20（`TeamDispatchService::executeTask`）、巡检深检 15、流程节点 15（`FlowRunner`）；`AgentRuntimeService` 白名单透传。
+- **附带修复**：`ChatSessionManager::addMessage` meta 未知键曾丢失——`kind`/`patrol_scope` 等不落 `meta_json`（`dispatch_result`/`team_report` 角标依赖此）。
+- **验收**：`dev/session/team_setup_accept.php` 26 断言全过（真实 LLM）：bootstrap 全落库→队列牵头人真实建团（成员角色+流程 v2 激活+下属派单）→role 巡检自动创建+hash 随下属活动变→牵头人汇报 user_session 未读计数/已读清零→组长汇报 parent_dispatch 任务落库→强制到期触发 patrol_deep 真实回合。单测 `TeamSetupSkillTest`/`ScheduleManageSkillTest`。
 
 ## 10. 前端规格
 

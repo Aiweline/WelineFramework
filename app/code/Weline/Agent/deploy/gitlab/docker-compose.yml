@@ -1,0 +1,41 @@
+# Weline Agent 内置 GitLab CE 编排模板
+# 用法：
+#   1. cp .env.example .env 并填写 GITLAB_ROOT_PASSWORD / 初始 token
+#   2. docker compose up -d
+#   3. 首次启动约 3-5 分钟，访问 http://localhost:8929 完成 root 初始化
+#   4. 在「聊天页 → 项目」或 integration=gitlab 配置 base_url + token（PAT，scope: api）
+# 端口默认 8929（避开常用 80/443/8080）；数据卷持久化至 ./data。
+
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:latest
+    container_name: weline-agent-gitlab
+    hostname: gitlab.weline.local
+    restart: unless-stopped
+    ports:
+      - "8929:8929"
+      - "2224:22"
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://localhost:8929'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2224
+        # 精简内存占用（单机 dev/小团队）
+        puma['worker_processes'] = 2
+        sidekiq['max_concurrency'] = 10
+        prometheus_monitoring['enable'] = false
+        alertmanager['enable'] = false
+        gitlab_exporter['enable'] = false
+        node_exporter['enable'] = false
+        redis_exporter['enable'] = false
+        postgres_exporter['enable'] = false
+    volumes:
+      - ./data/config:/etc/gitlab
+      - ./data/logs:/var/log/gitlab
+      - ./data/data:/var/opt/gitlab
+    shm_size: '256m'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8929/-/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s

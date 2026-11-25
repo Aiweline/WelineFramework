@@ -159,13 +159,112 @@ class AgentSchedule extends Model
     }
 
     /**
-     * 简化的 Cron 解析（仅支持基本格式）
+     * Cron 解析：标准 5 段（分 时 日 月 周），支持星号、步进、数值、区间、步进区间、逗号列表。
+     * dom/dow 同时受限时按 cron 惯例取「或」关系。
      */
     private function parseCronToTimestamp(string $cronExpr): int
     {
-        // TODO: 集成成熟的 cron 解析库
-        // 目前返回1小时后
-        return time() + 3600;
+        $parts = preg_split('/\s+/', trim($cronExpr)) ?: [];
+        if (count($parts) !== 5) {
+            return time() + 3600;
+        }
+
+        $minute = $this->cronField($parts[0], 0, 59);
+        $hour = $this->cronField($parts[1], 0, 23);
+        $dom = $this->cronField($parts[2], 1, 31);
+        $month = $this->cronField($parts[3], 1, 12);
+        $dow = $this->cronField($parts[4], 0, 7);
+        if ($minute === null || $hour === null || $dom === null || $month === null || $dow === null) {
+            return time() + 3600;
+        }
+        // cron 习惯：0 和 7 都表示周日
+        if (in_array(7, $dow, true) && !in_array(0, $dow, true)) {
+            $dow[] = 0;
+        }
+
+        $domRestricted = trim($parts[2]) !== '*';
+        $dowRestricted = trim($parts[4]) !== '*';
+        $tz = new \DateTimeZone('Asia/Shanghai');
+        $cursor = new \DateTime('now', $tz);
+        $cursor->setTime(0, 0, 0);
+
+        // 最多向前找 366 天
+        for ($day = 0; $day <= 366; $day++) {
+            $date = clone $cursor;
+            $date->modify('+' . $day . ' days');
+            $m = (int)$date->format('n');
+            $d = (int)$date->format('j');
+            $w = (int)$date->format('w');
+            if (!in_array($m, $month, true)) {
+                continue;
+            }
+            $domMatch = in_array($d, $dom, true);
+            $dowMatch = in_array($w, $dow, true);
+            $dayMatch = ($domRestricted && $dowRestricted)
+                ? ($domMatch || $dowMatch)
+                : ($domMatch && $dowMatch);
+            if (!$dayMatch) {
+                continue;
+            }
+            foreach ($hour as $h) {
+                foreach ($minute as $mi) {
+                    $candidate = clone $date;
+                    $candidate->setTime($h, $mi, 0);
+                    if ($candidate->getTimestamp() > time()) {
+                        return $candidate->getTimestamp();
+                    }
+                }
+            }
+        }
+        return time() + 86400;
+    }
+
+    /**
+     * 解析单个 cron 字段为允许值集合；非法返回 null
+     * @return array<int,int>|null
+     */
+    private function cronField(string $expr, int $min, int $max): ?array
+    {
+        $expr = trim($expr);
+        if ($expr === '') {
+            return null;
+        }
+        $allowed = [];
+        foreach (explode(',', $expr) as $part) {
+            $part = trim($part);
+            if ($part === '*') {
+                for ($v = $min; $v <= $max; $v++) {
+                    $allowed[$v] = true;
+                }
+                continue;
+            }
+            if (preg_match('/^\*\/(\d+)$/', $part, $m)) {
+                $step = max(1, (int)$m[1]);
+                for ($v = $min; $v <= $max; $v += $step) {
+                    $allowed[$v] = true;
+                }
+                continue;
+            }
+            if (preg_match('/^(\d+)(?:-(\d+))?(?:\/(\d+))?$/', $part, $m)) {
+                $from = (int)$m[1];
+                $to = isset($m[2]) && $m[2] !== '' ? (int)$m[2] : (isset($m[3]) && $m[3] !== '' ? $max : $from);
+                $step = isset($m[3]) && $m[3] !== '' ? max(1, (int)$m[3]) : 1;
+                if ($from < $min || $to > $max || $from > $to) {
+                    return null;
+                }
+                for ($v = $from; $v <= $to; $v += $step) {
+                    $allowed[$v] = true;
+                }
+                continue;
+            }
+            return null;
+        }
+        if ($allowed === []) {
+            return null;
+        }
+        $values = array_keys($allowed);
+        sort($values);
+        return $values;
     }
 
     /**
@@ -188,7 +287,7 @@ class AgentSchedule extends Model
         return $this;
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         $now = time();
         if (!$this->getId()) {
@@ -206,6 +305,7 @@ class AgentSchedule extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

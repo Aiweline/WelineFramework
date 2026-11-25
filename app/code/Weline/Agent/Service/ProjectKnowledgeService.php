@@ -43,7 +43,8 @@ class ProjectKnowledgeService
         }
 
         try {
-            $chunk = ObjectManager::getInstance(AgentKnowledgeChunk::class);
+            // getInstance 返回共享实例：必须 clearData 防止残留主键把 INSERT 变 UPDATE
+            $chunk = ObjectManager::getInstance(AgentKnowledgeChunk::class)->clearData();
             $chunk->setData(AgentKnowledgeChunk::schema_fields_PROJECT_ID, $projectId);
             $chunk->setData(AgentKnowledgeChunk::schema_fields_KIND, $kind);
             $chunk->setData(AgentKnowledgeChunk::schema_fields_REF, $ref !== '' ? mb_substr($ref, 0, 64) : null);
@@ -55,23 +56,25 @@ class ProjectKnowledgeService
             $chunk->setData(AgentKnowledgeChunk::schema_fields_STATUS, 'active');
             $chunk->save();
             return (int)$chunk->getId();
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            error_log('[ProjectKnowledgeService::index] ' . $e->getMessage());
             return 0;
         }
     }
 
     /**
      * 混合检索：返回 [{chunk_id,title,content,kind,score}]
-     * projectId>0 时同时命中 project_id=0 的全局 SOP（跨项目通用做法）
+     * projectId>0 时同时命中 project_id=0 的全局 SOP（跨项目通用做法）；
+     * $extraProjectIds = 会话级 KB 绑定的其他项目 id（其 chunk 也参与检索）
      */
-    public function search(int $projectId, string $query, int $limit = self::DEFAULT_LIMIT): array
+    public function search(int $projectId, string $query, int $limit = self::DEFAULT_LIMIT, array $extraProjectIds = [], string $refPrefix = ''): array
     {
         $query = trim($query);
         if ($query === '' || $limit <= 0) {
             return [];
         }
 
-        $chunks = $this->loadActiveChunks($projectId);
+        $chunks = $this->loadActiveChunks($projectId, $extraProjectIds, $refPrefix);
         if ($chunks === []) {
             return [];
         }
@@ -115,13 +118,13 @@ class ProjectKnowledgeService
     }
 
     /** 检索结果拼成注入上下文的文本块；无结果返回空串 */
-    public function buildContext(int $projectId, string $query, int $limit = self::DEFAULT_LIMIT): string
+    public function buildContext(int $projectId, string $query, int $limit = self::DEFAULT_LIMIT, array $extraProjectIds = [], string $refPrefix = '', string $header = ''): string
     {
-        $hits = $this->search($projectId, $query, $limit);
+        $hits = $this->search($projectId, $query, $limit, $extraProjectIds, $refPrefix);
         if ($hits === []) {
             return '';
         }
-        $lines = ["【项目知识库命中（先复用已有做法，勿重复造轮子）】"];
+        $lines = [$header !== '' ? $header : "【项目知识库命中（先复用已有做法，勿重复造轮子）】"];
         foreach ($hits as $i => $hit) {
             $tag = $hit['kind'] === 'sop' ? 'SOP' : strtoupper((string)$hit['kind']);
             $lines[] = ($i + 1) . ". [{$tag}] {$hit['title']}";
@@ -132,8 +135,15 @@ class ProjectKnowledgeService
 
     /* ---------- 内部 ---------- */
 
-    private function loadActiveChunks(int $projectId): array
+    private function loadActiveChunks(int $projectId, array $extraProjectIds = [], string $refPrefix = ''): array
     {
+        $allowed = [$projectId, 0];
+        foreach ($extraProjectIds as $extraId) {
+            $extraId = (int)$extraId;
+            if ($extraId > 0) {
+                $allowed[] = $extraId;
+            }
+        }
         $rows = [];
         try {
             $prototype = ObjectManager::getInstance(AgentKnowledgeChunk::class);
@@ -150,7 +160,16 @@ class ProjectKnowledgeService
                     continue;
                 }
                 $pid = (int)($row[AgentKnowledgeChunk::schema_fields_PROJECT_ID] ?? 0);
-                if ($pid !== $projectId && !($projectId > 0 && $pid === 0)) {
+                if (!in_array($pid, $allowed, true)) {
+                    continue;
+                }
+                $rowRef = (string)($row[AgentKnowledgeChunk::schema_fields_REF] ?? '');
+                if ($refPrefix !== '' && !str_starts_with($rowRef, $refPrefix)) {
+                    continue;
+                }
+                // 命名空间隔离：agent 私有知识（ref=agent:<code>）不进项目 KB 通用检索，
+                // 只能经 refPrefix 精确命中——防跨智能体串味
+                if ($refPrefix === '' && str_starts_with($rowRef, 'agent:')) {
                     continue;
                 }
                 $row['_embedding'] = $this->decodeEmbedding($row[AgentKnowledgeChunk::schema_fields_EMBEDDING] ?? null);
@@ -189,7 +208,7 @@ class ProjectKnowledgeService
     private function updateChunk(int $chunkId, string $title, string $content, string $ref): int
     {
         try {
-            $chunk = ObjectManager::getInstance(AgentKnowledgeChunk::class);
+            $chunk = ObjectManager::getInstance(AgentKnowledgeChunk::class)->clearData();
             $chunk->load($chunkId);
             if (!$chunk->getId()) {
                 return 0;
@@ -211,7 +230,7 @@ class ProjectKnowledgeService
     private function touchHit(int $chunkId): void
     {
         try {
-            $chunk = ObjectManager::getInstance(AgentKnowledgeChunk::class);
+            $chunk = ObjectManager::getInstance(AgentKnowledgeChunk::class)->clearData();
             $chunk->load($chunkId);
             if (!$chunk->getId()) {
                 return;
@@ -281,7 +300,8 @@ class ProjectKnowledgeService
 
     private function extractKeywords(string $text): string
     {
-        $terms = array_keys($this->tokenize($text));
+        // tokenize 的数字词键会被 PHP 转成 int，统一转回 string 再过滤
+        $terms = array_map('strval', array_keys($this->tokenize($text)));
         // 补充：驼峰/命名空间类名整体保留（专有名词召回关键）
         if (preg_match_all('/[A-Z][A-Za-z0-9]*(?:\\\\[A-Z][A-Za-z0-9]*)*/', $text, $m)) {
             foreach ($m[0] as $name) {

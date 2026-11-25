@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Agent\Skill;
 
 use Weline\Agent\Interface\SkillInterface;
+use Weline\Agent\Service\ProjectWorkspaceService;
 use Weline\Agent\Service\SkillContext;
 use Weline\Agent\Service\SkillResult;
 use Weline\Framework\System\Process\Processer;
@@ -88,9 +89,30 @@ class ShellSkill implements SkillInterface
             return SkillResult::error($securityCheck['reason']);
         }
 
+        // 沙盒工作区：cwd 限工作区根内；macOS 额外经 Seatbelt 包裹命令
+        $workspace = ProjectWorkspaceService::fromContext($context);
+        $root = (string)($workspace['root'] ?? '');
+        $sandboxOn = (bool)($workspace['sandbox'] ?? true);
+
+        $cwdResult = ProjectWorkspaceService::resolveCwd($root, $cwd, $sandboxOn);
+        if ($cwdResult['error'] !== null || $cwdResult['cwd'] === null) {
+            return SkillResult::error(
+                $cwdResult['error'] ?? 'Invalid working directory'
+            );
+        }
+        $effectiveCwd = $cwdResult['cwd'];
+
+        $execCommand = $command;
+        if ($sandboxOn) {
+            $wrapped = ProjectWorkspaceService::wrapCommand($command, $root);
+            if ($wrapped !== null) {
+                $execCommand = $wrapped;
+            }
+        }
+
         try {
             // 使用 Processer 执行命令
-            $result = $this->executeCommand($command, $cwd, $timeout);
+            $result = $this->executeCommand($execCommand, $effectiveCwd, $timeout);
 
             return SkillResult::success([
                 'command' => $command,
@@ -199,7 +221,7 @@ class ShellSkill implements SkillInterface
     /**
      * 执行命令
      */
-    private function executeCommand(string $command, ?string $cwd, int $timeout): array
+    private function executeCommand(string $command, string $cwd, int $timeout): array
     {
         $startTime = microtime(true);
 
@@ -209,7 +231,7 @@ class ShellSkill implements SkillInterface
             2 => ['pipe', 'w'],  // stderr
         ];
 
-        $process = proc_open($command, $descriptors, $pipes, $cwd ?? getcwd());
+        $process = proc_open($command, $descriptors, $pipes, $cwd);
 
         if (!is_resource($process)) {
             throw new \RuntimeException('Failed to start process');

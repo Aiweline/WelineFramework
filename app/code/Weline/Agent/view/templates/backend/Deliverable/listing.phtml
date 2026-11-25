@@ -1,0 +1,172 @@
+<?php
+/**
+ * Deliverable listing — 项目交付物台账
+ * @var \Weline\Framework\View\Template $this
+ */
+$deliverables = is_array($deliverables ?? null) ? $deliverables : [];
+$projectNames = is_array($project_names ?? null) ? $project_names : [];
+$projects = is_array($projects ?? null) ? $projects : [];
+$statuses = is_array($statuses ?? null) ? $statuses : [];
+$types = is_array($types ?? null) ? $types : [];
+$currentProjectId = (int)($current_project_id ?? 0);
+$currentStatus = trim((string)($current_status ?? ''));
+$currentType = trim((string)($current_type ?? ''));
+$currentOrphan = (int)($current_orphan ?? 0);
+$escape = static fn(mixed $value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+$get = static function (mixed $item, string $key, mixed $default = ''): mixed {
+    if (is_array($item)) {
+        return $item[$key] ?? $default;
+    }
+    if (is_object($item)) {
+        if (method_exists($item, 'getData')) {
+            return $item->getData($key) ?? $default;
+        }
+        if (isset($item->{$key})) {
+            return $item->{$key};
+        }
+    }
+    return $default;
+};
+?>
+<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)">
+
+<section class="w-agent-admin">
+    <header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between">
+        <div class="w-agent-admin__intro">
+            <p class="w-agent-admin__kicker"><?= $escape(__('项目交付物台账：流程节点产出自动登记于此，支持按项目/类型/状态筛选。')) ?></p>
+        </div>
+    </header>
+
+    <template>Weline_Component::message.phtml</template>
+
+    <article class="w-card">
+        <div class="w-card__body w-stack" data-gap="md">
+            <form class="w-agent-filters" method="get" action="@backend-url{'*/backend/deliverable/listing'}">
+                <div class="w-field">
+                    <label class="w-field__label" for="dl-project"><?= $escape(__('项目')) ?></label>
+                    <select class="w-select" id="dl-project" name="project_id">
+                        <option value="0"><?= $escape(__('全部项目')) ?></option>
+                        <?php foreach ($projects as $p):
+                            $pid = (int)$get($p, 'project_id');
+                            if ($pid <= 0) continue;
+                        ?>
+                            <option value="<?= $pid ?>" <?= $currentProjectId === $pid ? 'selected' : '' ?>>
+                                <?= $escape((string)$get($p, 'name', '#' . $pid)) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="w-field">
+                    <label class="w-field__label" for="dl-type"><?= $escape(__('类型')) ?></label>
+                    <select class="w-select" id="dl-type" name="type">
+                        <option value=""><?= $escape(__('全部类型')) ?></option>
+                        <?php foreach ($types as $t): ?>
+                            <option value="<?= $escape((string)$t) ?>" <?= $currentType === (string)$t ? 'selected' : '' ?>>
+                                <?= $escape((string)$t) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="w-field">
+                    <label class="w-field__label" for="dl-status"><?= $escape(__('状态')) ?></label>
+                    <select class="w-select" id="dl-status" name="status">
+                        <option value=""><?= $escape(__('全部状态')) ?></option>
+                        <?php foreach ($statuses as $s): ?>
+                            <option value="<?= $escape((string)$s) ?>" <?= $currentStatus === (string)$s ? 'selected' : '' ?>>
+                                <?= $escape((string)$s) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="w-field">
+                    <label class="w-field__label" for="dl-orphan"><?= $escape(__('孤儿产物')) ?></label>
+                    <select class="w-select" id="dl-orphan" name="orphan">
+                        <option value="0"><?= $escape(__('全部')) ?></option>
+                        <option value="1" <?= $currentOrphan === 1 ? 'selected' : '' ?>><?= $escape(__('只看孤儿（来源已删除）')) ?></option>
+                    </select>
+                </div>
+                <button type="submit" class="w-button w-button--primary"><?= $escape(__('筛选', 'Filter')) ?></button>
+            </form>
+        </div>
+    </article>
+
+    <article class="w-card">
+        <div class="w-card__body w-stack" data-gap="md">
+            <div class="w-agent-table-wrap">
+                <table class="w-agent-table">
+                    <thead><tr>
+                        <th><?= $escape(__('名称')) ?></th>
+                        <th><?= $escape(__('项目')) ?></th>
+                        <th><?= $escape(__('类型')) ?></th>
+                        <th><?= $escape(__('状态')) ?></th>
+                        <th><?= $escape(__('版本')) ?></th>
+                        <th><?= $escape(__('来源')) ?></th>
+                        <th><?= $escape(__('链接/路径')) ?></th>
+                        <th><?= $escape(__('更新')) ?></th>
+                        <th><?= $escape(__('操作')) ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($deliverables as $d):
+                        $did = (int)$get($d, 'deliverable_id');
+                        $pid = (int)$get($d, 'project_id');
+                        $status = (string)$get($d, 'status', 'draft');
+                        $url = trim((string)$get($d, 'url'));
+                        $path = trim((string)$get($d, 'path'));
+                        $link = $url !== '' ? $url : ($path !== '' ? $path : '');
+                        $originDeletedAt = (int)$get($d, 'origin_deleted_at', 0);
+                        $originType = trim((string)$get($d, 'origin_type'));
+                        $originLabel = trim((string)$get($d, 'origin_label'));
+                    ?>
+                        <tr>
+                            <td>
+                                <?= $escape((string)$get($d, 'name')) ?>
+                                <small style="color:var(--weline-theme-text-muted)">#<?= $did ?></small>
+                                <?php $content = trim((string)$get($d, 'content')); if ($content !== ''): ?>
+                                    <div><small style="color:var(--weline-theme-text-muted)"><?= $escape(mb_substr($content, 0, 120)) ?><?= mb_strlen($content) > 120 ? '…' : '' ?></small></div>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= $escape((string)($projectNames[$pid] ?? ('#' . $pid))) ?></td>
+                            <td><?= $escape((string)$get($d, 'type')) ?></td>
+                            <td>
+                                <span class="w-badge w-badge--<?= in_array($status, ['published', 'approved'], true) ? 'success' : ($status === 'archived' ? 'muted' : 'warning') ?>">
+                                    <?= $escape($status) ?>
+                                </span>
+                            </td>
+                            <td><?= $escape((string)$get($d, 'version', 'v1')) ?></td>
+                            <td>
+                                <small><?= $escape((string)$get($d, 'ref_type')) ?>:<?= $escape((string)$get($d, 'ref_id')) ?></small>
+                                <?php if ($originDeletedAt > 0): ?>
+                                    <div>
+                                        <span class="w-badge w-badge--danger" title="<?= $escape(__('来源实体已删除于 ') . date('Y-m-d H:i', $originDeletedAt)) ?>">
+                                            <?= $escape(($originType === 'flow' ? __('流程') : __('会话')) . '「' . ($originLabel !== '' ? $originLabel : '?') . '」' . __('已删')) ?>
+                                        </span>
+                                    </div>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if ($url !== ''): ?>
+                                    <a href="<?= $escape($url) ?>" target="_blank" rel="noopener"><?= $escape(mb_substr($url, 0, 50)) ?></a>
+                                <?php elseif ($path !== ''): ?>
+                                    <code><?= $escape(mb_substr($path, 0, 50)) ?></code>
+                                <?php else: ?>—<?php endif; ?>
+                            </td>
+                            <td><small><?= $escape(date('m-d H:i', (int)$get($d, 'updated_time'))) ?></small></td>
+                            <td>
+                                <form method="post" action="@backend-url{'*/backend/deliverable/post-delete'}" style="display:inline"
+                                      onsubmit="return confirm('<?= $escape(__('确认删除该交付物？不可恢复。')) ?>');">
+                                    <input type="hidden" name="id" value="<?= $did ?>">
+                                    <button type="submit" class="w-button" data-size="sm" data-variant="outline" data-tone="danger">
+                                        <?= $escape(__('删除')) ?>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (empty($deliverables)): ?><tr><td colspan="9"><?= $escape(__('暂无交付物')) ?></td></tr><?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </article>
+</section>

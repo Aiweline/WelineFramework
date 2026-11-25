@@ -41,6 +41,45 @@ class RoleHierarchyService
     }
 
     /**
+     * 直属下属：parent_role_id = roleId 的启用角色列表。
+     * 「下属可直接派单、平级须上级审批」的边界判定依据。
+     * @return array<int, array{role_id:int,code:string,name:string}>
+     */
+    public function directReports(int $roleId): array
+    {
+        if ($roleId <= 0) {
+            return [];
+        }
+        $out = [];
+        try {
+            $prototype = ObjectManager::getInstance(AgentRole::class);
+            $rows = (clone $prototype)
+                ->reset()->clearQuery()
+                ->where(AgentRole::schema_fields_PARENT_ROLE_ID, $roleId)
+                ->where(AgentRole::schema_fields_STATUS, AgentRole::STATUS_ENABLED)
+                ->limit(500)
+                ->select()
+                ->fetchArray();
+            foreach ((array)$rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $rid = (int)($row[AgentRole::schema_fields_ROLE_ID] ?? $row['role_id'] ?? 0);
+                if ($rid <= 0) {
+                    continue;
+                }
+                $out[] = [
+                    'role_id' => $rid,
+                    'code' => (string)($row[AgentRole::schema_fields_CODE] ?? ''),
+                    'name' => (string)($row[AgentRole::schema_fields_NAME] ?? ''),
+                ];
+            }
+        } catch (\Throwable) {
+        }
+        return $out;
+    }
+
+    /**
      * 汇报链（自身 → 上级 → … → 顶层），最多 8 层防环。
      * @return AgentRole[]
      */

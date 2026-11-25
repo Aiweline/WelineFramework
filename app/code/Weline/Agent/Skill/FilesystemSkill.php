@@ -4,8 +4,15 @@ declare(strict_types=1);
 namespace Weline\Agent\Skill;
 
 use Weline\Agent\Interface\SkillInterface;
+use Weline\Agent\Service\FileLockService;
+use Weline\Agent\Service\ProjectWorkspaceService;
 use Weline\Agent\Service\SkillContext;
 use Weline\Agent\Service\SkillResult;
+
+// 幂等保护：worker 中该文件偶发被二次 include（根因排查中），避免 Cannot redeclare FATAL
+if (class_exists(FilesystemSkill::class, false)) {
+    return;
+}
 
 /**
  * 文件系统技能
@@ -90,23 +97,65 @@ class FilesystemSkill implements SkillInterface
     public function execute(array $params, SkillContext $context): SkillResult
     {
         $action = $params['action'] ?? '';
+        // filesystem.write 工具的入参 schema 不含 action（写即隐含 write），
+        // 模型按 schema 只传 {path,content,mode}——缺省时按参数形态推断，
+        // 否则该工具对模型永远不可用（Unknown action: 空）
+        if ($action === '') {
+            $action = array_key_exists('content', $params) ? 'write' : 'read';
+        }
         $path = $params['path'] ?? '';
 
         if (empty($path)) {
             return SkillResult::error('Path is required');
         }
 
-        // 安全检查：防止路径遍历攻击
-        $path = $this->sanitizePath($path);
+        // 沙盒围栏：相对路径以工作区根为基准；沙盒开启时拒绝根目录外访问
+        $workspace = ProjectWorkspaceService::fromContext($context);
+        $resolved = ProjectWorkspaceService::resolvePath(
+            (string)$workspace['root'],
+            $path,
+            (bool)($workspace['sandbox'] ?? true)
+        );
+        if ($resolved === null) {
+            return SkillResult::error(
+                '路径越界：沙盒仅允许访问工作目录 ' . ($workspace['root'] ?? '') . ' 内的文件；'
+                . '如需访问目录外资源，请先向用户申请授权'
+            );
+        }
+        $path = $resolved;
 
         return match ($action) {
             'read' => $this->readFile($path, $params['encoding'] ?? 'utf-8'),
-            'write' => $this->writeFile($path, $params['content'] ?? '', $params['mode'] ?? 'write'),
+            'write' => $this->withFileLock($context, $path, fn() => $this->writeFile($path, $params['content'] ?? '', $params['mode'] ?? 'write')),
             'list' => $this->listFiles($path),
-            'delete' => $this->deleteFile($path),
+            'delete' => $this->withFileLock($context, $path, fn() => $this->deleteFile($path)),
             'exists' => $this->fileExists($path),
             default => SkillResult::error("Unknown action: {$action}"),
         };
+    }
+
+    /**
+     * 文件锁（OPS filelocks.py 对齐）：write/delete 前先 acquire，
+     * 持锁到回合结束由 AgentEngine finally 统一强制释放；
+     * 无回合上下文时用临时 token，动作结束即释放防泄漏。
+     */
+    private function withFileLock(SkillContext $context, string $path, callable $fn): SkillResult
+    {
+        $ctx = $context->extra['file_lock'] ?? null;
+        if (!is_array($ctx) || (string)($ctx['token'] ?? '') === '') {
+            $token = 'adhoc-' . getmypid() . '-' . bin2hex(random_bytes(6));
+            try {
+                FileLockService::acquire($path, [
+                    'token' => $token,
+                    'session_id' => (int)$context->session->getId(),
+                ]);
+                return $fn();
+            } finally {
+                FileLockService::releaseAll($token);
+            }
+        }
+        FileLockService::acquire($path, $ctx);
+        return $fn();
     }
 
     public function isDangerous(): bool
@@ -253,6 +302,8 @@ class FilesystemSkill implements SkillInterface
 
     /**
      * 清理路径（安全措施）
+     *
+     * @deprecated 沙盒围栏已由 ProjectWorkspaceService::resolvePath 接管，本方法保留备用
      */
     private function sanitizePath(string $path): string
     {

@@ -17,6 +17,7 @@ use Weline\Framework\Database\Schema\Attribute\Table;
 #[Table(comment: '智能体角色流程表')]
 #[Index(name: 'idx_flow_project', columns: ['project_id'])]
 #[Index(name: 'idx_flow_status', columns: ['status'])]
+#[Index(name: 'idx_flow_share_token', columns: ['share_token'])]
 class AgentFlow extends Model
 {
     public const schema_table = 'weline_agent_flow';
@@ -54,6 +55,9 @@ class AgentFlow extends Model
 
     #[Col('int', comment: '更新时间')]
     public const schema_fields_UPDATED_TIME = 'updated_time';
+
+    #[Col('varchar', 64, nullable: true, comment: '分享令牌（空=未开启分享）')]
+    public const schema_fields_SHARE_TOKEN = 'share_token';
 
     public const STATUS_DRAFT = 'draft';
     public const STATUS_ACTIVE = 'active';

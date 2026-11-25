@@ -9,6 +9,18 @@ $role = $role ?? null;
 $roleData = is_array($role_data ?? null) ? $role_data : ($role ? $role->getData() : []);
 $skills = is_array($skills ?? null) ? $skills : [];
 $models = is_array($models ?? null) ? $models : [];
+$pickerModels = [];
+foreach ($models as $pm) {
+    if (!is_array($pm)) {
+        continue;
+    }
+    $pickerModels[] = [
+        'id' => (int)($pm['id'] ?? 0),
+        'name' => (string)($pm['name'] ?? ($pm['model_code'] ?? '')),
+        'code' => (string)($pm['model_code'] ?? ''),
+        'supplier' => (string)($pm['provider'] ?? ''),
+    ];
+}
 $adapters = is_array($adapters ?? null) ? $adapters : [];
 $roleTemplates = is_array($role_templates ?? null) ? $role_templates : [];
 $selectedSkills = is_array($selected_skills ?? null) ? $selected_skills : [];
@@ -336,6 +348,7 @@ $isEdit = !empty($roleData['role_id']);
     </form>
 </section>
 
+<script src="@static(Weline_Agent::js/agent-model-picker.js)"></script>
 <script>
 (function () {
     'use strict';
@@ -353,6 +366,18 @@ $isEdit = !empty($roleData['role_id']);
     var agentProfileSelect = document.getElementById('agent_profile');
     var botProfileHint = document.getElementById('botProfileHint');
     var admin = window.WelineAgentAdmin || null;
+
+    // 模型树形选择器（WelineModelPicker）：表单提交仍读 #model_id.value（模型 id）
+    (function initModelPicker() {
+        var sel = document.getElementById('model_id');
+        if (!sel || !window.WelineModelPicker) return;
+        window.WelineModelPicker.attach(sel, {
+            models: <?= json_encode($pickerModels, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>,
+            valueField: 'id',
+            placeholder: <?= json_encode((string)__('使用默认模型'), JSON_UNESCAPED_UNICODE) ?>,
+            emptyOption: { value: '0', label: <?= json_encode((string)__('使用默认模型'), JSON_UNESCAPED_UNICODE) ?> },
+        });
+    })();
 
     function toast(type, message) {
         if (admin && typeof admin.toast === 'function') {

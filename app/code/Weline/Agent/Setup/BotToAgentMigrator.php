@@ -172,22 +172,27 @@ final class BotToAgentMigrator
             return;
         }
         $table = $db->getTable('weline_agent_skill');
+        $connector = $db->getConnector();
         $skillClassMap = [
             'Weline\\Bot\\Skill\\FilesystemSkill' => 'Weline\\Agent\\Skill\\FilesystemSkill',
             'Weline\\Bot\\Skill\\ShellSkill' => 'Weline\\Agent\\Skill\\ShellSkill',
             'Weline\\Bot\\Skill\\HttpSkill' => 'Weline\\Agent\\Skill\\HttpSkill',
             'Weline\\Bot\\Skill\\DatabaseSkill' => 'Weline\\Agent\\Skill\\DatabaseSkill',
         ];
+        // 走查询构建器绑定参数：类名含反斜杠，裸 SQL 字面量在 sqlite 方言下会被
+        // convertMySQLToSQLite 的 \'→'' 规则破坏（且 \\ 双反斜杠语义仅 MySQL 成立）。
         foreach ($skillClassMap as $from => $to) {
-            $fromSql = addslashes($from);
-            $toSql = addslashes($to);
-            $db->query(
-                "UPDATE `{$table}` SET `class_name` = '{$toSql}' WHERE `class_name` = '{$fromSql}'"
-            );
+            $connector->clearQuery()
+                ->table($table)
+                ->where('class_name', $from)
+                ->update(['class_name' => $to])
+                ->fetch();
         }
-        $db->query(
-            "UPDATE `{$table}` SET `module` = 'Weline_Agent' WHERE `module` = 'Weline_Bot'"
-        );
+        $connector->clearQuery()
+            ->table($table)
+            ->where('module', 'Weline_Bot')
+            ->update(['module' => 'Weline_Agent'])
+            ->fetch();
     }
 
     private function migrateScenarioAdapters(\Weline\Framework\Setup\Db\Setup $db): void
@@ -205,14 +210,41 @@ final class BotToAgentMigrator
         }
 
         $table = $db->getTable($tableName);
-        foreach (self::ADAPTER_CODE_MAP as $from => $to) {
-            $db->query(
-                "UPDATE `{$table}` SET `code` = '{$to}', `class_name` = REPLACE(`class_name`, 'Weline\\\\Bot\\\\', 'Weline\\\\Agent\\\\'), `file_path` = REPLACE(`file_path`, 'Weline/Bot/', 'Weline/Agent/'), `name` = REPLACE(`name`, 'Bot ', '') WHERE `code` = '{$from}'"
-            );
-        }
-        $db->query(
-            "UPDATE `{$table}` SET `class_name` = REPLACE(`class_name`, 'BotAgentAdapter', 'AgentAdapter') WHERE `class_name` LIKE '%BotAgentAdapter%'"
+        $connector = $db->getConnector();
+        // 反斜杠类名/路径改用 PHP str_replace + 绑定参数更新：裸 SQL 的 \\ 转义
+        // 只在 MySQL 方言成立，sqlite 会语法报错或静默不匹配。
+        $rows = $db->query(
+            "SELECT * FROM `{$table}` WHERE `code` IN ('bot_agent','bot_it_ops','bot_seo') OR `class_name` LIKE '%BotAgentAdapter%'"
         );
+        if (!is_array($rows)) {
+            return;
+        }
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $set = [];
+            $code = (string)($row['code'] ?? '');
+            if (isset(self::ADAPTER_CODE_MAP[$code])) {
+                $set['code'] = self::ADAPTER_CODE_MAP[$code];
+                $set['class_name'] = str_replace('Weline\\Bot\\', 'Weline\\Agent\\', (string)($row['class_name'] ?? ''));
+                $set['file_path'] = str_replace('Weline/Bot/', 'Weline/Agent/', (string)($row['file_path'] ?? ''));
+                $set['name'] = str_replace('Bot ', '', (string)($row['name'] ?? ''));
+            }
+            $className = (string)($row['class_name'] ?? '');
+            if (str_contains($className, 'BotAgentAdapter')) {
+                $set['class_name'] = str_replace('BotAgentAdapter', 'AgentAdapter', $set['class_name'] ?? $className);
+            }
+            if ($set === []) {
+                continue;
+            }
+            $pkField = array_key_exists('id', $row) ? 'id' : 'code';
+            $connector->clearQuery()
+                ->table($table)
+                ->where($pkField, $row[$pkField])
+                ->update($set)
+                ->fetch();
+        }
     }
 
     private function migrateModuleRegistry(\Weline\Framework\Setup\Db\Setup $db): void

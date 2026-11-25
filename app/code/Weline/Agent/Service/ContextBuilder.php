@@ -40,6 +40,15 @@ class ContextBuilder
         int $maxMemoryItems = 10,
         array $opts = []
     ): array {
+        // 沙盒工作区：引擎经 opts 传入；直接调用方按会话兜底解析（失败不阻断）
+        if (!is_array($opts['workspace'] ?? null)) {
+            try {
+                $opts['workspace'] = ObjectManager::getInstance(ProjectWorkspaceService::class)
+                    ->resolveForSession($session);
+            } catch (\Throwable) {
+            }
+        }
+
         $messages = [];
 
         // 1. 系统提示词（节点/回合级覆盖优先于角色默认）
@@ -72,17 +81,133 @@ class ContextBuilder
             ];
         }
 
-        // 3. 历史消息
-        $historyMessages = $this->sessionManager->getMessagesForOpenAI($session, $maxHistoryMessages);
+        // 2.5b 目录范式 RAG 按需检索（P3）：角色 agent_code=dir:<code> 或存在
+        // 同名命名空间知识时，以最近一条用户消息为 query 做混合检索注入。
+        // extends/*.md 文档与 knowledge/ 知识经此「按需」进入上下文（用户拍板：全部按需检索）。
+        // 注意：不与项目 knowledge_context 互斥——两者是独立知识源
+        // （项目 KB 是共享 SOP；agent 命名空间是本智能体私有规范/流程），可叠加注入
+        if (empty($opts['disable_rag'])) {
+            try {
+                $roleCode = (string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_CODE);
+                $agentCode = (string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_AGENT_CODE);
+                $ragCode = str_starts_with($agentCode, 'dir:') ? substr($agentCode, 4) : $roleCode;
+                // 目录智能体：确保重型逻辑已引导（挂事件总线订阅）
+                if (str_starts_with($agentCode, 'dir:')) {
+                    ObjectManager::getInstance(DirAgentLoader::class)->bootByCode($ragCode);
+                }
+                // query 来源优先引擎直传（current_prompt）——首回合 build 时序不依赖 DB；
+                // 无直传（直接调用方）回退最近用户消息
+                $ragQuery = mb_substr(trim((string)($opts['current_prompt'] ?? '')), 0, 500);
+                if ($ragQuery === '') {
+                    $lastUser = $this->sessionManager->getLastUserMessage($session);
+                    if ($lastUser) {
+                        $ragQuery = mb_substr((string)$lastUser->getData(\Weline\Agent\Model\AgentChatMessage::schema_fields_CONTENT), 0, 500);
+                    }
+                }
+                if ($ragQuery !== '') {
+                    // 检索 query 增强：拼接角色人设前 200 字符——用户原始消息与领域规范
+                    // （如《文书格式规范》）bigram 零重叠时稀疏腿会漏召；人设携带领域词
+                    // 后相关文档能进候选，仍属「按需检索」（相关性排序，非全量注入）
+                    $personaHint = mb_substr((string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_SYSTEM_PROMPT), 0, 200);
+                    $ragQuery = $ragQuery . "\n" . $personaHint;
+                    $autoRag = trim(AgentRagService::use($ragCode)->buildContext($ragQuery, 4));
+                    if ($autoRag !== '') {
+                        $messages[] = [
+                            'role' => 'system',
+                            'content' => "【智能体规范·必须严格遵守】以下是你作为本智能体必须遵守的规范与流程，输出必须符合其中每一条格式与行为要求，不得省略任何强制项：\n" . $autoRag,
+                        ];
+                    }
+                }
+            } catch (\Throwable $ragEx) {
+                // RAG 检索失败不阻断回合（无命名空间知识是常态）
+            }
+        }
 
-        // 过滤掉系统消息（已经在前面添加了）+ 跨角色历史净化
-        $historyMessages = array_filter($historyMessages, function ($msg) {
-            return $msg['role'] !== 'system';
-        });
+        // 2.6 流程画布上下文（画布会话：概览/作用域/工具说明）
+        $flowContext = trim((string)($opts['flow_context'] ?? ''));
+        if ($flowContext !== '') {
+            $messages[] = [
+                'role' => 'system',
+                'content' => $flowContext,
+            ];
+        }
+
+        // 3. 历史消息（P0.2 压缩感知：锚点过滤 + 摘要注入 + 触线自动压缩）
+        $compaction = ObjectManager::getInstance(ContextCompactionService::class);
+        $anchor = $compaction->compactionAnchor($session);
+        $coversUntil = (int)$anchor['covers_until_id'];
+        // 已有压缩块：以摘要替代被覆盖的早期消息（摘要本身随历史注入一次即可）
+        if ($coversUntil > 0 && $anchor['summary'] !== '') {
+            $messages[] = [
+                'role' => 'system',
+                'content' => "【压缩记忆】早期对话摘要：\n" . $anchor['summary'],
+            ];
+        }
+        $systemCount = count($messages);
+
+        $historyModels = $this->sessionManager->getMessageHistory($session, $maxHistoryMessages);
+        $historyMessages = [];
+        $historyIds = [];
+        foreach ($historyModels as $model) {
+            $mid = (int)$model->getId();
+            // 压缩锚点覆盖的消息跳过（除非锚点已出窗口——那时历史窗口本身已全是新消息）
+            if ($coversUntil > 0 && $mid <= $coversUntil) {
+                continue;
+            }
+            $oa = $model->toOpenAIMessage();
+            if (($oa['role'] ?? '') === 'system') {
+                continue;
+            }
+            $historyMessages[] = $oa;
+            $historyIds[] = $mid;
+        }
+
+        // 跨角色历史净化
         $historyMessages = $this->sanitizeCrossRoleHistory(array_values($historyMessages), $role);
 
         foreach ($historyMessages as $msg) {
             $messages[] = $msg;
+        }
+
+        // 4. P0.2 自动压缩：触线则摘要化早期历史（失败不阻断——宁可超载一次不丢上下文）
+        if (($opts['compact'] ?? true) !== false) {
+            try {
+                $r = $compaction->maybeCompact(
+                    $session,
+                    $role,
+                    $messages,
+                    $historyIds,
+                    $systemCount,
+                    (string)($opts['model_code'] ?? '')
+                );
+                if (!empty($r['compacted'])) {
+                    $messages = $r['messages'];
+                    // P1 事件总线 context.compress（压缩事实可追溯）
+                    AgentEventBus::dispatch('context.compress', [
+                        'compressed' => (int)$r['compressed_count'],
+                        'model' => (string)($opts['model_code'] ?? ''),
+                        'summary' => '上下文压缩 ' . (int)$r['compressed_count'] . ' 条',
+                        'session_id' => (int)$session->getId(),
+                        'role_code' => (string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_CODE),
+                    ], [
+                        'session_id' => (int)$session->getId(),
+                        'role_code' => (string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_CODE),
+                        'project_id' => (int)$session->getData(\Weline\Agent\Model\AgentChatSession::schema_fields_PROJECT_ID),
+                    ]);
+                    $notify = $opts['compact_events'] ?? null;
+                    if (is_callable($notify)) {
+                        try {
+                            $notify('context_compact', [
+                                'compressed' => (int)$r['compressed_count'],
+                                'model' => (string)($opts['model_code'] ?? ''),
+                            ]);
+                        } catch (\Throwable) {
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+                // 压缩自身失败绝不阻断回合
+            }
         }
 
         return $messages;
@@ -180,6 +305,48 @@ class ContextBuilder
         // 组装完整提示词
         $fullPrompt = "你是 {$roleName}。\n\n{$basePrompt}{$projectMarker}";
 
+        // 工作模式方法论块（与执行档位正交，注入系统提示）
+        $workModePrompt = trim((string)($opts['work_mode_prompt'] ?? ''));
+        if ($workModePrompt !== '') {
+            $fullPrompt .= "\n\n" . $workModePrompt;
+        }
+
+        // 执行档位提示（ask/plan/code，工具面由引擎按档位过滤）
+        $execTier = strtolower(trim((string)($opts['exec_tier'] ?? '')));
+        $tierHints = [
+            'ask' => "【执行档位：ask】只根据已有知识与上下文回答，不调用任何工具；需要动手时先向用户说明",
+            'plan' => "【执行档位：plan】只做只读分析与方案输出：可以检索/查看，但禁止任何写入、删除、执行类工具；输出实施计划供确认",
+            'code' => "【执行档位：code】完整执行模式：可按需调用全部授权工具完成任务",
+        ];
+        if (isset($tierHints[$execTier])) {
+            $fullPrompt .= "\n\n" . $tierHints[$execTier];
+        }
+
+        // 流程节点契约（FlowRunner 注入）：总背景不可改 + 承上启下 + 交接背景输出义务
+        $flowNode = $opts['flow_node'] ?? null;
+        if (is_array($flowNode)) {
+            $pos = (int)($flowNode['position'] ?? 0);
+            $total = (int)($flowNode['total'] ?? 0);
+            $fullPrompt .= "\n\n【流程节点契约】你正在多智能体流程中执行（第 {$pos}/{$total} 环）。"
+                . "【最高指示·总背景】是不可修改的前提，任何节点不得改写或遗漏；"
+                . "你的输入 = 总背景 + 上游交接链，须先理解再动手；"
+                . "你的产出 = 本节点产出物 + 回复末尾的【交接背景】块"
+                . "（需求理解 / 已完成工作与产出物清单 / 关键结论与数据 / 遗留事项与风险），"
+                . "二者共同构成下游节点的输入。";
+        }
+
+        // 目标循环模式块（OPS _GOAL_SYSTEM 对齐）：多轮推进规则注入系统提示
+        if (!empty($opts['goal_loop'])) {
+            $fullPrompt .= "\n\n" . AgentRuntimeService::goalSystemBlock();
+        }
+
+        // 沙盒边界说明（OPS 对齐）：仅沙盒开启时注入，教 Agent 越界先申请
+        $workspace = $opts['workspace'] ?? null;
+        if (is_array($workspace) && !empty($workspace['sandbox']) && !empty($workspace['root'])) {
+            $fullPrompt .= "\n\n【沙盒】你的文件读写与命令执行被限制在工作目录 {$workspace['root']} 内；"
+                . "需要访问目录外的资源时，先向用户说明原因并申请授权，不要尝试绕过沙盒";
+        }
+
         if (!empty($skillDescriptions)) {
             $fullPrompt .= implode("\n", $skillDescriptions);
         }
@@ -193,13 +360,40 @@ class ContextBuilder
         $fullPrompt .= "- 任务完成后若沉淀了可复用做法，在回复末尾输出 <!--SOP:类型键-->做法步骤<!--/SOP-->；\n";
         $fullPrompt .= "  若有值得记录的反思/教训，输出 <!--REFLECT:摘要-->要点<!--/REFLECT-->\n";
 
-        // 汇报链（P2）：能处理就处理，处理不了沿 parent 链向上汇报，禁止越级
+        // 组织协作规则（org.route 在角色技能集时注入完整版；否则退回汇报链单行）
         try {
             $hierarchy = ObjectManager::getInstance(RoleHierarchyService::class);
-            $reportLine = $hierarchy->reportLineText((int)$role->getId());
-            if ($reportLine !== '') {
-                $fullPrompt .= "- 组织汇报链：{$reportLine}；小事由对应角色直接处理，"
-                    . "仅当你判断无法处理时才向上一级汇报，禁止越级直达顶层\n";
+            $hasOrgRoute = in_array('org.route', $role->getSkills(), true);
+            if ($hasOrgRoute) {
+                $roleId = (int)$role->getData(AgentRole::schema_fields_ROLE_ID);
+                if ($roleId <= 0) {
+                    $roleId = (int)$role->getId();
+                }
+                $chain = $hierarchy->chain($roleId);
+                $reports = $hierarchy->directReports($roleId);
+                $reportLine = $hierarchy->reportLineText($roleId);
+                if ($reportLine === '') {
+                    $reportLine = '你是组织顶层（无上级）';
+                }
+                $reportNames = array_map(
+                    static fn($r) => (string)($r['name'] !== '' ? $r['name'] : $r['code']),
+                    $reports
+                );
+                $fullPrompt .= "\n\n【组织协作规则】\n"
+                    . "- 你的位置：汇报链 {$reportLine}；你的直属下属：" . ($reportNames ? implode('、', $reportNames) : '无') . "\n"
+                    . "- 接到任务先判断是否属于你的职责范围：不属于就不要自己硬做，按下面路由：\n"
+                    . "  ① 你的下属中有更合适的角色 → org.route action=dispatch 派单（写清任务目标+输入+验收口径）；\n"
+                    . "  ② 需要平级/其他角色协作，或组织内没有的能力（如架构师）→ org.route action=escalate 向直属上级反馈，由上级决策（改派/新建角色/自行处理）；\n"
+                    . "  ③ 你是顶层且无下属可派 → 直接向用户说明能力缺口，请用户决策。\n"
+                    . "- 禁止越级：escalate 只能发给直属上级；禁止绕过上级私自和其他角色协作；禁止把不属于自己的活硬做完再补。\n"
+                    . "- 每次 dispatch/escalate/交付物登记都会留下 AgentTask/台账痕迹；回复中必须说明任务去向与 task_id。\n"
+                    . "- 你的工作产出物用 org.route action=deliverable_register 登记到项目交付物台账。";
+            } else {
+                $reportLine = $hierarchy->reportLineText((int)$role->getId());
+                if ($reportLine !== '') {
+                    $fullPrompt .= "- 组织汇报链：{$reportLine}；小事由对应角色直接处理，"
+                        . "仅当你判断无法处理时才向上一级汇报，禁止越级直达顶层\n";
+                }
             }
         } catch (\Throwable) {
         }

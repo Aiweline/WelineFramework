@@ -38,7 +38,7 @@ class AgentFlowRun extends Model
     #[Col('varchar', 64, comment: '关联 Resumable Task ID')]
     public const schema_fields_TASK_ID = 'task_id';
 
-    #[Col('varchar', 16, nullable: false, default: 'queued', comment: 'queued/running/awaiting_approval/done/failed/cancelled')]
+    #[Col('varchar', 32, nullable: false, default: 'queued', comment: 'queued/running/awaiting_approval/done/failed/cancelled')]
     public const schema_fields_STATUS = 'status';
 
     #[Col('mediumtext', comment: '用户原始需求')]

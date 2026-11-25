@@ -78,6 +78,15 @@ class AgentRole extends Model
     #[Col('int', comment: '直接上级角色ID（组织汇报链，禁止越级汇报）')]
     public const schema_fields_PARENT_ROLE_ID = 'parent_role_id';
 
+    #[Col('varchar', 64, comment: '默认工作模式（work_mode id/code/name；空=用解析链兜底）')]
+    public const schema_fields_WORK_MODE = 'work_mode';
+
+    #[Col('varchar', 16, default: 'code', comment: '默认执行档位：ask/plan/code')]
+    public const schema_fields_EXEC_TIER = 'exec_tier';
+
+    #[Col('int', default: 0, comment: '所属项目ID（0=全局角色，各项目/流程复用；>0=项目私有角色）')]
+    public const schema_fields_PROJECT_ID = 'project_id';
+
     #[Col('int', comment: '创建时间')]
     public const schema_fields_CREATED_AT = 'created_at';
 
@@ -282,7 +291,7 @@ class AgentRole extends Model
         }
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         $now = time();
         if (!$this->getId()) {
@@ -316,6 +325,7 @@ class AgentRole extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

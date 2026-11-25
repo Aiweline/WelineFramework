@@ -94,10 +94,15 @@ $statusTone = static fn(string $s): string => match ($s) {
                                     <a class="w-button" data-size="sm" data-variant="outline" data-tone="neutral"
                                        href="<?= $escape($editorUrl) ?>?flow_id=<?= $id ?>"><?= $escape(__('编排')) ?></a>
                                     <form method="post" action="@backend-url{'*/backend/flow/post-delete'}" style="display:inline"
-                                          onsubmit="return confirm('<?= $escape(__('确认删除该流程？')) ?>');">
+                                          onsubmit="return confirm('<?= $escape(__('确认删除该流程？运行记录将一并删除；未勾选级联时关联产物会保留并标记来源。')) ?>');">
                                         <input type="hidden" name="id" value="<?= $id ?>">
-                                        <button type="submit" class="w-button" data-size="sm" data-variant="outline" data-tone="danger">
+                                        <button type="submit" class="w-button" data-size="sm" data-variant="outline" data-tone="danger"
+                                                title="<?= $escape(__('删除流程，关联产物保留并标记来源（可在交付物台账继续管理）')) ?>">
                                             <?= $escape(__('删除')) ?>
+                                        </button>
+                                        <button type="submit" name="with_assets" value="1" class="w-button" data-size="sm" data-variant="outline" data-tone="danger"
+                                                title="<?= $escape(__('删除流程并级联删除全部关联产物（不可恢复）')) ?>">
+                                            <?= $escape(__('删除含产物')) ?>
                                         </button>
                                     </form>
                                 </div>

@@ -8,7 +8,7 @@ use Weline\Agent\Model\AgentRole;
 use Weline\Framework\Manager\ObjectManager;
 
 /**
- * 组织层级角色种子：OPC 老板 → 总监 → 主管 → 执行角色
+ * 组织层级角色种子：总控 → OPC 老板 → 总监 → 主管 → 执行角色
  *
  * parent_role_id 是「禁止越级汇报」的依据：任何角色只向直接上级汇报。
  * 仅补缺/对齐，不覆盖用户已改的名称、提示词与上级关系（上级为空时才回填）。
@@ -17,10 +17,17 @@ final class OrgRoleSeeder
 {
     /** @var array<int, array{code:string,name:string,prompt:string,parent:string,desc:string}> */
     private const ROLES = [
+        'ops_controller' => [
+            'code' => 'ops_controller',
+            'name' => '总控',
+            'parent' => '',
+            'desc' => '最高层级监管角色：盯智能体消耗、个体数量、项目健康与告警，产出日报',
+            'prompt' => '你是智能体组织的总控（最高层级监管者），位于 OPC 老板之上。你的职责是监控而非执行：关注 AI 消耗（tokens/成本）、智能体个数与活跃度、项目健康度、工时超时、巡检告警。你通过监控数据与日报素材工作，不直接替下级干活。规则：小事自己消化不打扰任何人；只有发现真实异常（成本超阈值、失败率飙升、项目停滞、巡检连续深转）才向上汇报给人类用户。日报固定结构：概览 → 消耗 → 异常 → 建议。你自身的每次调用也计入监控。',
+        ],
         'opc_boss' => [
             'code' => 'opc_boss',
             'name' => 'OPC 老板',
-            'parent' => '',
+            'parent' => 'ops_controller',
             'desc' => '顶层决策角色：接收老板指令，向下授权总监建立项目',
             'prompt' => '你是 OPC（One Person Company）老板，是整个智能体组织的顶层决策者。你接收老板的最终指令，负责定方向、批预算、拍板取舍。日常执行不要越级插手：具体项目交给总监，任务交给主管。只有下级明确上报且你判断必须由你决定时才介入。汇报遵循直接上下级链条，不允许越级。',
         ],

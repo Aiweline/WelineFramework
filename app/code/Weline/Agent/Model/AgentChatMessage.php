@@ -119,15 +119,63 @@ class AgentChatMessage extends Model
     }
 
     /**
+     * 获取 meta_json 解码数组
+     */
+    public function getMetaJson(): array
+    {
+        $raw = $this->getData(self::schema_fields_META_JSON);
+        if (is_array($raw)) {
+            return $raw;
+        }
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+        return [];
+    }
+
+    /**
      * 转换为 OpenAI 消息格式
+     * user 消息 meta_json.images 非空时输出多模态 content parts
      */
     public function toOpenAIMessage(): array
     {
-        $message = [
-            'role' => $this->getData(self::schema_fields_ROLE),
-            'content' => $this->getData(self::schema_fields_CONTENT),
-        ];
+        $content = $this->getData(self::schema_fields_CONTENT);
+        $role = $this->getData(self::schema_fields_ROLE);
 
+        // 图片内容（仅 user 消息；vision 模型消费 image_url parts）
+        if ($role === self::ROLE_USER) {
+            $images = $this->getMetaJson()['images'] ?? null;
+            if (is_array($images) && $images !== []) {
+                $parts = [['type' => 'text', 'text' => (string)$content]];
+                foreach (array_slice($images, 0, 4) as $img) {
+                    $url = is_array($img) ? (string)($img['url'] ?? '') : '';
+                    if ($url === '' || (!str_starts_with($url, 'data:image/') && !preg_match('#^https?://#i', $url))) {
+                        continue;
+                    }
+                    $parts[] = ['type' => 'image_url', 'image_url' => ['url' => $url]];
+                }
+                if (count($parts) > 1) {
+                    $message = [
+                        'role' => $role,
+                        'content' => $parts,
+                    ];
+                    $this->appendToolFields($message);
+                    return $message;
+                }
+            }
+        }
+
+        $message = [
+            'role' => $role,
+            'content' => $content,
+        ];
+        $this->appendToolFields($message);
+        return $message;
+    }
+
+    private function appendToolFields(array &$message): void
+    {
         // Tool 调用
         $toolCalls = $this->getToolCalls();
         if (!empty($toolCalls)) {
@@ -138,11 +186,9 @@ class AgentChatMessage extends Model
         if ($this->getData(self::schema_fields_ROLE) === self::ROLE_TOOL) {
             $message['tool_call_id'] = $this->getData(self::schema_fields_TOOL_CALL_ID);
         }
-
-        return $message;
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         if (!$this->getId()) {
             $this->setData(self::schema_fields_CREATED_AT, time());
@@ -155,6 +201,7 @@ class AgentChatMessage extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

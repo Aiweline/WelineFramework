@@ -72,13 +72,27 @@ class Flow extends BackendController
     public function postDelete()
     {
         $id = (int)$this->request->getParam('id', 0);
+        $withAssets = !empty($this->request->getParam('with_assets'));
         try {
             $flow = $this->flowModel->clearData()->load($id)->fetch();
             if (!$flow->getId()) {
                 $payload = ['success' => false, 'msg' => __('流程不存在')];
             } else {
+                $flowName = (string)$flow->getData(\Weline\Agent\Model\AgentFlow::schema_fields_NAME);
+                $lifecycle = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Agent\Service\AssetLifecycleService::class);
+                // 顺序硬约束：先按 run 清单处理产物（级联删除/孤儿快照），再删 run 日志，最后删流程行
+                $assets = $lifecycle->handleFlowDeleted($id, $withAssets, $flowName !== '' ? $flowName : ('#' . $id));
+                $runs = $lifecycle->cascadeFlowRuns($id);
                 $flow->delete();
-                $payload = ['success' => true, 'msg' => __('流程已删除')];
+                $payload = [
+                    'success' => true,
+                    'msg' => __('流程已删除') . sprintf(
+                        '（产物删%d/留%d，运行日志清%d）',
+                        $assets['deleted'],
+                        $assets['orphaned'],
+                        $runs['flow_runs']
+                    ),
+                ];
             }
         } catch (\Throwable $e) {
             if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {

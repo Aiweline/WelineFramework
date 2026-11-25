@@ -15,6 +15,7 @@ use Weline\Agent\Model\AgentSchedule;
 use Weline\Agent\Model\AgentSkill;
 use Weline\Agent\Model\AgentTask;
 use Weline\Agent\Service\AgentAdminService;
+use Weline\Agent\Service\ProjectWorkspaceService;
 use Weline\Agent\Service\TeamDispatchService;
 use Weline\Framework\Service\Query\Provider\QueryProviderInterface;
 use Weline\Framework\Session\SessionFactory;
@@ -80,6 +81,7 @@ class AgentQueryProvider implements QueryProviderInterface
             'listProjects' => $this->listProjects($params),
             'getProject' => $this->getProject($params),
             'createProject' => $this->createProject($params),
+            'updateProject' => $this->updateProject($params),
             'listModels' => $this->listModels($params),
             'listFlows' => $this->listFlows($params),
             'getFlow' => $this->getFlow($params),
@@ -234,6 +236,15 @@ class AgentQueryProvider implements QueryProviderInterface
                     'name' => ['type' => 'string', 'required' => true, 'max_length' => 191],
                     'website_id' => ['type' => 'int', 'min' => 0],
                     'config' => ['type' => 'map'],
+                    'workdir' => ['type' => 'string', 'max_length' => 512],
+                    'sandbox' => ['type' => 'bool'],
+                ]),
+                $this->op('updateProject', 'write', 'Weline_Agent::console_index', [
+                    'id' => ['type' => 'int', 'required' => true, 'min' => 1],
+                    'name' => ['type' => 'string', 'max_length' => 191],
+                    'workdir' => ['type' => 'string', 'max_length' => 512],
+                    'sandbox' => ['type' => 'bool'],
+                    'status' => ['type' => 'string', 'max_length' => 32],
                 ]),
                 $this->op('listModels', 'read', 'Weline_Agent::console_index', [
                     'modality' => ['type' => 'string', 'max_length' => 64],
@@ -310,7 +321,7 @@ class AgentQueryProvider implements QueryProviderInterface
         $writes = [
             'saveRole', 'suggestRole', 'deleteRole', 'toggleRole',
             'saveSchedule', 'deleteSchedule', 'toggleSchedule', 'runSchedule',
-            'toggleSkill', 'archiveSession', 'deleteSession', 'sendMessage', 'createProject', 'saveFlow',
+            'toggleSkill', 'archiveSession', 'deleteSession', 'sendMessage', 'createProject', 'updateProject', 'saveFlow',
             'dispatchTask', 'approveTask',
         ];
         if (!in_array($operation, $writes, true)) {
@@ -499,6 +510,61 @@ class AgentQueryProvider implements QueryProviderInterface
         if (is_array($config)) {
             $project->setData(AgentProject::schema_fields_CONFIG_JSON, json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         }
+        $this->applyWorkspaceFields($project, $params);
+        $project->save();
+
+        return $project->getData();
+    }
+
+    /** 项目沙盒字段写入：workdir 严格校验（须为已存在目录），sandbox 布尔 */
+    private function applyWorkspaceFields(AgentProject $project, array $params): void
+    {
+        if (array_key_exists('workdir', $params)) {
+            $workdir = trim((string)$params['workdir']);
+            if ($workdir === '') {
+                $project->setData(AgentProject::schema_fields_WORKDIR, '');
+            } else {
+                $normalized = ProjectWorkspaceService::normalizeWorkdir($workdir);
+                if ($normalized === null || $normalized === '') {
+                    throw new \InvalidArgumentException((string)__('项目根目录必须是已存在的绝对路径目录：%{1}', $workdir));
+                }
+                $project->setData(AgentProject::schema_fields_WORKDIR, $normalized);
+            }
+        }
+        if (array_key_exists('sandbox', $params)) {
+            $project->setData(
+                AgentProject::schema_fields_SANDBOX,
+                !empty($params['sandbox']) ? 1 : 0
+            );
+        }
+    }
+
+    private function updateProject(array $params): array
+    {
+        $id = (int)($params['id'] ?? 0);
+        if ($id <= 0) {
+            throw new \InvalidArgumentException((string)__('项目 ID 无效'));
+        }
+        $project = $this->projectModel->load($id);
+        if (!$project->getId()) {
+            throw new \InvalidArgumentException((string)__('项目不存在'));
+        }
+
+        if (array_key_exists('name', $params)) {
+            $name = trim((string)$params['name']);
+            if ($name === '') {
+                throw new \InvalidArgumentException((string)__('项目名称不能为空'));
+            }
+            $project->setData(AgentProject::schema_fields_NAME, $name);
+        }
+        if (array_key_exists('status', $params)) {
+            $status = trim((string)$params['status']);
+            if (!in_array($status, [AgentProject::STATUS_ACTIVE, AgentProject::STATUS_ARCHIVED], true)) {
+                throw new \InvalidArgumentException((string)__('项目状态无效'));
+            }
+            $project->setData(AgentProject::schema_fields_STATUS, $status);
+        }
+        $this->applyWorkspaceFields($project, $params);
         $project->save();
 
         return $project->getData();

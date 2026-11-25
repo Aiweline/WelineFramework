@@ -51,13 +51,25 @@ class AgentTask extends Model
     #[Col('int', 1, default: 0, comment: '是否需要审批')]
     public const schema_fields_REQUIRE_APPROVAL = 'require_approval';
 
-    #[Col('varchar', 16, nullable: false, default: 'queued', comment: 'queued/running/awaiting_approval/done/failed/cancelled')]
+    #[Col('varchar', 32, nullable: false, default: 'queued', comment: 'queued/running/awaiting_approval/done/failed/cancelled')]
     public const schema_fields_STATUS = 'status';
+
+    #[Col('varchar', 16, nullable: false, default: 'sync', comment: '投递模式：sync=内联执行；queue=等待 Weline.Queue 消费')]
+    public const schema_fields_DELIVERY_MODE = 'delivery_mode';
+
+    #[Col('int', comment: '打断标记时间戳：executeTask 心跳检测到非空即中止（status=cancelled）')]
+    public const schema_fields_INTERRUPT_AT = 'interrupt_at';
+
+    #[Col('int', comment: '承载本任务的实例会话ID（weline_agent_chat_session，channel=agent）')]
+    public const schema_fields_INSTANCE_SESSION_ID = 'instance_session_id';
+
+    #[Col('tinyint', 3, nullable: false, default: 0, comment: '反向通知深度（@链防环，与 AgentMention.mention_depth 同源）')]
+    public const schema_fields_MENTION_DEPTH = 'mention_depth';
 
     #[Col('mediumtext', comment: '结果 JSON')]
     public const schema_fields_RESULT_JSON = 'result_json';
 
-    #[Col('varchar', 64, comment: '错误信息')]
+    #[Col('text', comment: '错误信息（LLM/工具错误文本较长，不能截断）')]
     public const schema_fields_ERROR = 'error';
 
     #[Col('varchar', 128, nullable: false, comment: '幂等键')]

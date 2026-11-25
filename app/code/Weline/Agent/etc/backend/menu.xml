@@ -8,6 +8,13 @@
           icon="mdi mdi-robot"
           order="50">
 
+        <menu source="Weline_Agent::monitor"
+              name="monitor"
+              title="运行监控"
+              action="*/backend/monitor/index"
+              icon="mdi mdi-chart-timeline-variant"
+              order="5"/>
+
         <menu source="Weline_Agent::role"
               name="role"
               title="角色管理"
@@ -35,6 +42,13 @@
               action="*/backend/flow/listing"
               icon="mdi mdi-vector-polyline"
               order="26"/>
+
+        <menu source="Weline_Agent::deliverable"
+              name="deliverable"
+              title="交付物台账"
+              action="*/backend/deliverable/listing"
+              icon="mdi mdi-package-variant-closed"
+              order="27"/>
 
         <menu source="Weline_Agent::schedule"
               name="schedule"

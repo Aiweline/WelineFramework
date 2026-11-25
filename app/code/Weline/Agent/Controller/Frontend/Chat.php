@@ -6,8 +6,10 @@ namespace Weline\Agent\Controller\Frontend;
 use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Ai\Model\AiModel;
+use Weline\Ai\Service\Agent\AgentCatalogService;
 use Weline\Framework\App\Controller\FrontendController;
 use Weline\Framework\Http\Response;
+use Weline\Framework\Manager\ObjectManager;
 
 /**
  * 通用智能体聊天页（前台）
@@ -49,6 +51,30 @@ class Chat extends FrontendController
             ->limit(100)
             ->select()
             ->fetchArray();
+
+        // Weline_Ai 任务型 Agent 目录（active+present）：前端「智能体」下拉，
+        // 显式 agent_code 命中时回合委托 AiRuntimeInterface::executeAgent
+        $agents = [];
+        try {
+            $catalog = ObjectManager::getInstance(AgentCatalogService::class);
+            foreach ($catalog->listCatalog(false) as $item) {
+                if (empty($item['is_active']) || empty($item['is_present'])) {
+                    continue;
+                }
+                $code = trim((string)($item['code'] ?? ''));
+                if ($code === '') {
+                    continue;
+                }
+                $agents[] = [
+                    'code' => $code,
+                    'name' => (string)($item['effective_name'] ?? $code),
+                    'module' => (string)($item['module'] ?? ''),
+                    'description' => (string)($item['effective_description'] ?? ''),
+                ];
+            }
+        } catch (\Throwable) {
+            $agents = [];
+        }
 
         // 模板经 raw include 取用本作用域变量（同 App\\Frontend\\Download 契约）
         $is_logged_in = $this->isLoggedIn();

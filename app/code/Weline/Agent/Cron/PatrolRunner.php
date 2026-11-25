@@ -43,9 +43,11 @@ class PatrolRunner implements CronTaskInterface
     public function execute(): string
     {
         $service = ObjectManager::getInstance(PatrolService::class);
+        $synced = $service->syncNodePatrols();
         $stats = $service->runDue();
         return sprintf(
-            'patrol checked=%d changed=%d deep=%d errors=%d',
+            'patrol synced=%d checked=%d changed=%d deep=%d errors=%d',
+            $synced,
             $stats['checked'] ?? 0,
             $stats['changed'] ?? 0,
             $stats['deep'] ?? 0,

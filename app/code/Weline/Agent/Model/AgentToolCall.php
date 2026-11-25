@@ -171,7 +171,7 @@ class AgentToolCall extends Model
             && !(bool) $this->getData(self::schema_fields_USER_CONFIRMED);
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         if (!$this->getId()) {
             $this->setData(self::schema_fields_CREATED_AT, time());
@@ -187,6 +187,7 @@ class AgentToolCall extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

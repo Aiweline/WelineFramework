@@ -9,11 +9,13 @@
  * @var array $roles
  * @var array $models
  * @var array $projects
+ * @var array $agents
  * @var bool $is_logged_in
  */
 $roles = $roles ?? [];
 $models = $models ?? [];
 $projects = $projects ?? [];
+$agents = $agents ?? [];
 $isLoggedIn = $is_logged_in ?? false;
 
 $roleItems = [];
@@ -25,14 +27,47 @@ foreach ($roles as $r) {
         'code' => (string)($r['code'] ?? ''),
         'name' => (string)($r['name'] ?? ''),
         'is_default' => (int)($r['is_default'] ?? 0),
+        'parent_role_id' => (int)($r['parent_role_id'] ?? 0),
+        'project_id' => (int)($r['project_id'] ?? 0),
     ];
 }
 $modelItems = [];
+try {
+    $modelCtx = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Agent\Service\ModelContextService::class);
+} catch (\Throwable) {
+    $modelCtx = null;
+}
 foreach ($models as $m) {
+    $mCode = (string)($m['model_code'] ?? '');
+    $mName = (string)($m['model_name'] ?? $m['name'] ?? $mCode);
+    $ctxTokens = $modelCtx ? $modelCtx->contextTokens($mCode, $mName) : 0;
     $modelItems[] = [
-        'code' => (string)($m['model_code'] ?? ''),
-        'name' => (string)($m['model_name'] ?? $m['name'] ?? $m['model_code'] ?? ''),
+        'code' => $mCode,
+        'name' => $mName,
         'is_default' => (int)($m['is_default'] ?? 0),
+        'ctx' => $ctxTokens,
+        'ctx_label' => $ctxTokens > 0 ? $modelCtx->fmtCtx($ctxTokens) : '',
+    ];
+}
+// Weline_Ai 任务型 Agent（跨模块）：首项为空 = 跟随角色解析，不显式委托
+$agentItems = [[
+    'code' => '',
+    'name' => __('默认（跟随角色）', 'Default (follow role)'),
+    'module' => '',
+    'description' => '',
+]];
+foreach ($agents as $a) {
+    $aCode = trim((string)($a['code'] ?? ''));
+    if ($aCode === '') {
+        continue;
+    }
+    $aName = trim((string)($a['name'] ?? '')) !== '' ? (string)$a['name'] : $aCode;
+    $aModule = trim((string)($a['module'] ?? ''));
+    $agentItems[] = [
+        'code' => $aCode,
+        'name' => $aModule !== '' ? $aName . ' · ' . $aModule : $aName,
+        'module' => $aModule,
+        'description' => (string)($a['description'] ?? ''),
     ];
 }
 $projectItems = [[
@@ -43,6 +78,8 @@ foreach ($projects as $p) {
     $projectItems[] = [
         'id' => (int)($p['project_id'] ?? 0),
         'name' => (string)($p['name'] ?? ''),
+        'workdir' => (string)($p['workdir'] ?? ''),
+        'sandbox' => (int)($p['sandbox'] ?? 1),
     ];
 }
 
@@ -66,6 +103,12 @@ try {
 } catch (\Throwable) {
 }
 $e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$agentVer = '';
+try {
+    $mc = @include dirname(__DIR__, 4) . '/etc/module.php';
+    if (is_array($mc) && !empty($mc['version'])) $agentVer = ' · v' . $mc['version'];
+} catch (\Throwable) {
+}
 ?>
 <!doctype html>
 <html lang="<?= $e($htmlLang) ?>">
@@ -86,7 +129,7 @@ $e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | EN
     --ac-border-soft: #2e2c29;
     --ac-text: #ece9e4;
     --ac-text-2: #a8a29a;
-    --ac-text-3: #6f6a63;
+    --ac-text-3: #8a847b;
     --ac-accent: #d97757;
     --ac-accent-hover: #e08a68;
     --ac-accent-soft: rgba(217, 119, 87, .14);
@@ -111,6 +154,8 @@ body {
 }
 button { font-family: inherit; }
 ::selection { background: var(--ac-accent-soft); }
+/* hidden 属性语义兜底：作者 display 声明会盖掉 UA [hidden] 规则（弹层/面板常驻事故） */
+[hidden] { display: none !important; }
 
 .ac-app { display: flex; height: 100vh; }
 
@@ -148,8 +193,59 @@ button { font-family: inherit; }
 .ac-side-label {
     padding: 10px 18px 6px; font-size: 11px; color: var(--ac-text-3);
     letter-spacing: .06em; text-transform: uppercase;
+    display: flex; align-items: center; justify-content: space-between;
 }
+.ac-arch-toggle {
+    background: none; border: 1px solid var(--ac-border-soft); border-radius: 8px;
+    color: var(--ac-text-3); font-size: 10px; padding: 1px 7px; cursor: pointer;
+    letter-spacing: .02em; text-transform: none;
+}
+.ac-arch-toggle:hover { color: var(--ac-text); border-color: var(--ac-border); }
+.ac-arch-toggle.on { color: var(--ac-accent, #d9a441); border-color: var(--ac-accent, #d9a441); }
+.ac-session.archived .ac-session-title { opacity: .55; }
+.ac-session-arch {
+    flex: none; font-size: 9px; padding: 0 5px; border-radius: 6px;
+    border: 1px solid var(--ac-border-soft); color: var(--ac-text-3);
+}
+/* 消息图片：markdown 图 + 用户气泡缩略图 + 灯箱 */
+.ac-md-img {
+    display: block; max-width: 100%; max-height: 320px; border-radius: 8px;
+    border: 1px solid var(--ac-border-soft); cursor: zoom-in; margin: 6px 0;
+}
+.ac-msg-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ac-msg-img {
+    width: 96px; height: 96px; object-fit: cover; border-radius: 8px;
+    border: 1px solid rgba(255,255,255,.15); cursor: zoom-in; display: block;
+}
+.ac-lightbox {
+    position: fixed; inset: 0; z-index: 1000; display: flex;
+    align-items: center; justify-content: center;
+}
+.ac-lightbox[hidden] { display: none; }
+.ac-lb-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.78); }
+.ac-lb-card { position: relative; margin: 0; max-width: 92vw; max-height: 88vh; display: flex; flex-direction: column; align-items: center; }
+.ac-lb-img { max-width: 92vw; max-height: 82vh; object-fit: contain; border-radius: 10px; box-shadow: 0 12px 48px rgba(0,0,0,.5); }
+.ac-lb-cap { color: #d8d4cc; font-size: 12px; margin-top: 8px; text-align: center; word-break: break-all; max-width: 90vw; }
+.ac-lb-close {
+    position: absolute; top: -14px; right: -14px; width: 30px; height: 30px;
+    border-radius: 50%; border: none; background: #2c2a27; color: #ece9e4;
+    font-size: 18px; line-height: 1; cursor: pointer;
+}
+.ac-lb-close:hover { background: #3d3a36; }
 .ac-sessions { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+.ac-session-filter-wrap { padding: 0 12px 8px; flex: none; }
+.ac-session-filter {
+    width: 100%; background: var(--ac-bg-input); border: 1px solid var(--ac-border-soft);
+    border-radius: var(--ac-radius-sm); color: var(--ac-text);
+    font: 12px var(--ac-font); padding: 6px 10px; outline: none;
+}
+.ac-session-filter:focus { border-color: var(--ac-border); }
+.ac-session-filter::placeholder { color: var(--ac-text-3); }
+.ac-session-rename {
+    flex: 1; min-width: 0; font-size: 12.5px; padding: 2px 6px;
+    background: var(--ac-bg-input); color: var(--ac-text);
+    border: 1px solid var(--ac-accent); border-radius: 5px; outline: none;
+}
 .ac-sessions::-webkit-scrollbar, .ac-msgs::-webkit-scrollbar, .ac-log::-webkit-scrollbar { width: 8px; }
 .ac-sessions::-webkit-scrollbar-thumb, .ac-msgs::-webkit-scrollbar-thumb, .ac-log::-webkit-scrollbar-thumb {
     background: #3d3a36; border-radius: 4px;
@@ -163,7 +259,61 @@ button { font-family: inherit; }
 .ac-session:hover { background: var(--ac-bg-hover); color: var(--ac-text); }
 .ac-session.active { background: var(--ac-bg-hover); color: var(--ac-text); border-left-color: var(--ac-accent); }
 .ac-session .ac-session-proj { font-size: 11px; color: var(--ac-text-3); margin-top: 1px; }
+
+/* 会话分组（项目 → 角色）与状态色点 */
+.ac-sgroup { margin: 6px 0 2px; }
+.ac-sgroup-head, .ac-rgroup-head {
+    display: flex; align-items: center; gap: 6px; cursor: pointer;
+    padding: 4px 8px; border-radius: 6px; user-select: none;
+    font-size: 12px; color: var(--ac-text-2); font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ac-sgroup-head:hover, .ac-rgroup-head:hover { background: var(--ac-bg-hover); color: var(--ac-text); }
+.ac-sgroup-head .ac-caret, .ac-rgroup-head .ac-caret { flex: 0 0 auto; font-size: 10px; color: var(--ac-text-3); width: 12px; }
+.ac-rgroup-head { font-weight: 500; color: var(--ac-text-3); padding-left: 20px; font-size: 11.5px; }
+.ac-group-count { margin-left: auto; flex: 0 0 auto; font-weight: 400; font-size: 10.5px; color: var(--ac-text-3); }
+.ac-sgroup-body.collapsed, .ac-rgroup-body.collapsed { display: none; }
+.ac-session { display: flex; align-items: center; gap: 7px; }
+.ac-session-dot {
+    flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
+    background: transparent;
+}
+.ac-session-dot.running { background: #4ade80; box-shadow: 0 0 6px rgba(74, 222, 128, .55); }
+.ac-session-dot.error { background: #fbbf24; }
+.ac-session-dot.done { background: #60a5fa; }
+.ac-session-dot.confirmed { background: #6b7280; }
+.ac-session-unread {
+    flex: 0 0 auto; min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 8px; background: #f59e0b; color: #1a1206;
+    font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+}
+.ac-session-legend {
+    display: flex; flex-wrap: wrap; gap: 4px 10px;
+    padding: 0 10px 6px; font-size: 10px; color: var(--ac-text-3);
+}
+.ac-session-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.ac-session-legend .ac-session-dot { width: 6px; height: 6px; }
+.ac-session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ac-session-sid {
+    flex: 0 0 auto; font-family: var(--ac-mono, ui-monospace, Menlo, monospace);
+    font-size: 10px; color: var(--ac-text-3); opacity: .75;
+}
+.ac-session-inst {
+    flex: 0 0 auto; font-size: 10px; line-height: 1.4; color: var(--ac-text-3);
+    border: 1px solid var(--ac-border); border-radius: 4px; padding: 0 4px;
+}
+.ac-session-more {
+    padding: 4px 10px 4px 30px; font-size: 11.5px; color: var(--ac-text-3);
+    cursor: pointer; user-select: none;
+}
+.ac-session-more:hover { color: var(--ac-accent); }
 .ac-side-foot { padding: 10px 14px; border-top: 1px solid var(--ac-border-soft); font-size: 11px; color: var(--ac-text-3); }
+.ac-foot-links { display: flex; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.ac-foot-links a { color: var(--ac-text-3); font-size: 11.5px; }
+.ac-foot-links a:hover { color: var(--ac-text); text-decoration: none; }
+.ac-foot-ver { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ac-foot-ver a { color: var(--ac-text-3); font-size: 11.5px; }
+.ac-foot-ver a:hover { color: var(--ac-text); text-decoration: none; }
 
 /* ---------- 主区 ---------- */
 .ac-main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
@@ -181,7 +331,7 @@ button { font-family: inherit; }
 }
 .ac-select:hover, .ac-select:focus { border-color: var(--ac-border); color: var(--ac-text); }
 .ac-topbar-spacer { flex: 1; }
-.ac-badge { font-size: 11.5px; color: var(--ac-text-3); font-family: var(--ac-mono); }
+.ac-badge { font-size: 11.5px; color: var(--ac-text-3); font-family: var(--ac-mono); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 .ac-tasks-btn {
     position: relative; border: 1px solid var(--ac-border); background: transparent;
     color: var(--ac-text-2); font-size: 12px; padding: 4px 10px; border-radius: 999px;
@@ -229,10 +379,73 @@ button { font-family: inherit; }
 .ac-task-actions .ac-approve:hover { background: var(--ac-accent-soft); }
 .ac-tasks-empty { color: var(--ac-text-3); font-size: 12px; text-align: center; padding: 18px 0; }
 
+/* ---- 消息流：system/协作回流气泡 ---- */
+.ac-msg-system { margin: 10px 0; }
+.ac-sys-head {
+    font-size: 10.5px; color: var(--ac-text-3); letter-spacing: .04em;
+    display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+}
+.ac-sys-head::before {
+    content: '⇄'; color: var(--ac-accent); font-size: 11px;
+}
+.ac-sys-md {
+    background: var(--ac-bg-1); border: 1px dashed var(--ac-border);
+    border-radius: 10px; padding: 8px 12px; font-size: 12.5px;
+}
+
+/* ---- 协作动态面板 ---- */
+.ac-collab-item {
+    border: 1px solid var(--ac-border); border-radius: 10px; padding: 8px 10px;
+    margin-bottom: 8px; font-size: 12px; cursor: default;
+}
+.ac-collab-item.has-excerpt { cursor: pointer; }
+.ac-collab-item.has-excerpt:hover { border-color: var(--ac-accent); }
+.ac-collab-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ac-collab-time { color: var(--ac-text-3); font-size: 10.5px; font-family: var(--ac-mono, monospace); }
+.ac-collab-flow { color: var(--ac-text); font-weight: 600; flex: 1; min-width: 0; }
+.ac-collab-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+.ac-collab-tag {
+    font-size: 10px; padding: 1px 7px; border-radius: 999px;
+    background: var(--ac-bg-2); color: var(--ac-text-2);
+    border: 1px solid var(--ac-border);
+}
+.ac-collab-err { font-size: 10.5px; color: #e08080; }
+.ac-collab-excerpt {
+    margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--ac-border);
+    color: var(--ac-text-2); font-size: 11.5px; word-break: break-all;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: webkit-box; overflow: hidden;
+}
+.ac-collab-excerpt[hidden] { display: none; }
+
 .ac-msgs { flex: 1; overflow-y: auto; }
+.ac-jump-wrap {
+    position: sticky; bottom: 12px; height: 0; z-index: 6;
+    display: flex; justify-content: center; pointer-events: none;
+}
+.ac-jump-wrap[hidden] { display: none; }
+.ac-jump-btn {
+    pointer-events: auto; transform: translateY(-100%);
+    border: 1px solid var(--ac-border); background: var(--ac-bg-panel);
+    color: var(--ac-text-2); font-size: 12px; padding: 5px 14px; border-radius: 14px;
+    cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+.ac-jump-btn:hover { color: var(--ac-text); border-color: var(--ac-accent); }
+/* 消息级操作（复制/回退） */
+.ac-msg-acts { display: flex; gap: 6px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
+.ac-msg:hover .ac-msg-acts, .ac-msg-acts:focus-within { opacity: 1; }
+.ac-act {
+    background: none; border: 1px solid var(--ac-border-soft); border-radius: 7px;
+    color: var(--ac-text-3); font-size: 11px; padding: 2px 8px; cursor: pointer;
+}
+.ac-act:hover { color: var(--ac-text); border-color: var(--ac-border); }
+.ac-act-danger:hover { color: #d97b6c; border-color: #d97b6c; }
 .ac-col { max-width: 780px; margin: 0 auto; padding: 24px 24px 12px; }
+/* 空态欢迎页垂直居中：col 内仅有 welcome 时撑满可视高度并居中 */
+.ac-col:has(> .ac-welcome:only-child) { display: flex; flex-direction: column; min-height: 100%; }
+.ac-col > .ac-welcome:only-child { margin-block: auto; }
 
 .ac-welcome { text-align: center; padding: 11vh 24px 0; }
+.ac-col > .ac-welcome:only-child { padding-top: 24px; }
 .ac-welcome-mark {
     width: 52px; height: 52px; margin: 0 auto 18px; border-radius: 15px;
     background: linear-gradient(135deg, var(--ac-accent), #b85c3e);
@@ -255,6 +468,13 @@ button { font-family: inherit; }
     transition: border-color .15s, color .15s, background .15s;
 }
 .ac-chip:hover { border-color: var(--ac-accent); color: var(--ac-text); background: var(--ac-accent-soft); }
+/* 任务清单面板（OPS #todo-panel 对齐）：todo.write 工具驱动，输入框上方常驻 */
+.ac-todo-panel { margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--ac-border); border-radius: 10px; background: var(--ac-bg-panel); font-size: 12px; }
+.ac-todo-title { display: flex; justify-content: space-between; color: var(--ac-text-3); margin-bottom: 4px; }
+.ac-todo-item { display: flex; gap: 7px; padding: 1px 0; color: var(--ac-text-2); }
+.ac-todo-item .mk { flex-shrink: 0; width: 14px; text-align: center; }
+.ac-todo-item.done { color: var(--ac-text-3); text-decoration: line-through; }
+.ac-todo-item.doing { color: var(--ac-accent); font-weight: 600; }
 .ac-hint {
     margin-top: 30px; font-size: 11.5px; color: var(--ac-text-3);
     font-family: var(--ac-mono);
@@ -339,6 +559,81 @@ button { font-family: inherit; }
 .ac-event--dispatch .ac-event-dot { background: var(--ac-info); }
 .ac-event code { font: 11px var(--ac-mono); background: var(--ac-bg-panel); padding: 1px 6px; border-radius: 5px; color: var(--ac-text-2); }
 
+/* 思考过程块（thinking 事件流式累积） */
+.ac-think {
+    margin: 10px 0; border: 1px solid var(--ac-border-soft);
+    border-radius: var(--ac-radius-sm); background: var(--ac-bg-panel);
+    overflow: hidden;
+}
+.ac-think-label {
+    padding: 6px 12px; font-size: 11px; color: var(--ac-text-3);
+    border-bottom: 1px solid var(--ac-border-soft); user-select: none;
+}
+.ac-think-body {
+    padding: 8px 12px; font: 12px/1.7 var(--ac-mono); color: var(--ac-text-3);
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 180px; overflow-y: auto;
+}
+
+/* 工具调用过程块（LangChain 链式步骤，对齐 OPS toolsBlock） */
+.ac-tools {
+    margin: 10px 0; border: 1px solid var(--ac-border-soft);
+    border-radius: var(--ac-radius-sm); background: var(--ac-bg-panel);
+    overflow: hidden;
+}
+.ac-tools > summary {
+    display: flex; align-items: center; gap: 6px;
+    padding: 7px 12px; font-size: 12px; color: var(--ac-text-2);
+    cursor: pointer; user-select: none; list-style: none;
+}
+.ac-tools > summary::-webkit-details-marker { display: none; }
+.ac-tools > summary::before {
+    content: '▸'; font-size: 10px; color: var(--ac-text-3);
+    transition: transform .15s; flex: none;
+}
+.ac-tools[open] > summary::before { transform: rotate(90deg); }
+.ac-tools[open] > summary { border-bottom: 1px solid var(--ac-border-soft); }
+.ac-tools-label {
+    flex: 1; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.ac-tools-cnt {
+    flex: none; font: 11px var(--ac-mono); color: var(--ac-text-3);
+    background: var(--ac-bg-hover); border-radius: 8px; padding: 1px 8px;
+}
+.ac-tstep { border-bottom: 1px solid var(--ac-border-soft); }
+.ac-tstep:last-child { border-bottom: none; }
+.ac-tstep > summary {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer;
+    user-select: none; list-style: none; min-width: 0;
+}
+.ac-tstep > summary::-webkit-details-marker { display: none; }
+.ac-tstep > summary::before {
+    content: '▸'; font-size: 9px; color: var(--ac-text-3);
+    transition: transform .15s; flex: none;
+}
+.ac-tstep[open] > summary::before { transform: rotate(90deg); }
+.ac-tstep[open] > summary { background: var(--ac-bg-hover); }
+.ac-ts-ic { flex: none; width: 14px; text-align: center; font-size: 11px; }
+.ac-ts-run { color: var(--ac-info); }
+.ac-ts-ok { color: var(--ac-ok); }
+.ac-ts-ng { color: var(--ac-err); }
+.ac-ts-nm {
+    font: 11px var(--ac-mono); color: var(--ac-accent); flex: none;
+    max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ac-ts-rs {
+    color: var(--ac-text-3); flex: 1; min-width: 0; font-size: 11.5px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ac-ts-detail {
+    margin: 0; padding: 8px 12px 10px 34px;
+    font: 11px/1.6 var(--ac-mono); color: var(--ac-text-2);
+    background: var(--ac-bg); white-space: pre-wrap; word-break: break-all;
+    max-height: 280px; overflow-y: auto;
+}
+
 /* ---------- 输入区 ---------- */
 .ac-composer-wrap { padding: 8px 18px 16px; }
 .ac-composer {
@@ -373,13 +668,316 @@ button { font-family: inherit; }
     font-size: 11px; color: var(--ac-text-3);
 }
 
+/* 移动端抽屉菜单（参照 OPS #sidebar/#menu-btn：汉堡钮召出侧栏） */
+.ac-menu-btn {
+    display: none; position: absolute; top: 10px; left: 10px; z-index: 70;
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--ac-border);
+    background: var(--ac-bg-panel); color: var(--ac-text); cursor: pointer;
+    align-items: center; justify-content: center;
+}
+.ac-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 55;
+}
+.ac-backdrop.show { display: block; }
 @media (max-width: 860px) {
-    .ac-side { display: none; }
+    .ac-menu-btn { display: inline-flex; }
+    .ac-side {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+        transform: translateX(-105%); transition: transform .2s ease;
+        box-shadow: 0 0 40px rgba(0,0,0,.4);
+    }
+    .ac-side.open { transform: translateX(0); }
+    .ac-topbar { padding-left: 52px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .ac-caret { animation: none; }
     * { transition: none !important; }
 }
+
+/* ---------- OPS 对齐：模式/档位/弹层/图片/审批 ---------- */
+.ac-select-sm { max-width: 130px; padding-right: 24px; font-size: 12px; }
+.ac-icon-btn {
+    width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--ac-border-soft);
+    background: transparent; color: var(--ac-text-2); cursor: pointer; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: border-color .15s, color .15s, background .15s;
+}
+.ac-icon-btn:hover { border-color: var(--ac-border); color: var(--ac-text); background: var(--ac-bg-hover); }
+.ac-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+.ac-icon-btn.ac-spin svg { animation: ac-spin .8s linear infinite; }
+.ac-icon-btn.ac-rec { color: #e5484d; border-color: #e5484d; animation: ac-voice-pulse 1s ease-in-out infinite; }
+@keyframes ac-voice-pulse { 50% { opacity: .35; } }
+@keyframes ac-spin { to { transform: rotate(360deg); } }
+
+/* 图片预览条 */
+.ac-img-strip { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 2px 0; }
+.ac-img-chip {
+    position: relative; width: 56px; height: 56px; border-radius: 10px; overflow: hidden;
+    border: 1px solid var(--ac-border-soft); background: var(--ac-bg-hover); flex: none;
+}
+.ac-img-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ac-img-chip button {
+    position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%;
+    border: none; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; line-height: 16px;
+    cursor: pointer; padding: 0;
+}
+.ac-img-chip button:hover { background: var(--ac-err); }
+
+/* 弹出菜单（斜杠命令 / @提及 / KB绑定 / 会话操作 / 审批） */
+.ac-popup {
+    position: absolute; z-index: 80; min-width: 220px; max-width: 340px;
+    background: var(--ac-bg-panel); border: 1px solid var(--ac-border);
+    border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.35);
+    overflow: hidden;
+}
+.ac-popup-list { max-height: 280px; overflow-y: auto; padding: 6px; }
+.ac-popup-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    padding: 8px 10px; border: none; border-radius: 8px; background: transparent;
+    color: var(--ac-text); font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.ac-popup-item:hover, .ac-popup-item.sel { background: var(--ac-bg-hover); }
+.ac-popup-item.ac-popup-danger { color: #d97b6c; }
+.ac-popup-item.ac-popup-danger .ac-popup-icon { color: #d97b6c; }
+.ac-popup-item .ac-popup-sub { margin-left: auto; font-size: 11px; color: var(--ac-text-3); font-family: var(--ac-mono); }
+.ac-popup-item .ac-popup-icon { width: 18px; text-align: center; color: var(--ac-accent); flex: none; }
+.ac-popup-head {
+    padding: 8px 12px; font-size: 11px; color: var(--ac-text-3); letter-spacing: .05em;
+    border-bottom: 1px solid var(--ac-border-soft);
+}
+.ac-popup-empty { padding: 14px; text-align: center; font-size: 12px; color: var(--ac-text-3); }
+
+/* @提及树形弹层 */
+.ac-mgroup { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--ac-text-3); letter-spacing: .03em; }
+.ac-mgroup span:hover { color: var(--ac-text); }
+.ac-mnode { display: flex; align-items: center; gap: 6px; }
+.ac-mtoggle { width: 14px; flex: none; text-align: center; color: var(--ac-text-3); font-size: 10px; }
+.ac-mchildren { margin-left: 12px; }
+.ac-mleaf { cursor: pointer; }
+.ac-mchip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 999px;
+    background: var(--ac-accent-soft); border: 1px solid var(--ac-border);
+    font-size: 12px; color: var(--ac-text);
+}
+.ac-mchip-at { color: var(--ac-accent); font-weight: 600; }
+.ac-mchip-mode { font-size: 10px; color: var(--ac-text-3); border: 1px solid var(--ac-border-soft); border-radius: 4px; padding: 0 4px; }
+.ac-mchip-x { border: none; background: transparent; color: var(--ac-text-3); cursor: pointer; font-size: 12px; padding: 0 2px; }
+.ac-mchip-x:hover { color: var(--ac-text); }
+
+/* @提及 chip 条（发送前可见/可移除，含投递模式徽标） */
+.ac-mstrip { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 2px 0; }
+.ac-mchip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px;
+    border-radius: 999px; border: 1px solid var(--ac-border);
+    background: var(--ac-bg-hover); font-size: 12px; color: var(--ac-text);
+}
+.ac-mchip-at { color: var(--ac-accent); font-weight: 600; }
+.ac-mchip-mode {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: var(--ac-accent-soft); color: var(--ac-accent);
+}
+.ac-mchip-x {
+    border: none; background: transparent; color: var(--ac-text-3);
+    cursor: pointer; font-size: 12px; line-height: 1; padding: 0 0 0 2px;
+}
+.ac-mchip-x:hover { color: var(--ac-err); }
+
+/* @提及树形弹层：组头/可折叠节点/缩进子级 */
+.ac-mgroup {
+    padding: 6px 10px 2px; font-size: 11px; color: var(--ac-text-3);
+    letter-spacing: .04em; user-select: none;
+}
+.ac-mgroup span { cursor: pointer; }
+.ac-mgroup span:hover { color: var(--ac-text); }
+.ac-mnode {
+    display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+    padding: 6px 10px; border: none; border-radius: 8px; background: transparent;
+    color: var(--ac-text); font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.ac-mnode:hover { background: var(--ac-bg-hover); }
+.ac-mleaf { cursor: pointer; }
+.ac-mleaf:hover { background: var(--ac-bg-hover); }
+.ac-mtoggle {
+    width: 14px; flex: none; text-align: center; color: var(--ac-text-3);
+    font-size: 10px; user-select: none;
+}
+.ac-mchildren { padding-left: 8px; }
+.ac-mnode .ac-popup-sub, .ac-mleaf .ac-popup-sub { margin-left: auto; }
+
+/* 审批卡片（内联消息流） */
+.ac-approval {
+    margin: 10px 0; padding: 12px 14px; border-radius: var(--ac-radius-sm);
+    border: 1px solid rgba(217,119,87,.45); background: var(--ac-accent-soft);
+    font-size: 13px;
+}
+.ac-approval-title { font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+.ac-approval-title .ac-approval-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--ac-accent);
+    animation: ac-blink 1.2s steps(2) infinite;
+}
+.ac-approval-args {
+    font: 11.5px var(--ac-mono); color: var(--ac-text-2); background: var(--ac-code-bg);
+    border: 1px solid var(--ac-border-soft); border-radius: 8px; padding: 8px 10px;
+    margin-bottom: 10px; white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow-y: auto;
+}
+.ac-approval-actions { display: flex; gap: 8px; }
+.ac-approval-actions button {
+    padding: 6px 14px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: var(--ac-bg-panel); color: var(--ac-text-2);
+    font-family: inherit; transition: all .15s;
+}
+.ac-approval-actions .ac-ap-ok { border-color: var(--ac-ok); color: var(--ac-ok); }
+.ac-approval-actions .ac-ap-ok:hover { background: rgba(127,185,138,.12); }
+.ac-approval-actions .ac-ap-always { border-color: var(--ac-accent); color: var(--ac-accent); }
+.ac-approval-actions .ac-ap-always:hover { background: var(--ac-accent-soft); }
+.ac-approval-actions .ac-ap-no { border-color: var(--ac-err); color: var(--ac-err); }
+.ac-approval-actions .ac-ap-no:hover { background: rgba(229,115,115,.1); }
+.ac-approval-actions button:disabled { opacity: .4; cursor: not-allowed; }
+.ac-approval.done { border-color: var(--ac-border-soft); background: var(--ac-bg-panel); opacity: .75; }
+.ac-approval.done .ac-approval-actions { display: none; }
+
+/* 选择问题卡（chat.ask：智能体提问、用户点选/自定义回答） */
+.ac-choice {
+    margin: 10px 0; padding: 12px 14px; border-radius: var(--ac-radius-sm);
+    border: 1px solid var(--ac-accent); background: var(--ac-bg-panel);
+    font-size: 13px; max-width: 640px;
+}
+.ac-choice-head { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 10px; }
+.ac-choice-asker { color: var(--ac-accent); }
+.ac-choice-state {
+    margin-left: auto; font-size: 11px; font-weight: 500; padding: 2px 10px; border-radius: 999px;
+    background: var(--ac-accent-soft); color: var(--ac-accent); border: 1px solid var(--ac-accent);
+}
+.ac-choice-state.is-done { background: transparent; color: var(--ac-ok); border-color: var(--ac-ok); }
+.ac-choice-q { margin-bottom: 12px; }
+.ac-choice-q:last-of-type { margin-bottom: 0; }
+.ac-choice-qtext { font-weight: 500; margin-bottom: 7px; color: var(--ac-text); }
+.ac-choice-opts { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 7px; }
+.ac-choice-opt {
+    padding: 6px 14px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: var(--ac-bg); color: var(--ac-text-2);
+    font-family: inherit; transition: all .15s;
+}
+.ac-choice-opt:hover:not(:disabled) { border-color: var(--ac-accent); color: var(--ac-accent); background: var(--ac-accent-soft); }
+.ac-choice-opt.is-picked {
+    border-color: var(--ac-accent); background: var(--ac-accent); color: #fff;
+}
+.ac-choice-opt:disabled { cursor: default; opacity: .75; }
+.ac-choice-opt:disabled.is-picked { opacity: 1; }
+.ac-choice-custom {
+    width: 100%; box-sizing: border-box; padding: 7px 11px; border-radius: 8px; font-size: 12.5px;
+    border: 1px solid var(--ac-border-soft); background: var(--ac-bg); color: var(--ac-text);
+    font-family: inherit; outline: none;
+}
+.ac-choice-custom:focus { border-color: var(--ac-accent); }
+.ac-choice-custom:disabled { opacity: .8; background: var(--ac-bg-panel); }
+.ac-choice-foot { margin-top: 4px; display: flex; justify-content: flex-end; }
+.ac-choice-submit {
+    padding: 7px 20px; border-radius: 999px; font-size: 13px; cursor: pointer;
+    border: none; background: var(--ac-accent); color: #fff; font-family: inherit; font-weight: 500;
+    transition: opacity .15s;
+}
+.ac-choice-submit:hover:not(:disabled) { opacity: .88; }
+.ac-choice-submit:disabled { opacity: .5; cursor: not-allowed; }
+.ac-choice-err { margin-top: 8px; color: var(--ac-err); font-size: 12px; }
+.ac-choice-answered-text { margin-top: 10px; color: var(--ac-text-3); font-size: 12px; border-top: 1px dashed var(--ac-border-soft); padding-top: 8px; }
+
+/* KB 绑定面板 */
+.ac-kb-list { max-height: 260px; overflow-y: auto; padding: 8px 12px; }
+.ac-kb-item {
+    display: flex; align-items: center; gap: 8px; padding: 7px 4px;
+    font-size: 13px; color: var(--ac-text); cursor: pointer; border-radius: 6px;
+}
+.ac-kb-item:hover { background: var(--ac-bg-hover); }
+.ac-kb-item input { accent-color: var(--ac-accent); }
+.ac-kb-item .ac-popup-sub { margin-left: auto; }
+.ac-kb-foot { padding: 8px 12px; border-top: 1px solid var(--ac-border-soft); display: flex; justify-content: flex-end; gap: 8px; }
+.ac-kb-foot button {
+    padding: 5px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-2);
+    font-family: inherit;
+}
+.ac-kb-foot .ac-kb-save { border-color: var(--ac-accent); color: var(--ac-accent); }
+
+/* 会话项操作按钮：常显弱化（触屏无 hover；桌面 hover 加深） */
+.ac-session { position: relative; padding-right: 30px; }
+.ac-session-ops {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 22px; height: 22px; border: none; border-radius: 6px; background: transparent;
+    color: var(--ac-text-3); cursor: pointer; font-size: 14px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    opacity: .55; transition: opacity .12s;
+}
+.ac-session:hover .ac-session-ops, .ac-session-ops:focus-visible { opacity: 1; }
+.ac-session-ops:hover { background: var(--ac-bg-hover); color: var(--ac-text); }
+
+/* 顶栏模式 chip */
+.ac-mode-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px;
+    border-radius: 999px; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--ac-border-soft); background: var(--ac-bg-panel); color: var(--ac-text-2);
+    font-family: inherit; transition: all .15s;
+}
+.ac-mode-chip:hover { border-color: var(--ac-accent); color: var(--ac-text); }
+.ac-mode-chip .ac-mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ac-accent); }
+.ac-tier-chip {
+    padding: 5px 11px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--ac-border-soft); background: transparent; color: var(--ac-text-3);
+    font-family: inherit; transition: all .15s;
+}
+.ac-tier-chip.on { border-color: var(--ac-accent); color: var(--ac-accent); background: var(--ac-accent-soft); }
+.ac-tier-chip.locked { cursor: default; opacity: .85; }
+.ac-tier-chip.locked:hover { border-color: var(--ac-accent); color: var(--ac-accent); }
+
+/* 项目设置弹层 */
+.ac-modal { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; }
+.ac-modal-mask { position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+.ac-modal-panel {
+    position: relative; width: min(720px, 92vw); max-height: 84vh; overflow-y: auto;
+    background: var(--ac-bg-panel); border: 1px solid var(--ac-border); border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.35); padding: 18px 20px;
+}
+.ac-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.ac-modal-head b { font-size: 15px; }
+.ac-modal-close { border: none; background: transparent; color: var(--ac-text-3); font-size: 20px; cursor: pointer; line-height: 1; }
+.ac-modal-close:hover { color: var(--ac-text); }
+.ac-proj-card { border: 1px solid var(--ac-border-soft); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.ac-proj-card h4 { margin: 0 0 8px; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+.ac-proj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ac-proj-grid .ac-field { display: flex; flex-direction: column; gap: 3px; }
+.ac-proj-grid label { font-size: 11px; color: var(--ac-text-3); }
+.ac-proj-grid input, .ac-proj-grid select {
+    padding: 6px 9px; border-radius: 8px; border: 1px solid var(--ac-border);
+    background: var(--ac-bg); color: var(--ac-text); font-size: 12px; font-family: inherit;
+}
+.ac-proj-ops { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.ac-proj-ops button {
+    padding: 5px 12px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-2); font-family: inherit;
+}
+.ac-proj-ops button:hover { border-color: var(--ac-accent); color: var(--ac-text); }
+.ac-proj-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+.ac-proj-msg.ok { color: #4ade80; } .ac-proj-msg.err { color: #f87171; }
+.ac-proj-new { display: flex; gap: 8px; margin-bottom: 12px; }
+.ac-proj-new input { flex: 1; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ac-border); background: var(--ac-bg); color: var(--ac-text); font-size: 12px; font-family: inherit; }
+
+/* 切换模型·上下文超限提示（OPS #ctx-modal 对齐） */
+.ac-ctx-panel { width: min(520px, 92vw); }
+.ac-ctx-info { font-size: 13px; line-height: 1.7; color: var(--ac-text-2); margin-bottom: 10px; }
+.ac-ctx-info .num, .ac-ctx-info b { color: var(--ac-text); font-variant-numeric: tabular-nums; }
+.ac-ctx-err { font-size: 12px; color: #f87171; min-height: 16px; margin-bottom: 8px; word-break: break-all; }
+.ac-ctx-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.ac-ctx-actions button {
+    padding: 7px 16px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-2); font-family: inherit;
+}
+.ac-ctx-actions button:hover:not(:disabled) { border-color: var(--ac-accent); color: var(--ac-text); }
+.ac-ctx-actions button:disabled { opacity: .5; cursor: default; }
+.ac-ctx-actions button.ac-ctx-primary {
+    background: var(--ac-accent); border-color: var(--ac-accent); color: #fff;
+}
+.ac-ctx-actions button.ac-ctx-primary:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
 </style>
 </head>
 <body>
@@ -405,49 +1003,121 @@ button { font-family: inherit; }
         </div>
         <nav class="ac-nav">
             <a href="/agent/frontend/chat" class="active"><?= $e(__('聊天', 'Chat')) ?></a>
+            <a href="/agent/frontend/team"><?= $e(__('团队', 'Team')) ?></a>
             <a href="/agent/frontend/flow"><?= $e(__('流程编排', 'Flows')) ?></a>
         </nav>
-        <div class="ac-side-label"><?= $e(__('会话', 'Sessions')) ?></div>
+        <div class="ac-side-label"><span><?= $e(__('会话', 'Sessions')) ?></span><button type="button" class="ac-arch-toggle" id="agentArchivedToggle" title="<?= $e('查看/恢复已归档会话', 'View / restore archived sessions') ?>"><?= $e('已归档', 'Archived') ?></button></div>
+        <div class="ac-session-filter-wrap">
+            <input type="text" class="ac-session-filter" id="agentSessionFilter" placeholder="<?= $e(__('筛选会话…', 'Filter sessions…')) ?>" autocomplete="off">
+        </div>
+        <div class="ac-session-legend">
+            <span><i class="ac-session-dot running"></i><?= $e('在工作', 'Working') ?></span>
+            <span><i class="ac-session-dot error"></i><?= $e('异常', 'Error') ?></span>
+            <span><i class="ac-session-dot done"></i><?= $e('待确认', 'Pending') ?></span>
+            <span><i class="ac-session-dot confirmed"></i><?= $e('已确认', 'Confirmed') ?></span>
+        </div>
         <div class="ac-sessions" id="agentSessionList"></div>
-        <div class="ac-side-foot">Weline_Agent · v1</div>
+        <div class="ac-side-foot">
+            <?php if ($isLoggedIn): ?>
+            <div class="ac-foot-links">
+                <a href="/ai/frontend/center"><?= $e(__('个人中心', 'Account')) ?></a>
+                <a href="/customer/account/logout"><?= $e(__('退出登录', 'Sign out')) ?></a>
+            </div>
+            <?php endif; ?>
+            <div class="ac-foot-ver">
+                <span>Weline_Agent<?= $e($agentVer) ?></span>
+                <a href="/ai/frontend/download" target="_blank" rel="noopener"><?= $e(__('下载桌面版', 'Desktop')) ?></a>
+            </div>
+        </div>
     </aside>
 
     <main class="ac-main">
+        <button type="button" class="ac-menu-btn" id="acMenuBtn" aria-label="<?= $e(__('菜单', 'Menu')) ?>">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+        </button>
+        <div class="ac-backdrop" id="acBackdrop"></div>
         <div class="ac-topbar">
             <select id="agentProjectSelect" class="ac-select" aria-label="project"></select>
+            <select id="agentAgentSelect" class="ac-select" aria-label="agent" title="<?= $e(__('任务型智能体（Weline_Ai Agent 目录）', 'Task agent (Weline_Ai catalog)')) ?>"></select>
             <select id="agentRoleSelect" class="ac-select" aria-label="role"></select>
             <select id="agentModelSelect" class="ac-select" aria-label="model"></select>
+            <button type="button" class="ac-icon-btn" id="agentModelRefresh" title="<?= $e(__('扫描本地供应商并刷新模型', 'Scan providers & refresh models')) ?>">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.7 1.6v2.6h-2.6"/></svg>
+            </button>
+            <button type="button" class="ac-mode-chip" id="agentWorkModeChip" title="<?= $e(__('工作模式（方法论）：控制智能体的思考策略与工具使用；「自动·」表示按项目/角色自动解析', 'Work mode (methodology): controls the agent\'s reasoning strategy and tool use; "auto·" means resolved per project/role')) ?>">
+                <span class="ac-mode-dot"></span><span id="agentWorkModeLabel"><?= $e(__('模式', 'Mode')) ?></span>
+            </button>
+            <span class="ac-tier-group" id="agentTierGroup" title="<?= $e(__('执行档位', 'Exec tier')) ?>">
+                <button type="button" class="ac-tier-chip" data-tier="ask">ask</button>
+                <button type="button" class="ac-tier-chip" data-tier="plan">plan</button>
+                <button type="button" class="ac-tier-chip on" data-tier="code">code</button>
+            </span>
+            <button type="button" class="ac-tier-chip on" id="agentSandboxChip" title="<?= $e(__('沙盒：文件与命令限制在工作目录内', 'Sandbox: files and commands are confined to the workspace directory')) ?>">
+                <?= $e(__('沙盒', 'Sandbox')) ?>
+            </button>
+            <button type="button" class="ac-tier-chip" id="agentGoalChip" title="<?= $e(__('目标循环：多轮推进直到「目标达成」或轮数上限', 'Goal loop: iterate until goal reached or round cap')) ?>">
+                🎯 <?= $e(__('目标', 'Goal')) ?>
+            </button>
+            <button type="button" class="ac-icon-btn" id="agentKbBtn" title="<?= $e(__('知识库绑定', 'KB bindings')) ?>">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3h4l1.5 2H13v8H3z"/></svg>
+            </button>
+            <button type="button" class="ac-tier-chip" id="agentProjectBtn" title="<?= $e(__('项目仓库 / 沙盒 / GitLab 设置', 'Project repo / sandbox / GitLab settings')) ?>">
+                <?= $e(__('项目', 'Projects')) ?>
+            </button>
             <div class="ac-topbar-spacer"></div>
             <span class="ac-badge" id="agentSessionBadge"></span>
             <button type="button" class="ac-tasks-btn" id="agentTasksBtn">
                 <?= $e(__('任务', 'Tasks')) ?>
                 <span class="ac-tasks-count" id="agentTasksCount" hidden>0</span>
             </button>
+            <button type="button" class="ac-tasks-btn" id="agentCollabBtn" title="<?= $e(__('智能体协作动态：@派单/互相通知时间线', 'Agent collaboration feed')) ?>">
+                <?= $e(__('协作', 'Collab')) ?>
+            </button>
         </div>
         <div class="ac-tasks-panel" id="agentTasksPanel" hidden>
             <div class="ac-tasks-head">
-                <span><?= $e(__('团队任务 / 审批', 'Team tasks / approvals') ?></span>
+                <span><?= $e(__('团队任务 / 审批', 'Team tasks / approvals')) ?></span>
                 <button type="button" id="agentTasksRefresh">↻</button>
             </div>
             <div class="ac-tasks-list" id="agentTasksList"></div>
         </div>
+        <div class="ac-tasks-panel" id="agentCollabPanel" hidden>
+            <div class="ac-tasks-head">
+                <span><?= $e(__('协作动态（@ 派单 / 互相通知）', 'Collaboration feed (@ dispatches)')) ?></span>
+                <button type="button" id="agentCollabRefresh">↻</button>
+            </div>
+            <div class="ac-tasks-list" id="agentCollabList"></div>
+        </div>
 
         <div class="ac-msgs" id="agentMessages">
-            <div class="ac-col">
+            <div class="ac-col" id="agentCol">
                 <div class="ac-welcome" id="agentWelcome">
                     <div class="ac-welcome-mark">W</div>
                     <h1><?= $e(__('有什么可以帮你？', 'How can I help?')) ?></h1>
-                    <p><?= $e(__('选择角色与模型开始对话；项目会话内可用 @role:code / @agent:code 派单给团队。', 'Pick a role and model to start. In project sessions, @role:code / @agent:code dispatches to teammates.')) ?></p>
+                    <p><?= $e(__('选择角色与模型开始对话；项目会话内输入 @ 呼出团队树，可派单给角色/智能体（排队/打断/引导）。', 'Pick a role and model to start. In project sessions, type @ to open the team tree and dispatch to roles/agents (queue/interrupt/guide).')) ?></p>
                     <div class="ac-welcome-role" id="agentWelcomeRole"></div>
                     <div class="ac-chips" id="agentChips"></div>
-                    <div class="ac-hint"><code>@role:code</code> <?= $e(__('团队派单', 'team dispatch')) ?> · <code>Enter</code> <?= $e(__('发送', 'send')) ?> · <code>Shift+Enter</code> <?= $e(__('换行', 'newline')) ?></div>
+                    <div class="ac-hint"><code>@</code> <?= $e(__('呼出团队树派单', 'open team tree')) ?> · <?= $e(__('点击按钮发送', 'click button to send')) ?> · <code>Enter</code> <?= $e(__('换行', 'newline')) ?></div>
                 </div>
+            </div>
+            <div class="ac-jump-wrap" id="agentJumpWrap" hidden>
+                <button type="button" class="ac-jump-btn" id="agentJumpBottom" title="<?= $e('回到最新消息', 'Jump to latest') ?>">↓ <?= $e('回到底部', 'Latest') ?></button>
             </div>
         </div>
 
         <div class="ac-composer-wrap">
+            <div class="ac-todo-panel" id="agentTodoPanel" hidden></div>
+            <div class="ac-img-strip" id="agentImageStrip" hidden></div>
+            <div class="ac-mstrip" id="agentMentionStrip" hidden></div>
             <div class="ac-composer">
-                <textarea id="agentInput" rows="1" placeholder="<?= $e(__('输入消息…', 'Message…')) ?>"></textarea>
+                <button type="button" class="ac-icon-btn" id="agentAttachBtn" title="<?= $e(__('添加图片', 'Attach image')) ?>" style="width:34px;height:34px;">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 11V3M4.5 6.5L8 3l3.5 3.5"/><path d="M3 10v2.5A1.5 1.5 0 004.5 14h7a1.5 1.5 0 001.5-1.5V10"/></svg>
+                </button>
+                <input type="file" id="agentFileInput" accept="image/*" multiple hidden>
+                <button type="button" class="ac-icon-btn" id="agentMicBtn" title="<?= $e(__('语音输入（浏览器端侧识别）', 'Voice input (browser speech recognition)')) ?>" style="width:34px;height:34px;" hidden>
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 009 0M8 12v2.5"/></svg>
+                </button>
+                <textarea id="agentInput" rows="1" placeholder="<?= $e(__('输入消息，/ 命令 · @ 提及 · 点击发送', 'Message — / commands · @ mentions · click to send')) ?>"></textarea>
                 <button type="button" class="ac-stop" id="agentStop" title="<?= $e(__('停止生成', 'Stop')) ?>" aria-label="stop">
                     <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.5" fill="currentColor"/></svg>
                 </button>
@@ -457,12 +1127,62 @@ button { font-family: inherit; }
             </div>
             <div class="ac-composer-foot"><?= $e(__('内容由 AI 生成，请注意核实重要信息', 'AI-generated content — verify before relying on it')) ?></div>
         </div>
+        <div class="ac-popup" id="agentSlashMenu" hidden>
+            <div class="ac-popup-list" id="agentSlashList"></div>
+        </div>
+        <div class="ac-popup" id="agentMentionMenu" hidden>
+            <div class="ac-popup-head" id="agentMentionHead"><?= $e(__('提及', 'Mentions')) ?></div>
+            <div class="ac-popup-list" id="agentMentionList"></div>
+        </div>
+        <div class="ac-popup" id="agentWorkModeMenu" hidden>
+            <div class="ac-popup-head"><?= $e(__('工作模式', 'Work mode')) ?></div>
+            <div class="ac-popup-list" id="agentWorkModeList"></div>
+        </div>
+        <div class="ac-popup" id="agentKbMenu" hidden>
+            <div class="ac-popup-head"><?= $e('会话知识库绑定', 'Session KB bindings') ?></div>
+            <div class="ac-kb-list" id="agentKbList"></div>
+            <div class="ac-kb-foot">
+                <button type="button" id="agentKbClear"><?= $e('清除绑定', 'Clear') ?></button>
+                <button type="button" class="ac-kb-save" id="agentKbSave"><?= $e('保存', 'Save') ?></button>
+            </div>
+        </div>
+        <div class="ac-modal" id="agentProjectModal" hidden>
+            <div class="ac-modal-mask" id="agentProjectMask"></div>
+            <div class="ac-modal-panel">
+                <div class="ac-modal-head">
+                    <b><?= $e('项目仓库 / 沙盒 / GitLab', 'Project repo / sandbox / GitLab') ?></b>
+                    <button type="button" class="ac-modal-close" id="agentProjectClose" aria-label="close">×</button>
+                </div>
+                <div class="ac-proj-new">
+                    <input type="text" id="agentProjectNewName" placeholder="<?= $e('新项目名称…', 'New project name…') ?>">
+                    <button type="button" id="agentProjectNewBtn"><?= $e('创建', 'Create') ?></button>
+                </div>
+                <div id="agentProjectBody"></div>
+            </div>
+        </div>
+        <div class="ac-modal" id="agentCtxModal" hidden>
+            <div class="ac-modal-mask" data-ctx-close></div>
+            <div class="ac-modal-panel ac-ctx-panel">
+                <div class="ac-modal-head">
+                    <b><?= $e('上下文超出目标模型容量', 'Context exceeds target model capacity') ?></b>
+                    <button type="button" class="ac-modal-close" id="agentCtxClose" aria-label="close">×</button>
+                </div>
+                <div class="ac-ctx-info" id="agentCtxInfo"></div>
+                <div class="ac-ctx-err" id="agentCtxErr"></div>
+                <div class="ac-ctx-actions">
+                    <button type="button" id="agentCtxCancel"><?= $e('取消', 'Cancel') ?></button>
+                    <button type="button" id="agentCtxAnyway"><?= $e('仍要切换', 'Switch anyway') ?></button>
+                    <button type="button" class="ac-ctx-primary" id="agentCtxCompact"><?= $e('先压缩再切换', 'Compact then switch') ?></button>
+                </div>
+            </div>
+        </div>
     </main>
 </div>
 
 <script type="application/json" id="agent-chat-config"><?php
 echo json_encode([
     'roles' => $roleItems,
+    'agents' => $agentItems,
     'models' => $modelItems,
     'projects' => $projectItems,
     'apiBase' => '/agent/api/v1/chat',
@@ -478,11 +1198,38 @@ echo json_encode([
         'expired' => __('(任务已过期，请重试)', '(task expired, please retry)'),
         'toolCall' => __('工具调用', 'tool'),
         'toolResult' => __('工具结果', 'tool result'),
+        'toolRequest' => __('工具请求', 'tool request'),
+        'toolsRunning' => __('正在调用工具…', 'Calling tools…'),
+        'toolsDone' => __('工具调用', 'Tool calls'),
+        'toolsSteps' => __('步', 'steps'),
+        'toolNoResult' => __('(未返回结果)', '(no result)'),
         'teamDispatch' => __('团队派单', 'dispatch'),
+        'thinking' => __('思考过程', 'Thinking'),
+        'backlogLimit' => __('(事件积压超限，过程展示可能不完整)', '(event backlog limit, process view may be incomplete)'),
         'copy' => __('复制', 'Copy'),
         'copied' => __('已复制', 'Copied'),
     ],
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 ?></script>
+<script>
+(function () {
+    var side = document.querySelector('.ac-side');
+    var backdrop = document.getElementById('acBackdrop');
+    var btn = document.getElementById('acMenuBtn');
+    if (!side || !btn) return;
+    function close() { side.classList.remove('open'); if (backdrop) backdrop.classList.remove('show'); }
+    function open() { side.classList.add('open'); if (backdrop) backdrop.classList.add('show'); }
+    btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        side.classList.contains('open') ? close() : open();
+    });
+    if (backdrop) backdrop.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    side.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', close); });
+    window.addEventListener('resize', function () {
+        if (window.innerWidth > 860) close();
+    });
+})();
+</script>
 </body>
 </html>

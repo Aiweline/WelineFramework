@@ -515,7 +515,7 @@ final class AgentEngineTest extends TestCase
             ->willReturn([]);
 
         $this->contextBuilder
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('build')
             ->willReturn([
                 ['role' => 'system', 'content' => 'sys'],
@@ -523,7 +523,7 @@ final class AgentEngineTest extends TestCase
             ]);
 
         $this->skillManager
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('getToolsForRole')
             ->with($role)
             ->willReturn($tools);
@@ -539,7 +539,7 @@ final class AgentEngineTest extends TestCase
             ->method('validate');
 
         $this->sessionManager
-            ->expects($this->exactly(2))
+            ->expects($this->exactly(4))
             ->method('addMessage')
             ->willReturnCallback(function (
                 AgentChatSession $passedSession,
@@ -561,37 +561,47 @@ final class AgentEngineTest extends TestCase
             });
 
         $this->aiService
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('generateStructured')
-            ->willReturn([
-                'content' => '',
-                'tool_calls' => [[
-                    'id' => 'tool-call-fail',
-                    'name' => 'demo.skill',
-                    'arguments' => ['value' => 7],
-                ]],
-                'assistant_message' => [
-                    'role' => 'assistant',
+            ->willReturnOnConsecutiveCalls(
+                [
                     'content' => '',
-                    'tool_calls' => $assistantToolCalls,
+                    'tool_calls' => [[
+                        'id' => 'tool-call-fail',
+                        'name' => 'demo.skill',
+                        'arguments' => ['value' => 7],
+                    ]],
+                    'assistant_message' => [
+                        'role' => 'assistant',
+                        'content' => '',
+                        'tool_calls' => $assistantToolCalls,
+                    ],
                 ],
-            ]);
+                [
+                    'content' => '没有找到该工具，我用已有能力回答。',
+                    'tool_calls' => [],
+                    'assistant_message' => [
+                        'role' => 'assistant',
+                        'content' => '没有找到该工具，我用已有能力回答。',
+                    ],
+                ]
+            );
 
         $this->memoryService
-            ->expects($this->never())
+            ->expects($this->once())
             ->method('extractAndSave');
 
         $result = $this->engine->execute('Need unavailable tool', $role, $session);
 
-        $this->assertFalse($result->success);
-        $this->assertSame(
-            'The required tool call could not be completed with the current role skills or permissions.',
-            $result->error
-        );
-        $this->assertCount(2, $capturedWrites);
+        // 新行为规格（REQ-045）：工具缺失同样回喂续跑，审计链完整
+        $this->assertTrue($result->success);
+        $this->assertSame('没有找到该工具，我用已有能力回答。', $result->content);
+        $this->assertCount(4, $capturedWrites);
         $this->assertSame(AgentChatMessage::ROLE_USER, $capturedWrites[0]['role']);
         $this->assertSame(AgentChatMessage::ROLE_ASSISTANT, $capturedWrites[1]['role']);
-        $this->assertSame($assistantToolCalls, $capturedWrites[1]['tool_calls']);
+        $this->assertSame(AgentChatMessage::ROLE_TOOL, $capturedWrites[2]['role']);
+        $this->assertStringContainsString('Skill not found', $capturedWrites[2]['content']);
+        $this->assertSame(AgentChatMessage::ROLE_ASSISTANT, $capturedWrites[3]['role']);
     }
 
     public function testExecuteDegradesWhenPermissionValidatorRejectsToolCall(): void
@@ -621,7 +631,7 @@ final class AgentEngineTest extends TestCase
             ->willReturn([]);
 
         $this->contextBuilder
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('build')
             ->willReturn([
                 ['role' => 'system', 'content' => 'sys'],
@@ -629,7 +639,7 @@ final class AgentEngineTest extends TestCase
             ]);
 
         $this->skillManager
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('getToolsForRole')
             ->with($role)
             ->willReturn($tools);
@@ -647,7 +657,7 @@ final class AgentEngineTest extends TestCase
             ->willReturn(false);
 
         $this->sessionManager
-            ->expects($this->exactly(2))
+            ->expects($this->exactly(4))
             ->method('addMessage')
             ->willReturnCallback(function (
                 AgentChatSession $passedSession,
@@ -669,37 +679,51 @@ final class AgentEngineTest extends TestCase
             });
 
         $this->aiService
-            ->expects($this->once())
+            ->expects($this->exactly(2))
             ->method('generateStructured')
-            ->willReturn([
-                'content' => '',
-                'tool_calls' => [[
-                    'id' => 'tool-call-denied',
-                    'name' => 'demo.skill',
-                    'arguments' => ['value' => 99],
-                ]],
-                'assistant_message' => [
-                    'role' => 'assistant',
+            ->willReturnOnConsecutiveCalls(
+                [
                     'content' => '',
-                    'tool_calls' => $assistantToolCalls,
+                    'tool_calls' => [[
+                        'id' => 'tool-call-denied',
+                        'name' => 'demo.skill',
+                        'arguments' => ['value' => 99],
+                    ]],
+                    'assistant_message' => [
+                        'role' => 'assistant',
+                        'content' => '',
+                        'tool_calls' => $assistantToolCalls,
+                    ],
                 ],
-            ]);
+                [
+                    'content' => '该工具没有权限，我换个方式帮你。',
+                    'tool_calls' => [],
+                    'assistant_message' => [
+                        'role' => 'assistant',
+                        'content' => '该工具没有权限，我换个方式帮你。',
+                    ],
+                ]
+            );
 
         $this->memoryService
-            ->expects($this->never())
+            ->expects($this->once())
             ->method('extractAndSave');
 
         $result = $this->engine->execute('Need denied tool', $role, $session);
 
-        $this->assertFalse($result->success);
-        $this->assertSame(
-            'The required tool call could not be completed with the current role skills or permissions.',
-            $result->error
-        );
-        $this->assertCount(2, $capturedWrites);
+        // 新行为规格（REQ-045）：工具被拒不再灭回合——错误作为 tool 结果回喂，
+        // 模型续跑给出解释性回答；审计链完整（user/assistant载体/tool行/最终回答）
+        $this->assertTrue($result->success);
+        $this->assertSame('该工具没有权限，我换个方式帮你。', $result->content);
+        $this->assertCount(4, $capturedWrites);
         $this->assertSame(AgentChatMessage::ROLE_USER, $capturedWrites[0]['role']);
         $this->assertSame(AgentChatMessage::ROLE_ASSISTANT, $capturedWrites[1]['role']);
         $this->assertSame($assistantToolCalls, $capturedWrites[1]['tool_calls']);
+        $this->assertSame(AgentChatMessage::ROLE_TOOL, $capturedWrites[2]['role']);
+        $this->assertSame('demo.skill', $capturedWrites[2]['tool_name']);
+        $this->assertSame('tool-call-denied', $capturedWrites[2]['tool_call_id']);
+        $this->assertStringContainsString('Permission denied', $capturedWrites[2]['content']);
+        $this->assertSame(AgentChatMessage::ROLE_ASSISTANT, $capturedWrites[3]['role']);
     }
 
     public function testExecuteFailsWhenToolLoopExceedsMaximumIterations(): void

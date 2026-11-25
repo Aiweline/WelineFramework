@@ -51,6 +51,27 @@ class AgentProject extends Model
     #[Col('mediumtext', comment: '扩展配置 JSON')]
     public const schema_fields_CONFIG_JSON = 'config_json';
 
+    #[Col('varchar', 64, comment: '项目默认工作模式 code（weline_agent_work_mode.code）')]
+    public const schema_fields_WORK_MODE_CODE = 'work_mode_code';
+
+    #[Col('varchar', 512, comment: '项目根目录（沙盒工作区绝对路径；空=回退框架根 BP）')]
+    public const schema_fields_WORKDIR = 'workdir';
+
+    #[Col('tinyint', nullable: false, default: 1, comment: '沙盒开关：1=成员会话文件/命令限 workdir 内；0=用户强力放开')]
+    public const schema_fields_SANDBOX = 'sandbox';
+
+    #[Col('varchar', 16, nullable: false, default: 'local', comment: '仓库模式：local=仅本地 workdir git；gitlab=内置 GitLab CE；mirror=绑定 GitHub/Gitee 远程')]
+    public const schema_fields_REPO_MODE = 'repo_mode';
+
+    #[Col('varchar', 512, comment: '主仓库地址（gitlab http/ssh 或 remote https；local 模式可空）')]
+    public const schema_fields_REPO_URL = 'repo_url';
+
+    #[Col('varchar', 255, comment: '仓库路径（gitlab namespace/project 或远程标识）')]
+    public const schema_fields_REPO_PATH = 'repo_path';
+
+    #[Col('mediumtext', comment: '远程绑定 JSON：{github:{url,branch?},gitee:{url,branch?}}')]
+    public const schema_fields_REMOTES_JSON = 'remotes_json';
+
     #[Col('int', comment: '创建时间')]
     public const schema_fields_CREATED_TIME = 'created_time';
 
@@ -63,6 +84,10 @@ class AgentProject extends Model
     public const OWNER_ADMIN = 'admin';
     public const OWNER_CUSTOMER = 'customer';
     public const OWNER_SYSTEM = 'system';
+
+    public const REPO_LOCAL = 'local';
+    public const REPO_GITLAB = 'gitlab';
+    public const REPO_MIRROR = 'mirror';
 
     public function _init(): void
     {
@@ -85,6 +110,17 @@ class AgentProject extends Model
         return is_array($raw) ? $raw : [];
     }
 
+    /** @return array<string, mixed> */
+    public function getRemotes(): array
+    {
+        $raw = $this->getData(self::schema_fields_REMOTES_JSON);
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+        return is_array($raw) ? $raw : [];
+    }
+
     public function save_before(): void
     {
         parent::save_before();
@@ -100,6 +136,10 @@ class AgentProject extends Model
         $config = $this->getData(self::schema_fields_CONFIG_JSON);
         if (is_array($config)) {
             $this->setData(self::schema_fields_CONFIG_JSON, json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
+        $remotes = $this->getData(self::schema_fields_REMOTES_JSON);
+        if (is_array($remotes)) {
+            $this->setData(self::schema_fields_REMOTES_JSON, json_encode($remotes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         }
 
     }

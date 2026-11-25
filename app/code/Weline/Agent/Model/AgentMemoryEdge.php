@@ -87,7 +87,7 @@ class AgentMemoryEdge extends Model
         return $this->setData(self::schema_fields_METADATA, json_encode($metadata, JSON_UNESCAPED_UNICODE));
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         if (!$this->getId()) {
             $this->setData(self::schema_fields_CREATED_AT, time());
@@ -100,6 +100,7 @@ class AgentMemoryEdge extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

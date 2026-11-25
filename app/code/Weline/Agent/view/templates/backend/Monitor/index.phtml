@@ -1,0 +1,243 @@
+<?php
+/**
+ * Monitor index — Weline_Agent 后台运行监控
+ * @var \Weline\Framework\View\Template $this
+ */
+$escape = static fn(mixed $value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$overview = is_array($overview ?? null) ? $overview : [];
+$agents = is_array($overview['agents'] ?? null) ? $overview['agents'] : [];
+$running = is_array($overview['running'] ?? null) ? $overview['running'] : [];
+$patrol = is_array($overview['patrol'] ?? null) ? $overview['patrol'] : [];
+$usageToday = is_array($overview['usage_today'] ?? null) ? $overview['usage_today'] : [];
+$alerts = is_array($overview['alerts'] ?? null) ? $overview['alerts'] : [];
+$byProject = is_array($by_project ?? null) ? $by_project : [];
+$byRole = is_array($by_role ?? null) ? $by_role : [];
+$byModel = is_array($by_model ?? null) ? $by_model : [];
+$ts = is_array($timeseries ?? null) ? $timeseries : [];
+$traces = is_array($traces ?? null) ? $traces : [];
+$days = (int)($days ?? 30);
+
+$num = static fn(mixed $v): string => number_format((float)$v, $v == (int)$v ? 0 : 2);
+$maxCost = 0.0;
+foreach ($ts as $t) { $maxCost = max($maxCost, (float)($t['cost'] ?? 0)); }
+$maxTokens = 0;
+foreach ($ts as $t) { $maxTokens = max($maxTokens, (int)($t['total_tokens'] ?? 0)); }
+$maxCalls = 0;
+foreach ($ts as $t) { $maxCalls = max($maxCalls, (int)($t['calls'] ?? 0)); }
+
+// SVG 折线/柱状图几何（viewBox 720x220，PHP 侧算坐标）
+$chartW = 720; $chartH = 220; $padL = 8; $padR = 8; $padT = 14; $padB = 26;
+$plotW = $chartW - $padL - $padR; $plotH = $chartH - $padT - $padB;
+$tsCount = count($ts);
+$tsTokensPts = ''; $tsCallsPts = ''; $tsCostPts = '';
+$tsBars = '';
+if ($tsCount > 0) {
+    $stepX = $plotW / max(1, $tsCount - 1);
+    $i = 0;
+    foreach ($ts as $t) {
+        $x = $padL + ($tsCount === 1 ? $plotW / 2 : $i * $stepX);
+        $tok = (int)($t['total_tokens'] ?? 0);
+        $calls = (int)($t['calls'] ?? 0);
+        $cost = (float)($t['cost'] ?? 0);
+        $yTok = $padT + $plotH - ($maxTokens > 0 ? $tok / $maxTokens * $plotH : 0);
+        $yCalls = $padT + $plotH - ($maxCalls > 0 ? $calls / $maxCalls * $plotH : 0);
+        $yCost = $padT + $plotH - ($maxCost > 0 ? $cost / $maxCost * $plotH : 0);
+        $tsTokensPts .= ($i === 0 ? 'M' : 'L') . round($x, 1) . ',' . round($yTok, 1) . ' ';
+        $tsCallsPts .= ($i === 0 ? 'M' : 'L') . round($x, 1) . ',' . round($yCalls, 1) . ' ';
+        $tsCostPts .= ($i === 0 ? 'M' : 'L') . round($x, 1) . ',' . round($yCost, 1) . ' ';
+        $bw = max(2, $stepX * 0.5);
+        $bh = $padT + $plotH - $yCost;
+        $tsBars .= '<rect x="' . round($x - $bw / 2, 1) . '" y="' . round($yCost, 1) . '" width="' . round($bw, 1) . '" height="' . round(max(0, $bh), 1) . '" fill="var(--weline-theme-primary)" opacity="0.18"><title>' . $escape((string)$t['date']) . ' ¥' . $num($cost) . '</title></rect>';
+        $i++;
+    }
+}
+?>
+<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)">
+
+<section class="w-agent-admin">
+    <header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between">
+        <div class="w-agent-admin__intro">
+            <p class="w-agent-admin__kicker"><?= $escape(__('智能体运行监控：LLM 调用消耗（tokens 为估算值）、工时、轨迹、巡检与告警，全部来自真实运行表。')) ?></p>
+        </div>
+        <nav class="w-cluster" data-gap="sm">
+            <?php foreach ([7, 30, 90] as $d): ?>
+                <a class="w-button <?= $d === $days ? 'w-button--primary' : '' ?>" href="?days=<?= $d ?>"><?= $d ?><?= $escape(__('天')) ?></a>
+            <?php endforeach; ?>
+        </nav>
+    </header>
+
+    <template>Weline_Component::message.phtml</template>
+
+    <?php if (!empty($alerts)): ?>
+    <article class="w-card">
+        <div class="w-card__body w-stack" data-gap="sm">
+            <h2 class="w-agent-admin__kicker"><?= $escape(__('⚠ 活跃告警')) ?></h2>
+            <ul style="margin:0;padding-left:1.2rem">
+                <?php foreach ($alerts as $a): ?>
+                <li><?= $escape((string)($a['summary'] ?? '')) ?> <small style="color:var(--weline-theme-text-muted)"><?= $escape(date('H:i', (int)($a['at'] ?? time()))) ?></small></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    </article>
+    <?php endif; ?>
+
+    <div class="w-agent-admin__stats">
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">👥</div><div><span class="w-agent-stat__value"><?= (int)($agents['roles_enabled'] ?? 0) ?>/<?= (int)($agents['roles_total'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('启用/总角色')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">📁</div><div><span class="w-agent-stat__value"><?= (int)($agents['projects_active'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('活跃项目')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">💬</div><div><span class="w-agent-stat__value"><?= (int)($agents['sessions_today'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日会话')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">▶️</div><div><span class="w-agent-stat__value"><?= (int)($running['flow_runs'] ?? 0) + (int)($running['tasks'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('运行中流程+任务')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">⏳</div><div><span class="w-agent-stat__value"><?= (int)($running['tasks_awaiting_approval'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('待审批任务')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">📡</div><div><span class="w-agent-stat__value"><?= (int)($patrol['enabled'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('启用巡检')) ?> · <?= (int)($patrol['deep_alerts'] ?? 0) ?> <?= $escape(__('今日深转')) ?></span></div></div>
+    </div>
+
+    <div class="w-agent-admin__stats">
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">🧠</div><div><span class="w-agent-stat__value"><?= $num($usageToday['total_tokens'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日 tokens（估算）')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">📞</div><div><span class="w-agent-stat__value"><?= (int)($usageToday['calls'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日 LLM 调用')) ?> · <?= $num($usageToday['failure_rate'] ?? 0) ?>% <?= $escape(__('失败')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">💰</div><div><span class="w-agent-stat__value">¥<?= $num($usageToday['cost'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日成本')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">⏱️</div><div><span class="w-agent-stat__value"><?= (int)round(((int)($usageToday['avg_duration_ms'] ?? 0)) / 1000) ?>s</span><span class="w-agent-stat__label"><?= $escape(__('今日平均耗时/次')) ?></span></div></div>
+    </div>
+
+    <article class="w-card">
+        <div class="w-card__body w-stack" data-gap="md">
+            <h2><?= $escape(__('近 ' . $days . ' 天消耗趋势（按日）')) ?></h2>
+            <?php if (empty($ts)): ?>
+                <p class="w-agent-admin__kicker"><?= $escape(__('暂无用量数据')) ?></p>
+            <?php else: ?>
+            <div style="display:flex;align-items:flex-end;gap:6px;height:140px">
+                <?php foreach ($ts as $t):
+                    $h = $maxCost > 0 ? max(2, (int)round(((float)$t['cost']) / $maxCost * 120)) : 2;
+                ?>
+                <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0" title="<?= $escape($t['date']) ?>: <?= $num($t['calls']) ?> <?= $escape(__('次')) ?> / <?= $num($t['total_tokens']) ?> tok / ¥<?= $num($t['cost']) ?>">
+                    <div style="width:100%;height:<?= $h ?>px;background:var(--weline-theme-primary);border-radius:3px 3px 0 0;opacity:.85"></div>
+                    <small style="color:var(--weline-theme-text-muted);font-size:10px"><?= $escape(substr((string)$t['date'], 5)) ?></small>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <p class="w-agent-admin__kicker"><?= $escape(__('柱高=当日成本；悬停看明细')) ?> · <?= $escape(__('tokens 合计')) ?> <?= $num(array_sum(array_column($ts, 'total_tokens'))) ?></p>
+            <svg viewBox="0 0 <?= $chartW ?> <?= $chartH ?>" style="width:100%;height:auto" role="img" aria-label="<?= $escape(__('消耗趋势图')) ?>">
+                <line x1="<?= $padL ?>" y1="<?= $padT + $plotH ?>" x2="<?= $chartW - $padR ?>" y2="<?= $padT + $plotH ?>" stroke="var(--weline-theme-border)" stroke-width="1"/>
+                <?= $tsBars ?>
+                <path d="<?= $tsTokensPts ?>" fill="none" stroke="var(--weline-theme-primary)" stroke-width="2"/>
+                <path d="<?= $tsCallsPts ?>" fill="none" stroke="var(--weline-theme-warning, #d97706)" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <path d="<?= $tsCostPts ?>" fill="none" stroke="var(--weline-theme-success, #059669)" stroke-width="1.5" stroke-dasharray="2 3"/>
+                <?php if ($tsCount > 0): ?>
+                <text x="<?= $padL ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-primary)">— <?= $escape(__('tokens')) ?> (<?= $num($maxTokens) ?>)</text>
+                <text x="<?= $padL + 90 ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-warning, #d97706)">- - <?= $escape(__('调用')) ?> (<?= $num($maxCalls) ?>)</text>
+                <text x="<?= $padL + 170 ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-success, #059669)">·· <?= $escape(__('成本')) ?> (¥<?= $num($maxCost) ?>)</text>
+                <?php endif; ?>
+            </svg>
+            <p class="w-agent-admin__kicker"><?= $escape(__('实线=tokens · 虚线=调用次数 · 点线=成本 · 底纹=成本柱')) ?></p>
+            <?php endif; ?>
+        </div>
+    </article>
+
+    <article class="w-card">
+        <div class="w-card__body w-stack" data-gap="md">
+            <h2><?= $escape(__('按项目')) ?>（<?= $days ?><?= $escape(__('天')) ?>）</h2>
+            <div class="w-agent-table-wrap">
+                <table class="w-agent-table">
+                    <thead><tr>
+                        <th><?= $escape(__('项目')) ?></th><th><?= $escape(__('调用')) ?></th><th><?= $escape(__('失败率')) ?></th>
+                        <th><?= $escape(__('tokens')) ?></th><th><?= $escape(__('成本')) ?></th>
+                        <th><?= $escape(__('工时(分)')) ?></th><th><?= $escape(__('超时(分)')) ?></th><th><?= $escape(__('轨迹事件')) ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($byProject as $r): ?>
+                        <tr>
+                            <td><?= $escape((string)$r['project_name']) ?> <small style="color:var(--weline-theme-text-muted)">#<?= (int)$r['project_id'] ?></small></td>
+                            <td><?= (int)$r['calls'] ?></td>
+                            <td><?= $num($r['failure_rate'] ?? 0) ?>%</td>
+                            <td><?= $num($r['total_tokens'] ?? 0) ?></td>
+                            <td>¥<?= $num($r['cost'] ?? 0) ?></td>
+                            <td><?= (int)($r['actual_minutes'] ?? 0) ?></td>
+                            <td><?= (int)($r['overtime_minutes'] ?? 0) ?></td>
+                            <td><?= (int)($r['trajectory_events'] ?? 0) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (empty($byProject)): ?><tr><td colspan="8"><?= $escape(__('暂无数据')) ?></td></tr><?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </article>
+
+    <div class="w-agent-tile-grid">
+        <article class="w-card">
+            <div class="w-card__body w-stack" data-gap="md">
+                <h2><?= $escape(__('按角色')) ?></h2>
+                <div class="w-agent-table-wrap">
+                    <table class="w-agent-table">
+                        <thead><tr><th><?= $escape(__('角色')) ?></th><th><?= $escape(__('调用')) ?></th><th><?= $escape(__('tokens')) ?></th><th><?= $escape(__('成本')) ?></th><th><?= $escape(__('工时')) ?></th></tr></thead>
+                        <tbody>
+                        <?php foreach ($byRole as $r): ?>
+                            <tr>
+                                <td><?= $escape((string)$r['role_name']) ?></td>
+                                <td><?= (int)$r['calls'] ?></td>
+                                <td><?= $num($r['total_tokens'] ?? 0) ?></td>
+                                <td>¥<?= $num($r['cost'] ?? 0) ?></td>
+                                <td><?= (int)($r['actual_minutes'] ?? 0) ?><?= $escape(__('分')) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (empty($byRole)): ?><tr><td colspan="5"><?= $escape(__('暂无数据')) ?></td></tr><?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </article>
+
+        <article class="w-card">
+            <div class="w-card__body w-stack" data-gap="md">
+                <h2><?= $escape(__('按模型')) ?></h2>
+                <div class="w-agent-table-wrap">
+                    <table class="w-agent-table">
+                        <thead><tr><th><?= $escape(__('模型')) ?></th><th><?= $escape(__('供应商')) ?></th><th><?= $escape(__('调用')) ?></th><th><?= $escape(__('失败率')) ?></th><th><?= $escape(__('tokens')) ?></th><th><?= $escape(__('成本')) ?></th></tr></thead>
+                        <tbody>
+                        <?php foreach ($byModel as $r): ?>
+                            <tr>
+                                <td><?= $escape((string)$r['model_code']) ?></td>
+                                <td><?= $escape((string)$r['supplier']) ?></td>
+                                <td><?= (int)$r['calls'] ?></td>
+                                <td><?= $num($r['failure_rate'] ?? 0) ?>%</td>
+                                <td><?= $num($r['total_tokens'] ?? 0) ?></td>
+                                <td>¥<?= $num($r['cost'] ?? 0) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (empty($byModel)): ?><tr><td colspan="6"><?= $escape(__('暂无数据')) ?></td></tr><?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </article>
+    </div>
+
+    <article class="w-card">
+        <div class="w-card__body w-stack" data-gap="md">
+            <h2><?= $escape(__('调用轨迹（最近 50 条）')) ?></h2>
+            <div class="w-agent-table-wrap">
+                <table class="w-agent-table">
+                    <thead><tr>
+                        <th><?= $escape(__('时间')) ?></th><th><?= $escape(__('类型')) ?></th><th><?= $escape(__('项目')) ?></th>
+                        <th><?= $escape(__('模型/事件')) ?></th><th><?= $escape(__('tokens')) ?></th><th><?= $escape(__('成本')) ?></th>
+                        <th><?= $escape(__('耗时')) ?></th><th><?= $escape(__('状态')) ?></th><th><?= $escape(__('摘要')) ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($traces as $t): ?>
+                        <tr>
+                            <td><small><?= $escape(date('m-d H:i:s', (int)$t['at'])) ?></small></td>
+                            <td><?= $escape((string)$t['kind']) ?></td>
+                            <td><?= (int)$t['project_id'] ?: '—' ?></td>
+                            <td><?= $escape((string)($t['model_code'] !== '' ? $t['model_code'] : ($t['event_kind'] ?? $t['ref_type']))) ?></td>
+                            <td><?= (int)($t['total_tokens'] ?? 0) ?: '—' ?></td>
+                            <td><?= (float)($t['cost'] ?? 0) > 0 ? '¥' . $num($t['cost']) : '—' ?></td>
+                            <td><?= (int)($t['duration_ms'] ?? 0) > 0 ? ((int)$t['duration_ms']) . 'ms' : '—' ?></td>
+                            <td><?= $escape((string)$t['status']) ?></td>
+                            <td><small><?= $escape(mb_substr((string)$t['summary'], 0, 80)) ?></small></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (empty($traces)): ?><tr><td colspan="9"><?= $escape(__('暂无轨迹')) ?></td></tr><?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </article>
+</section>

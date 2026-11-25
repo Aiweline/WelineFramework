@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Weline\Agent\Service;
 
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentSchedule;
 use Weline\Agent\Model\AgentSkill;
+use Weline\Framework\Manager\ObjectManager;
 
 /**
  * Backend admin mutations shared by BinQuery + controllers.
@@ -51,6 +53,11 @@ class AgentAdminService
             $payload['model_config'] ?? null,
             (string)($payload['model_config_text'] ?? '')
         );
+        // 组织维度字段（前台角色管理）：上级角色/项目归属/默认工作模式/执行档位/默认角色
+        $hasOrgFields = array_intersect(
+            ['parent_role_id', 'project_id', 'work_mode', 'exec_tier', 'is_default'],
+            array_keys($payload)
+        ) !== [];
 
         if ($code === '' || $name === '') {
             return ['success' => false, 'msg' => (string)__('角色代码和名称必填')];
@@ -87,6 +94,46 @@ class AgentAdminService
             $role->setData(AgentRole::schema_fields_AGENT_CODE, $agentCode);
         }
         $role->setModelConfig($modelConfig);
+        if ($hasOrgFields) {
+            // 上级角色：仅允许指向存在的角色，且不能指向自己（防环）
+            if (array_key_exists('parent_role_id', $payload)) {
+                $parentId = (int)$payload['parent_role_id'];
+                if ($parentId > 0 && $parentId !== $id) {
+                    $parent = $this->roleModel->reset()
+                        ->where(AgentRole::schema_fields_ROLE_ID, $parentId)
+                        ->find()->fetch();
+                    if ($parent->getId()) {
+                        $role->setData(AgentRole::schema_fields_PARENT_ROLE_ID, $parentId);
+                    }
+                } elseif ($parentId <= 0) {
+                    $role->setData(AgentRole::schema_fields_PARENT_ROLE_ID, null);
+                }
+            }
+            // 项目归属：0=全局角色；>0 须为存在的项目
+            if (array_key_exists('project_id', $payload)) {
+                $projectId = max(0, (int)$payload['project_id']);
+                if ($projectId > 0) {
+                    try {
+                        $project = ObjectManager::getInstance(AgentProject::class)->clearData()->load($projectId)->fetch();
+                        $projectId = $project->getId() ? $projectId : 0;
+                    } catch (\Throwable) {
+                        $projectId = 0;
+                    }
+                }
+                $role->setData(AgentRole::schema_fields_PROJECT_ID, $projectId);
+            }
+            if (array_key_exists('work_mode', $payload)) {
+                $role->setData(AgentRole::schema_fields_WORK_MODE, trim((string)$payload['work_mode']));
+            }
+            if (array_key_exists('exec_tier', $payload)) {
+                $tier = strtolower(trim((string)$payload['exec_tier']));
+                $role->setData(AgentRole::schema_fields_EXEC_TIER,
+                    in_array($tier, ['ask', 'plan', 'code'], true) ? $tier : 'code');
+            }
+            if (array_key_exists('is_default', $payload)) {
+                $role->setData(AgentRole::schema_fields_IS_DEFAULT, !empty($payload['is_default']) ? 1 : 0);
+            }
+        }
         $role->save();
 
         return [

@@ -59,10 +59,33 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
             'model_code' => $this->optionalString($input, 'model_code', 128),
             'project_id' => $this->optionalInt($input, 'project_id'),
             'agent_code' => $this->optionalString($input, 'agent_code', 64),
+            'website_id' => $this->optionalInt($input, 'website_id'),
+            'mode' => $this->optionalString($input, 'mode', 32),
+            'account_id' => $this->optionalInt($input, 'account_id'),
+            'demo_mode' => !empty($input['demo_mode']),
             'system_prompt_override' => $this->optionalString($input, 'system_prompt_override', 8192),
             'channel' => $this->optionalString($input, 'channel', 32) ?? 'web',
             'context_id' => $this->optionalString($input, 'context_id', 128),
+            'work_mode' => $this->optionalString($input, 'work_mode', 128),
+            'exec_tier' => $this->optionalString($input, 'exec_tier', 16),
+            'mentions' => $this->optionalArray($input, 'mentions', 20),
+            'images' => $this->optionalArray($input, 'images', 8),
+            'kb_ids' => $this->optionalArray($input, 'kb_ids', 50),
+            // 流程画布 scope：{flow_id,node_key?}，持久化到会话 metadata 供 flow.canvas 技能做写权限隔离
+            'flow_scope' => $this->optionalArray($input, 'flow_scope', 5),
         ];
+        // 沙盒开关（仅个人会话生效；缺省不下发，沿用会话/项目配置）
+        if (array_key_exists('sandbox', $input)) {
+            $turn['sandbox'] = (bool)$input['sandbox'];
+        }
+        // 目标循环（OPS goal_loop 对齐）：多轮推进至「目标达成」/轮数上限
+        if (array_key_exists('goal_loop', $input) && !empty($input['goal_loop'])) {
+            $turn['goal_loop'] = true;
+            $maxRounds = (int)($input['goal_max_rounds'] ?? 0);
+            if ($maxRounds > 0) {
+                $turn['goal_max_rounds'] = min($maxRounds, 20);
+            }
+        }
 
         return new TaskStartRequest(
             input: [
@@ -104,6 +127,10 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
     ): TaskResult {
         $turn = is_array($input['turn'] ?? null) ? $input['turn'] : [];
         $promptHash = hash('sha256', (string)($turn['prompt'] ?? ''));
+        // 并发回合护栏：UI 发送走 runtime_task 而非 Chat::postStream——断线/刷新后
+        // 旧回合仍在服务端跑完（ignore_user_abort），此时二次发送必须被拦，
+        // 否则同会话出现两个交错回合。300s 活性窗口与侧栏色点同口径。
+        $turn['guard_concurrent'] = true;
 
         if ($checkpoint?->cursor === 'generated') {
             $response = (string)($checkpoint->state['response'] ?? '');
@@ -184,6 +211,12 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
                 'chunk' => $content,
             ]);
         };
+        // 长耗时无事件区间（如工具审批轮询 120s）需要主动续约 runner 租约，
+        // 否则 runnerLeaseSeconds(15s) 过期会触发围栏失效/任务被回收
+        $turn['heartbeat'] = static function () use ($context): void {
+            $context->throwIfStopRequested();
+            $context->heartbeat();
+        };
 
         try {
             $result = $this->runtime->runTurn($turn);
@@ -221,6 +254,7 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
             'session_id' => $resolvedSessionId > 0 ? $resolvedSessionId : $this->extractSessionId($turn),
             'agent_code' => $result->agentCode ?? '',
             'model_code' => $result->modelCode ?? '',
+            'goal' => $result->goal,
             'attempt' => $context->attempt(),
         ]);
     }
@@ -260,6 +294,34 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
         }
         if (strlen($value) > $maxBytes || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw new \InvalidArgumentException('Invalid agent chat turn input: ' . $key);
+        }
+        return $value;
+    }
+
+    /**
+     * @param array<string|int,mixed> $input
+     * @return array<int|string,mixed>|null 结构化数组（mentions/images/kb_ids）；
+     *   接受数组或 JSON 字符串，超限/非法返回 null
+     */
+    private function optionalArray(array $input, string $key, int $maxItems): ?array
+    {
+        $value = $input[$key] ?? null;
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (!is_array($decoded)) {
+                return null;
+            }
+            $value = $decoded;
+        }
+        if (!is_array($value) || count($value) > $maxItems) {
+            return null;
+        }
+        // 大小兜底：序列化后不超过 512KB（图片 dataURL 在此之前已被前端压缩）
+        if (strlen((string)json_encode($value)) > 524288) {
+            return null;
         }
         return $value;
     }

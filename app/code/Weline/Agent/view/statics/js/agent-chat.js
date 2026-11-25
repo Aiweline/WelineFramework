@@ -104,9 +104,16 @@
         return '';
     }
 
-    // 行内：`code` **bold** *italic* ~~del~~ [text](url)
+    // 图片 URL 白名单：data:image/（本地上传）、https?、blob:、站内路径
+    function safeImgUrl(url) {
+        const u = String(url || '').trim();
+        if (/^(data:image\/[a-z0-9.+-]+;base64,|https?:|blob:|\/)/i.test(u)) return u;
+        return '';
+    }
+
+    // 行内：`code` **bold** *italic* ~~del~~ ![img](url) [text](url)
     function appendInline(parent, text) {
-        const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\[[^\]\n]+\]\([^)\n]+\))/g;
+        const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(!\[[^\]\n]*\]\([^)\n]+\))|(\[[^\]\n]+\]\([^)\n]+\))/g;
         let last = 0, m;
         while ((m = re.exec(text))) {
             if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
@@ -119,6 +126,20 @@
                 const i = el('em'); appendInline(i, tok.slice(1, -1)); parent.appendChild(i);
             } else if (tok.startsWith('~~')) {
                 const d = el('del'); appendInline(d, tok.slice(2, -2)); parent.appendChild(d);
+            } else if (tok.startsWith('![')) {
+                const im = /^!\[([^\]]*)\]\(([^)\n]+)\)$/.exec(tok);
+                const iurl = im ? safeImgUrl(im[2]) : '';
+                if (im && iurl) {
+                    const img = document.createElement('img');
+                    img.className = 'ac-md-img';
+                    img.src = iurl;
+                    img.alt = im[1] || '';
+                    img.loading = 'lazy';
+                    img.title = '点击查看大图';
+                    parent.appendChild(img);
+                } else {
+                    parent.appendChild(document.createTextNode(tok));
+                }
             } else {
                 const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
                 if (mm) {
@@ -298,6 +319,9 @@
         this.root = root;
         this.apiBase = cfg.apiBase || '/agent/api/v1/chat';
         this.roles = cfg.roles || [];
+        // 全量角色（含项目私有）：applyRoleFilter 按当前项目过滤出 this.roles
+        this.allRoles = this.roles.slice();
+        this.agents = cfg.agents || [];
         this.models = cfg.models || [];
         this.projects = cfg.projects || [];
 
@@ -308,28 +332,90 @@
         this.$send = root.querySelector('#agentSend');
         this.$stop = root.querySelector('#agentStop');
         this.$project = root.querySelector('#agentProjectSelect');
+        this.$agent = root.querySelector('#agentAgentSelect');
         this.$role = root.querySelector('#agentRoleSelect');
         this.$model = root.querySelector('#agentModelSelect');
+        this.$modelRefresh = root.querySelector('#agentModelRefresh');
         this.$badge = root.querySelector('#agentSessionBadge');
         this.$sessionList = root.querySelector('#agentSessionList');
+        this.$sessionFilter = root.querySelector('#agentSessionFilter');
+        this.$archivedToggle = root.querySelector('#agentArchivedToggle');
+        this._showArchived = false;
+        this._sessionArchived = false;
         this.$newChat = root.querySelector('#agentNewChat');
         this.$chips = root.querySelector('#agentChips');
         this.$welcomeRole = root.querySelector('#agentWelcomeRole');
+        // OPS 对齐 DOM
+        this.$workModeChip = root.querySelector('#agentWorkModeChip');
+        this.$workModeLabel = root.querySelector('#agentWorkModeLabel');
+        this.$workModeMenu = root.querySelector('#agentWorkModeMenu');
+        this.$workModeList = root.querySelector('#agentWorkModeList');
+        this.$tierGroup = root.querySelector('#agentTierGroup');
+        this.$sandboxChip = root.querySelector('#agentSandboxChip');
+        this.$goalChip = root.querySelector('#agentGoalChip');
+        this.$kbBtn = root.querySelector('#agentKbBtn');
+        this.$kbMenu = root.querySelector('#agentKbMenu');
+        this.$kbList = root.querySelector('#agentKbList');
+        this.$kbClear = root.querySelector('#agentKbClear');
+        this.$kbSave = root.querySelector('#agentKbSave');
+        this.$attachBtn = root.querySelector('#agentAttachBtn');
+        this.$fileInput = root.querySelector('#agentFileInput');
+        this.$micBtn = root.querySelector('#agentMicBtn');
+        this.$imgStrip = root.querySelector('#agentImageStrip');
+        this.$todoPanel = root.querySelector('#agentTodoPanel');
+        this.todos = [];
+        this.$slashMenu = root.querySelector('#agentSlashMenu');
+        this.$slashList = root.querySelector('#agentSlashList');
+        this.$mentionMenu = root.querySelector('#agentMentionMenu');
+        this.$mentionList = root.querySelector('#agentMentionList');
+        this.$mentionHead = root.querySelector('#agentMentionHead');
+        this.$mentionStrip = root.querySelector('#agentMentionStrip');
 
         this.sessionId = 0;
         this.sessionTitle = '';
+        // 粘性滚动：用户上翻阅读时不再被流式 chunk 拽回底部
+        this._stickBottom = true;
         this.roleId = this.roles.length ? this.roles[0].id : 0;
         this.roleCode = this.roles.length ? this.roles[0].code : '';
+        this.agentCode = '';
         this.projectId = 0;
         this.modelCode = this.models.length ? this.models[0].code : '';
         this.sending = false;
         this.taskHandle = null;
         this.activeStream = null;
+        this._turnOriginSid = 0; // 本回合发起时的会话（0=新会话态）
+        this._turnSid = 0;       // agent_info/completed 解析出的回合会话
         this.activeMd = null;
         this.activeText = '';
         this._mdFrame = 0;
         this._resumeSessionId = 0;
         this._resumePlaceholder = null;
+
+        // OPS 对齐状态
+        this.workModes = [];
+        this.workMode = '';          // '' = 跟随解析链（不显式覆盖）
+        this.execTier = 'code';
+        // 沙盒：sessionId=0 时 sandboxOn 是待应用到新会话的预设
+        this.sandboxOn = true;
+        this.sandboxManaged = 'session'; // session|project（项目会话锁定）
+        this.sandboxRoot = '';
+        // 目标循环（OPS goal_loop 对齐）：开启后多轮推进至「目标达成」/轮数上限
+        try { this.goalLoop = localStorage.getItem('agent_goal_loop') === '1'; } catch (e) { this.goalLoop = false; }
+        this.kbIds = [];
+        this.pendingImages = [];     // [{name,url(dataURL)}]
+        this.pendingMentions = [];   // [{type,id,code,role_id,project_id,label,delivery}]
+        this._mentionTreeData = null;
+        this._mentionTree = null;
+        this._mentionExpanded = {};
+        this._mentionExpandedInit = false;
+        this._mentionStep = 'tree';  // tree | mode
+        this._mentionModeTarget = null;
+        this._mentionFiltered = [];
+        this._mentionIndex = 0;
+        this._mentionQuery = '';
+        this._mentionStart = -1;
+        this._slashIndex = 0;
+        this._slashMatches = [];
 
         this.init();
     }
@@ -338,24 +424,132 @@
         if (this.$project) {
             this.fillSelect(this.$project, this.projects, 'name', 'id', 'projectId');
             this.projectId = parseInt(this.projectId, 10) || 0;
+            this.decorateProjectOptions();
             this.$project.addEventListener('change', this.onProjectChange.bind(this));
         }
-        this.fillSelect(this.$role, this.roles, 'name', 'role_id', 'roleId');
+        if (this.$agent) {
+            this.fillSelect(this.$agent, this.agents, 'name', 'code', 'agentCode');
+            // 恢复上次选择的任务型智能体（localStorage）
+            try {
+                var savedAgent = localStorage.getItem('agent_chat_agent_code') || '';
+                if (savedAgent && Array.prototype.some.call(this.$agent.options, function (o) { return o.value === savedAgent; })) {
+                    this.$agent.value = savedAgent;
+                    this.agentCode = savedAgent;
+                }
+            } catch (e) {}
+            this.$agent.addEventListener('change', this.onAgentChange.bind(this));
+        }
+        this.applyRoleFilter();
         this.fillSelect(this.$model, this.models, 'name', 'code', 'modelCode');
+        this.decorateModelOptions();
         this.onRoleChange();
         this.$role.addEventListener('change', this.onRoleChange.bind(this));
         this.$model.addEventListener('change', this.onModelChange.bind(this));
+        this.initModelPicker();
+        this.initTreePickers();
+        if (this.$modelRefresh) this.$modelRefresh.addEventListener('click', this.scanProviders.bind(this));
         this.$send.addEventListener('click', this.send.bind(this));
         this.$stop.addEventListener('click', this.stop.bind(this));
         this.$input.addEventListener('keydown', this.onKeydown.bind(this));
-        this.$input.addEventListener('input', this.autosize.bind(this));
+        this.$input.addEventListener('input', this.onInput.bind(this));
+        // 剪贴板粘贴图片（截图 Ctrl+V）直接进入待发图片条
+        this.$input.addEventListener('paste', this.onPasteImages.bind(this));
+        // 拖拽图片到输入区 → 待发队列（dragover 必须 preventDefault 才能 drop）
+        var selfDrop = this;
+        var dropZone = this.root.querySelector('.ac-composer-wrap') || this.$msgs;
+        if (dropZone) {
+            ['dragover', 'drop'].forEach(function (type) {
+                dropZone.addEventListener(type, function (e) {
+                    e.preventDefault();
+                    if (type === 'drop' && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+                        selfDrop.ingestImageFiles(e.dataTransfer.files);
+                    }
+                });
+            });
+        }
+        this.updateSendState();
         this.$newChat.addEventListener('click', this.newChat.bind(this));
         this.$sessionList.addEventListener('click', this.onSessionClick.bind(this));
-        this.$tasksBtn = root.querySelector('#agentTasksBtn');
-        this.$tasksPanel = root.querySelector('#agentTasksPanel');
-        this.$tasksList = root.querySelector('#agentTasksList');
-        this.$tasksCount = root.querySelector('#agentTasksCount');
-        this.$tasksRefresh = root.querySelector('#agentTasksRefresh');
+        if (this.$sessionFilter) {
+            this.$sessionFilter.addEventListener('input', this.onSessionFilterInput.bind(this));
+        }
+        if (this.$archivedToggle) {
+            this.$archivedToggle.addEventListener('click', this.toggleArchivedView.bind(this));
+        }
+        this.$sessionList.addEventListener('click', this.onSessionOpsClick.bind(this));
+        this.$sessionList.addEventListener('click', this.onGroupHeadClick.bind(this));
+        // 消息区图片点击 → 灯箱
+        if (this.$col) this.$col.addEventListener('click', this.onLightboxClick.bind(this));
+        // 粘性滚动状态跟踪：距底 <80px 视为「在底部」；上翻时显示「回到底部」
+        this.$jumpWrap = this.root.querySelector('#agentJumpWrap');
+        this.$jumpBtn = this.root.querySelector('#agentJumpBottom');
+        if (this.$jumpBtn) {
+            this.$jumpBtn.addEventListener('click', this.scrollBottom.bind(this, true));
+        }
+        if (this.$msgs) {
+            this.$msgs.addEventListener('scroll', function () {
+                const el = this.$msgs;
+                this._stickBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 80;
+                this.updateJumpBtn();
+            }.bind(this), { passive: true });
+        }
+        // OPS 对齐绑定
+        if (this.$workModeChip) this.$workModeChip.addEventListener('click', this.toggleWorkModeMenu.bind(this));
+        if (this.$workModeMenu) this.$workModeMenu.addEventListener('click', this.onWorkModePick.bind(this));
+        if (this.$tierGroup) this.$tierGroup.addEventListener('click', this.onTierPick.bind(this));
+        if (this.$sandboxChip) this.$sandboxChip.addEventListener('click', this.onSandboxToggle.bind(this));
+        if (this.$goalChip) this.$goalChip.addEventListener('click', this.onGoalToggle.bind(this));
+        if (this.$kbBtn) this.$kbBtn.addEventListener('click', this.toggleKbMenu.bind(this));
+        if (this.$kbSave) this.$kbSave.addEventListener('click', this.saveKbBinding.bind(this));
+        if (this.$kbClear) this.$kbClear.addEventListener('click', this.clearKbBinding.bind(this));
+        this.$projectBtn = this.root.querySelector('#agentProjectBtn');
+        this.$projectModal = this.root.querySelector('#agentProjectModal');
+        this.$projectBody = this.root.querySelector('#agentProjectBody');
+        this.$projectNewName = this.root.querySelector('#agentProjectNewName');
+        this.$projectNewBtn = this.root.querySelector('#agentProjectNewBtn');
+        this.$projectClose = this.root.querySelector('#agentProjectClose');
+        this.$projectMask = this.root.querySelector('#agentProjectMask');
+        this.projectApiBase = '/agent/api/v1/project';
+        if (this.$projectBtn) this.$projectBtn.addEventListener('click', this.openProjectModal.bind(this));
+        if (this.$projectClose) this.$projectClose.addEventListener('click', this.closeProjectModal.bind(this));
+        if (this.$projectMask) this.$projectMask.addEventListener('click', this.closeProjectModal.bind(this));
+        if (this.$projectNewBtn) this.$projectNewBtn.addEventListener('click', this.createProjectFromModal.bind(this));
+        // 切换模型·上下文超限弹窗（OPS #ctx-modal 对齐）
+        this.$ctxModal = this.root.querySelector('#agentCtxModal');
+        this.$ctxInfo = this.root.querySelector('#agentCtxInfo');
+        this.$ctxErr = this.root.querySelector('#agentCtxErr');
+        this.$ctxCancel = this.root.querySelector('#agentCtxCancel');
+        this.$ctxAnyway = this.root.querySelector('#agentCtxAnyway');
+        this.$ctxCompact = this.root.querySelector('#agentCtxCompact');
+        this.$ctxClose = this.root.querySelector('#agentCtxClose');
+        this._ctxInfo = null;
+        this._ctxResolver = null;
+        if (this.$ctxCancel) this.$ctxCancel.addEventListener('click', function () { this.closeCtxModal(false); }.bind(this));
+        if (this.$ctxAnyway) this.$ctxAnyway.addEventListener('click', function () { this.closeCtxModal(true); }.bind(this));
+        if (this.$ctxClose) this.$ctxClose.addEventListener('click', function () { this.closeCtxModal(false); }.bind(this));
+        var ctxMask = this.$ctxModal ? this.$ctxModal.querySelector('[data-ctx-close]') : null;
+        if (ctxMask) ctxMask.addEventListener('click', function () { this.closeCtxModal(false); }.bind(this));
+        if (this.$ctxCompact) this.$ctxCompact.addEventListener('click', this.onCtxCompactClick.bind(this));
+        if (this.$attachBtn) this.$attachBtn.addEventListener('click', this.pickImages.bind(this));
+        if (this.$fileInput) this.$fileInput.addEventListener('change', this.onFilesPicked.bind(this));
+        // 语音输入：仅浏览器支持 Web Speech API 时显示麦克风按钮（参照 OPS bindVoice）
+        if (this.$micBtn) {
+            if (window.SpeechRecognition || window.webkitSpeechRecognition) {
+                this.$micBtn.hidden = false;
+            }
+            this.$micBtn.addEventListener('click', this.toggleVoiceInput.bind(this));
+        }
+        this._voiceRec = null;
+        this._voiceBase = '';
+        if (this.$slashMenu) this.$slashMenu.addEventListener('click', this.onSlashPick.bind(this));
+        if (this.$mentionMenu) this.$mentionMenu.addEventListener('click', this.onMentionPick.bind(this));
+        if (this.$mentionStrip) this.$mentionStrip.addEventListener('click', this.onMentionStripClick.bind(this));
+        document.addEventListener('click', this.onDocClick.bind(this));
+        this.$tasksBtn = this.root.querySelector('#agentTasksBtn');
+        this.$tasksPanel = this.root.querySelector('#agentTasksPanel');
+        this.$tasksList = this.root.querySelector('#agentTasksList');
+        this.$tasksCount = this.root.querySelector('#agentTasksCount');
+        this.$tasksRefresh = this.root.querySelector('#agentTasksRefresh');
         this.taskApiBase = '/agent/api/v1/task';
         this._tasksTimer = null;
         if (this.$tasksBtn) {
@@ -367,13 +561,79 @@
         if (this.$tasksList) {
             this.$tasksList.addEventListener('click', this.onTaskAction.bind(this));
         }
+        // 任务面板：Esc 收起 + 窗口尺寸变化时重定位（顶栏换行高度不定）
+        var selfTasks = this;
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && selfTasks.$tasksPanel && !selfTasks.$tasksPanel.hidden) {
+                selfTasks.$tasksPanel.hidden = true;
+                if (selfTasks._tasksTimer) { clearInterval(selfTasks._tasksTimer); selfTasks._tasksTimer = null; }
+            }
+        });
+        window.addEventListener('resize', function () {
+            if (selfTasks.$tasksPanel && !selfTasks.$tasksPanel.hidden) selfTasks.positionTasksPanel();
+        });
+        // 协作动态面板 + 会话消息增量轮询（@派单回流/队列结果实时可见）
+        this.$collabBtn = this.root.querySelector('#agentCollabBtn');
+        this.$collabPanel = this.root.querySelector('#agentCollabPanel');
+        this.$collabList = this.root.querySelector('#agentCollabList');
+        this.$collabRefresh = this.root.querySelector('#agentCollabRefresh');
+        this._lastMsgId = 0;
+        this._pollTimer = null;
+        this._collabTimer = null;
+        if (this.$collabBtn) {
+            this.$collabBtn.addEventListener('click', this.toggleCollabPanel.bind(this));
+        }
+        if (this.$collabRefresh) {
+            this.$collabRefresh.addEventListener('click', this.loadCollab.bind(this));
+        }
+        if (this.$collabList) {
+            this.$collabList.addEventListener('click', this.onCollabItemClick.bind(this));
+        }
+        var selfCollab = this;
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && selfCollab.$collabPanel && !selfCollab.$collabPanel.hidden) {
+                selfCollab.$collabPanel.hidden = true;
+                if (selfCollab._collabTimer) { clearInterval(selfCollab._collabTimer); selfCollab._collabTimer = null; }
+            }
+        });
+        window.addEventListener('resize', function () {
+            if (selfCollab.$collabPanel && !selfCollab.$collabPanel.hidden) selfCollab.positionCollabPanel();
+        });
         if (this.$chips) {
             this.$chips.addEventListener('click', this.onChipClick.bind(this));
         }
         this.renderWelcomeRole();
         this.renderChips();
         this.loadSessions();
+        // 会话状态点静默刷新：后台回合（切走会话/其他标签页发起）的
+        // activity_status 变化不触发全量重渲染——仅原地更新色点元素
+        var selfDots = this;
+        this._dotTimer = setInterval(function () {
+            if (document.hidden) return;
+            selfDots.refreshSessionDots();
+        }, 20000);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) selfDots.refreshSessionDots();
+        });
+        // 深链：?session=<id> 直接打开指定会话（流程画布抽屉「在会话工作台打开」等入口）
+        try {
+            var sp = new URLSearchParams(window.location.search);
+            var deepSid = parseInt(sp.get('session') || '0', 10);
+            if (deepSid > 0) this.openSession(deepSid);
+            // 深链：?agent=<code> 预选任务型智能体（如网站后台「在智能体中打开」入口）
+            var deepAgent = (sp.get('agent') || '').trim();
+            if (deepAgent && this.$agent) {
+                var matched = Array.prototype.some.call(this.$agent.options, function (o) { return o.value === deepAgent; });
+                if (matched) {
+                    this.$agent.value = deepAgent;
+                    this.onAgentChange();
+                }
+            }
+        } catch (e) {}
         this.loadTasksBadge();
+        this.loadWorkModes();
+        this.syncSandboxChip();
+        this.syncGoalChip();
         this.tryResumeActiveTask();
     };
 
@@ -389,6 +649,132 @@
         if (valueKeys.length > 1) {
             this[valueKeys[1]] = sel.value;
         }
+    };
+
+    /* 模型树形选择器（WelineModelPicker）：接管 #agentModelSelect 展示，
+       选中回写 select.value 并派发 change → 走既有 onModelChange 守卫链。
+       页面内嵌目录仅 100 条，懒加载 /chat/models 全量（本地聚合可达数百）。 */
+    AgentChatApp.prototype.initModelPicker = function () {
+        if (!this.$model || !window.WelineModelPicker) return;
+        var self = this;
+        this.modelPicker = WelineModelPicker.attach(this.$model, {
+            models: this.models,
+            placeholder: '选择模型',
+        });
+        WelineModelPicker.fetchModels().then(function (list) {
+            if (!list || !list.length) return;
+            self.models = list;
+            var prev = self.modelCode || self.$model.value || '';
+            self.fillSelect(self.$model, self.models, 'name', 'code', 'modelCode');
+            self.decorateModelOptions();
+            var still = self.models.some(function (m) { return m && m.code === prev; });
+            if (still && prev) {
+                self.$model.value = prev;
+                self.modelCode = prev;
+            } else if (prev === '') {
+                self.modelCode = self.$model.value;
+            }
+            if (self.modelPicker) self.modelPicker.refresh(self.models);
+        });
+    };
+
+    /* ---------- 角色 / 项目树形搜索选择器（WelineTreeSelect，OPS 对齐） ----------
+       角色按 parent_role_id 组织树展示（父角色可选且带下级）；项目为扁平列表。
+       选中回写 select.value + change → 走既有 onRoleChange/onProjectChange。 */
+    AgentChatApp.prototype.initTreePickers = function () {
+        if (!window.WelineTreeSelect) return;
+        if (this.$role) {
+            this.rolePicker = WelineTreeSelect.attach(this.$role, {
+                nodes: this.buildRoleTreeNodes(),
+                placeholder: '选择角色',
+                searchPlaceholder: '搜索角色（名称 / code）…',
+            });
+        }
+        if (this.$project) {
+            this.projectPicker = WelineTreeSelect.attach(this.$project, {
+                nodes: this.buildProjectNodes(),
+                placeholder: '选择项目',
+                searchPlaceholder: '搜索项目（名称 / workdir）…',
+            });
+        }
+    };
+
+    AgentChatApp.prototype.buildRoleTreeNodes = function () {
+        var roles = this.roles || [];
+        var byId = {};
+        var placed = {};
+        roles.forEach(function (r) {
+            var id = parseInt(r.role_id != null ? r.role_id : r.id, 10);
+            if (id > 0) byId[id] = r;
+        });
+        function rid(r) { return parseInt(r.role_id != null ? r.role_id : r.id, 10); }
+        function siblingSort(a, b) {
+            return (parseInt(b.is_default, 10) || 0) - (parseInt(a.is_default, 10) || 0)
+                || String(a.name || '').localeCompare(String(b.name || ''));
+        }
+        function leafOf(r) {
+            return {
+                value: String(rid(r)),
+                label: r.name || r.code || ('#' + rid(r)),
+                sub: r.code || r.role_code || '',
+                search: (r.name || '') + ' ' + (r.code || '') + ' ' + (r.role_code || ''),
+            };
+        }
+        function build(r, guard) {
+            var node = leafOf(r);
+            if (guard[rid(r)]) return node;
+            guard[rid(r)] = 1;
+            var pid = rid(r);
+            var kids = roles.filter(function (c) {
+                return parseInt(c.parent_role_id, 10) === pid && rid(c) !== pid;
+            }).sort(siblingSort);
+            if (kids.length) {
+                node.children = kids.map(function (c) { return build(c, guard); });
+            }
+            return node;
+        }
+        var roots = roles.filter(function (r) {
+            var pid = parseInt(r.parent_role_id, 10) || 0;
+            return pid <= 0 || !byId[pid];
+        }).sort(siblingSort);
+        var guard = {};
+        var out = roots.map(function (r) { return build(r, guard); });
+        // 孤儿/成环兜底：未被挂上的角色追加为根，保证全部可选
+        roles.forEach(function (r) {
+            if (!guard[rid(r)]) out.push(build(r, guard));
+        });
+        return out;
+    };
+
+    AgentChatApp.prototype.buildProjectNodes = function () {
+        return (this.projects || []).slice()
+            .sort(function (a, b) { return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0); })
+            .map(function (p) {
+                var pid = parseInt(p.id, 10) || 0;
+                var subs = [];
+                if (p.workdir) subs.push(p.workdir);
+                if (pid > 0 && p.sandbox === 0) subs.push('沙盒关');
+                return {
+                    value: String(pid),
+                    label: p.name || ('#' + pid),
+                    sub: subs.join(' · '),
+                    search: (p.name || '') + ' ' + (p.workdir || ''),
+                };
+            });
+    };
+
+    /* 模型下拉追加上下文窗口标注（ctx_label 由后端 ModelContextService 解析） */
+    AgentChatApp.prototype.decorateModelOptions = function () {
+        if (!this.$model) return;
+        const labels = {};
+        (this.models || []).forEach(function (m) {
+            if (m && m.code && m.ctx_label) labels[m.code] = m.ctx_label;
+        });
+        Array.prototype.forEach.call(this.$model.options, function (opt) {
+            const base = opt.textContent.replace(/\s*·\s*\d+(?:\.\d+)?[KM]$/, '');
+            const ctx = labels[opt.value];
+            opt.textContent = ctx ? base + ' · ' + ctx : base;
+        });
     };
 
     AgentChatApp.prototype.renderWelcomeRole = function () {
@@ -432,13 +818,58 @@
         ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
     };
 
+    /* 角色按项目过滤：project_id>0 → 全局角色 + 该项目私有；
+       project_id=0（个人会话）→ 全部启用角色。
+       同步刷新原生 select 与 WelineTreeSelect 角色树。 */
+    AgentChatApp.prototype.applyRoleFilter = function (opts) {
+        var silent = !!(opts && opts.silent);
+        var pid = parseInt(this.projectId, 10) || 0;
+        var all = this.allRoles || this.roles || [];
+        this.roles = all.filter(function (r) {
+            var rpid = parseInt(r.project_id, 10) || 0;
+            return pid <= 0 || rpid <= 0 || rpid === pid;
+        });
+        if (this.$role) {
+            var prev = this.$role.value;
+            this.fillSelect(this.$role, this.roles, 'name', 'role_id', 'roleId');
+            // 原选中角色被过滤掉 → 回退到默认/第一项
+            var still = Array.prototype.some.call(this.$role.options, function (o) { return o.value === prev; });
+            if (!still) {
+                var def = this.roles.find(function (r) { return parseInt(r.is_default, 10) === 1; }) || this.roles[0];
+                if (def) this.$role.value = String(def.role_id != null ? def.role_id : def.id);
+            }
+            if (this.rolePicker && this.rolePicker.refresh) {
+                try { this.rolePicker.refresh({ nodes: this.buildRoleTreeNodes() }); } catch (e) {}
+            }
+        }
+        // silent：openSession/onProjectChange 内部调用——角色同步由调用方负责，
+        // 避免 onRoleChange→switchToRoleSession 递归开会话；但 roleId/roleCode 仍同步
+        if (silent) {
+            var sv = this.$role ? this.$role.value : '';
+            var sr = (this.roles || []).find(function (x) {
+                return String(x.role_id != null ? x.role_id : x.id) === String(sv);
+            });
+            this.roleId = sr ? (sr.role_id != null ? sr.role_id : sr.id) : 0;
+            this.roleCode = sr ? (sr.code || sr.role_code || '') : '';
+        } else {
+            this.onRoleChange();
+        }
+    };
+
     AgentChatApp.prototype.onProjectChange = function () {
         this.projectId = parseInt(this.$project.value, 10) || 0;
+        this.applyRoleFilter({ silent: true });
         // 项目在会话创建时绑定：切换项目即开启新会话，避免跨项目污染
         if (this.sessionId) {
             this.newChat();
         }
         this.loadTasksBadge();
+        this.loadWorkModes();
+        this.syncSandboxChip();
+        this._mentionTreeData = null; // 项目变了，提及树重拉
+        this._mentionTree = null;
+        this._mentionExpanded = {};
+        this._mentionExpandedInit = false;
         if (this.$tasksPanel && !this.$tasksPanel.hidden) {
             this.loadTasks();
         }
@@ -473,11 +904,29 @@
         }).catch(function () {});
     };
 
+    /* 面板 top 锚定顶栏底边：顶栏控件多时会换行（实测 95px），写死 top:52px 会盖住按钮 */
+    AgentChatApp.prototype.positionTasksPanel = function () {
+        if (!this.$tasksPanel || this.$tasksPanel.hidden) return;
+        var main = this.root.querySelector('.ac-main');
+        var topbar = this.root.querySelector('.ac-topbar');
+        if (!main || !topbar) return;
+        var top = topbar.getBoundingClientRect().bottom - main.getBoundingClientRect().top + 4;
+        this.$tasksPanel.style.top = Math.max(8, top) + 'px';
+    };
+
+    AgentChatApp.prototype.closeTasksPanel = function () {
+        if (!this.$tasksPanel) return;
+        this.$tasksPanel.hidden = true;
+        if (this._tasksTimer) { clearInterval(this._tasksTimer); this._tasksTimer = null; }
+    };
+
     AgentChatApp.prototype.toggleTasksPanel = function () {
         if (!this.$tasksPanel) return;
         const show = this.$tasksPanel.hidden;
         this.$tasksPanel.hidden = !show;
         if (show) {
+            if (this.closeCollabPanel) this.closeCollabPanel(); // 两面板互斥（与 toggleCollabPanel 对称）
+            this.positionTasksPanel();
             this.loadTasks();
             const self = this;
             if (this._tasksTimer) clearInterval(this._tasksTimer);
@@ -543,29 +992,1347 @@
         });
     };
 
+    /* ---------- 会话消息增量轮询：@派单 queue 回流/实例应答实时进会话 ---------- */
+
+    AgentChatApp.prototype.startMessagePoll = function () {
+        var self = this;
+        this.stopMessagePoll();
+        if (!this.sessionId) return;
+        this._pollTimer = setInterval(function () {
+            if (document.hidden || !self.sessionId) return;
+            self.pollNewMessages();
+        }, 8000);
+    };
+
+    AgentChatApp.prototype.stopMessagePoll = function () {
+        if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
+    };
+
+    AgentChatApp.prototype.pollNewMessages = function () {
+        var self = this;
+        // 回合进行中不轮询追加：本回合 user/assistant 消息已由流式实时渲染，
+        // 服务端落库后 poll 会把同一对消息再画一遍（重复气泡）
+        if (!this.sessionId || !this._lastMsgId || this.sending) return;
+        apiGet(this.apiBase + '/history?session_id=' + this.sessionId + '&after_id=' + this._lastMsgId + '&limit=50')
+            .then(function (res) {
+                if (!res || !res.success) return;
+                const msgs = (res.data && res.data.messages) || [];
+                if (!msgs.length) return;
+                let appended = 0;
+                msgs.forEach(function (m) {
+                    const mid = parseInt(m.message_id || 0, 10) || 0;
+                    if (mid > 0 && self._pollAppendIds && self._pollAppendIds[mid]) return;
+                    if (mid > 0) {
+                        self._pollAppendIds = self._pollAppendIds || {};
+                        self._pollAppendIds[mid] = true;
+                        if (mid > self._lastMsgId) self._lastMsgId = mid;
+                    }
+                    const mr = String(m.role || '');
+                    // 工具行历史重建（与 openSession 同口径）：不渲染裸 JSON
+                    if (mr === 'assistant' && m.tool_calls) {
+                        let tcs = null;
+                        try { tcs = typeof m.tool_calls === 'string' ? JSON.parse(m.tool_calls) : m.tool_calls; } catch (eTc2) { tcs = null; }
+                        if (Array.isArray(tcs) && tcs.length) {
+                            tcs.forEach(function (tc) {
+                                if (!tc || !tc.function) return;
+                                self.appendToolStep({
+                                    tool_call_id: tc.id || '',
+                                    skill_code: tc.function.name || 'tool',
+                                    arguments: tc.function.arguments || ''
+                                });
+                            });
+                            appended++;
+                            if (!String(m.content || '').trim()) return;
+                        }
+                    }
+                    if (mr === 'tool') {
+                        const resText2 = String(m.content || '');
+                        let resOk2 = true;
+                        try {
+                            const ro2 = JSON.parse(resText2);
+                            if (ro2 && (ro2.error || ro2.success === false)) resOk2 = false;
+                        } catch (eRo2) {}
+                        self.resolveToolStep({
+                            tool_call_id: m.tool_call_id || '',
+                            skill_code: m.tool_name || 'tool',
+                            success: resOk2,
+                            result: resOk2 ? resText2 : undefined,
+                            error: resOk2 ? undefined : resText2
+                        });
+                        appended++;
+                        return;
+                    }
+                    if (self.activeTools && mr !== 'assistant') self.finalizeToolsBlock();
+                    const role = mr === 'user' ? 'user' : (mr === 'system' ? 'system' : 'assistant');
+                    const metaParts = [];
+                    const who = m.agent_code || m.model_code ? [m.agent_code, m.model_code].filter(Boolean).join(' / ') : '';
+                    if (who) metaParts.push(who);
+                    // 选择问题卡：异步投递（牵头人 report 投递等）经轮询出现——渲染为交互卡
+                    if (mr === 'system' && m.meta_json) {
+                        let cqMeta = null;
+                        try { cqMeta = typeof m.meta_json === 'string' ? JSON.parse(m.meta_json) : m.meta_json; } catch (eCq) { cqMeta = null; }
+                        if (cqMeta && cqMeta.kind === 'choice_question') {
+                            self.appendChoiceCard(cqMeta, { messageId: mid });
+                            appended++;
+                            return;
+                        }
+                    }
+                    if (role === 'system') {
+                        metaParts.unshift(String(m.content || '').indexOf('【团队派单结果】') === 0 ? '协作回流' : '系统');
+                    } else if (mr === 'assistant') {
+                        // mention_context_reply：被 @ 角色的应答，标注身份；
+                        // finish=max_steps：工具轮数上限标记 → 「继续」入口
+                        let msgMeta = null;
+                        try {
+                            msgMeta = typeof m.meta_json === 'string' ? JSON.parse(m.meta_json) : (m.meta_json || {});
+                        } catch (e) { msgMeta = null; }
+                        if (msgMeta && msgMeta.kind === 'mention_context_reply') {
+                            const rid = parseInt(m.role_id || (msgMeta && msgMeta.role_id) || 0, 10) || 0;
+                            metaParts.unshift(rid > 0 ? ('💬 ' + self.roleNameOf(rid)) : '💬 协作应答');
+                        }
+                        if (msgMeta && msgMeta.finish === 'max_steps') {
+                            self.appendMessage(role, m.content || '', { meta: metaParts.join(' · '), messageId: mid, finishMaxSteps: true });
+                            appended++;
+                            return;
+                        }
+                    }
+                    self.appendMessage(role, m.content || '', { meta: metaParts.join(' · '), messageId: mid });
+                    appended++;
+                });
+                if (appended > 0) self.scrollBottom();
+            }).catch(function () {});
+    };
+
+    /* ---------- 协作动态面板：mention 审计时间线（谁 @ 谁、怎么投、结果如何） ---------- */
+
+    AgentChatApp.prototype.positionCollabPanel = function () {
+        if (!this.$collabPanel || this.$collabPanel.hidden) return;
+        var main = this.root.querySelector('.ac-main');
+        var topbar = this.root.querySelector('.ac-topbar');
+        if (!main || !topbar) return;
+        var top = topbar.getBoundingClientRect().bottom - main.getBoundingClientRect().top + 4;
+        this.$collabPanel.style.top = Math.max(8, top) + 'px';
+    };
+
+    AgentChatApp.prototype.closeCollabPanel = function () {
+        if (!this.$collabPanel) return;
+        this.$collabPanel.hidden = true;
+        if (this._collabTimer) { clearInterval(this._collabTimer); this._collabTimer = null; }
+    };
+
+    AgentChatApp.prototype.toggleCollabPanel = function () {
+        if (!this.$collabPanel) return;
+        var show = this.$collabPanel.hidden;
+        this.$collabPanel.hidden = !show;
+        if (this.closeTasksPanel) this.closeTasksPanel();
+        if (show) {
+            this.positionCollabPanel();
+            this.loadCollab();
+            var self = this;
+            if (this._collabTimer) clearInterval(this._collabTimer);
+            this._collabTimer = setInterval(function () { self.loadCollab(); }, 15000);
+        } else if (this._collabTimer) {
+            clearInterval(this._collabTimer);
+            this._collabTimer = null;
+        }
+    };
+
+    AgentChatApp.prototype.actorNameOf = function (m) {
+        var bt = String(m.created_by_type || '');
+        if (bt === 'user') return '我';
+        var rid = parseInt(m.actor_role_id, 10) || 0;
+        if (rid > 0) return this.roleNameOf(rid);
+        var code = String(m.actor_agent_code || '');
+        if (code) {
+            var a = (this.agents || []).find(function (x) { return x.code === code; });
+            if (a) return a.name || code;
+            var r = (this.allRoles || this.roles || []).find(function (x) { return x.code === code || x.role_code === code; });
+            if (r) return r.name || code;
+            return code;
+        }
+        return bt || 'system';
+    };
+
+    AgentChatApp.prototype.collabStatusMeta = function (status) {
+        var map = {
+            done: ['已完成', 'is-done'], guided: ['已引导', 'is-done'],
+            queued: ['排队中', 'is-queued'], recorded: ['已记录', ''],
+            failed: ['失败', 'is-failed'], needs_context: ['缺上下文', 'is-awaiting'],
+            cancelled: ['已取消', 'is-failed'],
+        };
+        return map[status] || [status || '—', ''];
+    };
+
+    AgentChatApp.prototype.loadCollab = function () {
+        var self = this;
+        if (!this.$collabList) return;
+        var qs = '?limit=60';
+        var pid = parseInt(this.projectId, 10) || 0;
+        if (pid > 0) qs += '&project_id=' + pid;
+        apiGet(this.apiBase + '/mentions' + qs).then(function (res) {
+            if (!res || !res.success) return;
+            const items = (res.data && res.data.mentions) || [];
+            self.$collabList.innerHTML = '';
+            if (!items.length) {
+                self.$collabList.innerHTML = '<div class="ac-tasks-empty">暂无协作记录——在会话里 @ 角色/智能体即可看到配合过程</div>';
+                return;
+            }
+            items.forEach(function (m) {
+                const box = el('div', 'ac-collab-item');
+                box.dataset.mentionId = m.mention_id;
+                const head = el('div', 'ac-collab-head');
+                const ts = parseInt(m.created_time, 10) || 0;
+                let timeTxt = '';
+                if (ts > 0) {
+                    const d = new Date(ts * 1000);
+                    timeTxt = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+                }
+                head.appendChild(el('span', 'ac-collab-time', timeTxt));
+                head.appendChild(el('span', 'ac-collab-flow',
+                    self.actorNameOf(m) + ' ＠ ' + (m.target_label || m.target_agent_code || ('#' + (m.target_role_id || '?')))));
+                const st = self.collabStatusMeta(m.status);
+                head.appendChild(el('span', 'ac-task-status ' + st[1], st[0]));
+                box.appendChild(head);
+                const meta = el('div', 'ac-collab-meta');
+                const delivery = String(m.delivery_mode || '');
+                if (delivery) meta.appendChild(el('span', 'ac-collab-tag', delivery));
+                if (parseInt(m.mention_depth, 10) > 0) meta.appendChild(el('span', 'ac-collab-tag', '深度' + m.mention_depth));
+                if (parseInt(m.task_id, 10) > 0) meta.appendChild(el('span', 'ac-collab-tag', '任务#' + m.task_id));
+                if (m.error) meta.appendChild(el('span', 'ac-collab-err', String(m.error).slice(0, 120)));
+                if (meta.childNodes.length) box.appendChild(meta);
+                const excerpt = String(m.prompt_excerpt || '');
+                if (excerpt) {
+                    const ex = el('div', 'ac-collab-excerpt', excerpt);
+                    ex.hidden = true;
+                    box.appendChild(ex);
+                    box.classList.add('has-excerpt');
+                }
+                self.$collabList.appendChild(box);
+            });
+        }).catch(function () {});
+    };
+
+    AgentChatApp.prototype.onCollabItemClick = function (e) {
+        var item = e.target.closest('.ac-collab-item');
+        if (!item || !item.classList.contains('has-excerpt')) return;
+        var ex = item.querySelector('.ac-collab-excerpt');
+        if (ex) ex.hidden = !ex.hidden;
+    };
+
+    /* 任务型智能体切换：显式 agent_code 命中 Weline_Ai 目录时回合委托 executeAgent；
+       空值 = 跟随角色（AgentEngine 路径），选择结果 localStorage 记忆 */
+    AgentChatApp.prototype.onAgentChange = function () {
+        this.agentCode = this.$agent ? this.$agent.value : '';
+        try { localStorage.setItem('agent_chat_agent_code', this.agentCode); } catch (e) {}
+    };
+
     AgentChatApp.prototype.onRoleChange = function () {
         const r = this.roles.find(function (x) { return String(x.id) === this.$role.value; }.bind(this));
-        this.roleId = r ? r.id : 0;
+        const nextRoleId = r ? r.id : 0;
+        const changed = nextRoleId !== this.roleId;
+        this.roleId = nextRoleId;
         this.roleCode = r ? r.code : '';
         this.renderWelcomeRole();
+        // 会话-角色绑定：开着会话时切换角色 → 切到该角色自己的会话（没有则新会话草稿）
+        if (this.sessionId && changed) {
+            this.switchToRoleSession(nextRoleId);
+        }
+    };
+
+    /* 切换智能体 = 打开/新建该角色的会话（OPS switchAgent 对齐）：
+       当前项目下该角色最近活跃的 web 会话优先；没有 → 新会话草稿（下次发送以该角色建会话） */
+    AgentChatApp.prototype.switchToRoleSession = function (roleId) {
+        var self = this;
+        var projectId = this.projectId || 0;
+        var pick = null;
+        (this._sessions || []).forEach(function (s) {
+            if (parseInt(s.role_id, 10) !== roleId) return;
+            if ((parseInt(s.project_id, 10) || 0) !== projectId) return;
+            if (s.channel && s.channel !== 'web') return;
+            if (s.status && s.status !== 'active') return;
+            if (!pick || (parseInt(s.updated_at, 10) || 0) > (parseInt(pick.updated_at, 10) || 0)) {
+                pick = s;
+            }
+        });
+        if (pick) {
+            this.openSession(parseInt(pick.session_id, 10) || 0);
+        } else {
+            this.newChat();
+        }
     };
 
     AgentChatApp.prototype.onModelChange = function () {
-        this.modelCode = this.$model.value;
+        var self = this;
+        var prev = this.modelCode;
+        var next = this.$model ? this.$model.value : '';
+        if (!next || next === prev) {
+            this.modelCode = next;
+            return;
+        }
+        // 上下文守卫竞态重构（实测修复）：picker 一点击 select 即变，
+        // 但守卫是异步的——决策未闭环前 session-config 回读/scan 重建等
+        // 任何异步回写都会把 select 拨向别处，造成「取消后按钮仍显示目标模型」
+        // 的失控脱同步。改为：先同步把 select 拨回 prev（切换未生效、UI 不撒谎），
+        // 弹窗确认后才 applyModel。取消则无需任何动作（select 已是 prev）。
+        // 守卫挂起期间再次改选：select 同样先回退，showCtxModal 会 stale-resolve
+        // 旧弹窗并为新目标重开——全程 select 永不展示未确认的模型。
+        if (this.$model) this.$model.value = prev;
+        if (this.modelPicker && this.modelPicker._syncFromSelect) this.modelPicker._syncFromSelect();
+        this.guardModelSwitch(prev, next).then(function (ok) {
+            if (ok) self.applyModel(next);
+        });
+    };
+
+    /* 应用模型选择：更新状态 + 持久化到会话 default_model_code（刷新后可恢复） */
+    AgentChatApp.prototype.applyModel = function (code) {
+        this.modelCode = code;
+        if (this.$model) this.$model.value = code;
+        if (this.modelPicker && this.modelPicker._syncFromSelect) this.modelPicker._syncFromSelect();
+        if (this.sessionId) this.persistSessionConfig({ model_code: code });
+    };
+
+    /* 模型 code → 上下文 tokens：优先清单 ctx 字段，缺省解析 ctx_label（128K/1M） */
+    AgentChatApp.prototype.modelCtxOf = function (code) {
+        var m = (this.models || []).find(function (x) { return x && x.code === code; });
+        if (m) {
+            var n = parseInt(m.ctx, 10);
+            if (n > 0) return n;
+            var mm = String(m.ctx_label || '').match(/([\d.]+)\s*([KM])/i);
+            if (mm) {
+                return Math.round(parseFloat(mm[1]) * (mm[2].toUpperCase() === 'M' ? 1000000 : 1000));
+            }
+        }
+        return 0;
+    };
+
+    AgentChatApp.prototype.modelLabelOf = function (code) {
+        var m = (this.models || []).find(function (x) { return x && x.code === code; });
+        return m ? (m.name || code) : (code || '—');
+    };
+
+    /* 切换模型前的上下文检查：true=放行。
+       会话历史估算 tokens > 目标模型 ctx×0.5 → 弹三选框。
+       compactModel=被切走的「之前模型」（压缩摘要优先用它）；
+       targetModel=切换目标（小模型），原模型额度不足时服务端降级试它压缩。 */
+    AgentChatApp.prototype.guardModelSwitch = function (prev, next) {
+        var self = this;
+        if (!this.sessionId || !next || next === prev) return Promise.resolve(true);
+        return apiGet(this.apiBase + '/session-context?session_id=' + this.sessionId).then(function (res) {
+            var d = (res && res.data) || {};
+            var est = parseInt(d.est_tokens, 10) || 0;
+            var newCtx = self.modelCtxOf(next);
+            if (!est || !newCtx) return true;   // fail-open：拿不到数据不阻塞切换
+            var limit = Math.floor(newCtx * 0.5);
+            if (est <= limit) return true;
+            return self.showCtxModal({
+                used: est,
+                target: self.modelLabelOf(next),
+                limit: limit,
+                ctx: newCtx,
+                over: est > newCtx,
+                compactModel: d.model_code || prev,
+                targetModel: next,
+            });
+        }).catch(function () { return true; });
+    };
+
+    /* ---------- 切换模型·上下文超限弹窗（OPS #ctx-modal 对齐） ---------- */
+
+    AgentChatApp.prototype.fmtCtxNum = function (n) {
+        n = parseInt(n, 10) || 0;
+        if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + 'M';
+        if (n >= 1000) return Math.round(n / 1000) + 'K';
+        return String(n);
+    };
+
+    AgentChatApp.prototype.showCtxModal = function (info) {
+        var self = this;
+        return new Promise(function (resolve) {
+            if (self._ctxResolver) self._ctxResolver(false);   // 上一个检查还挂着 → 视为取消，避免悬挂
+            self._ctxInfo = info;
+            self._ctxResolver = resolve;
+            self.$ctxInfo.innerHTML =
+                '当前会话上下文约 <span class="num">' + self.fmtCtxNum(info.used) + '</span> tokens，' +
+                '目标模型 <b>' + escapeHtmlLocal(info.target) + '</b> 上下文约 <span class="num">' + self.fmtCtxNum(info.ctx) + '</span> tokens。' +
+                '历史建议不超过其一半（<span class="num">' + self.fmtCtxNum(info.limit) + '</span>），' +
+                '否则本轮输入/输出空间会被挤占' + (info.over ? '，当前已超出模型总容量' : '') + '。' +
+                '可先用当前模型把历史压缩到目标预算内再切换' +
+                '（当前模型额度不足时会自动尝试用目标模型压缩）。';
+            self.$ctxErr.textContent = '';
+            if (self.$ctxCompact) self.$ctxCompact.disabled = !info.compactModel;
+            if (self.$ctxModal) self.$ctxModal.hidden = false;
+        });
+    };
+
+    AgentChatApp.prototype.closeCtxModal = function (result) {
+        if (this.$ctxModal) this.$ctxModal.hidden = true;
+        this._ctxInfo = null;
+        var r = this._ctxResolver;
+        this._ctxResolver = null;
+        if (r) r(!!result);
+    };
+
+    /* 「先压缩再切换」：POST /compact 带原模型+目标小模型降级链；
+       成功（含 skipped）→ 应用切换并刷新会话；失败 → 弹窗保留可改选 */
+    AgentChatApp.prototype.onCtxCompactClick = function () {
+        var self = this;
+        var info = this._ctxInfo;
+        if (!info) { this.closeCtxModal(false); return; }
+        if (this.$ctxCompact) this.$ctxCompact.disabled = true;
+        if (this.$ctxErr) this.$ctxErr.textContent = '正在用当前模型压缩上下文…';
+        apiPost(this.apiBase + '/compact', {
+            session_id: this.sessionId,
+            target_context: info.ctx,
+            model_code: info.compactModel || '',
+            target_model_code: info.targetModel || '',
+        }).then(function (res) {
+            if (res && res.success) {
+                var skipped = !!(res.skipped || (res.data && res.data.skipped));
+                if (self.$ctxErr) self.$ctxErr.textContent = skipped ? '历史较短无需压缩，继续切换。' : '';
+                self.closeCtxModal(true);
+                // 压缩改写了历史 → 刷新消息列表；preserveModel 防止
+                // session-config 回读在 persist 落定前把下拉拨回旧模型
+                if (self.sessionId) {
+                    self.openSession(self.sessionId, { preserveModel: true });
+                }
+                return;
+            }
+            if (self.$ctxErr) self.$ctxErr.textContent = '压缩失败：' + ((res && res.msg) || '未知错误');
+            if (self.$ctxCompact) self.$ctxCompact.disabled = false;
+        }).catch(function () {
+            if (self.$ctxErr) self.$ctxErr.textContent = '压缩失败：网络错误';
+            if (self.$ctxCompact) self.$ctxCompact.disabled = false;
+        });
+    };
+
+    // 扫描本地/内网供应商并刷新模型清单（POST /scan-providers）
+    AgentChatApp.prototype.scanProviders = function () {
+        var self = this;
+        var btn = this.$modelRefresh;
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add('ac-spin');
+        }
+        var done = function () {
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove('ac-spin');
+            }
+        };
+        apiPost(this.apiBase + '/scan-providers', {}).then(function (res) {
+            done();
+            var data = (res && res.data) || {};
+            if (!res || !res.success || !Array.isArray(data.models)) {
+                return;
+            }
+            var prev = self.modelCode;
+            self.models = data.models;
+            if (self.$model) {
+                self.fillSelect(self.$model, self.models, 'name', 'code', 'modelCode');
+                self.decorateModelOptions();
+                var still = self.models.some(function (m) { return m && m.code === prev; });
+                if (still && prev) {
+                    self.$model.value = prev;
+                    self.modelCode = prev;
+                }
+                if (self.modelPicker) self.modelPicker.refresh(self.models);
+            }
+            var added = (data.scan || []).filter(function (r) { return r && (r.ok || r.registered || r.models); }).length;
+            if (btn) {
+                btn.title = '扫描完成：' + self.models.length + ' 个模型' + (added ? '，' + added + ' 个供应商有收获' : '');
+            }
+        }).catch(done);
     };
 
     AgentChatApp.prototype.onKeydown = function (e) {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            this.send();
+        // 弹层打开时：上下选择 / Enter 确认 / Esc 关闭
+        const openPopup = this.anyPopupOpen();
+        if (openPopup === 'slash') {
+            const items = this.$slashList.querySelectorAll('.ac-popup-item');
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                this._slashIndex = (this._slashIndex + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+                this.highlightPopupItem(this.$slashList, this._slashIndex);
+                return;
+            }
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                this.execSlashIndex(this._slashIndex);
+                return;
+            }
+            if (e.key === 'Escape') { this.hideAllPopups(); e.preventDefault(); return; }
+            if (e.key === 'Tab') { e.preventDefault(); this.execSlashIndex(this._slashIndex); return; }
         }
+        if (openPopup === 'mention') {
+            const items = this.$mentionList.querySelectorAll('.ac-popup-item');
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                this._mentionIndex = (this._mentionIndex + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % Math.max(items.length, 1);
+                this.highlightPopupItem(this.$mentionList, this._mentionIndex);
+                return;
+            }
+            if (e.key === 'Enter' && !e.shiftKey && items.length) {
+                e.preventDefault();
+                this.execMentionIndex(this._mentionIndex);
+                return;
+            }
+            if (e.key === 'Escape') { this.hideAllPopups(); e.preventDefault(); return; }
+        }
+        // 输入框内回车一律不发送（用户明确要求：只能点击发送按钮）；弹层内的 Enter 选择上方已处理
+    };
+
+    AgentChatApp.prototype.onInput = function () {
+        this.autosize();
+        this.detectSlashOrMention();
+        this.updateSendState();
+    };
+
+    /* 发送键可用态：空输入且无图片时禁用（sending 期间保持禁用，由 stop 接管）。
+       禁用原因进 tooltip：区分「本会话回合中」「他会话回合中（附会话名）」「空输入」 */
+    AgentChatApp.prototype.updateSendState = function () {
+        if (!this.$send) return;
+        var hasText = (this.$input && this.$input.value || '').trim().length > 0;
+        var hasImages = !!(this.pendingImages && this.pendingImages.length);
+        this.$send.disabled = !!(this.sending || (!hasText && !hasImages));
+        if (this.sending) {
+            if (this._turnVisible()) {
+                this.$send.title = '回复生成中…';
+            } else {
+                var bound = parseInt(this._turnSid || this._turnOriginSid, 10) || 0;
+                var s = bound ? (this._sessions || []).find(function (x) {
+                    return parseInt(x.session_id, 10) === bound;
+                }) : null;
+                var t = s && s.title ? String(s.title) : '';
+                var label = t ? '「' + (t.length > 20 ? t.slice(0, 20) + '…' : t) + '」' : '';
+                this.$send.title = (label ? '会话' + label : '另一会话') + '回合进行中，完成后即可发送';
+            }
+        } else {
+            this.$send.title = '';
+        }
+    };
+
+    /* ---------- 弹层通用 ---------- */
+
+    AgentChatApp.prototype.anyPopupOpen = function () {
+        if (this.$slashMenu && !this.$slashMenu.hidden) return 'slash';
+        if (this.$mentionMenu && !this.$mentionMenu.hidden) return 'mention';
+        if (this.$workModeMenu && !this.$workModeMenu.hidden) return 'workmode';
+        if (this.$kbMenu && !this.$kbMenu.hidden) return 'kb';
+        return null;
+    };
+
+    AgentChatApp.prototype.hideAllPopups = function () {
+        [this.$slashMenu, this.$mentionMenu, this.$workModeMenu, this.$kbMenu].forEach(function (m) {
+            if (m) m.hidden = true;
+        });
+        this._mentionStep = 'tree';
+        this._mentionModeTarget = null;
+        const dyn = document.getElementById('agentSessionOpsMenu');
+        if (dyn) dyn.hidden = true;
+    };
+
+    AgentChatApp.prototype.onDocClick = function (e) {
+        // 任务面板：点击面板/按钮之外收起（按钮自身点击走 toggle，不受影响）
+        if (this.$tasksPanel && !this.$tasksPanel.hidden
+            && e.target.closest && !e.target.closest('#agentTasksPanel, #agentTasksBtn')) {
+            this.closeTasksPanel();
+        }
+        // 协作面板与任务面板同一口径：点击面板/按钮之外收起
+        if (this.$collabPanel && !this.$collabPanel.hidden
+            && e.target.closest && !e.target.closest('#agentCollabPanel, #agentCollabBtn')) {
+            this.closeCollabPanel();
+        }
+        if (!e.target.closest || !e.target.closest('.ac-popup, .ac-mode-chip, .ac-icon-btn, .ac-tier-chip')) {
+            this.hideAllPopups();
+        }
+    };
+
+    AgentChatApp.prototype.positionPopup = function (popup, anchor) {
+        if (!popup || !anchor) return;
+        const ar = anchor.getBoundingClientRect();
+        popup.style.position = 'fixed';
+        popup.style.left = Math.max(8, ar.left) + 'px';
+        popup.style.top = (ar.bottom + 6) + 'px';
+        popup.style.bottom = 'auto';
+    };
+
+    /* @提及弹层：固定在输入框正上方（bottom 锚定，树展开变高时向上生长不遮挡输入框）；
+       上方空间不足时回退到输入框下方。弹层此前只 unhide 不定位，absolute 落到左上角。 */
+    AgentChatApp.prototype.showMentionMenu = function () {
+        var menu = this.$mentionMenu;
+        if (!menu) return;
+        menu.hidden = false;
+        var ta = this.$input;
+        if (!ta) return;
+        var ar = ta.getBoundingClientRect();
+        var mh = menu.offsetHeight || 0;
+        var mw = menu.offsetWidth || 0;
+        menu.style.position = 'fixed';
+        menu.style.left = Math.max(8, Math.min(ar.left, window.innerWidth - mw - 8)) + 'px';
+        var gap = 6;
+        var spaceAbove = ar.top - gap - 8;
+        var spaceBelow = window.innerHeight - ar.bottom - gap - 8;
+        if (mh > 0 && spaceAbove < mh && spaceBelow > spaceAbove) {
+            menu.style.top = (ar.bottom + gap) + 'px';
+            menu.style.bottom = 'auto';
+        } else {
+            menu.style.bottom = (window.innerHeight - ar.top + gap) + 'px';
+            menu.style.top = 'auto';
+        }
+    };
+
+    AgentChatApp.prototype.highlightPopupItem = function (list, idx) {
+        const items = list.querySelectorAll('.ac-popup-item');
+        items.forEach(function (it, i) { it.classList.toggle('sel', i === idx); });
+        if (items[idx]) items[idx].scrollIntoView({ block: 'nearest' });
+    };
+
+    /* ---------- 斜杠命令 ---------- */
+
+    AgentChatApp.prototype.SLASH_COMMANDS = function () {
+        return [
+            { cmd: '/new', desc: '新会话', icon: '＋' },
+            { cmd: '/clear', desc: '清空当前会话历史', icon: '🧹' },
+            { cmd: '/export', desc: '导出会话为 Markdown', icon: '⤓' },
+            { cmd: '/compact', desc: '压缩会话历史（摘要+最近消息）', icon: '🗜' },
+            { cmd: '/rewind', desc: '回退最后一轮对话', icon: '⏪' },
+            { cmd: '/fork', desc: '分叉当前会话', icon: '⑂' },
+            { cmd: '/archive', desc: '归档当前会话', icon: '🗄' },
+            { cmd: '/wm', desc: '切换工作模式', icon: '◆' },
+            { cmd: '/tier', desc: '切换执行档位 ask/plan/code', icon: '⚡' },
+            { cmd: '/kb', desc: '绑定/解绑项目知识库', icon: '📚' },
+            { cmd: '/usage', desc: '查看本会话用量', icon: '📊' },
+            { cmd: '/model', desc: '聚焦模型选择器', icon: '🧠' },
+            { cmd: '/help', desc: '显示命令列表', icon: '?' },
+        ];
+    };
+
+    AgentChatApp.prototype.detectSlashOrMention = function () {
+        const ta = this.$input;
+        const pos = ta.selectionStart || 0;
+        const text = ta.value;
+
+        // 斜杠命令：仅当输入以 / 开头且无空格（或 /cmd 前缀匹配中）
+        if (pos > 0 && text[0] === '/') {
+            const upto = text.slice(0, pos);
+            if (!/\s/.test(upto)) {
+                const q = upto.slice(1).toLowerCase();
+                const matches = this.SLASH_COMMANDS().filter(function (c) {
+                    return c.cmd.slice(1).toLowerCase().indexOf(q) === 0;
+                });
+                if (matches.length) {
+                    this._slashIndex = Math.min(this._slashIndex, matches.length - 1);
+                    this.renderSlashMenu(matches);
+                    this.positionPopup(this.$slashMenu, ta);
+                    this.$slashMenu.hidden = false;
+                    return;
+                }
+            }
+        }
+        if (this.$slashMenu) this.$slashMenu.hidden = true;
+
+        // @提及：光标前最近的 @token（@ 后非空白）
+        const before = text.slice(0, pos);
+        const m = /@([A-Za-z0-9_\-\u4e00-\u9fff.]*)$/.exec(before);
+        if (m && m.index >= 0) {
+            // 避免邮箱等：@ 前必须是行首或空白/标点
+            const prev = m.index > 0 ? before[m.index - 1] : ' ';
+            if (/\s|^|[，。；：、（(\[【"'‘“]/.test(prev) || m.index === 0) {
+                this._mentionQuery = m[1];
+                this._mentionStart = m.index;
+                this.loadMentionCandidates();
+                return;
+            }
+        }
+        if (this.$mentionMenu) this.$mentionMenu.hidden = true;
+        this._mentionQuery = null;
+    };
+
+    AgentChatApp.prototype.renderSlashMenu = function (matches) {
+        this._slashMatches = matches;
+        this.$slashList.innerHTML = '';
+        matches.forEach(function (c, i) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'ac-popup-item' + (i === this._slashIndex ? ' sel' : '');
+            b.innerHTML = '<span class="ac-popup-icon">' + c.icon + '</span><code style="font:12px var(--ac-mono)">' + c.cmd + '</code>'
+                + '<span class="ac-popup-sub">' + escapeHtmlLocal(c.desc) + '</span>';
+            b.dataset.idx = i;
+            this.$slashList.appendChild(b);
+        }.bind(this));
+    };
+
+    AgentChatApp.prototype.onSlashPick = function (e) {
+        const item = e.target.closest('.ac-popup-item');
+        if (!item) return;
+        this.execSlashIndex(parseInt(item.dataset.idx, 10) || 0);
+    };
+
+    AgentChatApp.prototype.execSlashIndex = function (idx) {
+        const matches = this._slashMatches || [];
+        const cmd = matches[idx];
+        if (!cmd) return;
+        this.$input.value = cmd.cmd + ' ';
+        this.$input.focus();
+        this.$input.setSelectionRange(this.$input.value.length, this.$input.value.length);
+        this.hideAllPopups();
+        this._slashIndex = 0;
+        this.autosize();
+    };
+
+    /* ---------- @提及（树形：组织/项目/角色/智能体实例 + 排队/打断/引导模式） ---------- */
+
+    AgentChatApp.prototype.MENTION_MODES = function () {
+        return [
+            { key: 'queue',     label: '⏳ 排队',   desc: '等它做完当前工作再处理' },
+            { key: 'interrupt', label: '⚡ 直接打断', desc: '中止当前工作，立即处理（留痕）' },
+            { key: 'guide',     label: '🧭 引导',   desc: '引导语写入实例会话，不立即执行' },
+            { key: '',          label: '✕ 取消',   desc: '不提及，继续输入' },
+        ];
+    };
+
+    AgentChatApp.prototype.loadMentionCandidates = function () {
+        var self = this;
+        if (this._mentionTreeData === null) {
+            apiGet(this.apiBase + '/mention-tree?project_id=' + (this.projectId || 0)).then(function (res) {
+                self._mentionTreeData = (res && res.success && res.data) ? res.data : { projects: [], orgs: [], kb: [], files: [] };
+                self._mentionTree = null;
+                self.renderMentionMenu();
+            }).catch(function () {
+                self._mentionTreeData = { projects: [], orgs: [], kb: [], files: [] };
+                self._mentionTree = null;
+                self.renderMentionMenu();
+            });
+        } else {
+            this.renderMentionMenu();
+        }
+    };
+
+    /* mention-tree API 数据 → 渲染节点（nid 唯一，供展开态/键盘导航/点选映射） */
+    AgentChatApp.prototype.buildMentionTree = function () {
+        var d = this._mentionTreeData || {};
+        var curPid = this.projectId || 0;
+        var self = this;
+
+        function agentNode(a, projectId) {
+            return {
+                kind: 'agent',
+                nid: 'ag' + projectId + '_' + (a.role_id || 0) + '_' + (a.code || ''),
+                code: a.code || '', label: a.label || a.code || '',
+                sub: a.sub || '', role_id: a.role_id || 0, project_id: projectId || 0,
+                is_leader: !!a.is_leader, status: a.status || 'offline',
+            };
+        }
+        function roleNode(r, projectId, nidPrefix) {
+            var n = {
+                kind: 'role',
+                nid: nidPrefix + 'r' + (r.id || 0),
+                role_id: r.id || 0, label: r.label || '', key: r.key || '',
+                agent_code: r.agent_code || '', project_id: projectId || 0,
+                parent_role_id: r.parent_role_id || 0,
+                instances: (r.instances || []).map(function (a) { return agentNode(a, projectId); }),
+            };
+            return n;
+        }
+        /* 项目内角色树形化：平铺 roles 按 parent_role_id 嵌套（leader 在上、下属 children），
+           成环/孤儿兜底为根，保证全部角色可达 */
+        function nestRoles(flat) {
+            var byId = {}, roots = [], childMap = {};
+            flat.forEach(function (r) { byId[r.role_id] = r; });
+            flat.forEach(function (r) {
+                var pid = r.parent_role_id | 0;
+                var p = pid > 0 ? byId[pid] : null;
+                if (p && p !== r) {
+                    (childMap[pid] = childMap[pid] || []).push(r);
+                } else {
+                    roots.push(r);
+                }
+            });
+            var placed = {};
+            (function mark(list) {
+                list.forEach(function (n) {
+                    if (placed[n.role_id]) return;
+                    placed[n.role_id] = 1;
+                    mark(childMap[n.role_id] || []);
+                });
+            })(roots);
+            flat.forEach(function (r) {
+                if (!placed[r.role_id]) { roots.push(r); placed[r.role_id] = 1; }
+            });
+            function attach(n, path) {
+                path = path || {};
+                if (path[n.role_id]) { n.children = []; return n; }
+                path[n.role_id] = 1;
+                n.children = (childMap[n.role_id] || []).map(function (c) { return attach(c, path); });
+                delete path[n.role_id];
+                return n;
+            }
+            return roots.map(function (r) { return attach(r, {}); });
+        }
+        function orgNode(r) {
+            var n = roleNode(r, curPid, 'o' + (r.id || 0) + '_x_');
+            n.nid = 'o' + (r.id || 0);
+            n.is_org = true;
+            n.children = (r.children || []).map(orgNode);
+            return n;
+        }
+
+        var groups = [
+            { key: 'org',     label: '组织',   icon: '🏢', nodes: (d.orgs || []).map(orgNode) },
+            {
+                key: 'project', label: '项目', icon: '🗂',
+                nodes: (d.projects || []).map(function (p) {
+                    return {
+                        kind: 'project', nid: 'p' + (p.id || 0),
+                        id: p.id || 0, label: p.label || '', sub: p.sub || '',
+                        roles: nestRoles((p.roles || []).map(function (r) { return roleNode(r, p.id || 0, 'pr' + (p.id || 0) + '_'); })),
+                    };
+                }),
+            },
+            { key: 'kb',   label: '知识库', icon: '📚', nodes: (d.kb || []).map(function (k) { return { kind: 'kb', nid: 'kb' + k.id, id: k.id, label: k.label, sub: k.sub }; }) },
+            { key: 'file', label: '文件',   icon: '📄', nodes: (d.files || []).map(function (f) { return { kind: 'file', nid: 'f' + f.id, id: f.id, label: f.label, sub: f.sub }; }) },
+        ];
+        return groups;
+    };
+
+    /* 节点 → mention 载荷（随消息发送；role/agent 带 delivery） */
+    AgentChatApp.prototype.nodeMention = function (n, delivery) {
+        if (n.kind === 'kb') return { type: 'kb', id: n.id, label: n.label };
+        if (n.kind === 'file') return { type: 'file', id: n.id, label: n.label };
+        if (n.kind === 'agent') {
+            return { type: 'agent', code: n.code, role_id: n.role_id, project_id: n.project_id, label: n.label, delivery: delivery || '' };
+        }
+        if (n.kind === 'role') {
+            return { type: 'role', id: n.role_id, role_id: n.role_id, project_id: n.project_id, label: n.label, delivery: delivery || '' };
+        }
+        return null;
+    };
+
+    AgentChatApp.prototype.nodeSearchText = function (n) {
+        return ((n.label || '') + ' ' + (n.key || '') + ' ' + (n.code || '') + ' ' + (n.sub || '') + ' ' + (n.agent_code || '')).toLowerCase();
+    };
+
+    /* 递归：q 命中自身或任一后代 → 保留该分支（祖先强制展开） */
+    AgentChatApp.prototype.mentionNodeVisible = function (n, q) {
+        if (q === '') return true;
+        if (this.nodeSearchText(n).indexOf(q) >= 0) return true;
+        var kids = [];
+        if (n.children) kids = kids.concat(n.children);
+        if (n.roles) kids = kids.concat(n.roles);
+        if (n.instances) kids = kids.concat(n.instances);
+        for (var i = 0; i < kids.length; i++) {
+            if (this.mentionNodeVisible(kids[i], q)) return true;
+        }
+        return false;
+    };
+
+    AgentChatApp.prototype.mentionNodeOpen = function (n, q) {
+        if (q !== '') return true; // 搜索态：命中分支全展开
+        return !!this._mentionExpanded[n.nid];
+    };
+
+    AgentChatApp.prototype.renderMentionMenu = function () {
+        if (!this.$mentionList || this._mentionQuery === null) return;
+        var q = (this._mentionQuery || '').toLowerCase();
+        var self = this;
+        this.$mentionList.innerHTML = '';
+        this._mentionFiltered = [];
+
+        // 模式选择步骤
+        if (this._mentionStep === 'mode' && this._mentionModeTarget) {
+            this.$mentionHead.textContent = '派单方式 · ' + (this._mentionModeTarget.label || '');
+            this.showMentionMenu();
+            var modes = this.MENTION_MODES();
+            modes.forEach(function (mo, i) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'ac-popup-item' + (i === 0 ? ' sel' : '');
+                b.innerHTML = '<span class="ac-popup-icon">' + mo.label.split(' ')[0] + '</span>'
+                    + escapeHtmlLocal(mo.label.split(' ').slice(1).join(' ') || mo.label)
+                    + '<span class="ac-popup-sub">' + escapeHtmlLocal(mo.desc) + '</span>';
+                b.dataset.act = 'mode';
+                b.dataset.mode = mo.key;
+                self.$mentionList.appendChild(b);
+                self._mentionFiltered.push(b);
+            });
+            this._mentionIndex = 0;
+            return;
+        }
+
+        this._mentionStep = 'tree';
+        this.$mentionHead.textContent = '提及（组织 / 项目 / 角色 / 智能体 / 知识库 / 文件）';
+
+        var tree = this._mentionTree || this.buildMentionTree();
+        this._mentionTree = tree;
+        var STATUS_ZH = { idle: '空闲', busy: '工作中', offline: '未启动' };
+        var anyNode = false;
+
+        function leafRow(n, depth, extraSub) {
+            var m = self.nodeMention(n, '');
+            if (!m) return '';
+            var sub = extraSub || n.sub || '';
+            if (n.kind === 'agent') {
+                sub = (n.is_leader ? 'leader' : (n.sub || '')) + ' · ' + (STATUS_ZH[n.status] || n.status || '');
+            } else if (n.kind === 'role') {
+                sub = (n.key || '') + ' · ' + (n.instances || []).length + ' 智能体';
+            }
+            var icon = n.kind === 'agent' ? '🤖' : n.kind === 'role' ? '🎭' : n.kind === 'kb' ? '📚' : '📄';
+            return '<div class="ac-popup-item ac-mleaf" data-act="pick" data-nid="' + escapeHtmlLocal(n.nid) + '"'
+                + ' style="padding-left:' + (10 + depth * 16) + 'px">'
+                + '<span class="ac-popup-icon">' + icon + '</span>'
+                + escapeHtmlLocal(n.label || '')
+                + (sub ? '<span class="ac-popup-sub">' + escapeHtmlLocal(sub) + '</span>' : '')
+                + '</div>';
+        }
+
+        function roleHtml(n, depth, q) {
+            if (!self.mentionNodeVisible(n, q)) return '';
+            var open = self.mentionNodeOpen(n, q);
+            var kids = (n.instances || []).map(function (a) {
+                return a.kind === 'agent' && self.mentionNodeVisible(a, q) ? leafRow(a, depth + 1) : '';
+            }).join('');
+            var hasKids = (n.instances || []).length > 0 || (n.children || []).length > 0;
+            var toggle = hasKids ? '<span class="ac-mtoggle" data-act="toggle" data-nid="' + escapeHtmlLocal(n.nid) + '">' + (open ? '▾' : '▸') + '</span>' : '<span class="ac-mtoggle"></span>';
+            var m = self.nodeMention(n, '');
+            var sub = (n.key || '') + ((n.instances || []).length ? ' · ' + n.instances.length + ' 智能体' : '');
+            var curRid = parseInt(self.roleId, 10) || 0;
+            if (curRid > 0 && (n.role_id | 0) === curRid) sub += ' · 当前';
+            var html = '<div class="ac-mnode' + (m ? ' ac-popup-item' : '') + '" data-act="' + (m ? 'pickrole' : 'toggle') + '" data-nid="' + escapeHtmlLocal(n.nid) + '"'
+                + ' style="padding-left:' + (10 + depth * 16) + 'px">'
+                + toggle
+                + '<span class="ac-popup-icon">' + (n.is_org ? '🏢' : '🎭') + '</span>'
+                + escapeHtmlLocal(n.label || '')
+                + (sub ? '<span class="ac-popup-sub">' + escapeHtmlLocal(sub) + '</span>' : '')
+                + '</div>';
+            if (open && hasKids) {
+                html += '<div class="ac-mchildren">';
+                (n.children || []).forEach(function (c) {
+                    html += orgHtml(c, depth + 1, q);
+                });
+                (n.instances || []).forEach(function (a) {
+                    if (self.mentionNodeVisible(a, q)) html += leafRow(a, depth + 1);
+                });
+                html += '</div>';
+            }
+            return html;
+        }
+
+        function orgHtml(n, depth, q) { return roleHtml(n, depth, q); }
+
+        function projectHtml(p, depth, q) {
+            if (!self.mentionNodeVisible(p, q)) return '';
+            var open = self.mentionNodeOpen(p, q);
+            var toggle = '<span class="ac-mtoggle" data-act="toggle" data-nid="' + escapeHtmlLocal(p.nid) + '">' + (open ? '▾' : '▸') + '</span>';
+            var psub = p.sub || '';
+            if (self.projectId > 0 && (p.id | 0) === (self.projectId | 0)) {
+                psub = (psub ? psub + ' · ' : '') + '当前';
+            }
+            var html = '<div class="ac-mnode" data-act="toggle" data-nid="' + escapeHtmlLocal(p.nid) + '"'
+                + ' style="padding-left:' + (10 + depth * 16) + 'px">'
+                + toggle + '<span class="ac-popup-icon">🗂</span>' + escapeHtmlLocal(p.label || '')
+                + (psub ? '<span class="ac-popup-sub">' + escapeHtmlLocal(psub) + '</span>' : '')
+                + '</div>';
+            if (open) {
+                html += '<div class="ac-mchildren">';
+                (p.roles || []).forEach(function (r) {
+                    html += roleHtml(r, depth + 1, q);
+                });
+                html += '</div>';
+            }
+            return html;
+        }
+
+        tree.forEach(function (g) {
+            if (!g.nodes || !g.nodes.length) return;
+            // 组内是否有可见节点
+            var visible = g.nodes.some(function (n) { return self.mentionNodeVisible(n, q); });
+            if (!visible) return;
+            anyNode = true;
+            var gOpen = q !== '' || self.mentionNodeOpen({ nid: 'grp_' + g.key }, '');
+            var head = document.createElement('div');
+            head.className = 'ac-mgroup';
+            head.innerHTML = '<span data-act="group" data-nid="grp_' + g.key + '" style="cursor:pointer">'
+                + (gOpen ? '▾' : '▸') + ' ' + g.icon + ' ' + escapeHtmlLocal(g.label) + ' (' + g.nodes.length + ')</span>';
+            self.$mentionList.appendChild(head);
+            if (gOpen) {
+                var wrap = document.createElement('div');
+                var html = '';
+                g.nodes.forEach(function (n) {
+                    if (g.key === 'project') html += projectHtml(n, 0, q);
+                    else if (g.key === 'org') html += orgHtml(n, 0, q);
+                    else if (self.mentionNodeVisible(n, q)) html += leafRow(n, 0);
+                });
+                wrap.innerHTML = html;
+                // 收集可点选项（pick 叶子 + pickrole 角色行；pickrole 需要二次解析 mention）
+                wrap.querySelectorAll('[data-act="pick"], [data-act="pickrole"]').forEach(function (el) {
+                    var nid = el.dataset.nid;
+                    var node = self.findMentionNode(tree, nid);
+                    if (!node) return;
+                    var m = self.nodeMention(node, '');
+                    if (m) {
+                        el.classList.add('ac-popup-item');
+                        self._mentionFiltered.push(el);
+                    }
+                });
+                self.$mentionList.appendChild(wrap);
+            }
+        });
+
+        if (!anyNode) {
+            this.$mentionList.innerHTML = '<div class="ac-popup-empty">无匹配项</div>';
+        }
+        // 默认展开（就近）：项目组展开当前项目（无项目上下文展开首个项目）；
+        // 组织组与项目内角色树展开当前角色祖先链——「你的位置」优先可见
+        if (q === '' && !this._mentionExpandedInit) {
+            this._mentionExpandedInit = true;
+            var groups = this._mentionTree || [];
+            var pGroup = null, oGroup = null, pNodes = [];
+            groups.forEach(function (g) {
+                if (g.key === 'project') { pGroup = g; pNodes = g.nodes || []; }
+                if (g.key === 'org') { oGroup = g; }
+            });
+            this._mentionExpanded['grp_project'] = true;
+            var curPid = this.projectId || 0;
+            var targetPid = curPid > 0 ? curPid : (pNodes.length ? (pNodes[0].id | 0) : 0);
+            if (targetPid > 0) this._mentionExpanded['p' + targetPid] = true;
+            var curRid = parseInt(this.roleId, 10) || 0;
+            if (curRid > 0) {
+                if (oGroup) {
+                    var op = this.findRolePath(oGroup.nodes, curRid);
+                    if (op && op.length) {
+                        this._mentionExpanded['grp_org'] = true;
+                        op.forEach(function (nid) { self._mentionExpanded[nid] = true; });
+                    }
+                }
+                for (var pi = 0; pi < pNodes.length; pi++) {
+                    if ((pNodes[pi].id | 0) !== targetPid) continue;
+                    var pp = this.findRolePath(pNodes[pi].roles || [], curRid);
+                    if (pp && pp.length) {
+                        pp.forEach(function (nid) { self._mentionExpanded[nid] = true; });
+                    }
+                    break;
+                }
+            }
+            this.renderMentionMenu();
+            return;
+        }
+        this._mentionIndex = 0;
+        this.showMentionMenu();
+    };
+
+    /* 在组内节点里找 role_id 的根→目标 nid 路径（就近展开用；role 节点经 children/roles 嵌套） */
+    AgentChatApp.prototype.findRolePath = function (nodes, roleId) {
+        var out = null;
+        (function walk(list, trail) {
+            if (out || !list) return;
+            for (var i = 0; i < list.length; i++) {
+                var n = list[i];
+                if (!n) continue;
+                var nt = trail.concat([n.nid]);
+                if (n.kind === 'role' && (n.role_id | 0) === (roleId | 0)) { out = nt; return; }
+                var kids = [];
+                if (n.children) kids = kids.concat(n.children);
+                if (n.roles) kids = kids.concat(n.roles);
+                walk(kids, nt);
+                if (out) return;
+            }
+        })(nodes || [], []);
+        return out;
+    };
+
+    /* 在树中按 nid 查节点（点选时重建 mention 载荷） */
+    AgentChatApp.prototype.findMentionNode = function (groups, nid) {
+        var found = null;
+        function walk(n) {
+            if (!n || found) return;
+            if (n.nid === nid) { found = n; return; }
+            (n.children || []).forEach(walk);
+            (n.roles || []).forEach(walk);
+            (n.instances || []).forEach(walk);
+        }
+        groups.forEach(function (g) { (g.nodes || []).forEach(walk); });
+        return found;
+    };
+
+    AgentChatApp.prototype.onMentionPick = function (e) {
+        // 阻止冒泡到 document.onDocClick：点选会重渲染列表（innerHTML=''），
+        // 目标节点被摘除后 e.target.closest('.ac-popup') 落空，会误关整个弹层
+        // （表现为：点角色/智能体后「派单方式」弹层一闪而过；展开节点也会被关）
+        if (e && e.stopPropagation) e.stopPropagation();
+        var tog = e.target.closest('[data-act="toggle"], [data-act="group"]');
+        if (tog) {
+            var nid = tog.dataset.nid;
+            if (tog.dataset.act === 'group') {
+                this._mentionExpanded[nid] = !this._mentionExpanded[nid];
+            } else {
+                this._mentionExpanded[nid] = !this._mentionExpanded[nid];
+            }
+            this.renderMentionMenu();
+            return;
+        }
+        var modeBtn = e.target.closest('[data-act="mode"]');
+        if (modeBtn) {
+            var mode = modeBtn.dataset.mode || '';
+            var target = this._mentionModeTarget;
+            this._mentionStep = 'tree';
+            this._mentionModeTarget = null;
+            if (mode === '' || !target) {
+                this.hideAllPopups();
+                this._mentionQuery = null;
+                return;
+            }
+            var mention = this.nodeMention(target.node, mode);
+            if (mention) this.insertAtMention(mention);
+            return;
+        }
+        var item = e.target.closest('[data-act="pick"], [data-act="pickrole"]');
+        if (!item) return;
+        var nid = item.dataset.nid;
+        var node = this.findMentionNode(this._mentionTree || this.buildMentionTree(), nid);
+        if (!node) return;
+        if (node.kind === 'agent' || node.kind === 'role') {
+            // 可派单目标 → 二步选模式
+            this._mentionStep = 'mode';
+            this._mentionModeTarget = { node: node, label: node.label };
+            this.renderMentionMenu();
+            this.$input.focus();
+            return;
+        }
+        var m = this.nodeMention(node, '');
+        if (m) this.insertAtMention(m);
+    };
+
+    AgentChatApp.prototype.execMentionIndex = function (idx) {
+        var list = this._mentionFiltered || [];
+        const el = list[idx];
+        if (!el) return;
+        // 复用点击路径（mode/pick/toggle 由 data-act 分流）
+        this.onMentionPick({ target: el });
+    };
+
+    /* 选中落定：替换 @token + 结构化 mention 入列 + chip 条 */
+    AgentChatApp.prototype.insertAtMention = function (mention) {
+        const ta = this.$input;
+        const pos = ta.selectionStart || 0;
+        const before = ta.value.slice(0, this._mentionStart);
+        const after = ta.value.slice(pos);
+        const insert = '@' + (mention.label || '') + ' ';
+        ta.value = before + insert + after;
+        const caret = before.length + insert.length;
+        // setSelectionRange 兼容性更好（部分内嵌 webview 无 setSelectionStart/End）
+        if (typeof ta.setSelectionRange === 'function') {
+            ta.setSelectionRange(caret, caret);
+        }
+        const key = [mention.type, mention.id || '', mention.code || '', mention.role_id || '', mention.delivery || ''].join('|');
+        if (!this.pendingMentions.some(function (m) {
+            return [m.type, m.id || '', m.code || '', m.role_id || '', m.delivery || ''].join('|') === key;
+        })) {
+            this.pendingMentions.push(mention);
+        }
+        this.renderMentionStrip();
+        this.hideAllPopups();
+        this._mentionQuery = null;
+        this._mentionStep = 'tree';
+        this._mentionModeTarget = null;
+        this.autosize();
+        ta.focus();
+    };
+
+    /* pending mentions chip 条（发送前可见/可移除） */
+    AgentChatApp.prototype.renderMentionStrip = function () {
+        if (!this.$mentionStrip) return;
+        const strip = this.$mentionStrip;
+        strip.innerHTML = '';
+        if (!this.pendingMentions || !this.pendingMentions.length) {
+            strip.hidden = true;
+            return;
+        }
+        strip.hidden = false;
+        const self = this;
+        this.pendingMentions.forEach(function (m, i) {
+            const chip = document.createElement('span');
+            chip.className = 'ac-mchip';
+            const modeZh = { queue: '排队', interrupt: '打断', guide: '引导' }[m.delivery] || '';
+            chip.innerHTML = '<span class="ac-mchip-at">@</span>' + escapeHtmlLocal(m.label || '')
+                + (modeZh ? '<span class="ac-mchip-mode">' + modeZh + '</span>' : '')
+                + '<button type="button" class="ac-mchip-x" data-i="' + i + '" title="移除">×</button>';
+            strip.appendChild(chip);
+        });
+    };
+
+    AgentChatApp.prototype.onMentionStripClick = function (e) {
+        const btn = e.target.closest('.ac-mchip-x');
+        if (!btn) return;
+        const i = parseInt(btn.dataset.i, 10);
+        if (i >= 0 && i < this.pendingMentions.length) {
+            this.pendingMentions.splice(i, 1);
+            this.renderMentionStrip();
+        }
+    };
+
+    /* ---------- 图片附件 ---------- */
+
+    AgentChatApp.prototype.pickImages = function () {
+        if (this.$fileInput) this.$fileInput.click();
+    };
+
+    /* 语音输入：浏览器端侧 Web Speech API（zh-CN），识别结果实时填入输入框。
+       interimResults 给中间结果，onend/onerror 统一收尾；再点一次停止。 */
+    AgentChatApp.prototype.toggleVoiceInput = function () {
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        var btn = this.$micBtn, input = this.$input;
+        if (!SR || !btn || !input) return;
+        if (this._voiceRec) { this._voiceRec.stop(); return; }
+        var self = this;
+        var launch = function () {
+            var rec = new SR();
+            self._voiceRec = rec;
+            rec.lang = 'zh-CN';
+            rec.interimResults = true;
+            rec.continuous = false;
+            self._voiceBase = input.value;
+            btn.classList.add('ac-rec');
+            rec.onresult = function (e) {
+                var txt = '';
+                for (var i = e.resultIndex; i < e.results.length; i++) {
+                    txt += e.results[i][0].transcript;
+                }
+                var sep = self._voiceBase && !/\s$/.test(self._voiceBase) ? ' ' : '';
+                input.value = self._voiceBase + sep + txt;
+                input.dispatchEvent(new Event('input'));
+            };
+            var done = function () {
+                if (self._voiceRec === rec) self._voiceRec = null;
+                btn.classList.remove('ac-rec');
+                input.focus();
+            };
+            rec.onend = done;
+            rec.onerror = function (e) {
+                var err = e && e.error;
+                var msg = null;
+                if (err === 'not-allowed' || err === 'service-not-allowed') {
+                    msg = '麦克风权限被拒绝：点击浏览器地址栏左侧的权限图标，允许麦克风后重试';
+                } else if (err === 'network') {
+                    msg = '语音识别服务不可达：浏览器需联网调用语音识别服务，请检查网络或代理设置后重试';
+                } else if (err === 'audio-capture') {
+                    msg = '未检测到麦克风设备，请检查系统音频输入设置';
+                } else if (err === 'no-speech') {
+                    msg = '没有听到语音内容，请靠近麦克风重试';
+                }
+                if (msg) self.appendMessage('system', msg, { meta: '语音输入' });
+                done();
+            };
+            try { rec.start(); } catch (err) { done(); }
+        };
+        // 权限预检：已拒绝直接提示不再空转；待授权先告知用户去弹窗点「允许」
+        if (navigator.permissions && navigator.permissions.query) {
+            navigator.permissions.query({ name: 'microphone' }).then(function (st) {
+                if (st.state === 'denied') {
+                    self.appendMessage('system', '麦克风权限被拒绝：点击浏览器地址栏左侧的权限图标，允许麦克风后重试', { meta: '语音输入' });
+                    return;
+                }
+                if (st.state === 'prompt') {
+                    self.appendMessage('system', '即将请求麦克风权限：请在浏览器弹出的授权框中点击「允许」', { meta: '语音输入' });
+                }
+                launch();
+            }).catch(launch);
+        } else {
+            launch();
+        }
+    };
+
+    /* 剪贴板中的图片文件 → 待发队列（非图片内容不拦截，走默认粘贴） */
+    AgentChatApp.prototype.onPasteImages = function (e) {
+        const cd = e.clipboardData;
+        if (!cd || !cd.items) return;
+        const files = [];
+        for (let i = 0; i < cd.items.length; i++) {
+            const it = cd.items[i];
+            if (it.kind === 'file') {
+                const f = it.getAsFile();
+                if (f) files.push(f);
+            }
+        }
+        if (!files.length) return;
+        e.preventDefault();
+        this.ingestImageFiles(files);
+    };
+
+    /* 统一图片入口：附件选择 / 粘贴 / 拖拽共用（image/* 过滤、≤4 张、压缩） */
+    AgentChatApp.prototype.ingestImageFiles = function (files) {
+        const self = this;
+        Array.prototype.forEach.call(files, function (f) {
+            if (!f || !f.type || f.type.indexOf('image/') !== 0) return;
+            if (self.pendingImages.length >= 4) return;
+            const reader = new FileReader();
+            reader.onload = function () {
+                self.compressImage(reader.result, function (dataUrl) {
+                    self.pendingImages.push({ name: f.name || 'image', url: dataUrl });
+                    self.renderImageStrip();
+                });
+            };
+            reader.readAsDataURL(f);
+        });
+    };
+
+    AgentChatApp.prototype.onFilesPicked = function (e) {
+        this.ingestImageFiles(e.target.files || []);
+        e.target.value = '';
+    };
+
+    AgentChatApp.prototype.compressImage = function (dataUrl, done) {
+        const img = new Image();
+        img.onload = function () {
+            const MAX = 1280;
+            let w = img.width, h = img.height;
+            if (w > MAX || h > MAX) {
+                const s = MAX / Math.max(w, h);
+                w = Math.round(w * s); h = Math.round(h * s);
+            }
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            cv.getContext('2d').drawImage(img, 0, 0, w, h);
+            done(cv.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = function () { done(dataUrl); };
+        img.src = dataUrl;
+    };
+
+    AgentChatApp.prototype.renderImageStrip = function () {
+        this.updateSendState();
+        if (!this.$imgStrip) return;
+        this.$imgStrip.innerHTML = '';
+        this.$imgStrip.hidden = this.pendingImages.length === 0;
+        const self = this;
+        this.pendingImages.forEach(function (img, i) {
+            const chip = el('div', 'ac-img-chip');
+            const im = document.createElement('img');
+            im.src = img.url; im.alt = img.name;
+            chip.appendChild(im);
+            const rm = document.createElement('button');
+            rm.type = 'button'; rm.textContent = '×'; rm.title = '移除';
+            rm.addEventListener('click', function () {
+                self.pendingImages.splice(i, 1);
+                self.renderImageStrip();
+            });
+            chip.appendChild(rm);
+            self.$imgStrip.appendChild(chip);
+        });
     };
 
     AgentChatApp.prototype.newChat = function () {
         this.sessionId = 0;
         this.sessionTitle = '';
+        this._sessionArchived = false;
+        this._stickBottom = true;
+        this.stopMessagePoll();
+        this._lastMsgId = 0;
+        this._pollAppendIds = {};
         this.clearMessages();
         this.$badge.textContent = '';
+        this.setTodos([]); // 新会话清空任务清单面板
+        this._mentionExpanded = {};
+        this._mentionExpandedInit = false;
         this.renderSessionListActive();
         this.$input.focus();
     };
@@ -575,30 +2342,349 @@
         if (this.$welcome) this.$col.appendChild(this.$welcome);
     };
 
+    /* 已归档视图开关：归档会话默认不进列表，需入口可查看/恢复（OPS conv-arch-toggle 对齐） */
+    AgentChatApp.prototype.toggleArchivedView = function () {
+        this._showArchived = !this._showArchived;
+        if (this.$archivedToggle) this.$archivedToggle.classList.toggle('on', this._showArchived);
+        if (this.$sessionFilter) this.$sessionFilter.value = '';
+        this._sessionFilter = '';
+        this.loadSessions();
+    };
+
     AgentChatApp.prototype.loadSessions = function () {
         var self = this;
-        apiGet(this.apiBase + '/sessions?channel=web&context_id=' + encodeURIComponent(getContextId()) + '&limit=30')
+        apiGet(this.apiBase + '/sessions?channel=all&context_id=' + encodeURIComponent(getContextId()) + '&limit=100' + (this._showArchived ? '&status=archived' : ''))
             .then(function (res) {
                 if (!res || !res.success) return;
                 const list = (res.data && res.data.sessions) || [];
-                self.$sessionList.innerHTML = '';
-                if (!list.length) {
-                    self.$sessionList.appendChild(el('div', 'ac-session', '—'));
-                    return;
-                }
-                list.forEach(function (s) {
-                    const item = el('div', 'ac-session');
-                    item.dataset.sessionId = s.session_id || s.id;
-                    const sProjectId = parseInt(s.project_id, 10) || 0;
-                    const projectName = sProjectId > 0
-                        ? ((self.projects || []).find(function (p) { return p.id === sProjectId; }) || {}).name
-                        : '';
-                    item.appendChild(el('div', null, (s.title || ('#' + (s.session_id || s.id)))));
-                    if (projectName) item.appendChild(el('div', 'ac-session-proj', projectName));
-                    self.$sessionList.appendChild(item);
-                });
+                self._sessions = list;
+                self.renderSessionGroups(list);
                 self.renderSessionListActive();
+                self.syncSessionBadge();
             }).catch(function () { /* 会话列表加载失败不阻塞聊天 */ });
+    };
+
+    /* 会话状态点静默刷新：拉取与 loadSessions 同口径列表，合并动态字段回
+       _sessions，并原地更新已渲染的 .ac-session-dot（class+tooltip）——
+       不重建列表 DOM，行内重命名/操作菜单/滚动位置不受影响。
+       用途：本会话发送后切走、或其他标签页/实例发起的回合，其「在工作」
+       色点能在 ~20s 内反映真实状态，而不是等回合结束才 loadSessions。 */
+    AgentChatApp.prototype.refreshSessionDots = function () {
+        var self = this;
+        if (this._dotRefreshInflight) return;
+        // 行内重命名进行中跳过（保守：虽不重建 DOM，避免状态字段合并时序干扰）
+        if (this.$sessionList && this.$sessionList.querySelector('.ac-session-rename')) return;
+        this._dotRefreshInflight = true;
+        apiGet(this.apiBase + '/sessions?channel=all&context_id=' + encodeURIComponent(getContextId()) + '&limit=100' + (this._showArchived ? '&status=archived' : ''))
+            .then(function (res) {
+                self._dotRefreshInflight = false;
+                if (!res || !res.success) return;
+                var list = (res.data && res.data.sessions) || [];
+                var byId = {};
+                list.forEach(function (s) { byId[parseInt(s.session_id, 10)] = s; });
+                (self._sessions || []).forEach(function (s) {
+                    var fresh = byId[parseInt(s.session_id, 10)];
+                    if (!fresh) return;
+                    ['dot', 'activity_status', 'activity_at', 'confirmed_at', 'updated_at', 'message_count', 'unread_reports'].forEach(function (k) {
+                        if (fresh[k] !== undefined) s[k] = fresh[k];
+                    });
+                });
+                var DOT_TIP = { running: '在工作', error: '异常', done: '工作完成（待确认）', confirmed: '已确认' };
+                self.$sessionList.querySelectorAll('.ac-session[data-session-id]').forEach(function (node) {
+                    var s = byId[parseInt(node.dataset.sessionId, 10) || 0];
+                    if (!s) return;
+                    var dot = node.querySelector('.ac-session-dot');
+                    if (dot) {
+                        var st = s.dot || '';
+                        var nextCls = 'ac-session-dot' + (st ? ' ' + st : '');
+                        if (dot.className !== nextCls) dot.className = nextCls;
+                        var tip = DOT_TIP[st] || '';
+                        if (dot.title !== tip) dot.title = tip;
+                    }
+                    // 未读汇报角标原地更新
+                    var ucnt = parseInt(s.unread_reports, 10) || 0;
+                    var ub = node.querySelector('.ac-session-unread');
+                    if (ucnt > 0) {
+                        var utext = ucnt > 99 ? '99+' : String(ucnt);
+                        if (!ub) {
+                            ub = el('span', 'ac-session-unread');
+                            var anchor = node.querySelector('.ac-session-ops');
+                            if (anchor) { node.insertBefore(ub, anchor); } else { node.appendChild(ub); }
+                        }
+                        if (ub.textContent !== utext) ub.textContent = utext;
+                        var utip = '未读汇报 ' + ucnt + ' 条';
+                        if (ub.title !== utip) ub.title = utip;
+                    } else if (ub) {
+                        ub.remove();
+                    }
+                });
+            })
+            .catch(function () { self._dotRefreshInflight = false; });
+    };
+
+    /* ---------- 会话列表：项目 → 角色 两级分组 + 状态色点 ---------- */
+
+    /* 回合可见性：发送后用户切换到其他会话时，流式 DOM 写入全部抑制
+       （回复仍正常落库，回本会话经历史加载可见）；生命周期事件不受影响 */
+    AgentChatApp.prototype._turnVisible = function () {
+        var bound = this._turnSid || this._turnOriginSid;
+        var cur = parseInt(this.sessionId, 10) || 0;
+        // 回合会话未解析（新会话首个事件前）：仅新会话态视图可见
+        if (!bound) return !cur;
+        return cur === bound;
+    };
+
+    /* 回合会话归属：仅当用户仍停留在回合会话视图（或新会话态未跳走）时接管 sessionId，
+       避免 agent_info/completed 事件把用户正查看的会话抢回 */
+    AgentChatApp.prototype._adoptTurnSession = function (sid) {
+        sid = parseInt(sid, 10) || 0;
+        if (sid > 0 && !this._turnSid) this._turnSid = sid;
+        var bound = this._turnSid || sid;
+        var cur = parseInt(this.sessionId, 10) || 0;
+        var origin = parseInt(this._turnOriginSid, 10) || 0;
+        var stillOnTurn = (!cur && !origin)
+            || cur === origin
+            || cur === bound;
+        if (stillOnTurn && bound) {
+            this.sessionId = bound;
+            this.syncSessionBadge();
+        }
+        if (bound) this.rememberActiveTaskSession(bound);
+    };
+
+    /* 顶栏徽标：会话标题 · #ID（标题截断靠 CSS 省略号，tooltip 显示全量） */
+    AgentChatApp.prototype.syncSessionBadge = function (session) {
+        if (!this.$badge) return;
+        var sess = session || null;
+        if (!sess && this.sessionId) {
+            sess = (this._sessions || []).find(function (x) {
+                return parseInt(x.session_id, 10) === parseInt(this.sessionId, 10);
+            }.bind(this));
+        }
+        if (!sess) {
+            if (this.sessionId) {
+                this.$badge.textContent = '#' + this.sessionId;
+                this.$badge.title = '';
+            } else {
+                this.$badge.textContent = '';
+                this.$badge.title = '';
+            }
+            return;
+        }
+        var title = String(sess.title || '').trim();
+        var id = '#' + (sess.session_id || sess.id || this.sessionId || '');
+        this.$badge.textContent = title ? (title + ' · ' + id) : id;
+        this.$badge.title = title || id;
+    };
+
+    AgentChatApp.prototype.roleNameOf = function (roleId) {
+        // 名称查询走全量角色：会话列表跨项目分组，私有角色名也要显示
+        const r = (this.allRoles || this.roles || []).find(function (x) {
+            return parseInt(x.role_id || x.id, 10) === roleId;
+        });
+        return r ? (r.name || r.code || ('#' + roleId)) : (roleId > 0 ? ('角色#' + roleId) : '未绑定角色');
+    };
+
+    AgentChatApp.prototype.projectNameOf = function (projectId) {
+        if (!projectId) return '通用会话';
+        const p = (this.projects || []).find(function (x) { return parseInt(x.id, 10) === projectId; });
+        return p ? p.name : ('项目#' + projectId);
+    };
+
+    /* 角色在组织树中的深度（parent_role_id 链；越小越靠上）——组内排序用 */
+    AgentChatApp.prototype.roleDepthOf = function (roleId) {
+        const roles = this.allRoles || this.roles || [];
+        const parentOf = {};
+        roles.forEach(function (x) {
+            const id = parseInt(x.role_id || x.id, 10);
+            if (id > 0) parentOf[id] = parseInt(x.parent_role_id, 10) || 0;
+        });
+        let depth = 0, cur = roleId, guard = 0;
+        while (parentOf[cur] > 0 && guard++ < 16) {
+            cur = parentOf[cur];
+            depth++;
+        }
+        return depth;
+    };
+
+    AgentChatApp.prototype.onSessionFilterInput = function () {
+        this._sessionFilter = (this.$sessionFilter.value || '').trim().toLowerCase();
+        if (this._sessions) this.renderSessionGroups(this._sessions);
+    };
+
+    AgentChatApp.prototype.renderSessionGroups = function (list) {
+        const self = this;
+        this.$sessionList.innerHTML = '';
+        // 会话筛选：命中标题/实例编码/角色名/项目名/会话ID，命中时全组展开不截断
+        const kw = (this._sessionFilter || '');
+        const filtering = kw.length > 0;
+        if (filtering) {
+            list = list.filter(function (s) {
+                const hay = [
+                    s.title || '', s.agent_code || '', String(s.session_id || ''),
+                    self.roleNameOf(parseInt(s.role_id, 10) || 0),
+                    self.projectNameOf(parseInt(s.project_id, 10) || 0),
+                ].join(' ').toLowerCase();
+                return hay.indexOf(kw) >= 0;
+            });
+        }
+        if (!list.length) {
+            this.$sessionList.appendChild(el('div', 'ac-session', filtering ? '— 无匹配会话 —' : '—'));
+            return;
+        }
+        const DOT_TIP = { running: '在工作', error: '异常', done: '工作完成（待确认）', confirmed: '已确认' };
+        const CAP = 10; // 每个角色组默认显示条数
+
+        // project_id → role_id → items
+        const projectMap = {};
+        const projectOrder = [];
+        list.forEach(function (s) {
+            const pid = parseInt(s.project_id, 10) || 0;
+            const rid = parseInt(s.role_id, 10) || 0;
+            if (!projectMap[pid]) {
+                projectMap[pid] = { roles: {}, order: [] };
+                projectOrder.push(pid);
+            }
+            const pg = projectMap[pid];
+            if (!pg.roles[rid]) {
+                pg.roles[rid] = [];
+                pg.order.push(rid);
+            }
+            pg.roles[rid].push(s);
+        });
+        // 项目组排序：有项目的按 id 升序在前，通用(0) 在后；组内角色按树深→id
+        projectOrder.sort(function (a, b) {
+            const ra = a > 0 ? a : 999999, rb = b > 0 ? b : 999999;
+            return ra - rb;
+        });
+
+        const expanded = this._groupExpanded || (this._groupExpanded = {});
+        const caret = function (open) { return open ? '▾' : '▸'; };
+
+        // 同名单会话消歧：实例会话常同名（实例·role_xxx），追加 #sid 区分
+        const labelCount = {};
+        list.forEach(function (s) {
+            const lb = (s.title && String(s.title).trim())
+                || (s.is_instance ? ('实例·' + (s.agent_code || self.roleNameOf(parseInt(s.role_id, 10) || 0))) : ('#' + s.session_id));
+            labelCount[lb] = (labelCount[lb] || 0) + 1;
+        });
+        const dupLabels = {};
+        Object.keys(labelCount).forEach(function (k) { if (labelCount[k] > 1) dupLabels[k] = 1; });
+
+        projectOrder.forEach(function (pid) {
+            const pg = projectMap[pid];
+            pg.order.sort(function (a, b) {
+                const da = self.roleDepthOf(a), db = self.roleDepthOf(b);
+                return da !== db ? da - db : a - b;
+            });
+            const total = pg.order.reduce(function (n, rid) { return n + pg.roles[rid].length; }, 0);
+            const pKey = 'p' + pid;
+            const pOpen = filtering || expanded[pKey] !== false;
+
+            const pGroup = el('div', 'ac-sgroup');
+            const pHead = el('div', 'ac-sgroup-head');
+            pHead.appendChild(el('span', 'ac-caret', caret(pOpen)));
+            pHead.appendChild(el('span', null, (pid > 0 ? '📁 ' : '💬 ') + self.projectNameOf(pid)));
+            const pCount = el('span', 'ac-group-count', String(total));
+            pCount.title = total + ' 个会话';
+            pHead.appendChild(pCount);
+            pHead.dataset.groupKey = pKey;
+            const pBody = el('div', 'ac-sgroup-body' + (pOpen ? '' : ' collapsed'));
+
+            pg.order.forEach(function (rid) {
+                const items = pg.roles[rid];
+                const rKey = pKey + '|' + rid;
+                const rOpen = filtering || expanded[rKey] !== false;
+                const rGroup = el('div', 'ac-rgroup');
+                const rHead = el('div', 'ac-rgroup-head');
+                rHead.appendChild(el('span', 'ac-caret', caret(rOpen)));
+                rHead.appendChild(el('span', null, '◆ ' + self.roleNameOf(rid)));
+                const rCount = el('span', 'ac-group-count', String(items.length));
+                rCount.title = items.length + ' 个会话';
+                rHead.appendChild(rCount);
+                rHead.dataset.groupKey = rKey;
+                const rBody = el('div', 'ac-rgroup-body' + (rOpen ? '' : ' collapsed'));
+
+                const showAll = filtering || !!expanded[rKey + ':all'];
+                const visible = showAll ? items : items.slice(0, CAP);
+                visible.forEach(function (s) {
+                    rBody.appendChild(self.buildSessionItem(s, DOT_TIP, dupLabels));
+                });
+                if (!showAll && items.length > CAP) {
+                    const more = el('div', 'ac-session-more', '还有 ' + (items.length - CAP) + ' 条会话，点击展开');
+                    more.dataset.groupKey = rKey + ':all';
+                    rBody.appendChild(more);
+                }
+                rGroup.appendChild(rHead);
+                rGroup.appendChild(rBody);
+                pBody.appendChild(rGroup);
+            });
+
+            pGroup.appendChild(pHead);
+            pGroup.appendChild(pBody);
+            self.$sessionList.appendChild(pGroup);
+        });
+    };
+
+    AgentChatApp.prototype.buildSessionItem = function (s, dotTips, dupLabels) {
+        const sid = parseInt(s.session_id, 10) || 0;
+        const item = el('div', 'ac-session');
+        item.dataset.sessionId = sid;
+        const dotState = s.dot || '';
+        const dot = el('span', 'ac-session-dot' + (dotState ? ' ' + dotState : ''));
+        dot.title = dotTips[dotState] || '';
+        item.appendChild(dot);
+        let label = (s.title && String(s.title).trim())
+            || (s.is_instance ? ('实例·' + (s.agent_code || this.roleNameOf(parseInt(s.role_id, 10) || 0))) : ('#' + sid));
+        const titleEl = el('span', 'ac-session-title', label);
+        titleEl.title = label;
+        item.appendChild(titleEl);
+        // 同名单消歧：#sid 作为独立徽标不参与截断，保证可区分
+        if (dupLabels && dupLabels[label] && !/·#\d+$/.test(label)) {
+            const sidB = el('span', 'ac-session-sid', '#' + sid);
+            sidB.title = '会话ID ' + sid;
+            item.appendChild(sidB);
+        }
+        if (s.is_instance) {
+            const badge = el('span', 'ac-session-inst', '实例');
+            badge.title = '智能体实例会话（数字员工工作上下文）';
+            item.appendChild(badge);
+        }
+        const isArchived = s.status === 'archived';
+        if (isArchived) {
+            item.classList.add('archived');
+            const ab = el('span', 'ac-session-arch', '归档');
+            ab.title = '已归档会话（发送消息将自动恢复）';
+            item.appendChild(ab);
+        }
+        const unread = parseInt(s.unread_reports, 10) || 0;
+        if (unread > 0) {
+            const ub = el('span', 'ac-session-unread', unread > 99 ? '99+' : String(unread));
+            ub.title = '未读汇报 ' + unread + ' 条';
+            item.appendChild(ub);
+        }
+        const opsBtn = el('button', 'ac-session-ops', '⋯');
+        opsBtn.type = 'button';
+        opsBtn.title = '会话操作';
+        opsBtn.dataset.sessionId = sid;
+        item.appendChild(opsBtn);
+        return item;
+    };
+
+    /* 组头点击：折叠/展开（事件委托，头部不是 .ac-session 不会误触打开） */
+    AgentChatApp.prototype.onGroupHeadClick = function (e) {
+        const head = e.target.closest('.ac-sgroup-head, .ac-rgroup-head, .ac-session-more');
+        if (!head || !head.dataset.groupKey) return;
+        const key = head.dataset.groupKey;
+        this._groupExpanded = this._groupExpanded || {};
+        if (key.slice(-4) === ':all') {
+            this._groupExpanded[key] = !this._groupExpanded[key];
+        } else {
+            // 组默认展开：false→true；undefined/true→false
+            this._groupExpanded[key] = this._groupExpanded[key] === false;
+        }
+        if (this._sessions) this.renderSessionGroups(this._sessions);
+        this.renderSessionListActive();
     };
 
     AgentChatApp.prototype.renderSessionListActive = function () {
@@ -609,6 +2695,8 @@
     };
 
     AgentChatApp.prototype.onSessionClick = function (e) {
+        if (e.target.closest('.ac-session-ops')) return; // 操作按钮不触发打开
+        if (e.target.closest('.ac-session-rename')) return; // 重命名输入不触发打开
         const el = e.target.closest('.ac-session[data-session-id]');
         if (!el) return;
         const sid = parseInt(el.dataset.sessionId, 10) || 0;
@@ -616,43 +2704,881 @@
         this.openSession(sid);
     };
 
-    AgentChatApp.prototype.openSession = function (sessionId) {
+    /* ---------- 会话项操作菜单 ---------- */
+
+    AgentChatApp.prototype.onSessionOpsClick = function (e) {
+        const btn = e.target.closest('.ac-session-ops');
+        if (!btn) return;
+        e.stopPropagation();
+        const sid = parseInt(btn.dataset.sessionId, 10) || 0;
+        if (!sid) return;
+        this.hideAllPopups();
+        this.showSessionOpsMenu(btn, sid);
+    };
+
+    AgentChatApp.prototype.showSessionOpsMenu = function (anchor, sid) {
+        const self = this;
+        let menu = document.getElementById('agentSessionOpsMenu');
+        if (!menu) {
+            menu = el('div', 'ac-popup');
+            menu.id = 'agentSessionOpsMenu';
+            document.body.appendChild(menu);
+        }
+        menu.innerHTML = '';
+        const sess = (this._sessions || []).find(function (x) { return parseInt(x.session_id, 10) === sid; });
+        const isArchived = !!(sess && sess.status === 'archived');
+        const ops = [
+            { op: 'export', label: '导出 Markdown', icon: '⤓' },
+            { op: 'rename', label: '重命名', icon: '✎' },
+            { op: 'fork', label: '分叉会话', icon: '⑂' },
+            { op: 'rewind', label: '回退最后一轮', icon: '⏪' },
+            { op: 'compact', label: '压缩历史', icon: '🗜' },
+            isArchived
+                ? { op: 'unarchive', label: '取消归档', icon: '↩' }
+                : { op: 'archive', label: '归档会话', icon: '🗄' },
+            { op: 'delete', label: '删除会话', icon: '✕' },
+        ];
+        // 破坏性操作二次确认（与节点删除同一口径）；delete 走带资产选择的专用弹层
+        const NEEDS_CONFIRM = {
+            rewind: '将删除该会话的最后一轮对话（消息不可恢复），继续？',
+            archive: '归档后会话将从列表中隐藏（可在「已归档」视图恢复），继续？',
+        };
+        ops.forEach(function (o) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'ac-popup-item' + (o.op === 'delete' ? ' ac-popup-danger' : '');
+            b.innerHTML = '<span class="ac-popup-icon">' + o.icon + '</span>' + escapeHtmlLocal(o.label);
+            b.addEventListener('click', function () {
+                menu.hidden = true;
+                if (o.op === 'rename') { self.startSessionRename(sid); return; }
+                if (o.op === 'delete') { self.askSessionDeleteAssets(sid); return; }
+                const warn = NEEDS_CONFIRM[o.op];
+                if (warn && !window.confirm(warn)) return;
+                self.execSessionOp(sid, o.op);
+            });
+            menu.appendChild(b);
+        });
+        menu.hidden = false;
+        const ar = anchor.getBoundingClientRect();
+        menu.style.position = 'fixed';
+        menu.style.left = Math.max(8, ar.right - 200) + 'px';
+        menu.style.top = (ar.bottom + 4) + 'px';
+        menu.style.bottom = 'auto';
+    };
+
+    /* 删除会话的资产选择弹层：保留（默认，产物打来源快照便于后续在产物台账管理）
+       或级联删除关联产物。选择后走 execSessionOp 提交 with_assets */
+    AgentChatApp.prototype.askSessionDeleteAssets = function (sid) {
+        const self = this;
+        const old = document.getElementById('ac-del-assets-pop');
+        if (old) old.remove();
+        const pop = document.createElement('div');
+        pop.id = 'ac-del-assets-pop';
+        pop.className = 'ac-popup';
+        pop.style.cssText = 'position:fixed;z-index:120;left:50%;top:30%;transform:translateX(-50%);width:340px;padding:14px;';
+        pop.innerHTML =
+            '<div style="font-size:14px;font-weight:600;margin-bottom:8px">删除会话</div>' +
+            '<div style="font-size:12.5px;color:var(--ac-text-2);margin-bottom:10px">会话将删除（不再出现在列表）。该会话产生的关联产物如何处理？</div>' +
+            '<label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;cursor:pointer;margin-bottom:6px">' +
+            '<input type="checkbox" id="ac-del-assets-cb" style="margin-top:2px">' +
+            '<span>同时删除关联产物（不可恢复）<br><span style="color:var(--ac-text-3);font-size:11.5px">不勾选=保留产物，并在产物台账标记来源便于以后管理</span></span>' +
+            '</label>' +
+            '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">' +
+            '<button type="button" id="ac-del-assets-cancel" style="padding:5px 14px;border-radius:7px;border:1px solid var(--ac-border);background:transparent;color:var(--ac-text);cursor:pointer;font-size:12.5px">取消</button>' +
+            '<button type="button" id="ac-del-assets-ok" style="padding:5px 14px;border-radius:7px;border:none;background:#c0564a;color:#fff;cursor:pointer;font-size:12.5px">删除会话</button>' +
+            '</div>';
+        document.body.appendChild(pop);
+        const close = function () { pop.remove(); };
+        pop.querySelector('#ac-del-assets-cancel').addEventListener('click', close);
+        pop.querySelector('#ac-del-assets-ok').addEventListener('click', function () {
+            const withAssets = !!(pop.querySelector('#ac-del-assets-cb') || {}).checked;
+            close();
+            self.execSessionOp(sid, 'delete', { with_assets: withAssets ? 1 : 0 });
+        });
+    };
+
+    AgentChatApp.prototype.execSessionOp = function (sid, op, extraBody) {
+        const self = this;
+        const paths = {
+            export: { method: 'GET', path: this.apiBase + '/export?session_id=' + sid },
+            fork: { method: 'POST', path: this.apiBase + '/fork', body: { session_id: sid } },
+            rewind: { method: 'POST', path: this.apiBase + '/rewind', body: { session_id: sid } },
+            compact: { method: 'POST', path: this.apiBase + '/compact', body: { session_id: sid } },
+            archive: { method: 'POST', path: this.apiBase + '/archive', body: { session_id: sid } },
+            unarchive: { method: 'POST', path: this.apiBase + '/unarchive', body: { session_id: sid } },
+            delete: { method: 'POST', path: this.apiBase + '/delete', body: { session_id: sid } },
+        };
+        const spec = paths[op];
+        if (!spec) return;
+        if (extraBody && spec.body) {
+            for (const k in extraBody) {
+                if (Object.prototype.hasOwnProperty.call(extraBody, k)) spec.body[k] = extraBody[k];
+            }
+        }
+        const req = spec.method === 'GET' ? apiGet(spec.path) : apiPost(spec.path, spec.body);
+        req.then(function (res) {
+            if (!res || !res.success) {
+                window.alert((res && res.msg) || '操作失败');
+                return;
+            }
+            if (op === 'export' && res.data && res.data.markdown) {
+                const blob = new Blob([res.data.markdown], { type: 'text/markdown;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'session-' + sid + '.md';
+                a.click();
+                URL.revokeObjectURL(a.href);
+                return;
+            }
+            if (op === 'fork' && res.data && res.data.session_id) {
+                self.loadSessions();
+                return;
+            }
+            if (sid === self.sessionId && (op === 'rewind' || op === 'compact')) {
+                self.openSession(sid);
+            }
+            if (op === 'unarchive' && sid === self.sessionId) {
+                self._sessionArchived = false;
+            }
+            if (op === 'delete' && sid === self.sessionId) {
+                // 删的是当前打开的会话：回到新会话态，避免继续向已删会话发消息
+                self.newChat();
+            }
+            self.loadSessions();
+        }).catch(function () {
+            window.alert('操作失败，请稍后重试');
+        });
+    };
+
+    /* 会话重命名（OPS conv-rename 对齐）：列表项标题原位换成输入框，
+       Enter/失焦提交，Esc 取消；成功后刷新列表与当前会话标题 */
+    AgentChatApp.prototype.startSessionRename = function (sid) {
+        const item = this.$sessionList
+            ? this.$sessionList.querySelector('.ac-session[data-session-id="' + sid + '"]')
+            : document.querySelector('.ac-session[data-session-id="' + sid + '"]');
+        const titleEl = item ? item.querySelector('.ac-session-title') : null;
+        if (!titleEl || titleEl.tagName === 'INPUT') return;
+        const self = this;
+        const sess = (this._sessions || []).find(function (x) { return parseInt(x.session_id, 10) === sid; });
+        const cur = sess && sess.title ? String(sess.title) : '';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'ac-session-rename';
+        input.value = cur;
+        input.maxLength = 200;
+        titleEl.replaceWith(input);
+        input.focus();
+        input.select();
+        let done = false;
+        const finish = function (commit) {
+            if (done) return;
+            done = true;
+            const v = (input.value || '').trim();
+            if (!commit || !v || v === cur) {
+                self.loadSessions();
+                return;
+            }
+            apiPost(self.apiBase + '/rename', { session_id: sid, title: v }).then(function (res) {
+                if (!res || !res.success) {
+                    window.alert((res && res.msg) || '重命名失败');
+                }
+                if (sess) sess.title = v;
+                self.loadSessions();
+            }).catch(function () { window.alert('重命名失败，请稍后重试'); self.loadSessions(); });
+        };
+        input.addEventListener('blur', function () { finish(true); });
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+            if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+    };
+
+    AgentChatApp.prototype.openSession = function (sessionId, opts) {
         var self = this;
-        apiGet(this.apiBase + '/history?session_id=' + sessionId + '&limit=100')
+        var preserveModel = !!(opts && opts.preserveModel);
+        return apiGet(this.apiBase + '/history?session_id=' + sessionId + '&limit=100')
             .then(function (res) {
                 if (!res || !res.success) return;
                 self.sessionId = sessionId;
+                // 汇报已读：打开会话即清未读角标（服务端记 last_report_read_at）
+                apiPost(self.apiBase + '/report-read', { session_id: sessionId }).catch(function () {});
+                var ubNode = self.$sessionList
+                    ? self.$sessionList.querySelector('.ac-session[data-session-id="' + sessionId + '"] .ac-session-unread')
+                    : null;
+                if (ubNode) ubNode.remove();
+                (self._sessions || []).forEach(function (s) {
+                    if (parseInt(s.session_id, 10) === parseInt(sessionId, 10)) s.unread_reports = 0;
+                });
+                self._sessionArchived = !!(res.data && res.data.session && res.data.session.status === 'archived');
                 self.clearMessages();
                 const session = res.data && res.data.session;
-                self.$badge.textContent = session ? ('#' + (session.session_id || session.id)) : '';
+                self.syncSessionBadge(session);
+                // 任务清单：会话 metadata.todos 持久化恢复（重开会话面板不丢）
+                var metaTodos = [];
+                try {
+                    var rawMeta = session ? session.metadata : null;
+                    var meta = typeof rawMeta === 'string' ? JSON.parse(rawMeta) : rawMeta;
+                    if (meta && Array.isArray(meta.todos)) metaTodos = meta.todos;
+                } catch (e) {}
+                self.setTodos(metaTodos);
                 // 同步会话绑定的项目，保证 @派单与项目边界校验一致
                 const sidProjectId = session ? parseInt(session.project_id, 10) || 0 : 0;
                 if (self.$project && self.projectId !== sidProjectId) {
                     self.projectId = sidProjectId;
                     self.$project.value = String(sidProjectId);
+                    // 项目切换 → 角色目录重过滤（silent：下方角色同步块负责回写）
+                    self.applyRoleFilter({ silent: true });
                 }
+                // 会话-角色绑定：角色下拉回同步到会话 role_id（不改绑当前会话）
+                const sidRoleId = session ? parseInt(session.role_id, 10) || 0 : 0;
+                if (sidRoleId > 0 && String(self.$role.value) !== String(sidRoleId)) {
+                    const hasOpt = Array.prototype.some.call(self.$role.options, function (o) {
+                        return parseInt(o.value, 10) === sidRoleId;
+                    });
+                    if (hasOpt) {
+                        self.$role.value = String(sidRoleId);
+                        const rr = (self.roles || []).find(function (x) {
+                            return parseInt(x.role_id || x.id, 10) === sidRoleId;
+                        });
+                        self.roleId = sidRoleId;
+                        self.roleCode = rr ? (rr.code || rr.role_code || '') : '';
+                        self.renderWelcomeRole();
+                    }
+                }
+                // 会话项目/角色上下文变化 → @菜单「就近」展开重算
+                self._mentionExpanded = {};
+                self._mentionExpandedInit = false;
                 const messages = (res.data && res.data.messages) || [];
+                self._lastMsgId = 0;
+                self._pollAppendIds = {};
                 messages.forEach(function (m) {
-                    const role = m.role === 'user' ? 'user' : 'assistant';
+                    const mr = String(m.role || '');
+                    const role = mr === 'user' ? 'user' : (mr === 'system' ? 'system' : 'assistant');
+                    // 工具调用历史重建（REQ-031 验收修复）：assistant.tool_calls → 步骤卡，
+                    // tool 结果行 → 结算到对应步骤；不再把 tool 行渲染成裸 JSON 气泡。
+                    // 回合边界：遇到非工具消息即收尾当前块（未匹配结果标「未返回结果」）。
+                    if (mr === 'assistant' && m.tool_calls) {
+                        let tcs = null;
+                        try { tcs = typeof m.tool_calls === 'string' ? JSON.parse(m.tool_calls) : m.tool_calls; } catch (eTc) { tcs = null; }
+                        if (Array.isArray(tcs) && tcs.length) {
+                            tcs.forEach(function (tc) {
+                                if (!tc || !tc.function) return;
+                                self.appendToolStep({
+                                    tool_call_id: tc.id || '',
+                                    skill_code: tc.function.name || 'tool',
+                                    arguments: tc.function.arguments || ''
+                                });
+                            });
+                            // 纯工具载体行（无正文）不渲染空气泡；有正文则继续走正常渲染
+                            if (!String(m.content || '').trim()) return;
+                        }
+                    }
+                    if (mr === 'tool') {
+                        const resText = String(m.content || '');
+                        let resOk = true;
+                        try {
+                            const ro = JSON.parse(resText);
+                            if (ro && (ro.error || ro.success === false)) resOk = false;
+                        } catch (eRo) {}
+                        self.resolveToolStep({
+                            tool_call_id: m.tool_call_id || '',
+                            skill_code: m.tool_name || 'tool',
+                            success: resOk,
+                            result: resOk ? resText : undefined,
+                            error: resOk ? undefined : resText
+                        });
+                        return;
+                    }
+                    if (self.activeTools) self.finalizeToolsBlock();
+                    // meta_json.images：历史消息里的图片附件（发送时随 meta 持久化）；
+                    // meta_json.finish=max_steps：单回合工具上限标记 → 「继续」入口
+                    let msgImages = null, finishMaxSteps = false, msgMeta = null;
+                    if (m.meta_json) {
+                        try {
+                            msgMeta = typeof m.meta_json === 'string' ? JSON.parse(m.meta_json) : m.meta_json;
+                        } catch (e) { msgMeta = null; }
+                    }
+                    // 选择问题卡：meta.kind=choice_question 的 system 消息渲染为交互卡片而非文本气泡
+                    if (msgMeta && msgMeta.kind === 'choice_question') {
+                        const mid0 = parseInt(m.message_id || 0, 10) || 0;
+                        if (mid0 > self._lastMsgId) self._lastMsgId = mid0;
+                        if (mid0 > 0) self._pollAppendIds[mid0] = true;
+                        self.appendChoiceCard(msgMeta, { messageId: mid0 });
+                        return;
+                    }
+                    if (role === 'user' && msgMeta && Array.isArray(msgMeta.images) && msgMeta.images.length) {
+                        msgImages = msgMeta.images;
+                    }
+                    if (role === 'assistant' && msgMeta && msgMeta.finish === 'max_steps') {
+                        finishMaxSteps = true;
+                    }
+                    const mid = parseInt(m.message_id || 0, 10) || 0;
+                    if (mid > self._lastMsgId) self._lastMsgId = mid;
+                    if (mid > 0) self._pollAppendIds[mid] = true;
+                    const ts = parseInt(m.created_at || 0, 10) || 0;
+                    const metaParts = [];
+                    const who = m.agent_code || m.model_code ? [m.agent_code, m.model_code].filter(Boolean).join(' / ') : '';
+                    if (who) metaParts.push(who);
+                    if (ts > 0) {
+                        const d = new Date(ts * 1000);
+                        const today = new Date();
+                        const sameDay = d.toDateString() === today.toDateString();
+                        metaParts.push(sameDay
+                            ? ('今天 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'))
+                            : (String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')));
+                    }
+                    // 本回合 token 用量（服务端聚合估算写入 input/output_tokens 列）
+                    const inTok = parseInt(m.input_tokens || 0, 10) || 0;
+                    const outTok = parseInt(m.output_tokens || 0, 10) || 0;
+                    if (role === 'assistant' && (inTok + outTok) > 0) {
+                        metaParts.push('↑' + self._fmtTok(inTok) + ' ↓' + self._fmtTok(outTok));
+                    }
+                    if (role === 'system') {
+                        metaParts.unshift(String(m.content || '').indexOf('【团队派单结果】') === 0 ? '协作回流' : '系统');
+                    }
                     self.appendMessage(role, m.content || '', {
-                        meta: m.agent_code || m.model_code ? [m.agent_code, m.model_code].filter(Boolean).join(' / ') : '',
+                        meta: metaParts.join(' · '),
+                        images: msgImages,
+                        messageId: mid,
+                        finishMaxSteps: finishMaxSteps,
                     });
                 });
+                // 历史末尾仍开着的工具块收尾（回合中断在工具阶段的场景）
+                if (self.activeTools) self.finalizeToolsBlock();
+                // 待审批工具调用补回：审批请求到达时若回合不可见（切走会话/刷新），
+                // SSE 卡片被抑制但引擎仍在等——历史接口下发 pending 列表，这里补渲染，
+                // 否则审批只能等 120s 超时静默失败。req_id 去重防与实时 SSE 卡片重复。
+                var pendingAps = (res.data && res.data.pending_approvals) || [];
+                pendingAps.forEach(function (pa) {
+                    if (!pa || !pa.req_id) return;
+                    if (self.$col.querySelector('.ac-approval[data-req-id="' + pa.req_id + '"]')) return;
+                    self.appendApprovalCard(pa);
+                });
                 self.renderSessionListActive();
-                self.scrollBottom();
+                self.loadSessionConfig(sessionId, preserveModel);
+                self.scrollBottom(true);
+                self.startMessagePoll();
+                // 点开即确认（含角色后代级联）：刷新列表让色点反映最新确认态
+                self.loadSessions();
             }).catch(function () {});
     };
 
-    AgentChatApp.prototype.scrollBottom = function () {
-        // 目标是内部滚动容器 #agentMessages
+    /* ---------- 会话级配置（work_mode / exec_tier / kb_ids） ---------- */
+
+    AgentChatApp.prototype.loadSessionConfig = function (sessionId, preserveModel) {
+        var self = this;
+        apiGet(this.apiBase + '/session-config?session_id=' + sessionId).then(function (res) {
+            if (!res || !res.success || !res.data) return;
+            const cfg = res.data;
+            self.workMode = cfg.work_mode || '';
+            self.execTier = ['ask', 'plan', 'code'].indexOf(cfg.exec_tier) >= 0 ? cfg.exec_tier : 'code';
+            self.kbIds = Array.isArray(cfg.kb_ids) ? cfg.kb_ids.map(Number) : [];
+            if (cfg.sandbox_managed) {
+                self.sandboxManaged = cfg.sandbox_managed;
+                self.sandboxOn = cfg.sandbox !== false;
+                self.sandboxRoot = cfg.sandbox_root || '';
+            }
+            // 会话持久化模型 → 恢复下拉（preserveModel=切换流程中不回读，防竞态）
+            if (!preserveModel && cfg.model_code && self.$model) {
+                var has = Array.prototype.some.call(self.$model.options, function (o) { return o.value === cfg.model_code; });
+                if (has) {
+                    self.modelCode = cfg.model_code;
+                    self.$model.value = cfg.model_code;
+                    if (self.modelPicker && self.modelPicker._syncFromSelect) self.modelPicker._syncFromSelect();
+                }
+            }
+            self.syncTierChips();
+            self.syncWorkModeLabel();
+            self.syncSandboxChip();
+        }).catch(function () {});
+    };
+
+    AgentChatApp.prototype.syncTierChips = function () {
+        if (!this.$tierGroup) return;
+        const tier = this.execTier;
+        this.$tierGroup.querySelectorAll('.ac-tier-chip').forEach(function (b) {
+            b.classList.toggle('on', b.dataset.tier === tier);
+        });
+    };
+
+    /* ---------- 工作模式 ---------- */
+
+    AgentChatApp.prototype.loadWorkModes = function () {
+        var self = this;
+        apiGet(this.apiBase + '/workmodes?project_id=' + (this.projectId || 0)).then(function (res) {
+            if (!res || !res.success) return;
+            self.workModes = (res.data && res.data.work_modes) || [];
+            self.renderWorkModeMenu();
+            self.syncWorkModeLabel();
+        }).catch(function () {});
+    };
+
+    AgentChatApp.prototype.syncWorkModeLabel = function () {
+        if (!this.$workModeLabel) return;
+        if (!this.workMode) {
+            // 显示解析链结果：自动·模式名，明示「跟随默认」状态
+            const m = this.workModes.find(function (w) { return w.builtin && w.code === 'science'; }) || this.workModes[0];
+            this.$workModeLabel.textContent = m ? ('自动·' + m.name) : '模式';
+            return;
+        }
+        const modeIdOf = function (w) { return w.work_mode_id || w.id || w.code; };
+        const m = this.workModes.find(function (w) { return String(modeIdOf(w)) === String(this.workMode); }.bind(this))
+            || this.workModes.find(function (w) { return w.code === this.workMode; }.bind(this));
+        this.$workModeLabel.textContent = m ? m.name : this.workMode;
+    };
+
+    AgentChatApp.prototype.renderWorkModeMenu = function () {
+        if (!this.$workModeList) return;
+        this.$workModeList.innerHTML = '';
+        const auto = document.createElement('button');
+        auto.type = 'button';
+        auto.className = 'ac-popup-item' + (this.workMode === '' ? ' sel' : '');
+        auto.dataset.mode = '';
+        auto.innerHTML = '<span class="ac-popup-icon">⚙</span>跟随默认（自动解析）<span class="ac-popup-sub">auto</span>';
+        this.$workModeList.appendChild(auto);
+        this.workModes.forEach(function (w) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            const modeId = w.work_mode_id || w.id || w.code;
+            b.className = 'ac-popup-item' + (String(modeId) === String(this.workMode) ? ' sel' : '');
+            b.dataset.mode = modeId;
+            b.innerHTML = '<span class="ac-popup-icon">◆</span>' + escapeHtmlLocal(w.name || w.code)
+                + '<span class="ac-popup-sub">' + escapeHtmlLocal(w.builtin ? 'builtin' : 'project') + '</span>';
+            // 悬浮显示该模式的方法论说明（prompt 首行摘要）
+            const desc = String(w.prompt || '').split('\n').map(function (l) { return l.trim(); })
+                .filter(Boolean).slice(0, 2).join(' ');
+            if (desc) b.title = desc.length > 160 ? desc.slice(0, 160) + '…' : desc;
+            this.$workModeList.appendChild(b);
+        }.bind(this));
+    };
+
+    function escapeHtmlLocal(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    AgentChatApp.prototype.toggleWorkModeMenu = function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        const wasHidden = !this.$workModeMenu || this.$workModeMenu.hidden;
+        this.hideAllPopups();
+        if (this.$workModeMenu && wasHidden) {
+            this.renderWorkModeMenu();
+            this.positionPopup(this.$workModeMenu, this.$workModeChip);
+            this.$workModeMenu.hidden = false;
+        }
+    };
+
+    AgentChatApp.prototype.onWorkModePick = function (e) {
+        const item = e.target.closest('.ac-popup-item');
+        if (!item) return;
+        this.workMode = item.dataset.mode || '';
+        this.syncWorkModeLabel();
+        this.renderWorkModeMenu();
+        this.$workModeMenu.hidden = true;
+        if (this.sessionId) this.persistSessionConfig({ work_mode: this.workMode });
+    };
+
+    /* ---------- 执行档位 ---------- */
+
+    AgentChatApp.prototype.onTierPick = function (e) {
+        const b = e.target.closest('.ac-tier-chip');
+        if (!b) return;
+        this.execTier = b.dataset.tier || 'code';
+        this.syncTierChips();
+        if (this.sessionId) this.persistSessionConfig({ exec_tier: this.execTier });
+    };
+
+    /* ---------- KB 绑定 ---------- */
+
+    AgentChatApp.prototype.toggleKbMenu = function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        const wasHidden = !this.$kbMenu || this.$kbMenu.hidden;
+        this.hideAllPopups();
+        if (this.$kbMenu && wasHidden) {
+            this.positionPopup(this.$kbMenu, this.$kbBtn);
+            this.renderKbMenu();
+            this.$kbMenu.hidden = false;
+        }
+    };
+
+    AgentChatApp.prototype.renderKbMenu = function () {
+        if (!this.$kbList) return;
+        this.$kbList.innerHTML = '';
+        const projects = (this.projects || []).filter(function (p) { return p.id > 0; });
+        if (!projects.length) {
+            this.$kbList.innerHTML = '<div class="ac-popup-empty">暂无可绑定的项目知识库</div>';
+            return;
+        }
+        const self = this;
+        projects.forEach(function (p) {
+            const label = document.createElement('label');
+            label.className = 'ac-kb-item';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = self.kbIds.indexOf(Number(p.id)) >= 0;
+            cb.dataset.kbId = p.id;
+            label.appendChild(cb);
+            label.appendChild(document.createTextNode(p.name || ('#' + p.id)));
+            const sub = document.createElement('span');
+            sub.className = 'ac-popup-sub';
+            sub.textContent = 'project#' + p.id;
+            label.appendChild(sub);
+            this.$kbList.appendChild(label);
+        }.bind(this));
+    };
+
+    AgentChatApp.prototype.saveKbBinding = function () {
+        const ids = [];
+        if (this.$kbList) {
+            this.$kbList.querySelectorAll('input[data-kb-id]:checked').forEach(function (cb) {
+                ids.push(Number(cb.dataset.kbId));
+            });
+        }
+        this.kbIds = ids;
+        this.$kbMenu.hidden = true;
+        if (this.sessionId) this.persistSessionConfig({ kb_ids: ids });
+    };
+
+    AgentChatApp.prototype.clearKbBinding = function () {
+        this.kbIds = [];
+        this.renderKbMenu();
+        if (this.sessionId) this.persistSessionConfig({ kb_ids: [] });
+    };
+
+    /* ---------- 会话配置持久化 ---------- */
+
+    AgentChatApp.prototype.persistSessionConfig = function (patch) {
+        if (!this.sessionId) return;
+        const body = { session_id: this.sessionId };
+        Object.keys(patch).forEach(function (k) { body[k] = patch[k]; });
+        apiPost(this.apiBase + '/session-config', body).catch(function () {});
+    };
+
+    /* ---------- 项目沙盒 ---------- */
+
+    AgentChatApp.prototype.decorateProjectOptions = function () {
+        if (!this.$project) return;
+        const self = this;
+        this.$project.querySelectorAll('option').forEach(function (opt) {
+            const pid = parseInt(opt.value, 10) || 0;
+            if (pid <= 0) { opt.title = ''; return; }
+            const p = (self.projects || []).find(function (x) { return x.id === pid; });
+            if (!p) return;
+            const parts = [];
+            if (p.workdir) parts.push(p.workdir);
+            if (p.sandbox === 0) parts.push('sandbox: off');
+            opt.title = parts.join(' · ');
+            if (p.sandbox === 0 && opt.textContent.indexOf('🔓') < 0) {
+                opt.textContent += ' 🔓';
+            }
+        });
+    };
+
+    /** 展示态：已开会话用会话配置；待建新会话按所选项目推断 */
+    /* ---------- 项目仓库 / 沙盒 / GitLab 设置 ---------- */
+
+    AgentChatApp.prototype.openProjectModal = function () {
+        if (!this.$projectModal) return;
+        this.$projectModal.hidden = false;
+        this.loadProjectSettings();
+    };
+
+    AgentChatApp.prototype.closeProjectModal = function () {
+        if (this.$projectModal) this.$projectModal.hidden = true;
+    };
+
+    AgentChatApp.prototype.loadProjectSettings = function () {
+        var self = this;
+        if (!this.$projectBody) return;
+        this.$projectBody.innerHTML = '<div style="padding:12px;color:var(--ac-text-3);font-size:12px">加载中…</div>';
+        apiGet(this.projectApiBase + '/projects').then(function (res) {
+            if (!res || !res.success) {
+                self.$projectBody.innerHTML = '<div class="ac-proj-msg err">' + escapeHtmlLocal((res && res.msg) || '加载失败') + '</div>';
+                return;
+            }
+            var list = (res.data && res.data.list) || [];
+            self.$projectBody.innerHTML = '';
+            if (!list.length) {
+                self.$projectBody.innerHTML = '<div style="padding:12px;color:var(--ac-text-3);font-size:12px">暂无项目，先在上方创建。</div>';
+                return;
+            }
+            list.forEach(function (p) { self.$projectBody.appendChild(self.renderProjectCard(p)); });
+        });
+    };
+
+    AgentChatApp.prototype.field = function (label, input) {
+        var f = document.createElement('div');
+        f.className = 'ac-field';
+        var l = document.createElement('label');
+        l.textContent = label;
+        f.appendChild(l);
+        f.appendChild(input);
+        return f;
+    };
+
+    AgentChatApp.prototype.renderProjectCard = function (p) {
+        var self = this;
+        var card = document.createElement('div');
+        card.className = 'ac-proj-card';
+        var h = document.createElement('h4');
+        h.appendChild(document.createTextNode('#' + p.project_id + ' '));
+        var nameInput = document.createElement('input');
+        nameInput.type = 'text'; nameInput.value = p.name || '';
+        nameInput.style.cssText = 'flex:1;padding:4px 8px;border-radius:6px;border:1px solid var(--ac-border);background:var(--ac-bg);color:var(--ac-text);font-size:12px';
+        h.appendChild(nameInput);
+        card.appendChild(h);
+
+        var grid = document.createElement('div');
+        grid.className = 'ac-proj-grid';
+        function inp(val, ph) {
+            var i = document.createElement('input');
+            i.type = 'text'; i.value = val || ''; i.placeholder = ph || '';
+            return i;
+        }
+        var workdir = inp(p.workdir, '/path/to/project（沙盒工作区）');
+        var repoUrl = inp(p.repo_url, 'repo 地址（gitlab 开通后自动填）');
+        var gh = inp((p.remotes && p.remotes.github && p.remotes.github.url) || '', 'https://github.com/org/repo.git');
+        var gitee = inp((p.remotes && p.remotes.gitee && p.remotes.gitee.url) || '', 'https://gitee.com/org/repo.git');
+        var mode = document.createElement('select');
+        [['local', '本地仓库'], ['gitlab', 'GitLab'], ['mirror', '镜像']].forEach(function (pair) {
+            var o = document.createElement('option');
+            o.value = pair[0]; o.textContent = pair[1];
+            if ((p.repo_mode || 'local') === pair[0]) o.selected = true;
+            mode.appendChild(o);
+        });
+        var sandboxLabel = document.createElement('label');
+        sandboxLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ac-text-2)';
+        var sandboxCb = document.createElement('input');
+        sandboxCb.type = 'checkbox'; sandboxCb.checked = p.sandbox !== 0;
+        sandboxLabel.appendChild(sandboxCb);
+        sandboxLabel.appendChild(document.createTextNode('沙盒（文件/命令限制在 workdir）'));
+        grid.appendChild(self.field('项目名称', nameInput));
+        grid.appendChild(self.field('workdir', workdir));
+        grid.appendChild(self.field('仓库模式', mode));
+        grid.appendChild(self.field('repo_url', repoUrl));
+        grid.appendChild(self.field('GitHub 远程', gh));
+        grid.appendChild(self.field('Gitee 远程', gitee));
+        card.appendChild(grid);
+        card.appendChild(sandboxLabel);
+        if (p.repo_path) {
+            var rp = document.createElement('div');
+            rp.style.cssText = 'font-size:11px;color:var(--ac-text-3);margin-top:6px';
+            rp.textContent = 'GitLab: ' + p.repo_path;
+            card.appendChild(rp);
+        }
+
+        var ops = document.createElement('div');
+        ops.className = 'ac-proj-ops';
+        var msg = document.createElement('div');
+        msg.className = 'ac-proj-msg';
+        function say(text, ok) { msg.textContent = text; msg.className = 'ac-proj-msg ' + (ok ? 'ok' : 'err'); }
+        function btn(text, fn) {
+            var b = document.createElement('button');
+            b.type = 'button'; b.textContent = text;
+            b.addEventListener('click', function () { fn(b); });
+            ops.appendChild(b);
+            return b;
+        }
+        btn('保存', function (b) {
+            b.disabled = true;
+            apiPost(self.projectApiBase + '/save', {
+                project_id: p.project_id,
+                name: nameInput.value.trim() || p.name,
+                workdir: workdir.value.trim(),
+                sandbox: sandboxCb.checked ? 1 : 0,
+                repo_mode: mode.value,
+                repo_url: repoUrl.value.trim(),
+                remotes: {
+                    github: { url: gh.value.trim() },
+                    gitee: { url: gitee.value.trim() },
+                },
+            }).then(function (res) {
+                b.disabled = false;
+                say(res && res.success ? '已保存' : ((res && res.msg) || '保存失败'), !!(res && res.success));
+                if (res && res.success) self.loadProjectSettings();
+            });
+        });
+        btn('本地 Git', function (b) {
+            b.disabled = true;
+            apiPost(self.projectApiBase + '/repo-provision', { project_id: p.project_id, provider: 'local' })
+                .then(function (res) {
+                    b.disabled = false;
+                    say((res && res.msg) || (res && res.success ? '完成' : '失败'), !!(res && res.success));
+                    if (res && res.success) self.loadProjectSettings();
+                });
+        });
+        btn('开通 GitLab', function (b) {
+            b.disabled = true;
+            apiPost(self.projectApiBase + '/repo-provision', { project_id: p.project_id, provider: 'gitlab' })
+                .then(function (res) {
+                    b.disabled = false;
+                    say((res && res.msg) || (res && res.success ? '完成' : '失败'), !!(res && res.success));
+                    if (res && res.success) self.loadProjectSettings();
+                });
+        });
+        card.appendChild(ops);
+        card.appendChild(msg);
+        return card;
+    };
+
+    AgentChatApp.prototype.createProjectFromModal = function () {
+        var self = this;
+        var name = (this.$projectNewName.value || '').trim();
+        if (!name) return;
+        apiPost(this.projectApiBase + '/save', { name: name, ensure_repo: true }).then(function (res) {
+            if (res && res.success) {
+                self.$projectNewName.value = '';
+                self.loadProjectSettings();
+                self.refreshProjects();
+            } else {
+                alert((res && res.msg) || '创建失败');
+            }
+        });
+    };
+
+    AgentChatApp.prototype.refreshProjects = function () {
+        var self = this;
+        apiGet(this.projectApiBase + '/projects').then(function (res) {
+            if (!res || !res.success) return;
+            var items = [{ id: 0, name: '个人会话（无项目）', workdir: '', sandbox: 1 }];
+            ((res.data && res.data.list) || []).forEach(function (p) {
+                items.push({
+                    id: p.project_id,
+                    name: (p.name || '') + ' (#' + p.project_id + ')',
+                    workdir: p.workdir || '',
+                    sandbox: p.sandbox === 0 ? 0 : 1,
+                });
+            });
+            self.projects = items;
+            if (self.$project) {
+                var cur = self.projectId;
+                self.fillSelect(self.$project, self.projects, 'name', 'id', 'projectId');
+                self.$project.value = String(cur);
+                self.projectId = parseInt(self.$project.value, 10) || 0;
+                if (self.projectPicker) self.projectPicker.refresh({ nodes: self.buildProjectNodes() });
+            }
+        });
+    };
+
+    AgentChatApp.prototype.sandboxDisplayState = function () {
+        if (this.sessionId) {
+            return { on: this.sandboxOn !== false, managed: this.sandboxManaged || 'session', root: this.sandboxRoot || '' };
+        }
+        if (this.projectId > 0) {
+            const p = (this.projects || []).find(function (x) { return x.id === this.projectId; }.bind(this));
+            return {
+                on: p ? p.sandbox !== 0 : true,
+                managed: 'project',
+                root: p ? (p.workdir || '') : '',
+            };
+        }
+        return { on: this.sandboxOn !== false, managed: 'session', root: this.sandboxRoot || '' };
+    };
+
+    AgentChatApp.prototype.syncSandboxChip = function () {
+        if (!this.$sandboxChip) return;
+        const st = this.sandboxDisplayState();
+        this.$sandboxChip.classList.toggle('on', st.on);
+        this.$sandboxChip.classList.toggle('locked', st.managed === 'project');
+        const titles = {
+            project_on: '沙盒由项目配置管理：文件与命令限制在项目工作目录 ' + (st.root || '') + ' 内',
+            project_off: '项目已关闭沙盒（管理员配置）',
+            session_on: '沙盒已开启：文件与命令限制在工作目录 ' + (st.root || '框架根') + ' 内，点击关闭',
+            session_off: '沙盒已关闭：文件与命令不受目录限制，点击重新开启',
+        };
+        const key = (st.managed === 'project' ? 'project_' : 'session_') + (st.on ? 'on' : 'off');
+        this.$sandboxChip.title = titles[key] || '';
+    };
+
+    AgentChatApp.prototype.onSandboxToggle = function () {
+        const st = this.sandboxDisplayState();
+        if (st.managed === 'project') return; // 项目会话锁定：沙盒跟随项目配置
+        const self = this;
+        const next = !st.on;
+        if (!this.sessionId) {
+            // 新会话未创建：先记为预设，首条消息随 turn 下发
+            this.sandboxOn = next;
+            this.syncSandboxChip();
+            return;
+        }
+        apiPost(this.apiBase + '/session-config', { session_id: this.sessionId, sandbox: next })
+            .then(function (res) {
+                if (res && res.success && res.data) {
+                    self.sandboxOn = res.data.sandbox !== false;
+                    self.sandboxManaged = res.data.sandbox_managed || 'session';
+                    self.sandboxRoot = res.data.sandbox_root || '';
+                } else {
+                    self.sandboxOn = !next; // 失败回滚
+                }
+                self.syncSandboxChip();
+            }).catch(function () {
+                self.sandboxOn = !next;
+                self.syncSandboxChip();
+            });
+    };
+
+    /* ---------- 目标循环（OPS goal_loop 对齐） ---------- */
+
+    AgentChatApp.prototype.syncGoalChip = function () {
+        if (!this.$goalChip) return;
+        this.$goalChip.classList.toggle('on', !!this.goalLoop);
+    };
+
+    AgentChatApp.prototype.onGoalToggle = function () {
+        this.goalLoop = !this.goalLoop;
+        try { localStorage.setItem('agent_goal_loop', this.goalLoop ? '1' : '0'); } catch (e) {}
+        this.syncGoalChip();
+    };
+
+    AgentChatApp.prototype.updateJumpBtn = function () {
+        if (!this.$jumpWrap) return;
+        const el = this.$msgs;
+        const scrollable = el && (el.scrollHeight > el.clientHeight + 40);
+        this.$jumpWrap.hidden = this._stickBottom !== false || !scrollable;
+    };
+
+    AgentChatApp.prototype.scrollBottom = function (force) {
+        // 目标是内部滚动容器 #agentMessages；force=显式导航/发消息必到底，
+        // 否则仅当用户本就贴底时跟随（上翻阅读不被流式内容拽走）
+        if (!force && this._stickBottom === false) { this.updateJumpBtn(); return; }
         this.$msgs.scrollTop = this.$msgs.scrollHeight;
+        this._stickBottom = true;
+        this.updateJumpBtn();
     };
 
     AgentChatApp.prototype.appendMessage = function (role, content, opts) {
         opts = opts || {};
+        const self = this;
         const wrap = el('div', 'ac-msg ac-msg-' + role);
+        wrap._rawContent = content;
+        if (opts.messageId) wrap.dataset.messageId = String(opts.messageId);
         if (role === 'user') {
-            wrap.appendChild(el('div', 'ac-bubble-user', content));
+            const bubble = el('div', 'ac-bubble-user', content);
+            wrap.appendChild(bubble);
+            const imgs = Array.isArray(opts.images) ? opts.images.filter(function (im) {
+                return im && im.url && safeImgUrl(im.url);
+            }) : [];
+            if (imgs.length) {
+                const box = el('div', 'ac-msg-imgs');
+                imgs.forEach(function (im) {
+                    const t = document.createElement('img');
+                    t.className = 'ac-msg-img';
+                    t.src = im.url;
+                    t.alt = im.name || '';
+                    t.title = im.name || '点击查看大图';
+                    t.loading = 'lazy';
+                    box.appendChild(t);
+                });
+                bubble.appendChild(box);
+            }
+        } else if (role === 'system') {
+            // 协作回流/系统消息：独立样式，不走 assistant 头像气泡
+            const shead = el('div', 'ac-sys-head', opts.meta || '系统');
+            wrap.appendChild(shead);
+            const smd = el('div', 'ac-md ac-sys-md');
+            renderMarkdown(smd, content);
+            wrap.appendChild(smd);
         } else {
             const head = el('div', 'ac-msg-head');
             head.appendChild(el('div', 'ac-avatar', 'W'));
@@ -663,12 +3589,188 @@
             renderMarkdown(md, content);
             wrap.appendChild(md);
         }
+        // 消息级操作（OPS msg-actions 对齐）：仅对已落库消息（有 message_id）显示
+        const mid = parseInt(wrap.dataset.messageId || '0', 10) || 0;
+        if (mid > 0 && this.sessionId > 0) {
+            const acts = el('div', 'ac-msg-acts');
+            if (role === 'assistant') {
+                const cp = el('button', 'ac-act', '复制');
+                cp.type = 'button';
+                cp.title = '复制消息内容';
+                cp.addEventListener('click', function () {
+                    const txt = wrap._rawContent || '';
+                    const done = function () { cp.textContent = '已复制'; setTimeout(function () { cp.textContent = '复制'; }, 1200); };
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(txt).then(done).catch(function () { window.prompt('复制', txt); });
+                    } else { window.prompt('复制', txt); }
+                });
+                acts.appendChild(cp);
+                const fk = el('button', 'ac-act', '⑂ 分叉');
+                fk.type = 'button';
+                fk.title = '从此条处分叉出新会话（原会话不变）';
+                fk.addEventListener('click', function () {
+                    fk.disabled = true;
+                    apiPost(self.apiBase + '/fork', { session_id: self.sessionId, upto_message_id: mid })
+                        .then(function (res) {
+                            fk.disabled = false;
+                            if (!res || !res.success || !(res.data && res.data.session_id)) {
+                                window.alert((res && res.msg) || '分叉失败');
+                                return;
+                            }
+                            self.loadSessions();
+                            self.openSession(parseInt(res.data.session_id, 10));
+                        }).catch(function () { fk.disabled = false; window.alert('分叉失败，请稍后重试'); });
+                });
+                acts.appendChild(fk);
+                const rt = el('button', 'ac-act ac-act-retry', '重新生成');
+                rt.type = 'button';
+                rt.title = '撤销最后一轮，用相同内容重新生成回复';
+                rt.addEventListener('click', function () { self.retryLastTurn(rt); });
+                acts.appendChild(rt);
+                // OPS「继续」对齐：finish=max_steps 标记的消息可一键续跑
+                if (opts.finishMaxSteps) {
+                    const ct = el('button', 'ac-act', '▶ 继续');
+                    ct.type = 'button';
+                    ct.title = '以上下文继续推进（相当于发送「继续」）';
+                    ct.addEventListener('click', function () {
+                        self.$input.value = '继续';
+                        self.send();
+                    });
+                    acts.appendChild(ct);
+                }
+            }
+            const rw = el('button', 'ac-act ac-act-danger', '↩ 回退到此处');
+            rw.type = 'button';
+            rw.title = '保留此条及以前的消息，删除其后全部内容';
+            rw.addEventListener('click', function () {
+                if (!window.confirm('将保留此条及以前的消息，删除其后全部对话（不可恢复），继续？')) return;
+                apiPost(self.apiBase + '/rewind', { session_id: self.sessionId, upto_message_id: mid })
+                    .then(function (res) {
+                        if (!res || !res.success) { window.alert((res && res.msg) || '回退失败'); return; }
+                        self.openSession(self.sessionId);
+                        self.loadSessions();
+                    }).catch(function () { window.alert('回退失败，请稍后重试'); });
+            });
+            acts.appendChild(rw);
+            wrap.appendChild(acts);
+        }
         this.$col.appendChild(wrap);
+        this._syncRetryVisibility();
         this.scrollBottom();
         return wrap;
     };
 
+    /* 「重新生成」只允许最后一条助手回复（OPS i===lastAi 口径）：
+       每次追加消息后重算可见性 */
+    /* token 紧凑格式：856 → "856"，1534 → "1.5k" */
+    AgentChatApp.prototype._fmtTok = function (n) {
+        n = parseInt(n, 10) || 0;
+        if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+        if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+        return String(n);
+    };
+
+    AgentChatApp.prototype._syncRetryVisibility = function () {
+        if (!this.$col) return;
+        const msgs = this.$col.querySelectorAll('.ac-msg');
+        const last = msgs.length ? msgs[msgs.length - 1] : null;
+        this.$col.querySelectorAll('.ac-act-retry').forEach(function (b) {
+            const wrap = b.closest('.ac-msg');
+            b.style.display = (wrap === last && wrap.classList.contains('ac-msg-assistant')) ? '' : 'none';
+        });
+    };
+
+    /* 重新生成上一轮：拉服务端历史取最后一条 user 消息（含图片/提及）→
+       rewind 删掉最后一问一答 → 用原内容重发（OPS send(true) 对齐） */
+    AgentChatApp.prototype.retryLastTurn = function (btn) {
+        const self = this;
+        // 会话忙碌拦截必须在 rewind 之前——否则会先删掉上一轮再发送失败
+        if (this.sending || !this.sessionId || this._sessionBusyHint()) return;
+        btn.disabled = true;
+        apiGet(this.apiBase + '/history?session_id=' + this.sessionId + '&limit=1000')
+            .then(function (res) {
+                const list = (res && res.data && res.data.messages) || [];
+                let lastUser = null;
+                for (let i = list.length - 1; i >= 0; i--) {
+                    if (list[i].role === 'user') { lastUser = list[i]; break; }
+                }
+                if (!lastUser) { window.alert('未找到可重发的用户消息'); return null; }
+                let imgs = null, mentions = null;
+                try {
+                    const meta = typeof lastUser.meta_json === 'string' ? JSON.parse(lastUser.meta_json) : (lastUser.meta_json || {});
+                    imgs = Array.isArray(meta.images) && meta.images.length ? meta.images : null;
+                    mentions = Array.isArray(meta.mentions) && meta.mentions.length ? meta.mentions : null;
+                } catch (e) { /* meta 解析失败按纯文本重发 */ }
+                return apiPost(self.apiBase + '/rewind', { session_id: self.sessionId }).then(function (rw) {
+                    if (!rw || !rw.success) { window.alert((rw && rw.msg) || '回退失败'); return null; }
+                    return {
+                        content: lastUser.content || '',
+                        images: imgs,
+                        mentions: mentions,
+                    };
+                });
+            })
+            .then(function (payload) {
+                btn.disabled = false;
+                if (!payload) return;
+                const text = payload.content || '';
+                const imgs = payload.images || [];
+                if (!text.trim() && !imgs.length) { window.alert('最后一条消息为空，无法重发'); return; }
+                // 必须等历史重载完成再追加/发送，否则 openSession 的 clearMessages 会抹掉新气泡
+                Promise.resolve(self.openSession(self.sessionId)).then(function () {
+                    self.appendMessage('user', text || '（图片）', { images: imgs });
+                    self.scrollBottom(true);
+                    self.sending = true;
+                    self.$send.disabled = true;
+                    self.$stop.classList.add('show');
+                    self.startChatTurn(text || '请分析我发送的图片', payload.mentions, imgs.length ? imgs : null)
+                        .catch(function (err) {
+                            self.sending = false;
+                            self.$stop.classList.remove('show');
+                            self.updateSendState();
+                            self.appendMessage('assistant', t('sendFailed', 'Send failed: ') + (err && err.message ? err.message : String(err)));
+                        });
+                });
+            })
+            .catch(function () { btn.disabled = false; window.alert('重新生成失败，请稍后重试'); });
+    };
+
+    /* ---------- 图片灯箱（markdown 图/用户图统一入口） ---------- */
+
+    AgentChatApp.prototype.openLightbox = function (src, caption) {
+        let box = document.getElementById('agentLightbox');
+        if (!box) {
+            box = el('div', 'ac-lightbox');
+            box.id = 'agentLightbox';
+            box.innerHTML = '<div class="ac-lb-backdrop"></div>'
+                + '<figure class="ac-lb-card"><img class="ac-lb-img" alt=""><figcaption class="ac-lb-cap"></figcaption>'
+                + '<button type="button" class="ac-lb-close" title="关闭 (Esc)">×</button></figure>';
+            box.querySelector('.ac-lb-backdrop').addEventListener('click', function () { box.hidden = true; });
+            box.querySelector('.ac-lb-close').addEventListener('click', function () { box.hidden = true; });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') { const b = document.getElementById('agentLightbox'); if (b) b.hidden = true; }
+            });
+            document.body.appendChild(box);
+        }
+        const img = box.querySelector('.ac-lb-img');
+        const cap = box.querySelector('.ac-lb-cap');
+        img.src = src;
+        img.alt = caption || '';
+        cap.textContent = caption || '';
+        cap.style.display = caption ? '' : 'none';
+        box.hidden = false;
+    };
+
+    AgentChatApp.prototype.onLightboxClick = function (e) {
+        const t = e.target;
+        if (t && t.tagName === 'IMG' && (t.classList.contains('ac-md-img') || t.classList.contains('ac-msg-img'))) {
+            e.preventDefault();
+            this.openLightbox(t.src, t.alt || '');
+        }
+    };
+
     AgentChatApp.prototype.appendEvent = function (kind, labelHtml) {
+        if (!this._turnVisible()) return null; // 查看其他会话时抑制回合事件流
         // labelHtml: {text, code} —— code 渲染为等宽标签
         const row = el('div', 'ac-event ac-event--' + (kind || 'tool'));
         row.appendChild(el('span', 'ac-event-dot'));
@@ -679,6 +3781,522 @@
         this.$col.appendChild(row);
         this.scrollBottom();
         return row;
+    };
+
+    /* ---------- 任务清单面板（OPS todo 对齐：todo.write 工具驱动） ---------- */
+
+    AgentChatApp.prototype.setTodos = function (items) {
+        this.todos = Array.isArray(items) ? items : [];
+        this.renderTodoPanel();
+    };
+
+    AgentChatApp.prototype.renderTodoPanel = function () {
+        var panel = this.$todoPanel;
+        if (!panel) return;
+        var items = this.todos || [];
+        if (!items.length) { panel.hidden = true; panel.innerHTML = ''; return; }
+        var done = items.filter(function (t) { return t.status === 'completed'; }).length;
+        var doing = items.filter(function (t) { return t.status === 'in_progress'; }).length;
+        panel.innerHTML = '';
+        var title = el('div', 'ac-todo-title');
+        title.appendChild(el('span', null, '任务清单'));
+        title.appendChild(el('span', null, done + '/' + items.length + (doing ? ' · 进行中 ' + doing : '')));
+        panel.appendChild(title);
+        items.forEach(function (t) {
+            var st = t.status || 'pending';
+            var cls = st === 'completed' ? 'done' : (st === 'in_progress' ? 'doing' : '');
+            var mk = st === 'completed' ? '☑' : (st === 'in_progress' ? '▶' : '☐');
+            var row = el('div', 'ac-todo-item ' + cls);
+            row.appendChild(el('span', 'mk', mk));
+            row.appendChild(el('span', null, String(t.content || '')));
+            panel.appendChild(row);
+        });
+        panel.hidden = false;
+    };
+
+    /* ---------- 工具调用过程块（OPS toolsBlockHtml 对齐：LangChain 链式步骤） ---------- */
+
+    AgentChatApp.prototype.ensureToolsBlock = function () {
+        if (this.activeTools) return this.activeTools;
+        const wrap = el('details', 'ac-tools');
+        wrap.open = true;
+        const sum = el('summary');
+        this.activeToolsLabel = el('span', 'ac-tools-label', t('toolsRunning', '正在调用工具…'));
+        sum.appendChild(this.activeToolsLabel);
+        this.activeToolsCnt = el('span', 'ac-tools-cnt', '');
+        sum.appendChild(this.activeToolsCnt);
+        wrap.appendChild(sum);
+        this.activeToolsSteps = {};
+        this.activeToolsRunning = 0;
+        this._toolAnonSeq = 0;
+        this.$col.appendChild(wrap);
+        this.activeTools = wrap;
+        this.scrollBottom();
+        return wrap;
+    };
+
+    AgentChatApp.prototype._updateToolsLabel = function () {
+        if (!this.activeToolsLabel) return;
+        const total = this.activeToolsSteps ? Object.keys(this.activeToolsSteps).length : 0;
+        if ((this.activeToolsRunning || 0) > 0) {
+            this.activeToolsLabel.textContent = t('toolsRunning', '正在调用工具…');
+        } else {
+            this.activeToolsLabel.textContent = t('toolsDone', '工具调用') + ' · ' + total + ' ' + t('toolsSteps', '步');
+        }
+        if (this.activeToolsCnt) this.activeToolsCnt.textContent = total > 0 ? String(total) : '';
+    };
+
+    AgentChatApp.prototype.toolArgsBrief = function (argsRaw) {
+        let obj = argsRaw;
+        if (typeof argsRaw === 'string') {
+            try { obj = JSON.parse(argsRaw); } catch (e) { obj = null; }
+        }
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+            const parts = [];
+            for (const k in obj) {
+                if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+                let v = obj[k];
+                if (typeof v === 'object' && v !== null) {
+                    try { v = JSON.stringify(v); } catch (e2) { v = String(v); }
+                }
+                v = String(v).replace(/\s+/g, ' ');
+                if (v.length > 60) v = v.slice(0, 60) + '…';
+                parts.push(k + '=' + v);
+                if (parts.length >= 4) break;
+            }
+            const s = parts.join(', ');
+            return s.length > 160 ? s.slice(0, 160) + '…' : s;
+        }
+        const s = typeof argsRaw === 'string' ? argsRaw : JSON.stringify(argsRaw);
+        return String(s || '').replace(/\s+/g, ' ').slice(0, 120);
+    };
+
+    AgentChatApp.prototype._toolResultParts = function (p) {
+        if (p && p.success === false) {
+            const err = String((p && p.error) || 'error');
+            return { ok: false, brief: err.replace(/\s+/g, ' ').slice(0, 120), detail: err };
+        }
+        const raw = p ? p.result : null;
+        let text = '';
+        if (typeof raw === 'string') text = raw;
+        else if (raw !== null && raw !== undefined) {
+            try { text = JSON.stringify(raw, null, 2); } catch (e) { text = String(raw); }
+        }
+        if (!text) text = '(empty)';
+        const flat = text.replace(/\s+/g, ' ').trim();
+        return {
+            ok: true,
+            brief: flat.length > 120 ? flat.slice(0, 120) + '…' : flat,
+            detail: text.length > 4000 ? text.slice(0, 4000) + '\n…' : text,
+        };
+    };
+
+    AgentChatApp.prototype._toolArgsDetail = function (argsRaw) {
+        let text = '';
+        if (typeof argsRaw === 'string') {
+            text = argsRaw;
+            try {
+                const o = JSON.parse(argsRaw);
+                text = JSON.stringify(o, null, 2);
+            } catch (e) {}
+        } else if (argsRaw !== null && argsRaw !== undefined) {
+            try { text = JSON.stringify(argsRaw, null, 2); } catch (e) { text = String(argsRaw); }
+        }
+        if (!text || text === '{}' || text === 'null') text = '(无参数)';
+        return text.length > 4000 ? text.slice(0, 4000) + '\n…' : text;
+    };
+
+    AgentChatApp.prototype.appendToolStep = function (p) {
+        const block = this.ensureToolsBlock();
+        const pSafe = p || {};
+        const name = pSafe.skill_code || pSafe.tool_name || 'tool';
+        const id = String(pSafe.tool_call_id || ('anon-' + (++this._toolAnonSeq)));
+        const step = el('details', 'ac-tstep');
+        step.open = true;
+        const sum = el('summary');
+        sum.appendChild(el('span', 'ac-ts-ic ac-ts-run', '◌'));
+        sum.appendChild(el('span', 'ac-ts-nm', name));
+        const brief = this.toolArgsBrief(pSafe.arguments);
+        const rs = el('span', 'ac-ts-rs', brief);
+        if (brief) rs.title = brief;
+        sum.appendChild(rs);
+        step.appendChild(sum);
+        step.appendChild(el('pre', 'ac-ts-detail', this._toolArgsDetail(pSafe.arguments)));
+        // 运行中只展开最新一步
+        block.querySelectorAll('.ac-tstep').forEach(function (s) { s.open = false; });
+        step.open = true;
+        block.appendChild(step);
+        const ic = step.querySelector('.ac-ts-ic');
+        const rsEl = step.querySelector('.ac-ts-rs');
+        this.activeToolsSteps[id] = {
+            root: step, ic: ic, rs: rsEl,
+            name: name, args: pSafe.arguments, argsBrief: brief,
+            running: true,
+        };
+        this.activeToolsRunning++;
+        this._updateToolsLabel();
+        this.scrollBottom();
+        return step;
+    };
+
+    AgentChatApp.prototype.resolveToolStep = function (p) {
+        if (!this.activeTools || !this.activeToolsSteps) {
+            // 孤立结果（理论上不发生）：补建步骤卡再结算
+            this.appendToolStep({
+                tool_call_id: (p && p.tool_call_id) || '',
+                skill_code: p && p.skill_code,
+                arguments: null,
+            });
+        }
+        const pSafe = p || {};
+        let st = null;
+        const id = String(pSafe.tool_call_id || '');
+        if (id && this.activeToolsSteps[id]) st = this.activeToolsSteps[id];
+        if (!st) {
+            const code = pSafe.skill_code || '';
+            for (const k in this.activeToolsSteps) {
+                const s = this.activeToolsSteps[k];
+                if (s && s.running && s.name === code) { st = s; break; }
+            }
+        }
+        if (!st) {
+            const fakeId = id || ('late-' + Date.now());
+            this.appendToolStep({
+                tool_call_id: fakeId,
+                skill_code: pSafe.skill_code,
+                arguments: null,
+            });
+            st = this.activeToolsSteps[fakeId];
+        }
+        if (!st) return;
+        const r = this._toolResultParts(pSafe);
+        if (st.running) {
+            st.running = false;
+            this.activeToolsRunning = Math.max(0, (this.activeToolsRunning || 0) - 1);
+        }
+        st.ic.className = 'ac-ts-ic ' + (r.ok ? 'ac-ts-ok' : 'ac-ts-ng');
+        st.ic.textContent = r.ok ? '✓' : '✗';
+        const argsPart = st.argsBrief || '';
+        const joined = argsPart + (argsPart && r.brief ? ' → ' : '') + r.brief;
+        st.rs.textContent = joined;
+        if (joined) st.rs.title = joined;
+        st.root.querySelector('.ac-ts-detail').textContent =
+            this._toolArgsDetail(st.args) + '\n\n—— 结果 ——\n' + r.detail;
+        this._updateToolsLabel();
+        this.scrollBottom();
+    };
+
+    AgentChatApp.prototype.finalizeToolsBlock = function () {
+        if (!this.activeTools) return;
+        if (this.activeToolsSteps) {
+            for (const k in this.activeToolsSteps) {
+                const s = this.activeToolsSteps[k];
+                if (s && s.running) {
+                    s.running = false;
+                    s.ic.className = 'ac-ts-ic ac-ts-ng';
+                    s.ic.textContent = '–';
+                    const tNoResult = t('toolNoResult', '(未返回结果)');
+                    const cur = s.rs.textContent || '';
+                    s.rs.textContent = cur + (cur ? ' → ' : '') + tNoResult;
+                }
+            }
+        }
+        this.activeToolsRunning = 0;
+        this._updateToolsLabel();
+        this.activeTools = null;
+        this.activeToolsSteps = null;
+        this.activeToolsLabel = null;
+        this.activeToolsCnt = null;
+    };
+
+    /* ---------- 工具级审批卡 ---------- */
+
+    AgentChatApp.prototype.appendApprovalCard = function (p) {
+        const self = this;
+        const card = el('div', 'ac-approval');
+        card.dataset.reqId = p.req_id || '';
+        const title = el('div', 'ac-approval-title');
+        title.appendChild(el('span', 'ac-approval-dot'));
+        title.appendChild(document.createTextNode('工具调用需要批准：'));
+        title.appendChild(el('code', null, p.skill_code || ''));
+        card.appendChild(title);
+        let argsText = '';
+        try {
+            argsText = typeof p.arguments === 'string' ? p.arguments : JSON.stringify(p.arguments, null, 2);
+        } catch (e) { argsText = String(p.arguments || ''); }
+        if (argsText && argsText !== '{}') {
+            card.appendChild(el('div', 'ac-approval-args', argsText.length > 800 ? argsText.slice(0, 800) + '…' : argsText));
+        }
+        const actions = el('div', 'ac-approval-actions');
+        const mk = function (cls, label, decision) {
+            const b = el('button', cls, label);
+            b.type = 'button';
+            b.addEventListener('click', function () {
+                actions.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+                apiPost(this.apiBase + '/tool-approval', { req_id: p.req_id, decision: decision }).then(function (res) {
+                    if (res && res.success) {
+                        // 本地即时结算卡片（SSE approval_result 随后到达时幂等跳过）；
+                        // 历史补回的审批卡可能没有活跃回合，SSE 不会再来——本地结算是唯一反馈
+                        self.resolveApprovalCard(p.req_id, decision);
+                    } else {
+                        actions.querySelectorAll('button').forEach(function (x) { x.disabled = false; });
+                    }
+                }).catch(function () {
+                    actions.querySelectorAll('button').forEach(function (x) { x.disabled = false; });
+                });
+            }.bind(this));
+            actions.appendChild(b);
+        }.bind(this);
+        mk('ac-ap-ok', '允许', 'approved');
+        mk('ac-ap-always', '始终允许', 'always');
+        mk('ac-ap-no', '拒绝', 'denied');
+        card.appendChild(actions);
+        this.$col.appendChild(card);
+        this.scrollBottom();
+    };
+
+    AgentChatApp.prototype.resolveApprovalCard = function (reqId, decision) {
+        const cards = this.$col.querySelectorAll('.ac-approval');
+        cards.forEach(function (c) {
+            if (c.dataset.reqId === reqId && !c.classList.contains('done')) {
+                c.classList.add('done');
+                const label = { approved: '已允许', always: '已始终允许', denied: '已拒绝', timeout: '已超时' }[decision] || decision;
+                const t = el('div', 'ac-approval-title');
+                t.textContent = '✔ ' + label;
+                c.insertBefore(t, c.firstChild);
+            }
+        });
+    };
+
+    /* ---------- 选择问题卡（chat.ask） ---------- */
+
+    /* meta: {question_id, asker, questions[], status, answers, answer_text, reply_to}
+       交互：单题卡点选项即提交；多题卡点选+自定义后「提交回答」。 */
+    AgentChatApp.prototype.appendChoiceCard = function (meta, opts) {
+        opts = opts || {};
+        const self = this;
+        if (!meta || !meta.question_id || !Array.isArray(meta.questions)) return null;
+        // 去重：同 question_id 已渲染则更新态不重画
+        if (self.$col.querySelector('.ac-choice[data-question-id="' + meta.question_id + '"]')) return null;
+
+        const card = el('div', 'ac-choice');
+        card.dataset.questionId = meta.question_id;
+        const answered = meta.status === 'answered';
+
+        const head = el('div', 'ac-choice-head');
+        head.appendChild(el('span', 'ac-choice-asker', (meta.asker && (meta.asker.role_name || meta.asker.role_code)) || '智能体'));
+        head.appendChild(document.createTextNode('请你确认'));
+        const badge = el('span', 'ac-choice-state', answered ? '已回答 ✓' : '待回答');
+        if (answered) badge.classList.add('is-done');
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const single = meta.questions.length === 1;
+        meta.questions.forEach(function (q, qi) {
+            const qb = el('div', 'ac-choice-q');
+            qb.dataset.qkey = q.key || ('q' + (qi + 1));
+            const qtitle = el('div', 'ac-choice-qtext', (qi + 1) + '. ' + (q.question || ''));
+            qb.appendChild(qtitle);
+            const optsRow = el('div', 'ac-choice-opts');
+            (q.options || []).forEach(function (o) {
+                const b = el('button', 'ac-choice-opt', o.label || o.value);
+                b.type = 'button';
+                b.dataset.value = o.value || o.label || '';
+                if (o.hint) b.title = o.hint;
+                if (answered) {
+                    b.disabled = true;
+                    const ans = meta.answers ? meta.answers[qb.dataset.qkey] : null;
+                    if (ans && String(ans) === b.dataset.value) b.classList.add('is-picked');
+                } else {
+                    b.addEventListener('click', function () {
+                        if (card.dataset.submitting === '1') return;
+                        if (single) {
+                            // 单题卡：一键即答
+                            self.submitChoiceAnswer(card, meta, { forced: { key: qb.dataset.qkey, value: b.dataset.value, label: o.label || o.value } });
+                        } else {
+                            // 多题卡：切换选中（同题单选）
+                            const was = b.classList.contains('is-picked');
+                            optsRow.querySelectorAll('.ac-choice-opt').forEach(function (x) { x.classList.remove('is-picked'); });
+                            if (!was) b.classList.add('is-picked');
+                        }
+                    });
+                }
+                optsRow.appendChild(b);
+            });
+            if ((q.options || []).length) qb.appendChild(optsRow);
+            if (q.allow_custom !== false) {
+                const custom = el('input', 'ac-choice-custom');
+                custom.type = 'text';
+                custom.placeholder = answered ? '' : '或自由填写…';
+                custom.dataset.qkey = qb.dataset.qkey;
+                if (answered) {
+                    custom.disabled = true;
+                    const ans = meta.answers ? meta.answers[qb.dataset.qkey] : null;
+                    const isOpt = (q.options || []).some(function (o) { return String(o.value || o.label) === String(ans); });
+                    if (ans && !isOpt) custom.value = String(ans);
+                }
+                qb.appendChild(custom);
+            }
+            card.appendChild(qb);
+        });
+
+        if (!answered && !single) {
+            const foot = el('div', 'ac-choice-foot');
+            const submitBtn = el('button', 'ac-choice-submit', '提交回答');
+            submitBtn.type = 'button';
+            submitBtn.addEventListener('click', function () {
+                if (card.dataset.submitting === '1') return;
+                self.submitChoiceAnswer(card, meta, {});
+            });
+            foot.appendChild(submitBtn);
+            card.appendChild(foot);
+        }
+        if (answered && meta.answer_text) {
+            card.appendChild(el('div', 'ac-choice-answered-text', '你的回答：' + meta.answer_text));
+        }
+        if (!answered) {
+            const err = el('div', 'ac-choice-err');
+            err.style.display = 'none';
+            card.appendChild(err);
+        }
+
+        // 插入位置：默认列尾
+        this.$col.appendChild(card);
+        this.scrollBottom();
+        return card;
+    };
+
+    /* 收集答案 → POST /chat/answer → 卡片结算 + 拉取新消息（用户答案行/助手回复经轮询同口径渲染，零重复） */
+    AgentChatApp.prototype.submitChoiceAnswer = function (card, meta, opt) {
+        const self = this;
+        const forced = opt.forced || null;
+        const answers = {};
+        const parts = [];
+        let missing = null;
+        meta.questions.forEach(function (q, qi) {
+            const key = q.key || ('q' + (qi + 1));
+            let val = '';
+            if (forced && forced.key === key) {
+                val = forced.value;
+            } else {
+                const qb = card.querySelector('.ac-choice-q[data-qkey="' + key + '"]');
+                if (qb) {
+                    const custom = qb.querySelector('.ac-choice-custom');
+                    const customText = custom && custom.value ? custom.value.trim() : '';
+                    const picked = qb.querySelector('.ac-choice-opt.is-picked');
+                    if (customText !== '') {
+                        val = customText;
+                    } else if (picked) {
+                        val = picked.dataset.value || picked.textContent;
+                    }
+                }
+            }
+            if (val !== '') {
+                answers[key] = val;
+                // 展示文本用「题文：答案」，题文截断防过长
+                let qt = String(q.question || key);
+                if (qt.length > 40) qt = qt.slice(0, 40) + '…';
+                parts.push(qt + '：' + val);
+            } else if (q.required !== false && !missing) {
+                missing = q;
+            }
+        });
+        const errBox = card.querySelector('.ac-choice-err');
+        if (missing && !forced) {
+            if (errBox) {
+                errBox.textContent = '还有必答题未回答：' + (missing.question || missing.key);
+                errBox.style.display = '';
+            }
+            return;
+        }
+        if (!Object.keys(answers).length) {
+            if (errBox) {
+                errBox.textContent = '请先选择或填写答案';
+                errBox.style.display = '';
+            }
+            return;
+        }
+        const displayText = parts.join('；');
+        card.dataset.submitting = '1';
+        card.querySelectorAll('button, input').forEach(function (x) { x.disabled = true; });
+        const head = card.querySelector('.ac-choice-state');
+        if (head) head.textContent = '提交中…';
+
+        apiPost(this.apiBase + '/answer', {
+            session_id: this.sessionId,
+            question_id: meta.question_id,
+            answers: answers,
+            display_text: displayText
+        }).then(function (res) {
+            if (res && res.success) {
+                self.settleChoiceCard(card, meta, answers, displayText);
+                // 用户答案行/助手回复/系统确认行经历史轮询口径即时补拉（幂等去重）
+                setTimeout(function () { self.pollNewMessages(); }, 600);
+            } else {
+                card.dataset.submitting = '';
+                card.querySelectorAll('button, input').forEach(function (x) { x.disabled = false; });
+                if (errBox) {
+                    errBox.textContent = '提交失败：' + ((res && res.msg) || '网络错误');
+                    errBox.style.display = '';
+                }
+                if (head) head.textContent = '待回答';
+            }
+        }).catch(function () {
+            card.dataset.submitting = '';
+            card.querySelectorAll('button, input').forEach(function (x) { x.disabled = false; });
+            if (errBox) {
+                errBox.textContent = '提交失败：网络错误';
+                errBox.style.display = '';
+            }
+            if (head) head.textContent = '待回答';
+        });
+    };
+
+    /* 本地结算卡片为已答态（服务端 meta 已落库，重开/轮询历史即已答渲染） */
+    AgentChatApp.prototype.settleChoiceCard = function (card, meta, answers, displayText) {
+        meta.status = 'answered';
+        meta.answers = answers;
+        card.dataset.submitting = '';
+        card.querySelectorAll('button, input').forEach(function (x) { x.disabled = true; });
+        // 高亮命中选项
+        meta.questions.forEach(function (q, qi) {
+            const key = q.key || ('q' + (qi + 1));
+            const ans = answers[key];
+            if (!ans) return;
+            const qb = card.querySelector('.ac-choice-q[data-qkey="' + key + '"]');
+            if (!qb) return;
+            qb.querySelectorAll('.ac-choice-opt').forEach(function (x) {
+                if (String(x.dataset.value) === String(ans)) x.classList.add('is-picked');
+            });
+            const custom = qb.querySelector('.ac-choice-custom');
+            if (custom) {
+                const isOpt = Array.prototype.some.call(qb.querySelectorAll('.ac-choice-opt'), function (x) {
+                    return String(x.dataset.value) === String(ans);
+                });
+                if (!isOpt) custom.value = String(ans);
+            }
+        });
+        const head = card.querySelector('.ac-choice-state');
+        if (head) { head.textContent = '已回答 ✓'; head.classList.add('is-done'); }
+        const foot = card.querySelector('.ac-choice-foot');
+        if (foot) foot.remove();
+        const err = card.querySelector('.ac-choice-err');
+        if (err) err.remove();
+        card.appendChild(el('div', 'ac-choice-answered-text', '你的回答：' + displayText));
+    };
+
+    /* ---------- 思考过程块（thinking 事件流式累积） ---------- */
+
+    AgentChatApp.prototype.ensureThinkBlock = function () {
+        if (this.activeThink) return;
+        const wrap = el('div', 'ac-think');
+        wrap.appendChild(el('div', 'ac-think-label', t('thinking', '思考过程')));
+        this.activeThinkBody = el('div', 'ac-think-body', '');
+        wrap.appendChild(this.activeThinkBody);
+        this.$col.appendChild(wrap);
+        this.activeThink = wrap;
+        this.activeThinkText = '';
+        this.scrollBottom();
     };
 
     AgentChatApp.prototype.beginAssistantStream = function () {
@@ -696,21 +4314,48 @@
         this.activeMd = md;
         this.activeCaret = caret;
         this.activeText = '';
+        this._revealed = 0;
         return md;
+    };
+
+    /* 上游粒度兜底：部分供应商（如 magpie→Baidu）把整段正文合成一个
+       delta 一次性下发，逐 token 渲染会退化成「末尾整块蹦出」。
+       这里对已到达文本做轻量打字机揭示（~330字/秒），流式模型下
+       揭示速度远高于到达速度、观感无差异；粗粒度上游则平滑呈现。 */
+    AgentChatApp.prototype._pumpReveal = function () {
+        if (this._revealTimer) return;
+        var self = this;
+        this._revealTimer = setInterval(function () {
+            if (!self.activeMd) {
+                clearInterval(self._revealTimer);
+                self._revealTimer = null;
+                return;
+            }
+            var target = (self.activeText || '').length;
+            if ((self._revealed || 0) >= target) return;
+            self._revealed = Math.min(target, (self._revealed || 0) + 30);
+            self.updateAssistantStream();
+        }, 90);
     };
 
     AgentChatApp.prototype.updateAssistantStream = function () {
         if (!this.activeMd) return;
-        // 重建 markdown；caret 保留在末尾
+        // 重建 markdown；caret 保留在末尾。只渲染已揭示前缀（打字机兜底）
         const caret = this.activeCaret;
+        let shown = this.activeText || '';
+        if (this._revealed != null && this._revealed < shown.length) {
+            shown = shown.slice(0, this._revealed);
+        }
         this.activeMd.innerHTML = '';
-        renderMarkdown(this.activeMd, this.activeText);
+        renderMarkdown(this.activeMd, shown);
         if (caret) this.activeMd.appendChild(caret);
         this.scrollBottom();
     };
 
     AgentChatApp.prototype.flushAssistantStream = function () {
         if (this._mdFrame) { cancelAnimationFrame(this._mdFrame); this._mdFrame = 0; }
+        if (this._revealTimer) { clearInterval(this._revealTimer); this._revealTimer = null; }
+        this._revealed = (this.activeText || '').length;
         this.updateAssistantStream();
         if (this.activeCaret && this.activeCaret.parentNode) {
             this.activeCaret.parentNode.removeChild(this.activeCaret);
@@ -727,26 +4372,202 @@
         });
     };
 
+    /* 会话忙碌前置提示：_sessions 缓存里 activity_status=running 且活性新鲜
+       （<300s，与服务端 guard_concurrent/侧栏色点同口径）→ 本地拦截不发任务。
+       缓存最多滞后 ~20s，服务端护栏仍是兜底。返回 true=已拦截。 */
+    AgentChatApp.prototype._sessionBusyHint = function () {
+        var sid = this.sessionId || 0;
+        if (sid <= 0) return false;
+        var s = (this._sessions || []).find(function (x) { return parseInt(x.session_id, 10) === sid; });
+        var at = s ? parseInt(s.activity_at || 0, 10) : 0;
+        if (s && s.activity_status === 'running' && at > 0
+            && (Math.floor(Date.now() / 1000) - at) < 300) {
+            this.appendMessage('assistant', '会话正在处理中，请等待当前回合完成后再发送。', { meta: '智能体' });
+            return true;
+        }
+        return false;
+    };
+
     AgentChatApp.prototype.send = function () {
         const text = (this.$input.value || '').trim();
-        if (!text || this.sending) return;
+        const hasImages = this.pendingImages.length > 0;
+        if ((!text && !hasImages) || this.sending) return;
 
-        this.appendMessage('user', text);
+        // 斜杠命令拦截（客户端执行，不发给模型）
+        if (text.startsWith('/') && !hasImages) {
+            const handled = this.execSlashCommand(text);
+            if (handled) {
+                this.$input.value = '';
+                this.autosize();
+                return;
+            }
+        }
+
+        // 会话忙碌拦截：必须在 appendMessage('user') 之前，否则用户消息成幽灵气泡
+        if (this._sessionBusyHint()) return;
+
+        const displayText = text || '（图片）';
+        const turnMentions = this.pendingMentions.slice();
+        const turnImages = this.pendingImages.slice();
+        this.appendMessage('user', displayText, { images: turnImages });
+        this.scrollBottom(true); // 自己发的消息必到底（即使此前上翻阅读）
         this.$input.value = '';
+        this.pendingMentions = [];
+        this.pendingImages = [];
+        this.renderMentionStrip();
+        this.renderImageStrip();
+        this.renderMentionStrip();
         this.autosize();
         this.sending = true;
         this.$send.disabled = true;
         this.$stop.classList.add('show');
 
         var self = this;
-        this.startChatTurn(text)
+        // 归档会话恢复闭环：向已归档会话发消息时先恢复（归档≠只读）
+        if (this._sessionArchived && this.sessionId > 0) {
+            this._sessionArchived = false;
+            apiPost(this.apiBase + '/unarchive', { session_id: this.sessionId })
+                .then(function () { self.loadSessions(); })
+                .catch(function () { /* 恢复失败不阻塞发送 */ });
+        }
+        this.startChatTurn(text || '请分析我发送的图片', turnMentions, turnImages)
             .catch(function (err) {
                 self.sending = false;
-                self.$send.disabled = false;
                 self.$stop.classList.remove('show');
+                self.updateSendState();
                 self.appendMessage('assistant', t('sendFailed', 'Send failed: ') + (err && err.message ? err.message : String(err)));
             });
         // sending 保持到 finishTurn（流真正结束）
+    };
+
+    /* ---------- 斜杠命令执行 ---------- */
+
+    AgentChatApp.prototype.execSlashCommand = function (text) {
+        const parts = text.split(/\s+/);
+        const cmd = (parts[0] || '').toLowerCase();
+        const arg = parts.slice(1).join(' ').trim();
+        const self = this;
+        const needSession = function () {
+            if (!self.sessionId) {
+                self.appendMessage('assistant', '（当前无会话，请先发送一条消息建立会话）');
+                return true;
+            }
+            return false;
+        };
+        switch (cmd) {
+            case '/new':
+                this.newChat();
+                return true;
+            case '/clear':
+                if (needSession()) return true;
+                if (!window.confirm('将清空当前会话的全部历史消息（不可恢复），继续？')) return true;
+                apiPost(this.apiBase + '/clear?session_id=' + this.sessionId, {}).then(function (res) {
+                    if (res && res.success) {
+                        self.sessionId = 0;
+                        self.clearMessages();
+                        self.loadSessions();
+                    } else {
+                        self.appendMessage('assistant', '清除失败：' + ((res && res.msg) || 'unknown'));
+                    }
+                });
+                return true;
+            case '/export':
+                if (needSession()) return true;
+                apiGet(this.apiBase + '/export?session_id=' + this.sessionId).then(function (res) {
+                    if (res && res.success && res.data && res.data.markdown) {
+                        const blob = new Blob([res.data.markdown], { type: 'text/markdown;charset=utf-8' });
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(blob);
+                        a.download = 'session-' + self.sessionId + '.md';
+                        a.click();
+                        URL.revokeObjectURL(a.href);
+                    } else {
+                        self.appendMessage('assistant', '导出失败：' + ((res && res.msg) || 'unknown'));
+                    }
+                });
+                return true;
+            case '/compact':
+                if (needSession()) return true;
+                apiPost(this.apiBase + '/compact', { session_id: this.sessionId }).then(function (res) {
+                    // 先重载再补确认：appendMessage 后立即 openSession 会被 clearMessages 抹掉（136ms 闪现实测）
+                    var txt = res && res.success ? '✅ ' + (res.msg || '已压缩') : '❌ ' + ((res && res.msg) || '压缩失败');
+                    if (res && res.success) {
+                        Promise.resolve(self.openSession(self.sessionId)).then(function () {
+                            self.appendMessage('assistant', txt);
+                        });
+                    } else {
+                        self.appendMessage('assistant', txt);
+                    }
+                });
+                return true;
+            case '/rewind':
+                if (needSession()) return true;
+                if (!window.confirm('将删除该会话的最后一轮对话（消息不可恢复），继续？')) return true;
+                apiPost(this.apiBase + '/rewind', { session_id: this.sessionId }).then(function (res) {
+                    var txt = res && res.success ? '⏪ ' + (res.msg || '已回退') : '❌ ' + ((res && res.msg) || '回退失败');
+                    if (res && res.success) {
+                        Promise.resolve(self.openSession(self.sessionId)).then(function () {
+                            self.appendMessage('assistant', txt);
+                        });
+                    } else {
+                        self.appendMessage('assistant', txt);
+                    }
+                });
+                return true;
+            case '/fork':
+                if (needSession()) return true;
+                apiPost(this.apiBase + '/fork', { session_id: this.sessionId }).then(function (res) {
+                    if (res && res.success && res.data && res.data.session_id) {
+                        self.appendMessage('assistant', '⑂ 已分叉为新会话 #' + res.data.session_id);
+                        self.loadSessions();
+                    } else {
+                        self.appendMessage('assistant', '❌ 分叉失败：' + ((res && res.msg) || 'unknown'));
+                    }
+                });
+                return true;
+            case '/archive':
+                if (needSession()) return true;
+                if (!window.confirm('归档后会话将从列表中隐藏（数据保留，可在后台恢复），继续？')) return true;
+                apiPost(this.apiBase + '/archive', { session_id: this.sessionId }).then(function (res) {
+                    self.appendMessage('assistant', res && res.success ? '🗄 ' + (res.msg || '已归档') : '❌ ' + ((res && res.msg) || '归档失败'));
+                    if (res && res.success) { self.newChat(); self.loadSessions(); self.appendMessage('assistant', '🗄 ' + (res.msg || '已归档')); }
+                });
+                return true;
+            case '/wm':
+                this.toggleWorkModeMenu(null);
+                return true;
+            case '/tier':
+                if (arg === 'ask' || arg === 'plan' || arg === 'code') {
+                    this.execTier = arg;
+                    this.syncTierChips();
+                    if (this.sessionId) this.persistSessionConfig({ exec_tier: arg });
+                    this.appendMessage('assistant', '⚡ 执行档位 → ' + arg);
+                } else {
+                    this.appendMessage('assistant', '用法：/tier ask|plan|code（当前 ' + this.execTier + '）');
+                }
+                return true;
+            case '/kb':
+                this.toggleKbMenu(null);
+                return true;
+            case '/usage':
+                if (needSession()) return true;
+                apiGet(this.apiBase + '/usage?session_id=' + this.sessionId).then(function (res) {
+                    const d = (res && res.data) || {};
+                    self.appendMessage('assistant',
+                        '📊 本会话用量：调用 ' + (d.calls || 0) + ' 次 · tokens ' + (d.total_tokens || 0)
+                        + '（入 ' + (d.prompt_tokens || 0) + ' / 出 ' + (d.completion_tokens || 0) + '）'
+                        + ' · 成本 ' + (d.cost || 0) + ' · 失败 ' + (d.failed || 0));
+                });
+                return true;
+            case '/model':
+                if (this.$model) this.$model.focus();
+                return true;
+            case '/help':
+                this.appendMessage('assistant', '可用命令：\n' + this.SLASH_COMMANDS().map(function (c) { return c.cmd + ' — ' + c.desc; }).join('\n'));
+                return true;
+            default:
+                return false; // 未知命令按普通消息发出
+        }
     };
 
     AgentChatApp.prototype.stop = function () {
@@ -757,8 +4578,13 @@
         } catch (e) {}
     };
 
-    AgentChatApp.prototype.startChatTurn = function (message) {
+    AgentChatApp.prototype.startChatTurn = function (message, mentions, images) {
         var self = this;
+        // 回合消息水位：finishTurn 用量回显据此识别「本回合新消息」
+        this._turnMsgMark = this._lastMsgId || 0;
+        // 回合归属锁定：发送瞬间的会话即回合归属（0=新会话态，待 agent_info 解析）
+        this._turnOriginSid = this.sessionId || 0;
+        this._turnSid = 0;
         return getRuntimeApi().then(function (api) {
             const input = {
                 message: message,
@@ -770,7 +4596,18 @@
             if (self.projectId) input.project_id = self.projectId;
             if (self.roleId) input.role_id = self.roleId;
             if (self.roleCode) input.role_code = self.roleCode;
+            if (self.agentCode) input.agent_code = self.agentCode;
             if (self.modelCode) input.model_code = self.modelCode;
+            // OPS 对齐字段
+            if (self.workMode) input.work_mode = self.workMode;
+            if (self.execTier) input.exec_tier = self.execTier;
+            if (mentions && mentions.length) input.mentions = mentions;
+            if (images && images.length) input.images = images;
+            if (self.kbIds && self.kbIds.length) input.kb_ids = self.kbIds;
+            // 沙盒开关：仅个人会话下发（项目会话由项目配置锁定，服务端忽略）
+            if (!self.projectId) input.sandbox = self.sandboxOn !== false;
+            // 目标循环（OPS goal_loop）：开启后服务端多轮推进至「目标达成」/轮数上限
+            if (self.goalLoop) input.goal_loop = true;
 
             return api.resource('runtime_task').start({
                 type_code: 'agent.chat_turn',
@@ -799,8 +4636,10 @@
             lease_id: handle.lease_id,
         }, {
             eventTypes: [
-                'attempt_reset', 'chunk', 'agent_info', 'tool_call', 'tool_result',
-                'team_dispatch', 'done', 'completed', 'failed', 'cancelled',
+                'attempt_reset', 'chunk', 'thinking', 'agent_info', 'tool_call', 'tool_result',
+                'tool_request', 'iteration', 'agent_status',
+                'team_dispatch', 'mention_reply', 'dispatch_result', 'approval_request', 'approval_result', 'goal_round',
+                'done', 'completed', 'failed', 'cancelled',
                 'expired', 'recovery_unsafe', 'event_backlog_limit', 'terminal',
             ],
             storageKey: 'agent-chat:' + handle.task_id,
@@ -816,41 +4655,106 @@
         stream.addEventListener('attempt_reset', function () {
             self.activeMd = null;
             self.activeText = '';
+            self._revealed = 0;
+            self.activeThink = null;
+            self.activeThinkBody = null;
+            self.activeThinkText = '';
+            self.activeTools = null;
+            self.activeToolsSteps = null;
+            self.activeToolsLabel = null;
+            self.activeToolsCnt = null;
+            self.activeToolsRunning = 0;
         });
+        stream.addEventListener('thinking', onPayload(function (p) {
+            const piece = p.content || p.chunk || '';
+            if (!piece || !self._turnVisible()) return;
+            self.ensureThinkBlock();
+            self.activeThinkText += piece;
+            self.activeThinkBody.textContent = self.activeThinkText;
+            self.scrollBottom();
+        }));
+        stream.addEventListener('tool_request', onPayload(function (p) {
+            // 模型决策调用工具：立即展开过程块，步骤由随后的 tool_call 逐个填充
+            if (!self._turnVisible()) return;
+            self.ensureToolsBlock();
+        }));
+        stream.addEventListener('iteration', onPayload(function (p) {
+            self.appendEvent('dispatch', { text: '🔁 ' + (p.iteration || '?') + '/' + (p.max || '?') });
+        }));
+        stream.addEventListener('agent_status', onPayload(function (p) {
+            const msg = p.message || p.status || '';
+            if (msg) self.appendEvent('agent', { text: String(msg) });
+        }));
         stream.addEventListener('chunk', onPayload(function (p) {
             const chunk = p.chunk || '';
-            if (!chunk) return;
+            if (!chunk || !self._turnVisible()) return;
             if (!self.activeMd) self.beginAssistantStream();
             self.activeText += chunk;
             self.queueStreamRender();
+            self._pumpReveal();
         }));
         stream.addEventListener('agent_info', onPayload(function (p) {
-            if (p.session_id) {
-                self.sessionId = p.session_id;
-                self.$badge.textContent = '#' + self.sessionId;
-                self.rememberActiveTaskSession(p.session_id);
-            }
+            if (p.session_id) self._adoptTurnSession(p.session_id);
             self.appendEvent('agent', { text: (p.role_name || p.agent_code || 'agent') + ' ' });
         }));
         stream.addEventListener('tool_call', onPayload(function (p) {
-            self.appendEvent('tool', { text: t('toolCall', 'tool') + ' ', code: p.tool_name || '' });
+            if (!self._turnVisible()) return;
+            self.appendToolStep(p);
         }));
-        stream.addEventListener('tool_result', onPayload(function () {
-            self.appendEvent('tool', { text: t('toolResult', 'tool result') });
+        stream.addEventListener('tool_result', onPayload(function (p) {
+            if (!self._turnVisible()) return;
+            self.resolveToolStep(p);
+            // 任务清单：todo.write/read 结果携带 todos 快照 → 面板实时更新
+            if (p.result && Array.isArray(p.result.todos)) {
+                self.setTodos(p.result.todos);
+            }
+            // 选择问题卡：chat.ask 结果即卡片渲染数据——投向当前会话时即时渲染（不等 8s 轮询）
+            if (p.skill_code === 'chat.ask' && p.success && p.result && Array.isArray(p.result.questions)) {
+                if (parseInt(p.result.target_session_id, 10) === parseInt(self.sessionId, 10)) {
+                    self.appendChoiceCard({
+                        question_id: p.result.question_id,
+                        asker: p.result.asker || {},
+                        questions: p.result.questions,
+                        status: 'pending'
+                    });
+                }
+            }
         }));
         stream.addEventListener('team_dispatch', onPayload(function (p) {
             self.appendEvent('dispatch', { text: t('teamDispatch', 'dispatch') + ' ', code: (p.line || '') });
         }));
+        stream.addEventListener('mention_reply', onPayload(function (p) {
+            // 组织外 @ 应答：被 @ 角色以 assistant 身份补写的消息（含自报身份与缺失信息清单）
+            if (!self._turnVisible()) return;
+            const who = [p.role_name, p.agent_code].filter(Boolean).join(' · ');
+            self.appendMessage('assistant', p.text || '', { meta: who || 'agent' });
+        }));
+        stream.addEventListener('dispatch_result', onPayload(function (p) {
+            // sync/interrupt 档派单结果实时回流（与 queue 档 writeback system 消息同构）
+            if (!self._turnVisible()) return;
+            self.appendMessage('system', p.text || '', { meta: '协作回流' });
+        }));
+        stream.addEventListener('approval_request', onPayload(function (p) {
+            if (!self._turnVisible()) return;
+            self.appendApprovalCard(p);
+        }));
+        stream.addEventListener('approval_result', onPayload(function (p) {
+            if (!self._turnVisible()) return;
+            self.resolveApprovalCard(p.req_id, p.decision);
+        }));
+        stream.addEventListener('goal_round', onPayload(function (p) {
+            self.appendEvent('dispatch', { text: '🎯 ' + t('goalRound', 'goal round') + ' ', code: (p.round || '?') + '/' + (p.max || '?') });
+        }));
         stream.addEventListener('done', function () {});
         stream.addEventListener('completed', onPayload(function (p) {
             const result = p.result || {};
-            if (result.session_id) {
-                self.sessionId = result.session_id;
-                self.$badge.textContent = '#' + self.sessionId;
-            }
+            if (result.session_id) self._adoptTurnSession(result.session_id);
             self.flushAssistantStream();
+            if (result.goal && result.goal.rounds) {
+                self.appendEvent('dispatch', { text: '🎯 goal ' + result.goal.rounds + '/' + result.goal.max + (result.goal.done ? ' ✓' : '') });
+            }
             if (!self.activeMd && typeof result.message === 'string' && result.message !== ''
-                && !(self.activeText || '').trim()) {
+                && !(self.activeText || '').trim() && self._turnVisible()) {
                 self.appendMessage('assistant', result.message);
             }
             finished = true;
@@ -858,21 +4762,44 @@
         }));
         stream.addEventListener('failed', onPayload(function (p) {
             self.flushAssistantStream();
-            self.appendMessage('assistant', t('errorPrefix', 'Error: ') + ((p && (p.error || p.message)) || 'generation failed'));
+            const errText = String((p && (p.error || p.message)) || 'generation failed');
+            // OPS「继续」对齐：工具轮数上限不是普通错误——友好提示 + 一键续跑
+            // （后端已把 finish=max_steps 写进最后一条助手消息，刷新后仍可从操作条续跑）
+            if (!self._turnVisible()) { finished = true; self.finishTurn({}); return; }
+            if (errText.indexOf('maximum iteration count') >= 0) {
+                const wrap = self.appendMessage('assistant',
+                    '已达到单回合工具调用上限（5 轮），已有进展与上下文都已保留。点击「继续」让智能体接着推进。',
+                    { meta: '智能体' });
+                const cacts = el('div', 'ac-msg-acts');
+                const ct = el('button', 'ac-act', '▶ 继续');
+                ct.type = 'button';
+                ct.title = '以上下文继续推进（相当于发送「继续」）';
+                ct.addEventListener('click', function () {
+                    self.$input.value = '继续';
+                    self.send();
+                });
+                cacts.appendChild(ct);
+                wrap.appendChild(cacts);
+            } else {
+                self.appendMessage('assistant', self._friendlyTurnError(errText), { meta: '智能体 · 回合失败' });
+            }
             finished = true;
             self.finishTurn({});
         }));
         stream.addEventListener('cancelled', function () {
             self.flushAssistantStream();
-            self.appendMessage('assistant', t('cancelled', '(cancelled)'));
+            if (self._turnVisible()) self.appendMessage('assistant', t('cancelled', '(cancelled)'));
             finished = true;
             self.finishTurn({});
         });
         stream.addEventListener('expired', function () {
             self.flushAssistantStream();
-            self.appendMessage('assistant', t('expired', '(task expired, please retry)'));
+            if (self._turnVisible()) self.appendMessage('assistant', t('expired', '(task expired, please retry)'));
             finished = true;
             self.finishTurn({});
+        });
+        stream.addEventListener('event_backlog_limit', function () {
+            if (self._turnVisible()) self.appendMessage('assistant', t('backlogLimit', '(事件积压超限，过程展示可能不完整)'));
         });
         stream.addEventListener('terminal', function () {
             if (!finished) {
@@ -884,10 +4811,35 @@
         Promise.resolve(stream.start && stream.start()).catch(function (err) {
             if (!finished) {
                 self.flushAssistantStream();
-                self.appendMessage('assistant', t('streamFailed', 'Stream failed: ') + (err && err.message ? err.message : err));
+                if (self._turnVisible()) self.appendMessage('assistant', t('streamFailed', 'Stream failed: ') + (err && err.message ? err.message : err));
                 self.finishTurn({});
             }
         });
+    };
+
+    /* 回合失败友好文案：后端 error 常是裸英文/空串，映射成可操作的中文提示，
+       原始信息保留在括号内便于排查 */
+    AgentChatApp.prototype._friendlyTurnError = function (errText) {
+        var raw = String(errText || '').trim();
+        var low = raw.toLowerCase();
+        var map = [
+            [/maximum iteration count/, null], // 由上层「继续」流程处理，不会到这
+            [/quota|429|rate.?limit|usage limit|too many|配额|限流/, '模型配额已用尽或触发限流，请稍后重试或切换其他模型'],
+            [/401|unauthorized|invalid.{0,20}(api.?key|key|token)|authentication|密钥/, '模型 API 密钥无效或已过期，请检查后台供应商配置'],
+            [/timeout|timed?\s*out|deadline exceeded/, '模型响应超时，请稍后重试'],
+            [/empty reply|no content|answered nothing|generation failed|^$|^error:?$/, '模型未返回有效内容（可能是配额不足、密钥失效或上游繁忙），请切换模型或稍后重试'],
+            [/could not be completed|required tool call/, '所需工具调用未能完成（技能缺失或权限不足），请检查角色技能配置'],
+            [/network|connection|econnrefused|enotfound|socket|fetch failed/, '网络异常，请检查连接后重试'],
+            [/context.{0,20}(length|window|exceed)|token.{0,20}(limit|exceed)|too long/, '上下文超出模型长度限制，可试试「压缩」会话或开启新会话'],
+        ];
+        for (var i = 0; i < map.length; i++) {
+            if (map[i][0].test(low)) {
+                var hint = map[i][1];
+                if (hint === null) continue;
+                return hint + (raw && raw !== 'generation failed' ? '（' + raw.slice(0, 120) + '）' : '');
+            }
+        }
+        return '生成失败：' + (raw || '未知错误');
     };
 
     AgentChatApp.prototype.rememberActiveTaskSession = function (sessionId) {
@@ -905,20 +4857,82 @@
     AgentChatApp.prototype.finishTurn = function () {
         this.taskHandle = null;
         this.activeStream = null;
+        // 思考块随回合归档：释放引用，下一回合的 thinking 新建独立块
+        this.activeThink = null;
+        this.activeThinkBody = null;
+        this.activeThinkText = '';
+        // 工具块收尾：未结算步骤标「未返回结果」，标签转完成态，DOM 保留供查看
+        this.finalizeToolsBlock();
         this.sending = false;
-        this.$send.disabled = false;
+        this.updateSendState();
         this.$stop.classList.remove('show');
         const resumeSessionId = this._resumeSessionId || 0;
         this._resumeSessionId = 0;
         try { sessionStorage.removeItem(ACTIVE_TASK_KEY); } catch (e) {}
         if (resumeSessionId > 0) {
-            // 恢复的任务已落库：用服务端历史为准，避免占位气泡残留
-            this.openSession(resumeSessionId);
+            // 恢复的任务已落库：用服务端历史为准，避免占位气泡残留；
+            // 但用户已切走回合会话时不抢导航（仅刷新列表）
+            var boundSid = parseInt(this._turnSid || this._turnOriginSid || resumeSessionId, 10) || resumeSessionId;
+            var curSid = parseInt(this.sessionId, 10) || 0;
+            var stillHere = !curSid || curSid === boundSid || curSid === resumeSessionId;
+            if (stillHere) {
+                this.openSession(resumeSessionId);
+            } else {
+                this.loadSessions();
+                this.syncSessionBadge();
+            }
             return;
         }
         this.loadSessions();
+        this._patchLastTurnUsage();
         this.scrollBottom();
         this.$input.focus();
+    };
+
+    /* 回合用量即时回显：流式气泡的 meta 初始只有「Agent」，
+       回合落库后服务端已把 token 估算写进末条助手消息——
+       拉最近历史补一次 meta，不必整会话重载 */
+    AgentChatApp.prototype._patchLastTurnUsage = function () {
+        var self = this;
+        const sid = parseInt(this.sessionId, 10) || 0;
+        if (!sid) return;
+        // 用户已切走回合会话：当前视图的末条消息不属于本回合，跳过用量回显
+        var bound = parseInt(this._turnSid || this._turnOriginSid, 10) || 0;
+        if (bound && sid !== bound) return;
+        apiGet(this.apiBase + '/history?session_id=' + sid + '&limit=50').then(function (res) {
+            const list = (res && res.data && res.data.messages) || [];
+            // 水位对齐：本回合已落库的消息登记 _pollAppendIds 并推进 _lastMsgId，
+            // 否则下一次 poll(after_id) 会把它们当新消息重复追加
+            let maxId = self._lastMsgId || 0;
+            list.forEach(function (m) {
+                const mid = parseInt(m.message_id || 0, 10) || 0;
+                if (mid <= 0) return;
+                self._pollAppendIds = self._pollAppendIds || {};
+                self._pollAppendIds[mid] = true;
+                if (mid > maxId) maxId = mid;
+            });
+            if (maxId > (self._lastMsgId || 0)) self._lastMsgId = maxId;
+            let lastA = null;
+            for (let i = list.length - 1; i >= 0; i--) {
+                const m = list[i];
+                if (m.role !== 'assistant') continue;
+                if ((parseInt(m.input_tokens, 10) || 0) + (parseInt(m.output_tokens, 10) || 0) > 0) { lastA = m; break; }
+            }
+            if (!lastA) return;
+            // 必须是本回合新产生的消息（message_id > 回合开始水位），
+            // 否则失败/取消回合会把上一轮的用量错标到错误气泡上
+            const mark = parseInt(self._turnMsgMark || 0, 10);
+            if (parseInt(lastA.message_id || 0, 10) <= mark) return;
+            // 仅当 DOM 最后一条消息就是助手气泡时回写（mention_reply/事件气泡在其后则跳过）
+            const all = self.$col.querySelectorAll('.ac-msg');
+            const lastDom = all.length ? all[all.length - 1] : null;
+            if (!lastDom || !lastDom.classList.contains('ac-msg-assistant')) return;
+            const metaEl = lastDom.querySelector('.ac-msg-meta');
+            if (!metaEl) return;
+            const txt = (metaEl.textContent || '').trim();
+            if (txt.indexOf('↑') >= 0) return;
+            metaEl.textContent = (txt ? txt + ' · ' : '') + '↑' + self._fmtTok(lastA.input_tokens) + ' ↓' + self._fmtTok(lastA.output_tokens);
+        }).catch(function () {});
     };
 
     AgentChatApp.prototype.tryResumeActiveTask = function () {
@@ -950,9 +4964,10 @@
 
     window.AgentChatModule = {
         mount: function (root) {
-            if (!root || root.__agentChatMounted) return;
+            if (!root || root.__agentChatMounted) return root.__agentChatApp || null;
             root.__agentChatMounted = true;
-            new AgentChatApp(root);
+            root.__agentChatApp = new AgentChatApp(root);
+            return root.__agentChatApp;
         },
     };
 

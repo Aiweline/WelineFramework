@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Agent\Model;
 
 use Weline\Framework\Database\Model;
+use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Database\Schema\Attribute\Col;
 use Weline\Framework\Database\Schema\Attribute\Index;
 use Weline\Framework\Database\Schema\Attribute\Table;
@@ -76,6 +77,7 @@ class AgentChatSession extends Model
     public const CHANNEL_FEISHU = 'feishu';
     public const CHANNEL_TELEGRAM = 'telegram';
     public const CHANNEL_WEBHOOK = 'webhook';
+    public const CHANNEL_AGENT = 'agent'; // 智能体实例会话（项目×角色×agent_code 唯一 worker 会话）
 
     private ?AgentRole $roleModel = null;
 
@@ -116,7 +118,7 @@ class AgentChatSession extends Model
     public function getRole(): ?AgentRole
     {
         if ($this->roleModel === null && $this->getData(self::schema_fields_ROLE_ID)) {
-            $this->roleModel = (new AgentRole())->load($this->getData(self::schema_fields_ROLE_ID));
+            $this->roleModel = (clone ObjectManager::getInstance(AgentRole::class))->load($this->getData(self::schema_fields_ROLE_ID));
         }
         return $this->roleModel;
     }
@@ -142,7 +144,7 @@ class AgentChatSession extends Model
         return $this;
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         $now = time();
         if (!$this->getId()) {
@@ -159,6 +161,7 @@ class AgentChatSession extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

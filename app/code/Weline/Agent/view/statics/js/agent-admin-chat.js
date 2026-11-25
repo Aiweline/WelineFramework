@@ -246,14 +246,7 @@
             });
         }
 
-        if (input) {
-            input.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    sendMessage(event);
-                }
-            });
-        }
+        // Enter 不发送消息：textarea 内 Enter 换行，发送只走提交按钮
 
         var defaultCode = root.getAttribute('data-default-role') || '';
         var defaultBtn = defaultCode

@@ -8,6 +8,7 @@ use Weline\Agent\Model\AgentMemoryNode;
 use Weline\Agent\Model\AgentMemoryEdge;
 use Weline\Agent\Model\AgentChatSession;
 use Weline\Ai\Service\AiService;
+use Weline\Framework\Manager\ObjectManager;
 
 /**
  * 记忆服务
@@ -94,9 +95,9 @@ class MemoryService
         $validMemories = [];
         foreach ($items as $memory) {
             if (!$memory->isExpired() && !$memory->shouldForget()) {
-                // 更新访问计数
-                $memory->incrementAccess();
-                $memory->save();
+                // toModels() 行模型 _primary_key 为空，save() 不会命中行（写入静默丢失）；
+                // 参考TeamDispatchService::interruptTarget范式：按主键重载后再改再存
+                $this->saveAccessedNode($memory);
                 $validMemories[] = $memory;
             }
 
@@ -116,7 +117,9 @@ class MemoryService
         // 简单的关键词搜索
         $memories = $this->memoryNode->reset()
             ->where(AgentMemoryNode::schema_fields_STATUS, AgentMemoryNode::STATUS_ACTIVE)
-            ->whereLike(AgentMemoryNode::schema_fields_NODE_VALUE, "%{$query}%")
+            // 框架无 whereLike() API（魔法 __call 兜底返回 false，链式后续 order() 在 false 上调用即 fatal）；
+            // QueryAst::where(field, value, condition) 第三参支持 'LIKE'（concat_like() 同款写法，已实测通过）
+            ->where(AgentMemoryNode::schema_fields_NODE_VALUE, "%{$query}%", 'LIKE')
             ->order(AgentMemoryNode::schema_fields_IMPORTANCE, 'DESC')
             ->limit($limit)
             ->select()
@@ -127,11 +130,34 @@ class MemoryService
 
         // 更新访问计数
         foreach ($items as $memory) {
-            $memory->incrementAccess();
-            $memory->save();
+            // toModels() 行模型 _primary_key 为空，save() 不会命中行（写入静默丢失）；
+            // 参考TeamDispatchService::interruptTarget范式：按主键重载后再改再存
+            $this->saveAccessedNode($memory);
         }
 
         return $items;
+    }
+
+    /**
+     * 按主键重载记忆节点，应用 incrementAccess() 后落库。
+     *
+     * toModels() 行模型未带主键上下文（_primary_key=''，getId()=0），
+     * 直接 save() 既不 UPDATE 也不 INSERT 且无报错——写入被静默丢弃。
+     * 主键字段为 node_id（AgentMemoryNode::schema_fields_NODE_ID）。
+     */
+    private function saveAccessedNode(AgentMemoryNode $row): void
+    {
+        $nodeId = (int)$row->getData(AgentMemoryNode::schema_fields_NODE_ID);
+        if ($nodeId <= 0) {
+            return;
+        }
+        $fresh = clone ObjectManager::getInstance(AgentMemoryNode::class);
+        $fresh->clearData()->load($nodeId);
+        if (!$fresh->getId()) {
+            return;
+        }
+        $fresh->incrementAccess();
+        $fresh->save();
     }
 
     /**
@@ -213,8 +239,19 @@ class MemoryService
         // 需要 shouldForget()/setData()->save()，必须对象化。
         foreach ($memories->toModels() as $memory) {
             if ($memory->shouldForget()) {
-                $memory->setData(AgentMemoryNode::schema_fields_STATUS, AgentMemoryNode::STATUS_FORGETTING);
-                $memory->save();
+                // toModels() 行模型 _primary_key 为空，save() 不会命中行（写入静默丢失）；
+                // 参考TeamDispatchService::interruptTarget范式：按主键重载后再改再存
+                $nodeId = (int)$memory->getData(AgentMemoryNode::schema_fields_NODE_ID);
+                if ($nodeId <= 0) {
+                    continue;
+                }
+                $fresh = clone ObjectManager::getInstance(AgentMemoryNode::class);
+                $fresh->clearData()->load($nodeId);
+                if (!$fresh->getId()) {
+                    continue;
+                }
+                $fresh->setData(AgentMemoryNode::schema_fields_STATUS, AgentMemoryNode::STATUS_FORGETTING);
+                $fresh->save();
                 $cleaned++;
             }
         }

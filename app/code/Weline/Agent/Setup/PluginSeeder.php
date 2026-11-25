@@ -80,6 +80,27 @@ final class PluginSeeder
                     'required' => ['path'],
                 ],
             ],
+            [
+                'code' => 'browser.ego',
+                'name' => 'ego 浏览器',
+                'description' => '驱动 ego lite 真实浏览器完成网页操作与验收（导航/快照/点击/填写/JS 求值/Chrome 数据导入）。Web 项目验收优先使用本技能。',
+                'class_name' => 'Weline\\Agent\\Skill\\EgoBrowserSkill',
+                'category' => 'browser',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'action' => ['type' => 'string', 'enum' => ['status', 'goto', 'snapshot', 'click', 'fill', 'type', 'evaluate', 'screenshot', 'import_chrome']],
+                        'url' => ['type' => 'string'],
+                        'selector' => ['type' => 'string'],
+                        'text' => ['type' => 'string'],
+                        'script' => ['type' => 'string'],
+                        'profile' => ['type' => 'string'],
+                        'scope' => ['type' => 'string', 'enum' => ['viewport', 'full_page'], 'default' => 'viewport'],
+                        'timeout' => ['type' => 'integer', 'default' => 120],
+                    ],
+                    'required' => ['action'],
+                ],
+            ],
         ];
     }
 
@@ -114,7 +135,7 @@ final class PluginSeeder
                 $skill->setData(AgentSkill::schema_fields_CODE, $row['code']);
                 $skill->setData(AgentSkill::schema_fields_NAME, $row['name']);
                 $skill->setData(AgentSkill::schema_fields_DESCRIPTION, $row['description']);
-                $skill->setData(AgentSkill::schema_fields_CATEGORY, 'knowledge');
+                $skill->setData(AgentSkill::schema_fields_CATEGORY, (string)($row['category'] ?? 'knowledge'));
                 $skill->setData(AgentSkill::schema_fields_CLASS_NAME, $row['class_name']);
                 $skill->setParameters($row['parameters']);
                 $skill->setData(AgentSkill::schema_fields_PERMISSION_REQUIRED, '[]');

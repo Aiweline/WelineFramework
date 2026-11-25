@@ -1,0 +1,541 @@
+<?php
+/**
+ * 团队平台页（Weline_Agent）— 独立全屏应用文档
+ *
+ * 参照 OPS /team：组织（角色层级）/ 项目 / 任务 / 监控 / 流程 五视图。
+ * 与店面布局解耦（同 chat/flow 页模式）：控制器直接 Response::text 输出，
+ * 不经过 theme layout；文末三个 global-region 标记声明「本页自理区域（为空）」。
+ *
+ * @var bool $is_logged_in
+ * @var array $backendUrls 后台管理入口（role/session/flow/monitor）
+ */
+$isLoggedIn = $is_logged_in ?? false;
+$backendUrls = $backendUrls ?? [];
+
+$welineBootHtml = '';
+try {
+    $welineBootHtml = (string)\Weline\Framework\Manager\ObjectManager::getInstance(
+        \Weline\Frontend\Block\Header\Base::class
+    )->render();
+} catch (\Throwable) {
+    $welineBootHtml = '';
+}
+
+$htmlLang = 'zh-Hans';
+try {
+    $locale = \trim((string)\Weline\Framework\Env\WelineEnv::getLang());
+    if ($locale !== '') {
+        $htmlLang = \str_starts_with($locale, 'zh') ? 'zh-Hans' : \str_replace('_', '-', $locale);
+    }
+} catch (\Throwable) {
+}
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$agentVer = '';
+try {
+    $mc = @include dirname(__DIR__, 4) . '/etc/module.php';
+    if (is_array($mc) && !empty($mc['version'])) $agentVer = ' · v' . $mc['version'];
+} catch (\Throwable) {
+}
+?>
+<!doctype html>
+<html lang="<?= $e($htmlLang) ?>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title><?= $e(__('团队', 'Team')) ?> · <?= $e(__('智能体', 'Agent')) ?> · Weline</title>
+<?= $welineBootHtml ?>
+<style>
+:root {
+    --tm-bg: #1c1b1a;
+    --tm-bg-side: #171614;
+    --tm-bg-panel: #262523;
+    --tm-bg-hover: #2d2b28;
+    --tm-bg-input: #232220;
+    --tm-border: #3a3733;
+    --tm-border-soft: #2e2c29;
+    --tm-text: #ece9e4;
+    --tm-text-2: #a8a29a;
+    --tm-text-3: #8a847b;
+    --tm-accent: #d97757;
+    --tm-accent-hover: #e08a68;
+    --tm-accent-soft: rgba(217, 119, 87, .14);
+    --tm-ok: #7fb98a;
+    --tm-err: #e57373;
+    --tm-info: #7fa8c9;
+    --tm-warn: #d9a05b;
+    --tm-radius: 14px;
+    --tm-radius-sm: 9px;
+    --tm-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --tm-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+    background: var(--tm-bg);
+    color: var(--tm-text);
+    font: 14px/1.6 var(--tm-font);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; }
+a { color: var(--tm-accent-hover); text-decoration: none; }
+a:hover { text-decoration: underline; }
+::selection { background: var(--tm-accent-soft); }
+
+.tm-app { display: flex; height: 100vh; }
+
+/* ---------- 侧栏 ---------- */
+.tm-side {
+    width: 240px; min-width: 240px; display: flex; flex-direction: column;
+    background: var(--tm-bg-side); border-right: 1px solid var(--tm-border-soft);
+}
+.tm-brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; }
+.tm-brand-mark {
+    width: 30px; height: 30px; border-radius: 9px; flex: none;
+    background: linear-gradient(135deg, var(--tm-accent), #b85c3e);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 15px; font-weight: 700;
+}
+.tm-brand-name { font-size: 14px; font-weight: 650; letter-spacing: .02em; }
+.tm-brand-sub { font-size: 11px; color: var(--tm-text-3); margin-top: 1px; }
+.tm-nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 12px 10px; }
+.tm-nav a {
+    padding: 8px 12px; border-radius: var(--tm-radius-sm);
+    font-size: 13px; color: var(--tm-text-2); text-decoration: none;
+    transition: background .15s, color .15s;
+}
+.tm-nav a:hover { background: var(--tm-bg-hover); color: var(--tm-text); }
+.tm-nav a.active { background: var(--tm-bg-hover); color: var(--tm-text); }
+.tm-side-foot {
+    margin-top: auto; padding: 10px 14px; border-top: 1px solid var(--tm-border-soft);
+    font-size: 11px; color: var(--tm-text-3);
+}
+.tm-side-foot .tm-foot-links { display: flex; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.tm-side-foot .tm-foot-links a { color: var(--tm-text-3); font-size: 11.5px; }
+.tm-side-foot .tm-foot-links a:hover { color: var(--tm-text); text-decoration: none; }
+.tm-foot-ver { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tm-foot-ver a { color: var(--tm-text-3); font-size: 11.5px; }
+.tm-foot-ver a:hover { color: var(--tm-text); text-decoration: none; }
+
+/* ---------- 主区 ---------- */
+.tm-main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.tm-topbar {
+    display: flex; align-items: center; gap: 10px; padding: 10px 18px;
+    border-bottom: 1px solid var(--tm-border-soft); flex-wrap: wrap;
+}
+.tm-topbar h1 { font-size: 15px; font-weight: 650; }
+.tm-topbar .tm-sub { font-size: 11.5px; color: var(--tm-text-3); }
+.tm-topbar-spacer { flex: 1; }
+.tm-topbar-group { display: flex; gap: 6px; align-items: center; }
+.tm-btn {
+    border: 1px solid var(--tm-border); background: var(--tm-bg-panel); color: var(--tm-text-2);
+    font-size: 12.5px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    transition: border-color .15s, color .15s, background .15s;
+}
+.tm-btn:hover { color: var(--tm-text); border-color: var(--tm-accent); }
+.tm-btn.primary { border-color: var(--tm-accent); color: var(--tm-accent); }
+.tm-btn.primary:hover { background: var(--tm-accent-soft); }
+.tm-btn.sm { padding: 3px 10px; font-size: 12px; }
+.tm-btn:disabled { opacity: .45; cursor: not-allowed; }
+.tm-badge {
+    display: inline-block; padding: 1px 9px; border-radius: 20px; font-size: 11.5px;
+    border: 1px solid var(--tm-border); color: var(--tm-text-2); background: var(--tm-bg-side);
+    white-space: nowrap;
+}
+.tm-badge.ok { color: var(--tm-ok); border-color: rgba(127,185,138,.4); }
+.tm-badge.warn { color: var(--tm-warn); border-color: rgba(217,160,91,.4); }
+.tm-badge.err { color: var(--tm-err); border-color: rgba(229,115,115,.4); }
+.tm-badge.info { color: var(--tm-info); border-color: rgba(127,168,201,.4); }
+
+/* ---------- Tabs ---------- */
+.tm-tabs {
+    display: flex; gap: 2px; padding: 0 18px;
+    border-bottom: 1px solid var(--tm-border-soft); overflow-x: auto;
+}
+.tm-tab {
+    padding: 10px 14px; font-size: 13px; color: var(--tm-text-3); cursor: pointer;
+    border-bottom: 2px solid transparent; white-space: nowrap; user-select: none;
+}
+.tm-tab:hover { color: var(--tm-text-2); }
+.tm-tab.active { color: var(--tm-text); border-bottom-color: var(--tm-accent); font-weight: 600; }
+
+/* ---------- 视图 ---------- */
+.tm-view { flex: 1; overflow-y: auto; display: none; }
+.tm-view.active { display: block; }
+.tm-view-in { max-width: 1080px; margin: 0 auto; padding: 18px 18px 60px; }
+.tm-card {
+    border: 1px solid var(--tm-border); border-radius: 12px;
+    background: var(--tm-bg-panel); margin-bottom: 14px; overflow: hidden;
+}
+.tm-card-h {
+    padding: 10px 14px; border-bottom: 1px solid var(--tm-border-soft);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-weight: 600; font-size: 13px;
+}
+.tm-card-h .tm-hint { font-weight: 400; font-size: 11.5px; color: var(--tm-text-3); }
+.tm-card-b { padding: 12px 14px; }
+.tm-msg { font-size: 12.5px; color: var(--tm-text-3); min-height: 18px; margin: 8px 0; }
+.tm-msg.err { color: var(--tm-err); white-space: pre-wrap; }
+.tm-empty { padding: 28px 0; text-align: center; color: var(--tm-text-3); font-size: 13px; }
+
+/* ---------- 表格 ---------- */
+.tm-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tm-table th, .tm-table td {
+    text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--tm-border-soft);
+    vertical-align: top;
+}
+.tm-table th { color: var(--tm-text-3); font-weight: 550; font-size: 11.5px; white-space: nowrap; }
+.tm-table tr:last-child td { border-bottom: none; }
+.tm-table tr.clickable { cursor: pointer; }
+.tm-table tr.clickable:hover td { background: var(--tm-bg-hover); }
+.tm-table .tm-actions { white-space: nowrap; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tm-mono { font-family: var(--tm-mono); font-size: 11px; color: var(--tm-text-3); }
+
+/* ---------- 组织树 ---------- */
+.tm-org { display: flex; flex-direction: column; gap: 8px; }
+.tm-org-node {
+    border: 1px solid var(--tm-border-soft); border-radius: var(--tm-radius-sm);
+    background: var(--tm-bg-panel); overflow: hidden;
+}
+.tm-org-row {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer;
+}
+.tm-org-row:hover { background: var(--tm-bg-hover); }
+.tm-org-ico {
+    width: 28px; height: 28px; border-radius: 8px; flex: none;
+    background: var(--tm-bg-hover); border: 1px solid var(--tm-border-soft);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: var(--tm-accent);
+}
+.tm-org-main { flex: 1; min-width: 0; }
+.tm-org-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tm-org-code { font-family: var(--tm-mono); font-size: 11px; color: var(--tm-text-3); }
+.tm-org-desc { font-size: 11.5px; color: var(--tm-text-3); margin-top: 1px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-org-children { margin-left: 22px; padding-left: 14px; border-left: 1px solid var(--tm-border-soft);
+    display: flex; flex-direction: column; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+.tm-org-detail {
+    display: none; padding: 10px 14px; border-top: 1px dashed var(--tm-border-soft);
+    font-size: 12px; color: var(--tm-text-2); line-height: 1.7;
+}
+.tm-org-detail.open { display: block; }
+.tm-org-detail .tm-kv { display: grid; grid-template-columns: 92px 1fr; gap: 3px 10px; }
+.tm-org-detail .tm-k { color: var(--tm-text-3); }
+
+/* ---------- 统计卡 ---------- */
+.tm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tm-stat {
+    border: 1px solid var(--tm-border-soft); border-radius: 12px;
+    background: var(--tm-bg-panel); padding: 12px 14px;
+}
+.tm-stat .k { font-size: 11px; color: var(--tm-text-3); margin-bottom: 4px; }
+.tm-stat .v { font-size: 20px; font-weight: 650; }
+.tm-stat .s { font-size: 11px; color: var(--tm-text-3); margin-top: 3px; }
+
+/* ---------- 表单控件 ---------- */
+.tm-input, .tm-select {
+    border: 1px solid var(--tm-border); border-radius: 8px;
+    background: var(--tm-bg-input); padding: 6px 10px; font-size: 12.5px;
+    color: var(--tm-text); font-family: inherit; max-width: 100%;
+}
+.tm-input:focus, .tm-select:focus { outline: none; border-color: var(--tm-accent); }
+.tm-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.tm-role-ops { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.tm-btn.danger { color: var(--tm-err); }
+.tm-btn.danger:hover { border-color: var(--tm-err); background: rgba(229,115,115,.08); }
+.tm-modal-overlay {
+    position: fixed; inset: 0; z-index: 200; background: rgba(10,14,20,.55);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.tm-modal {
+    width: min(680px, 100%); max-height: 88vh; overflow-y: auto;
+    background: var(--tm-bg, #141a24); border: 1px solid var(--tm-border, #2a3444);
+    border-radius: 12px; padding: 18px 20px; box-shadow: 0 18px 50px rgba(0,0,0,.4);
+}
+.tm-modal-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+.tm-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 14px; }
+.tm-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.tm-field-label { font-size: 11.5px; color: var(--tm-text-3); }
+.tm-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.tm-skill-box {
+    display: flex; flex-wrap: wrap; gap: 6px 12px; max-height: 130px; overflow-y: auto;
+    border: 1px solid var(--tm-border, #2a3444); border-radius: 8px; padding: 8px 10px;
+}
+.tm-skill-item { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--tm-text-2); cursor: pointer; }
+
+/* ---------- 移动端抽屉 ---------- */
+.tm-menu-btn {
+    display: none; position: absolute; top: 10px; left: 10px; z-index: 70;
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--tm-border);
+    background: var(--tm-bg-panel); color: var(--tm-text); cursor: pointer;
+    align-items: center; justify-content: center;
+}
+.tm-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 55;
+}
+@media (max-width: 860px) {
+    .tm-menu-btn { display: inline-flex; }
+    .tm-backdrop.show { display: block; }
+    .tm-side {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+        transform: translateX(-105%); transition: transform .2s ease;
+        box-shadow: 0 0 40px rgba(0,0,0,.4);
+    }
+    .tm-side.open { transform: translateX(0); }
+    .tm-topbar { padding-left: 52px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<!--data-weline-global-region:head--><!--data-weline-global-region:body_open--><!--data-weline-global-region:body_end-->
+
+<div class="tm-app" id="agentTeamApp" data-weline-load="agentTeam">
+    <button type="button" class="tm-menu-btn" id="tmMenuBtn" aria-label="<?= $e(__('菜单', 'Menu')) ?>">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+    </button>
+    <div class="tm-backdrop" id="tmBackdrop"></div>
+
+    <aside class="tm-side" id="tmSide">
+        <div class="tm-brand">
+            <div class="tm-brand-mark">W</div>
+            <div>
+                <div class="tm-brand-name"><?= $e(__('智能体', 'Agent')) ?></div>
+                <div class="tm-brand-sub">Weline Agent</div>
+            </div>
+        </div>
+        <nav class="tm-nav">
+            <a href="/agent/frontend/chat"><?= $e(__('聊天', 'Chat')) ?></a>
+            <a href="/agent/frontend/team" class="active"><?= $e(__('团队', 'Team')) ?></a>
+            <a href="/agent/frontend/flow"><?= $e(__('流程编排', 'Flows')) ?></a>
+        </nav>
+        <div class="tm-side-foot">
+            <?php if ($isLoggedIn): ?>
+            <div class="tm-foot-links">
+                <a href="/ai/frontend/center"><?= $e(__('个人中心', 'Account')) ?></a>
+                <a href="/customer/account/logout"><?= $e(__('退出登录', 'Sign out')) ?></a>
+            </div>
+            <?php endif; ?>
+            <div class="tm-foot-ver">
+                <span>Weline_Agent<?= $e($agentVer) ?></span>
+                <a href="/ai/frontend/download" target="_blank" rel="noopener"><?= $e(__('下载桌面版', 'Desktop')) ?></a>
+            </div>
+        </div>
+    </aside>
+
+    <main class="tm-main">
+        <div class="tm-topbar">
+            <h1><?= $e(__('团队平台', 'Team platform')) ?></h1>
+            <div class="tm-topbar-spacer"></div>
+            <div class="tm-topbar-group" title="<?= $e(__('跳转到后台管理端（新窗口）', 'Open admin backend (new window)')) ?>">
+                <?php if (!empty($backendUrls['role'])): ?>
+                <a class="tm-btn sm" href="<?= $e($backendUrls['role']) ?>" target="_blank" rel="noopener"><?= $e(__('后台·角色', 'Admin·Roles')) ?> ↗</a>
+                <?php endif; ?>
+                <?php if (!empty($backendUrls['monitor'])): ?>
+                <a class="tm-btn sm" href="<?= $e($backendUrls['monitor']) ?>" target="_blank" rel="noopener"><?= $e(__('后台·监控', 'Admin·Monitor')) ?> ↗</a>
+                <?php endif; ?>
+            </div>
+            <button type="button" class="tm-btn" id="tmRefresh"><?= $e(__('刷新', 'Refresh')) ?></button>
+        </div>
+
+        <div class="tm-tabs" id="tmTabs">
+            <div class="tm-tab active" data-view="org"><?= $e(__('组织', 'Org')) ?></div>
+            <div class="tm-tab" data-view="roles"><?= $e(__('角色管理', 'Roles')) ?></div>
+            <div class="tm-tab" data-view="projects"><?= $e(__('项目', 'Projects')) ?></div>
+            <div class="tm-tab" data-view="tasks"><?= $e(__('任务', 'Tasks')) ?></div>
+            <div class="tm-tab" data-view="monitor"><?= $e(__('监控', 'Monitor')) ?></div>
+            <div class="tm-tab" data-view="flows"><?= $e(__('流程', 'Flows')) ?></div>
+            <div class="tm-tab" data-view="deliverables"><?= $e(__('产出', 'Deliverables')) ?></div>
+        </div>
+
+        <!-- 组织 -->
+        <section class="tm-view active" id="tmViewOrg" weline-code="team.org.section">
+            <div class="tm-view-in">
+                <div class="tm-msg" id="orgMsg"></div>
+                <div class="tm-org" id="orgTree"></div>
+            </div>
+        </section>
+
+        <!-- 角色管理 -->
+        <section class="tm-view" id="tmViewRoles" weline-code="team.roles.section">
+            <div class="tm-view-in">
+                <div class="tm-toolbar">
+                    <select id="roleProjectFilter" class="tm-input">
+                        <option value=""><?= $e(__('全部项目', 'All projects')) ?></option>
+                        <option value="0"><?= $e(__('全局角色', 'Global')) ?></option>
+                    </select>
+                    <button type="button" class="tm-btn primary" id="roleNewBtn"><?= $e(__('＋ 新建角色', '+ New role')) ?></button>
+                    <span class="tm-hint" id="roleMsg"></span>
+                </div>
+                <div id="roleList"></div>
+            </div>
+        </section>
+
+        <!-- 项目 -->
+        <section class="tm-view" id="tmViewProjects" weline-code="team.projects.section">
+            <div class="tm-view-in">
+                <div class="tm-msg" id="projMsg"></div>
+                <div id="projList"></div>
+                <div id="projDetail" hidden></div>
+            </div>
+        </section>
+
+        <!-- 任务 -->
+        <section class="tm-view" id="tmViewTasks" weline-code="team.tasks.section">
+            <div class="tm-view-in">
+                <div class="tm-toolbar">
+                    <select class="tm-select" id="taskProject"></select>
+                    <select class="tm-select" id="taskStatus">
+                        <option value=""><?= $e(__('全部状态', 'All statuses')) ?></option>
+                        <option value="queued"><?= $e(__('排队中', 'Queued')) ?></option>
+                        <option value="running"><?= $e(__('运行中', 'Running')) ?></option>
+                        <option value="awaiting_approval"><?= $e(__('待审批', 'Awaiting approval')) ?></option>
+                        <option value="done"><?= $e(__('已完成', 'Done')) ?></option>
+                        <option value="failed"><?= $e(__('失败', 'Failed')) ?></option>
+                        <option value="cancelled"><?= $e(__('已取消', 'Cancelled')) ?></option>
+                    </select>
+                    <button type="button" class="tm-btn" id="taskReload"><?= $e('刷新', 'Refresh') ?></button>
+                </div>
+                <div class="tm-msg" id="taskMsg"></div>
+                <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
+                    <thead><tr>
+                        <th>ID</th><th><?= $e('项目', 'Project') ?></th><th><?= $e('指派', 'Assignee') ?></th>
+                        <th><?= $e('任务', 'Task') ?></th><th><?= $e('状态', 'Status') ?></th>
+                        <th><?= $e('创建', 'Created') ?></th><th></th>
+                    </tr></thead>
+                    <tbody id="taskRows"></tbody>
+                </table></div></div>
+            </div>
+        </section>
+
+        <!-- 监控 -->
+        <section class="tm-view" id="tmViewMonitor" weline-code="team.monitor.section">
+            <div class="tm-view-in">
+                <div class="tm-toolbar">
+                    <select class="tm-select" id="monDays">
+                        <option value="1"><?= $e('今天', 'Today') ?></option>
+                        <option value="7" selected><?= $e('近 7 天', 'Last 7 days') ?></option>
+                        <option value="30"><?= $e('近 30 天', 'Last 30 days') ?></option>
+                    </select>
+                    <button type="button" class="tm-btn" id="monReload"><?= $e('刷新', 'Refresh') ?></button>
+                </div>
+                <div class="tm-msg" id="monMsg"></div>
+                <div class="tm-cards" id="monCards"></div>
+                <div class="tm-card">
+                    <div class="tm-card-h"><?= $e('项目矩阵', 'Projects') ?><span class="tm-hint"><?= $e('按项目聚合消耗与活跃度', 'Usage & activity per project') ?></span></div>
+                    <div class="tm-card-b" style="padding:0"><table class="tm-table">
+                        <thead><tr><th><?= $e('项目', 'Project') ?></th><th><?= $e('调用', 'Calls') ?></th><th><?= $e('失败', 'Failed') ?></th><th><?= $e('tokens', 'Tokens') ?></th><th><?= $e('成本', 'Cost') ?></th><th><?= $e('失败率', 'Fail %') ?></th></tr></thead>
+                        <tbody id="monProjects"></tbody>
+                    </table></div>
+                </div>
+                <div class="tm-card">
+                    <div class="tm-card-h"><?= $e('角色矩阵', 'Roles') ?><span class="tm-hint"><?= $e('按角色聚合消耗与活跃度', 'Usage & activity per role') ?></span></div>
+                    <div class="tm-card-b" style="padding:0"><table class="tm-table">
+                        <thead><tr><th><?= $e('角色', 'Role') ?></th><th><?= $e('调用', 'Calls') ?></th><th><?= $e('失败', 'Failed') ?></th><th><?= $e('tokens', 'Tokens') ?></th><th><?= $e('成本', 'Cost') ?></th><th><?= $e('失败率', 'Fail %') ?></th></tr></thead>
+                        <tbody id="monRoles"></tbody>
+                    </table></div>
+                </div>
+                <div class="tm-card">
+                    <div class="tm-card-h"><?= $e('最近轨迹', 'Recent traces') ?></div>
+                    <div class="tm-card-b" style="padding:0"><table class="tm-table">
+                        <thead><tr><th><?= $e('时间', 'Time') ?></th><th><?= $e('类型', 'Kind') ?></th><th><?= $e('摘要', 'Summary') ?></th><th><?= $e('tokens', 'Tokens') ?></th><th><?= $e('成本', 'Cost') ?></th><th><?= $e('耗时', 'Dur') ?></th></tr></thead>
+                        <tbody id="monTraces"></tbody>
+                    </table></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 流程 -->
+        <section class="tm-view" id="tmViewFlows" weline-code="team.flows.section">
+            <div class="tm-view-in">
+                <div class="tm-msg" id="flowMsg"></div>
+                <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
+                    <thead><tr>
+                        <th>ID</th><th><?= $e('名称', 'Name') ?></th><th><?= $e('项目', 'Project') ?></th>
+                        <th><?= $e('状态', 'Status') ?></th><th>v</th><th><?= $e('更新', 'Updated') ?></th><th></th>
+                    </tr></thead>
+                    <tbody id="flowRows"></tbody>
+                </table></div></div>
+            </div>
+        </section>
+
+        <!-- 产出 -->
+        <section class="tm-view" id="tmViewDeliverables" weline-code="team.deliverables.section">
+            <div class="tm-view-in">
+                <div class="tm-toolbar">
+                    <select class="tm-select" id="dlvProject"></select>
+                    <select class="tm-select" id="dlvStatus">
+                        <option value=""><?= $e(__('全部状态', 'All statuses')) ?></option>
+                        <option value="draft"><?= $e(__('草稿', 'Draft')) ?></option>
+                        <option value="review"><?= $e(__('待审核', 'Review')) ?></option>
+                        <option value="approved"><?= $e(__('已通过', 'Approved')) ?></option>
+                        <option value="published"><?= $e(__('已发布', 'Published')) ?></option>
+                        <option value="archived"><?= $e(__('已归档', 'Archived')) ?></option>
+                    </select>
+                    <button type="button" class="tm-btn" id="dlvReload"><?= $e('刷新', 'Refresh') ?></button>
+                </div>
+                <div class="tm-msg" id="dlvMsg"></div>
+                <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
+                    <thead><tr>
+                        <th>ID</th><th><?= $e('名称', 'Name') ?></th><th><?= $e('类型', 'Type') ?></th>
+                        <th><?= $e('状态', 'Status') ?></th><th><?= $e('来源', 'Ref') ?></th>
+                        <th><?= $e('创建', 'Created') ?></th><th></th>
+                    </tr></thead>
+                    <tbody id="dlvRows"></tbody>
+                </table></div></div>
+                <div id="dlvDetail" hidden></div>
+            </div>
+        </section>
+    </main>
+</div>
+
+<script type="application/json" id="agent-team-config"><?php
+echo json_encode([
+    'apiBase' => '/agent/api/v1/team',
+    'taskApi' => '/agent/api/v1/task',
+    'monitorApi' => '/agent/api/v1/monitor',
+    'flowApi' => '/agent/api/v1/flow',
+    'deliverableApi' => '/agent/api/v1/deliverable',
+    'roleApi' => '/agent/api/v1/role',
+    'flowUrl' => '/agent/frontend/flow',
+    'chatUrl' => '/agent/frontend/chat',
+    'i18n' => [
+        'loading' => __('加载中…', 'Loading…'),
+        'loadFailed' => __('加载失败：', 'Load failed: '),
+        'noData' => __('暂无数据', 'No data'),
+        'approve' => __('批准', 'Approve'),
+        'reject' => __('拒绝', 'Reject'),
+        'openFlow' => __('打开编排', 'Open flow'),
+        'backToChat' => __('去对话', 'Open chat'),
+        'projectDetail' => __('项目明细', 'Project detail'),
+        'sessions' => __('会话', 'Sessions'),
+        'tasks' => __('任务', 'Tasks'),
+        'flows' => __('流程', 'Flows'),
+    ],
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+?></script>
+<script>
+(function () {
+    var side = document.getElementById('tmSide');
+    var backdrop = document.getElementById('tmBackdrop');
+    var btn = document.getElementById('tmMenuBtn');
+    if (!side || !btn) return;
+    function close() { side.classList.remove('open'); if (backdrop) backdrop.classList.remove('show'); }
+    function open() { side.classList.add('open'); if (backdrop) backdrop.classList.add('show'); }
+    btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        side.classList.contains('open') ? close() : open();
+    });
+    if (backdrop) backdrop.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    side.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', close); });
+    window.addEventListener('resize', function () {
+        if (window.innerWidth > 860) close();
+    });
+})();
+</script>
+</body>
+</html>

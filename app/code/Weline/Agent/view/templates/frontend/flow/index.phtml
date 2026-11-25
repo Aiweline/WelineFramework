@@ -4,7 +4,10 @@
  *
  * 与店面布局解耦（同 chat 页契约）：不经过 theme layout，文末
  * global-region 标记向响应级注入器声明「本页区域为空」。
+ *
+ * @var bool $is_logged_in
  */
+$isLoggedIn = $is_logged_in ?? false;
 $welineBootHtml = '';
 try {
     $welineBootHtml = (string)\Weline\Framework\Manager\ObjectManager::getInstance(
@@ -22,6 +25,12 @@ try {
 } catch (\Throwable) {
 }
 $e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$agentVer = '';
+try {
+    $mc = @include dirname(__DIR__, 4) . '/etc/module.php';
+    if (is_array($mc) && !empty($mc['version'])) $agentVer = ' · v' . $mc['version'];
+} catch (\Throwable) {
+}
 ?>
 <!doctype html>
 <html lang="<?= $e($htmlLang) ?>">
@@ -42,7 +51,7 @@ $e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | EN
     --af-border-soft: #2e2c29;
     --af-text: #ece9e4;
     --af-text-2: #a8a29a;
-    --af-text-3: #6f6a63;
+    --af-text-3: #8a847b;
     --af-accent: #d97757;
     --af-accent-hover: #e08a68;
     --af-accent-soft: rgba(217, 119, 87, .14);
@@ -103,20 +112,40 @@ button { font-family: inherit; }
 .af-nav a.active { background: var(--af-bg-hover); color: var(--af-text); border-color: var(--af-border-soft); }
 .af-side-label { padding: 10px 18px 6px; font-size: 11px; color: var(--af-text-3); letter-spacing: .06em; text-transform: uppercase; }
 .af-flows { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+.af-flow-filter-wrap { padding: 0 12px 8px; flex: none; }
+.af-flow-filter {
+    width: 100%; background: var(--af-bg-input); border: 1px solid var(--af-border-soft);
+    border-radius: var(--af-radius-sm, 8px); color: var(--af-text);
+    font-size: 12px; font-family: inherit; padding: 6px 10px; outline: none; box-sizing: border-box;
+}
+.af-flow-filter:focus { border-color: var(--af-border); }
+.af-flow-filter::placeholder { color: var(--af-text-3); }
 .af-flows::-webkit-scrollbar { width: 8px; }
 .af-flows::-webkit-scrollbar-thumb { background: #3d3a36; border-radius: 4px; }
+.af-flow-group {
+    font-size: 11px; font-weight: 600; color: var(--af-text-3);
+    padding: 10px 12px 4px; letter-spacing: .02em;
+}
 .af-flow-item {
-    padding: 9px 10px; border-radius: var(--af-radius-sm); cursor: pointer;
+    position: relative;
+    padding: 9px 10px 9px 12px; border-radius: var(--af-radius-sm); cursor: pointer;
     font-size: 13px; color: var(--af-text-2); margin-bottom: 1px;
     border-left: 2px solid transparent; transition: background .12s, color .12s;
 }
 .af-flow-item:hover { background: var(--af-bg-hover); color: var(--af-text); }
 .af-flow-item.active { background: var(--af-bg-hover); color: var(--af-text); border-left-color: var(--af-accent); }
 .af-flow-item .af-flow-meta { font-size: 11px; color: var(--af-text-3); margin-top: 2px; }
+.af-flow-item > div:first-child { padding-right: 18px; }
 .af-side-foot { padding: 10px 14px; border-top: 1px solid var(--af-border-soft); font-size: 11px; color: var(--af-text-3); }
+.af-foot-links { display: flex; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.af-foot-links a { color: var(--af-text-3); font-size: 11.5px; }
+.af-foot-links a:hover { color: var(--af-text); text-decoration: none; }
+.af-foot-ver { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.af-foot-ver a { color: var(--af-text-3); font-size: 11.5px; }
+.af-foot-ver a:hover { color: var(--af-text); text-decoration: none; }
 
 /* ---------- 画布 ---------- */
-.af-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.af-main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .af-toolbar {
     display: flex; align-items: center; gap: 10px; padding: 12px 20px;
     border-bottom: 1px solid var(--af-border-soft); flex-wrap: wrap;
@@ -176,6 +205,10 @@ button { font-family: inherit; }
     transition: border-color .15s, box-shadow .15s;
 }
 .af-nodebox:hover { border-color: #4a4641; }
+.af-nodebox.is-chatbound {
+    border-color: var(--af-accent);
+    box-shadow: 0 0 0 1px var(--af-accent), 0 4px 18px rgba(217,119,87,.25);
+}
 .af-nodebox.is-dragging { cursor: grabbing; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 .af-nodebox.is-open { width: 300px; cursor: default; }
 .af-nodebox-head { display: flex; align-items: center; gap: 9px; }
@@ -194,6 +227,15 @@ button { font-family: inherit; }
 .af-nodebox-status.run { color: var(--af-warn); }
 .af-nodebox-status.done { color: var(--af-ok); }
 .af-nodebox-status.err { color: var(--af-err); }
+.af-node-anomaly { font-size: 10.5px; color: transparent; flex: none; }
+.af-node-anomaly.on {
+    color: var(--af-err); font-weight: 700; cursor: help;
+    animation: af-anomaly-pulse 1.6s ease-in-out infinite;
+}
+@keyframes af-anomaly-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .55; }
+}
 .af-nodebox-caret { color: var(--af-text-3); font-size: 11px; flex: none; }
 .af-nodebox-preview {
     margin-top: 8px; font-size: 11.5px; color: var(--af-text-3); line-height: 1.5;
@@ -276,6 +318,8 @@ button { font-family: inherit; }
 .af-log .lg-err { color: var(--af-err); }
 .af-log .lg-warn { color: var(--af-warn); }
 .af-log .lg-info { color: var(--af-info); }
+.af-log .lg-live { color: var(--af-text); opacity: .85; }
+.af-log .lg-think { color: var(--af-text-3); font-style: italic; }
 .af-runs {
     max-width: 980px; margin: 10px auto 0; display: flex; gap: 6px; flex-wrap: wrap;
 }
@@ -289,13 +333,276 @@ button { font-family: inherit; }
 .af-run-chip .st-failed { color: var(--af-err); }
 .af-run-chip .st-running, .af-run-chip .st-queued { color: var(--af-warn); }
 
+/* 移动端抽屉菜单（参照 OPS #sidebar/#menu-btn：汉堡钮召出侧栏） */
+.af-menu-btn {
+    display: none; position: absolute; top: 10px; left: 10px; z-index: 70;
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--af-border);
+    background: var(--af-bg-panel); color: var(--af-text); cursor: pointer;
+    align-items: center; justify-content: center;
+}
+.af-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 55;
+}
+.af-backdrop.show { display: block; }
 @media (max-width: 900px) {
-    .af-side { display: none; }
+    .af-menu-btn { display: inline-flex; }
+    .af-side {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+        transform: translateX(-105%); transition: transform .2s ease;
+        box-shadow: 0 0 40px rgba(0,0,0,.4);
+    }
+    .af-side.open { transform: translateX(0); }
+    .af-toolbar { padding-left: 52px; }
     .af-name { width: 150px; }
     .af-desc { width: 130px; }
 }
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
+}
+
+/* ---------- 节点 AI 操作条 ---------- */
+.af-node-ai { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.af-node-ai button {
+    font-size: 10.5px; padding: 4px 9px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--af-border-soft); background: transparent; color: var(--af-text-2);
+    white-space: nowrap;
+}
+.af-node-ai button:hover:not(:disabled) { border-color: var(--af-accent); color: var(--af-accent); }
+.af-node-ai button:disabled { opacity: .4; cursor: default; }
+.af-node-ai button.af-ai-opt { color: var(--af-accent); border-color: rgba(217,119,87,.4); }
+.af-node-ai button.af-ai-assist { color: var(--af-info); border-color: rgba(127,168,201,.4); }
+
+/* ---------- 画布更新提示 ---------- */
+.af-canvas-stale {
+    position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%);
+    z-index: 75; padding: 8px 16px; border-radius: 999px; cursor: pointer;
+    background: var(--af-bg-panel); border: 1px solid var(--af-accent);
+    color: var(--af-text); font-size: 12.5px; box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    display: none;
+}
+.af-canvas-stale.show { display: block; }
+.af-canvas-stale:hover { background: var(--af-bg-hover); }
+
+/* ---------- 画布聊天抽屉 ---------- */
+.af-chat {
+    position: fixed; top: 0; right: 0; bottom: 0; width: 400px; max-width: 94vw;
+    z-index: 80; display: flex; flex-direction: column;
+    background: var(--af-bg-side); border-left: 1px solid var(--af-border);
+    box-shadow: -12px 0 40px rgba(0,0,0,.45);
+    transform: translateX(102%); transition: transform .22s ease;
+}
+.af-chat.open { transform: translateX(0); }
+.af-chat-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 14px; border-bottom: 1px solid var(--af-border-soft); flex: none;
+}
+.af-chat-title { font-size: 13px; font-weight: 650; flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.af-chat-mode {
+    font-size: 10.5px; padding: 2px 8px; border-radius: 999px; flex: none;
+    border: 1px solid var(--af-border-soft); color: var(--af-text-3);
+}
+.af-chat-mode[data-m="build"] { color: var(--af-accent); border-color: rgba(217,119,87,.45); }
+.af-chat-mode[data-m="assist"] { color: var(--af-info); border-color: rgba(127,168,201,.45); }
+.af-chat-mode[data-m="task"] { color: var(--af-ok); border-color: rgba(127,185,138,.45); }
+.af-chat-mode[data-m="dispatch"] { color: var(--af-warn); border-color: rgba(217,178,95,.45); }
+.af-chat-mode[data-m="optimize"] { color: var(--af-accent-hover); border-color: rgba(224,138,104,.45); }
+.af-chat-iconbtn {
+    width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--af-border-soft);
+    background: transparent; color: var(--af-text-2); cursor: pointer; font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+.af-chat-iconbtn:hover { border-color: var(--af-border); color: var(--af-text); }
+.af-chat-msgs {
+    flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+}
+.af-chat-msgs::-webkit-scrollbar { width: 8px; }
+.af-chat-msgs::-webkit-scrollbar-thumb { background: #3d3a36; border-radius: 4px; }
+.af-chat-msg {
+    max-width: 94%; padding: 9px 12px; border-radius: 12px;
+    font-size: 12.8px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+}
+.af-chat-msg.user { align-self: flex-end; background: var(--af-accent); color: #fff; border-bottom-right-radius: 4px; }
+.af-chat-msg.assistant { align-self: flex-start; background: var(--af-bg-panel); border: 1px solid var(--af-border-soft); border-bottom-left-radius: 4px; }
+.af-chat-msg.system { align-self: center; background: transparent; color: var(--af-text-3); font-size: 11.5px; padding: 2px 8px; }
+.af-chat-msg .af-chat-meta { font-size: 10.5px; color: var(--af-text-3); margin-top: 5px; }
+.af-chat-msg.user .af-chat-meta { color: rgba(255,255,255,.65); }
+.af-chat-msg.streaming::after {
+    content: '▍'; color: var(--af-accent); animation: afBlink 1s steps(1) infinite;
+}
+@keyframes afBlink { 50% { opacity: 0; } }
+.af-chat-proc {
+    display: flex; flex-direction: column; gap: 4px;
+    align-self: stretch; max-width: 94%;
+}
+.af-proc-line {
+    font-size: 11px; line-height: 1.5; color: var(--af-text-3);
+    padding: 2px 8px; border-left: 2px solid var(--af-border-soft);
+    word-break: break-word;
+}
+.af-proc-line.pending { font-style: italic; opacity: .8; }
+.af-proc-line.tool { color: var(--af-info); }
+.af-proc-line.ok { color: var(--af-ok); }
+.af-proc-line.err { color: var(--af-err); }
+.af-proc-line.info { color: var(--af-text-3); }
+.af-chat-thinking {
+    border: 1px dashed var(--af-border-soft); border-radius: 8px;
+    padding: 6px 10px; background: rgba(255,255,255,.015);
+}
+.af-think-label { font-size: 10.5px; color: var(--af-text-3); margin-bottom: 3px; letter-spacing: .04em; }
+.af-think-body {
+    font-size: 11.5px; color: var(--af-text-3); line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 180px; overflow-y: auto;
+}
+.af-chat-input-row {
+    display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--af-border-soft); flex: none;
+}
+.af-chat-input-row textarea {
+    flex: 1; min-height: 42px; max-height: 140px; resize: none;
+    background: var(--af-bg-input); border: 1px solid var(--af-border-soft);
+    border-radius: var(--af-radius-sm); color: var(--af-text);
+    font: 13px/1.6 var(--af-font); padding: 10px 12px; outline: none;
+}
+.af-chat-input-row textarea:focus { border-color: var(--af-border); }
+.af-chat-send {
+    padding: 0 16px; border: none; border-radius: var(--af-radius-sm); cursor: pointer;
+    background: var(--af-accent); color: #fff; font-size: 13px; font-weight: 600; flex: none;
+}
+.af-chat-send:hover:not(:disabled) { background: var(--af-accent-hover); }
+.af-chat-send:disabled { opacity: .45; cursor: not-allowed; }
+.af-chat-mic {
+    flex: none; width: 42px; border: 1px solid var(--af-border-soft);
+    background: var(--af-bg-input); color: var(--af-text);
+    border-radius: var(--af-radius-sm); font-size: 15px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+}
+.af-chat-mic:hover { border-color: var(--af-border); }
+.af-chat-mic.recording {
+    border-color: var(--af-err); color: var(--af-err);
+    animation: afMicPulse 1s ease-in-out infinite;
+}
+@keyframes afMicPulse { 50% { opacity: .5; } }
+.af-chat-hint { padding: 0 14px 10px; font-size: 11px; color: var(--af-text-3); flex: none; }
+.af-chat-modelbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 14px 8px; flex: none;
+}
+.af-chat-modelbar-label { font-size: 11px; color: var(--af-text-3); flex: none; }
+.af-chat-modelbar select {
+    flex: 1; min-width: 0; background: var(--af-bg-input);
+    border: 1px solid var(--af-border-soft); border-radius: var(--af-radius-sm);
+    color: var(--af-text); font: 12px var(--af-font); padding: 6px 9px; outline: none;
+}
+.af-chat-modelbar select:focus { border-color: var(--af-border); }
+@media (max-width: 900px) {
+    .af-chat { width: 100%; max-width: 100%; }
+}
+
+/* ---------- 流程列表统计行 + 手风琴运行记录 ---------- */
+.af-flow-stats {
+    display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 4px;
+    font-size: 10.5px; color: var(--af-text-3); align-items: center;
+}
+.af-stat-link {
+    color: var(--af-text-2); cursor: pointer;
+    border-bottom: 1px dashed var(--af-border); padding-bottom: 1px;
+}
+.af-stat-link:hover { color: var(--af-accent); border-bottom-color: var(--af-accent); }
+.af-acc-caret {
+    position: absolute; right: 9px; top: 9px; color: var(--af-text-3);
+    font-size: 10px; transition: transform .15s; pointer-events: none;
+}
+.af-flow-del {
+    position: absolute; right: 24px; top: 7px; color: var(--af-text-3);
+    font-size: 11px; cursor: pointer; padding: 1px 4px; border-radius: 5px;
+    opacity: 0; transition: opacity .12s;
+}
+.af-flow-item:hover .af-flow-del { opacity: 1; }
+.af-flow-del:hover { color: #d97b6c; background: var(--af-bg-hover); }
+.af-flow-origin { color: #d97b6c; border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; font-size: 10px; margin-left: 5px; }
+.af-flow-item.open .af-acc-caret { transform: rotate(90deg); color: var(--af-text-2); }
+.af-flow-item { cursor: pointer; }
+.af-flow-acc {
+    display: none; margin: 3px -6px 6px; padding: 5px 8px 7px;
+    border-left: 2px solid var(--af-border-soft);
+}
+.af-flow-item.open .af-flow-acc { display: block; }
+.af-runrow { padding: 6px 7px; border-radius: 8px; }
+.af-runrow:hover { background: var(--af-bg-hover); }
+.af-runrow-top { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--af-text); }
+.af-runrow-time { color: var(--af-text-3); font-size: 10.5px; margin-left: auto; }
+.af-runrow-meta { color: var(--af-text-3); font-size: 10.5px; margin-top: 2px; }
+.af-runrow-input {
+    color: var(--af-text-2); font-size: 11px; margin-top: 3px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.af-runrow-ops { display: flex; gap: 6px; margin-top: 6px; }
+.af-stage-flash { animation: afStageFlash 1.2s ease-out; }
+@keyframes afStageFlash {
+    0% { box-shadow: inset 0 0 0 3px var(--af-accent); }
+    100% { box-shadow: inset 0 0 0 3px transparent; }
+}
+.af-rr-btn {
+    font-size: 10.5px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--af-border-soft); background: transparent; color: var(--af-text-2);
+}
+.af-rr-btn:hover { border-color: var(--af-border); color: var(--af-text); }
+.af-rr-btn.primary { color: var(--af-accent); border-color: rgba(217,119,87,.4); }
+.af-acc-loading { color: var(--af-text-3); font-size: 11px; padding: 6px 4px; }
+.af-acc-empty { color: var(--af-text-3); font-size: 11px; padding: 6px 4px; }
+
+/* ---------- 产物管理抽屉 ---------- */
+.af-del {
+    position: fixed; top: 0; right: 0; bottom: 0; width: 460px; max-width: 94vw;
+    z-index: 80; display: flex; flex-direction: column;
+    background: var(--af-bg-side); border-left: 1px solid var(--af-border);
+    box-shadow: -12px 0 40px rgba(0,0,0,.45);
+    transform: translateX(102%); transition: transform .22s ease;
+}
+.af-del.open { transform: translateX(0); }
+.af-del-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 14px; border-bottom: 1px solid var(--af-border-soft); flex: none;
+}
+.af-del-title { font-size: 13px; font-weight: 650; flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.af-del-sub { font-size: 10.5px; color: var(--af-text-3); flex: none; }
+.af-del-list {
+    flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.af-del-list::-webkit-scrollbar { width: 8px; }
+.af-del-list::-webkit-scrollbar-thumb { background: #3d3a36; border-radius: 4px; }
+.af-del-item {
+    border: 1px solid var(--af-border-soft); border-radius: 10px;
+    background: var(--af-bg-panel); padding: 9px 11px;
+}
+.af-del-top { display: flex; align-items: center; gap: 7px; }
+.af-del-name {
+    flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.af-del-badge {
+    font-size: 10px; padding: 1px 8px; border-radius: 999px; flex: none;
+    border: 1px solid var(--af-border-soft); color: var(--af-text-3);
+}
+.af-del-badge.st-approved, .af-del-badge.st-published { color: var(--af-ok); border-color: rgba(127,185,138,.4); }
+.af-del-badge.st-review { color: var(--af-warn); border-color: rgba(217,178,95,.4); }
+.af-del-badge.st-archived { color: var(--af-text-3); }
+.af-del-meta { font-size: 10.5px; color: var(--af-text-3); margin-top: 4px; }
+.af-del-src { color: var(--af-text-3); }
+.af-del-item details { margin-top: 6px; }
+.af-del-item summary { font-size: 11px; color: var(--af-accent); cursor: pointer; }
+.af-del-content {
+    margin-top: 6px; font-size: 11.5px; line-height: 1.65; color: var(--af-text-2);
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 240px; overflow-y: auto;
+    background: var(--af-bg-input); border-radius: 8px; padding: 8px 10px;
+}
+.af-del-link { font-size: 11px; color: var(--af-info); word-break: break-all; }
+.af-del-empty { color: var(--af-text-3); font-size: 12px; text-align: center; padding: 36px 12px; }
+@media (max-width: 900px) {
+    .af-del { width: 100%; max-width: 100%; }
 }
 </style>
 </head>
@@ -318,14 +625,33 @@ button { font-family: inherit; }
         </div>
         <nav class="af-nav">
             <a href="/agent/frontend/chat"><?= $e(__('聊天', 'Chat')) ?></a>
+            <a href="/agent/frontend/team"><?= $e(__('团队', 'Team')) ?></a>
             <a href="/agent/frontend/flow" class="active"><?= $e(__('流程编排', 'Flows')) ?></a>
         </nav>
         <div class="af-side-label"><?= $e(__('流程', 'Flows')) ?></div>
+        <div class="af-flow-filter-wrap">
+            <input type="text" class="af-flow-filter" id="flowFilter" placeholder="<?= $e(__('筛选流程…', 'Filter flows…')) ?>" autocomplete="off">
+        </div>
         <div class="af-flows" id="flowList"></div>
-        <div class="af-side-foot">串行拓扑 · v1</div>
+        <div class="af-side-foot">
+            <?php if ($isLoggedIn): ?>
+            <div class="af-foot-links">
+                <a href="/ai/frontend/center"><?= $e(__('个人中心', 'Account')) ?></a>
+                <a href="/customer/account/logout"><?= $e(__('退出登录', 'Sign out')) ?></a>
+            </div>
+            <?php endif; ?>
+            <div class="af-foot-ver">
+                <span>串行拓扑 · Weline_Agent<?= $e($agentVer) ?></span>
+                <a href="/ai/frontend/download" target="_blank" rel="noopener"><?= $e(__('下载桌面版', 'Desktop')) ?></a>
+            </div>
+        </div>
     </aside>
 
     <main class="af-main">
+        <button type="button" class="af-menu-btn" id="afMenuBtn" aria-label="<?= $e(__('菜单', 'Menu')) ?>">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+        </button>
+        <div class="af-backdrop" id="afBackdrop"></div>
         <div class="af-toolbar">
             <input type="text" id="flowName" class="af-name" placeholder="<?= $e(__('流程名称', 'Flow name')) ?>">
             <input type="text" id="flowDesc" class="af-desc" placeholder="<?= $e(__('描述（可选）', 'Description (optional)')) ?>">
@@ -334,10 +660,21 @@ button { font-family: inherit; }
                 <option value="active"><?= $e(__('启用', 'Active')) ?></option>
                 <option value="disabled"><?= $e(__('停用', 'Disabled')) ?></option>
             </select>
+            <select id="flowProject" class="af-status" title="<?= $e(__('所属项目（派单/节点任务需要绑定项目）', 'Project (required for dispatch)')) ?>">
+                <option value="0"><?= $e(__('未绑定项目', 'No project')) ?></option>
+            </select>
             <span class="af-status-chip" id="flowStatusChip"></span>
             <span class="af-meta" id="flowMeta"></span>
             <span class="af-spacer"></span>
+            <button type="button" class="af-arrange-btn" id="flowLintBtn"><?= $e(__('体检', 'Lint')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowAiBtn"><?= $e(__('AI 生成', 'AI generate')) ?></button>
             <button type="button" class="af-arrange-btn" id="flowArrangeBtn"><?= $e(__('自动排列', 'Auto layout')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowDupBtn" title="<?= $e(__('复制当前流程', 'Duplicate flow')) ?>"><?= $e(__('复制', 'Duplicate')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowExportBtn" title="<?= $e(__('导出为 JSON 分享', 'Export as JSON')) ?>"><?= $e(__('导出', 'Export')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowImportBtn" title="<?= $e(__('导入流程 JSON', 'Import flow JSON')) ?>"><?= $e(__('导入', 'Import')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowShareBtn" title="<?= $e(__('生成分享链接，别人打开即可安装副本', 'Generate share link')) ?>"><?= $e(__('分享', 'Share')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowUrlBtn" title="<?= $e(__('从 URL 安装流程（分享链接或 .flow.json 地址）', 'Install flow from URL')) ?>"><?= $e(__('链接安装', 'Install URL')) ?></button>
+            <button type="button" class="af-arrange-btn" id="flowDeliverablesBtn" title="<?= $e(__('查看当前流程的全部产物（按时间倒序）', 'View this flow\'s deliverables')) ?>"><?= $e(__('产物管理', 'Deliverables')) ?></button>
         </div>
 
         <div class="af-stage" id="flowNodes">
@@ -359,6 +696,61 @@ button { font-family: inherit; }
             <div class="af-runs" id="flowRuns"></div>
         </div>
     </main>
+
+    <!-- 画布更新提示（助手改了画布但本地有未保存修改时出现） -->
+    <div class="af-canvas-stale" id="afCanvasStale"></div>
+
+    <!-- 画布会话抽屉：流程生成助手 / 节点助手 / 节点角色对话 -->
+    <aside class="af-chat" id="afChat" aria-label="<?= $e(__('画布会话', 'Canvas chat')) ?>">
+        <div class="af-chat-head">
+            <span class="af-chat-title" id="afChatTitle"><?= $e(__('画布会话', 'Canvas chat')) ?></span>
+            <span class="af-chat-mode" id="afChatMode"></span>
+            <button type="button" class="af-chat-iconbtn" id="afChatWorkbench" title="<?= $e(__('在会话工作台打开', 'Open in chat workbench')) ?>">↗</button>
+            <button type="button" class="af-chat-iconbtn" id="afChatClose" title="<?= $e(__('关闭', 'Close')) ?>">×</button>
+        </div>
+        <div class="af-chat-msgs" id="afChatMsgs"></div>
+        <div class="af-chat-hint" id="afChatHint"></div>
+        <div class="af-chat-modelbar" id="afChatModelBar">
+            <span class="af-chat-modelbar-label"><?= $e(__('模型', 'Model')) ?></span>
+            <select id="afChatModel" title="<?= $e(__('会话模型（对本会话后续回合生效）', 'Session model (applies to following turns)')) ?>"></select>
+        </div>
+        <div class="af-chat-input-row">
+            <textarea id="afChatInput" placeholder="<?= $e(__('描述你想要的改动…', 'Describe the change…')) ?>"></textarea>
+            <button type="button" class="af-chat-mic" id="afChatMic"
+                title="<?= $e(__('语音输入（端侧识别，识别结果填入输入框）', 'Voice input (on-device recognition)')) ?>">🎤</button>
+            <button type="button" class="af-chat-send" id="afChatSend"><?= $e(__('发送', 'Send')) ?></button>
+        </div>
+    </aside>
+
+    <!-- 产物管理抽屉：当前/指定流程的节点产出，按时间倒序 -->
+    <aside class="af-del" id="afDeliverables" aria-label="<?= $e(__('产物管理', 'Deliverables')) ?>">
+        <div class="af-del-head">
+            <span class="af-del-title" id="afDelTitle"><?= $e(__('产物管理', 'Deliverables')) ?></span>
+            <span class="af-del-sub" id="afDelSub"></span>
+            <button type="button" class="af-chat-iconbtn" id="afDelClose" title="<?= $e(__('关闭', 'Close')) ?>">×</button>
+        </div>
+        <div class="af-del-list" id="afDelList"></div>
+    </aside>
 </div>
+<script>
+(function () {
+    var side = document.querySelector('.af-side');
+    var backdrop = document.getElementById('afBackdrop');
+    var btn = document.getElementById('afMenuBtn');
+    if (!side || !btn) return;
+    function close() { side.classList.remove('open'); if (backdrop) backdrop.classList.remove('show'); }
+    function open() { side.classList.add('open'); if (backdrop) backdrop.classList.add('show'); }
+    btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        side.classList.contains('open') ? close() : open();
+    });
+    if (backdrop) backdrop.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    side.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', close); });
+    window.addEventListener('resize', function () {
+        if (window.innerWidth > 900) close();
+    });
+})();
+</script>
 </body>
 </html>

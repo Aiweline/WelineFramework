@@ -18,6 +18,8 @@ class Flow extends FrontendController
 {
     public function index(): Response
     {
+        $is_logged_in = $this->isLoggedIn();
+
         \ob_start();
         include BP . 'app/code/Weline/Agent/view/templates/frontend/flow/index.phtml';
 

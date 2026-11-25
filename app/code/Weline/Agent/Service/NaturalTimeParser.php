@@ -58,44 +58,56 @@ class NaturalTimeParser
      */
     private function tryParsePatterns(string $natural): ?string
     {
-        // 每分钟
-        if (preg_match('/每分钟|每\s*1?\s*分钟/', $natural)) {
+        // 每分钟（注意：所有中文正则必须带 u 修饰符——否则 ?/+ 量词作用于
+        // 多字节字符的尾字节而非整字符，「每30分钟」类间隔表达永远无法匹配）
+        if (preg_match('/每分钟|每\s*1?\s*分钟/u', $natural)) {
             return '* * * * *';
         }
 
         // 每小时
-        if (preg_match('/每小时|每\s*1?\s*小时/', $natural)) {
+        if (preg_match('/每小时|每\s*1?\s*小时/u', $natural)) {
             return '0 * * * *';
         }
 
         // 每天
-        if (preg_match('/每天|每日/', $natural)) {
+        if (preg_match('/每天|每日/u', $natural)) {
             return $this->parseDaily($natural);
         }
 
         // 每周
-        if (preg_match('/每周|每星期/', $natural)) {
+        if (preg_match('/每周|每星期/u', $natural)) {
             return $this->parseWeekly($natural);
         }
 
         // 每月
-        if (preg_match('/每月/', $natural)) {
+        if (preg_match('/每月/u', $natural)) {
             return $this->parseMonthly($natural);
         }
 
         // 每隔 N 分钟
-        if (preg_match('/每隔?\s*(\d+)\s*分钟/', $natural, $matches)) {
+        if (preg_match('/每隔?\s*(\d+)\s*分钟/u', $natural, $matches)) {
             $n = (int) $matches[1];
             return "*/{$n} * * * *";
         }
 
         // 每隔 N 小时
-        if (preg_match('/每隔?\s*(\d+)\s*小时/', $natural, $matches)) {
+        if (preg_match('/每隔?\s*(\d+)\s*小时/u', $natural, $matches)) {
             $n = (int) $matches[1];
             return "0 */{$n} * * *";
         }
 
         return null;
+    }
+
+    /** 下午/傍晚/晚上/夜间 且 hour<12 → +12（2点=14点）；中午12点不动 */
+    private function applyPeriodBias(string $natural, int $hour): int
+    {
+        foreach (['下午', '傍晚', '晚上', '夜间'] as $pm) {
+            if (str_contains($natural, $pm) && $hour > 0 && $hour < 12) {
+                return $hour + 12;
+            }
+        }
+        return $hour;
     }
 
     /**
@@ -115,17 +127,18 @@ class NaturalTimeParser
         }
 
         // 解析具体时间
-        if (preg_match('/(\d{1,2})[点时:：](\d{1,2})?分?/', $natural, $matches)) {
+        if (preg_match('/(\d{1,2})[点时:：](\d{1,2})?分?/u', $natural, $matches)) {
             $hour = (int) $matches[1];
             $minute = isset($matches[2]) ? (int) $matches[2] : 0;
-        } elseif (preg_match('/(\d{1,2})[点时]/', $natural, $matches)) {
+        } elseif (preg_match('/(\d{1,2})[点时]/u', $natural, $matches)) {
             $hour = (int) $matches[1];
         }
 
         // 中文数字
-        if (preg_match('/([一二三四五六七八九十]+)[点时]/', $natural, $matches)) {
+        if (preg_match('/([一二三四五六七八九十]+)[点时]/u', $natural, $matches)) {
             $hour = $this->parseChineseNumber($matches[1]);
         }
+        $hour = $this->applyPeriodBias($natural, $hour);
 
         return "{$minute} {$hour} * * *";
     }
@@ -148,10 +161,11 @@ class NaturalTimeParser
         }
 
         // 解析时间
-        if (preg_match('/(\d{1,2})[点时:：](\d{1,2})?/', $natural, $matches)) {
+        if (preg_match('/(\d{1,2})[点时:：](\d{1,2})?/u', $natural, $matches)) {
             $hour = (int) $matches[1];
             $minute = isset($matches[2]) ? (int) $matches[2] : 0;
         }
+        $hour = $this->applyPeriodBias($natural, $hour);
 
         return "{$minute} {$hour} * * {$weekday}";
     }
@@ -166,20 +180,21 @@ class NaturalTimeParser
         $minute = 0;
 
         // 解析日期
-        if (preg_match('/(\d{1,2})[号日]/', $natural, $matches)) {
+        if (preg_match('/(\d{1,2})[号日]/u', $natural, $matches)) {
             $day = (int) $matches[1];
         }
 
         // 中文日期
-        if (preg_match('/([一二三四五六七八九十]+)[号日]/', $natural, $matches)) {
+        if (preg_match('/([一二三四五六七八九十]+)[号日]/u', $natural, $matches)) {
             $day = $this->parseChineseNumber($matches[1]);
         }
 
         // 解析时间
-        if (preg_match('/(\d{1,2})[点时:：](\d{1,2})?/', $natural, $matches)) {
+        if (preg_match('/(\d{1,2})[点时:：](\d{1,2})?/u', $natural, $matches)) {
             $hour = (int) $matches[1];
             $minute = isset($matches[2]) ? (int) $matches[2] : 0;
         }
+        $hour = $this->applyPeriodBias($natural, $hour);
 
         return "{$minute} {$hour} {$day} * *";
     }
@@ -193,10 +208,10 @@ class NaturalTimeParser
             return self::CHINESE_NUMBERS[$chinese];
         }
 
-        // 处理十一到十九
+        // 处理十一到十九（中文为 UTF-8 多字节，必须 mb_substr 按字符切）
         if (str_starts_with($chinese, '十')) {
-            $remainder = substr($chinese, 1);
-            if (empty($remainder)) {
+            $remainder = mb_substr($chinese, 1);
+            if ($remainder === '') {
                 return 10;
             }
             return 10 + (self::CHINESE_NUMBERS[$remainder] ?? 0);
@@ -204,7 +219,7 @@ class NaturalTimeParser
 
         // 处理二十、三十等
         if (str_ends_with($chinese, '十')) {
-            $prefix = substr($chinese, 0, -1);
+            $prefix = mb_substr($chinese, 0, -1);
             return (self::CHINESE_NUMBERS[$prefix] ?? 0) * 10;
         }
 

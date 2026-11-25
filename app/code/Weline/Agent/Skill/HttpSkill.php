@@ -86,6 +86,13 @@ class HttpSkill implements SkillInterface
         $url = $params['url'] ?? '';
         $method = strtoupper($params['method'] ?? 'GET');
         $headers = $params['headers'] ?? [];
+        if (is_string($headers)) {
+            $decoded = json_decode($headers, true);
+            $headers = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($headers)) {
+            $headers = [];
+        }
         $body = $params['body'] ?? [];
         $timeout = $params['timeout'] ?? 30;
         $followRedirects = $params['follow_redirects'] ?? true;

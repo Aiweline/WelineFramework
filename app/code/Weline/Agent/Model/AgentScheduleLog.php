@@ -89,7 +89,9 @@ class AgentScheduleLog extends Model
         $started = (int) $this->getData(self::schema_fields_STARTED_AT);
         $finished = (int) $this->getData(self::schema_fields_FINISHED_AT);
         if ($finished > 0 && $started > 0) {
-            return ($finished - $started) * 1000; // 转为毫秒
+            // duration_ms 列为 int4：孤儿日志跨数周时 (finished-started)*1000
+            // 会溢出导致 UPDATE 失败（收割器实测踩中），钳制到列上限内。
+            return min(max(($finished - $started) * 1000, 0), 2000000000);
         }
         return 0;
     }
@@ -118,7 +120,7 @@ class AgentScheduleLog extends Model
         return $this;
     }
 
-    public function beforeSave(): self
+    public function save_before(): self
     {
         if (!$this->getId()) {
             $this->setData(self::schema_fields_CREATED_AT, time());
@@ -131,6 +133,7 @@ class AgentScheduleLog extends Model
             ));
         }
 
-        return parent::beforeSave();
+        parent::save_before();
+        return $this;
     }
 }

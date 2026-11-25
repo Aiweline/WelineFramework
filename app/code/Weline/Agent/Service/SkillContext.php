@@ -54,7 +54,7 @@ class SkillContext
     /**
      * 获取额外数据
      */
-    public function getExtra(string $key = null, mixed $default = null): mixed
+    public function getExtra(?string $key = null, mixed $default = null): mixed
     {
         if ($key === null) {
             return $this->extra;
