@@ -12,6 +12,7 @@ final class StaticBuildPublisher
         if (!is_dir($root)) {
             throw new \RuntimeException('static_root_missing');
         }
+        self::sweepStaleTmp($root);
         $id = self::computeBuildId($root);
         if (StaticBuildId::isFlatMode()) {
             // flat 契约：URL 不再携带构建段，无需制造整树 12hex 副本；
@@ -163,6 +164,24 @@ final class StaticBuildPublisher
         $tmp = $root . '/' . StaticBuildId::MANIFEST . '.tmp';
         if (@\file_put_contents($tmp, $json) === false || !@\rename($tmp, $root . '/' . StaticBuildId::MANIFEST)) {
             throw new \RuntimeException('static_build_manifest_write_failed');
+        }
+    }
+
+    /**
+     * 清理中断发布留下的 .tmp-* 暂存目录（实测 prod 残留过 1.8G 孤儿）。
+     * 阈值 6 小时：正常发布秒级完成，远超此值的必是崩溃残留。
+     */
+    private static function sweepStaleTmp(string $root): void
+    {
+        $cutoff = \time() - 6 * 3600;
+        foreach ((array)\glob($root . '/.tmp-*', \GLOB_ONLYDIR) ?: [] as $dir) {
+            if (!\is_string($dir) || !\is_dir($dir)) {
+                continue;
+            }
+            $mtime = @(int)\filemtime($dir);
+            if ($mtime > 0 && $mtime < $cutoff) {
+                self::removeTree($dir);
+            }
         }
     }
 

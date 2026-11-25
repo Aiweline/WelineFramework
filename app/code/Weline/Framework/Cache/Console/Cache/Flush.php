@@ -116,31 +116,16 @@ class Flush implements \Weline\Framework\Console\CommandInterface
     private function getAllCacheDirectories(string $cacheDir): array
     {
         $dirs = [];
-        
-        // 主要缓存类型
-        $cacheTypes = ['file', 'backend_cache', 'frontend_cache', 'system_cache'];
-        foreach ($cacheTypes as $cacheType) {
-            $typeDir = $cacheDir . DS . $cacheType;
-            if (is_dir($typeDir)) {
-                $dirs[] = ['name' => $cacheType, 'path' => $typeDir];
+
+        // 动态枚举 var/cache 第一层目录：缓存池名由 CacheManager 预定义/模块注册，
+        // 硬编码清单会漏掉新增池（曾导致 weline_theme_*/eav 等真实池长期不清理）。
+        foreach ((array)\glob($cacheDir . \DIRECTORY_SEPARATOR . '*', \GLOB_ONLYDIR) as $dirPath) {
+            if (!\is_string($dirPath) || !\is_dir($dirPath)) {
+                continue;
             }
+            $dirs[] = ['name' => \basename($dirPath), 'path' => $dirPath];
         }
-        
-        // 其他缓存目录
-        $otherDirs = [
-            'cache_hooks', 'cache_system', 'config', 'database_model', 'eav_cache',
-            'framework_controller', 'framework_event', 'framework_hooks', 'framework_object',
-            'framework_phrase', 'framework_plugin', 'framework_router', 'framework_view',
-            'i18n', 'request_cache', 'system_config', 'taglib_cache'
-        ];
-        
-        foreach ($otherDirs as $dir) {
-            $dirPath = $cacheDir . DS . $dir;
-            if (is_dir($dirPath)) {
-                $dirs[] = ['name' => $dir, 'path' => $dirPath];
-            }
-        }
-        
+
         return $dirs;
     }
 
@@ -154,30 +139,57 @@ class Flush implements \Weline\Framework\Console\CommandInterface
     {
         $cleanedCount = 0;
         $totalSize = 0;
-        
+        $now = time();
+
         if (!is_dir($cacheDir)) {
             return ['count' => 0, 'size' => 0];
         }
-        
+
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($cacheDir, \RecursiveDirectoryIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::CHILD_FIRST
         );
-        
+
         foreach ($iterator as $file) {
-            if ($file->isFile()) {
-                // 检查文件是否过期（超过24小时）
-                if (time() - $file->getMTime() > 86400) {
-                    $fileSize = $file->getSize();
-                    if (unlink($file->getPathname())) {
-                        $cleanedCount++;
-                        $totalSize += $fileSize;
-                    }
-                }
+            if (!$file->isFile()) {
+                continue;
+            }
+            $path = $file->getPathname();
+            // FileAdapter 信封 carries its own TTL: prefer it over mtime so
+            // permanent (expires=0) pools are never touched and short-TTL
+            // pools are reclaimed exactly at expiry instead of a flat 24h.
+            $expires = $this->readEnvelopeExpires($path);
+            $stale = $expires !== null
+                ? ($expires > 0 && $expires < $now)
+                : ($now - $file->getMTime() > 86400);
+            if (!$stale) {
+                continue;
+            }
+            $fileSize = $file->getSize();
+            if (unlink($path)) {
+                $cleanedCount++;
+                $totalSize += $fileSize;
             }
         }
-        
+
         return ['count' => $cleanedCount, 'size' => $totalSize];
+    }
+
+    /**
+     * Reads the `expires` field from a FileAdapter envelope
+     * (`a:3:{s:7:"expires";i:<unix>;...}`). Returns null for foreign formats.
+     */
+    private function readEnvelopeExpires(string $path): ?int
+    {
+        $head = @\file_get_contents($path, false, null, 0, 128);
+        if (!\is_string($head)) {
+            return null;
+        }
+        if (\preg_match('/^a:3:\{s:7:"expires";i:(\d+);/', $head, $m) !== 1) {
+            return null;
+        }
+
+        return (int)$m[1];
     }
     
     /**
