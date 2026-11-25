@@ -172,6 +172,9 @@ class FlowStatsService
                 'run_id' => $runId,
                 'node_key' => $nodeKey,
                 'created_time' => (int)($row[AgentDeliverable::schema_fields_CREATED_TIME] ?? 0),
+                'origin_type' => (string)($row[AgentDeliverable::schema_fields_ORIGIN_TYPE] ?? ''),
+                'origin_label' => (string)($row[AgentDeliverable::schema_fields_ORIGIN_LABEL] ?? ''),
+                'origin_deleted_at' => (int)($row[AgentDeliverable::schema_fields_ORIGIN_DELETED_AT] ?? 0),
             ];
             if (count($items) >= $limit) {
                 break;

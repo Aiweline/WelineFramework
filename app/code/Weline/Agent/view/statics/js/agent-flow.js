@@ -1614,6 +1614,13 @@
         top.appendChild(el('span', 'af-del-name', d.name || ('#' + d.deliverable_id)));
         top.appendChild(el('span', 'af-del-badge', 'v' + String(d.version || '1').replace(/^v/i, '')));
         if (d.status) top.appendChild(el('span', 'af-del-badge st-' + esc(d.status), esc(d.status)));
+        // 孤儿产物：来源会话/流程已被删除但用户选择保留——徽标提示便于后续管理
+        if (parseInt(d.origin_deleted_at, 10) > 0) {
+            var originKind = d.origin_type === 'flow' ? '流程' : '会话';
+            var badge = el('span', 'af-del-badge af-flow-origin', '来源:' + originKind + '「' + esc(d.origin_label || '?') + '」已删');
+            badge.title = '来源' + originKind + '已删除，本产物为保留快照，可在后台交付物台账继续管理';
+            top.appendChild(badge);
+        }
         item.appendChild(top);
         var meta = [];
         if (d.type) meta.push(esc(d.type));

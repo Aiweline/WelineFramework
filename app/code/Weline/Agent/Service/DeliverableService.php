@@ -113,6 +113,9 @@ class DeliverableService
                 'content' => mb_substr((string)($row[AgentDeliverable::schema_fields_CONTENT] ?? ''), 0, 2000),
                 'created_time' => (int)($row[AgentDeliverable::schema_fields_CREATED_TIME] ?? 0),
                 'updated_time' => (int)($row[AgentDeliverable::schema_fields_UPDATED_TIME] ?? 0),
+                'origin_type' => (string)($row[AgentDeliverable::schema_fields_ORIGIN_TYPE] ?? ''),
+                'origin_label' => (string)($row[AgentDeliverable::schema_fields_ORIGIN_LABEL] ?? ''),
+                'origin_deleted_at' => (int)($row[AgentDeliverable::schema_fields_ORIGIN_DELETED_AT] ?? 0),
             ];
         }
         return $out;
