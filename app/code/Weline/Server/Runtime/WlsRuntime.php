@@ -5297,6 +5297,17 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
         if (!\str_contains($body, '<head') || !\str_contains($body, '</body>')) {
             return $body;
         }
+        // 全局区是店面契约：后台响应（含 env 已清空的二次出口）按原始请求路径跳过。
+        try {
+            $originUri = (string)($this->requestServer('WELINE_ORIGIN_REQUEST_URI')
+                ?? $this->requestServer('REQUEST_URI') ?? '');
+            if ($originUri !== ''
+                && \Weline\Theme\Region\GlobalRegionHtmlInjector::isBackendRequestUri($originUri)) {
+                return $body;
+            }
+        } catch (\Throwable) {
+            // 判定失败不阻断注入主流程。
+        }
         try {
             // 同一请求更早的阶段可能已经渲染过（并记忆为空）某个 region；出口处必须以
             // 当前站点开关重新算一遍，否则「有的页面有全局区、有的没有」会随首个调用者漂移。
@@ -5352,6 +5363,20 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
      */
     public function handle(?Request $request = null): string
     {
+        // AsyncBizAdapters 把 handle 闭包派发到独立执行上下文：WelineEnv/$_SERVER/Context
+        // 在出口阶段都是空的，但 $request 对象上的 server 包是随闭包传入的唯一可靠信号。
+        // 这里把原始访客 URI 回填 env，使 withGlobalRegions 的后台判定可用。
+        if ($request !== null) {
+            try {
+                $originUri = (string)($request->getServer('WELINE_ORIGIN_REQUEST_URI')
+                    ?? $request->getServer('REQUEST_URI')
+                    ?? '');
+                if ($originUri !== '') {
+                    WelineEnv::setServer('WELINE_ORIGIN_REQUEST_URI', $originUri, 'WlsRuntime handle');
+                }
+            } catch (\Throwable) {
+            }
+        }
         $response = $this->handleInternal($request);
 
         return $this->withGlobalRegionsHttp($response);

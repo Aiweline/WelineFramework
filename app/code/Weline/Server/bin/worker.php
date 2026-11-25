@@ -6569,8 +6569,18 @@ function wlsWorkerReadStableEdgeSecret(string $file): ?string
         : null;
 }
 
-function wlsInjectGlobalRegions(string $httpResponse): string
+function wlsInjectGlobalRegions(string $httpResponse, string $requestPath = ''): string
 {
+    // 全局区是店面契约：后台响应在本层 env 已清空，只能按原始请求路径跳过。
+    if ($requestPath !== '') {
+        try {
+            if (\Weline\Theme\Region\GlobalRegionHtmlInjector::isBackendRequestUri($requestPath)) {
+                return $httpResponse;
+            }
+        } catch (\Throwable) {
+            // 配置未就绪时不阻断注入主流程。
+        }
+    }
     $sep = \strpos($httpResponse, "\r\n\r\n");
     if ($sep === false) {
         return $httpResponse;
@@ -6970,7 +6980,7 @@ function handleRequest(
                 if (\session_status() === PHP_SESSION_ACTIVE) {
                     \session_write_close();
                 }
-                return wlsInjectGlobalRegions($streamedMarker);
+                return wlsInjectGlobalRegions($streamedMarker, $uri);
             }
             // 302 等响应终止为正常控制流，不记错误
             if (!$handleE instanceof \Weline\Framework\Http\ResponseTerminateException) {
@@ -6986,7 +6996,7 @@ function handleRequest(
             if (\session_status() === PHP_SESSION_ACTIVE) {
                 \session_write_close();
             }
-            return wlsInjectGlobalRegions($streamedMarker);
+            return wlsInjectGlobalRegions($streamedMarker, $uri);
         }
         if (\session_status() === PHP_SESSION_ACTIVE) {
             \session_write_close();
@@ -7255,7 +7265,7 @@ function handleRequest(
             }
         }
         
-        return wlsInjectGlobalRegions($httpResponse);
+        return wlsInjectGlobalRegions($httpResponse, $uri);
     } catch (\Throwable $e) {
         // 302 等响应终止为正常控制流，不记错误
         if (!$e instanceof \Weline\Framework\Http\ResponseTerminateException) {

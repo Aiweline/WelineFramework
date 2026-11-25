@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\Theme\Region;
 
+use Weline\Framework\Env\WelineEnv;
 use Weline\Framework\Runtime\GlobalRegionInjectorInterface;
 
 /**
@@ -21,6 +22,27 @@ final class GlobalRegionHtmlInjector implements GlobalRegionInjectorInterface
 
     public function ensure(string $html, string $area = 'frontend'): string
     {
+        // 全局区是店面契约：后台页面注入会让店面部件水合进后台 DOM，
+        // 并按后台模块表解析 data-weline-load（/Weline/Backend/.../weline-api-*.js → 404）。
+        // 请求级调用点用原始访客 URI 判定（REQUEST_URI 会被重写成剥离前缀的内部路由）；
+        // socket 层调用点 env 已清空，由 wlsInjectGlobalRegions 按请求路径直接跳过。
+        // 注意：输出收尾可能跑在未继承请求 Context 的 Fiber 里，WelineEnv 读空；
+        // $_SERVER 是进程级超全局，WELINE_ORIGIN_REQUEST_URI 在路由规范化时写入，
+        // 仍保留带 secret 前缀的原始访客 URI，是该层唯一可靠信号。
+        foreach ([
+            $_SERVER['WELINE_ORIGIN_REQUEST_URI'] ?? '',
+            $_SERVER['WELINE_VISITOR_REQUEST_URI'] ?? '',
+            WelineEnv::server('WELINE_ORIGIN_REQUEST_URI', ''),
+            WelineEnv::server('WELINE_VISITOR_REQUEST_URI', ''),
+            WelineEnv::server('REQUEST_URI', ''),
+        ] as $requestUri) {
+            if ($requestUri !== '' && self::isBackendRequestUri((string)$requestUri)) {
+                return $html;
+            }
+        }
+        if ((bool)WelineEnv::get('is_backend', false) || (bool)WelineEnv::get('route.is_backend', false)) {
+            return $html;
+        }
         // 只认「本类写下的注释标记」；MARK 裸串会命中水合器脚本的
         // `data-weline-global-region-hydrator` 属性，导致注入器误判为已注入而整体跳过。
         if ($html === '' || str_contains($html, '<!--' . self::MARK . ':')) {
@@ -91,6 +113,25 @@ final class GlobalRegionHtmlInjector implements GlobalRegionInjectorInterface
         }
 
         return $html;
+    }
+
+    /**
+     * 请求路径是否属于后台区域（含 secret 前缀）。socket 层 env 已清空时
+     * 只能靠原始请求路径判定，供 wlsInjectGlobalRegions / WlsRuntime 出口使用。
+     */
+    public static function isBackendRequestUri(string $uri): bool
+    {
+        $backendPrefix = \trim((string)(\Weline\Framework\App\Env::getAreaRoutePrefix('backend') ?? ''), '/');
+        if ($backendPrefix === '' || $uri === '') {
+            return false;
+        }
+        $path = (string)($uri[0] === '/' ? $uri : '/' . $uri);
+        // 兼容可能带 scheme+host 的完整 URL。
+        if (\str_starts_with($path, 'http')) {
+            $path = (string)(\parse_url($path, PHP_URL_PATH) ?: '/');
+        }
+
+        return \str_starts_with(\ltrim($path, '/'), $backendPrefix . '/');
     }
 
     public function render(string $region): string
