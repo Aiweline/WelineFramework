@@ -7,8 +7,8 @@
  * @typedef {{ origin: string, b2b?: boolean }} StorefrontScope
  */
 
-// Keep Worker listen port: nginx:443/FPM is not the primary local acceptance plane (WLS :9555).
-const DEFAULT_STOREFRONT_ORIGIN = 'https://p05113ef3.test.weline.com:9555';
+// No explicit port: the managed nginx edge (:443) now fronts WLS and is the primary acceptance plane.
+const DEFAULT_STOREFRONT_ORIGIN = 'https://p05113ef3.test.weline.com';
 
 /** @type {StorefrontScope[]} */
 const _stack = [];
