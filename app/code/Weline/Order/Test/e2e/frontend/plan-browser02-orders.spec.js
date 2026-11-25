@@ -14,16 +14,18 @@ const { execFileSync } = require('child_process');
 const {
   test,
   expect,
-  gotoFrontend,
   moduleDescribe,
   moduleCase,
 } = require('../../../../../../../tests/e2e/framework');
+const {
+  mintCustomerSessionCookie,
+  storefrontOrigin,
+} = require('../../../../Checkout/test/e2e/frontend/release-paypal-account-lifecycle-helpers');
 
 const MODULE = 'Weline_Order';
 const FATAL_PATTERN = /WLS Runtime Error|ParseError|syntax error|Fatal error|Uncaught|Call to undefined|Class .* not found/i;
 const ROOT_DIR = path.resolve(__dirname, '../../../../../../..');
 const FIXTURE_SCRIPT = path.resolve(__dirname, 'plan-browser02-orders-fixture.php');
-const DIRECT = { useProxy: false };
 
 function runFixture(action, payload = {}) {
   const stdout = execFileSync('php', [FIXTURE_SCRIPT], {
@@ -41,36 +43,27 @@ function runFixture(action, payload = {}) {
   return parsed;
 }
 
+// 账户会话 Cookie 按 storefront origin 域签发；直连 127.0.0.1:9981 会拿不到登录态。
+async function gotoAccountStorefront(page, routePath) {
+  const pathPart = String(routePath || '/').startsWith('/') ? routePath : `/${routePath}`;
+  await page.goto(`${storefrontOrigin()}${pathPart}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForTimeout(800);
+}
+
 async function loginAsCustomer(page, email, password) {
-  await gotoFrontend(page, '/customer/account/login', { timeout: 60000, settleMs: 800, ...DIRECT });
+  await gotoAccountStorefront(page, '/customer/account/login');
   await expect(page.locator('body')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(FATAL_PATTERN);
 
-  await page.waitForFunction(() => window.Weline
-    && ((window.Weline.Api && typeof window.Weline.Api.resource === 'function')
-      || typeof window.Weline.load === 'function'), { timeout: 30000 });
-  const result = await page.evaluate(async ({ email, password }) => {
-    let api = window.Weline.Api;
-    if (!api || typeof api.resource !== 'function') {
-      api = await window.Weline.load('api');
-    }
-    const account = await api.resource('account');
-    return account.login({
-      email,
-      username: email,
-      password,
-    }, { useProxy: false });
-  }, { email, password });
-  expect(
-    result && (result.success === true || result.data?.success === true),
-    `account.login failed: ${JSON.stringify(result)}`,
-  ).toBeTruthy();
-  await gotoFrontend(page, '/customer/account/index', { timeout: 60000, settleMs: 800, ...DIRECT });
+  // QueryBin account.login requires a live captcha under the Google provider;
+  // mint the customer session via CLI fixture instead (same as Cart P2E-02).
+  await mintCustomerSessionCookie(page, email);
+  await gotoAccountStorefront(page, '/customer/account/index');
   await expect(page).not.toHaveURL(/customer\/account\/login/, { timeout: 15000 });
 }
 
 async function openOrdersSection(page) {
-  await gotoFrontend(page, '/customer/account/index#orders', { timeout: 60000, settleMs: 1000, ...DIRECT });
+  await gotoAccountStorefront(page, '/customer/account/index#orders');
   // 侧栏懒加载：点击「我的订单」触发 section=orders 内容注入
   const nav = page.locator('[data-account-nav-link="true"][data-section="orders"]').first();
   if (await nav.isVisible({ timeout: 5000 }).catch(() => false)) {
