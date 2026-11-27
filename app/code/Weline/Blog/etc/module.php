@@ -23,7 +23,6 @@ return [
         'Weline_Catalog' => '*',
         'Weline_I18n' => '*',
         'Weline_Review' => '*',
-        'Weline_Ops' => '*',
     ],
     'provides' => [
         \Weline\Blog\Api\Sitemap\BlogSitemapContentSourceInterface::class => \Weline\Blog\Service\BlogContentResolver::class,

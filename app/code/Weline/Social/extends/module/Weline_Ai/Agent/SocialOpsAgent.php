@@ -11,7 +11,6 @@ use Weline\Ai\Api\AiModel;
 use Weline\Ai\Api\ToolInterface;
 use Weline\Ai\Extends\Module\Weline_Ai\Skill\OpsSocialScopeSkillProvider;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Ops\Service\OpsQueueObservationTools;
 use Weline\Social\Service\SocialCreativeService;
 
 /**
@@ -51,12 +50,7 @@ class SocialOpsAgent implements AgentInterface, AgentSkillBindingInterface
 
     public function getTools(): array
     {
-        $tools = class_exists(OpsQueueObservationTools::class)
-            ? OpsQueueObservationTools::all()
-            : [];
-        $tools[] = ObjectManager::getInstance(ListWebsiteSocialAccountsTool::class);
-
-        return $tools;
+        return [ObjectManager::getInstance(ListWebsiteSocialAccountsTool::class)];
     }
 
     public function getSystemPrompt(array $context = []): string

@@ -7,8 +7,6 @@ namespace Weline\AiAcquisition\Service\Site;
 use Weline\AiAcquisition\Model\Lead;
 use Weline\AiAcquisition\Model\LeadRun;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Ops\Service\OpsPersonaService;
-use Weline\Ops\Service\OpsWebsiteContextReader;
 use Weline\Websites\Model\Website;
 
 /**
@@ -107,20 +105,6 @@ class WebsiteProfileService
 
         $context = [];
         $persona = null;
-        if (\class_exists(OpsWebsiteContextReader::class)) {
-            try {
-                $context = ObjectManager::getInstance(OpsWebsiteContextReader::class)->read($websiteId);
-            } catch (\Throwable) {
-                $context = [];
-            }
-        }
-        if (\class_exists(OpsPersonaService::class)) {
-            try {
-                $persona = ObjectManager::getInstance(OpsPersonaService::class)->getView($websiteId);
-            } catch (\Throwable) {
-                $persona = null;
-            }
-        }
 
         $name = \trim((string)($context['name'] ?? ''));
         $description = \trim((string)($context['description'] ?? ''));
@@ -135,7 +119,7 @@ class WebsiteProfileService
                     $url = \trim((string)$website->getData(Website::schema_fields_URL));
                 }
             } catch (\Throwable) {
-                // 画像仍可只依赖 Ops 上下文
+                // 画像字段缺失时静默兜底，不阻塞整体预览
             }
         }
 
@@ -225,22 +209,7 @@ class WebsiteProfileService
                     $preview['available'] = true;
                 }
             } catch (\Throwable) {
-                // 继续尝试 Ops 画像
-            }
-        }
-
-        if (class_exists(OpsPersonaService::class)) {
-            try {
-                $persona = ObjectManager::getInstance(OpsPersonaService::class)->getView($websiteId);
-                if (is_array($persona)) {
-                    $preview['persona_summary'] = trim((string)($persona['summary'] ?? ''));
-                    $preview['audience'] = array_values((array)($persona['audience'] ?? []));
-                    $preview['pillars'] = array_values((array)($persona['pillars'] ?? []));
-                    $preview['tone'] = array_values((array)($persona['tone'] ?? []));
-                    $preview['available'] = true;
-                }
-            } catch (\Throwable) {
-                // 预览不因画像失败而报错
+                // 网站实体加载失败时静默兜底，预览仍可用
             }
         }
 

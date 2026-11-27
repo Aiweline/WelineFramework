@@ -12,7 +12,6 @@ return [
         'Weline_I18n' => '*',
     ],
     'optional' => [
-        'Weline_Ops' => '*',
         'Weline_Marketing' => '*',
         'Weline_Product' => '*',
         'Weline_Websites' => '*',

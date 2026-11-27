@@ -12,7 +12,6 @@ return [
         'Weline_Websites' => '*',
     ],
     "optional" => [
-        'Weline_Ops' => '*',
         'Weline_Dashboard' => '*',
         'Weline_Frontend' => '*',
         'Weline_Server' => '*',

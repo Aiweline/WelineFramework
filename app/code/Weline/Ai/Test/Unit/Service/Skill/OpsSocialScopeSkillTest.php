@@ -10,7 +10,6 @@ use Weline\Ai\Extends\Module\Weline_Ai\Skill\OpsSocialScopeSkillProvider;
 use Weline\Ai\Service\Skill\AdapterSkillResolver;
 use Weline\Ai\Service\Skill\SkillRegistry;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Ops\Extends\Module\Weline_Ai\Agent\WebsiteOpsAgent;
 use Weline\Social\Extends\Module\Weline_Ai\Agent\SocialOpsAgent;
 
 final class OpsSocialScopeSkillTest extends TestCase
@@ -28,12 +27,9 @@ final class OpsSocialScopeSkillTest extends TestCase
     public function testOpsAgentsLockTheSkill(): void
     {
         $social = new SocialOpsAgent();
-        $website = new WebsiteOpsAgent();
 
         self::assertInstanceOf(AgentSkillBindingInterface::class, $social);
-        self::assertInstanceOf(AgentSkillBindingInterface::class, $website);
         self::assertSame([OpsSocialScopeSkillProvider::CODE], $social->getDefaultSkillCodes());
-        self::assertSame([OpsSocialScopeSkillProvider::CODE], $website->getDefaultSkillCodes());
         self::assertSame(
             'list_website_social_accounts',
             $social->getTools()[array_key_last($social->getTools())]->getName()

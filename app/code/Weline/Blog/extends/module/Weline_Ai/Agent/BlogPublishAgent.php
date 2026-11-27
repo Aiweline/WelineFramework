@@ -10,7 +10,6 @@ use Weline\Ai\Api\AiModel;
 use Weline\Blog\Model\Post;
 use Weline\Blog\Service\BlogPostAdminService;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Ops\Service\OpsQueueObservationTools;
 
 /**
  * 博客发布执行智能体：仅写草稿，公开发布由 Ops 审批后触发。
@@ -44,9 +43,7 @@ class BlogPublishAgent implements AgentInterface
 
     public function getTools(): array
     {
-        return class_exists(OpsQueueObservationTools::class)
-            ? OpsQueueObservationTools::all()
-            : [];
+        return [];
     }
 
     public function getSystemPrompt(array $context = []): string

@@ -19,7 +19,6 @@ return [
         'Weline_Customer' => '*',
         'Weline_Smtp' => '*',
         'Weline_Cron' => '*',
-        'Weline_Ops' => '*',
     ],
     "provides" => [
         'schedule_window_utc_migration.Weline_Marketing'

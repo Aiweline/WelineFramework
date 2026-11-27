@@ -15,7 +15,6 @@ return [
     ],
     'optional' => [
         'Weline_Websites' => '*',
-        'Weline_Ops' => '*',
     ],
     'provides' => [],
 ];

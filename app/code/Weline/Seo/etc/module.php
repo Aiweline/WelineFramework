@@ -19,7 +19,6 @@ return [
         'Weline_Shipping' => '*',
     ],
     "optional" => [
-        'Weline_Ops' => '*',
         'Weline_Server' => '*',
         'Weline_Websites' => '*',
         'WeShop_Store' => '*',
