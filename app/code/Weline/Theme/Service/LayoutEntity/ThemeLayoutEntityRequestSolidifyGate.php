@@ -166,8 +166,12 @@ final class ThemeLayoutEntityRequestSolidifyGate
         // Circuit breaker: the bake for this slot has failed repeatedly (dead-letter
         // fail_count >= threshold). Re-enqueueing would fail again and `forbid()` would
         // keep the whole storefront out of shared FPC for a defect that is not
-        // request-specific. Serve the source template, allow FPC, and let the Cron drain
-        // retry once the cooldown elapses (half-open).
+        // request-specific. Serve the source template, allow FPC. Once the (backing-off)
+        // cooldown elapses the circuit is half-open: the next request re-enqueues one
+        // retry bake; success clears the dead-letter record and bumps the scoped Theme
+        // generation, failure re-opens with a longer cooldown.
+        // 注意：cron drain 只消费 pending job——失败即 moveToFailed 移出 pending，
+        // 死信槽位的唯一复学通道就是本闸门的半开重入队。
         $circuit = $needsJob ? $this->queue->circuitState($key) : ['open' => false, 'fail_count' => 0];
         $circuitOpen = (bool)($circuit['open'] ?? false);
         $circuitFailCount = (int)($circuit['fail_count'] ?? 0);
@@ -182,7 +186,13 @@ final class ThemeLayoutEntityRequestSolidifyGate
             // otherwise each request rewrites `queued_at` and the age never grows.
             $this->queue->deferEnqueue($key);
         }
-        $circuitOpen = $circuitOpen || $pendingBounded || $circuitFailCount >= 3;
+        // D-FW-25：熔断必须按 cooldown 半开复学——此处曾有「fail_count 达阈值即
+        // 永久开闸」的硬编码子句（2026-11 rollup 混入，非设计意图）。死信记录是槽位级
+        // （V/R 无关），内容推进也无从复学，该子句使死信槽位在记录存续期内永远失去
+        // 固化层（生产 15 死信槽位实证：cart/checkout/product/products/homepage 等）。
+        // 复学链本就完整：半开重试成功 → clearFailure + invalidateScopeAfterRecovery
+        // 代际推进 → 源模板 FPC 被取代。永久性防烧由冷却退避承担（见 circuitState）。
+        $circuitOpen = $circuitOpen || $pendingBounded;
         $enqueued = false;
         $coalesced = false;
         if ($needsJob && !$circuitOpen) {

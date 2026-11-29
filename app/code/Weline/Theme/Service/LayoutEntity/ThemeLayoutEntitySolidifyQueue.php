@@ -24,6 +24,9 @@ final class ThemeLayoutEntitySolidifyQueue
 
     public const DEFAULT_ENQUEUE_DEFER_SECONDS = 5;
 
+    /** 熔断冷却退避的最大左移位数：2^4=16×，默认 900s 封顶 4 小时。 */
+    private const CIRCUIT_BACKOFF_MAX_SHIFT = 4;
+
     public function __construct(
         private readonly ThemeLayoutEntitySolidifyLeaseStore $leases,
         private readonly ThemeLayoutEntitySolidifyStampStore $stamps,
@@ -157,10 +160,19 @@ final class ThemeLayoutEntitySolidifyQueue
      * Circuit breaker for a slot whose bake keeps failing.
      *
      * Open = `fail_count >= theme.layout_entity.solidify_circuit_failures` (default 3) and the
-     * last failure is younger than `theme.layout_entity.solidify_circuit_cooldown_seconds`
-     * (default 900). While open the request gate must serve the source template **without**
-     * forbidding shared FPC and without re-enqueueing. After cooldown the circuit is half-open:
-     * one more enqueue is allowed; success clears the record, failure re-opens it.
+     * last failure is younger than the effective cooldown. While open the request gate must
+     * serve the source template **without** forbidding shared FPC and without re-enqueueing.
+     * After cooldown the circuit is half-open: one more enqueue is allowed; success clears
+     * the record (and bumps the scoped Theme generation so source-template FPC entries are
+     * superseded), failure re-opens it.
+     *
+     * Effective cooldown backs off with consecutive failures: `base × 2^min(fc−threshold, 4)`
+     * (cap 16×, default 900s → at most 4h). Without backoff a permanently broken slot on a
+     * hot layout would burn a full multi-second bake every single cooldown window forever;
+     * with backoff the steady-state cost of a never-healing slot decays to ≈4 bakes/day
+     * while genuinely transient failures (the common case — drain outage, lock contention)
+     * still rehabilitate within one base window. fail_count only ever resets on success,
+     * so the count is monotonic evidence of how long the slot has been broken.
      *
      * @return array{open:bool,fail_count:int,failed_at:int,threshold:int,cooldown_seconds:int,reason:string}
      */
@@ -179,15 +191,18 @@ final class ThemeLayoutEntitySolidifyQueue
                 'reason' => '',
             ];
         }
+        // 失败次数越多冷却越长（退避）：fc=threshold 时 1×base，之后每多一次失败翻倍，封顶 16×。
+        $shift = min(self::CIRCUIT_BACKOFF_MAX_SHIFT, max(0, $state['fail_count'] - $threshold));
+        $effectiveCooldown = $cooldown * (1 << $shift);
         $open = $state['fail_count'] >= $threshold
-            && (time() - $state['failed_at']) < $cooldown;
+            && (time() - $state['failed_at']) < $effectiveCooldown;
 
         return [
             'open' => $open,
             'fail_count' => $state['fail_count'],
             'failed_at' => $state['failed_at'],
             'threshold' => $threshold,
-            'cooldown_seconds' => $cooldown,
+            'cooldown_seconds' => $effectiveCooldown,
             'reason' => $state['fail_reason'],
         ];
     }
