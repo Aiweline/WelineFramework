@@ -11389,6 +11389,31 @@ function wlsDrainPostResponseTasks(
         return;
     }
 
+    // D-FW-26 发布快车道：fpc_publish 豁免 defer-when-busy。生产实证（2026-11-30）
+    // publish 入队 → drain 启动实测被推迟 25-63s，而发布执行本身亚秒（26/26 ≤1s，
+    // p50 0ms）——延迟 100% 在调度层。grace-wait follower 是悬挂活 fiber，计入
+    // activeRequests 的「忙」→ follower 等待的发布被 follower 自己推迟（循环饿死）
+    // → follower 超时 → meta-refresh 重试 → 重复重建（25-60s SSR CPU/次）。事件循环
+    // 阻塞语义：预算 8ms + 至多一个慢任务超支 ≈ 亚秒/次且调用频率低，比饿死便宜
+    // 数个数量级。预算与主 drain 解耦，防止运维调大主预算时放大循环阻塞；
+    // budget=0 为运维 kill switch（显式降级回纯 defer 语义）。
+    $publishLaneBudget = (float)(\Weline\Framework\App\Env::get('wls.post_response_task_publish_lane_budget_ms', 8) ?? 8);
+    if ($publishLaneBudget > 0) {
+        $publishLaneMaxTasks = \max(1, (int)(\Weline\Framework\App\Env::get('wls.post_response_task_publish_lane_max_tasks', 4) ?: 4));
+        try {
+            \Weline\Framework\Runtime\PostResponseTaskQueue::drain($publishLaneBudget, $publishLaneMaxTasks, 'fpc_publish|');
+        } catch (\Throwable $publishLaneThrowable) {
+            // 快车道逃逸不得阻断主 drain；与 worker_runtime_common 主 drain 同纪律：
+            // drain 异常按 worker 腐败对待，请求隔离退役。
+            \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
+                'post_response_publish_lane_failure'
+            );
+            \Weline\Server\Log\WlsLogger::error_(
+                'Post-response publish lane failed; Worker quarantine requested: ' . $publishLaneThrowable->getMessage()
+            );
+        }
+    }
+
     $deferWhenBusy = (bool)(\Weline\Framework\App\Env::get('wls.post_response_task_defer_when_busy', true) ?? true);
     if ($deferWhenBusy && wlsWorkerHasPendingRequestWork($activeRequests, $requestBuffers, $writeBuffers, $currentConnId, $http2PendingRequests)) {
         return;
@@ -11657,7 +11682,8 @@ function sslFinalizeHttpResponseAfterHandle(
     if ($drainRequestedBeforeResponse && !$isSseMode && !$isHttp2Response && !$isWebSocketMode) {
         // H1 advertises retirement before any immediate or queued write. Keep
         // the transport readable until the client acknowledges with FIN.
-        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response);
+        $oomDiagRequestLine = \preg_match('/^([^\r\n]+)/', (string)$rawRequest, $oomDiagM) ? (string)$oomDiagM[1] : '';
+        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine);
         $keepAlive = false;
         $responseLenPre = \strlen($response);
     }
@@ -11670,7 +11696,8 @@ function sslFinalizeHttpResponseAfterHandle(
             $bufferedBytesBeforeWrite
         );
     if ($forceCloseAfterResponse && !$isSseMode && !$isWebSocketMode) {
-        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response);
+        $oomDiagRequestLine = \preg_match('/^([^\r\n]+)/', (string)$rawRequest, $oomDiagM) ? (string)$oomDiagM[1] : '';
+        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine);
     }
 
     $responseFullyWritten = false;

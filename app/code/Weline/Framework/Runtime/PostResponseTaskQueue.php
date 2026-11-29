@@ -119,7 +119,16 @@ final class PostResponseTaskQueue
         }
     }
 
-    public static function drain(float $budgetMs = 8.0, ?int $maxTasks = null): int
+    /**
+     * @param float $budgetMs 单任务恒完整执行（预算在任务完成后才校验）；
+     *                        成本语义为「预算 + 最慢单任务一次超支」。
+     * @param int|null $maxTasks 计数与预算均只量度「实际执行的任务」。
+     * @param string|null $keyPrefix D-FW-26 键前缀过滤：非空时只执行键以该前缀
+     *                               开头的任务，其余任务保持挂起（不 unset、
+     *                               不计数、不影响预算）。非匹配键的遍历成本
+     *                               是纯内存比较，不进入成本语义。
+     */
+    public static function drain(float $budgetMs = 8.0, ?int $maxTasks = null, ?string $keyPrefix = null): int
     {
         if (self::$tasks === [] || self::$draining) {
             return 0;
@@ -134,6 +143,9 @@ final class PostResponseTaskQueue
             $taskLimit = $maxTasks === null ? PHP_INT_MAX : \max(1, $maxTasks);
             $processed = 0;
             foreach (\array_keys(self::$tasks) as $key) {
+                if ($keyPrefix !== null && $keyPrefix !== '' && !\str_starts_with($key, $keyPrefix)) {
+                    continue;
+                }
                 $task = self::$tasks[$key] ?? null;
                 if (\is_array($task) && (float)($task['not_before'] ?? 0.0) > \microtime(true)) {
                     continue;
