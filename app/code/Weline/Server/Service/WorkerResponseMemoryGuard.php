@@ -8,11 +8,19 @@ use Weline\Framework\Runtime\ModuleProcessCacheResetterRegistry;
 use Weline\Framework\Runtime\ProcessCacheResetContext;
 use Weline\Framework\Runtime\ProcessMemoryReclaimFacade;
 use Weline\Framework\Runtime\WlsConcurrency;
+use Weline\Server\Log\WlsLogger;
 
 final class WorkerResponseMemoryGuard
 {
     public const LARGE_RESPONSE_BYTES = 262144;
     public const LARGE_BUFFER_BYTES = 524288;
+    /**
+     * 超过该体积的响应在改写 Connection 头时必须落诊断日志：
+     * ~250MB 级响应在 $headers.$body 拼接时峰值翻倍，是 worker OOM 雪崩
+     * 的直接死因（REQ-035）。日志带请求行+响应大小+内存峰值，用于定位
+     * 超大响应的来源端点。
+     */
+    public const DIAGNOSTIC_RESPONSE_BYTES = 67108864;
     /**
      * Soft water mark: reclaim rebuildable process L1 (cold locale bags).
      * Aligned with env.sample + process-l1-pressure-eviction spec (0.70).
@@ -188,8 +196,21 @@ final class WorkerResponseMemoryGuard
         return ($responseBytes + $bufferedBytes) >= self::LARGE_BUFFER_BYTES;
     }
 
-    public static function forceConnectionCloseHeader(string $httpResponse): string
+    public static function forceConnectionCloseHeader(string $httpResponse, string $requestLine = ''): string
     {
+        $responseBytes = \strlen($httpResponse);
+        if ($responseBytes >= self::DIAGNOSTIC_RESPONSE_BYTES) {
+            $diagLine = '[REQ-035] 超大响应改写 Connection 头（内存峰值翻倍 OOM 风险）'
+                . ' response_bytes=' . $responseBytes
+                . ' memory_usage=' . \memory_get_usage(true)
+                . ' memory_peak=' . \memory_get_peak_usage(true)
+                . ' request=' . ($requestLine !== '' ? \substr($requestLine, 0, 300) : '(unknown)');
+            // 双通道：WlsLogger 走 worker 主日志；error_log 保底进 PHP/WLS error log
+            // （即 REQ-035 原 OOM fatal 的同一监控通道，不依赖 logger 缓冲初始化环境）
+            \error_log($diagLine);
+            WlsLogger::warning_($diagLine);
+        }
+
         $headerEnd = \strpos($httpResponse, "\r\n\r\n");
         if ($headerEnd === false) {
             return $httpResponse;
