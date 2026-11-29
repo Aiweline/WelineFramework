@@ -623,8 +623,13 @@ final class ThemeRuntimeCacheCleaner
         }
     }
 
-    /** Drop path-resolve + area-directory HotCache pools (wave4-4b B-axis). */
-    private static function purgeThemePathDirectoryHotCachePools(): void
+    /**
+     * Drop path-resolve + area-directory HotCache pools (wave4-4b B-axis).
+     *
+     * public：WelineTheme::save_after()/delete_after() 复用同一收口（D-FW-02/03），
+     * 主题行写入即失效目录解析事实池，不等 publish 管线或 1h TTL。
+     */
+    public static function purgeThemePathDirectoryHotCachePools(): void
     {
         if (!\class_exists(\Weline\Framework\Cache\Service\StorefrontScopeHotCache::class)) {
             return;

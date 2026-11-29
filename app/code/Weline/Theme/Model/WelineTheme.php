@@ -410,8 +410,8 @@ class WelineTheme extends Model
         if (!$parentId) {
             return null;
         }
-        // 尝试从缓存获取
-        $cacheKey = 'theme_parent_' . $parentId;
+        // 尝试从缓存获取（与链键同代次维度：父主题行内容变化滚动指纹，跨 Worker 免 delete 可见性）
+        $cacheKey = 'theme_parent_' . $parentId . $this->chainCacheKeySuffix();
         if ($cached = $this->_cache->get($cacheKey)) {
             /** @var WelineTheme $parentTheme */
             $parentTheme = ObjectManager::make(WelineTheme::class);
@@ -449,14 +449,30 @@ class WelineTheme extends Model
         return null;
     }
     /**
+     * 链缓存键：主题目录代次指纹入键。
+     *
+     * 任何主题行写入（save_after/delete_after 均 bump CATALOG_GENERATION_NAMESPACE）
+     * 都会改变指纹 → 全部链键自然滚动，跨 Worker / 跨缓存适配器层（含 WLS
+     * 内存劫持层）都无需依赖显式 delete 可见性——这是 D-FW-02 的最后一层闭环。
+     * 代次不可得（空串）时按旧键形回落并交由 save_after 显式失效兜底；
+     * 指纹查询每请求由 NamespaceGeneration 层冻结，成本可忽略。
+     */
+    private function chainCacheKeySuffix(): string
+    {
+        $generation = self::catalogGeneration();
+
+        return $generation === '' ? '' : ':' . \md5($generation);
+    }
+
+    /**
      * 获取完整的主题继承链（从基础到当前）
-     * 
+     *
      * @return WelineTheme[] 主题继承链数组，第一个是基础主题，最后一个是当前主题
      */
     public function getThemeChain(): array
     {
-        $cacheKey = 'theme_chain_v2_' . $this->getId();
-        
+        $cacheKey = 'theme_chain_v2_' . $this->getId() . $this->chainCacheKeySuffix();
+
         // 尝试从缓存获取（重建的行必须有 id 与 path，否则下游 getOriginPath/getPath
         // 消费到空模型；空行一律丢弃，不能混进链里）
         if ($cached = $this->_cache->get($cacheKey)) {
@@ -469,10 +485,24 @@ class WelineTheme extends Model
                 $theme = ObjectManager::make(WelineTheme::class);
                 $chain[] = $theme->setData($themeData);
             }
-            if ($chain !== []) {
+            // 自包含不变量：theme N 的链必须含 N 自身。2026-11-27 实测污染标本
+            // theme_chain_v2_3 = [Default 全行, []]——hanfu 自身空行被滤掉后链退化成
+            // 仅父主题，ThemeDirectoryResolver 因此扫不到 hanfu design 树，所有
+            // layouts/partials 解析落进模块默认，solidify 断言 theme_layout_source_
+            // override_violation 连环失败且 cache:flush 无法自愈（读出即返回）。
+            // 不含自身的链按污染处理：删除并走下方重建，绝不返回残缺链。
+            $selfId = (int)$this->getId();
+            $containsSelf = false;
+            foreach ($chain as $chainTheme) {
+                if ((int)$chainTheme->getId() === $selfId) {
+                    $containsSelf = true;
+                    break;
+                }
+            }
+            if ($chain !== [] && $containsSelf) {
                 return $chain;
             }
-            // 缓存内容整体无效：丼掉缓存，走下方重建（不再把空链写回缓存）
+            // 缓存内容无效（空链或缺自身）：丼掉缓存，走下方重建（不再把残缺链写回缓存）
             $this->_cache->delete($cacheKey);
         }
         $chain = [];
@@ -497,12 +527,21 @@ class WelineTheme extends Model
                 break;
             }
         }
-        // 缓存继承链数据
+        // 缓存继承链数据。写入侧守卫：任何成员行缺 id/path 时整条链不入缓存
+        // （cache_TIME 7 天，空行一旦落盘就会把主题解析静默退化成父链 7 天；
+        // 宁可下次重建，不可用残缺数据喂 cache）。
         $chainData = [];
+        $chainComplete = true;
         foreach ($chain as $theme) {
-            $chainData[] = $theme->getData();
+            $data = $theme->getData();
+            if (!\is_array($data) || empty($data[self::schema_fields_ID]) || trim((string)($data[self::schema_fields_PATH] ?? '')) === '') {
+                $chainComplete = false;
+            }
+            $chainData[] = \is_array($data) ? $data : [];
         }
-        $this->_cache->set($cacheKey, $chainData, static::cache_TIME);
+        if ($chainComplete && $chainData !== []) {
+            $this->_cache->set($cacheKey, $chainData, static::cache_TIME);
+        }
         return $chain;
     }
     /** @deprecated 激活标记已退役 */
@@ -545,6 +584,10 @@ class WelineTheme extends Model
         $this->_cache->delete('theme');
         $this->_cache->delete('theme_frontend');
         $this->_cache->delete('theme_backend');
+        // 继承链缓存失效（D-FW-02 收尾）：主题行的 parent/path/内容变化会改变
+        // 自身与所有子孙主题 theme_chain_v2_<id> 的重建结果；该键 TTL 7 天，
+        // 不主动删除即最长一周供旧链，cache:flush（只清过期件）也碰不到它。
+        $this->invalidateChainCaches((int)$this->getId());
     }
 
     public function delete_after()
@@ -553,7 +596,71 @@ class WelineTheme extends Model
         self::bumpCatalogGeneration();
         \Weline\Theme\Service\ThemeContextService::invalidateSharedCache();
         \Weline\Framework\View\ViewPathManifest::bumpGeneration();
+        // 删除主题同样改变子孙链的组成，必须在行消失前按旧目录失效链键。
+        $this->invalidateChainCaches((int)$this->getId());
         parent::delete_after();
+    }
+
+    /**
+     * 失效继承链相关缓存：
+     * 1. `theme_chain_v2_<id>` —— 自身 + 所有子孙主题（子孙链包含本行）；
+     * 2. `theme_parent_<自身id>` —— 全体直接子主题缓存的父主题行键；
+     * 3. path-resolve / area-directory 热缓存池（D-FW-03）：链成员变化直接
+     *    改变目录解析结果，durable 池不主动清即最长 1h 供旧解析。
+     *
+     * 全部为 best-effort：主题保存/删除绝不能被缓存失效失败阻断。
+     */
+    private function invalidateChainCaches(int $themeId): void
+    {
+        if ($themeId < 1 || !isset($this->_cache)) {
+            return;
+        }
+        $ids = [$themeId => true];
+        try {
+            // 子孙收集：目录快照（13 行量级）按 parent_id 走 BFS。
+            // save_after 已先 bump 代次，此处读到的必是新写后的行集。
+            $childrenOf = [];
+            foreach (self::fetchCatalogRows() as $row) {
+                if (!\is_array($row)) {
+                    continue;
+                }
+                $childId = (int)($row[self::schema_fields_ID] ?? 0);
+                $parentId = (int)($row[self::schema_fields_PARENT_ID] ?? 0);
+                if ($childId > 0 && $parentId > 0) {
+                    $childrenOf[$parentId][] = $childId;
+                }
+            }
+            $queue = [$themeId];
+            while ($queue !== []) {
+                $current = \array_shift($queue);
+                foreach (($childrenOf[$current] ?? []) as $childId) {
+                    if (!isset($ids[$childId])) {
+                        $ids[$childId] = true;
+                        $queue[] = $childId;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // 目录不可读：退化为只失效自身链键，不阻断写入。
+        }
+        foreach (\array_keys($ids) as $id) {
+            try {
+                // 只删裸键：代次指纹已入键，任何写入都换指纹，旧代次键没有任何读者
+                // 会再算到（孤儿由 TTL/envelope 过期自然回收，删也删不着——bump 之后
+                // 已无从得知旧指纹）。裸键是代次不可得（空串）时的兜底形状，
+                // 显式删除覆盖的正是这条路径。
+                $this->_cache->delete('theme_chain_v2_' . $id);
+            } catch (\Throwable) {
+            }
+        }
+        try {
+            $this->_cache->delete('theme_parent_' . $themeId);
+        } catch (\Throwable) {
+        }
+        try {
+            \Weline\Theme\Service\ThemeRuntimeCacheCleaner::purgeThemePathDirectoryHotCachePools();
+        } catch (\Throwable) {
+        }
     }
 /**
      * 获取主题配置

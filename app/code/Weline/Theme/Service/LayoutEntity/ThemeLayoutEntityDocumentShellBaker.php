@@ -261,8 +261,14 @@ final class ThemeLayoutEntityDocumentShellBaker
 
     private function loadTheme(?int $themeId, string $area): WelineTheme
     {
+        // Never load into the shared ObjectManager instance: any other consumer in the
+        // same process (catalog meta scans, nested layout resolution) loading another
+        // theme into the singleton would silently empty/mutate this object mid-resolution
+        // — the area enumeration then dropped the theme layer and solidify baked module
+        // sources as if they were theme sources (theme_layout_source_override_violation
+        // flap, diagnosed in-situ 2026-11-27). clone matches the codebase-wide load idiom.
         /** @var WelineTheme $theme */
-        $theme = ObjectManager::getInstance(WelineTheme::class);
+        $theme = clone ObjectManager::getInstance(WelineTheme::class);
         if ($themeId !== null && $themeId > 0) {
             try {
                 $theme->clearData()->clearQuery()->load($themeId);

@@ -44,14 +44,35 @@ class ThemeDirectoryResolver
             $chain = [$theme];
         }
 
+        // D-FW-03+ 空心治愈（2026-11-27）：链成员可能是有 id 无 path 的空壳对象——
+        // 模型层写侧守卫挡得住落盘，但挡不住「输入对象本身空壳」这条内存内通道：
+        // 共享单例被同进程其他消费者 reset()->load() 改写、或调用方手工 new 后只
+        // setId。空壳成员会让 themeHasAreaDirectory 恒 false 被过滤掉、
+        // buildAreaDirectories 静默跳过该层，产出缺 theme 层的目录载荷并被
+        // durable 池 latch 1h+。必须在过滤之前按 id 强制重载治愈；治不好的
+        // 留在原地由 getAreaDirectories 的载荷不变量拒绝缓存。
+        foreach ($chain as $i => $chainTheme) {
+            $chain[$i] = $this->healHollowTheme($chainTheme);
+        }
+
         $chain = array_values(array_filter(
             array_reverse($chain),
             fn(WelineTheme $chainTheme): bool => $this->themeHasAreaDirectory($chainTheme, $normalizedArea)
         ));
         if (empty($chain)) {
-            $chain = [$theme];
+            $chain = [$this->healHollowTheme($theme)];
         }
         $this->themeChainCache[$cacheKey] = $chain;
+        if (self::probeArmed()) {
+            self::probeLog('chain_resolved', [
+                'cache_key' => $cacheKey,
+                'theme_id' => (int)$theme->getId(),
+                'layers' => \array_map(static fn(WelineTheme $t): array => [
+                    'id' => (int)$t->getId(),
+                    'path' => (string)$t->getPath(),
+                ], $chain),
+            ]);
+        }
 
         return $chain;
     }
@@ -60,16 +81,60 @@ class ThemeDirectoryResolver
     {
         $area = strtolower(trim($area)) === 'backend' ? 'backend' : 'frontend';
         $theme = $this->getResolvedTheme($theme, $area);
+        // D-FW-03+：输入对象先治愈再进入缓存键/不变量——否则可治愈的空壳输入每次
+        // 请求都触发「违规→清除→重建」活锁（载荷其实健康，只是输入对象空壳）。
+        // 治不好的空壳留给载荷不变量按污染处理。
+        if ($theme instanceof WelineTheme) {
+            $theme = $this->healHollowTheme($theme);
+        }
         $themeId = $theme?->getId() ?: 0;
         $logicalKey = $themeId . '|' . $area;
 
         $hotCache = $this->resolveHotCache();
         if ($hotCache instanceof StorefrontScopeHotCache) {
+            $built = false;
             $cached = $hotCache->rememberPolicy(
                 StorefrontThemeCacheCoordinator::themeAreaDirectoriesPolicy(),
                 $logicalKey,
-                fn(): array => $this->buildAreaDirectories($area, $theme),
+                function () use ($area, $theme, &$built): array {
+                    $built = true;
+                    return $this->buildAreaDirectories($area, $theme);
+                },
             );
+            if (self::probeArmed()) {
+                self::probeLog('area_directories_served', [
+                    'key' => $logicalKey,
+                    'rebuilt' => $built,
+                    'layers' => \is_array($cached) ? \array_map(static fn(array $d): string => (string)($d['layer_key'] ?? '?'), $cached) : 'non-array',
+                ]);
+            }
+
+            // D-FW-03+ 读侧载荷不变量（2026-11-27）：输入主题在盘上确有该区域目录时，
+            // 载荷必须含其 theme:<id> 层；输入对象空壳（有 id 无 path）同样按污染处理。
+            // 此池无内容守卫、TTL 1h durable——D-FW-02 链守卫 2026-11-27 落地后
+            // theme_layout_source_override_violation 仍复发 3 次（#3/#4/#5），
+            // 证明存活 writer 写的是本池载荷而非链池：空心输入经 buildAreaDirectories
+            // 静默丢层固化。命中即跨代次清除 + 捕获 writer backtrace + 同步重建
+            // （重建走 heal 后链；本请求不回写，下个请求正常入池，宁 miss 一次
+            // 不在清除竞态里再造一份可疑写）。
+            if (\is_array($cached) && !$this->payloadSatisfiesThemeInvariant($cached, $theme, $area)) {
+                self::probeLog('area_directories_invariant_violation', [
+                    'key' => $logicalKey,
+                    'theme_id' => $themeId,
+                    'theme_path' => $theme ? (string)$theme->getPath() : '',
+                    'layers' => \array_map(static fn(array $d): string => (string)($d['layer_key'] ?? '?'), $cached),
+                    'was_rebuilt' => $built,
+                ]);
+                try {
+                    $hotCache->forgetPolicyAcrossGenerations(
+                        StorefrontThemeCacheCoordinator::themeAreaDirectoriesPolicy(),
+                        $logicalKey,
+                    );
+                } catch (\Throwable) {
+                }
+
+                return $this->buildAreaDirectories($area, $theme);
+            }
 
             return is_array($cached) ? $cached : $this->buildAreaDirectories($area, $theme);
         }
@@ -85,6 +150,19 @@ class ThemeDirectoryResolver
         $directories = [];
         $seen = [];
         foreach ($this->getThemeChain($theme, $area) as $layerTheme) {
+            // D-FW-03+（2026-11-27）：unhealable 空壳成员必须整条丢弃，绝不允许进载荷。
+            // getPath() 末行 App::Env('theme')['path'] 兜底会把空壳的 path 解析成
+            // Default 模块树（boot 时种入的完整主题行）——空壳因此伪装成
+            // 「theme:<id> 层指向模块树」的幽灵层：layer_key 看似正确、实体路径全是
+            // 模块源，solidify 扫描不到 design 树，theme_layout_source_override_
+            // violation 连环触发。这是 D-FW-02/03 复发 #3/#4/#5 的写入通道实证。
+            if ($this->themeIsHollow($layerTheme)) {
+                self::probeLog('hollow_layer_dropped', [
+                    'theme_id' => (int)$layerTheme->getId(),
+                    'area' => $area,
+                ]);
+                continue;
+            }
             $basePath = rtrim($layerTheme->getPath(), '\\/');
             if ($basePath === '') {
                 continue;
@@ -142,6 +220,14 @@ class ThemeDirectoryResolver
             $directories[] = $moduleDirectory;
         }
 
+        if (self::probeArmed()) {
+            self::probeLog('area_directories_built', [
+                'area' => $area,
+                'theme_id' => (int)($theme?->getId() ?: 0),
+                'layers' => \array_map(static fn(array $d): string => (string)($d['layer_key'] ?? '?'), $directories),
+            ]);
+        }
+
         return $directories;
     }
 
@@ -157,6 +243,104 @@ class ThemeDirectoryResolver
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * D-FW-03+ 空心对象强制治愈（2026-11-27）：
+     * 有 id 但 path 为空的主题对象绝不能参与目录构建——它们是共享单例被
+     * 同进程 reset()->load() 改写、手工 new+setId、或 LOAD_MEMO_MISS 记忆
+     * （worker 进程内一次 DB 抖动即把 pk 负载成永久 hollow，2026-11-27 实测
+     * 复现）的产物。按 id 以干净实例 forceReload 直击数据库（治愈必须绕过
+     * memo——被治愈的正是 memo 投毒）；重载失败/仍空则原样返回，由下游载荷
+     * 不变量拒绝缓存。治愈动作本身就是 writer 存在的证据，必须留痕。
+     */
+    private function healHollowTheme(WelineTheme $theme): WelineTheme
+    {
+        $id = (int)$theme->getId();
+        if ($id < 1 || !$this->themeIsHollow($theme)) {
+            return $theme;
+        }
+        self::probeLog('hollow_theme_heal_attempt', [
+            'theme_id' => $id,
+            'name' => (string)$theme->getName(),
+        ]);
+        try {
+            /** @var WelineTheme $fresh */
+            $fresh = ObjectManager::make(WelineTheme::class);
+            $fresh->load($id, null, true);
+            if ((int)$fresh->getId() === $id && !$this->themeIsHollow($fresh)) {
+                self::probeLog('hollow_theme_healed', ['theme_id' => $id]);
+
+                return $fresh;
+            }
+        } catch (\Throwable) {
+        }
+        self::probeLog('hollow_theme_unhealable', ['theme_id' => $id]);
+
+        return $theme;
+    }
+
+    /**
+     * 空心判定必须读 raw data，禁用 getPath()——其末行 App::Env('theme')['path']
+     * 兜底会把 load-miss 空壳伪装成「有 path」（2026-11-27 实测：memo MISS 的
+     * 对象 getPath() 返回 Env 注入值非空）。真正的 path 事实只有两个来源：
+     * raw path 字段非空，或 module_name=Weline_Theme 的模块默认路径分支。
+     */
+    private function themeIsHollow(WelineTheme $theme): bool
+    {
+        if (\trim((string)$theme->getData('path')) !== '') {
+            return false;
+        }
+        if ((string)$theme->getData('module_name') === 'Weline_Theme') {
+            // 模块默认主题行：path 由 resolveModuleDefaultThemePath 供给，不靠字段。
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * D-FW-03+ 载荷不变量（2026-11-27，双形态）：
+     * 形态1「缺层」：输入主题在盘上确有该区域目录时，载荷必须含其 theme:<id> 层；
+     * 形态2「幽灵层」：载荷里 theme:<id> 层的路径必须落在该主题真实基树下——
+     * 空壳成员经 getPath() 的 Env 兜底会产出指向 Default 模块树的 theme:<id> 层，
+     * layer_key 形式正确但内容是模块源，同样是 solidify violation 的实证载体。
+     * 输入对象本身空壳（有 id 无 path）一律视为污染：空壳产出的任何载荷都不可信。
+     * 主题无该区域目录（骨架主题）时载荷缺 theme 层是合法回退，不算违规。
+     */
+    private function payloadSatisfiesThemeInvariant(array $payload, ?WelineTheme $theme, string $area): bool
+    {
+        if (!$theme instanceof WelineTheme) {
+            return true;
+        }
+        $themeId = (int)$theme->getId();
+        if ($themeId < 1) {
+            return true;
+        }
+        if ($this->themeIsHollow($theme)) {
+            return false;
+        }
+        if (!$this->themeHasAreaDirectory($theme, $area)) {
+            return true;
+        }
+        $expected = 'theme:' . $themeId;
+        $expectedBase = rtrim(str_replace(['/', '\\'], DS, (string)$theme->getPath()), DS);
+        $found = false;
+        foreach ($payload as $layer) {
+            if (!\is_array($layer) || (string)($layer['layer_key'] ?? '') !== $expected) {
+                continue;
+            }
+            $found = true;
+            // 形态2：层路径必须落在本主题基树下。同一主题层可挂多个候选目录
+            // （modern/compat_theme/compat_view_theme），全在基树内即合法。
+            $layerPath = rtrim(str_replace(['/', '\\'], DS, (string)($layer['path'] ?? '')), DS);
+            // 以 base+DS 做前缀判：兄弟主题目录（han/hanfu）不得互相前缀命中。
+            if ($expectedBase === '' || !str_starts_with($layerPath . DS, $expectedBase . DS)) {
+                return false;
+            }
+        }
+
+        return $found;
     }
 
     private function getModuleThemeAreaDirectories(array $modules, string $area, array &$seen): array
@@ -405,6 +589,56 @@ class ThemeDirectoryResolver
         if (\class_exists(StorefrontScopeHotCache::class)) {
             StorefrontScopeHotCache::resetProcessCache();
         }
+    }
+
+    /**
+     * D-FW-02/03 取证探针（常驻基础设施）。由 /tmp/dfw02-probe-armed 文件门控：
+     * 未布控时进程内一次性判定后零成本早退（is_file 每进程只跑一次）。
+     * 写 JSONL 到 /tmp/dfw02-probe.jsonl，含 microtime/pid/backtrace——
+     * hollow_theme 系列 / invariant_violation / VIOLATION 事件是
+     * writer 活动的直接证据，热路径事件（served/built/chain）供复跑比对。
+     *
+     * @internal
+     */
+    public static function probeLog(string $event, array $data = []): void
+    {
+        if (!self::probeArmed()) {
+            return;
+        }
+        try {
+            $bt = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS, 14);
+            $frames = [];
+            foreach ($bt as $i => $frame) {
+                if ($i === 0) {
+                    continue;
+                }
+                $frames[] = \basename((string)($frame['file'] ?? '?')) . ':' . (int)($frame['line'] ?? 0)
+                    . ' ' . (string)($frame['class'] ?? '') . (string)($frame['type'] ?? '') . (string)($frame['function'] ?? '');
+            }
+            $row = [
+                't' => \microtime(true),
+                'pid' => \getmypid(),
+                'event' => $event,
+                'data' => $data,
+                'bt' => \implode(' <- ', \array_slice($frames, 0, 10)),
+            ];
+            \file_put_contents('/tmp/dfw02-probe.jsonl', \json_encode($row, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE) . "\n", \FILE_APPEND | \LOCK_EX);
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
+     * 调用方热路径布控判据：在 array_map 等载荷构造前置位，
+     * 未布控时连构造都不做。进程内缓存一次性判定。
+     */
+    public static function probeArmed(): bool
+    {
+        static $armed = null;
+        if ($armed === null) {
+            $armed = \is_file('/tmp/dfw02-probe-armed');
+        }
+
+        return $armed;
     }
 
     private function getResolvedTheme(?WelineTheme $theme = null, ?string $area = null): ?WelineTheme
