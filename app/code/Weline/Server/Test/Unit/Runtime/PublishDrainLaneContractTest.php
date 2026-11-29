@@ -25,12 +25,17 @@ final class PublishDrainLaneContractTest extends TestCase
     /** @var array<string, mixed> */
     private array $envBackup = [];
 
-    private const LANE_ENV_KEYS = [
-        'wls.post_response_task_defer_when_busy',
-        'wls.post_response_task_budget_ms',
-        'wls.post_response_task_max_per_drain',
-        'wls.post_response_task_publish_lane_budget_ms',
-        'wls.post_response_task_publish_lane_max_tasks',
+    /**
+     * 键 → 框架默认。备份以默认兜底：恢复「缺省」为默认值与缺席语义等价
+     * （读取侧使用同一默认），避免哨兵值被字面写回后污染同进程其他套件
+     * （如 '__unset__' 经 (float) 转换坍缩为 0 = 意外关闭车道）。
+     */
+    private const LANE_ENV_DEFAULTS = [
+        'wls.post_response_task_defer_when_busy' => true,
+        'wls.post_response_task_budget_ms' => 8,
+        'wls.post_response_task_max_per_drain' => 8,
+        'wls.post_response_task_publish_lane_budget_ms' => 8,
+        'wls.post_response_task_publish_lane_max_tasks' => 4,
     ];
 
     protected function setUp(): void
@@ -40,8 +45,8 @@ final class PublishDrainLaneContractTest extends TestCase
         $this->originalTasks = $property->getValue();
         $property->setValue(null, []);
         (new \ReflectionProperty(PostResponseTaskQueue::class, 'draining'))->setValue(null, false);
-        foreach (self::LANE_ENV_KEYS as $key) {
-            $this->envBackup[$key] = Env::get($key, '__unset__');
+        foreach (self::LANE_ENV_DEFAULTS as $key => $default) {
+            $this->envBackup[$key] = Env::get($key, $default);
         }
     }
 
