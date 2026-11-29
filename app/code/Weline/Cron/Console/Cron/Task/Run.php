@@ -169,13 +169,19 @@ class Run implements CommandInterface
         }
         array_shift($args);
         $task_names = $args;
-        # 自动调度整轮先过主机负载闸门：超阈值只跳过本轮，不派子进程、不改任务行状态。
+        # 自动调度整轮先过主机负载闸门：超阈值不整轮跳过，而是只放行豁免白名单
+        # （证书/健康/攻击/扫描/进程GC等「不跑就站死」的哨兵任务）；其余批量任务被 shed。
         # 显式入口（-f / 指定任务名 / -p 受管子进程 / 后台手动 SSE）不经过本闸门。
+        # 2026-11-26 长安汉服事故：负载 95-130% 期间一刀切跳过，证书续签+健康检查全停。
+        $cronLoadShedActive = false;
+        $cronHostLoadGate = null;
         if (!$process && !$force && $task_names === [] && !$manualSse) {
-            $loadBlock = ObjectManager::getInstance(CronHostLoadGate::class)->blocksAutomation();
+            $cronHostLoadGate = ObjectManager::getInstance(CronHostLoadGate::class);
+            $loadBlock = $cronHostLoadGate->blocksAutomation();
             if ($loadBlock !== null) {
+                $cronLoadShedActive = true;
                 $this->printing->note((string)__(
-                    '主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），本轮不自动执行，下一轮重新判定。',
+                    '主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），本轮仅执行豁免白名单（证书/健康/攻击/扫描/GC），其余任务 shed。',
                     [
                         \number_format($loadBlock['percent'], 1, '.', ''),
                         $loadBlock['threshold'],
@@ -183,7 +189,6 @@ class Run implements CommandInterface
                         $loadBlock['cores'],
                     ],
                 ));
-                return;
             }
         }
         if (!is_bool($force)) {
@@ -266,6 +271,20 @@ class Run implements CommandInterface
             return;
         }
         $tasks = $this->loadTaskSnapshot($task_names);
+        # 高负载 shed 模式：只保留豁免白名单任务；其它任务本轮整个跳过（不改任务行状态、不派子进程）。
+        if ($cronLoadShedActive && $cronHostLoadGate !== null) {
+            $tasks = \array_values(\array_filter(
+                $tasks,
+                static function ($taskModel) use ($cronHostLoadGate): bool {
+                    $executeName = (string)$taskModel->getData($taskModel::schema_fields_EXECUTE_NAME);
+                    return $cronHostLoadGate->isExempt($executeName);
+                },
+            ));
+            if ($tasks === []) {
+                $this->printing->note((string)__('负载 shed 模式下本轮无豁免任务需要执行。'));
+                return;
+            }
+        }
         $taskTotal = \count($tasks);
         if ($taskTotal == 0) {
             ObjectManager::getInstance(Printing::class)->error(__('没有要执行的任务：%{1} , 参数：', [implode(' ', $task_names), implode(' ', $args)]));

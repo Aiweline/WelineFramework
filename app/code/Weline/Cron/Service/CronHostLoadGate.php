@@ -24,6 +24,39 @@ final class CronHostLoadGate
     public const DEFAULT_MAX_PERCENT = 70;
 
     /**
+     * 高负载豁免白名单：即使超阈值也必须执行的哨兵任务（execute_name）。
+     *
+     * 2026-11-26 长安汉服事故：主机负载 95-130% 期间，cron 整轮跳过导致
+     * 「证书续签 / 站点健康检查 / 攻击监控 / 错误扫描」全部停摆。这些任务
+     * 本身很轻（扫文件、发通知、健康 probe），不会加重负载，但不跑就会站死证死。
+     *
+     * 不在白名单的批量任务（SEO、i18n、feed、pixel、翻译等）超阈值时仍被 shed。
+     */
+    private const EXEMPT_EXECUTE_NAMES = [
+        'server_certificate_auto_renew',
+        'server_attack_signal_monitor',
+        'websites_operations_maintenance',
+        'websites_pool_certificate_maintenance',
+        'websites_certificate_health_daily',
+        'bt_server_health_check',
+        'wls_error_scanner',
+        'process_gc',
+        // D-FW-23b：固化排水是「降负载机制」而非负载源——槽位 bake 落盘后
+        // 类目/产品/购物车/checkout 恢复 FPC 可发布，直接掐断 SSR 风暴的根。
+        // 若它被 shed：固化风暴推高负载 → 排水被杀 → 风暴继续推高负载
+        // （2026-11-29 生产实证的死亡螺旋）。它与哨兵任务同属「不跑站就死」类。
+        'theme_layout_solidify_drain',
+    ];
+
+    /**
+     * 判断 execute_name 是否在高负载豁免白名单内。
+     */
+    public function isExempt(string $executeName): bool
+    {
+        return \in_array(\strtolower(\trim($executeName)), self::EXEMPT_EXECUTE_NAMES, true);
+    }
+
+    /**
      * @param null|\Closure(): ?array{cores?:int,load1?:float} $loadSampleProvider 仅测试使用；返回 null 表示取不到样本
      */
     public function __construct(
