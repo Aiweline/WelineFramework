@@ -28,9 +28,18 @@ final class StorefrontCacheKeyContextResolver implements ProcessSharedInterface
      *
      * Only contexts that are cacheable are stored: the provisional/failed shapes
      * describe transient namespace trouble and must be recomputed per request.
-     * Cleared by {@see self::clearProcessCache()} when namespace generations bump.
      *
-     * @var array<string, StorefrontCacheKeyContext>
+     * D-FW-22：条目必须携带冻结时刻的命名空间权威时钟。代际推进（本地 bump 的
+     * afterCommit advance、WLS worker 的 IPC applyAuthorityChanges）即推进
+     * processSnapshot 时钟——命中时比对时钟，推进即弃 entry 重冻。此前 entry
+     * 无任何失效通道（生产 grep 实证 clearProcessCache 零调用方），worker 以
+     * 冻结时刻代际终身拼凑全部 FPC/锁键（cache_version 维度）：跨 worker 冻结
+     * 于不同代际时点 → 同一 (URI×locale×currency) 三元组键分叉 → build lock
+     * flock 同叶并发多 holder（team-lead 6 并发探针 3×build_lock 实锤）+
+     * publish/读键 split-brain 重复重建。worker 回收周期（百秒级）错相叠加
+     * 翻译批代际搅动 = 慢性分叉常态。
+     *
+     * @var array<string, array{ctx: StorefrontCacheKeyContext, clock: int}>
      */
     private static array $processFreezeCache = [];
 
@@ -111,9 +120,23 @@ final class StorefrontCacheKeyContextResolver implements ProcessSharedInterface
         ]);
         if (isset(self::$processFreezeCache[$freezeKey])) {
             $shared = self::$processFreezeCache[$freezeKey];
-            StorefrontCacheKeyContext::install($shared);
+            $sharedCtx = \is_array($shared) ? ($shared['ctx'] ?? null) : null;
+            $sharedClock = \is_array($shared) ? (int)($shared['clock'] ?? 0) : 0;
+            $liveClock = $this->authorityClockProbe();
+            if ($sharedCtx instanceof StorefrontCacheKeyContext
+                && $sharedClock > 0
+                && $liveClock !== null
+                && $liveClock === $sharedClock
+            ) {
+                StorefrontCacheKeyContext::install($sharedCtx);
 
-            return $shared;
+                return $sharedCtx;
+            }
+            // 时钟漂移（本地 afterCommit advance / WLS IPC applyAuthorityChanges 推进了
+            // processSnapshot，哪怕推进的命名空间不在本向量内也保守重冻）或时钟不可证：
+            // entry 的命名空间指纹可能已陈旧，弃之按本请求重冻。命中比对的是进程内存
+            // 时钟读取，零 DB 成本；重冻每代际推进每键至多发生一次。
+            unset(self::$processFreezeCache[$freezeKey]);
         }
 
         $provisional = $this->requestFence(
@@ -125,6 +148,11 @@ final class StorefrontCacheKeyContextResolver implements ProcessSharedInterface
         StorefrontCacheKeyContext::install($provisional);
 
         try {
+            // 时钟必须在指纹读库之前取证：进程时钟只被 advance/IPC 单调推进，
+            // 先取证宁可小一点（命中时因漂移重冻）也不能大（大=陈旧 entry 被接受，
+            // D-FW-22 跨代际键分叉复发）。指纹解析本身可能向 processSnapshot 播种
+            // 时钟，故本读取不能移到指纹之后。
+            $clockAtFreeze = $this->authorityClockProbe() ?? 0;
             $fingerprint = $this->fingerprintForIdentity($identity, $provisional->translationLocales);
             $resolved = new StorefrontCacheKeyContext(
                 $identity,
@@ -138,12 +166,18 @@ final class StorefrontCacheKeyContextResolver implements ProcessSharedInterface
                 $provisional->translationLocales,
             );
             StorefrontCacheKeyContext::install($resolved);
-            if (\count(self::$processFreezeCache) >= self::PROCESS_FREEZE_MAX
-                && !isset(self::$processFreezeCache[$freezeKey])
-            ) {
-                unset(self::$processFreezeCache[\array_key_first(self::$processFreezeCache)]);
+            // 时钟不可证（gen 实现无 processSnapshot，或新 worker 首请求时钟行
+            // 尚未播种）的 entry 不进程共享：0 时钟 entry 第一次命中即漂移重冻
+            // 是纯损耗，且 null 时钟语义上无从验证。仅安装请求态即可，下一请求
+            // 时钟已播种，重冻路径自然补上共享。
+            if ($clockAtFreeze > 0) {
+                if (\count(self::$processFreezeCache) >= self::PROCESS_FREEZE_MAX
+                    && !isset(self::$processFreezeCache[$freezeKey])
+                ) {
+                    unset(self::$processFreezeCache[\array_key_first(self::$processFreezeCache)]);
+                }
+                self::$processFreezeCache[$freezeKey] = ['ctx' => $resolved, 'clock' => $clockAtFreeze];
             }
-            self::$processFreezeCache[$freezeKey] = $resolved;
 
             return $resolved;
         } catch (\Throwable) {
@@ -337,6 +371,35 @@ final class StorefrontCacheKeyContextResolver implements ProcessSharedInterface
             return $resolver->namespacesForPath((string)$policyPath, 'fpc');
         } catch (\Throwable) {
             return [];
+        }
+    }
+
+    /**
+     * 进程命名空间权威时钟读取。返回 null 表示时钟不可证：
+     * generations 实现不是数据库仓库（无 processSnapshot）或快照形状异常。
+     *
+     * 该读取是纯进程内存访问（零 DB 往返），因此命中路径每请求比对是免费的。
+     * 时钟语义：本地 bump 的 afterCommit advance 与 WLS worker 的 IPC
+     * applyAuthorityChanges 都会单调推进它；跨进程推进未被本进程观察到时不体现
+     * （IPC 是唯一通道——这正是 entry 时钟语义正确的范围：IPC 断供已属更广故障，
+     * 非本机制的责任面）。
+     */
+    private function authorityClockProbe(): ?int
+    {
+        if (!\method_exists($this->generations, 'processSnapshot')) {
+            return null;
+        }
+        try {
+            /** @var mixed $snapshot */
+            $snapshot = $this->generations->processSnapshot();
+            if (!\is_array($snapshot)) {
+                return null;
+            }
+            $clock = $snapshot['authority_clock'] ?? null;
+
+            return \is_int($clock) ? $clock : null;
+        } catch (\Throwable) {
+            return null;
         }
     }
 
