@@ -51,7 +51,20 @@ use Weline\Framework\Session\SessionFactory;
 
 final class FullPageCacheCoordinator implements ProcessSharedInterface
 {
-    private const LOCK_TTL_SECONDS = 60;
+    /**
+     * 锁 TTL 语义分层（D-FW-21b 订正）：原子适配器（CAS）路径下该值直达后端；
+     * 文件锁 fallback（生产实际形态——single_flight 池 FileAdapter 非原子）
+     * 下 TTL 不参与持锁生命周期：flock 随 releaseBuildLock/进程退出即释，
+     * worker 死亡泄漏面为零，重型 SSR 55-90s 不存在过期窗口。120s 仅作
+     * CAS 形态的死亡泄漏兜底上限。
+     */
+    private const LOCK_TTL_SECONDS = 120;
+    /**
+     * D-FW-21：publish-in-flight 标记 TTL。标记只覆盖「锁释放 → drain 执行完
+     * publishResponse」的正常窗口（数秒）；TTL 是 worker 中途死亡时的泄漏兜底，
+     * 取与锁同族短生命周期——过期后 follower 接管重复重建，属可接受退化。
+     */
+    private const PUBLISH_IN_FLIGHT_TTL_SECONDS = 60;
     private const LOCK_WAIT_TIMEOUT_MS = 50;
     private const UNIFIED_CACHE_FPC_GZIP_B64_KEY = 'fpc_gzip_b64';
     private const UNIFIED_CACHE_FPC_BROTLI_B64_KEY = 'fpc_br_b64';
@@ -334,6 +347,18 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         // one-second release tombstone expire every route/FPC entry in that
         // namespace. Isolate locks in the dedicated single-flight pool so
         // cache payload lifetime can never be shortened by lock lifecycle.
+        // D-FW-21：发布在途与锁占用同义拒绝（adapter 与 file-lock fallback 两路
+        // 同闸——标记读写本身已做 adapter/pool 双层路由）。没有这道闸，锁释放 →
+        // 发布完成的窗口内 follower 必然获锁成为重复重建者（Path D，生产
+        // build_lock ≈ publish 计数实证），grace/单飞全链形同虚设。
+        if ($this->isPublishInFlight($method)) {
+            FpcDiag::event('fpc_lock', [
+                'acquired' => false,
+                'reason' => 'publish_in_flight',
+            ], static fn(): array => ['key_sha' => \substr(\sha1($lockKey), 0, 12)]);
+
+            return null;
+        }
         $adapter = $this->resolveAtomicCacheAdapter('single_flight');
         if ($adapter !== null) {
             $token = $this->generateLockToken();
@@ -400,6 +425,48 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
     }
 
     /**
+     * A2 有界 grace-wait：只在发布宽限路径使用的有界轮询读取。
+     *
+     * 与 no-peer-wait 决策（2026-11-04）不冲突——该决策消灭的是**无条件**
+     * peer-wait（任何 follower 原地自旋最高 60s）。本方法只服务显式配置的
+     * grace 窗口（默认 10s、硬上限 15s），且调用点保证「锁被 peer 占有且
+     * 无任何陈旧副本可服务」才进入：此时等待的代价是一个有界 fiber 挂起
+     * （SchedulerSystem::usleep 在 WLS 下让出 worker 不阻塞其它 fiber），
+     * 收益是避开一次 503+meta-refresh 全量重试（实测放大 ~8 次/25s 窗口）。
+     *
+     * 轮询只认**新鲜发布**（getCachedResponse）——陈旧副本在进入 grace 前
+     * 已被 soft-serve 层覆盖；peer 死亡立即退出，让调用方接管重建而不是
+     * 陪跑到死线。D-FW-21 起 busy = 锁占用 ∪ 发布在途标记（isBuildLockHeld
+     * 合并判定）：锁释放后发布 drain 仍在执行时 busy 保持 true，宽限不再
+     * 被锁释放截断（这是 grace 结构性死亡的根因修复）；锁与标记同时缺席
+     * 才是真死亡——无人构建也无人发布，立即交还重建权。
+     */
+    public function pollForPublishedResponse(string $method = 'GET', int $timeoutMs = 10000): ?Response
+    {
+        $method = $this->normalizeBuildMethod($method);
+        $deadline = \microtime(true) + (\max(500, \min(15000, $timeoutMs)) / 1000);
+        // 进入前先读一次：多数情况是发布恰好已完成，一次读直接命中零等待。
+        $response = $this->getCachedResponse($method);
+        if ($response !== null) {
+            return $response;
+        }
+        while (\microtime(true) < $deadline) {
+            SchedulerSystem::usleep(100000);
+            $response = $this->getCachedResponse($method);
+            if ($response !== null) {
+                return $response;
+            }
+            // 锁已释放但无发布 → 重建者死亡/放弃：立即退出让调用方接管，
+            // 陪跑到死线只是浪费 fiber 并延迟自愈。
+            if (!$this->isBuildLockBusy($method)) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * A cacheable follower may build only after it owns the shared lock. A
      * timed-out read must not fall through into a second full-page render.
      *
@@ -457,11 +524,123 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             $adapter = $this->resolveAtomicCacheAdapter('single_flight');
             if ($adapter !== null && \method_exists($adapter, 'get')) {
                 $value = $adapter->get($lockKey);
-                return $value !== null && $value !== false && $value !== '';
+                if ($value !== null && $value !== false && $value !== '') {
+                    return true;
+                }
+                // D-FW-21：发布在途标记与锁等义——busy = build-or-publish in flight。
+                // 锁在 route() return 前的 finally 即释放，publish 异步 drain 在释放
+                // 之后才执行；没有这条合并，grace 命中窗口（published AND busy）
+                // 逻辑上不存在，wait_hit 永零行。
+                return $this->isPublishInFlight($method);
             }
 
-            $cache = $this->cacheManager()->pool('single_flight');
-            $value = $cache->get($lockKey);
+            // D-FW-21b：无原子适配器时 acquireBuildLock 走文件锁（flock 于
+            // VAR_DIR/cache/router-fpc-locks/<sha256>.lock），busy 探测必须同源
+            // ——旧实现读 single_flight 池里从不存在的锁键副本（flock 路径从不
+            // 写池），busy 恒 false：grace 进入条件（lockBusy）永不成立、
+            // follower 全部 wait_miss 私建、宽限机制在生产形同虚设。生产实证：
+            // 池适配器 FileAdapter 非原子（hijack_exempt 豁免 wls_memory 劫持的
+            // 代价），6 并发探针 follower fpc_probe_ms 全部 <100ms（未进宽限）。
+            if ($this->isBuildFileLockHeld($lockKey)) {
+                return true;
+            }
+            return $this->isPublishInFlight($method);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * D-FW-21b：文件锁 busy 探测——对同一锁文件做非阻塞排他试锁。
+     *
+     * 试锁失败（EWOULDBLOCK）= 有持有者（本进程或跨进程 flock 互斥语义一致，
+     * 生产 ext4 自检实证跨进程与同窗双描述符均正确互斥）；成功 = 无锁占用，
+     * 立即释放归还。与 acquireFileLock 同路径同文件名派生（sha256 of lockKey），
+     * 否则探测与持锁不是同一把锁。
+     *
+     * 竞态声明：文件从不删除（cleanup 未发现 unlink 路径），不存在 unlink/
+     * recreate 的 inode 分叉；若未来引入锁文件清理，本探测退化为「偶发 false」
+     * （follower 错过一次宽限， fallback 行为不劣于现状），不致错判 busy=true。
+     */
+    private function isBuildFileLockHeld(string $lockKey): bool
+    {
+        $lockDir = VAR_DIR . 'cache' . \DIRECTORY_SEPARATOR . 'router-fpc-locks';
+        $lockFile = $lockDir . \DIRECTORY_SEPARATOR . \hash('sha256', $lockKey) . '.lock';
+        if (!\is_file($lockFile)) {
+            return false;
+        }
+        $handle = @\fopen($lockFile, 'c+');
+        if ($handle === false) {
+            return false;
+        }
+        $acquired = @\flock($handle, \LOCK_EX | \LOCK_NB);
+        if ($acquired) {
+            @\flock($handle, \LOCK_UN);
+        }
+        @\fclose($handle);
+
+        return !$acquired;
+    }
+
+    /**
+     * D-FW-21：写入/刷新 publish-in-flight 标记。
+     *
+     * 两个写入点：1) Core 入队 publish 任务前（覆盖入队 → drain 启动的间隔）；
+     * 2) publishResponse 入口（覆盖 drain 启动后的整个发布执行，兼作 TTL 刷新）。
+     * 幂等覆盖写——重复写无害；值无语义，presence-only。
+     */
+    public function markPublishInFlight(string $method = 'GET'): void
+    {
+        try {
+            $key = $this->getPublishInFlightKey($method);
+            $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+            if ($adapter !== null) {
+                $adapter->set($key, 1, self::PUBLISH_IN_FLIGHT_TTL_SECONDS);
+
+                return;
+            }
+            $this->cacheManager()->pool('single_flight')
+                ->set($key, 1, self::PUBLISH_IN_FLIGHT_TTL_SECONDS);
+        } catch (\Throwable) {
+            // 标记是加速优化——写入失败绝不能打挂请求或发布主链。
+        }
+    }
+
+    /**
+     * D-FW-21：清除 publish-in-flight 标记（publishResponse finally——成功失败都清：
+     * 失败发布不得毒害后续 follower 宽限；锁此刻本已释放，follower 应接管重建）。
+     */
+    public function clearPublishInFlight(string $method = 'GET'): void
+    {
+        try {
+            $key = $this->getPublishInFlightKey($method);
+            $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+            if ($adapter !== null) {
+                $adapter->delete($key);
+
+                return;
+            }
+            $this->cacheManager()->pool('single_flight')->delete($key);
+        } catch (\Throwable) {
+            // 清除失败由 TTL 兜底（≤60s 自然过期），不得抛出。
+        }
+    }
+
+    /**
+     * D-FW-21：本 URI+变体+方法是否有发布在途（入队待 drain 或 publishResponse 执行中）。
+     * 公开给 follower 侧死亡判别用：lock-free + marker-absent = 无人构建无人发布，
+     * 立即接管重建；lock-free + marker-present = 发布在途，宽限等待。
+     */
+    public function isPublishInFlight(string $method = 'GET'): bool
+    {
+        try {
+            $key = $this->getPublishInFlightKey($method);
+            $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+            if ($adapter !== null && \method_exists($adapter, 'get')) {
+                $value = $adapter->get($key);
+                return $value !== null && $value !== false && $value !== '';
+            }
+            $value = $this->cacheManager()->pool('single_flight')->get($key);
             return $value !== null && $value !== false && $value !== '';
         } catch (\Throwable) {
             return false;
@@ -530,6 +709,32 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                 // RequestContext may be unavailable; re-check below will fail-closed.
             }
         }
+        // D-FW-21：drain 启动即写入/刷新发布在途标记——覆盖整个发布执行（TTL 自
+        // 此处起算，正常发布秒级完成，远低于 60s 兜底）。Core 入队点的标记覆盖
+        // 「入队 → drain 启动」间隔；两点合起来发布全程无标记真空。身份回写必须
+        // 先于标记——标记键由 getCacheKeyFullUri() 派生，与发布键同一身份。
+        $this->markPublishInFlight($method);
+        try {
+            $this->executePublishResponse($response, $method);
+        } finally {
+            // 成功失败都清：失败发布不得毒害 follower 宽限（锁此刻本已释放，
+            // follower 应立即接管重建而非陪跑）。清除失败由 TTL 兜底自愈。
+            $this->clearPublishInFlight($method);
+        }
+    }
+
+    /**
+     * publishResponse 主体。发布在途标记的生命周期由外层 wrapper 持有（D-FW-21）
+     * ——本方法内所有早退路径（canPublishResponse 拒绝/空 body/admission 拒绝/
+     * 污染 SEO URL）都必须解除标记，不得在此复制标记逻辑。
+     *
+     * $rule/$router/$generatedParams 不参与发布主体：发布身份完全由调用方
+     * 传入的 $url 经身份回写承载（见 wrapper 注释）。
+     */
+    private function executePublishResponse(
+        Response $response,
+        string $method
+    ): void {
         if (!$this->canPublishResponse($response, $method)) {
             return;
         }
@@ -1591,12 +1796,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             }
         }
         if (!\is_array($cached)) {
-            return $this->tryServeColdDiskDurableHit(
-                $this->getCacheKeyFullUri(),
-                $method,
-                $this->clientAcceptEncodingHeader(),
-                $this->currentRequestCookieHeader(),
-            );
+            return $this->tryColdDiskOrPreviousGenerationSoftServe($method);
         }
 
         if (!$this->payloadHasAuthoritativeBody($cached)) {
@@ -1624,12 +1824,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             true
         );
         if ($cached === null) {
-            return $this->tryServeColdDiskDurableHit(
-                $this->getCacheKeyFullUri(),
-                $method,
-                $this->clientAcceptEncodingHeader(),
-                $this->currentRequestCookieHeader(),
-            );
+            return $this->tryColdDiskOrPreviousGenerationSoftServe($method);
         }
         if ($cachePayloadFetched) {
             $this->setProcessCachedPayload($staleCacheKey, $cached);
@@ -1669,6 +1864,117 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
     public function getStaleCachedResponseForRebuild(string $method = 'GET'): ?Response
     {
         return $this->getStaleCachedResponse($this->normalizeCacheMethod($method));
+    }
+
+    /**
+     * 陈旧链尾：先冷盘 durable HIT（current slot / path-index），再跨代 slot soft-serve。
+     * A1：到达 PHP 的请求必然已在 nginx 错过 live current 叶，冷盘 current-slot 读
+     * 在争用路径上命中率趋零——真正的兜底池是页代/部署代 rotation 前的保留叶。
+     */
+    private function tryColdDiskOrPreviousGenerationSoftServe(string $method): ?Response
+    {
+        $response = $this->tryServeColdDiskDurableHit(
+            $this->getCacheKeyFullUri(),
+            $method,
+            $this->clientAcceptEncodingHeader(),
+            $this->currentRequestCookieHeader(),
+        );
+
+        return $response ?? $this->tryPreviousGenerationSlotSoftServe($method);
+    }
+
+    /**
+     * A1 全页面 soft-serve：从**页代/部署代 rotation 之前的保留叶**服务完整 HTML。
+     *
+     * 设计要点（与 previous-generation-receipt 首页收据同语义、全页面化）：
+     * - 响应携带 X-Weline-FPC-Source: previous-generation-slot——Core 据此把
+     *   响应**持有**而非立即返回：拿到重建锁时是重建者，必须产出新内容；
+     *   只在锁被 peer 占有时才把这份陈旧副本交给 follower（消灭用户可见 503）。
+     * - 陈旧窗口以重建完成时间为界（秒级~分钟级），与首页软服务契约一致；
+     *   定向 purge 后的内容法律风险窗口同为重建时长，tradeoff 已由全页面
+     *   soft-serve 决策（批后窗口 A1）显式接受。
+     * - 与冷盘匿名契约一致：shell 匿名共享，登录态 chrome 由 Scope/QueryBin 修正。
+     */
+    private function tryPreviousGenerationSlotSoftServe(string $method): ?Response
+    {
+        $method = $this->normalizeCacheMethod($method);
+        if ($method !== 'GET' && $method !== 'HEAD') {
+            return null;
+        }
+        if (!(bool)Env::get('wls.performance.fpc_previous_slot_soft_serve', true)) {
+            return null;
+        }
+        if ($this->internalFpcWarmupMode() === 'prime') {
+            return null;
+        }
+        if ($this->canUsePrivateSessionFpc()) {
+            return null;
+        }
+        $fullUri = $this->getCacheKeyFullUri();
+        if ($fullUri === '' || !KeyBuilder::isValidFullPageCacheKey($fullUri)) {
+            return null;
+        }
+        if ($this->isEditorOrPreviewRequest($fullUri) || $this->isExcludedFrontendPath($fullUri)) {
+            return null;
+        }
+        if (!Env::get('cache.status.router_cache', 1) || !Env::get('cache.status.frontend_cache', 1)) {
+            return null;
+        }
+
+        $leaf = FpcHtmlDiskStore::readPreviousGenerationLeaf($fullUri);
+        if (!\is_array($leaf)) {
+            return null;
+        }
+        $raw = (string)$leaf['body'];
+        $encoding = ($leaf['encoding'] ?? null) === 'br'
+            ? self::FPC_BODY_FILE_ENCODING_BROTLI
+            : self::FPC_BODY_FILE_ENCODING_IDENTITY;
+        $policyTtl = (int)($this->effectiveFpcPolicy($fullUri)['ttl'] ?? self::MAX_STALE_TTL_SECONDS);
+        if ($policyTtl <= 0) {
+            $policyTtl = self::MAX_STALE_TTL_SECONDS;
+        }
+        $payload = [
+            KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
+            KeyBuilder::UNIFIED_CACHE_HEADERS_KEY => [
+                'Content-Type' => 'text/html; charset=utf-8',
+            ],
+            'policy_ttl' => $policyTtl,
+            self::UNIFIED_CACHE_EXPIRES_AT_KEY => \microtime(true) + $policyTtl,
+        ];
+        if ($encoding === self::FPC_BODY_FILE_ENCODING_BROTLI) {
+            $payload[self::UNIFIED_CACHE_FPC_BROTLI_B64_KEY] = \base64_encode($raw);
+        } else {
+            $payload[KeyBuilder::UNIFIED_CACHE_FPC_KEY] = $raw;
+        }
+        $body = $this->resolvePlaintextBody($payload) ?? '';
+        if ($body === ''
+            || !\Weline\Framework\View\Helper\HtmlCacheAdmission::admit($body)
+            || !\Weline\Framework\View\Helper\HtmlCacheAdmission::admitPathLocale($body, $fullUri)
+        ) {
+            return null;
+        }
+
+        $acceptEncoding = $this->clientAcceptEncodingHeader();
+        [$responseBody, $hitEncoding] = $this->resolveEncodedHitBody(
+            $payload,
+            $acceptEncoding !== '' ? $acceptEncoding : '',
+            'previous-generation-slot',
+        );
+        $response = Response::fromContent($responseBody, 200, 'text/html; charset=utf-8');
+        $this->applyCachedHeaders($response, $payload[KeyBuilder::UNIFIED_CACHE_HEADERS_KEY] ?? []);
+        if ($hitEncoding !== null) {
+            $response->setHeader('Content-Encoding', $hitEncoding);
+            $response->setHeader('Content-Length', (string)\strlen($responseBody));
+            $this->ensureVaryAcceptEncoding($response);
+        }
+        $response->setHeader('X-Weline-FPC', 'STALE');
+        $response->setHeader('X-Weline-FPC-Source', 'previous-generation-slot');
+        $this->applyFpcHitEdgeCacheHeaders($response, true, $payload);
+        $this->ensureVaryHeader($response, 'Cookie');
+        RequestContext::set('wls.fpc.hit_source', 'previous-generation-slot');
+        RequestContext::set('wls.fpc.stale', true);
+
+        return $this->markCacheHit($response);
     }
 
     /**
@@ -5293,6 +5599,27 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                 . ':'
                 . $this->normalizeBuildMethod($method),
                 $fullUri,
+            )
+        );
+    }
+
+    /**
+     * D-FW-21：publish-in-flight 标记键——与 build lock 同一身份三元组
+     * （fullUri + variant + method）、同一命名空间指纹装饰，仅前缀不同。
+     * 读侧（isBuildLockHeld）与写侧（Core 入队点 / publishResponse）因此自动同键。
+     */
+    private function getPublishInFlightKey(string $method): string
+    {
+        return KeyBuilder::build(
+            'router',
+            $this->decorateFpcLogicalKey(
+                'fpc-publish-inflight:'
+                . $this->getCacheKeyFullUri()
+                . ':'
+                . $this->variantSuffix($this->buildCurrentFpcVariant())
+                . ':'
+                . $this->normalizeBuildMethod($method),
+                $this->getCacheKeyFullUri(),
             )
         );
     }

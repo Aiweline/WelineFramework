@@ -252,6 +252,17 @@ final class PostResponseTaskQueue
     }
 
     /**
+     * D-FW-21：该键的任务是否仍挂起。enqueue 对队列满/同键重复是静默丢弃
+     * （不抛异常、无返回值），调用方无法分辨「已入队」与「被丢弃」——
+     * 需要区分两者的写侧（如 FPC publish-in-flight 标记的生命周期）用
+     * 此方法做入队确认：未入队则不得维持任何以任务必将执行为前提的状态。
+     */
+    public static function hasPending(string $key): bool
+    {
+        return $key !== '' && isset(self::$tasks[$key]);
+    }
+
+    /**
      * 只读汇总到期状态，不暴露任务键、回调或请求上下文。
      *
      * next_due_ms：空队列为 null；已有到期任务为 0；否则为最近到期的剩余毫秒。

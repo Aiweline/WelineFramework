@@ -572,6 +572,161 @@ final class FpcHtmlDiskStore
     }
 
     /**
+     * 跨代陈旧叶读取（A1 全页面 soft-serve）：在 live 的非 current slot 与
+     * previous/previous2 部署代中找该 URL 最近一次发布的完整叶。
+     *
+     * 用途：重建争用期给 follower 兜底（消灭用户可见 503），而非精确读取——
+     * 与 read() 的差异：
+     * 1. 绝不删除任何东西（非自愈路径），不完整叶（无 .ok 标记）一律跳过；
+     * 2. live 树的 current slot 明确排除——它已由 read()/nginx 先行覆盖，
+     *    扫到它只会重复一次必然 miss 的查找；
+     * 3. 显式 w_pg 探针返回 null：代探针要的是精确真相，跨代服务是在说谎。
+     *
+     * 成本有界：每棵树最多扫 4 个 slot（mtime 新→旧），首个完整叶即返回。
+     *
+     * @return array{body:string,encoding:?string,path:string}|null
+     */
+    public static function readPreviousGenerationLeaf(string $fullUri): ?array
+    {
+        if (self::requestedPageGeneration($fullUri)['present']) {
+            return null;
+        }
+        $stripped = self::stripPageGenerationQuery($fullUri);
+        $resolved = self::resolveHostPath($stripped);
+        if ($resolved === null) {
+            return null;
+        }
+        $host = $resolved['host'];
+        $rel = self::relativePageDir($host, $resolved['path']);
+        if ($rel === null) {
+            return null;
+        }
+
+        // live 树：非 current slot（页代 rotation 前的发布仍物理保留）。
+        $hit = self::scanPreviousGenerationSlotLeaf(self::liveRoot(), $host, $rel, true);
+        if ($hit !== null) {
+            return $hit;
+        }
+        // 部署代树：rotation 前的整代保留叶（fpc:clear --all 自我 DoS 场景的唯一兜底）。
+        foreach ([self::PREVIOUS_NAME, self::PREVIOUS2_NAME] as $linkName) {
+            $genId = self::readSymlinkGenerationId($linkName);
+            if ($genId === null || !self::isSafeGenerationId($genId)) {
+                continue;
+            }
+            $genBase = self::generationsRoot() . \DIRECTORY_SEPARATOR . $genId;
+            if (!\is_dir($genBase)) {
+                continue;
+            }
+            $hit = self::scanPreviousGenerationSlotLeaf($genBase, $host, $rel, false);
+            if ($hit !== null) {
+                return $hit;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 在单个树基（live 或某部署代）内扫描该 host 的页代 slot，找完整叶。
+     * `$skipCurrentSlot` 仅对 live 树为 true（current 已先行覆盖）。
+     *
+     * @return array{body:string,encoding:?string,path:string}|null
+     */
+    private static function scanPreviousGenerationSlotLeaf(
+        string $generationBase,
+        string $host,
+        string $rel,
+        bool $skipCurrentSlot,
+    ): ?array {
+        $pgDir = $generationBase . \DIRECTORY_SEPARATOR . $host . \DIRECTORY_SEPARATOR . self::PAGE_GEN_DIR;
+        if (!\is_dir($pgDir)) {
+            return null;
+        }
+        $currentTarget = '';
+        if ($skipCurrentSlot) {
+            $currentLink = $pgDir . \DIRECTORY_SEPARATOR . self::PAGE_GEN_CURRENT;
+            if (\is_link($currentLink)) {
+                $currentTarget = \strtolower(\trim((string)@\readlink($currentLink)));
+            }
+        }
+        $items = @\scandir($pgDir);
+        if (!\is_array($items)) {
+            return null;
+        }
+        $slots = [];
+        foreach ($items as $name) {
+            if (!self::isPageGenerationSlotToken($name)) {
+                continue;
+            }
+            if ($currentTarget !== '' && $name === $currentTarget) {
+                continue;
+            }
+            $dir = $pgDir . \DIRECTORY_SEPARATOR . $name;
+            if (!\is_dir($dir) || \is_link($dir)) {
+                continue;
+            }
+            $mtime = @\filemtime($dir);
+            $slots[$name] = \is_int($mtime) ? $mtime : 0;
+        }
+        if ($slots === []) {
+            return null;
+        }
+        \arsort($slots);
+        // rel 首段是 host 本身；slot 插入 host 之后（与 withPageGenSlot 同构）。
+        $rest = \explode(\DIRECTORY_SEPARATOR, $rel);
+        \array_shift($rest);
+        $restRel = \implode(\DIRECTORY_SEPARATOR, $rest);
+        $checked = 0;
+        foreach ($slots as $slot => $mtime) {
+            if (++$checked > 4) {
+                break;
+            }
+            unset($mtime);
+            $leafDir = $pgDir . \DIRECTORY_SEPARATOR . $slot
+                . ($restRel === '' ? '' : \DIRECTORY_SEPARATOR . $restRel);
+            $hit = self::readCompletedLeafAt($leafDir);
+            if ($hit !== null) {
+                return $hit;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 非破坏性完整叶读取：只在 .ok 完整性标记存在时才返回内容，绝不删除。
+     * （跨代扫描不得执行 read() 的自愈 unlink——旧代叶的去留归 rotation GC。）
+     *
+     * @return array{body:string,encoding:?string,path:string}|null
+     */
+    private static function readCompletedLeafAt(string $leafDir): ?array
+    {
+        $htmlPath = $leafDir . \DIRECTORY_SEPARATOR . 'index.html';
+        if (!\is_file($htmlPath . '.ok')) {
+            return null;
+        }
+        $brPath = $htmlPath . '.br';
+        if (\is_file($brPath)) {
+            $raw = @\file_get_contents($brPath);
+            if (\is_string($raw) && $raw !== '') {
+                return ['body' => $raw, 'encoding' => 'br', 'path' => $brPath];
+            }
+        }
+        if (!\is_file($htmlPath)) {
+            return null;
+        }
+        $raw = @\file_get_contents($htmlPath);
+        if (!\is_string($raw) || $raw === '') {
+            return null;
+        }
+        if (!\Weline\Framework\View\Helper\HtmlCacheAdmission::admitDocument($raw)) {
+            return null;
+        }
+
+        return ['body' => $raw, 'encoding' => null, 'path' => $htmlPath];
+    }
+
+    /**
      * URL-level soft invalidate: drop leaves in the write target (staging or live).
      * Path-only URLs also cascade-delete sibling `~q/*` variant leaves.
      *
@@ -820,6 +975,105 @@ final class FpcHtmlDiskStore
                 self::purgeTree($hostRoot);
             }
         }
+    }
+
+    /**
+     * D-FW-C：按 locale 子树扫删 html-disk 叶，覆盖写目标根（live 或 staging 与
+     * purgeUrls/purgeSlugs 同一语义）下全部 host、全部页桶：
+     *   pg/{slot}/{locale}/            （locale 前缀 URL 空间）
+     *   pg/{slot}/{CCY}/{locale}/      （currency→locale 双前缀空间）
+     * {slot}/{locale}/{CCY}/ 已被 {slot}/{locale}/ 递归覆盖，无需单列。
+     *
+     * 安全性论证（为什么扫描本身天然不会误伤）：
+     * - 只删**确切成段**的 locale 目录名（`xx_YY` 形状），任何页面路径段都不可能
+     *   与 locale 段形状冲突——冲突段在 URL 解析期就会被当作 locale 消费掉，
+     *   不可能作为页面路径落在盘上；
+     * - 默认语言（无 locale 前缀）页面不落在任何 {locale}/ 子树里——本方法对其
+     *   **结构性无效**，调用方必须文档化「默认 locale 发布仍需手工 host 级 purge」；
+     * - pg/current 是符号链接：跳过避免与目标 token 目录双重扫描（若它是实体目录
+     *   则照扫不误）。
+     *
+     * @return array{hosts:int,slots:int,trees:int,files:int,skipped_symlink_slots:int}
+     */
+    public static function purgeLocaleSubtrees(string $locale): array
+    {
+        $stats = ['hosts' => 0, 'slots' => 0, 'trees' => 0, 'files' => 0, 'skipped_symlink_slots' => 0];
+        $locale = \str_replace('-', '_', \trim($locale));
+        if (\preg_match('/^[a-z]{2}(_[A-Za-z0-9]+)+$/D', $locale) !== 1) {
+            return $stats;
+        }
+        $stop = self::writeBaseRoot();
+        $entries = @\scandir($stop);
+        if (!\is_array($entries)) {
+            return $stats;
+        }
+        foreach ($entries as $host) {
+            if ($host === '.' || $host === '..') {
+                continue;
+            }
+            $hostRoot = $stop . \DIRECTORY_SEPARATOR . $host;
+            if (!\is_dir($hostRoot) || \is_link($hostRoot)) {
+                continue;
+            }
+            $pgRoot = $hostRoot . \DIRECTORY_SEPARATOR . self::PAGE_GEN_DIR;
+            if (!\is_dir($pgRoot)) {
+                continue;
+            }
+            $stats['hosts']++;
+            $slots = @\scandir($pgRoot);
+            if (!\is_array($slots)) {
+                continue;
+            }
+            foreach ($slots as $slot) {
+                if ($slot === '.' || $slot === '..') {
+                    continue;
+                }
+                $slotPath = $pgRoot . \DIRECTORY_SEPARATOR . $slot;
+                if (!\is_dir($slotPath)) {
+                    continue;
+                }
+                if (\is_link($slotPath)) {
+                    // pg/current → 目标 token：目标本身是实体目录会被扫到，跳过避免重复。
+                    $stats['skipped_symlink_slots']++;
+                    continue;
+                }
+                $stats['slots']++;
+                self::purgeLocaleTreeAt($slotPath . \DIRECTORY_SEPARATOR . $locale, $stop, $stats);
+                // currency→locale 双前缀空间（/EUR/de_DE/...）。
+                $level1 = @\scandir($slotPath);
+                if (!\is_array($level1)) {
+                    continue;
+                }
+                foreach ($level1 as $ccy) {
+                    if (\preg_match('/^[A-Z]{3}$/D', $ccy) !== 1) {
+                        continue;
+                    }
+                    $ccyPath = $slotPath . \DIRECTORY_SEPARATOR . $ccy;
+                    if (!\is_dir($ccyPath) || \is_link($ccyPath)) {
+                        continue;
+                    }
+                    self::purgeLocaleTreeAt($ccyPath . \DIRECTORY_SEPARATOR . $locale, $stop, $stats);
+                }
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * @param array{hosts:int,slots:int,trees:int,files:int,skipped_symlink_slots:int} $stats
+     */
+    private static function purgeLocaleTreeAt(string $localeDir, string $stop, array &$stats): void
+    {
+        if (!\is_dir($localeDir) || \is_link($localeDir)) {
+            return;
+        }
+        $files = 0;
+        self::purgeTree($localeDir, $files);
+        $stats['trees']++;
+        $stats['files'] += $files;
+        // 清掉因 subtree 删除而空掉的父链（如 {slot}/{CCY} 桶），不越过写目标根。
+        self::removeEmptyParents(\dirname($localeDir), $stop);
     }
 
     /**
@@ -2002,7 +2256,7 @@ final class FpcHtmlDiskStore
         }
     }
 
-    private static function purgeTree(string $dir): void
+    private static function purgeTree(string $dir, ?int &$fileCount = null): void
     {
         if (!\is_dir($dir)) {
             return;
@@ -2017,6 +2271,9 @@ final class FpcHtmlDiskStore
                 $files[] = $path;
             }
         });
+        if ($fileCount !== null) {
+            $fileCount += count($files);
+        }
         foreach ($files as $path) {
             if (\is_link($path) || \is_file($path)) {
                 @\unlink($path);

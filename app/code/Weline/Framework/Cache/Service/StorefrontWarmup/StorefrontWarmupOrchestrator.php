@@ -116,6 +116,7 @@ final class StorefrontWarmupOrchestrator
                 $this->ledger->write($state);
             }
             $state = $this->syncPriorityHomes($state);
+            $this->seedHotLaneOffers();
 
             $busy = $this->busyGate->sample();
             $capacity = $this->capacityPlanner->plan($state, $busy);
@@ -295,6 +296,52 @@ final class StorefrontWarmupOrchestrator
             ] + $this->generationReport($state, $generationChanged);
         } finally {
             $this->releaseLock($lock);
+        }
+    }
+
+    /**
+     * A3（批后窗口，最小版）：高频重建车道 URI 注入 offer 队列。
+     *
+     * 数据源：env `wls.performance.fpc_prewarm_hot_urls`（JSON 数组或逗号分隔的
+     * 店面相对路径/绝对 URL）——商户级运营数据不进框架硬编码，由各站部署侧配置。
+     * 每 slice 重新 offer：队列内 dedupe 保证无积压，Drain 后重报让热点车道
+     * 在相位 A–D 爬完一轮之前始终保持温度（重建争用最大的 URI 由预热吸收，
+     * 而不是留给真实流量触发 503/重建争锁）。
+     * 逐站独立推进：相对路径由 drainOneOffer 经 excludeGate 解析到本站 host。
+     */
+    private function seedHotLaneOffers(): void
+    {
+        try {
+            $configured = Env::get('wls.performance.fpc_prewarm_hot_urls', []);
+        } catch (\Throwable) {
+            return;
+        }
+        // 只接受 JSON 数组（或原生数组）：逗号/空白拆分类宽松形态会把运营手滑的
+        // 畸形字符串炸成一批垃圾 URL 逐条空暖（404 SSR 全是纯成本），宁缺毋滥。
+        if (\is_string($configured)) {
+            $decoded = \json_decode($configured, true);
+            $configured = \is_array($decoded) ? $decoded : [];
+        }
+        $urls = [];
+        if (\is_array($configured)) {
+            foreach ($configured as $item) {
+                if (!\is_scalar($item)) {
+                    continue;
+                }
+                $item = \trim((string)$item);
+                // 条目必须是店面相对路径或绝对 http(s) URL——其余形状一律丢弃。
+                if ($item !== '' && ($item[0] === '/' || \preg_match('#^https?://#i', $item) === 1)) {
+                    $urls[] = $item;
+                }
+            }
+        }
+        if ($urls === []) {
+            return;
+        }
+        try {
+            $this->offerQueue->offer($urls, 'hot_lane');
+        } catch (\Throwable) {
+            // 热点注入是加速优化，绝不能把预热主循环打挂。
         }
     }
 

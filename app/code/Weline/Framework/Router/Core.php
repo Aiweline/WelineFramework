@@ -1855,7 +1855,19 @@ class Core
             if (\class_exists(RequestContext::class, false) && RequestContext::isInitialized()) {
                 RequestContext::set('router.start.profile', $routeProfile);
             }
-            if (($routeProfile['total_ms'] ?? 0) >= 100.0) {
+            // A4（批后窗口）：fast-fail/wait/soft-serve 结局豁免 100ms 慢日志阈值。
+            // 争用路径全是亚毫秒/亚秒完成——阈值之下 wait_timeout(503壳)、wait_hit、
+            // soft-serve 在 php_error.log 数学不可见，503 量化只能靠锁占用率推算。
+            // 这三类结局正是容量与争用观测的核心信号，逐条记录代价极小（单行 json）。
+            // 设 wls.performance.fpc_contention_perf_log=0 可回到纯阈值行为。
+            $fpcOutcome = (string)($routeProfile['fpc'] ?? '');
+            $alwaysLog = $fpcOutcome === 'wait_timeout'
+                || $fpcOutcome === 'wait_hit'
+                || $fpcOutcome === 'previous_generation_soft_serve';
+            if ($alwaysLog) {
+                $alwaysLog = (bool)Env::get('wls.performance.fpc_contention_perf_log', true);
+            }
+            if (($routeProfile['total_ms'] ?? 0) >= 100.0 || $alwaysLog) {
                 \error_log('[RouterPerf] route ' . \json_encode($routeProfile, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
             }
         };
@@ -1936,10 +1948,13 @@ class Core
                 ) {
                     $cachedResponse = $fpcCoordinator->getStaleCachedResponseForRebuild($this->request->getMethod() ?: 'GET');
                     if ($cachedResponse !== null) {
-                        // Same-generation stale may short-circuit rebuild. Previous-generation
-                        // homepage soft-serve must only cover readers while a new generation
-                        // single-flight rebuild continues.
-                        if ($cachedResponse->getHeader('X-Weline-FPC-Source') === 'previous-generation-receipt') {
+                        // Same-generation stale may short-circuit rebuild. Cross-generation
+                        // soft-serve (homepage receipt 与 A1 全页面 slot 叶同族) must only
+                        // cover readers while a new generation single-flight rebuild continues.
+                        if (\str_starts_with(
+                            (string)$cachedResponse->getHeader('X-Weline-FPC-Source'),
+                            'previous-generation'
+                        )) {
                             $previousGenerationSoftServe = $cachedResponse;
                         } else {
                             $this->is_match = true;
@@ -1985,13 +2000,17 @@ class Core
                             return $cachedResponse;
                         }
                         if ($fpcBuildLock === null) {
-                            // 默认不等待：并发重建时直接走 SSR / 陈旧响应，不再让请求原地自旋。
-                            // 需要合并并发构建的部署可显式设 wls.performance.fpc_publish_grace_wait_ms > 0。
-                            $graceMs = (int)Env::get('wls.performance.fpc_publish_grace_wait_ms', 0);
+                            // A2 分层（批后窗口）：跨代 soft-serve 已在上方兜底——能走到这里的
+                            // follower 没有任何陈旧副本可服务，此时有界等待 peer 发布优于
+                            // 直接 503（一次 503 经 meta-refresh 放大 ~8 次全量重试）。
+                            // 等待有界（默认 10s、硬上限 15s、fiber 让出不阻塞 worker），
+                            // 且不恢复一般 peer-wait：仅锁被 peer 占有时进入，宽限服从
+                            // no-peer-wait 大原则。设 0 可恢复纯 fast-fail 行为。
+                            $graceMs = (int)Env::get('wls.performance.fpc_publish_grace_wait_ms', 10000);
                             if ($graceMs > 0 && $fpcCoordinator->isBuildLockBusy($method)) {
-                                $cachedResponse = $fpcCoordinator->waitForPublishedResponse(
+                                $cachedResponse = $fpcCoordinator->pollForPublishedResponse(
                                     $method,
-                                    \max(500, $graceMs)
+                                    \max(500, \min(15000, $graceMs))
                                 );
                                 if ($cachedResponse !== null) {
                                     $this->is_match = true;
@@ -2027,9 +2046,27 @@ class Core
                                 return $cachedResponse;
                             }
                             if ($fpcBuildLock === null && $fpcCoordinator->isBuildLockBusy($method)) {
-                                $routeProfile['fpc'] = 'wait_timeout';
-                                $routeProfilePublish('fpc_wait_timeout');
-                                return $this->buildFpcWaitTimeoutResponse();
+                                // A2 对称覆盖：初始 acquire 落败 + 锁易手竞态同样走有界宽限，
+                                // 不给这条次路径留 fast-fail 缺口（语义与主分支完全一致）。
+                                $graceMs = (int)Env::get('wls.performance.fpc_publish_grace_wait_ms', 10000);
+                                if ($graceMs > 0) {
+                                    $cachedResponse = $fpcCoordinator->pollForPublishedResponse(
+                                        $method,
+                                        \max(500, \min(15000, $graceMs))
+                                    );
+                                    if ($cachedResponse !== null) {
+                                        $this->is_match = true;
+                                        $routeProfile['fpc'] = 'wait_hit';
+                                        $routeProfilePublish('fpc_wait_hit_grace');
+                                        return $cachedResponse;
+                                    }
+                                }
+                                $fpcBuildLock = $fpcCoordinator->acquireBuildLock($method);
+                                if ($fpcBuildLock === null && $fpcCoordinator->isBuildLockBusy($method)) {
+                                    $routeProfile['fpc'] = 'wait_timeout';
+                                    $routeProfilePublish('fpc_wait_timeout');
+                                    return $this->buildFpcWaitTimeoutResponse();
+                                }
                             }
                             if ($fpcBuildLock === null && $canBuild) {
                                 $fpcBuildLock = $fpcCoordinator->acquireBuildLock($method);
@@ -2248,10 +2285,10 @@ class Core
             // while the client waited. The user's call: fire the build and return,
             // never let the response block on whether FPC succeeded.
             //
-            // The lock is released in the outer finally, so the task must publish
-            // before that happens — it does: PostResponseTaskQueue drains right after
-            // the fibre completes the response, and publishResponse() itself re-checks
-            // canPublishResponse() and degrades to a plain miss if the entry moved on.
+            // D-FW-21：锁在外层 finally 释放，drain 在 fiber 完成响应之后才执行——
+            // 「锁释放 → 发布完成」全程由 publish-in-flight 标记覆盖（发布在途与
+            // 锁占用同义，follower 进宽限/软服务而非重复重建）。publishResponse()
+            // 自身 re-check canPublishResponse()，entry 已演进则降级为普通 miss。
             // A dropped task costs exactly one cache miss; a blocked Worker costs the site.
             if (\class_exists(\Weline\Framework\Runtime\PostResponseTaskQueue::class)
                 && Runtime::isPersistent()
@@ -2268,6 +2305,10 @@ class Core
                 $publishMethod = $this->request->getMethod() ?: 'GET';
                 $publishKey = 'fpc_publish|'
                     . \substr(\sha1($publishUrl . '|' . $publishMethod), 0, 24);
+                // D-FW-21：必须在锁释放（外层 finally）之前写入发布在途标记——
+                // 覆盖「入队 → drain 启动」的间隔；publishResponse 入口的写覆盖
+                // drain 启动后的整个发布执行。两点合起来发布全程无标记真空。
+                $fpcCoordinator->markPublishInFlight($publishMethod);
                 try {
                     FpcDiag::event('fpc_publish_enqueue', [
                         'key' => \substr($publishKey, 0, 40),
@@ -2318,6 +2359,14 @@ class Core
                         // 发布任务被 drain 却永不落盘（T5.0b 实测根因）。
                         \Weline\Framework\Runtime\PostResponseCaptureMode::Scope,
                     );
+                    // D-FW-21：enqueue 对队列满/同键重复静默丢弃（不抛异常）——
+                    // 任务被丢弃则无人执行发布、无人清除标记，标记会泄漏到 TTL
+                    // 期满（期间该 URI 不可重建）。入队确认失败立即解除刚写的
+                    // 标记：队列满 → 发布丢失，follower 应能接管重建；同键重复
+                    // → 已有同键任务在队且其标记在位，解除多余写无害（同键幂等）。
+                    if (!\Weline\Framework\Runtime\PostResponseTaskQueue::hasPending($publishKey)) {
+                        $fpcCoordinator->clearPublishInFlight($publishMethod);
+                    }
                 } catch (\Throwable) {
                     // Queue refused the task: fall back to an inline publish so the
                     // entry is still produced, just at the old (blocking) cost.
