@@ -19,9 +19,6 @@ use Weline\Theme\Service\ThemeScopeVersionService;
  */
 final class ThemeLayoutEntitySolidifyQueue
 {
-    /** @var array<string, true> */
-    private static array $requestEnqueued = [];
-
     /** @var array<string, int> slotHash => unix time until which the gate must not re-enqueue */
     private static array $enqueueDeferredUntil = [];
 
@@ -42,25 +39,24 @@ final class ThemeLayoutEntitySolidifyQueue
     public function enqueue(ThemeLayoutEntitySolidifySerialKey $key, string $expectedFingerprint): array
     {
         $queueKey = 'theme-layout-solidify:' . $key->slotHash();
-        if (isset(self::$requestEnqueued[$queueKey])) {
-            // Same HTTP request already touched this slot — still refresh payload.
-            $put = $this->jobs->put($key, $expectedFingerprint);
-
-            return [
-                'enqueued' => false,
-                'coalesced' => true,
-                'pending' => true,
-                'overwritten' => (bool)($put['overwritten'] ?? true),
-            ];
-        }
 
         $leaseHeld = $this->leases->isPending($key);
         $put = $this->jobs->put($key, $expectedFingerprint);
-        self::$requestEnqueued[$queueKey] = true;
 
-        // WLS only: eager-drain new slots after response. Overwrite while lease held
+        // WLS only: eager-drain pending slots after response. Overwrite while lease held
         // relies on drain re-read; Cron picks leftover dirty slots.
-        if (!empty($put['enqueued']) && !$leaseHeld && Runtime::isPersistent()) {
+        //
+        // D-FW-23b：接线条件必须覆盖「job 文件已存在」——首批 bake 失败后文件留
+        // pending，若只在创建瞬间接线（!$put['enqueued'] 跳过），该槽位在 worker
+        // 内永久失去消费通道（cron 仅是 backstop，且负载 shed 下会被杀——死亡螺旋）。
+        // 去重由两层承担，无需本类静态 latch：
+        //   1. PostResponseTaskQueue 同键入队幂等（任务消费前重复 hit 只入队一次）；
+        //   2. 任务消费后重复 hit 的重接线是自愈语义而非浪费——drainOne 对无 job 文件
+        //      的槽位 O(1) skip，对仍 pending 的槽位正是需要的重试；
+        //      且 lease 在握时跳过接线，正在执行的 bake 不会被并发重复。
+        // 旧实现 self::$requestEnqueued 是 worker 终身静态（生产无任何 reset 调用方），
+        // 槽位每 worker 代际至多接线一次——生产「队列自上线从未被消费」的直接死因。
+        if (!$leaseHeld && Runtime::isPersistent()) {
             PostResponseTaskQueue::enqueue(
                 $queueKey,
                 function () use ($key): void {
@@ -559,7 +555,6 @@ final class ThemeLayoutEntitySolidifyQueue
 
     public static function resetRequestEnqueued(): void
     {
-        self::$requestEnqueued = [];
         self::$enqueueDeferredUntil = [];
     }
 }

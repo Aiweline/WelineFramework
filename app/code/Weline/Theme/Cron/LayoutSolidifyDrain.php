@@ -34,8 +34,9 @@ final class LayoutSolidifyDrain implements CronTaskInterface, CronTaskPreflightI
 
     public function tip(): string
     {
-        return '仅开发环境：每分钟排水 generated/theme-layout-entities/*/ .solidify-jobs（店面闸门落盘的重固任务）。'
-            . '非开发环境跳过：WLS 由响应后加速自行排水，请求闸门会按 slot 重新入队。';
+        return '每分钟排水 generated/theme-layout-entities/*/ .solidify-jobs（店面闸门落盘的重固任务）。'
+            . 'WLS 主通道是响应后 eager-drain（D-FW-23b 修复后接线覆盖 pending 槽位），本 cron 是 backstop；'
+            . '生产开启需 env theme.layout_solidify.drain_in_production=true，且已在负载 shed 豁免白名单。';
     }
 
     public function cron_time(): string
