@@ -41,6 +41,12 @@ final class CronHostLoadGate
         'bt_server_health_check',
         'wls_error_scanner',
         'process_gc',
+        // 生产任务行的 execute_name 是注册时刻的历史快照，不随 cron 类
+        // execute_name() 返回值演进——changanhanfu 生产实证（2026-11-30 直查
+        // w_weline_cron_task）：攻击监控与错误扫描两行存的是中文注册名而非
+        // 类当前返回的 snake_case。两侧都列，否则这两个哨兵在 shed 模式照死。
+        '攻击信号监控',
+        'wls错误扫描',
         // D-FW-23b：固化排水是「降负载机制」而非负载源——槽位 bake 落盘后
         // 类目/产品/购物车/checkout 恢复 FPC 可发布，直接掐断 SSR 风暴的根。
         // 若它被 shed：固化风暴推高负载 → 排水被杀 → 风暴继续推高负载
@@ -53,6 +59,8 @@ final class CronHostLoadGate
      */
     public function isExempt(string $executeName): bool
     {
+        // 双侧归一：输入与名单同转小写比对（名单内中文条目不受 strtolower 影响，
+        // 原位保留）；名单条目本身写入时即小写/中文形态，无需逐次再转。
         return \in_array(\strtolower(\trim($executeName)), self::EXEMPT_EXECUTE_NAMES, true);
     }
 

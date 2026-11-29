@@ -60,6 +60,17 @@ final class CronHostLoadGateExemptionTest extends TestCase
         }
     }
 
+    public function testLegacyChineseRegisteredNamesAreExempt(): void
+    {
+        // 生产 w_weline_cron_task 行的 execute_name 是注册时刻历史快照：
+        // changanhanfu 实证攻击监控/错误扫描两行存中文注册名，白名单漏它们
+        // 等于这两个哨兵在 shed 模式照死（2026-11-30 team-lead 直查实录）。
+        $gate = new CronHostLoadGate(null, static fn(): ?array => null);
+        self::assertTrue($gate->isExempt('攻击信号监控'), '中文注册名必须豁免');
+        self::assertTrue($gate->isExempt('WLS错误扫描'), '大写 WLS 前缀的中文注册名必须豁免');
+        self::assertTrue($gate->isExempt('wls错误扫描'), 'strtolower 后形态同样命中');
+    }
+
     public function testExemptIsCaseInsensitiveAndTrimsWhitespace(): void
     {
         $gate = new CronHostLoadGate(null, static fn(): ?array => null);
