@@ -54,7 +54,11 @@ private function assert_GatewayFallbackWorkerListenerTransition_testFallbackDrai
     self::assertStringContainsString('wlsGatewayFallbackTransitionIdentityMatches(', $source);
     self::assertStringContainsString('wlsApplyGatewayFallbackListenerTransition(', $source);
     $handler = $this->region_GatewayFallbackWorkerListenerTransition($source, 'case \Weline\Server\IPC\ControlMessage::TYPE_DRAIN:', 'case \Weline\Server\IPC\ControlMessage::TYPE_SET_MAINTENANCE_MODE:');
-    $fallbackBranch = $this->region_GatewayFallbackWorkerListenerTransition($handler, 'if ($isGatewayFallbackWorker', '// 排水模式：停止接受新连接');
+    // 边界必须是 fallback 分支自身的 break：分支与终态 DRAIN 路径之间插入了
+    // 内存压力在途归零段（2026-10-29 架构评审引入），该段合法引用 $ipcDraining/
+    // $maxDrainTime——以「// 排水模式」注释为终界会把邻段卷进提取，
+    // 使「fallback 分支不得触碰终态机器」的断言虚假失败（腐烂提取，非生产回退）。
+    $fallbackBranch = $this->region_GatewayFallbackWorkerListenerTransition($handler, 'if ($isGatewayFallbackWorker', 'break;');
     self::assertStringContainsString('GATEWAY_FALLBACK_LISTENER_PROTOCOL', $fallbackBranch);
     self::assertStringContainsString('\hash_equals(', $fallbackBranch);
     self::assertStringContainsString('validateGatewayFallbackListenerTransition(', $fallbackBranch);
