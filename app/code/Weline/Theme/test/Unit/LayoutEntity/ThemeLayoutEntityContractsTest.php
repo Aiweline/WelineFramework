@@ -2506,7 +2506,11 @@ private function assert_ThemeLayoutEntityRequestSolidifyGate_testQueueClassesAnd
     self::assertStringContainsString('enqueued_fallback_original', $gateSrc);
     self::assertStringContainsString('stamp_fresh_source_template', $gateSrc);
     self::assertStringContainsString('stampFresh', $gateSrc);
-    self::assertStringContainsString('($derivedMissing && !$stampFresh)', $gateSrc);
+    // D-FW-25-D1（2026-12-01）：抑制支路从裸 stampFresh（fp 匹配即「缺失合法」的
+    // outcome-blind 旧语义）迁到 null-intent 判定——行为矩阵见
+    // SolidifyStampOutcomeContractTest。
+    self::assertStringContainsString('($derivedMissing && !$stampNullIntent)', $gateSrc);
+    self::assertStringContainsString('payloadIsNullIntent', $gateSrc);
     self::assertStringContainsString('isFiltersCritical', $gateSrc);
     self::assertStringContainsString('filterInventoryBakeBroken', $gateSrc);
     self::assertStringContainsString('empty_filters_inventory_fallback_original', $gateSrc);

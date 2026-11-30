@@ -11,8 +11,12 @@ use Weline\Framework\Runtime\Runtime;
 use Weline\Theme\Service\ThemeScopeVersionService;
 
 /**
- * Durable solidify queue: gate persists jobs; Cron drains them (FPM-safe).
- * On WLS, PostResponseTaskQueue remains an optional eager fast-path for the same job file.
+ * Durable solidify queue: gate persists jobs; the WLS eager-drain consumes them
+ * (PostResponseTaskQueue per-key wiring at enqueue time — the production drain
+ * channel, D-FW-23b). Cron drain is a conditional backstop only:
+ * `theme_layout_solidify_drain` is non_dev-gated and NOT active in production
+ * unless the drain-in-production env is explicitly set (pm-verified 2026-12-01 —
+ * never model dead-letter/cleanup rehabilitation on cron reaching production).
  *
  * Slot contract: one pending file per layout dimension; unconsumed updates overwrite;
  * drain re-reads payload before delete so last-write-wins is not lost mid-bake.
@@ -46,8 +50,9 @@ final class ThemeLayoutEntitySolidifyQueue
         $leaseHeld = $this->leases->isPending($key);
         $put = $this->jobs->put($key, $expectedFingerprint);
 
-        // WLS only: eager-drain pending slots after response. Overwrite while lease held
-        // relies on drain re-read; Cron picks leftover dirty slots.
+        // WLS only: eager-drain pending slots after response — THE production drain
+        // channel (cron is a non_dev-gated backstop, inactive in production by default).
+        // Overwrite while lease held relies on drain re-read.
         //
         // D-FW-23b：接线条件必须覆盖「job 文件已存在」——首批 bake 失败后文件留
         // pending，若只在创建瞬间接线（!$put['enqueued'] 跳过），该槽位在 worker
@@ -450,10 +455,29 @@ final class ThemeLayoutEntitySolidifyQueue
         }
 
         $versionId = (int)$version->getVersionId();
-        // rematerialize may return '' when candidate is intentionally null (no entity
-        // intent → keep source template). Still stamp so RequestSolidifyGate stops
-        // re-enqueueing on derived_missing alone.
-        $this->bakeCoordinator->rematerializeVersionPageAt(
+        // D-FW-25-D1/D3：bake 前后字节比对判 outcome——rematerialize 返回 ''
+        // 即 null-intent（candidate 设计性无产出，与「丢失」严格区分，这是
+        // 闸门抑制唯一合法依据）；返回路径但字节未变 = skipped_identical
+        // （BatchPublisher 字节级短路）；字节变化 = baked。
+        $outputPath = '';
+        $hashBefore = null;
+        try {
+            $probeIdentity = new \Weline\Theme\Api\Version\ThemeVersionIdentity(
+                $key->themeId,
+                $key->canonicalScope,
+                $key->storeMode,
+                $key->area,
+                $versionId,
+                'formal',
+                max(1, (int)$version->getContentRevision()),
+            );
+            $probePath = ObjectManager::getInstance(ThemeLayoutEntityPaths::class)
+                ->pageLayoutPhtml($probeIdentity, $key->layoutType, $key->layoutOption);
+            $hashBefore = is_file($probePath) ? (string)@hash_file('sha256', $probePath) : '';
+        } catch (\Throwable) {
+            $hashBefore = null;
+        }
+        $pagePath = $this->bakeCoordinator->rematerializeVersionPageAt(
             $key->themeId,
             $key->canonicalScope,
             $versionId,
@@ -482,6 +506,16 @@ final class ThemeLayoutEntitySolidifyQueue
             $key->storeMode,
         );
 
+        if ($pagePath === '') {
+            $bakeOutcome = ThemeLayoutEntitySolidifyStampStore::OUTCOME_NULL_INTENT;
+        } else {
+            $outputPath = $pagePath;
+            $hashAfter = is_file($pagePath) ? (string)@hash_file('sha256', $pagePath) : '';
+            $bakeOutcome = ($hashBefore !== null && $hashBefore !== '' && hash_equals($hashBefore, $hashAfter))
+                ? ThemeLayoutEntitySolidifyStampStore::OUTCOME_SKIPPED_IDENTICAL
+                : ThemeLayoutEntitySolidifyStampStore::OUTCOME_BAKED;
+        }
+
         if ($expectedFp === '') {
             $expectedFp = ObjectManager::getInstance(ThemeLayoutEntityRequestSolidifyGate::class)
                 ->expectedInjectionFingerprint();
@@ -497,8 +531,16 @@ final class ThemeLayoutEntitySolidifyQueue
             max(1, (int)$version->getContentRevision()),
         );
         // Slot-scoped stamp path: survives V bump with same fingerprint.
-        $this->stamps->write($stampKey, $expectedFp);
-        $this->stamps->write($key, $expectedFp);
+        // D-FW-25-D3：此处曾有并列第二次 write($key, ...)——stamp 文件名由
+        // V/R-less slot hash 派生，两次写同一文件互相覆盖（payload serial 的
+        // V/R 是信息字段，以真实烘焙对象 $stampKey 为准）。纯冗余时尚无害，
+        // 但 outcome 进入 payload 后双写顺序即成实际 bug，必须单写。
+        $this->stamps->write($stampKey, $expectedFp, [
+            'bake_outcome' => $bakeOutcome,
+            'output_path' => $outputPath,
+            'baked_version_id' => $versionId,
+            'baked_content_revision' => max(1, (int)$version->getContentRevision()),
+        ]);
     }
 
     /**

@@ -139,6 +139,21 @@ final class ThemeLayoutEntityRequestSolidifyGate
         // intent) and keep using the source template — do NOT treat derived_missing
         // alone as needsJob or the queue re-enqueues forever after every successful job.
         $stampFresh = $actualFp !== null && hash_equals($expectedFp, $actualFp);
+        // D-FW-25-D1（2026-12-01）：抑制只能依据「该槽位被设计为无产出」（null-intent
+        // bake 完成）。旧语义把「以当前 fp 完成过 bake」当成「缺失合法」——
+        // null-intent 缺失（合法）与产出丢失/从未写出/purge 抹除（不合法）在
+        // stamp 上不可区分，intent-bearing 槽位产出丢失后会被永久抑制、固化层
+        // 静默丢失且零告警（诊断件 evidence/dfw25-stamp-shield-diagnosis-20261130.md）。
+        // 无 outcome 字段的存量 stamp 按 baked 保守解读=不抑制——部署后存量缺失
+        // 槽位获得一次自愈重 bake，成功后的新 stamp 携带真实 outcome 使系统收敛。
+        // readPayload 仅在 derivedMissing 时执行：产出在案的槽位抑制语义永不进场，
+        // 热路径零新增 I/O。
+        $stampNullIntent = false;
+        if ($stampFresh && $derivedMissing) {
+            $stampNullIntent = ThemeLayoutEntitySolidifyStampStore::payloadIsNullIntent(
+                $this->stamps->readPayload($key)
+            );
+        }
         $originStale = !$derivedMissing && $this->derivedPageOriginStale(
             $themeId,
             $scope,
@@ -162,7 +177,7 @@ final class ThemeLayoutEntityRequestSolidifyGate
             || $criticalEmpty
             || $originStale
             || $chromeOriginStale
-            || ($derivedMissing && !$stampFresh);
+            || ($derivedMissing && !$stampNullIntent);
         // Circuit breaker: the bake for this slot has failed repeatedly (dead-letter
         // fail_count >= threshold). Re-enqueueing would fail again and `forbid()` would
         // keep the whole storefront out of shared FPC for a defect that is not
@@ -170,8 +185,11 @@ final class ThemeLayoutEntityRequestSolidifyGate
         // cooldown elapses the circuit is half-open: the next request re-enqueues one
         // retry bake; success clears the dead-letter record and bumps the scoped Theme
         // generation, failure re-opens with a longer cooldown.
-        // 注意：cron drain 只消费 pending job——失败即 moveToFailed 移出 pending，
+        // 注意：drain 只消费 pending job——失败即 moveToFailed 移出 pending，
         // 死信槽位的唯一复学通道就是本闸门的半开重入队。
+        // （排水通道认知钉 2026-12-01：生产唯一排水 = WLS eager-drain 逐键接线；
+        // cron drain 是 non_dev 门控的条件 backstop，生产默认不跑——pm 实证
+        // drain-in-production env 未设。任何复学/清理语义不得假定 cron 兜底。）
         $circuit = $needsJob ? $this->queue->circuitState($key) : ['open' => false, 'fail_count' => 0];
         $circuitOpen = (bool)($circuit['open'] ?? false);
         $circuitFailCount = (int)($circuit['fail_count'] ?? 0);
@@ -228,12 +246,12 @@ final class ThemeLayoutEntityRequestSolidifyGate
             $reason = 'design_origin_stale_fallback_original';
         } elseif ($stale) {
             $reason = 'fingerprint_stale_fallback_original';
-        } elseif ($derivedMissing && !$stampFresh) {
+        } elseif ($derivedMissing && !$stampNullIntent) {
             $reason = 'derived_missing_fallback_original';
         } elseif ($pending && ($enqueued || $coalesced)) {
             $reason = $enqueued ? 'enqueued_fallback_original' : 'pending_coalesce_fallback_original';
-        } elseif ($derivedMissing && $stampFresh) {
-            // Job completed; layout keeps source template by design (null candidate).
+        } elseif ($derivedMissing && $stampNullIntent) {
+            // Null-intent bake completed; layout keeps source template by design.
             $reason = 'stamp_fresh_source_template';
             $useOriginal = false;
         }
@@ -252,6 +270,7 @@ final class ThemeLayoutEntityRequestSolidifyGate
             'serial_key' => $key->toString(),
             'chrome_origin_stale' => $chromeOriginStale,
             'critical_empty' => $criticalEmpty,
+            'stamp_null_intent' => $stampNullIntent,
             'filter_inventory_bake' => $filterBake,
             '_eval_key' => self::evaluateRequestKey(
                 $themeId,
