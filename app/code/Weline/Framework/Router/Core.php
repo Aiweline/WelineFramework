@@ -1848,10 +1848,34 @@ class Core
                 );
             }
         };
-        $routeProfilePublish = static function (string $stage = 'return') use (&$routeProfile, $routeProfileStart): void {
+        // P0 观测切片（2026-12-01，pm W 裁决 GO）：把 TraceGate 相位表里的
+        // theme.solidified.bake 聚合汇进 routeProfile——build_lock 结局的 SSR
+        // 成本拆分（bake 占比 vs 纯渲染）是 P1-B null-intent inline bake 拆除与
+        // P2-B SSR 治本两个立案裁决的直接输入。相位表与面板开关无关恒记录
+        // （TraceGate::PHASE_TOTALS_KEY 契约），此处零新增测量成本。
+        $routeProfileMergeBakePhase = static function () use (&$routeProfile): void {
+            try {
+                if (!\class_exists(RequestContext::class, false) || !RequestContext::isInitialized()) {
+                    return;
+                }
+                $totals = RequestContext::get(TraceGate::PHASE_TOTALS_KEY, []);
+                if (!\is_array($totals)) {
+                    return;
+                }
+                $bake = $totals['theme.solidified.bake'] ?? null;
+                if (\is_array($bake)) {
+                    $routeProfile['solidify_bake_ms'] = (float)($bake['total_ms'] ?? 0.0);
+                    $routeProfile['solidify_bake_count'] = (int)($bake['count'] ?? 0);
+                }
+            } catch (\Throwable) {
+                // 观测字段绝不影响路由主链。
+            }
+        };
+        $routeProfilePublish = static function (string $stage = 'return') use (&$routeProfile, $routeProfileStart, $routeProfileMergeBakePhase): void {
             $now = \microtime(true);
             $routeProfile['stage'] = $stage;
             $routeProfile['total_ms'] = \round(($now - $routeProfileStart) * 1000, 2);
+            $routeProfileMergeBakePhase();
             if (\class_exists(RequestContext::class, false) && RequestContext::isInitialized()) {
                 RequestContext::set('router.start.profile', $routeProfile);
             }
@@ -1871,7 +1895,8 @@ class Core
                 \error_log('[RouterPerf] route ' . \json_encode($routeProfile, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
             }
         };
-        $routeProfileLogThrowable = static function (string $stage, \Throwable $e) use (&$routeProfile): void {
+        $routeProfileLogThrowable = static function (string $stage, \Throwable $e) use (&$routeProfile, $routeProfileMergeBakePhase): void {
+            $routeProfileMergeBakePhase();
             $payload = $routeProfile;
             $payload['stage'] = $stage;
             $payload['exception_class'] = \get_class($e);
@@ -2212,6 +2237,16 @@ class Core
             FiberOutputBuffer::discardCapture();
             $routeProfilePublish('redirect_exception');
             throw $redirectEx;
+        } catch (\Weline\Framework\Http\ResponseTerminateException $terminateEx) {
+            // BUG-179（2026-11-30）：终止异常与重定向同族——是控制器主动结束响应的
+            // 控制流（API JSON/文件下载/304），上游 worker 有专门豁免通道
+            // （worker.php:7282）。此前落入通用 Throwable 分支被当错误记
+            // [RouterError]+DebugLogger，生产实证 php_error.log 近 2MB 2297 条
+            // RouterError 100% 是此类误报（status 200 的正常 API 响应），
+            // 真错误被完全淹没。按 RedirectException 同型处理：不落错误账，直接上抛。
+            FiberOutputBuffer::discardCapture();
+            $routeProfilePublish('response_terminate');
+            throw $terminateEx;
         } catch (\Exception $e) {
             // 异常情况下清理输出缓冲区
             FiberOutputBuffer::discardCapture();
