@@ -187,7 +187,20 @@ final class FpcHtmlDiskPurgeLocaleSubtreesTest extends TestCase
 
     private function removeHostTree(string $host): void
     {
-        foreach ([$this->writeBase(), FpcHtmlDiskStore::liveRoot()] as $base) {
+        $bases = [$this->writeBase(), FpcHtmlDiskStore::liveRoot()];
+        // P1-A：purge 已跨全部存活世代扫除——历史中断 run 的残留若留在脱链孤儿
+        // 世代里会 inflate 精确计数断言，清场必须覆盖 generations/ 全集。
+        $gensRoot = FpcHtmlDiskStore::generationsRoot();
+        foreach ((array)@scandir($gensRoot) as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $genDir = $gensRoot . DIRECTORY_SEPARATOR . $name;
+            if (is_dir($genDir) && !is_link($genDir)) {
+                $bases[] = $genDir;
+            }
+        }
+        foreach (array_unique($bases) as $base) {
             $dir = $base . DIRECTORY_SEPARATOR . $host;
             if (!is_dir($dir) || is_link($dir)) {
                 continue;

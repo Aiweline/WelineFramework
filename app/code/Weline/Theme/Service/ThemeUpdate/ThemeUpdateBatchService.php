@@ -351,14 +351,22 @@ final class ThemeUpdateBatchService
         return false;
     }
 
-    /** 新世代已生效后，丢掉上一份及更早的 HTML 盘，只留当前 live。 */
+    /**
+     * 新世代已生效后翻转 live 到空世代。
+     *
+     * 2026-12-01（P1-A，pm 裁决）：**不再调 discardAllButLive()**——旧世代留存
+     * 是 previous-generation soft-serve 风暴吸收器的供给侧（A1 评估：rotate+discard
+     * 配对令每次主题发布后旧世代叶全灭，发布窗口 cold rebuild 风暴无叶可吸）。
+     * 留存上限由 rotation GC（RETAIN_EXPIRED_GENERATIONS）+ 7 天 FpcGenerationGc
+     * cron 双重兜底；毒叶风险由跨代定向 purge（语义单一裁决③）覆盖，不靠灭绝。
+     * 磁盘水位由 assertDiskHeadroomForExtraGeneration 按生产实测（468MB/代）守卫。
+     */
     private static function discardRetiredFpc(): void
     {
         try {
             \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::rotateToEmptyGeneration();
-            \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::discardAllButLive();
         } catch (\Throwable) {
-            // 磁盘世代清不掉时，下面的缓存池清理仍然要做。
+            // 磁盘世代翻不动时，下面的缓存池清理仍然要做。
         }
         try {
             $cleaner = ObjectManager::getInstance(\Weline\Theme\Service\ThemeRuntimeCacheCleaner::class);
@@ -1407,11 +1415,15 @@ final class ThemeUpdateBatchService
     /**
      * 把 Nginx / WLS 共用的 HTML 盘 `live` 翻到空世代。
      * 新世代还没有 FPC 时，边缘 try_files 落空（418）并回到 Worker 现渲。
+     *
+     * 2026-12-01（P1-A，pm 裁决）：**不再调 discardAllButLive()**——previous /
+     * previous2 世代叶是 cold-rebuild 期间 soft-serve 的唯一供给（风暴吸收器，
+     * 非 wait_timeout 主修复）。毒叶不依赖灭绝控制：翻译清洗/冒犯内容下架等
+     * 定向 purge 已跨全部存活世代语义统一扫除（pm 裁决③）。
      */
     private function rotateStorefrontHtmlGeneration(): void
     {
         \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::rotateToEmptyGeneration();
-        \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::discardAllButLive();
     }
 
     /**

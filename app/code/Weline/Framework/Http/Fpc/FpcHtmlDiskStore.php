@@ -727,29 +727,124 @@ final class FpcHtmlDiskStore
     }
 
     /**
-     * URL-level soft invalidate: drop leaves in the write target (staging or live).
-     * Path-only URLs also cascade-delete sibling `~q/*` variant leaves.
+     * URL-level soft invalidate: drop leaves in **every surviving generation**
+     * (live + previous + previous2 + retained/orphan/staging alike), across all
+     * page-generation slots. Path-only URLs also cascade-delete sibling `~q/*`
+     * variant leaves.
+     *
+     * 2026-12-01（P1-A，pm 裁决③ purge 语义单一）：留存世代是 soft-serve 风暴
+     * 吸收器，但**内容定向 purge 必须跨代扫除**——否则毒叶会留在 previous/previous2
+     * 世代被 soft-serve 读侧无限复活，翻译清洗/冒犯内容下架形同虚设。世代树
+     * 之间是硬链接，unlink 只断引用不误伤其它代；代价是数倍 inode stat（量级
+     * 毫秒×代次），换取 purge 语义与「清掉=全站消失」一致。
      *
      * @param list<string> $urls
      */
     public static function purgeUrls(array $urls): void
     {
-        $stop = self::writeBaseRoot();
+        $roots = self::purgeSweepRoots();
         foreach ($urls as $url) {
             $url = (string)$url;
-            $dir = self::pageDirectory($url);
-            if ($dir === null) {
+            $resolved = self::resolveHostPath($url);
+            if ($resolved === null) {
+                continue;
+            }
+            $rel = self::relativePageDir($resolved['host'], $resolved['path']);
+            if ($rel === null) {
                 continue;
             }
             $cascadeVariants = !self::urlHasNonEmptyQuery($url);
-            if (\is_dir($dir)) {
-                self::unlinkPageFiles($dir);
-                if ($cascadeVariants) {
-                    self::purgeQueryVariantChildren($dir);
-                }
-                self::removeEmptyParents($dir, $stop);
+            foreach ($roots as $genRoot) {
+                self::purgeUrlLeafInRoot($genRoot, $resolved['host'], $rel, $cascadeVariants);
             }
         }
+    }
+
+    /**
+     * Purge one resolved leaf within a single generation root: every pg slot
+     * plus the legacy direct host-root layout.
+     */
+    private static function purgeUrlLeafInRoot(string $genRoot, string $host, string $rel, bool $cascadeVariants): void
+    {
+        $parts = \explode(\DIRECTORY_SEPARATOR, $rel);
+        \array_shift($parts); // host itself — rel is withPageGenSlot-shaped input minus slot
+        $restRel = \implode(\DIRECTORY_SEPARATOR, $parts);
+
+        $pgRoot = $genRoot . \DIRECTORY_SEPARATOR . $host . \DIRECTORY_SEPARATOR . self::PAGE_GEN_DIR;
+        if (\is_dir($pgRoot)) {
+            $slots = @\scandir($pgRoot);
+            if (\is_array($slots)) {
+                foreach ($slots as $slot) {
+                    if (!self::isPageGenerationSlotToken($slot)) {
+                        continue;
+                    }
+                    $slotDir = $pgRoot . \DIRECTORY_SEPARATOR . $slot;
+                    if (!\is_dir($slotDir) || \is_link($slotDir)) {
+                        continue;
+                    }
+                    $leafDir = $slotDir . ($restRel === '' ? '' : \DIRECTORY_SEPARATOR . $restRel);
+                    if (!\is_dir($leafDir) || \is_link($leafDir)) {
+                        continue;
+                    }
+                    self::unlinkPageFiles($leafDir);
+                    if ($cascadeVariants) {
+                        self::purgeQueryVariantChildren($leafDir);
+                    }
+                    self::removeEmptyParents($leafDir, $genRoot);
+                }
+            }
+        }
+        // 遗产直挂布局 {host}/{path}（无 pg 段，纯迁移兼容，现网几乎不存在）。
+        $legacyDir = $genRoot . \DIRECTORY_SEPARATOR . $host
+            . ($restRel === '' ? '' : \DIRECTORY_SEPARATOR . $restRel);
+        if (\is_dir($legacyDir) && !\is_link($legacyDir)) {
+            self::unlinkPageFiles($legacyDir);
+            if ($cascadeVariants) {
+                self::purgeQueryVariantChildren($legacyDir);
+            }
+            self::removeEmptyParents($legacyDir, $genRoot);
+        }
+    }
+
+    /**
+     * 全部存活世代目录（purge 扫射目标集）。
+     *
+     * P1-A 硬约束①的合同面：契约测试钉「purge 后全部存活代均无叶」——存活代的
+     * 权威全集就是 generations/ 下的实体目录（live/previous/previous2 只是其中
+     * 三个的符号链接别名，不重复扫）；孤儿代、staging 代（写中也在其列——被 purge
+     * 的内容本就不该进新世代）一律覆盖。按 realpath 去重，保底防御 symlink 形态
+     * 世代的重复扫描。
+     *
+     * @return list<string> 绝对路径列表
+     */
+    private static function purgeSweepRoots(): array
+    {
+        self::ensureLiveGeneration();
+        $gensRoot = self::generationsRoot();
+        $items = @\scandir($gensRoot);
+        if (!\is_array($items)) {
+            return [self::liveRoot()];
+        }
+        $roots = [];
+        $seen = [];
+        foreach ($items as $name) {
+            if ($name === '.' || $name === '..' || !self::isSafeGenerationId($name)) {
+                continue;
+            }
+            $path = $gensRoot . \DIRECTORY_SEPARATOR . $name;
+            if (!\is_dir($path) || \is_link($path)) {
+                continue;
+            }
+            $real = \realpath($path);
+            $key = \is_string($real) ? $real : $path;
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $roots[] = $path;
+        }
+
+        return $roots;
     }
 
     /**
@@ -813,12 +908,14 @@ final class FpcHtmlDiskStore
      * Slug-level soft invalidate under host trees (locale/currency prefix variants).
      * Used when UrlMatrix is degraded or relative-only; does not rotate generations.
      *
+     * 2026-12-01（P1-A）：跨全部存活世代扫除（pm 裁决③ purge 语义单一——与翻译
+     * 清洗、冒犯内容下架同待遇），不再只扫写目标根。
+     *
      * @param list<string> $hosts Host keys as stored under live/{host}/ (no scheme).
      * @param list<string> $slugs Storefront paths without locale/currency prefix (e.g. policy/privacy).
      */
     public static function purgeSlugs(array $hosts, array $slugs): void
     {
-        $stop = self::writeBaseRoot();
         $normalizedSlugs = [];
         foreach ($slugs as $slug) {
             $slug = \trim(\str_replace('\\', '/', (string)$slug), '/');
@@ -833,17 +930,19 @@ final class FpcHtmlDiskStore
         if ($normalizedSlugs === []) {
             return;
         }
-        foreach ($hosts as $host) {
-            $host = \strtolower(\trim((string)$host));
-            if ($host === '' || \preg_match('/^[a-z0-9._:-]+$/Di', $host) !== 1) {
-                continue;
-            }
-            $hostRoot = $stop . \DIRECTORY_SEPARATOR . $host;
-            if (!\is_dir($hostRoot)) {
-                continue;
-            }
-            foreach ($normalizedSlugs as $slug) {
-                self::purgeSlugUnderHostRoot($hostRoot, $slug, $stop);
+        foreach (self::purgeSweepRoots() as $genRoot) {
+            foreach ($hosts as $host) {
+                $host = \strtolower(\trim((string)$host));
+                if ($host === '' || \preg_match('/^[a-z0-9._:-]+$/Di', $host) !== 1) {
+                    continue;
+                }
+                $hostRoot = $genRoot . \DIRECTORY_SEPARATOR . $host;
+                if (!\is_dir($hostRoot)) {
+                    continue;
+                }
+                foreach ($normalizedSlugs as $slug) {
+                    self::purgeSlugUnderHostRoot($hostRoot, $slug, $genRoot);
+                }
             }
         }
         // 2026-11-23：{host}/pg/{token} 页桶不在 purgeSlugUnderHostRoot 的候选里，
@@ -857,12 +956,14 @@ final class FpcHtmlDiskStore
      * CLI 侧无法得知请求期的页代 token（pageGenerationToken 依赖请求上下文），
      * purgeUrls() 在 CLI 里会算到别的 token 桶；精确清理必须用本方法扫全部页桶。
      *
+     * 2026-12-01（P1-A）：跨全部存活世代扫除（pm 裁决③ purge 语义单一）——
+     * 留存世代是 soft-serve 供给，定向 purge 不跨代等于毒叶无限复活。
+     *
      * @param list<string> $hosts Host keys as stored under live/{host}/ (no scheme).
      * @param list<string> $slugPaths Storefront paths without locale/currency prefix (e.g. guide/returns).
      */
     public static function purgeSlugsAnySlot(array $hosts, array $slugPaths): void
     {
-        $stop = self::writeBaseRoot();
         $slugs = [];
         foreach ($slugPaths as $slug) {
             $slug = \trim(\str_replace('\\', '/', (string)$slug), '/');
@@ -877,23 +978,25 @@ final class FpcHtmlDiskStore
         if ($slugs === []) {
             return;
         }
-        foreach ($hosts as $host) {
-            $host = \strtolower(\trim((string)$host));
-            if ($host === '' || \preg_match('/^[a-z0-9._:-]+$/Di', $host) !== 1) {
-                continue;
-            }
-            $hostRoot = $stop . \DIRECTORY_SEPARATOR . $host;
-            if (!\is_dir($hostRoot)) {
-                continue;
-            }
-            foreach (self::slugParentDirs($hostRoot) as $parent) {
-                foreach ($slugs as $slug) {
-                    $dir = $parent . \DIRECTORY_SEPARATOR . \str_replace('/', \DIRECTORY_SEPARATOR, $slug);
-                    if (!\is_dir($dir) || \is_link($dir)) {
-                        continue;
+        foreach (self::purgeSweepRoots() as $genRoot) {
+            foreach ($hosts as $host) {
+                $host = \strtolower(\trim((string)$host));
+                if ($host === '' || \preg_match('/^[a-z0-9._:-]+$/Di', $host) !== 1) {
+                    continue;
+                }
+                $hostRoot = $genRoot . \DIRECTORY_SEPARATOR . $host;
+                if (!\is_dir($hostRoot)) {
+                    continue;
+                }
+                foreach (self::slugParentDirs($hostRoot) as $parent) {
+                    foreach ($slugs as $slug) {
+                        $dir = $parent . \DIRECTORY_SEPARATOR . \str_replace('/', \DIRECTORY_SEPARATOR, $slug);
+                        if (!\is_dir($dir) || \is_link($dir)) {
+                            continue;
+                        }
+                        self::unlinkPageFiles($dir);
+                        self::removeEmptyParents($dir, $genRoot);
                     }
-                    self::unlinkPageFiles($dir);
-                    self::removeEmptyParents($dir, $stop);
                 }
             }
         }
@@ -958,28 +1061,33 @@ final class FpcHtmlDiskStore
     }
 
     /**
-     * 按站点（host）定向清理 FPC html-disk：只删当前 live 代次下该 host 的整棵树。
+     * 按站点（host）定向清理 FPC html-disk：跨全部存活世代删该 host 的整棵树。
+     *
+     * 2026-12-01（P1-A）：pm 裁决③ purge 语义单一——host 下架/换绑若只清 live，
+     * 旧世代 host 树仍被 soft-serve 读侧命中，等于下架不生效。
      *
      * @param list<string> $hosts Host keys as stored under live/{host}/ (no scheme).
      */
     public static function purgeHosts(array $hosts): void
     {
-        $stop = self::writeBaseRoot();
-        foreach ($hosts as $host) {
-            $host = \strtolower(\trim((string)$host));
-            if ($host === '' || \preg_match('/^[a-z0-9._:-]+$/Di', $host) !== 1) {
-                continue;
-            }
-            $hostRoot = $stop . \DIRECTORY_SEPARATOR . $host;
-            if (\is_dir($hostRoot)) {
-                self::purgeTree($hostRoot);
+        foreach (self::purgeSweepRoots() as $genRoot) {
+            foreach ($hosts as $host) {
+                $host = \strtolower(\trim((string)$host));
+                if ($host === '' || \preg_match('/^[a-z0-9._:-]+$/Di', $host) !== 1) {
+                    continue;
+                }
+                $hostRoot = $genRoot . \DIRECTORY_SEPARATOR . $host;
+                if (\is_dir($hostRoot) && !\is_link($hostRoot)) {
+                    self::purgeTree($hostRoot);
+                }
             }
         }
     }
 
     /**
-     * D-FW-C：按 locale 子树扫删 html-disk 叶，覆盖写目标根（live 或 staging 与
-     * purgeUrls/purgeSlugs 同一语义）下全部 host、全部页桶：
+     * D-FW-C：按 locale 子树扫删 html-disk 叶，覆盖**全部存活世代**（live +
+     * previous/previous2 + 孤儿/staging 一律扫除，P1-A pm 裁决③ purge 语义单一）
+     * 下全部 host、全部页桶：
      *   pg/{slot}/{locale}/            （locale 前缀 URL 空间）
      *   pg/{slot}/{CCY}/{locale}/      （currency→locale 双前缀空间）
      * {slot}/{locale}/{CCY}/ 已被 {slot}/{locale}/ 递归覆盖，无需单列。
@@ -1002,16 +1110,29 @@ final class FpcHtmlDiskStore
         if (\preg_match('/^[a-z]{2}(_[A-Za-z0-9]+)+$/D', $locale) !== 1) {
             return $stats;
         }
-        $stop = self::writeBaseRoot();
-        $entries = @\scandir($stop);
+        foreach (self::purgeSweepRoots() as $genRoot) {
+            self::purgeLocaleSubtreesInRoot($genRoot, $locale, $stats);
+        }
+
+        return $stats;
+    }
+
+    /**
+     * 单世代根内的 locale 子树扫描（P1-A 拆出，供跨代扫射复用）。
+     *
+     * @param array{hosts:int,slots:int,trees:int,files:int,skipped_symlink_slots:int} $stats
+     */
+    private static function purgeLocaleSubtreesInRoot(string $genRoot, string $locale, array &$stats): void
+    {
+        $entries = @\scandir($genRoot);
         if (!\is_array($entries)) {
-            return $stats;
+            return;
         }
         foreach ($entries as $host) {
             if ($host === '.' || $host === '..') {
                 continue;
             }
-            $hostRoot = $stop . \DIRECTORY_SEPARATOR . $host;
+            $hostRoot = $genRoot . \DIRECTORY_SEPARATOR . $host;
             if (!\is_dir($hostRoot) || \is_link($hostRoot)) {
                 continue;
             }
@@ -1029,16 +1150,20 @@ final class FpcHtmlDiskStore
                     continue;
                 }
                 $slotPath = $pgRoot . \DIRECTORY_SEPARATOR . $slot;
-                if (!\is_dir($slotPath)) {
-                    continue;
-                }
+                // is_link 必须先于 is_dir 判定：locale 树被清后空 slot 会被
+                // removeEmptyParents 收敛，current 变成断链符号链接——is_dir
+                // 对断链返回 false，先判 is_dir 会漏计跳过数（纯计数修正，
+                // 扫描行为不变：断链本来也无内容可扫）。
                 if (\is_link($slotPath)) {
                     // pg/current → 目标 token：目标本身是实体目录会被扫到，跳过避免重复。
                     $stats['skipped_symlink_slots']++;
                     continue;
                 }
+                if (!\is_dir($slotPath)) {
+                    continue;
+                }
                 $stats['slots']++;
-                self::purgeLocaleTreeAt($slotPath . \DIRECTORY_SEPARATOR . $locale, $stop, $stats);
+                self::purgeLocaleTreeAt($slotPath . \DIRECTORY_SEPARATOR . $locale, $genRoot, $stats);
                 // currency→locale 双前缀空间（/EUR/de_DE/...）。
                 $level1 = @\scandir($slotPath);
                 if (!\is_array($level1)) {
@@ -1052,12 +1177,10 @@ final class FpcHtmlDiskStore
                     if (!\is_dir($ccyPath) || \is_link($ccyPath)) {
                         continue;
                     }
-                    self::purgeLocaleTreeAt($ccyPath . \DIRECTORY_SEPARATOR . $locale, $stop, $stats);
+                    self::purgeLocaleTreeAt($ccyPath . \DIRECTORY_SEPARATOR . $locale, $genRoot, $stats);
                 }
             }
         }
-
-        return $stats;
     }
 
     /**
@@ -1205,6 +1328,12 @@ final class FpcHtmlDiskStore
 
     /**
      * 只留当前 live。上一份和更早的 HTML 盘一次性删除，不再软服务旧世代。
+     *
+     * 2026-12-01（P1-A）：**发布链已摘除本方法的全部调用**——世代留存是
+     * previous-generation soft-serve（风暴吸收器）的供给侧，跨代定向 purge 已
+     * 语义统一扫除毒叶，留存不构成污染风险。本方法仅保留为手工/紧急回收磁盘的
+     * 运维逃生门，严禁重新接回发布自动链（A1 评估 2026-12-01：theme 发布的
+     * rotate+discard 配对是 soft-serve 供给灭绝的根因）。
      */
     public static function discardAllButLive(): void
     {
@@ -1479,6 +1608,17 @@ final class FpcHtmlDiskStore
      * the total size of all existing generation dirs × ratio (default 1.0, i.e. one
      * extra generation worth of headroom; seeded staging is mostly hardlinks so the
      * real cost is lower, this is the conservative bound).
+     *
+     * 2026-12-01（P1-A，pm 裁决②按生产实测重估）：
+     * - 实测基线（changanhanfu.com 2026-12-01）：单代 468MB / 10252 叶
+     *   （≈45KB/叶），50GB 卷 47% 已用 25GB 空闲。留存上界 = live + previous +
+     *   previous2 + RETAIN_EXPIRED_GENERATIONS(3) 额外代 + staging ≈ 7 代 × 0.5GB
+     *   ≈ 3.5GB，对 25GB 空闲为 14%——ratio 1.0 下余量 7 倍，无需上调；
+     * - **2026-12-01 前本守卫形同虚设**：treeBytes 深度上限 3 在叶深 ~7 的树上
+     *   只能数到符号链接字节，totalBytes 恒近零——free < total×ratio 永不成立。
+     *   P1-A 修回全深度并按 inode 去重（世代间硬链接只计一次，逼近真实卷占用；
+     *   inode 不可得的文件系统退化为逐文件求和，仍然保守安全）；
+     * - 调用频率极低（publish/staging 开代），全树 stat 成本可接受。
      */
     public const DISK_MIN_FREE_RATIO_ENV = 'wls.performance.fpc_disk_min_free_ratio';
 
@@ -1489,7 +1629,7 @@ final class FpcHtmlDiskStore
             return; // Guard disabled explicitly.
         }
         $gensRoot = self::generationsRoot();
-        $totalBytes = self::treeBytes($gensRoot, 3);
+        $totalBytes = self::treeBytes($gensRoot, 24);
         if ($totalBytes <= 0) {
             return;
         }
@@ -1509,8 +1649,12 @@ final class FpcHtmlDiskStore
 
     /**
      * Recursive directory size with a depth cap; resilient to concurrent removals.
+     * Hardlinked files (cross-generation seeds) are counted once per inode so the
+     * total approximates real volume usage rather than du-multiplied overcount.
+     *
+     * @param array<string,bool> $seenInodes
      */
-    private static function treeBytes(string $dir, int $depth): int
+    private static function treeBytes(string $dir, int $depth, array &$seenInodes = []): int
     {
         if ($depth < 0 || !\is_dir($dir)) {
             return 0;
@@ -1531,10 +1675,18 @@ final class FpcHtmlDiskStore
                 continue;
             }
             if (\is_dir($path)) {
-                $total += self::treeBytes($path, $depth - 1);
+                $total += self::treeBytes($path, $depth - 1, $seenInodes);
                 continue;
             }
             if (\is_file($path)) {
+                $inode = @\fileinode($path);
+                if (\is_int($inode) && $inode > 0) {
+                    $inodeKey = (string)$inode;
+                    if (isset($seenInodes[$inodeKey])) {
+                        continue;
+                    }
+                    $seenInodes[$inodeKey] = true;
+                }
                 $size = @\filesize($path);
                 $total += \is_int($size) ? $size : 0;
             }
