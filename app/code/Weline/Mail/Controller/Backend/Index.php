@@ -913,15 +913,14 @@ class Index extends BackendController
             strtolower(trim((string)$this->request->getParam('tls_mode', 'starttls')))
         );
         if (!empty($result['success'])) {
-            PostResponseTaskQueue::enqueue(
-                'mail-outbound-relay-sync',
-                static function (): void {
-                    try {
-                        ObjectManager::getInstance(\Weline\Mail\Service\MailOutboundRelaySyncService::class)->syncAll();
-                    } catch (\Throwable) {
-                    }
-                }
-            );
+            // 77-a：inline sync——管理配置操作走有损 post-response 队列是错位，
+            // 异步+catch 静默吞会把「下发失败」包装成假成功话术。
+            $syncResult = $this->runInlineRelaySync();
+            $syncOk = !empty($syncResult['success']);
+            $result['message'] = (string)($result['message'] ?? '') . ($syncOk
+                ? (string)__('（路由已下发）')
+                : (string)__('（但路由下发失败：%{1}）', [(string)($syncResult['message'] ?? __('未知原因'))]));
+            $result['success'] = $syncOk;
         }
 
         return $this->respondFormResult(
@@ -941,15 +940,13 @@ class Index extends BackendController
         $catalog = ObjectManager::getInstance(\Weline\Smtp\Service\SmtpServiceCatalogService::class);
         $result = $catalog->deleteService($serviceId, null, $alsoStalwart);
         if (!empty($result['success'])) {
-            PostResponseTaskQueue::enqueue(
-                'mail-outbound-relay-sync',
-                static function (): void {
-                    try {
-                        ObjectManager::getInstance(\Weline\Mail\Service\MailOutboundRelaySyncService::class)->syncAll();
-                    } catch (\Throwable) {
-                    }
-                }
-            );
+            // 77-a：inline sync（同上，假成功话术根除）。
+            $syncResult = $this->runInlineRelaySync();
+            $syncOk = !empty($syncResult['success']);
+            $result['message'] = (string)($result['message'] ?? '') . ($syncOk
+                ? (string)__('（路由已下发）')
+                : (string)__('（但路由下发失败：%{1}）', [(string)($syncResult['message'] ?? __('未知原因'))]));
+            $result['success'] = $syncOk;
         }
 
         return $this->respondFormResult(
@@ -1030,24 +1027,25 @@ class Index extends BackendController
                 return '';
             }
 
+            // 77-a：inline sync 移至 complete 前执行并并入结果事件——
+            // 异步 enqueue 在 SSE 流结束后静默吞失败，管理员看到的是假成功。
+            $syncResult = $this->runInlineRelaySync();
+            $syncOk = !empty($syncResult['success']);
+            $finalMessage = (string)($result['message'] ?? __('已删除')) . ($syncOk
+                ? (string)__('（路由已下发）')
+                : (string)__('（但路由下发失败：%{1}）', [(string)($syncResult['message'] ?? __('未知原因'))]));
+
             $sse->complete([
-                'success' => true,
-                'message' => (string)($result['message'] ?? __('已删除')),
+                'success' => $syncOk,
+                'message' => $finalMessage,
                 'progress' => 100,
                 'smtp_service_id' => $serviceId,
+                'sync' => [
+                    'success' => $syncOk,
+                    'applied' => !empty($syncResult['applied']),
+                    'message' => (string)($syncResult['message'] ?? ''),
+                ],
             ]);
-
-            PostResponseTaskQueue::enqueue(
-                'mail-outbound-relay-sync',
-                static function (): void {
-                    try {
-                        ObjectManager::getInstance(\Weline\Mail\Service\MailOutboundRelaySyncService::class)->syncAll();
-                    } catch (\Throwable) {
-                    }
-                },
-                0.0,
-                \Weline\Framework\Runtime\PostResponseCaptureMode::None
-            );
         } catch (\Throwable $e) {
             if ($sse->isAlive()) {
                 $sse->sendEvent('error', [
@@ -2115,6 +2113,23 @@ class Index extends BackendController
                 'success' => false,
                 'code' => 500,
                 'message' => (string)__('Cloudflare DNS 配置失败：%{1}', $e->getMessage()),
+            ];
+        }
+    }
+
+    /**
+     * 77-a：inline 执行外投路由 sync；任何异常收敛为失败结果，绝不抛出打断回传。
+     *
+     * @return array{success:bool,message:string}|array<string,mixed>
+     */
+    private function runInlineRelaySync(): array
+    {
+        try {
+            return ObjectManager::getInstance(\Weline\Mail\Service\MailOutboundRelaySyncService::class)->syncAll();
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'message' => (string)__('外投路由下发异常：%{1}', [$e->getMessage()]),
             ];
         }
     }

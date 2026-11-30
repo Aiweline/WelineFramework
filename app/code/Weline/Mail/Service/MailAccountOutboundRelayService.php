@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Weline\Mail\Service;
 
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Framework\Runtime\PostResponseTaskQueue;
 use Weline\Mail\Model\MailAccount;
 
 /**
@@ -138,31 +137,72 @@ final class MailAccountOutboundRelayService
             }
         }
 
-        if (class_exists(PostResponseTaskQueue::class)) {
-            PostResponseTaskQueue::enqueue(
-                'mail-outbound-relay-sync',
-                static function (): void {
-                    try {
-                        ObjectManager::getInstance(MailOutboundRelaySyncService::class)->syncAll();
-                    } catch (\Throwable) {
-                    }
-                }
-            );
-        } else {
-            try {
-                ObjectManager::getInstance(MailOutboundRelaySyncService::class)->syncAll();
-            } catch (\Throwable) {
-            }
-        }
+        // 77-a：inline sync（对齐 MailOutboundRouteRuleService 范式）。
+        // 管理配置操作走有损 post-response 队列是错位——异步入队+静默吞会把
+        // 「下发失败」包装成「已保存」假成功话术。inline 至少让管理员看到真相。
+        $syncResult = $this->runInlineSync();
 
+        $syncOk = !empty($syncResult['success']);
         $msg = $enabled
-            ? (string)__('已保存该账号外投 smarthost（路由异步下发）')
-            : (string)__('已关闭该账号外投（路由异步下发）');
+            ? (string)__('已保存该账号外投 smarthost')
+            : (string)__('已关闭该账号外投');
+        if ($syncOk) {
+            $msg .= (string)__('（路由已下发）');
+        } else {
+            $msg .= (string)__('（但路由下发失败：%{1}）', [
+                (string)($syncResult['message'] ?? __('未知原因')),
+            ]);
+        }
         if ($notes !== []) {
             $msg .= '；' . implode('；', $notes);
         }
 
-        return ['success' => true, 'message' => $msg];
+        return [
+            'success' => true,
+            'message' => $msg,
+            'sync' => $this->publicSyncSummary($syncResult),
+        ];
+    }
+
+    /**
+     * inline 同步执行；任何异常收敛为失败结果，绝不抛出打断保存回传。
+     *
+     * @return array{success:bool,message:string}|array<string,mixed>
+     */
+    private function runInlineSync(): array
+    {
+        try {
+            return ObjectManager::getInstance(MailOutboundRelaySyncService::class)->syncAll();
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'message' => (string)__('外投路由下发异常：%{1}', [$e->getMessage()]),
+            ];
+        }
+    }
+
+    /**
+     * API 回传不得带 authSecret 明文（对齐 MailOutboundRouteRuleService::publicSyncSummary 精简版）。
+     *
+     * @param array<string, mixed> $sync
+     * @return array<string, mixed>
+     */
+    private function publicSyncSummary(array $sync): array
+    {
+        $routeNames = [];
+        foreach ($sync['routes'] ?? [] as $route) {
+            if (is_array($route) && isset($route['name'])) {
+                $routeNames[] = (string)$route['name'];
+            }
+        }
+
+        return [
+            'success' => !empty($sync['success']),
+            'applied' => !empty($sync['applied']),
+            'message' => (string)($sync['message'] ?? ''),
+            'self_ref_warning' => !empty($sync['self_ref_warning']),
+            'route_count' => count($routeNames),
+        ];
     }
 
     /** @return array{success:bool,message:mixed,code:int} */

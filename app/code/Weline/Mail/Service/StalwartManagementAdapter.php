@@ -1253,8 +1253,68 @@ final class StalwartManagementAdapter
         return [
             'username' => $username,
             'password' => $password,
-            'base_url' => $this->normalizeLoopbackBaseUrl((string)($credential['base_url'] ?? '')),
+            'base_url' => $this->resolveLiveManagementBaseUrl((string)($credential['base_url'] ?? '')),
         ];
+    }
+
+    /**
+     * 77-b：admin 凭据 base_url 活端口自愈。
+     *
+     * 背景：Stalwart 官方安装 bootstrap 默认管理端口 8080，本站实际配置
+     * 18080；服务重启改 port 后凭据文件从不刷新——reader 凭据有活端口重写机制
+     * （MailEngineAccountSyncService），admin 凭据没有，结构性不对称导致任何
+     * sync 必败于死亡端口且静默（77 活性核实实证 HTTP 0 @8080）。
+     *
+     * 策略（对齐 StalwartEngineAdapter::detectJmapBaseUrl 探活顺序）：
+     * 1) 凭据端口活着 → 原样使用（零行为变化）；
+     * 2) 凭据端口死亡但另一候选端口活着 → 自愈切换到活端口（stalwart 管理监听
+     *    只会有一个活口，8080/18080 是仅有的两个历史值）；
+     * 3) 两者皆死 → 保留凭据原值（管理 API 调用将响亮失败，这正是 fail-loud 方向；
+     *    stalwart 停机/重启中猜端口没有意义）。
+     *
+     * 探活结果进程内 memo——admin 操作量级下零成本顾虑。
+     */
+    private function resolveLiveManagementBaseUrl(string $rawBaseUrl): string
+    {
+        $normalized = $this->normalizeLoopbackBaseUrl($rawBaseUrl);
+        $parts = parse_url($normalized);
+        $scheme = strtolower((string)($parts['scheme'] ?? 'http'));
+        if ($scheme !== 'http') {
+            // 非 http（如 https 反代场景）不做端口猜测，原样使用。
+            return $normalized;
+        }
+        $port = (int)($parts['port'] ?? 80);
+        if ($this->probeLoopbackPort($port)) {
+            return $normalized;
+        }
+        // 凭据端口死亡：仅在两个历史候选之间自愈，绝不猜任意端口。
+        foreach ([8080, 18080] as $candidate) {
+            if ($candidate === $port) {
+                continue;
+            }
+            if ($this->probeLoopbackPort($candidate)) {
+                return 'http://127.0.0.1:' . $candidate;
+            }
+        }
+
+        return $normalized;
+    }
+
+    private function probeLoopbackPort(int $port): bool
+    {
+        static $memo = [];
+        if (array_key_exists($port, $memo)) {
+            return $memo[$port];
+        }
+        $errno = 0;
+        $errstr = '';
+        $fp = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.4);
+        $ok = is_resource($fp);
+        if ($ok) {
+            fclose($fp);
+        }
+
+        return $memo[$port] = $ok;
     }
 
     private function managementKey(): string
