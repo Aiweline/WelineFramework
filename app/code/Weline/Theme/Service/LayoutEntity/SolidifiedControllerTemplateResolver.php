@@ -3,6 +3,7 @@
 declare(strict_types=1);
 namespace Weline\Theme\Service\LayoutEntity;
 
+use Weline\Framework\App\Env;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
@@ -49,6 +50,16 @@ final class SolidifiedControllerTemplateResolver
                 \Weline\Widget\Cache\WidgetOutputCache::REQUEST_LAYOUT_NAME_KEY,
                 $layoutType . '.' . $layoutOption,
             );
+            self::probeEmit('layout_pin_write', [
+                'site' => 'resolveExecutableLayoutPath',
+                'value' => $layoutType . '.' . $layoutOption,
+                'layout_type' => $layoutType,
+                'rid' => (string)(RequestContext::getId() ?? ''),
+                'ctx' => \Weline\Framework\Context::getCurrent() ? \spl_object_id(\Weline\Framework\Context::getCurrent()) : 0,
+                'fiber' => \Fiber::getCurrent() ? \spl_object_id(\Fiber::getCurrent()) : 'main',
+                'meta' => (string)(\Weline\Framework\Context::getCurrent()?->get('meta.type', '') ?? ''),
+                'uri' => (string)(\w_env('request.uri', '') ?? ''),
+            ]);
         }
         $path = \Weline\Framework\Runtime\TraceGate::measurePhase(
             'theme.solidified.read',
@@ -123,6 +134,31 @@ final class SolidifiedControllerTemplateResolver
         // What the measurement established (changanhanfu, cold homepage pierce):
         //   theme.solidified.read =     2.2ms  (artifact genuinely absent)
         //   theme.solidified.bake = 11,013ms  ← the whole cold-request cost
+        //
+        // P1-B（2026-12-01，pm 终裁 GO）：null-intent 抑制信号接通 resolver 层。
+        // D1-A 的 outcome 语义只在闸门 queue 侧生效（needsJob 正确排除 null-intent
+        // 槽位），但本通道无 stamp 感知——产物缺失即 bake。null-intent 槽位的 bake
+        // 数学上永远零产出（rematerialize 恒 ''），11-04「产物写出→成本摊销」前提
+        // 对其不成立：每次冷渲染全额重付 bake（生产实测 21-42s/次，promotion/sale
+        // 组合键变体永动机循环，evidence/p1b-bake-readjudication-20261201.md）。
+        // fresh null-intent stamp（fp 匹配+V/R 未推进+outcome=null_intent）在案即
+        // skip-bake 直接 fail-open——产出本来就是零字节，跳过 bake 数学等价零行为
+        // 变化。意图演进逃逸通道设计内：fp 失配（注入声明变化）或 V/R 推进（内容
+        // 编辑触发复学链重烘重写 stamp）自然解除抑制；legacy 无 outcome/无 V/R
+        // 字段的存量 stamp 按不抑制保守处理（与 D1-A 闸门同规）。
+        if ($this->nullIntentStampSuppressesBake($layoutType, $layoutIdentity, $identity)) {
+            try {
+                Env::log(
+                    'theme/layout_solidify_bake_skipped',
+                    'null_intent_suppressed layout=' . $layoutType . '/' . (string)$layoutIdentity->layoutOption
+                    . ' v=' . (int)$identity->themeVersionId . ' r=' . (int)$identity->contentRevision,
+                );
+            } catch (\Throwable) {
+                // logging must never break the request path
+            }
+
+            return false;
+        }
         try {
             $coordinator = ObjectManager::getInstance(ThemeLayoutEntityBakeCoordinator::class);
             // Same entry the editor/publish pipeline uses: it merges required
@@ -157,6 +193,92 @@ final class SolidifiedControllerTemplateResolver
             $this->logBakeFailure($throwable::class . ': ' . $throwable->getMessage());
 
             return false;
+        }
+    }
+
+    /**
+     * P1-B（2026-12-01，pm 终裁 GO）：fresh null-intent stamp 在案时抑制 inline bake。
+     *
+     * 判定三要件全部满足才抑制（缺一即不抑制=保守旧行为）：
+     *  1. outcome=null_intent（设计性无产出——唯一合法抑制依据，与 D1-A 闸门同规）；
+     *  2. injection_fingerprint 与当前 expected fp 相等（注入声明未演进）；
+     *  3. baked V/R 与当前 identity V/R 一致（内容未推进——推进则复学链
+     *     重烘重写 stamp 前，本槽位的 null-intent 证词已过期）。
+     *
+     * 任何读取/解析异常一律不抑制（旧行为=bake fail-open），抑制绝不能在
+     * 证据缺席时成立。
+     */
+    private function nullIntentStampSuppressesBake(
+        string $layoutType,
+        LayoutIdentity $layoutIdentity,
+        ThemeVersionIdentity $identity,
+    ): bool {
+        try {
+            /** @var ThemeLayoutEntitySolidifyStampStore $stamps */
+            $stamps = ObjectManager::getInstance(ThemeLayoutEntitySolidifyStampStore::class);
+            $key = ThemeLayoutEntitySolidifySerialKey::fromParts(
+                (int)$identity->themeId,
+                (string)$identity->area,
+                (string)$identity->canonicalScope,
+                (string)$identity->storeMode,
+                \trim($layoutType) !== '' ? \trim($layoutType) : 'homepage',
+                \trim((string)$layoutIdentity->layoutOption) !== '' ? \trim((string)$layoutIdentity->layoutOption) : 'default',
+                (int)$identity->themeVersionId,
+                \max(1, (int)$identity->contentRevision),
+            );
+            $payload = $stamps->readPayload($key);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return self::nullIntentSuppressionVerdict(
+            \is_array($payload) ? $payload : null,
+            $this->expectedInjectionFingerprintSafely(),
+            (int)$identity->themeVersionId,
+            \max(1, (int)$identity->contentRevision),
+        );
+    }
+
+    /**
+     * 抑制判定的纯函数面（契约测试直接锚定——行为矩阵全部经此裁决）。
+     *
+     * @param array<string, mixed>|null $payload
+     */
+    public static function nullIntentSuppressionVerdict(
+        ?array $payload,
+        string $expectedFp,
+        int $currentVersionId,
+        int $currentRevision,
+    ): bool {
+        if (!\is_array($payload)) {
+            return false;
+        }
+        if (!ThemeLayoutEntitySolidifyStampStore::payloadIsNullIntent($payload)) {
+            return false;
+        }
+        $fp = \trim((string)($payload['injection_fingerprint'] ?? ''));
+        if ($fp === '' || $expectedFp === '' || !\hash_equals($expectedFp, $fp)) {
+            return false;
+        }
+        // V/R 未推进才采信 null-intent 证词。legacy stamp（无 V/R 字段）在
+        // payloadIsNullIntent 层已被排除（无 outcome=baked 保守解读），此处双保险。
+        return (int)($payload['baked_version_id'] ?? 0) === $currentVersionId
+            && (int)($payload['baked_content_revision'] ?? 0) === $currentRevision;
+    }
+
+    /**
+     * 闸门同款注入指纹。读取失败返回 ''——verdict 对空 fp 恒不抑制，
+     * 失败路径自动落到保守旧行为（bake fail-open），无需额外分支。
+     */
+    private function expectedInjectionFingerprintSafely(): string
+    {
+        try {
+            /** @var ThemeLayoutEntityRequestSolidifyGate $gate */
+            $gate = ObjectManager::getInstance(ThemeLayoutEntityRequestSolidifyGate::class);
+
+            return \trim((string)$gate->expectedInjectionFingerprint());
+        } catch (\Throwable) {
+            return '';
         }
     }
 
@@ -223,6 +345,16 @@ final class SolidifiedControllerTemplateResolver
                 \Weline\Widget\Cache\WidgetOutputCache::REQUEST_LAYOUT_NAME_KEY,
                 $layoutType . '.' . $layoutOption,
             );
+            self::probeEmit('layout_pin_write', [
+                'site' => 'resolveForIdentity',
+                'value' => $layoutType . '.' . $layoutOption,
+                'layout_type' => $layoutType,
+                'rid' => (string)(RequestContext::getId() ?? ''),
+                'ctx' => \Weline\Framework\Context::getCurrent() ? \spl_object_id(\Weline\Framework\Context::getCurrent()) : 0,
+                'fiber' => \Fiber::getCurrent() ? \spl_object_id(\Fiber::getCurrent()) : 'main',
+                'meta' => (string)(\Weline\Framework\Context::getCurrent()?->get('meta.type', '') ?? ''),
+                'uri' => (string)(\w_env('request.uri', '') ?? ''),
+            ]);
         }
         $snapshot = ThemeLayoutSourceSnapshot::capture($this->paths, $identity, $layoutType, $layoutOption, $targetType, $targetId);
         $snapshot->install(Template::getInstance());
@@ -416,5 +548,32 @@ final class SolidifiedControllerTemplateResolver
         string $area,
     ): bool {
         return ThemeLayoutDesignOverride::provides($themeId, $layoutType, $layoutOption, $area);
+    }
+
+    /**
+     * 部署快照漂移守卫（2026-11-28 生产实证 e554 全站 500，D-FW-06b 警钟规则）：
+     * probeArmed/probeLog 是 ThemeDirectoryResolver 的后加取证方法，部署快照
+     * 上的 resolver 可能没有它们——裸调用是 Error 级 fatal。本类在店面最热
+     * 路径（每请求模板解析）执行，探针在结构上绝不允许弄坏请求：
+     * 方法缺失/判定异常即静默跳过，发射本体整体 try/catch。
+     */
+    private static function probeEmit(string $event, array $data): void
+    {
+        try {
+            static $available = null;
+            if ($available === null) {
+                try {
+                    $available = \method_exists(\Weline\Theme\Service\ThemeDirectoryResolver::class, 'probeArmed')
+                        && \method_exists(\Weline\Theme\Service\ThemeDirectoryResolver::class, 'probeLog');
+                } catch (\Throwable) {
+                    $available = false;
+                }
+            }
+            if (!$available || !\Weline\Theme\Service\ThemeDirectoryResolver::probeArmed()) {
+                return;
+            }
+            \Weline\Theme\Service\ThemeDirectoryResolver::probeLog($event, $data);
+        } catch (\Throwable) {
+        }
     }
 }
