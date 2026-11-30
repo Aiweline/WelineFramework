@@ -26,6 +26,9 @@ final class ThemeLayoutEntitySolidifyQueue
     /** @var array<string, int> slotHash => unix time until which the gate must not re-enqueue */
     private static array $enqueueDeferredUntil = [];
 
+    /** @var array<string, bool> 死信惰性清理的 worker 内一次性 memo（键=slot hash）。 */
+    private static array $deadLetterCleanupMemo = [];
+
     public const DEFAULT_ENQUEUE_DEFER_SECONDS = 5;
 
     /** 熔断冷却退避的最大左移位数：2^4=16×，默认 900s 封顶 4 小时。 */
@@ -610,8 +613,80 @@ final class ThemeLayoutEntitySolidifyQueue
         );
     }
 
+    /**
+     * D-FW-25-D2（2026-12-01，pm W32 硬约束=请求面形态，禁 cron）：
+     * 槽位健康（gate 判 needsJob=false）但死信在案时的惰性清理。
+     *
+     *  zombie 死信的来历：复学通道只在 needsJob=true 时被咨询——而健康槽位
+     *  needsJob=false 天经地义，drainOne 的 clearFailure 永不进场，死信于是
+     *  随槽位健康而永生。害处不是阻塞而是 fail_count 税：fc 单调不平复，
+     *  未来无关故障的首轮冷却被历史失败按 base×2^min(fc-threshold,4) 退避加倍，
+     *  复学响应人为拖慢，且死信报表永远像警报。
+     *
+     * 形态约束（pm 实证 2026-12-01）：cron theme_layout_solidify_drain 生产
+     *  skip:non_dev 是死通道（drain-in-production env 未设）——清理必须走请求面。
+     *  经 capture=None post-response 任务执行（不阻塞请求热路径）；任务丢失
+     *  （有损队列/退休不 drain）无碍——下个 worker 代际的首次健康评估重试。
+     *
+     * 安全栏：
+     *  - compare-and-clear：捕获检查时的 failed_at/fail_count，清理前复核记录
+     *    未变——落在「评估后又有新失败」的交错上绝不清除（新失败必须留作熔断证据）；
+     *  - 不触发 invalidateScopeAfterRecovery：无复学 bake 发生，产出本就健康在役，
+     *    代际推进只会无谓吹掉热缓存；
+     *  - worker 内一次性 memo：memo 先于死信读取落键，热路径至多一次文件 stat；
+     *    memo 化后同代际出现的「新」死信留待下一代际——fc 税的代价是分钟级延迟，
+     *    正确性让位于热路径成本。
+     */
+    public function cleanupDeadLetterIfHealthy(ThemeLayoutEntitySolidifySerialKey $key): void
+    {
+        $id = (string)$key->slotHash();
+        if (isset(self::$deadLetterCleanupMemo[$id])) {
+            return;
+        }
+        self::$deadLetterCleanupMemo[$id] = true;
+        $state = $this->jobs->failureState($key);
+        if ($state === null) {
+            return;
+        }
+        $expectedFailedAt = (int)$state['failed_at'];
+        $expectedFailCount = (int)$state['fail_count'];
+        $clear = function () use ($key, $expectedFailedAt, $expectedFailCount): void {
+            try {
+                $current = $this->jobs->failureState($key);
+                if ($current === null
+                    || (int)$current['failed_at'] !== $expectedFailedAt
+                    || (int)$current['fail_count'] !== $expectedFailCount
+                ) {
+                    return;
+                }
+                if ($this->jobs->clearFailure($key)) {
+                    Env::log(
+                        'theme/layout_solidify_drain',
+                        'zombie_dead_letter_cleared key=' . $key->toString()
+                            . ' fc=' . $expectedFailCount
+                    );
+                }
+            } catch (\Throwable) {
+                // 清理是纯卫生动作，任何失败都不得影响请求/排水——下个代际重试。
+            }
+        };
+        if (Runtime::isPersistent() && \class_exists(PostResponseTaskQueue::class)) {
+            PostResponseTaskQueue::enqueue(
+                'theme-layout-solidify:' . $id . ':zombie-clear',
+                $clear,
+                0.0,
+                PostResponseCaptureMode::None,
+            );
+
+            return;
+        }
+        // 非持久运行时（FPM/CLI/测试）：同步执行——同语义，无 post-response 通道可用。
+        $clear();
+    }
+
     public static function resetRequestEnqueued(): void
     {
         self::$enqueueDeferredUntil = [];
+        self::$deadLetterCleanupMemo = [];
     }
 }

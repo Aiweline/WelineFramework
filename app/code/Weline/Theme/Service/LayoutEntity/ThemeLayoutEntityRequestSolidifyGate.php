@@ -282,6 +282,14 @@ final class ThemeLayoutEntityRequestSolidifyGate
             ),
         ];
         RequestContext::set(self::CTX_DECISION, $decision);
+        // D-FW-25-D2：健康槽位（needsJob=false）的死信永不复归——复学通道只在
+        // needsJob=true 时被咨询，drainOne 的 clearFailure 不会为健康槽位进场。
+        // fc 单调税（历史失败退避加倍未来无关故障）由请求面惰性清理消除；
+        // needsJob=true 时绝不清——死信是熔断器证据，须留待复学或继续开闸。
+        // （pm W32 硬约束：禁 cron 形态——cron drain 生产是死通道，pm 实证。）
+        if (!$needsJob) {
+            $this->queue->cleanupDeadLetterIfHealthy($key);
+        }
         // Always expose fallback reason on the wire so BYPASS/no-store is not
         // mistaken for "FPC broken" or browser Disable-cache. Verbose NDJSON
         // logging stays behind WELINE_THEME_SOLIDIFY_DEBUG.
