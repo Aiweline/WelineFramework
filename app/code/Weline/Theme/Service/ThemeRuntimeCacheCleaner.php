@@ -293,9 +293,28 @@ final class ThemeRuntimeCacheCleaner
         ThemeVersionIdentity $identity,
         string $reason = 'theme_version_published',
     ): array {
-        $scopeContext = ObjectManager::getInstance(\Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface::class)
-            ->fromStorageScope($identity->canonicalScope, true);
-        $result = $this->clearScopedCaches($scopeContext, $identity->themeId, $reason);
+        // D-FW-27（2026-12-01）：fromStorageScope 返回 ?ScopeIdentity 而非 ScopeContext——
+        // 直喂 clearScopedCaches(ScopeContext) 必 TypeError。生产实证：复学链 invalidate
+        // 每次必败（circuit_recovery_invalidate_failed，faq/payment_guide 槽位日志），
+        // 代际推进静默丢失——源模板 FPC 叶在复学后不被逐出。同族 BUG-169 修法
+        // （ThemeRuntimeCapability/ThemeEditor 已先行）：identity 还原→contextFromIdentity 包装。
+        // null identity（非法 scope）时跳过 scoped 清理，绝不清全站（ThemeRuntimeCapability 同纪律）。
+        $scopeHierarchy = ObjectManager::getInstance(\Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface::class);
+        $scopeIdentity = $scopeHierarchy->fromStorageScope($identity->canonicalScope, true);
+        $scopeContext = $scopeIdentity instanceof \Weline\Framework\Runtime\ScopeIdentity
+            ? $scopeHierarchy->contextFromIdentity($scopeIdentity)
+            : null;
+        if ($scopeContext instanceof ScopeContext) {
+            $result = $this->clearScopedCaches($scopeContext, $identity->themeId, $reason);
+        } else {
+            $result = [
+                'reason' => $reason,
+                'theme_id' => $identity->themeId,
+                'scope' => $identity->canonicalScope,
+                'steps' => [],
+                'failures' => ['scope_context' => 'unresolvable_scope_identity'],
+            ];
+        }
         $result['theme_version_id'] = $identity->themeVersionId;
         $result['mode'] = $identity->mode;
         $result['content_revision'] = $identity->contentRevision;
