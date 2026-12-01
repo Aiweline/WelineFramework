@@ -102,8 +102,8 @@ final class ThemeLayoutEntityContractsTest extends TestCase
             'EnsurePublishedChromeForScope::testEnsureCurrentPromotesOrphanScopeVersions' => function () {
             $this->assert_EnsurePublishedChromeForScope_testEnsureCurrentPromotesOrphanScopeVersions();
         },
-            'InheritedLayoutRequiredInjection::testResolverInheritsAncestorSolidifyOnlyWhenChildLacksLayoutOverride' => function () {
-            $this->assert_InheritedLayoutRequiredInjection_testResolverInheritsAncestorSolidifyOnlyWhenChildLacksLayoutOverride();
+            'InheritedLayoutRequiredInjection::testResolverReadKeyspaceMirrorsGateWithoutChainWalk' => function () {
+            $this->assert_InheritedLayoutRequiredInjection_testResolverReadKeyspaceMirrorsGateWithoutChainWalk();
         },
             'InheritedLayoutRequiredInjection::testStarLayoutInjectionsApplyOnInheritedNonHomepageLayouts' => function () {
             $this->assert_InheritedLayoutRequiredInjection_testStarLayoutInjectionsApplyOnInheritedNonHomepageLayouts();
@@ -700,26 +700,24 @@ private function assert_EnsurePublishedChromeForScope_testEnsureCurrentPromotesO
     self::assertStringContainsString('setIsCurrent(true)', $body);
 }
 
-private function assert_InheritedLayoutRequiredInjection_testResolverInheritsAncestorSolidifyOnlyWhenChildLacksLayoutOverride(): void
+private function assert_InheritedLayoutRequiredInjection_testResolverReadKeyspaceMirrorsGateWithoutChainWalk(): void
 {
+    // #90（2026-12-01）纠正钉：旧设计（读侧主题链走查继承父 published）已被证为
+    // 缺陷——读键指向父主题/owner-scope keyspace，与闸门/bake 的请求叶 keyspace 数学
+    // 上永不相交（changanhanfu 生产实证：1|default.default.default|v1 vs 正确的
+    // 2|default.__store__.__channel__|v16，bake 永动机 30-46s/冷渲染 + P1-B 抑制
+    // 永不 engage）。继承的正确处理位置是 bake 侧：烘入子主题自身叶 keyspace 的
+    // 产物本就是继承后的有效内容；读侧必须镜像闸门，绝不走查父链。
     $resolver = '/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/Service/LayoutEntity/SolidifiedControllerTemplateResolver.php';
     $src = (string) file_get_contents($resolver);
-    self::assertStringContainsString('resolvePublishedVersionAlongThemeChain', $src);
-    self::assertStringContainsString('themeProvidesLayoutOverride', $src);
-    self::assertStringContainsString('getParentId', $src);
-    self::assertStringContainsString('Child design themes may bind package_defaults', $src, 'Inheritance comment must stay: package_defaults child reuses ancestor solidify');
-    self::assertStringContainsString('Inherit ancestor published solidification only for layouts the child does', $src);
-    // Order: load own → if child override use own → else walk parents → fallback own
-    $ownPos = strpos($src, 'getPublished($themeId, $scope, $storeMode, $area)');
-    $overridePos = strpos($src, 'themeProvidesLayoutOverride($themeId, $layoutType, $layoutOption, $area)');
-    $parentWalkPos = strpos($src, 'getParentId()');
-    self::assertNotFalse($ownPos);
-    self::assertNotFalse($overridePos);
-    self::assertNotFalse($parentWalkPos);
-    self::assertLessThan($overridePos, $ownPos);
-    self::assertLessThan($parentWalkPos, $overridePos);
-    self::assertStringContainsString('Own published alone is not enough', $src, 'Child sealed version must still inherit parent identity for non-override layouts');
-    self::assertStringContainsString('ThemeLayoutDesignOverride::provides', $src);
+    self::assertStringNotContainsString('resolvePublishedVersionAlongThemeChain', $src, '读侧主题链走查整体移除——读键指向父 keyspace 的产物数学上不可见（#90 根因）');
+    self::assertStringNotContainsString('themeProvidesLayoutOverride', $src, 'override 探针只服务链走查，随走查一并移除');
+    self::assertStringNotContainsString('ThemeLayoutDesignOverride::provides', $src);
+    self::assertStringNotContainsString('WelineTheme::catalogRow', $src, 'parent_id 链爬取不得存在于读路径');
+    self::assertStringNotContainsString('$application->versionOwnerScope', $src, 'versionOwnerScope 是绑定期 stale 引用（生产实证 default.default.default），读键必须用请求叶 scope');
+    self::assertStringContainsString('ThemeContentScope::fromApplication($application)', $src, '读键 scope=application 内容叶——与闸门 pipeline scope 同 keyspace');
+    self::assertStringContainsString('$application->storeMode', $src);
+    self::assertStringContainsString('$this->scopeVersions->getPublished($themeId, $scope, $storeMode, $area)', $src, 'version=直接 getPublished——闸门 evaluate 同款调用形状');
 }
 
 private function assert_InheritedLayoutRequiredInjection_testStarLayoutInjectionsApplyOnInheritedNonHomepageLayouts(): void
@@ -1742,13 +1740,18 @@ private function assert_SolidifiedControllerTemplate_testSourceSelectionContract
     $source = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/Service/LayoutEntity/SolidifiedControllerTemplateResolver.php');
     self::assertIsString($source);
     self::assertStringContainsString('function resolveForIdentity', $source, 'Selection must use the complete version and resource identity.');
-    self::assertStringContainsString('versionOwnerScope', $source, 'Published layout selection must honor ThemeApplicationContext version owner scope.');
     self::assertStringContainsString('ThemeApplicationContext', $source);
     self::assertStringContainsString('function resolveExecutableLayoutPath', $source);
-    self::assertStringContainsString('resolvePublishedVersionAlongThemeChain', $source, 'Child package_defaults themes must inherit ancestor published solidified layouts (Filters default_injections).');
-    self::assertStringContainsString('themeProvidesLayoutOverride', $source, 'Parent solidification must not clobber child design layout overrides (homepage brand content).');
-    self::assertStringContainsString('getParentId', $source, 'Theme inheritance walk must use parent_id chain.');
-    self::assertMatchesRegularExpression('/use\s+Weline\\\\Theme\\\\Model\\\\ThemeScopeVersion\s*;/', $source, 'ThemeScopeVersion return type must import Model namespace (not LayoutEntity).');
+    // #90（2026-12-01）纠正钉：published layout selection must mirror the solidify
+    // gate keyspace (request leaf scope), never the binding-era owner reference and
+    // never a parent theme. Read-side inheritance walking was the bake-perpetual-
+    // motion root cause; inheritance is handled bake-side.
+    self::assertStringNotContainsString('resolvePublishedVersionAlongThemeChain', $source, 'Read-side theme chain walk removed: it resolved reads into parent keyspace where child artifacts never exist.');
+    self::assertStringNotContainsString('themeProvidesLayoutOverride', $source, 'Override probe served only the chain walk; removed with it.');
+    self::assertStringNotContainsString('WelineTheme::catalogRow', $source, 'parent_id chain walk must not exist in the read path.');
+    self::assertStringNotContainsString('$application->versionOwnerScope', $source, 'Stale binding-era owner reference must never enter the read key.');
+    self::assertStringContainsString('ThemeContentScope::fromApplication($application)', $source, 'Read key scope = application content leaf (gate keyspace).');
+    self::assertStringContainsString('$this->scopeVersions->getPublished($themeId, $scope, $storeMode, $area)', $source, 'Direct getPublished — same shape as ThemeLayoutEntityRequestSolidifyGate::evaluate.');
 }
 
 private function assert_SolidifyRelationOnlyHooks_testDocumentShellBakerDoesNotBakeHooksToPhp(): void

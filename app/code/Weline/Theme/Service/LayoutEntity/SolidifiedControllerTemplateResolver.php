@@ -12,7 +12,6 @@ use Weline\Framework\Runtime\ThemeApplicationContext;
 use Weline\Framework\View\Template;
 use Weline\Theme\Api\DefaultThemeInterface;
 use Weline\Theme\Model\ThemeLayout;
-use Weline\Theme\Model\ThemeScopeVersion;
 use Weline\Theme\Model\WelineTheme;
 use Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface;
 use Weline\Theme\Api\Layout\LayoutIdentity;
@@ -474,8 +473,19 @@ final class SolidifiedControllerTemplateResolver
                     $themeId = $catalogId;
                 }
             }
-            $scope = $application->versionOwnerScope;
-            $storeMode = $application->versionOwnerStoreMode;
+            // #90（2026-12-01）：读键必须镜像闸门 keyspace（ControllerFetchFileBefore
+            // 的 pipeline scope = 请求内容叶）。此前用 versionOwnerScope——它是绑定
+            // 期 stale 引用（生产实证 default.default.default），而主题内容版本实际
+            // 发布在请求叶 scope（default.__store__.__channel__）：固化读键与产物
+            // 写入键数学上永不相交，每冷渲染 30-46s bake 永动机，P1-B null-intent
+            // 抑制因 readPayload 键错配永不 engage。继承的处理在 bake 侧（烘入子主题
+            // 自身 keyspace 的产物本就是继承后的有效内容），读侧绝不做主题链走查——
+            // 父主题 published 返回的是父 keyspace 身份，即使命中也是错内容+错键。
+            $contentScope = ThemeContentScope::fromApplication($application);
+            if ($contentScope->storageScope !== '') {
+                $scope = $contentScope->storageScope;
+            }
+            $storeMode = $application->storeMode;
         } elseif (RequestContext::isInitialized()) {
             $runtimeIdentity = RequestContext::scopeIdentity();
             if ($runtimeIdentity instanceof ScopeIdentity) {
@@ -483,71 +493,13 @@ final class SolidifiedControllerTemplateResolver
                 $storeMode = $runtimeIdentity->storeMode ?? 'normal';
             }
         }
-        $version = $this->resolvePublishedVersionAlongThemeChain(
-            $themeId,
-            $scope,
-            $storeMode,
-            $area,
-            $layoutType,
-            $layoutOption,
-        );
+        $version = $this->scopeVersions->getPublished($themeId, $scope, $storeMode, $area);
         if ($version === null || $version->getVersionId() < 1) { return null; }
         $identity = $version->toVersionIdentity()->withVersion($version->getVersionId(), ThemeVersionIdentity::MODE_FORMAL, max(1, $version->getContentRevision()));
         if ($identity->area !== $area || $identity->storeMode !== $storeMode) {
             throw new \RuntimeException('theme_layout_published_owner_mismatch');
         }
         return [$identity, new LayoutIdentity($layoutOption, $identity->canonicalScope, $targetType, max(0, (int)$targetId)), false];
-    }
-
-    /**
-     * Child design themes may bind package_defaults (theme_version_id=0) while
-     * some layouts still inherit from the parent/module chain (LayoutScanner).
-     * Inherit ancestor published solidification only for layouts the child does
-     * not override in its own design tree — otherwise parent bake would clobber
-     * brand homepage/content (e.g. design-theme promo → default promo-banner).
-     *
-     * Own published alone is not enough: a child with a sealed version still
-     * reads parent identity for layouts it does not override (no sibling/shared disk write).
-     */
-    private function resolvePublishedVersionAlongThemeChain(
-        int $themeId,
-        string $scope,
-        string $storeMode,
-        string $area,
-        string $layoutType,
-        string $layoutOption,
-    ): ?ThemeScopeVersion {
-        $own = $this->scopeVersions->getPublished($themeId, $scope, $storeMode, $area);
-        if ($this->themeProvidesLayoutOverride($themeId, $layoutType, $layoutOption, $area)) {
-            return ($own instanceof ThemeScopeVersion && $own->getVersionId() > 0) ? $own : null;
-        }
-        $seen = [$themeId => true];
-        $candidateId = $themeId;
-        while ($candidateId > 0) {
-            $row = WelineTheme::catalogRow($candidateId);
-            $parentId = (int)($row[WelineTheme::schema_fields_PARENT_ID] ?? 0);
-            if ($parentId < 1 || isset($seen[$parentId])) {
-                break;
-            }
-            $seen[$parentId] = true;
-            $candidateId = $parentId;
-            $version = $this->scopeVersions->getPublished($candidateId, $scope, $storeMode, $area);
-            if ($version instanceof ThemeScopeVersion && $version->getVersionId() > 0) {
-                return $version;
-            }
-        }
-
-        return ($own instanceof ThemeScopeVersion && $own->getVersionId() > 0) ? $own : null;
-    }
-
-    /** True when the active theme's design layer supplies this layout option. */
-    private function themeProvidesLayoutOverride(
-        int $themeId,
-        string $layoutType,
-        string $layoutOption,
-        string $area,
-    ): bool {
-        return ThemeLayoutDesignOverride::provides($themeId, $layoutType, $layoutOption, $area);
     }
 
     /**
