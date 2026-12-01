@@ -781,7 +781,19 @@ HTML;
 
         $currentLang = $this->envString('user.lang', 'zh_Hans_CN');
         $currentCurrency = $this->envString('user.currency', 'CNY');
-        $defaultLang = $this->envString('website.language', '');
+        // 默认 locale/currency 必须取“站点真实默认”（站点供数 State），切换器据此
+        // 决定省略哪些路径段。禁止回退到框架兜底值（Env locale/currency →
+        // zh_Hans_CN/CNY）：站点真实默认非框架默认时，切换器会把 CNY/zh 误判为默认
+        // 而省略段，服务端再用真实默认补回，造成“切货币带偏语言 / 切语言带偏货币”。
+        $defaultLang = '';
+        try {
+            $defaultLang = \trim((string)\Weline\Framework\App\State::resolveWebsiteDefaultLanguage());
+        } catch (\Throwable) {
+            $defaultLang = '';
+        }
+        if ($defaultLang === '') {
+            $defaultLang = $this->envString('website.language', '');
+        }
         if ($defaultLang === '') {
             try {
                 $defaultLang = (string)(Env::get('locale', Env::get('lang', 'zh_Hans_CN')) ?: 'zh_Hans_CN');
@@ -789,7 +801,15 @@ HTML;
                 $defaultLang = 'zh_Hans_CN';
             }
         }
-        $defaultCurrency = $this->envString('website.currency', '');
+        $defaultCurrency = '';
+        try {
+            $defaultCurrency = \strtoupper(\trim((string)\Weline\Framework\App\State::resolveWebsiteDefaultCurrency()));
+        } catch (\Throwable) {
+            $defaultCurrency = '';
+        }
+        if ($defaultCurrency === '') {
+            $defaultCurrency = $this->envString('website.currency', '');
+        }
         if ($defaultCurrency === '') {
             try {
                 $defaultCurrency = (string)(Env::get('currency', 'CNY') ?: 'CNY');

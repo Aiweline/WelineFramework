@@ -1359,6 +1359,9 @@ class LanguageSwitcher implements TaglibInterface
                     $currentCode,
                     '/',
                     '',
+                    // 惰性目录以 '/' 为种子路径、由前端按真实 location 重建链接；
+                    // 这里的 fallback 应取“当前货币”（用于保留），省略判据仍走
+                    // defaultCurrency()（站点真实默认）——二者不得混用。
                     WelineEnv::getCurrency() ?: self::defaultCurrency(),
                     '',
                     $labelUngrouped,
@@ -2210,6 +2213,10 @@ class LanguageSwitcher implements TaglibInterface
 
     private static function defaultLanguage(): string
     {
+        // 与 defaultCurrency() 对称：这里回答“站点默认语言”，不是“当前请求语言”。
+        // 旧实现在行快照缺失时回退到 $ctx->locale（当前请求语言），把用户选定/路径里
+        // 的非默认语言误当成默认 → 语言切换器省略语言段 → 服务端再用真实默认补回，
+        // 吞掉用户选择。必须先取站点真实默认行，缺行则交给 State，当前语言不进判据。
         try {
             if (\class_exists(\Weline\Framework\Runtime\StorefrontRenderContextReader::class)) {
                 $ctx = \Weline\Framework\Runtime\StorefrontRenderContextReader::get();
@@ -2222,10 +2229,6 @@ class LanguageSwitcher implements TaglibInterface
                         if ($fromRow !== '') {
                             return \str_replace('-', '_', $fromRow);
                         }
-                    }
-                    $locale = \trim($ctx->locale);
-                    if ($locale !== '') {
-                        return \str_replace('-', '_', $locale);
                     }
                 }
             }
@@ -2249,14 +2252,15 @@ class LanguageSwitcher implements TaglibInterface
 
     private static function defaultCurrency(): string
     {
+        // 货币与语言切换必须独立：这里回答的是“站点默认货币”，不是“当前请求货币”。
+        // 旧实现先读 $ctx->currency（当前请求货币），把用户选定/路径里的非默认货币
+        // 误当成默认 → 语言链省略货币段 → 服务端再用真实默认补回，吞掉用户选择。
+        // 必须先取站点真实默认（website 行 default_currency），再退 State，最后才是
+        // 框架兜底；当前请求货币永远不能进入“默认”判据。
         try {
             if (\class_exists(\Weline\Framework\Runtime\StorefrontRenderContextReader::class)) {
                 $ctx = \Weline\Framework\Runtime\StorefrontRenderContextReader::get();
                 if ($ctx instanceof \Weline\Framework\Runtime\StorefrontRenderContext) {
-                    $currency = \strtoupper(\trim($ctx->currency));
-                    if ($currency !== '') {
-                        return $currency;
-                    }
                     $row = \is_array($ctx->websiteTableSnapshot['row'] ?? null)
                         ? $ctx->websiteTableSnapshot['row']
                         : null;

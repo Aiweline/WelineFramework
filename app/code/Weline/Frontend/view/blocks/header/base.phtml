@@ -30,8 +30,28 @@ if ($hasSessionCookie) {
 $apiHost = rtrim((string)$this->request->getUrlBuilder()->getFrontendApiUrl('/', [], false), '/');
 $currentLang = (string)(\Weline\Framework\Env\WelineEnv::getLang() ?: 'zh_Hans_CN');
 $currentCurrency = strtoupper(trim((string)(\Weline\Framework\Env\WelineEnv::getCurrency() ?: 'CNY')));
-$defaultLang = (string)(\w_env('website.language', '') ?: Env::get('locale', Env::get('lang', 'zh_Hans_CN')) ?: 'zh_Hans_CN');
-$defaultCurrency = strtoupper(trim((string)(\w_env('website.currency', '') ?: Env::get('currency', 'CNY')))) ?: 'CNY';
+// 默认 locale/currency 是“站点真实默认”，切换器据此决定是否省略路径段。
+// 绝不能回退到框架兜底值（Env locale/currency → zh_Hans_CN/CNY），否则站点真实默认
+// 非框架默认时，切换器会把 CNY/zh 误判为默认而省略段，服务端再用真实默认补回，
+// 造成“切货币带偏语言 / 切语言带偏货币”。优先站点供数（State），env 仅最后兜底。
+$defaultLang = '';
+try {
+    $defaultLang = trim((string)State::resolveWebsiteDefaultLanguage());
+} catch (\Throwable) {
+    $defaultLang = '';
+}
+if ($defaultLang === '') {
+    $defaultLang = (string)(\w_env('website.language', '') ?: Env::get('locale', Env::get('lang', 'zh_Hans_CN')) ?: 'zh_Hans_CN');
+}
+$defaultCurrency = '';
+try {
+    $defaultCurrency = strtoupper(trim((string)State::resolveWebsiteDefaultCurrency()));
+} catch (\Throwable) {
+    $defaultCurrency = '';
+}
+if ($defaultCurrency === '') {
+    $defaultCurrency = strtoupper(trim((string)(\w_env('website.currency', '') ?: Env::get('currency', 'CNY')))) ?: 'CNY';
+}
 $availableCurrencies = [];
 try {
     $availableCurrencies = \Weline\Framework\Manager\ObjectManager::getInstance(
@@ -141,10 +161,17 @@ if ($generationUid === '') {
 $frontendAssetVersion = $staticBuildId !== ''
     ? ($pageGeneration . ($frontendJsMtime > 0 ? ('-' . (string)$frontendJsMtime) : ''))
     : ($deployVersion . ($frontendJsMtime > 0 ? ('-' . (string)$frontendJsMtime) : ''));
-$modulesJsMtime = @filemtime(BP . 'app/code/Weline/Frontend/view/statics/base/weline.modules.js');
+// BUG-166（2026-11-30 R79）：注册表 URL 毒叶防线——base/weline.modules.js 是合并编译产物，
+// 其内容随任意模块 weline.modules.js 输入漂移，但本文件的 mtime 只在编译跑批时变化。
+// 若编译后内容变化而 mtime 不变（同秒重编译/文件系统精度），immutable 镜像+浏览器缓存
+// 会把旧注册表永生（实证：agent-team v=-40 已编译，注册表仍指 -38）。
+// 版本戳改用「mtime + 内容 hash 短码」：内容变则 URL 必变，与 mtime 精度/编译时机彻底解耦。
+$modulesJsPath = BP . 'app/code/Weline/Frontend/view/statics/base/weline.modules.js';
+$modulesJsMtime = @filemtime($modulesJsPath);
 $modulesConfigUrl = PublicStaticUrl::fromDevWebPath('/Weline/Frontend/view/statics/base/weline.modules.js');
 if ($modulesJsMtime) {
-    $modulesConfigUrl .= (str_contains($modulesConfigUrl, '?') ? '&' : '?') . 'v=' . rawurlencode((string)$modulesJsMtime);
+    $modulesJsHash = substr((string)@hash_file('sha256', $modulesJsPath), 0, 10);
+    $modulesConfigUrl .= (str_contains($modulesConfigUrl, '?') ? '&' : '?') . 'v=' . rawurlencode((string)$modulesJsMtime . '-' . $modulesJsHash);
 }
 // Keep the Worker endpoint on the current Website mount so its trusted binding
 // refines the same Website navigation Scope rather than the host default.
