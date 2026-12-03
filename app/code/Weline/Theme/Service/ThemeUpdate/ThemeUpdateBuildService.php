@@ -282,6 +282,15 @@ final class ThemeUpdateBuildService
             $query->where(\Weline\Theme\Model\ThemeScopeVersion::schema_fields_IS_CURRENT, 1);
         }
         $rows = (array)$query->select()->fetchArray();
+        if (!$allVersions) {
+            // D-FW-06（2026-11-28 生产实证）：is_current 是草稿指针，不是服役指针——
+            // website scope 的 is_current 可以是草稿占位行（v24），店面实际服役的是
+            // 同 scope 的 published 行（v81）。只按 is_current=1 挑 -f 重建目标时，
+            // 服役版本的固化产物永远不进重建集，「theme:update 通过但 chrome 永不上线」。
+            // 服役真理只有一个权威：ThemeScopeVersionService::getPublished（selection
+            // 优先、旗标回落）。这里并集补入每个相关 scope 的 published-effective 行。
+            $rows = $this->mergePublishedEffectiveRows($rows, $themeId, $scope);
+        }
 
         $purged = 0;
         $created = 0;
@@ -363,6 +372,82 @@ final class ThemeUpdateBuildService
     }
 
     /**
+     * D-FW-06 辅助：把每个相关 scope 的 published-effective 版本行并入重建集。
+     *
+     * is_current 是草稿/编辑指针（用户正在编辑哪行），published 才是店面服役行。
+     * 两者可以不同行（编辑中草稿未发布），-f 重建漏掉 published 行等于漏掉线上正在
+     * 服役的 chrome。入并集而非替换：is_current 行保留（草稿重建能力），published
+     * 行按 getPublished 权威解析补入。解析失败（无 published/服务异常）安静跳过——
+     * 该 scope 本就无服役产物可重建。
+     *
+     * @param array<int,mixed> $rows 已按 is_current=1 选出的行
+     * @return array<int,mixed>
+     */
+    private function mergePublishedEffectiveRows(array $rows, int $themeId, string $scope): array
+    {
+        try {
+            /** @var \Weline\Theme\Service\ThemeScopeVersionService $scopeVersions */
+            $scopeVersions = ObjectManager::getInstance(\Weline\Theme\Service\ThemeScopeVersionService::class);
+            $model = ObjectManager::getInstance(\Weline\Theme\Model\ThemeScopeVersion::class);
+            $allQuery = $model->reset()->clearData()->clearQuery()
+                ->where(\Weline\Theme\Model\ThemeScopeVersion::schema_fields_THEME_ID, $themeId)
+                ->where(\Weline\Theme\Model\ThemeScopeVersion::schema_fields_AREA, 'frontend');
+            if ($scope !== '') {
+                $allQuery->where(\Weline\Theme\Model\ThemeScopeVersion::schema_fields_SCOPE, $scope);
+            }
+            $allRows = (array)$allQuery->select()->fetchArray();
+        } catch (\Throwable) {
+            return $rows;
+        }
+
+        // 已选行按 version_id 建索引；候选全集同索引，便于 published 行补齐。
+        $byId = [];
+        $allById = [];
+        $scopeModes = [];
+        foreach ($rows as $row) {
+            if (!\is_array($row)) {
+                continue;
+            }
+            $id = (int)($row[\Weline\Theme\Model\ThemeScopeVersion::schema_fields_ID] ?? 0);
+            if ($id > 0) {
+                $byId[$id] = $row;
+            }
+        }
+        foreach ($allRows as $row) {
+            if (!\is_array($row)) {
+                continue;
+            }
+            $id = (int)($row[\Weline\Theme\Model\ThemeScopeVersion::schema_fields_ID] ?? 0);
+            if ($id > 0) {
+                $allById[$id] = $row;
+            }
+            $rowScope = \trim((string)($row[\Weline\Theme\Model\ThemeScopeVersion::schema_fields_SCOPE] ?? ''));
+            $rowMode = \trim((string)($row[\Weline\Theme\Model\ThemeScopeVersion::schema_fields_STORE_MODE] ?? 'normal'));
+            if ($rowScope !== '') {
+                $scopeModes[$rowScope . "\0" . $rowMode] = [$rowScope, $rowMode];
+            }
+        }
+
+        foreach ($scopeModes as [$rowScope, $rowMode]) {
+            try {
+                $published = $scopeVersions->getPublished($themeId, $rowScope, $rowMode !== '' ? $rowMode : 'normal', 'frontend');
+            } catch (\Throwable) {
+                continue;
+            }
+            if (!$published instanceof \Weline\Theme\Model\ThemeScopeVersion) {
+                continue;
+            }
+            $publishedId = (int)$published->getVersionId();
+            if ($publishedId < 1 || isset($byId[$publishedId]) || !isset($allById[$publishedId])) {
+                continue;
+            }
+            $byId[$publishedId] = $allById[$publishedId];
+        }
+
+        return \array_values($byId);
+    }
+
+    /**
      * 准备批静态树：
      * - 主题自有子树（设计命名空间 `Weline/<themePrefix>`、`Weline/Theme`）→ 硬链接真实文件（可覆盖新资源）；
      * - 其余顶层目录 → 符号链接到部署构建树（保证批次内任何 URL 都能解析，且不占空间）。
@@ -437,7 +522,11 @@ final class ThemeUpdateBuildService
         }
         if ($buildId !== '') {
             $candidate = $pubStatic . \DIRECTORY_SEPARATOR . $buildId;
-            if (\is_dir($candidate)) {
+            /* build 目录必须是「全量镜像」才能作链接源：
+               sync-design-images 类脚本会往 build 目录增量写图片子树（不镜像模块静态），
+               若把残缺 build 树当源，批目录丢失 Weline/Theme 等模块静态 → static_refs_resolvable 必失败。
+               判定探针 = Weline/Theme 模块静态根在不在（全量镜像必有，纯图片增量树必无）。 */
+            if (\is_dir($candidate) && \is_dir($candidate . \DIRECTORY_SEPARATOR . 'Weline' . \DIRECTORY_SEPARATOR . 'Theme')) {
                 return $candidate;
             }
         }
