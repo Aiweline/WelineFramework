@@ -471,6 +471,7 @@ class StateTest extends TestCore
             [
                 'currency' => '',
                 'language' => '',
+                'language_url_segment' => '',
                 'area_offset' => 0,
                 'consumed' => 0,
                 'remaining' => [],
@@ -482,6 +483,7 @@ class StateTest extends TestCore
             [
                 'currency' => '',
                 'language' => '',
+                'language_url_segment' => '',
                 'area_offset' => 0,
                 'consumed' => 0,
                 'remaining' => ['catalog'],
@@ -498,6 +500,7 @@ class StateTest extends TestCore
             [
                 'currency' => '',
                 'language' => '',
+                'language_url_segment' => '',
                 'area_offset' => 0,
                 'consumed' => 0,
                 'remaining' => [$restFrontend, 'rest', 'v1', 'backend', 'auth', 'login'],
@@ -538,10 +541,12 @@ class StateTest extends TestCore
             ];
 
             foreach ($cases as [$segments, $currency, $language, $areaOffset, $consumed, $remaining, $canonical]) {
+                $languageUrlSegment = $language === '' ? '' : (string)($segments[array_search($language, $segments, true)] ?? $language);
                 self::assertSame(
                     [
                         'currency' => $currency,
                         'language' => $language,
+                        'language_url_segment' => $languageUrlSegment,
                         'area_offset' => $areaOffset,
                         'consumed' => $consumed,
                         'remaining' => $remaining,
@@ -627,6 +632,63 @@ class StateTest extends TestCore
         $asArea = State::resolveLocalizationFromPathSegments(['api', 'backend', 'user'], true);
         self::assertSame(1, $asArea['area_offset']);
         self::assertSame(['backend', 'user'], $asArea['remaining']);
+    }
+
+    /**
+     * ENG-LOCALE-1 回归钉：中文地区变体（zh_CN/zh_TW/zh_HK）未直接安装时，
+     * 必须别名到站点已安装的中文 script-locale，而不是停留在 zh_CN 让内容层
+     * 回退英文（changanhanfu 2026-12-03 实证：/zh_CN/blog/<slug> 渲染 en_US 正文
+     * 且 canonical 错乱，zh/en 互相蚕食）。
+     *
+     * 本仓激活语言集含 zh_Hans_CN + zh_Hant_TW（LocalhostLocalizationProvider），
+     * 故 zh_CN→简体、zh_TW/zh_HK→繁体；en_US/fr_FR 等非 zh locale 不受影响。
+     */
+    public function testChineseRegionLocaleAliasesToInstalledScriptLocale(): void
+    {
+        $zhInstalledAll = array_values(array_filter(
+            array_map(static fn($c) => str_replace('-', '_', (string)$c),
+                ObjectManager::getInstance(\Weline\Framework\App\Localization\LocalizationProviderRegistry::class)->availableLanguageCodes()),
+            static fn($c) => str_starts_with(strtolower($c), 'zh_')
+        ));
+        $simplifiedInstalled = array_values(array_filter($zhInstalledAll, static fn($c) => !str_contains(strtolower($c), 'hant')));
+        $expectedSimplified = $simplifiedInstalled[0] ?? ($zhInstalledAll[0] ?? null);
+        self::assertNotNull($expectedSimplified, 'test catalog must contain at least one zh locale');
+
+        $zhCn = State::resolveLocalizationFromPathSegments(['zh_CN', 'blog', 'x']);
+        self::assertSame($expectedSimplified, $zhCn['language'], 'zh_CN must alias to installed simplified-script locale');
+        self::assertSame('zh_CN', $zhCn['canonical'][0] ?? '', 'URL segment must stay as-visited for canonical');
+        self::assertNotSame('zh_CN', $zhCn['language'], 'zh_CN must never survive un-aliased (ENG-LOCALE-1 root cause)');
+
+        $zhSg = State::resolveLocalizationFromPathSegments(['zh_SG', 'blog', 'x']);
+        self::assertSame($expectedSimplified, $zhSg['language'], 'zh_SG must alias to simplified-script locale');
+
+        // 环境自适应断言：优先同脚本（Hant），站点未装繁体中文时退到任何已安装中文
+        // （跨脚本兜底设计：给简体也好过回退英文）。zh_TW/zh_HK 都不得停留在原地区码。
+        $codes = ObjectManager::getInstance(\Weline\Framework\App\Localization\LocalizationProviderRegistry::class)->availableLanguageCodes();
+        $zhInstalled = array_values(array_filter(
+            array_map(static fn($c) => str_replace('-', '_', (string)$c), $codes),
+            static fn($c) => str_starts_with(strtolower($c), 'zh_')
+        ));
+        $traditionalInstalled = array_values(array_filter($zhInstalled, static fn($c) => str_contains(strtolower($c), 'hant')));
+        $expectedTraditional = $traditionalInstalled[0] ?? ($zhInstalled[0] ?? null);
+        self::assertNotNull($expectedTraditional, 'test catalog must contain at least one zh locale');
+
+        $zhTw = State::resolveLocalizationFromPathSegments(['zh_TW', 'blog', 'x']);
+        self::assertSame($expectedTraditional, $zhTw['language'], 'zh_TW must alias to installed traditional-script locale (or any zh when absent)');
+        self::assertNotSame('zh_TW', $zhTw['language'], 'zh_TW must never survive un-aliased (ENG-LOCALE-1 root cause)');
+
+        $zhHk = State::resolveLocalizationFromPathSegments(['zh_HK', 'blog', 'x']);
+        self::assertSame($expectedTraditional, $zhHk['language'], 'zh_HK must alias to traditional-script locale (or any zh when absent)');
+
+        // 已精确安装的 locale 不得被别名改写
+        $exact = State::resolveLocalizationFromPathSegments(['zh_Hans_CN', 'blog', 'x']);
+        self::assertSame('zh_Hans_CN', $exact['language']);
+
+        // 非中文 locale 完全不受影响
+        $en = State::resolveLocalizationFromPathSegments(['en_US', 'blog', 'x']);
+        self::assertSame('en_US', $en['language']);
+        $fr = State::resolveLocalizationFromPathSegments(['fr_FR', 'blog', 'x']);
+        self::assertSame('fr_FR', $fr['language']);
     }
 
     /** @param list<string> $codes */

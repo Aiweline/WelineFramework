@@ -354,6 +354,9 @@ class State extends DataObject
         $currency = '';
         $language = '';
         $consumed = 0;
+        // ISO-639-1 短码（en/zh/ja）原样保留进 canonical，对外 URL 用短码（跨境标准）。
+        // 内部 language 字段仍存映射后的完整 locale（en_US），供 i18n/RequestContext 使用。
+        $languageUrlSegment = '';
         while (isset($segments[$index]) && $consumed < 2) {
             $segment = (string)$segments[$index];
             if ($currency === '' && self::isCurrencySegmentCandidate($segment)) {
@@ -363,11 +366,34 @@ class State extends DataObject
                 continue;
             }
 
-            if ($language === '' && self::isLanguageSegmentCandidate($segment)) {
-                $language = self::normalizeLanguageSegment($segment);
-                $index++;
-                $consumed++;
-                continue;
+            if ($language === '') {
+                // 优先：完整 locale 段（en_US / zh_CN / zh_Hans）
+                if (self::isLanguageSegmentCandidate($segment)) {
+                    $language = self::normalizeLanguageSegment($segment);
+                    // 非安装的中文地区变体（zh_CN/zh_SG/zh_TW/zh_HK/zh_MO…）别名到站点已安装的
+                    // 中文 script-locale（zh_Hans_CN / zh_Hant_TW）。此前 zh_CN 段被接受却
+                    // 不别名，内容层查不到 zh_CN 行就 fallback 到 en_US——中文 URL 渲染英文内容
+                    // 且 canonical 错乱（ENG-LOCALE-1，changanhanfu 2026-12-03 实证）。
+                    $aliased = self::resolveChineseLocaleAlias($language);
+                    if ($aliased !== '') {
+                        $language = $aliased;
+                    }
+                    $languageUrlSegment = $segment;
+                    $index++;
+                    $consumed++;
+                    continue;
+                }
+                // 回退：ISO-639-1 短码（en / zh / ja）映射到站点已激活完整 locale
+                if (self::isIso6391ShortCode($segment)) {
+                    $mapped = self::resolveLocaleForIso6391ShortCode($segment);
+                    if ($mapped !== '') {
+                        $language = $mapped;
+                        $languageUrlSegment = strtolower($segment);
+                        $index++;
+                        $consumed++;
+                        continue;
+                    }
+                }
             }
 
             break;
@@ -378,19 +404,132 @@ class State extends DataObject
         if ($currency !== '') {
             $canonical[] = $currency;
         }
-        if ($language !== '') {
-            $canonical[] = $language;
+        if ($languageUrlSegment !== '') {
+            $canonical[] = $languageUrlSegment;
         }
         $canonical = \array_merge($canonical, $remaining);
 
         return [
             'currency' => $currency,
             'language' => $language,
+            'language_url_segment' => $languageUrlSegment,
             'area_offset' => $areaOffset,
             'consumed' => $consumed,
             'remaining' => $remaining,
             'canonical' => $canonical,
         ];
+    }
+
+    /**
+     * 中文地区变体别名：站点未直接安装 zh_CN/zh_SG/zh_TW/zh_HK/zh_MO 等地区码时，
+     * 按简体/繁体脚本别名到已安装的中文 script-locale（zh_Hans_CN / zh_Hant_TW 等）。
+     *
+     * 规则：
+     * - 输入 locale 已在激活语言集 → 不别名（返回 ''），尊重精确安装；
+     * - 繁体地区（TW/HK/MO）或显式 Hant → 优先 zh_Hant* 系安装项；
+     * - 其余（CN/SG 或显式 Hans）→ 优先 zh_Hans* 系安装项；
+     * - 激活语言集无对应脚本的任何中文 locale → 返回 ''（不强行跨脚本）。
+     *
+     * @return string 别名目标 locale；无需/无法别名时返回空串
+     */
+    private static function resolveChineseLocaleAlias(string $locale): string
+    {
+        $normalized = self::normalizeLanguageSegment($locale);
+        $parts = explode('_', $normalized);
+        if (($parts[0] ?? '') !== 'zh' || \count($parts) < 2) {
+            return '';
+        }
+        try {
+            $codes = ObjectManager::getInstance(LocalizationProviderRegistry::class)->availableLanguageCodes();
+        } catch (\Throwable) {
+            return '';
+        }
+        if ($codes === []) {
+            return '';
+        }
+        foreach ($codes as $code) {
+            if (self::normalizeLanguageSegment((string)$code) === $normalized) {
+                return '';
+            }
+        }
+        $tail = strtolower((string)($parts[1] ?? ''));
+        $region = strtolower((string)($parts[2] ?? ''));
+        $wantTraditional = $tail === 'hant'
+            || \in_array($tail, ['tw', 'hk', 'mo'], true)
+            || \in_array($region, ['tw', 'hk', 'mo'], true);
+        $fallback = '';
+        foreach ($codes as $code) {
+            $code = self::normalizeLanguageSegment((string)$code);
+            if (!str_starts_with(strtolower($code), 'zh_')) {
+                continue;
+            }
+            $isTraditional = str_contains(strtolower($code), 'hant');
+            if ($wantTraditional === $isTraditional) {
+                return $code;
+            }
+            if ($fallback === '') {
+                $fallback = $code;
+            }
+        }
+        // 跨脚本兜底仅在站点完全没有同脚本中文时启用（zh_Hans 站遇 zh_TW 访问仍给简体，
+        // 好过回退英文）；全站无任何中文 locale 时 $fallback 保持空串。
+        return $fallback;
+    }
+
+    /**
+     * ISO-639-1 两位小写字母短码形态判断（en/zh/ja/ko/fr/de/es/...）。
+     * 排除区域路由段（backend/api 等）。
+     */
+    private static function isIso6391ShortCode(string $segment): bool
+    {
+        if (\strlen($segment) !== 2) {
+            return false;
+        }
+        if (!ctype_lower($segment) || !ctype_alpha($segment)) {
+            return false;
+        }
+        // 区域路由段（backend/api/rest_frontend 等）按约定不是语言短码；
+        // 现状它们的 route key 都 ≥3 字符，但防御性排除以防未来注册 2 字符路由。
+        if (Env::isAreaRoutePathSegment($segment)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 把 ISO-639-1 短码（en / zh）映射到当前站点激活语言集中的完整 locale（en_US / zh_CN）。
+     *
+     * 匹配规则：站点激活语言集（LocalizationProviderRegistry::availableLanguageCodes）中，
+     * 第一顺位的 `xx_YY`/`xx_Script`/`xx_Script_REGION` 其 xx 部分等于短码（lower 比较）。
+     * 返回值保留 canonical 大小写形式（en_US / zh_CN / zh_Hans）。
+     *
+     * 多匹配歧义（如 zh 同时有 zh_CN 和 zh_TW）：取激活语言集中第一顺位，
+     * 这是确定性行为；站点希望精确控制时应配置默认语言或停用多余 locale。
+     */
+    private static function resolveLocaleForIso6391ShortCode(string $shortCode): string
+    {
+        $shortCode = strtolower(trim($shortCode));
+        if ($shortCode === '') {
+            return '';
+        }
+        try {
+            $codes = ObjectManager::getInstance(LocalizationProviderRegistry::class)->availableLanguageCodes();
+        } catch (\Throwable) {
+            return '';
+        }
+        foreach ($codes as $fullCode) {
+            $fullCodeNormalized = self::normalizeLanguageSegment((string)$fullCode);
+            if ($fullCodeNormalized === '' || \strlen($fullCodeNormalized) < 5) {
+                continue;
+            }
+            if (($fullCodeNormalized[2] ?? '') !== '_') {
+                continue;
+            }
+            if (strtolower(substr($fullCodeNormalized, 0, 2)) === $shortCode) {
+                return $fullCodeNormalized;
+            }
+        }
+        return '';
     }
 
     /**
