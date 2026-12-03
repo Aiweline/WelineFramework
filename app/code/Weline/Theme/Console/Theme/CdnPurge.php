@@ -111,7 +111,7 @@ class CdnPurge implements CommandInterface
 
         $plan = $planner->plan($impact, $zones, $batchSize);
         if ($plan === []) {
-            $this->printing->note(__('无需 purge（静态改动走 ?v=）'));
+            $this->printing->note(__('无需 purge（无 HTML 失效目标且无静态 URL 目标）'));
         } else {
             $rows = [];
             foreach ($plan as $index => $batch) {
@@ -152,6 +152,31 @@ class CdnPurge implements CommandInterface
         ]);
 
         $zonesConfig = $this->zoneConfig();
+        // 哑弹防线（2026-12-03 生产实证）：zone 无配置时 runGuarded 不报错，
+        // 只打印「已完成批次：0」，操作员误以为 purge 成功而 HTML 在边缘永生。
+        // 这里显式核对每个目标 zone 的配置命中：全不命中直接中止，部分缺失点名警告。
+        $zonesInPlan = \array_values(\array_unique(\array_map(
+            static fn(array $batch): string => (string)$batch['zone'],
+            $plan,
+        )));
+        $missingZones = \array_values(\array_filter(
+            $zonesInPlan,
+            static fn(string $zone): bool => !isset($zonesConfig[$zone])
+                || !\is_array($zonesConfig[$zone])
+                || empty($zonesConfig[$zone]['endpoint'])
+                || empty($zonesConfig[$zone]['token']),
+        ));
+        if ($zonesInPlan !== [] && \count($missingZones) === \count($zonesInPlan)) {
+            $this->printing->error(\__(
+                '中止：目标 zone（%1）在 cdn/purge/zones 里全无 endpoint/token 配置——继续执行只会得到「已完成批次：0」哑弹。请先补 zone 配置（注意用裸域还是 www 取决于配置键）。',
+                \implode(', ', $missingZones),
+            ));
+
+            return;
+        }
+        foreach ($missingZones as $missing) {
+            $this->printing->warning(\__('zone %1 无 endpoint/token 配置，该 zone 的批次将被跳过（不是成功）', $missing));
+        }
         $adapter = new HttpCdnPurgeAdapter(new CurlCdnPurgeTransport(), $zonesConfig);
         if ($budget > 0) {
             $adapter = new BudgetedPurgeAdapter($adapter, new PurgeBudgetGate($budget, 60));
