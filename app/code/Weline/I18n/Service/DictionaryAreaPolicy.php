@@ -47,6 +47,11 @@ final class DictionaryAreaPolicy
         if (
             preg_match('#/(?:view/)?templates/frontend/#', $lower) === 1
             || preg_match('#/(?:view/)?theme/frontend/#', $lower) === 1
+            // P0-A R1（2026-12-04，汉服战役）：钩板目录形态与 templates/theme 同权。
+            // 实证：Affiliate view/hooks/Weline_Product/frontend/... 全 13 分销键
+            // 扫出 EVIDENCE_NONE → `加载中` 被 backend 证据钉死在 backend 袋，
+            // 全 locale 店面 widget JSON 裸出中文。
+            || preg_match('#/(?:view/)?hooks/[^/]+/frontend/#', $lower) === 1
             || preg_match('#/app/design/[^/]+/[^/]+/frontend/#', $lower) === 1
             || preg_match('#/controller/frontend/#', $lower) === 1
         ) {
@@ -57,6 +62,7 @@ final class DictionaryAreaPolicy
         if (
             preg_match('#/(?:view/)?templates/backend/#', $lower) === 1
             || preg_match('#/(?:view/)?theme/backend/#', $lower) === 1
+            || preg_match('#/(?:view/)?hooks/[^/]+/(?:backend|admin)/#', $lower) === 1
             || preg_match('#/app/design/[^/]+/[^/]+/backend/#', $lower) === 1
             || preg_match('#/controller/(?:backend|admin)/#', $lower) === 1
         ) {
