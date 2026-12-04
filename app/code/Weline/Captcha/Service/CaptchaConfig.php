@@ -119,6 +119,13 @@ final class CaptchaConfig
         if ($this->googleProjectId() === '' || $this->googleSiteKey() === '') {
             return false;
         }
+        // This key is host-bound. Rendering Google on a host absent from the
+        // configured allowlist produces a visible "invalid domain" iframe and
+        // guarantees no valid token. A bad key is never considered ready merely
+        // because project/site/api fields are non-empty.
+        if ($this->allowedDomains() === []) {
+            return false;
+        }
         // OAuth bearer/refresh can authenticate assessments without an API key.
         if ($this->googleAccessToken() !== '' || $this->googleRefreshToken() !== '') {
             return true;

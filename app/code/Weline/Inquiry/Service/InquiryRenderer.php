@@ -262,6 +262,9 @@ function addCaptchaHost(form){
   host.setAttribute("data-form-id",form.id||((c.id||"inquiry")+"-form"));
   host.setAttribute("data-intent",c.captchaIntent||"inquiry.submit");
   host.setAttribute("data-captcha-mode","lazy");
+  // Host-bound Google Enterprise is only usable if the key allowlist authorizes
+  // this host. Until that is configured, inquiry contact stays on local image CAPTCHA.
+  host.setAttribute("data-prefer","local_image");
   form.appendChild(host);
   return host;
 }

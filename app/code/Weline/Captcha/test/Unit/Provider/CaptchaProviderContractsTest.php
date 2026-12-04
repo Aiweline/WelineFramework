@@ -53,8 +53,11 @@ final class CaptchaProviderContractsTest extends TestCase
             $this->assert_GoogleRecaptchaEnterpriseRenderJs_testRenderSourceIncludesGoogleTrustBadge();
         },
             'GoogleRecaptchaEnterpriseRenderJs::testPrepareSubmitIgnoresStaleListenerAfterLocalDegrade' => function () {
-            $this->assert_GoogleRecaptchaEnterpriseRenderJs_testPrepareSubmitIgnoresStaleListenerAfterLocalDegrade();
-        },
+                $this->assert_GoogleRecaptchaEnterpriseRenderJs_testPrepareSubmitIgnoresStaleListenerAfterLocalDegrade();
+            },
+            'GoogleRecaptchaEnterpriseRenderJs::testDomainMismatchDegradesWithoutIframeTextAccess' => function () {
+                $this->assert_GoogleRecaptchaEnterpriseRenderJs_testDomainMismatchDegradesWithoutIframeTextAccess();
+            },
             'LocalImageCaptchaLayout::testRenderStylesAlignImageWithInput' => function () {
             $this->assert_LocalImageCaptchaLayout_testRenderStylesAlignImageWithInput();
         },
@@ -218,6 +221,17 @@ private function assert_GoogleRecaptchaEnterpriseRenderJs_testPrepareSubmitIgnor
     $source = (string) file_get_contents($path);
     self::assertStringContainsString('data-weline-captcha-provider")!=="google_enterprise"){return;}', $source);
     self::assertMatchesRegularExpression('/data-weline-captcha-provider=\\\\*"google_enterprise\\\\*"/', $source);
+}
+
+private function assert_GoogleRecaptchaEnterpriseRenderJs_testDomainMismatchDegradesWithoutIframeTextAccess(): void
+{
+    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Captcha' . '/Provider/GoogleRecaptchaEnterprise.php';
+    $source = (string) file_get_contents($path);
+    self::assertStringContainsString('recaptcha_domain_mismatch', $source);
+    self::assertStringContainsString('weline:captcha:degrade', $source);
+    self::assertStringContainsString('private function hostnameAllowed', $source);
+    self::assertStringContainsString('if ($domains === [])', $source);
+    self::assertStringContainsString('return false;', $source);
 }
 
 private function assert_LocalImageCaptchaLayout_testRenderStylesAlignImageWithInput(): void

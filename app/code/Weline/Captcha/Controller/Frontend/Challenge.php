@@ -35,6 +35,12 @@ class Challenge extends FrontendController
         if ($prefer !== 'local_image') {
             $prefer = '';
         }
+        // Contact/inquiry submissions must never advertise host-bound Google Enterprise
+        // while this site has no Google allowed-domain allowlist. This endpoint can
+        // switch directly; otherwise a stale cached Google challenge remains.
+        if ($intent === 'inquiry.submit' && $prefer === '') {
+            $prefer = 'local_image';
+        }
 
         /** @var CaptchaManagerInterface $captcha */
         $captcha = ObjectManager::getInstance(CaptchaManagerInterface::class);

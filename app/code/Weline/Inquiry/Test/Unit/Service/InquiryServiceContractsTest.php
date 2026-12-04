@@ -175,6 +175,7 @@ private function assert_InquirySubmissionCaptchaGuard_testRendererInjectsLazyCap
     self::assertStringContainsString('LazyCaptchaClientRuntime::resolveScriptUrl', $src);
     self::assertStringContainsString('Weline.load(moduleName,modulePath||null)', $src);
     self::assertStringContainsString('data-weline-captcha-lazy', $src);
+    self::assertStringContainsString('data-prefer","local_image', $src);
     self::assertStringContainsString('captchaPayload(dataForm)', $src);
     self::assertStringContainsString('inquiry.submit', $src);
 }

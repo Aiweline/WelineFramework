@@ -354,7 +354,7 @@ final class GoogleRecaptchaEnterprise implements VerificationProviderInterface
             $domains = \array_merge($domains, $collected);
         }
         if ($domains === []) {
-            return true;
+            return false;
         }
         foreach ($domains as $domain) {
             $domain = \strtolower(\trim((string)$domain));

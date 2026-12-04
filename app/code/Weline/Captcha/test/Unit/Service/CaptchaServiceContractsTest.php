@@ -96,7 +96,8 @@ private function assert_CaptchaConfigGoogleApiKeyShape_testRouterKeepsSilentFall
 {
     $path = '/Users/weline/Project/Official/框架/app/code/Weline/Captcha' . '/Service/CaptchaProviderRouter.php';
     $source = (string) \file_get_contents($path);
-    self::assertStringContainsString('return $this->firstReady([', $source);
+    self::assertStringContainsString('googleHostAllowed', $source);
+    self::assertStringContainsString('firstReady', $source);
     self::assertStringNotContainsString('debug-e4670c.log', $source);
     self::assertStringNotContainsString('google_skipped_not_ready', $source);
 }
@@ -159,6 +160,8 @@ private function assert_CaptchaProviderRouter_testRouterAndConfigSourcesExist():
     self::assertStringContainsString('isInsideClosedDetails', $lazy);
     self::assertStringContainsString('FETCH_TIMEOUT_MS', $lazy);
     self::assertStringContainsString('inflightByUrl', $lazy);
+    self::assertStringContainsString('googleHostAllowed', $router);
+    self::assertStringContainsString('allowedDomains() === []', $captchaConfig);
 }
 
 private function assert_LazyCaptchaClientRuntimeHostMarkup_testLazyRuntimeExposesHostMarkupHelper(): void
