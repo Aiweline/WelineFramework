@@ -152,32 +152,64 @@ class CdnPurge implements CommandInterface
         ]);
 
         $zonesConfig = $this->zoneConfig();
-        // 哑弹防线（2026-12-03 生产实证）：zone 无配置时 runGuarded 不报错，
+        // 哑弹防线（2026-12-03 生产实证）：zone 无 env 配置时 runGuarded 不报错，
         // 只打印「已完成批次：0」，操作员误以为 purge 成功而 HTML 在边缘永生。
-        // 这里显式核对每个目标 zone 的配置命中：全不命中直接中止，部分缺失点名警告。
+        // 2026-12-04 消歧：env 没配不等于清不了——Weline_Cdn 的 Domain/Account
+        // 体系（zone_id + 账户凭据，后台已配）是活通道，优先降级到它；
+        // 两边都没有才中止/点名。
         $zonesInPlan = \array_values(\array_unique(\array_map(
             static fn(array $batch): string => (string)$batch['zone'],
             $plan,
         )));
-        $missingZones = \array_values(\array_filter(
-            $zonesInPlan,
-            static fn(string $zone): bool => !isset($zonesConfig[$zone])
-                || !\is_array($zonesConfig[$zone])
-                || empty($zonesConfig[$zone]['endpoint'])
-                || empty($zonesConfig[$zone]['token']),
-        ));
-        if ($zonesInPlan !== [] && \count($missingZones) === \count($zonesInPlan)) {
+        $hasConfig = static fn(string $zone): bool => isset($zonesConfig[$zone])
+            && \is_array($zonesConfig[$zone])
+            && !empty($zonesConfig[$zone]['endpoint'])
+            && !empty($zonesConfig[$zone]['token']);
+        $fallback = new \Weline\Theme\Service\Cdn\CachePurgerFallbackAdapter();
+        $deadZones = [];
+        $fallbackZones = [];
+        foreach ($zonesInPlan as $zone) {
+            if ($hasConfig($zone)) {
+                continue;
+            }
+            if ($fallback->isUsable($zone)) {
+                $fallbackZones[] = $zone;
+            } else {
+                $deadZones[] = $zone;
+            }
+        }
+        if ($zonesInPlan !== [] && \count($deadZones) === \count($zonesInPlan)) {
             $this->printing->error(\__(
-                '中止：目标 zone（%{}）在 cdn/purge/zones 里全无 endpoint/token 配置——继续执行只会得到「已完成批次：0」哑弹。请先补 zone 配置（注意用裸域还是 www 取决于配置键）。',
-                \implode(', ', $missingZones),
+                '中止：目标 zone（%{}）既无 cdn/purge/zones 配置也无 CDN Domain/账户凭据——继续执行只会得到「已完成批次：0」哑弹。',
+                \implode(', ', $deadZones),
             ));
 
             return;
         }
-        foreach ($missingZones as $missing) {
-            $this->printing->warning(\__('zone %{} 无 endpoint/token 配置，该 zone 的批次将被跳过（不是成功）', $missing));
+        foreach ($deadZones as $dead) {
+            $this->printing->warning(\__('zone %{} 无任何可用 purge 通道（无 env 配置、无 CDN Domain 凭据），该 zone 的批次将被跳过（不是成功）', $dead));
         }
-        $adapter = new HttpCdnPurgeAdapter(new CurlCdnPurgeTransport(), $zonesConfig);
+        foreach ($fallbackZones as $fb) {
+            $this->printing->note(\__('zone %{} 无 env zones 配置，降级走 CDN Domain/账户凭据通道（CachePurger）', $fb));
+        }
+        $adapter = new class(new HttpCdnPurgeAdapter(new CurlCdnPurgeTransport(), $zonesConfig), $fallback, $zonesConfig) implements \Weline\Theme\Service\Cdn\CdnPurgeAdapterInterface {
+            public function __construct(
+                private readonly \Weline\Theme\Service\Cdn\HttpCdnPurgeAdapter $primary,
+                private readonly \Weline\Theme\Service\Cdn\CachePurgerFallbackAdapter $fallback,
+                private readonly array $zonesConfig,
+            ) {
+            }
+
+            public function purge(string $zone, array $targets): bool
+            {
+                $config = $this->zonesConfig[$zone] ?? null;
+                if (\is_array($config) && !empty($config['endpoint']) && !empty($config['token'])) {
+                    return $this->primary->purge($zone, $targets);
+                }
+
+                return $this->fallback->purge($zone, $targets);
+            }
+        };
         if ($budget > 0) {
             $adapter = new BudgetedPurgeAdapter($adapter, new PurgeBudgetGate($budget, 60));
         }
