@@ -328,6 +328,13 @@ class TranslationCollector implements TranslationCollectorInterface
                 if ($ext === 'php') {
                     yield from $this->yieldFromAclAttributes($content, $relativePath, $pathname, $moduleName);
                 }
+
+                // 7. WidgetI18n::label/html/prefetchLabels 字面量（R4，2026-12-04 汉服战役 P0-B）
+                // 生产实证：checkout-delivery-context `WidgetI18n::label('国家/地区')` 是 checkout
+                // 国家选择器 label 的唯一 frontend 使用点，采集缺失 → `国家/地区` 被 backend
+                // 证据钉死 → 全 locale 店面 widget 裸出中文。全仓 179 个 frontend WidgetI18n
+                // 键中 135 个靠其他证据幸存，7 个纯 backend 钉死，37 个从未注册。
+                yield from $this->yieldFromWidgetI18n($content, $relativePath, $pathname, $moduleName);
                 
                 // Generator 自然释放：$content 在下次循环迭代时被覆盖
                 // 显式 unset 确保大文件立即释放
@@ -386,7 +393,73 @@ class TranslationCollector implements TranslationCollectorInterface
             || str_contains($content, '@lang')
             || str_contains($content, '<lang')
             || str_contains($content, '#[Acl')
-            || str_contains($content, 'Framework\\Acl\\Acl');
+            || str_contains($content, 'Framework\\Acl\\Acl')
+            || str_contains($content, 'WidgetI18n::');
+    }
+
+    /**
+     * WidgetI18n::label/html/prefetchLabels 字面量提取（R4）。
+     *
+     * 覆盖形态：
+     * - WidgetI18n::label('键') / ::label('键', '默认')   → 取第一参数字面量
+     * - WidgetI18n::label('', '默认源文')                  → 第一参数为空字面量时取第二参数
+     *   （与运行时 label() 的 configuredTitle !== '' ? configuredTitle : defaultSource 语义一致）
+     * - WidgetI18n::html('键')                             → 取字面量
+     * - WidgetI18n::prefetchLabels(['键1','键2'])          → 数组内全部字面量
+     *
+     * 不覆盖（静态不可判定，且有注释钉住边界）：
+     * - label($expr, '默认') / label(trim(...), '默认') 等变量/表达式第一参数形态——
+     *   运行时 configuredTitle 非空才用第一参数，静态无法判断表达式是否为空串，
+     *   若把第二参数也收了会注册实际永不作为键查袋的伪词（宁缺毋滥）。
+     * - html($var) / prefetchLabels($var)——数组构造在别处的，字面量会在其定义处被其他形态捕获或属配置键。
+     *
+     * @return \Generator<string, array{file: string, context: string, module: string, area: string}>
+     */
+    private function yieldFromWidgetI18n(string $content, string $relativePath, string $absolutePath, string $moduleName): \Generator
+    {
+        if (!str_contains($content, 'WidgetI18n::')) {
+            return;
+        }
+        $area = DictionaryAreaPolicy::evidenceFromPath($absolutePath);
+        $meta = static function () use ($relativePath, $moduleName, $area): array {
+            return ['file' => $relativePath, 'context' => 'WidgetI18n', 'module' => $moduleName, 'area' => $area];
+        };
+
+        // label / html 第一参数为字面量的形态（空串首参时回落第二参数字面量）
+        if (preg_match_all(
+            '/WidgetI18n::(?:label|html)\s*\(\s*(["\'])((?:[^\\\\\1\n\r]|\\\\.)*?)\1(\s*,\s*(["\'])((?:[^\\\\\4\n\r]|\\\\.)*?)\4)?/s',
+            $content,
+            $matches,
+            PREG_SET_ORDER
+        )) {
+            foreach ($matches as $m) {
+                $first = str_replace(['\\"', "\\'", '\\\\'], ['"', "'", '\\'], $m[2]);
+                $second = isset($m[5]) ? str_replace(['\\"', "\\'", '\\\\'], ['"', "'", '\\'], $m[5]) : '';
+                $match = trim($first) !== '' ? trim($first) : trim($second);
+                if ($match !== '' && $this->isValidTranslationString($match)) {
+                    yield $match => $meta();
+                }
+            }
+        }
+
+        // prefetchLabels([...]) 数组字面量内的全部字符串
+        if (preg_match_all(
+            '/WidgetI18n::prefetchLabels\s*\(\s*\[(.*?)\]\s*\)/s',
+            $content,
+            $calls
+        )) {
+            foreach ($calls[1] as $arrayBlob) {
+                if (!preg_match_all('/(["\'])((?:[^\\\\\1\n\r]|\\\\.)*?)\1/s', $arrayBlob, $strMatches)) {
+                    continue;
+                }
+                foreach ($strMatches[2] as $raw) {
+                    $match = trim(str_replace(['\\"', "\\'", '\\\\'], ['"', "'", '\\'], $raw));
+                    if ($match !== '' && $this->isValidTranslationString($match)) {
+                        yield $match => $meta();
+                    }
+                }
+            }
+        }
     }
     
     /**
