@@ -258,14 +258,36 @@ class CachePurger
     {
         /** @var Domain $domainModel */
         $domainModel = clone $this->objectManager->getInstance(Domain::class);
-        
+
         if (is_numeric($domain)) {
             $domainModel->reset()->load((int)$domain);
-        } else {
-            $domainModel->reset()->where(Domain::schema_fields_DOMAIN_NAME, $domain)->find()->fetch();
+
+            return $domainModel->getData(Domain::schema_fields_DOMAIN_ID) ? $domainModel : null;
         }
-        
-        return $domainModel->getData(Domain::schema_fields_DOMAIN_ID) ? $domainModel : null;
+
+        // 域名自适应（2026-12-04）：调用方给的可能是 www 前缀站名（店面 public_host
+        // 惯例）而库里登记的是裸域（CF zone 惯例），反之亦然。精确未命中时按
+        // 「去/加 www.」再试一次——CDN zone 只有一条，两个 host 共享同一 zone_id，
+        // 语义上 never wrong。仍不命中才返回 null。
+        $name = \strtolower(\trim((string)$domain));
+        $candidates = [$name];
+        if (\str_starts_with($name, 'www.')) {
+            $candidates[] = \substr($name, 4);
+        } elseif ($name !== '') {
+            $candidates[] = 'www.' . $name;
+        }
+        foreach (\array_unique($candidates) as $candidate) {
+            if ($candidate === '') {
+                continue;
+            }
+            $domainModel = clone $this->objectManager->getInstance(Domain::class);
+            $domainModel->reset()->where(Domain::schema_fields_DOMAIN_NAME, $candidate)->find()->fetch();
+            if ($domainModel->getData(Domain::schema_fields_DOMAIN_ID)) {
+                return $domainModel;
+            }
+        }
+
+        return null;
     }
 
     /**

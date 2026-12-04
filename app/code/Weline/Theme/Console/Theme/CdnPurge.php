@@ -80,7 +80,13 @@ class CdnPurge implements CommandInterface
         }
         $zones = \array_values(\array_filter(\array_map('trim', \explode(',', $sitesOption))));
         if ($zones === []) {
-            $this->printing->warning(__('请用 --sites=a.test,b.test 给出目标站点'));
+            // 未显式给 --sites 时自动取 CDN Domain 注册表里所有启用域
+            // （CDN Domain 是 purge 通道的权威注册表——通道可不可用由它决定，
+            // 不该让操作员再手工报一遍站点名）。
+            $zones = $this->enabledCdnDomains();
+        }
+        if ($zones === []) {
+            $this->printing->warning(__('请用 --sites=a.test,b.test 给出目标站点（CDN Domain 注册表为空或未启用任何域）'));
 
             return;
         }
@@ -189,9 +195,8 @@ class CdnPurge implements CommandInterface
         foreach ($deadZones as $dead) {
             $this->printing->warning(\__('zone %{} 无任何可用 purge 通道（无 env 配置、无 CDN Domain 凭据），该 zone 的批次将被跳过（不是成功）', $dead));
         }
-        foreach ($fallbackZones as $fb) {
-            $this->printing->note(\__('zone %{} 无 env zones 配置，降级走 CDN Domain/账户凭据通道（CachePurger）', $fb));
-        }
+        // 降级通道（CDN Domain/账户凭据）是默认自适应行为，不逐 zone 提示；
+        // 只有两通道皆无的 dead zone 才点名（上面的 warning/中止）。
         $adapter = new class(new HttpCdnPurgeAdapter(new CurlCdnPurgeTransport(), $zonesConfig), $fallback, $zonesConfig) implements \Weline\Theme\Service\Cdn\CdnPurgeAdapterInterface {
             public function __construct(
                 private readonly \Weline\Theme\Service\Cdn\HttpCdnPurgeAdapter $primary,
@@ -244,5 +249,35 @@ class CdnPurge implements CommandInterface
         }
 
         return \is_array($config) ? $config : [];
+    }
+
+    /**
+     * CDN Domain 注册表里启用的域名清单（去 www 名归一为裸域——zone 语义）。
+     *
+     * @return list<string>
+     */
+    private function enabledCdnDomains(): array
+    {
+        try {
+            /** @var \Weline\Cdn\Model\Domain $model */
+            $model = clone ObjectManager::getInstance(\Weline\Cdn\Model\Domain::class);
+            $rows = (array)$model->reset()
+                ->where(\Weline\Cdn\Model\Domain::schema_fields_ENABLED, 1)
+                ->select()
+                ->fetchArray();
+            $zones = [];
+            foreach ($rows as $row) {
+                $name = \strtolower(\trim((string)($row[\Weline\Cdn\Model\Domain::schema_fields_DOMAIN_NAME] ?? '')));
+                if ($name === '') {
+                    continue;
+                }
+                // zone 语义归一：www.x.com 与 x.com 同一 zone，按裸域去重。
+                $zones[] = \str_starts_with($name, 'www.') ? \substr($name, 4) : $name;
+            }
+
+            return \array_values(\array_unique($zones));
+        } catch (\Throwable) {
+            return [];
+        }
     }
 }

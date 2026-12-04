@@ -70,14 +70,33 @@ final class CachePurgerFallbackAdapter implements CdnPurgeAdapterInterface
             return (bool)$this->usable[$zone];
         }
         try {
-            /** @var \Weline\Cdn\Model\Domain $domainModel */
-            $domainModel = clone ObjectManager::getInstance(\Weline\Cdn\Model\Domain::class);
-            $domainModel->reset()
-                ->where(\Weline\Cdn\Model\Domain::schema_fields_DOMAIN_NAME, $zone)
-                ->find()
-                ->fetch();
-            $ok = (bool)$domainModel->getData(\Weline\Cdn\Model\Domain::schema_fields_DOMAIN_ID)
-                && (string)$domainModel->getData(\Weline\Cdn\Model\Domain::schema_fields_ZONE_ID) !== '';
+            // 域名自适应与 CachePurger::getDomain 同口径：库里可能登记裸域而
+            // 调用方给 www 站名（或反向），两个 host 共享同一 zone_id。
+            $name = \strtolower(\trim($zone));
+            $candidates = [$name];
+            if (\str_starts_with($name, 'www.')) {
+                $candidates[] = \substr($name, 4);
+            } elseif ($name !== '') {
+                $candidates[] = 'www.' . $name;
+            }
+            $ok = false;
+            foreach (\array_unique($candidates) as $candidate) {
+                if ($candidate === '') {
+                    continue;
+                }
+                /** @var \Weline\Cdn\Model\Domain $domainModel */
+                $domainModel = clone ObjectManager::getInstance(\Weline\Cdn\Model\Domain::class);
+                $domainModel->reset()
+                    ->where(\Weline\Cdn\Model\Domain::schema_fields_DOMAIN_NAME, $candidate)
+                    ->find()
+                    ->fetch();
+                if ((bool)$domainModel->getData(\Weline\Cdn\Model\Domain::schema_fields_DOMAIN_ID)
+                    && (string)$domainModel->getData(\Weline\Cdn\Model\Domain::schema_fields_ZONE_ID) !== ''
+                ) {
+                    $ok = true;
+                    break;
+                }
+            }
         } catch (\Throwable) {
             $ok = false;
         }
