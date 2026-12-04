@@ -168,14 +168,14 @@ class CdnPurge implements CommandInterface
         ));
         if ($zonesInPlan !== [] && \count($missingZones) === \count($zonesInPlan)) {
             $this->printing->error(\__(
-                '中止：目标 zone（%1）在 cdn/purge/zones 里全无 endpoint/token 配置——继续执行只会得到「已完成批次：0」哑弹。请先补 zone 配置（注意用裸域还是 www 取决于配置键）。',
+                '中止：目标 zone（%{}）在 cdn/purge/zones 里全无 endpoint/token 配置——继续执行只会得到「已完成批次：0」哑弹。请先补 zone 配置（注意用裸域还是 www 取决于配置键）。',
                 \implode(', ', $missingZones),
             ));
 
             return;
         }
         foreach ($missingZones as $missing) {
-            $this->printing->warning(\__('zone %1 无 endpoint/token 配置，该 zone 的批次将被跳过（不是成功）', $missing));
+            $this->printing->warning(\__('zone %{} 无 endpoint/token 配置，该 zone 的批次将被跳过（不是成功）', $missing));
         }
         $adapter = new HttpCdnPurgeAdapter(new CurlCdnPurgeTransport(), $zonesConfig);
         if ($budget > 0) {
