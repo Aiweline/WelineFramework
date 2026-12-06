@@ -322,30 +322,69 @@ class MultiStart extends CommandAbstract
         string $instanceName = 'default'
     ): array
     {
-        $command = "{$phpBinary} \"{$script}\" {$host} {$port} {$workerId} {$instanceName}";
-        
-        $descriptorspec = [
-            0 => ['pipe', 'r'],       // stdin
-            1 => ['file', $logFile, 'a'],  // stdout -> log
-            2 => ['file', $logFile, 'a'],  // stderr -> log
-        ];
-        
+        // D-FW-28 批一重写：spawn 期脱离是派生常驻进程的唯一正确形态。
+        // 原实现直子 spawn 后「弃置资源不 close」（注释「不要 proc_close」）：
+        // PHP 8.4 下 GC 丢柄仅单次 WNOHANG，快速死亡的 worker（启动即失败=
+        // 最需要诊断的场景）变不可收割僵尸；而直接 proc_close 又会阻塞等
+        // worker 退出=启动器卡死（实测 30s 全阻）。两难在 spawn 期消解：
+        // nohup ... & echo $! 让 shell 秒退、worker 由 init 收养（ppid=1），
+        // 从构造上不可能成僵尸，proc_close 瞬间返回（实测 0.000s）。
+        // Windows 无 shell/nohup/僵尸语义（句柄模型不同）——保原直子形态，
+        // 批一处置范围仅限 POSIX。
+        if (!IS_WIN) {
+            $workerCmd = "{$phpBinary} \"{$script}\" {$host} {$port} {$workerId} {$instanceName}";
+            $command = 'nohup ' . $workerCmd . ' >> "' . $logFile . '" 2>&1 & echo $!';
+        } else {
+            $command = "{$phpBinary} \"{$script}\" {$host} {$port} {$workerId} {$instanceName}";
+        }
+
+        $descriptorspec = IS_WIN
+            ? [
+                0 => ['pipe', 'r'],           // stdin
+                1 => ['file', $logFile, 'a'], // stdout -> log
+                2 => ['file', $logFile, 'a'], // stderr -> log
+            ]
+            : [
+                0 => ['pipe', 'r'],       // stdin
+                1 => ['pipe', 'w'],       // stdout -> 捕获 echo $! 的 pid
+                2 => ['pipe', 'w'],       // stderr
+            ];
+
         $process = @\proc_open($command, $descriptorspec, $pipes);
-        
+
         if (!\is_resource($process)) {
             return ['success' => false, 'pid' => 0, 'error' => 'proc_open failed'];
         }
-        
-        // 关闭 stdin
+
+        // 关闭 stdin 写端，避免子 shell 等 EOF 不退出
         if (isset($pipes[0])) {
             \fclose($pipes[0]);
         }
-        
-        // 获取 PID
-        $status = @\proc_get_status($process);
-        $pid = $status['pid'] ?? 0;
-        
-        // 不要 proc_close，让进程继续运行
+
+        if (!IS_WIN) {
+            // 读取 echo $! 回显的 worker PID（shell 秒退，管道即到 EOF）
+            $pidOutput = '';
+            if (isset($pipes[1]) && \is_resource($pipes[1])) {
+                $pidOutput = \trim((string)\stream_get_contents($pipes[1]));
+                \fclose($pipes[1]);
+            }
+            if (isset($pipes[2]) && \is_resource($pipes[2])) {
+                \fclose($pipes[2]);
+            }
+            // shell 已退出（echo 完即退），close 瞬间返回并收割；
+            // worker 是 nohup 脱离的孙进程，proc_close 只 wait shell 本身。
+            @\proc_close($process);
+
+            $pid = \is_numeric($pidOutput) ? (int)$pidOutput : 0;
+            if ($pid <= 0) {
+                return ['success' => false, 'pid' => 0, 'error' => 'worker pid echo missing: ' . $pidOutput];
+            }
+        } else {
+            // Windows：无僵尸语义，弃置句柄不产僵尸；stdout/stderr 走文件。
+            $status = @\proc_get_status($process);
+            $pid = (int)($status['pid'] ?? 0);
+        }
+
         // 记录 PID 到文件
         $pidFile = VAR_DIR . "process/pid/worker-{$port}.json";
         $pidDir = \dirname($pidFile);
@@ -359,7 +398,7 @@ class MultiStart extends CommandAbstract
             'started_at' => \date('Y-m-d H:i:s'),
             'method' => 'proc_open',
         ]));
-        
+
         return ['success' => true, 'pid' => $pid, 'error' => ''];
     }
     

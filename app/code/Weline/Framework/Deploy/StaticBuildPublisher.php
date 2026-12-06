@@ -13,6 +13,7 @@ final class StaticBuildPublisher
             throw new \RuntimeException('static_root_missing');
         }
         self::sweepStaleTmp($root);
+        self::sweepStalePreviewContexts($root);
         $id = self::computeBuildId($root);
         if (StaticBuildId::isFlatMode()) {
             // flat 契约：URL 不再携带构建段，无需制造整树 12hex 副本；
@@ -142,6 +143,14 @@ final class StaticBuildPublisher
                 ) {
                     return false;
                 }
+                // D-FW-28 批二：预览会话产物根（pub/static/__preview）同理排除——
+                // 它是编辑器会话期按需再生的派生物，不是部署输入；纳入哈希会让
+                // 内容寻址 id 随预览用量漂移（无变化部署 id 旋转失效）。
+                if ($name === '__preview'
+                    && \rtrim(\str_replace('\\', '/', \dirname($item->getPathname())), '/') === \rtrim(\str_replace('\\', '/', $root), '/')
+                ) {
+                    return false;
+                }
                 if (\preg_match('/^[0-9a-f]{12}$/', $name) === 1
                     && \is_file($item->getPathname() . '/' . StaticBuildId::BUILD_MARKER)) {
                     return false;
@@ -176,6 +185,35 @@ final class StaticBuildPublisher
         $cutoff = \time() - 6 * 3600;
         foreach ((array)\glob($root . '/.tmp-*', \GLOB_ONLYDIR) ?: [] as $dir) {
             if (!\is_string($dir) || !\is_dir($dir)) {
+                continue;
+            }
+            $mtime = @(int)\filemtime($dir);
+            if ($mtime > 0 && $mtime < $cutoff) {
+                self::removeTree($dir);
+            }
+        }
+    }
+
+    /**
+     * D-FW-28 批二：预览会话产物 TTL 清扫（ctx_* 无限增长治理）。
+     *
+     * `pub/static/__preview/ctx_<sha>` 以编辑器会话指纹为键、按需再生——
+     * 会话结束后无引用（键本身含 session_id，重开预览即新键新目录）。
+     * TTL 72h：远超任何编辑会话长度；过期即孤儿，删除零风险（再访问只会
+     * 命中「不存在→重新生成」路径）。生产实证 17 天残留 11 个 6.2M，
+     * 随预览用量无限增长且曾参与构建哈希（本次已排除，双管齐断）。
+     */
+    private static function sweepStalePreviewContexts(string $root): void
+    {
+        $previewRoot = $root . '/__preview';
+        if (!\is_dir($previewRoot)) {
+            return;
+        }
+        $ttlSeconds = \getenv('WELINE_STATIC_PREVIEW_CTX_TTL_SECONDS');
+        $ttlSeconds = \is_numeric($ttlSeconds) ? \max(3600, (int)$ttlSeconds) : 72 * 3600;
+        $cutoff = \time() - $ttlSeconds;
+        foreach ((array)\glob($previewRoot . '/ctx_*', \GLOB_ONLYDIR) ?: [] as $dir) {
+            if (!\is_string($dir) || !\is_dir($dir) || \is_link($dir)) {
                 continue;
             }
             $mtime = @(int)\filemtime($dir);

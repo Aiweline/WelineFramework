@@ -125,12 +125,30 @@ final class ThemeLayoutEntityUpgradeSolidifyService
             return 0;
         }
 
+        // D-FW-28 批二：逐主题 defer 语义下，首次安装的就地固化只覆盖「无指针
+        // 且无已发布版本」的主题子集——theme_ids 过滤避免误烧已 defer 主题。
+        $onlyThemeIds = [];
+        foreach ((array)($options['theme_ids'] ?? []) as $filterId) {
+            if ((int)$filterId >= 1) {
+                $onlyThemeIds[(int)$filterId] = true;
+            }
+        }
+
         $themeIds = [];
         foreach ($themes as $theme) {
             $themeId = (int)$theme->getId();
-            if ($themeId >= 1) {
+            if ($themeId >= 1 && ($onlyThemeIds === [] || isset($onlyThemeIds[$themeId]))) {
                 $themeIds[] = $themeId;
             }
+        }
+        if ($themeIds === []) {
+            $this->lastSolidifyReport = [
+                'migrated' => 0,
+                'skipped' => 0,
+                'unmapped' => [],
+                'chrome_bootstrapped' => 0,
+            ];
+            return 0;
         }
         $layoutNote = '';
         $layoutType = trim((string)($options['layout_type'] ?? ''));
@@ -238,10 +256,28 @@ final class ThemeLayoutEntityUpgradeSolidifyService
             $this->printing->warning('theme_layout_upgrade_historical_sources_missing:' . implode(';', $failures));
         }
         // Named-theme commands cannot remove derivatives belonging to other themes.
-        $purged = $this->removeSidecars($theme === null ? null : (int)$theme->getId());
-        $legacy = $this->paths->purgeLegacyDerivedTrees($theme === null ? null : (int)$theme->getId());
-        if ($theme === null) {
-            $legacy += $this->paths->purgeLegacyVarEntities();
+        // D-FW-28 批二：theme_ids 过滤场景（首次安装子集就地固化）purge 同样按
+        // 子集逐主题收口——defer 主题的 legacy 产物树绝不可在维护窗内清掉，
+        // 它们是 theme:update 收敛前的在线服务面。
+        $filterThemeIds = [];
+        foreach ((array)($options['theme_ids'] ?? []) as $filterId) {
+            if ((int)$filterId >= 1) {
+                $filterThemeIds[] = (int)$filterId;
+            }
+        }
+        if ($filterThemeIds !== []) {
+            $purged = 0;
+            $legacy = 0;
+            foreach ($filterThemeIds as $filterThemeId) {
+                $purged += $this->removeSidecars($filterThemeId);
+                $legacy += $this->paths->purgeLegacyDerivedTrees($filterThemeId);
+            }
+        } else {
+            $purged = $this->removeSidecars($theme === null ? null : (int)$theme->getId());
+            $legacy = $this->paths->purgeLegacyDerivedTrees($theme === null ? null : (int)$theme->getId());
+            if ($theme === null) {
+                $legacy += $this->paths->purgeLegacyVarEntities();
+            }
         }
         // `theme:upgrade` must not clear every website's FPC/CDN for a layout
         // release. It passes cache_invalidation=none and performs layout-scoped

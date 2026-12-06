@@ -66,6 +66,10 @@ class Process
                     fclose($pipe);
                 }
             }
+            // D-FW-28 批一：proc_close 从不杀死进程——它只 wait/reap。
+            // 此处子进程是「nohup 包装 shell」，echo 完即退，close 瞬间返回；
+            // 不调 close 则 GC 丢柄（PHP 8.4 析构仅单次 WNOHANG）必产不可收割僵尸。
+            @proc_close($process);
 
             return (int) ($status['pid'] ?? 0);
         }

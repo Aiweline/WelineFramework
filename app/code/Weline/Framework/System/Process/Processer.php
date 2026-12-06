@@ -76,7 +76,25 @@ class Processer
     private static array $unixMasterOwnedChildren = [];
 
     private static bool $unixMasterOwnedChildShutdownRegistered = false;
-    
+
+    /**
+     * D-FW-28 批一：detached/foreground spawn 的 proc 句柄注册表（防僵尸）。
+     *
+     * 与 master-owned 注册表的语义差异：这些子进程设计为**比启动器活得久**
+     * （nohup/detached 语义），shutdown 时**绝不 terminate**——只做非阻塞
+     * 探测，死了才 proc_close 收割（秒回不占时间）；仍活的放弃收割，
+     * 父进程退出后由 init 收养，天然无僵尸。
+     * 三条路径保证「永久僵尸」从构造上不可能：
+     *   1. 子进程短命 + 父继续跑 → 下次 create/入口机会收割；
+     *   2. 子进程短命 + 父将退 → shutdown sweep 收割；
+     *   3. 子进程长命 → 父退出时 init 收养，无僵尸期。
+     *
+     * @var array<int, resource> pid => proc_open resource
+     */
+    private static array $reapableProcs = [];
+
+    private static bool $reapableProcsShutdownRegistered = false;
+
     /**
      * 已验证为受信任的 PID 缓存
      * 
@@ -728,11 +746,15 @@ class Processer
      */
     public static function create(string $pname, $block = true, bool $foreground = false, ?bool $enableLog = null): int
     {
+        // D-FW-28 批一：机会收割已退出的 detached/foreground 子进程
+        // （注册表为空时零成本；非阻塞，只收割已死的）。
+        self::reapReapableProcs();
+
         // enableLog 为 null 时，跟随 env 配置
         if ($enableLog === null) {
             $enableLog = self::isLogEnabled();
         }
-        
+
         // 确保进程有 --name 参数（如果没有则自动生成）
         $processInfo = self::ensureProcessName($pname);
         $pname = $processInfo['command'];
@@ -787,7 +809,7 @@ class Processer
                     1 => STDOUT,
                     2 => STDERR,
                 ];
-                
+
                 $lastError = null;
                 \set_error_handler(function ($type, $msg) use (&$lastError) {
                     $lastError = $msg;
@@ -798,19 +820,26 @@ class Processer
                 } finally {
                     \restore_error_handler();
                 }
-                
+
                 if (\is_resource($process)) {
                     $status = @\proc_get_status($process);
                     $pid = $status['pid'] ?? 0;
-                    if ($pid > 0) {
-                        $pid = self::setPid($pname, $pid);
-                    }
                     if (isset($pipes[0])) {
                         @\fclose($pipes[0]);
                     }
+                    // D-FW-28 批一：原实现此处直接 return，proc 资源随作用域
+                    // 弃置——PHP 8.4 GC 丢柄仅单次 WNOHANG，若子进程在我们弃置后
+                    // 才退出则成不可收割僵尸（父进程存活多久僵尸就挂多久）。
+                    // 正解：句柄入静态注册表，每次 create 入口+shutdown 时
+                    // 机会收割（非阻塞探测，死了才 proc_close，不占时间）；
+                    // 父进程退出后子进程由 init 收养，天然无僵尸——三路径全覆盖。
+                    self::registerReapableProc($process);
+                    if ($pid > 0) {
+                        $pid = self::setPid($pname, $pid);
+                    }
                     return $pid;
                 }
-                
+
                 if ($enableLog && $lastError !== null) {
                     self::setOutput($pname, "[ERROR] proc_open failed (foreground): {$lastError}" . PHP_EOL, true);
                 }
@@ -5373,6 +5402,7 @@ class Processer
         }
 
         self::reapUnixMasterOwnedChildren();
+        self::reapReapableProcs();
         $submitStartedAtNanoseconds = \hrtime(true);
         $started = [];
         $failed = 0;
@@ -5553,6 +5583,68 @@ class Processer
         @\proc_close($process);
 
         return true;
+    }
+
+    /**
+     * D-FW-28 批一：登记 detached/foreground spawn 的 proc 句柄（防僵尸）。
+     *
+     * 语义与 master-owned 注册表根本不同：这些子进程设计为**比启动器
+     * 活得久**（如 nohup/长存 worker），因此收割路径**绝不 terminate、
+     * 绝不阻塞等待**——只做非阻塞探测：已退出（含僵尸态）则 proc_close
+     * 秒收（实测 ~0ms）；仍活则放弃本轮收割。三路径保证永久僵尸不可能：
+     *   1. 子短命+父续跑 → 后续 create/批处理入口机会收割（reapReapableProcs）；
+     *   2. 子短命+父将退 → shutdown sweep 收割；
+     *   3. 子长命 → 父退出后 init 收养，收割责任随父子关系消亡转移。
+     *
+     * @param resource $process proc_open 资源
+     */
+    private static function registerReapableProc($process): void
+    {
+        if (!\is_resource($process)) {
+            return;
+        }
+        $status = @\proc_get_status($process);
+        $pid = (int)($status['pid'] ?? 0);
+        if ($pid <= 0) {
+            // 拿不到 pid 的句柄无从索引——立即尝试收割，收不掉也只能放弃。
+            if (!($status['running'] ?? false)) {
+                @\proc_close($process);
+            }
+            return;
+        }
+        self::$reapableProcs[$pid] = $process;
+
+        if (self::$reapableProcsShutdownRegistered) {
+            return;
+        }
+        self::$reapableProcsShutdownRegistered = true;
+        \register_shutdown_function(static function (): void {
+            self::reapReapableProcs();
+        });
+    }
+
+    /**
+     * 机会收割：非阻塞遍历注册表，只收割**已退出**的子进程。
+     *
+     * proc_close 对已死子进程瞬间返回（不占时间），对仍活子进程会阻塞——
+     * 因此必须先 proc_get_status 探测，running 的直接跳过（绝不等）。
+     * shutdown 阶段同一逻辑：detached 子进程设计比启动器活得久，
+     * terminate 不在本卫士职责内。
+     */
+    private static function reapReapableProcs(): void
+    {
+        foreach (self::$reapableProcs as $pid => $process) {
+            if (!\is_resource($process)) {
+                unset(self::$reapableProcs[$pid]);
+                continue;
+            }
+            $status = @\proc_get_status($process);
+            if (($status['running'] ?? false) === true) {
+                continue;
+            }
+            @\proc_close($process);
+            unset(self::$reapableProcs[$pid]);
+        }
     }
 
     /**

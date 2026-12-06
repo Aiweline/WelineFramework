@@ -281,6 +281,8 @@ final class ThemeLayoutEntitySolidifyCompilePipeline
                         'item' => $item,
                         'job_dir' => $jobDir,
                         'owner_hash' => $identity->ownerHash(),
+                        'stdout' => '',
+                        'stderr' => '',
                     ];
                     // Spawn tick: themes= grows while workers are live (completion-only bar looked theme-serial).
                     $paint($identity, 'solidify', $solidifyDone + $compileDone);
@@ -320,6 +322,8 @@ final class ThemeLayoutEntitySolidifyCompilePipeline
                         'item' => $ready,
                         'job_dir' => $jobDir,
                         'owner_hash' => $identity->ownerHash(),
+                        'stdout' => '',
+                        'stderr' => '',
                     ];
                     $paint($identity, 'compile', $solidifyDone + $compileDone);
                 }
@@ -327,13 +331,27 @@ final class ThemeLayoutEntitySolidifyCompilePipeline
                 foreach ($running as $key => $state) {
                     $status = proc_get_status($state['proc']);
                     if (!empty($status['running'])) {
+                        // D-FW-28 批一缺陷C：逐 tick 排水两条 pipe——worker 输出
+                        // 超过 OS pipe buffer（Linux 64KB）后会在 write 上永久阻塞，
+                        // 而父进程在等它退出：死锁。对照 Upgrade.php 同款排水模式。
+                        // 不截断：solidify stdout 是 JSON payload（candidate_paths），
+                        // 头部截断会破坏解析并静默吞掉编译队列。
+                        $outChunk = stream_get_contents($state['pipes'][1]);
+                        if (is_string($outChunk) && $outChunk !== '') {
+                            $state['stdout'] = (string)($state['stdout'] ?? '') . $outChunk;
+                        }
+                        $errChunk = stream_get_contents($state['pipes'][2]);
+                        if (is_string($errChunk) && $errChunk !== '') {
+                            $state['stderr'] = (string)($state['stderr'] ?? '') . $errChunk;
+                        }
+                        $running[$key] = $state;
                         continue;
                     }
                     // proc_get_status() reaps the child; proc_close() then often returns -1.
                     // Always trust exitcode from the first non-running status snapshot.
                     $exit = array_key_exists('exitcode', $status) ? (int)$status['exitcode'] : -1;
-                    $stdout = stream_get_contents($state['pipes'][1]);
-                    $stderr = stream_get_contents($state['pipes'][2]);
+                    $stdout = (string)($state['stdout'] ?? '') . (string)stream_get_contents($state['pipes'][1]);
+                    $stderr = (string)($state['stderr'] ?? '') . (string)stream_get_contents($state['pipes'][2]);
                     foreach ([1, 2] as $fd) {
                         if (is_resource($state['pipes'][$fd])) {
                             fclose($state['pipes'][$fd]);

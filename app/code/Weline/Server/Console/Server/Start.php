@@ -2680,9 +2680,14 @@ class Start extends CommandAbstract
                 $livenessEvidence = null;
                 if ($this->masterControlEndpointPublished) {
                     try {
+                        // D-FW-27a 缺陷修补：$instanceFile 是 startMasterInBackground 的
+                        // 局部变量，本方法作用域内从未赋值——按实例名重建路径
+                        //（getRuntimeInstanceFile 是纯函数，与轮询循环内用法一致）。
                         $livenessEvidence = $this->detectStartupTimeoutLiveness(
                             $instanceName,
-                            $this->readBackgroundStartupData($instanceFile)
+                            $this->readBackgroundStartupData(
+                                $this->getRuntimeInstanceFile($instanceName)
+                            )
                         );
                     } catch (\Throwable) {
                         $livenessEvidence = null;
