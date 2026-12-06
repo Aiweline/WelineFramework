@@ -34,6 +34,8 @@ final class SiteBuilderWorkbenchQueryHandler
         'domainPurchaseStatus',
         'workspaceEvents',
         'generateVirtualTheme',
+        'modelOptions',
+        'setModel',
     ];
 
     public function __construct(
@@ -47,6 +49,7 @@ final class SiteBuilderWorkbenchQueryHandler
         private readonly DomainPurchaseWorkbenchService $domainPurchases,
         private readonly WebsiteAgentService $websiteAgent,
         private readonly Url $url,
+        private readonly AiModelOptionService $aiModelOptions,
     ) {
     }
 
@@ -92,6 +95,8 @@ final class SiteBuilderWorkbenchQueryHandler
                 'domainPurchaseStatus' => $this->domainPurchaseStatus($payload, $adminId),
                 'workspaceEvents' => $this->workspaceEvents($payload, $adminId),
                 'generateVirtualTheme' => $this->generateVirtualTheme($payload, $adminId),
+                'modelOptions' => $this->modelOptions($payload, $adminId),
+                'setModel' => $this->setModel($payload, $adminId),
             };
         } catch (\Throwable $throwable) {
             return $this->failure(trim($throwable->getMessage()) ?: (string)__('Site Builder 工作台操作失败'));
@@ -143,6 +148,14 @@ final class SiteBuilderWorkbenchQueryHandler
         $languages = $this->stringList($input['language_codes'] ?? []);
         if ($languages !== []) {
             $payload['language_codes'] = $languages;
+        }
+        if (\array_key_exists('ai_model_code', $input)) {
+            $modelCode = $this->aiModelOptions->normalizeCode($input['ai_model_code'] ?? '');
+            if ($modelCode === '') {
+                unset($payload[AiModelOptionService::SCOPE_KEY]);
+            } else {
+                $payload[AiModelOptionService::SCOPE_KEY] = $modelCode;
+            }
         }
         $payload['pending_plan_action'] = $revision ? 'revise' : 'generate';
         $payload['pending_plan_message'] = $message;
@@ -301,6 +314,10 @@ final class SiteBuilderWorkbenchQueryHandler
             'registrar_account_id' => $draft->getRegistrarAccountId(),
             'fake_mode' => !empty($payload['fake_mode']) ? 1 : 0,
         ];
+        $modelSource = \array_key_exists('ai_model_code', $input)
+            ? (string)($input['ai_model_code'] ?? '')
+            : (string)($payload[AiModelOptionService::SCOPE_KEY] ?? '');
+        $scope = $this->aiModelOptions->applyToScope($scope, $modelSource);
         $config = $this->providerWorkbench->buildWorkbenchConfig($providerCode, $adminId, null, $scope);
         $session = $this->sessions->createSession(
             $providerCode,
@@ -554,6 +571,43 @@ final class SiteBuilderWorkbenchQueryHandler
             ['event' => !empty($result['success']) ? 'done' : 'error', 'data' => ['success' => !empty($result['success']), 'message' => $message]],
         ];
         return $result;
+    }
+
+    /** @param array<string,mixed> $input @return array<string,mixed> */
+    private function modelOptions(array $input, int $adminId): array
+    {
+        $current = '';
+        $publicId = trim((string)($input['public_id'] ?? ''));
+        if ($publicId !== '') {
+            $session = $this->loadSession($input, $adminId);
+            if ($session !== null) {
+                $current = $this->aiModelOptions->readFromScope($session->getScopeArray());
+            }
+        }
+        $payload = $this->aiModelOptions->catalogPayload($current !== '' ? $current : null);
+        return ['success' => true] + $payload;
+    }
+
+    /** @param array<string,mixed> $input @return array<string,mixed> */
+    private function setModel(array $input, int $adminId): array
+    {
+        $session = $this->loadSession($input, $adminId);
+        if ($session === null) {
+            return $this->failure((string)__('会话不存在或无权限'));
+        }
+        $scope = $this->aiModelOptions->applyToScope(
+            $session->getScopeArray(),
+            (string)($input['ai_model_code'] ?? '')
+        );
+        if (!$this->sessions->replaceScope($session->getId(), $adminId, $scope)) {
+            return $this->failure((string)__('保存模型选择失败'));
+        }
+        $modelCode = $this->aiModelOptions->readFromScope($scope);
+        return [
+            'success' => true,
+            'ai_model_code' => $modelCode,
+            'model_label' => $this->aiModelOptions->labelFor($modelCode !== '' ? $modelCode : null),
+        ];
     }
 
     /** @param array<string,mixed> $input */

@@ -180,6 +180,8 @@ class WebsiteAgentService
                 $websiteModel->save();
                 $emit('progress', ['message' => __('已根据描述设置站点名称'), 'progress' => 55]);
             }
+            // AI 建站标记：EAV is_ai_created=1（聊天智能体据此判定可继续协助修改；内部已兜底不抛）
+            ObjectManager::getInstance(WebsiteAgentContextService::class)->markAiCreated($websiteId);
         }
 
         // 4. 等待 DNS 解析生效后申请 HTTPS（异步解析由 Cron 处理，这里主动触发一次解析检查）

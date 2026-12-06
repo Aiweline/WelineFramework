@@ -26,6 +26,13 @@ class SetupUpgradeSchedulerMaintenance implements ObserverInterface
         if (self::$hasMaintained) {
             return;
         }
+        // 桌面 APP 等嵌入式运行时设置 WELINE_DISABLE_CRON=1：
+        // 跳过系统 crontab 安装与任务收集——首次启动写用户 crontab 可能挂起/需权限，
+        // 且 cron 进程会与 setup:upgrade 争用 sqlite（database is locked）。
+        $disableCron = getenv('WELINE_DISABLE_CRON');
+        if ($disableCron !== false && $disableCron !== '' && $disableCron !== '0') {
+            return;
+        }
         self::$hasMaintained = true;
 
         RegistryProgress::run(function (): void {

@@ -1,3 +1,4 @@
+/* Weline UI source: css/agent-admin.css */
 /* Weline UI source: css/agent-admin.css — 智能体后台管理页 */
 @layer page {
     .w-agent-admin {
@@ -228,6 +229,8 @@
         border-radius: var(--weline-radius-sm);
         background: var(--weline-theme-surface-muted);
         color: var(--weline-theme-text);
+        /* 长无空格串（类名/文件路径）窄列可断行——否则溢出与邻列视觉碰撞（BUG-306） */
+        overflow-wrap: anywhere;
     }
 
     .w-agent-filters {
@@ -235,6 +238,14 @@
         grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
         gap: var(--weline-space-3);
         align-items: end;
+    }
+
+    /* 表单网格：与筛选栏同栅格但对齐起点——end 对齐会把带 hint 文本的字段顶高（BUG-50 调度表单 cron 错位） */
+    .w-agent-form-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+        gap: var(--weline-space-3);
+        align-items: start;
     }
 
     .w-agent-chat-layout {
@@ -494,8 +505,40 @@
     }
     /* 实心主按钮（页头「新建调度」、空态「创建第一条调度」）：
        品牌蓝底上文字必须落在 on-primary 语义 token，缺 token 时回落到前台色盘，
-       再缺则白色，避免文字与底色同化导致标签不可读。 */
-    .w-agent-admin .w-button {
+       再缺则白色，避免文字与底色同化导致标签不可读。
+       注意：仅限无 data-variant/data-tone 的实心按钮——outline/soft/neutral 等变体
+       在 foundation 里有自己的配色（如 outline=透明底+品牌色文字），若不加排除，
+       本规则的高优先级会把变体按钮文字压成白色，在透明底上完全不可读。 */
+    .w-agent-admin .w-button:not([data-variant]):not([data-tone]) {
         color: var(--weline-theme-on-primary, var(--color-on-primary, white));
     }
+
+    /* BUG-269 移动端 tap target 补偿
+       实证（2026-12-02 R156）：后台 9 个列表/监控页 390 断点按钮高度分布
+       33 钮中 31 个正好 32px（data-size=sm，token --weline-control-height-sm=2rem），
+       低于移动端指尖可达性下限（36px 务实线/44px HIG）——管理员手机巡检告警、
+       审批处置、调度启停全是高误触成本操作。
+       补偿策略：
+       - sm 档 32→36px：操作列密度保留（36 是指尖下限务实线，44 会撑爆表格行高）；
+       - 默认档 40px 已达下限不补；lg 48 天然合规；
+       - icon-only 同步抬到 36px（操作列「查看/删除」图标钮同病灶）；
+       - 闸内双条件：≤640px 断点 + 粗指针（pointer:coarse）——桌面窄窗鼠标操作不受影响。
+       层序说明：@layer page 晚于 components 层，特异度（0,2,0）加层序双保险
+       压过 button.css 的 .w-button[data-size]（0,2,0）。 */
+    @media (max-width: 640px) and (pointer: coarse) {
+        .w-agent-admin .w-button[data-size="sm"],
+        .w-agent-admin button[data-size="sm"] {
+            min-block-size: 36px;
+        }
+        .w-agent-admin .w-button[data-icon-only="true"] {
+            min-block-size: 36px;
+            min-inline-size: 36px;
+        }
+        /* BUG-269 补刀：BUG-47 确认门 waa-box 取消/确定钮实测 32px 同病灶——
+           审批/删除高危决策点误触成本最高，一并抬到 36px 指尖下限 */
+        .waa-box button {
+            min-block-size: 36px;
+        }
+    }
 }
+

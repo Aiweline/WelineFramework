@@ -56,6 +56,41 @@ class AgentDeliverable extends Model
     #[Col('mediumtext', comment: '内容/摘要')]
     public const schema_fields_CONTENT = 'content';
 
+    #[Col('text', comment: '标签 JSON：[{"label":"已发布","severity":"info"}]；severity=critical/high/medium/low/info')]
+    public const schema_fields_TAGS = 'tags';
+
+    // 2026-12-04 R269：来源会话持久化列——此前 session_id 只在 list/detail 读时
+    // 经 attachSessionRefs 动态回填（不落库），产物一旦离开当次查询就失去「谁产出的」。
+    // 改为登记时解析并持久化，发布/追责/回访会话不再依赖实时 join（也避免来源会话
+    // 被归档/删除后彻底失联）。0=未解析到（manual/无来源）。
+    #[Col('int', nullable: false, default: 0, comment: '来源会话ID（登记时解析并持久化；0=未解析到）')]
+    public const schema_fields_SESSION_ID = 'session_id';
+
+    // 2026-12-04 R271（用户反馈「@ 后不知道在不在发布、成没成功」）：
+    // 发布派单是一个异步任务，用户必须能在产物上直接看到「派单中→发布中→已发布/失败」。
+    // 记录当前发布任务 id + 发布状态机（idle/dispatched/running/published/failed），
+    // 由服务端在任务终态时权威回写，不依赖角色自觉调用 set_status。
+    #[Col('int', nullable: false, default: 0, comment: '当前发布任务ID（0=无发布任务）')]
+    public const schema_fields_PUBLISH_TASK_ID = 'publish_task_id';
+
+    #[Col('varchar', 20, nullable: false, default: 'idle', comment: '发布状态：idle/dispatched/running/published/failed')]
+    public const schema_fields_PUBLISH_STATE = 'publish_state';
+
+    #[Col('text', comment: '发布结果说明（成功=线上链接；失败=原因）')]
+    public const schema_fields_PUBLISH_NOTE = 'publish_note';
+
+    // 2026-12-04 R275（用户：「发布成功或者失败有问题，需要真的检测验证」）：
+    // 任务 done ≠ 产物真上线（角色可能纸面完工）。服务端在终态后对回执 URL
+    // 做真实 HTTP 探测，核验结论独立四态落库——publish_state 不再单独充当
+    // 「真发布」依据：confirmed=探测 2xx/3xx 真可访问；blocked=平台拦爬虫
+    // （401/403，证据不足不下定论）；failed=404/410/超时/无回执URL（纸面完工存疑）；
+    // unverified=无可核验证据。
+    #[Col('varchar', 20, nullable: false, default: 'none', comment: '发布核验：none/confirmed/blocked/failed/unverified')]
+    public const schema_fields_PUBLISH_VERIFY = 'publish_verify';
+
+    #[Col('text', comment: '发布核验说明（探测 URL/状态码/判据）')]
+    public const schema_fields_PUBLISH_VERIFY_NOTE = 'publish_verify_note';
+
     #[Col('int', comment: '创建时间')]
     public const schema_fields_CREATED_TIME = 'created_time';
 
@@ -84,6 +119,23 @@ class AgentDeliverable extends Model
 
     public const ORIGIN_SESSION = 'session';
     public const ORIGIN_FLOW = 'flow';
+
+    // 发布状态机（R271）：idle=未派单 / dispatched=已派单 / running=发布执行中 /
+    // published=发布成功 / failed=发布失败（失败原因见 publish_note）
+    public const PUBLISH_IDLE = 'idle';
+    public const PUBLISH_DISPATCHED = 'dispatched';
+    public const PUBLISH_RUNNING = 'running';
+    public const PUBLISH_PUBLISHED = 'published';
+    public const PUBLISH_FAILED = 'failed';
+
+    // 发布核验态（R275）：none=未核验 / confirmed=探测证实可访问 /
+    // blocked=平台反爬拦探测（证据不足） / failed=探测证实不可访问或无回执 /
+    // unverified=无可核验证据
+    public const VERIFY_NONE = 'none';
+    public const VERIFY_CONFIRMED = 'confirmed';
+    public const VERIFY_BLOCKED = 'blocked';
+    public const VERIFY_FAILED = 'failed';
+    public const VERIFY_UNVERIFIED = 'unverified';
 
     public function _init(): void
     {

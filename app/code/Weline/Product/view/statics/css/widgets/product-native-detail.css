@@ -375,10 +375,16 @@
 }
 .product-native-detail__price-label { color: var(--color-text-secondary); font-size: var(--token-size-13px); }
 .product-native-detail__price,
-.product-native-detail__buybox-price {
+.product-native-detail__buybox-price,
+.product-native-detail__sticky-purchase-price {
     color: var(--amz-price, var(--color-primary));
     font-weight: 400;
     line-height: 1;
+    /* 价格数字等宽对齐 + 数字串永不断行/不断字距（D-P1-10 修复）：
+       tabular-nums 让 0-9 同宽，serif 数字骨架与整站中文宋体感一致。 */
+    font-family: var(--weline-font-serif, var(--font-family-base, serif));
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 .product-native-detail__price-symbol { font-size: var(--token-size-14px); vertical-align: top; margin-right: var(--border-width-thin); }
 .product-native-detail__price-whole { font-size: var(--control-height-xs); }
@@ -388,6 +394,8 @@
     text-decoration: line-through;
     font-size: var(--token-size-14px);
     margin-inline-start: var(--size-scrollbar);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 .product-native-detail__price-original .product-native-detail__price-symbol,
 .product-native-detail__price-original-whole,

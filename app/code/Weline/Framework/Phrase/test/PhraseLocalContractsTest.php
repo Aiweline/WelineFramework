@@ -73,12 +73,9 @@ private function assert_PersistentWorkerForbidsWholeLocaleInclude_testLoadLocale
     self::assertStringContainsString('phrase_include_locale_php_skipped', $src);
     self::assertStringContainsString('persistent_worker_no_whole_locale_include', $src);
     self::assertStringContainsString('loadLocaleAreaBagsForWorker', $src);
-    self::assertStringContainsString('loadMerged($lang, null, false)', $src);
-    $gatePos = \strpos($src, 'persistent_worker_no_whole_locale_include');
-    $includePos = \strpos($src, '(array)include $words_file');
-    self::assertNotFalse($gatePos);
-    self::assertNotFalse($includePos);
-    self::assertLessThan($includePos, $gatePos, 'Hard gate must precede locale.php include');
+    self::assertStringContainsString('loadMerged($lang)', $src);
+    // BUG-253：union 全退役——legacy 整袋直读块必须不存在。
+    self::assertStringNotContainsString('(array)include $words_file', $src);
     if (!\preg_match('/private static function loadLocaleAreaBagsForWorker\(.*?^\s{4}\}/ms', $src, $workerLoad)) {
         self::fail('loadLocaleAreaBagsForWorker not found');
     }

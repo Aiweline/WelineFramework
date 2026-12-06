@@ -249,6 +249,12 @@ class ProjectKnowledgeService
         $len = max(1, mb_strlen($content));
         $score = 0.0;
         foreach ($queryTerms as $term => $qtf) {
+            // BUG-365（2026-12-04）：tokenize 以词为数组键，纯数字 token（如查询
+            // 里的「2026」）被 PHP 自动转 int 键——mb_substr_count/mb_stripos 收
+            // int needle 直接 TypeError，知识库检索整条「异常降级」。
+            // extractKeywords() 调用点已有同款 strval 修复（line ~304），本处与
+            // buildIdf 是漏网路径。源头统一转 string，与 $idf 键访问保持一致。
+            $term = (string)$term;
             $tf = mb_substr_count($content, $term);
             if ($tf <= 0) {
                 continue;
@@ -263,6 +269,8 @@ class ProjectKnowledgeService
         $n = max(1, count($chunks));
         $idf = [];
         foreach ($queryTerms as $term => $_) {
+            // BUG-365：同 sparseScore——纯数字 token int 键 TypeError 修复
+            $term = (string)$term;
             $df = 0;
             foreach ($chunks as $chunk) {
                 if (mb_stripos((string)$chunk['content'] . ' ' . (string)$chunk['title'], $term) !== false) {
@@ -335,7 +343,13 @@ class ProjectKnowledgeService
             if (!$model) {
                 return null;
             }
-            $provider = ObjectManager::getInstance(ProviderRuntimeInterface::class)->getProvider($model);
+            // BUG-101 类型契约修复（2026-11-30）：ProviderRuntime 边界签名是
+            // Api\AiModel 快照（数据容器），此处此前直传 Model\AiModel ORM 实体——
+            // 硬 TypeError 被外层静默 catch 吞掉，embedding 自始从未生成过
+            // （生产实证 38 chunks embedding 全 NULL，稠密检索腿全死、纯稀疏裸奔）。
+            // ORM getData() 行数组与快照字段同源（model_code/supplier），fromArray 直通。
+            $snapshot = \Weline\Ai\Api\AiModel::fromArray((array)$model->getData());
+            $provider = ObjectManager::getInstance(ProviderRuntimeInterface::class)->getProvider($snapshot);
             $resp = $provider->generate($model, '', ['input' => mb_substr($text, 0, 8000)]);
             $vec = $resp['data'][0]['embedding'] ?? $resp['embedding'] ?? null;
             if (!is_array($vec) || $vec === []) {
@@ -355,6 +369,8 @@ class ProjectKnowledgeService
             $rows = $rows->reset()
                 ->where(AiModel::schema_fields_PRIMARY_MODALITY, AiModel::PRIMARY_MODALITY_EMBEDDING)
                 ->where(AiModel::schema_fields_STATUS, AiModel::STATUS_ACTIVE)
+                // BUG-329（2026-12-03）：合取 is_active——停用语义在 is_active
+                ->where(AiModel::schema_fields_IS_ACTIVE, 1)
                 ->limit(1)
                 ->select()->fetchArray();
             if (!is_array($rows)) {

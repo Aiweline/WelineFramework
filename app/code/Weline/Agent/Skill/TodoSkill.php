@@ -37,7 +37,7 @@ class TodoSkill implements SkillInterface
 
     public function getDescription(): string
     {
-        return '管理本会话任务清单：todo.write 全量替换 [{content,status}]，todo.read 读取当前清单；多步任务先拆解列出，每完成一步更新状态';
+        return '管理本会话任务清单：todo.write 全量替换 [{content,status}]，todo.read 读取当前清单；多步任务先拆解列出。注意：不要每完成一个小步骤就重写清单——只有当一个子任务整体完成或关键阶段达成时才更新（BUG-218：频繁记账会大量消耗工具迭代预算）';
     }
 
     public function getCategory(): string
@@ -64,6 +64,18 @@ class TodoSkill implements SkillInterface
                 ],
             ],
         ];
+    }
+
+    /**
+     * per-code schema 收窄（BUG-147）：todo.read 无参数——暴露 todos 写参数
+     * 会让模型读清单时也编造载荷白烧 wire；todo.write 用完整 schema。
+     */
+    public function getParametersForCode(string $code): array
+    {
+        if ($code === 'todo.read') {
+            return ['type' => 'object', 'properties' => new \stdClass()];
+        }
+        return $this->getParameters();
     }
 
     public function getPermissionRequired(): array
@@ -114,6 +126,15 @@ class TodoSkill implements SkillInterface
 
     private function write(mixed $todos, SkillContext $context): SkillResult
     {
+        // 宽容解析（2026-11-28 run#81 实证）：弱模型/免费渠道常把数组序列化成
+        // JSON 字符串塞进 todos 参数（「todos 必须是数组」错误循环烧迭代）——
+        // schema 层的严格不该变成模型层的陷阱，字符串合法 JSON 则解数组后继续
+        if (is_string($todos)) {
+            $decoded = json_decode(trim($todos), true);
+            if (is_array($decoded)) {
+                $todos = $decoded;
+            }
+        }
         if (!is_array($todos)) {
             return SkillResult::error('todos 必须是数组');
         }
@@ -141,7 +162,12 @@ class TodoSkill implements SkillInterface
 
         $done = count(array_filter($items, fn($t) => $t['status'] === 'completed'));
         $doing = count(array_filter($items, fn($t) => $t['status'] === 'in_progress'));
-        $summary = "任务清单已更新：共 " . count($items) . " 项，进行中 {$doing}，已完成 {$done}。继续按清单推进，每完成一步用 todo.write 更新状态。";
+        // BUG-218（2026-12-01 R108）：回执原文「每完成一步用 todo.write 更新状态」
+        // 是迭代烧穿直接教唆者——模型照做后 30 迭代预算被 todo 维护吃掉 2/3
+        // （flow49 n1 实证 21/30 迭代纯记账，真正干活只剩 ~9 次）。里程碑语义：
+        // 子任务全部完成或关键阶段才更新，常规小步直接推进下一个动作。
+        $summary = "任务清单已更新：共 " . count($items) . " 项，进行中 {$doing}，已完成 {$done}。"
+            . "继续按清单推进——注意：不要每完成一个小步骤就重写清单，只有当一个子任务整体完成或关键阶段达成时才需要再次 todo.write。";
 
         return SkillResult::success([
             'todos' => $items,

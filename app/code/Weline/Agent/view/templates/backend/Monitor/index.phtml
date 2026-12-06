@@ -15,9 +15,66 @@ $byRole = is_array($by_role ?? null) ? $by_role : [];
 $byModel = is_array($by_model ?? null) ? $by_model : [];
 $ts = is_array($timeseries ?? null) ? $timeseries : [];
 $traces = is_array($traces ?? null) ? $traces : [];
+$legErrors = is_array($leg_errors ?? null) ? $leg_errors : [];
 $days = (int)($days ?? 30);
+// BUG-282：traces 钻取链——筛选态与可选集。
+$traceFilters = is_array($trace_filters ?? null) ? $trace_filters : ['project_id' => 0, 'role_id' => 0, 'kind' => ''];
+$traceProjectId = (int)($traceFilters['project_id'] ?? 0);
+$traceRoleId = (int)($traceFilters['role_id'] ?? 0);
+$traceKind = trim((string)($traceFilters['kind'] ?? ''));
+$traceFilterActive = $traceProjectId > 0 || $traceRoleId > 0 || $traceKind !== '';
+$projectOptions = is_array($project_options ?? null) ? $project_options : [];
+$roleOptions = is_array($role_options ?? null) ? $role_options : [];
+
+// BUG-280：kind/status 裸英文机器码直出是阅读断层——中文化映射（title 保留机器码，同 BUG-277/279 立法同族）。
+$traceKindLabels = [
+    'llm_call' => __('LLM 调用'),
+    'trajectory' => __('轨迹事件'),
+    'tool_call' => __('工具调用'),
+];
+$traceStatusLabels = [
+    'success' => __('成功'),
+    'failed' => __('失败'),
+    'done' => __('完成'),
+    'error' => __('错误'),
+];
+// 腿名人性化：监控腿失败告示里 leg 是机器键，直出对管理员无意义。
+$legLabels = [
+    'reap_stale_tasks' => __('僵尸任务回收'),
+    'usage_rows' => __('LLM 用量轨迹腿'),
+    'trajectory_rows' => __('轨迹事件腿'),
+    'tool_call_rows' => __('工具调用腿'),
+    'monitor_alert_track' => __('告警记录'),
+    'has_alert_today' => __('今日告警查重'),
+    'project_names' => __('项目名称映射'),
+    'role_names' => __('角色名称映射'),
+];
+$fmtLegName = static function (string $leg) use ($legLabels): string {
+    if (isset($legLabels[$leg])) {
+        return (string)$legLabels[$leg];
+    }
+    foreach (['count_rows' => __('计数查询'), 'count_rows_since' => __('今日计数'), 'count_trajectory_since' => __('今日轨迹计数')] as $prefix => $label) {
+        if (str_starts_with($leg, $prefix . ':')) {
+            return (string)$label;
+        }
+    }
+    return $leg;
+};
 
 $num = static fn(mixed $v): string => number_format((float)$v, $v == (int)$v ? 0 : 2);
+// BUG-332（2026-12-03 R208）：成本货币符号 canon 为 USD（厂商价格单 currency:USD
+// 全谱系+账户表 currency 全 USD 实证），面板历史遗留 ¥ 误导——成本 100× 感知错误。
+// 精度阶梯：免费层微调成本常在分位以下（$0.00184 这类），两位小数恒显 0.00 等于零信息。
+$costNum = static function (mixed $v): string {
+    $c = (float)$v;
+    if ($c <= 0) {
+        return '0';
+    }
+    if ($c < 0.01) {
+        return rtrim(rtrim(number_format($c, 6, '.', ''), '0'), '.');
+    }
+    return number_format($c, 2, '.', '');
+};
 $maxCost = 0.0;
 foreach ($ts as $t) { $maxCost = max($maxCost, (float)($t['cost'] ?? 0)); }
 $maxTokens = 0;
@@ -47,12 +104,16 @@ if ($tsCount > 0) {
         $tsCostPts .= ($i === 0 ? 'M' : 'L') . round($x, 1) . ',' . round($yCost, 1) . ' ';
         $bw = max(2, $stepX * 0.5);
         $bh = $padT + $plotH - $yCost;
-        $tsBars .= '<rect x="' . round($x - $bw / 2, 1) . '" y="' . round($yCost, 1) . '" width="' . round($bw, 1) . '" height="' . round(max(0, $bh), 1) . '" fill="var(--weline-theme-primary)" opacity="0.18"><title>' . $escape((string)$t['date']) . ' ¥' . $num($cost) . '</title></rect>';
+        $tsBars .= '<rect x="' . round($x - $bw / 2, 1) . '" y="' . round($yCost, 1) . '" width="' . round($bw, 1) . '" height="' . round(max(0, $bh), 1) . '" fill="var(--weline-theme-primary)" opacity="0.18"><title>' . $escape((string)$t['date']) . ' $' . $costNum($cost) . '</title></rect>';
         $i++;
     }
 }
 ?>
-<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)">
+<?php
+// BUG-64：@static 资产 immutable(max-age=1y) 而 URL 无版本指纹——文件修复后回访用户仍拿旧字节。
+$agentAdminCssV = (string)(@filemtime(BP . DS . 'app' . DS . 'code' . DS . 'Weline' . DS . 'Theme' . DS . 'view' . DS . 'statics' . DS . 'ui' . DS . 'pages' . DS . 'weline-agent-admin.css') ?: '1');
+?>
+<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)?v=<?= htmlspecialchars($agentAdminCssV, ENT_QUOTES, 'UTF-8') ?>">
 
 <section class="w-agent-admin">
     <header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between">
@@ -68,13 +129,48 @@ if ($tsCount > 0) {
 
     <template>Weline_Component::message.phtml</template>
 
+    <?php if (!empty($legErrors)): ?>
+    <article class="w-card" style="border-color:var(--weline-theme-warning,#d97706)">
+        <div class="w-card__body w-stack" data-gap="sm">
+            <h2 class="w-agent-admin__kicker"><?= $escape(__('⚠ 部分数据源查询失败，以下数据可能不完整')) ?></h2>
+            <ul style="margin:0;padding-left:1.2rem">
+                <?php foreach ($legErrors as $legKey => $legMessage): ?>
+                <li>
+                    <strong><?= $escape($fmtLegName((string)$legKey)) ?></strong>
+                    <small style="color:var(--weline-theme-text-muted)"><?= $escape(mb_substr((string)$legMessage, 0, 120)) ?></small>
+                </li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    </article>
+    <?php endif; ?>
+
     <?php if (!empty($alerts)): ?>
     <article class="w-card">
         <div class="w-card__body w-stack" data-gap="sm">
             <h2 class="w-agent-admin__kicker"><?= $escape(__('⚠ 活跃告警')) ?></h2>
             <ul style="margin:0;padding-left:1.2rem">
                 <?php foreach ($alerts as $a): ?>
-                <li><?= $escape((string)($a['summary'] ?? '')) ?> <small style="color:var(--weline-theme-text-muted)"><?= $escape(date('H:i', (int)($a['at'] ?? time()))) ?></small></li>
+                <?php
+                // BUG-282：告警钻取链——按类型生成 traces 过滤深链（纯文本告警=死路）。
+                $alertType = (string)($a['type'] ?? '');
+                $alertPid = (int)($a['project_id'] ?? 0);
+                $drillQuery = null;
+                if ($alertType === 'daily_cost' || $alertType === 'failure_rate') {
+                    $drillQuery = ['kind' => 'llm_call'];
+                } elseif ($alertType === 'project_overtime' && $alertPid > 0) {
+                    $drillQuery = ['project_id' => $alertPid];
+                } elseif ($alertType === 'patrol_deep') {
+                    $drillQuery = ['kind' => 'patrol_deep'];
+                }
+                ?>
+                <li>
+                    <?= $escape((string)($a['summary'] ?? '')) ?>
+                    <small style="color:var(--weline-theme-text-muted)"><?= $escape(date('H:i', (int)($a['at'] ?? time()))) ?></small>
+                    <?php if ($drillQuery !== null): ?>
+                    <a class="w-agent-alert-drill" href="?<?= $escape(http_build_query(['days' => $days] + $drillQuery)) ?>#agent-traces"><?= $escape(__('查看相关轨迹 »')) ?></a>
+                    <?php endif; ?>
+                </li>
                 <?php endforeach; ?>
             </ul>
         </div>
@@ -93,7 +189,7 @@ if ($tsCount > 0) {
     <div class="w-agent-admin__stats">
         <div class="w-agent-stat"><div class="w-agent-stat__icon">🧠</div><div><span class="w-agent-stat__value"><?= $num($usageToday['total_tokens'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日 tokens（估算）')) ?></span></div></div>
         <div class="w-agent-stat"><div class="w-agent-stat__icon">📞</div><div><span class="w-agent-stat__value"><?= (int)($usageToday['calls'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日 LLM 调用')) ?> · <?= $num($usageToday['failure_rate'] ?? 0) ?>% <?= $escape(__('失败')) ?></span></div></div>
-        <div class="w-agent-stat"><div class="w-agent-stat__icon">💰</div><div><span class="w-agent-stat__value">¥<?= $num($usageToday['cost'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日成本')) ?></span></div></div>
+        <div class="w-agent-stat"><div class="w-agent-stat__icon">💰</div><div><span class="w-agent-stat__value">$<?= $costNum($usageToday['cost'] ?? 0) ?></span><span class="w-agent-stat__label"><?= $escape(__('今日成本')) ?></span></div></div>
         <div class="w-agent-stat"><div class="w-agent-stat__icon">⏱️</div><div><span class="w-agent-stat__value"><?= (int)round(((int)($usageToday['avg_duration_ms'] ?? 0)) / 1000) ?>s</span><span class="w-agent-stat__label"><?= $escape(__('今日平均耗时/次')) ?></span></div></div>
     </div>
 
@@ -107,7 +203,7 @@ if ($tsCount > 0) {
                 <?php foreach ($ts as $t):
                     $h = $maxCost > 0 ? max(2, (int)round(((float)$t['cost']) / $maxCost * 120)) : 2;
                 ?>
-                <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0" title="<?= $escape($t['date']) ?>: <?= $num($t['calls']) ?> <?= $escape(__('次')) ?> / <?= $num($t['total_tokens']) ?> tok / ¥<?= $num($t['cost']) ?>">
+                <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0" title="<?= $escape($t['date']) ?>: <?= $num($t['calls']) ?> <?= $escape(__('次')) ?> / <?= $num($t['total_tokens']) ?> tok / $<?= $costNum($t['cost']) ?>">
                     <div style="width:100%;height:<?= $h ?>px;background:var(--weline-theme-primary);border-radius:3px 3px 0 0;opacity:.85"></div>
                     <small style="color:var(--weline-theme-text-muted);font-size:10px"><?= $escape(substr((string)$t['date'], 5)) ?></small>
                 </div>
@@ -123,7 +219,7 @@ if ($tsCount > 0) {
                 <?php if ($tsCount > 0): ?>
                 <text x="<?= $padL ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-primary)">— <?= $escape(__('tokens')) ?> (<?= $num($maxTokens) ?>)</text>
                 <text x="<?= $padL + 90 ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-warning, #d97706)">- - <?= $escape(__('调用')) ?> (<?= $num($maxCalls) ?>)</text>
-                <text x="<?= $padL + 170 ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-success, #059669)">·· <?= $escape(__('成本')) ?> (¥<?= $num($maxCost) ?>)</text>
+                <text x="<?= $padL + 170 ?>" y="<?= $padT - 2 ?>" font-size="10" fill="var(--weline-theme-success, #059669)">·· <?= $escape(__('成本')) ?> ($<?= $costNum($maxCost) ?>)</text>
                 <?php endif; ?>
             </svg>
             <p class="w-agent-admin__kicker"><?= $escape(__('实线=tokens · 虚线=调用次数 · 点线=成本 · 底纹=成本柱')) ?></p>
@@ -148,7 +244,7 @@ if ($tsCount > 0) {
                             <td><?= (int)$r['calls'] ?></td>
                             <td><?= $num($r['failure_rate'] ?? 0) ?>%</td>
                             <td><?= $num($r['total_tokens'] ?? 0) ?></td>
-                            <td>¥<?= $num($r['cost'] ?? 0) ?></td>
+                            <td>$<?= $costNum($r['cost'] ?? 0) ?></td>
                             <td><?= (int)($r['actual_minutes'] ?? 0) ?></td>
                             <td><?= (int)($r['overtime_minutes'] ?? 0) ?></td>
                             <td><?= (int)($r['trajectory_events'] ?? 0) ?></td>
@@ -174,7 +270,7 @@ if ($tsCount > 0) {
                                 <td><?= $escape((string)$r['role_name']) ?></td>
                                 <td><?= (int)$r['calls'] ?></td>
                                 <td><?= $num($r['total_tokens'] ?? 0) ?></td>
-                                <td>¥<?= $num($r['cost'] ?? 0) ?></td>
+                                <td>$<?= $costNum($r['cost'] ?? 0) ?></td>
                                 <td><?= (int)($r['actual_minutes'] ?? 0) ?><?= $escape(__('分')) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -196,10 +292,10 @@ if ($tsCount > 0) {
                             <tr>
                                 <td><?= $escape((string)$r['model_code']) ?></td>
                                 <td><?= $escape((string)$r['supplier']) ?></td>
-                                <td><?= (int)$r['calls'] ?></td>
+                                <td><?= (int)$r['calls'] ?><?php if ((int)($r['circuit_skips'] ?? 0) > 0): ?> <small style="color:var(--weline-theme-text-muted)" title="<?= $escape(__('熔断保护性短路未触达供应商，不计入失败率')) ?>">(<?= $escape(__('熔断')) ?> <?= (int)$r['circuit_skips'] ?>)</small><?php endif; ?></td>
                                 <td><?= $num($r['failure_rate'] ?? 0) ?>%</td>
                                 <td><?= $num($r['total_tokens'] ?? 0) ?></td>
-                                <td>¥<?= $num($r['cost'] ?? 0) ?></td>
+                                <td>$<?= $costNum($r['cost'] ?? 0) ?></td>
                             </tr>
                         <?php endforeach; ?>
                         <?php if (empty($byModel)): ?><tr><td colspan="6"><?= $escape(__('暂无数据')) ?></td></tr><?php endif; ?>
@@ -210,9 +306,50 @@ if ($tsCount > 0) {
         </article>
     </div>
 
-    <article class="w-card">
+    <article class="w-card" id="agent-traces">
         <div class="w-card__body w-stack" data-gap="md">
             <h2><?= $escape(__('调用轨迹（最近 50 条）')) ?></h2>
+            <?php // BUG-282：traces 钻取链——后端过滤能力接通 UI（SQL 下沉语义=符合条件的最近 50 条）。 ?>
+            <form class="w-agent-filters" method="get" action="">
+                <input type="hidden" name="days" value="<?= $days ?>">
+                <div class="w-field">
+                    <label class="w-field__label" for="agent-tr-project"><?= $escape(__('项目')) ?></label>
+                    <select class="w-select" id="agent-tr-project" name="project_id">
+                        <option value="0"><?= $escape(__('全部项目')) ?></option>
+                        <?php foreach ($projectOptions as $pid => $pname): ?>
+                            <option value="<?= (int)$pid ?>" <?= $traceProjectId === (int)$pid ? 'selected' : '' ?>><?= $escape((string)$pname) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="w-field">
+                    <label class="w-field__label" for="agent-tr-role"><?= $escape(__('角色')) ?></label>
+                    <select class="w-select" id="agent-tr-role" name="role_id">
+                        <option value="0"><?= $escape(__('全部角色')) ?></option>
+                        <?php foreach ($roleOptions as $rid => $rname): ?>
+                            <option value="<?= (int)$rid ?>" <?= $traceRoleId === (int)$rid ? 'selected' : '' ?>><?= $escape((string)$rname) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="w-field">
+                    <label class="w-field__label" for="agent-tr-kind"><?= $escape(__('类型')) ?></label>
+                    <select class="w-select" id="agent-tr-kind" name="kind">
+                        <option value=""><?= $escape(__('全部类型')) ?></option>
+                        <?php foreach ($traceKindLabels as $kindValue => $kindLabel): ?>
+                            <option value="<?= $escape((string)$kindValue) ?>" <?= $traceKind === (string)$kindValue ? 'selected' : '' ?>><?= $escape((string)$kindLabel) ?></option>
+                        <?php endforeach; ?>
+                        <?php foreach (['patrol_deep' => __('巡检深转'), 'monitor_alert' => __('监控告警')] as $kindValue => $kindLabel): ?>
+                            <option value="<?= $escape((string)$kindValue) ?>" <?= $traceKind === (string)$kindValue ? 'selected' : '' ?>><?= $escape((string)$kindLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <button type="submit" class="w-button"><?= $escape(__('筛选')) ?></button>
+                <?php if ($traceFilterActive): ?>
+                <a class="w-button" href="?days=<?= $days ?>#agent-traces"><?= $escape(__('清除筛选')) ?></a>
+                <?php endif; ?>
+            </form>
+            <?php if ($traceFilterActive): ?>
+            <p class="w-agent-admin__kicker"><?= $escape(__('筛选生效中：仅显示符合条件的最近 50 条轨迹')) ?></p>
+            <?php endif; ?>
             <div class="w-agent-table-wrap">
                 <table class="w-agent-table">
                     <thead><tr>
@@ -224,17 +361,19 @@ if ($tsCount > 0) {
                     <?php foreach ($traces as $t): ?>
                         <tr>
                             <td><small><?= $escape(date('m-d H:i:s', (int)$t['at'])) ?></small></td>
-                            <td><?= $escape((string)$t['kind']) ?></td>
+                            <?php $traceKind = (string)$t['kind']; ?>
+                            <td><span title="<?= $escape($traceKind) ?>"><?= $escape((string)($traceKindLabels[$traceKind] ?? $traceKind)) ?></span></td>
                             <td><?= (int)$t['project_id'] ?: '—' ?></td>
                             <td><?= $escape((string)($t['model_code'] !== '' ? $t['model_code'] : ($t['event_kind'] ?? $t['ref_type']))) ?></td>
                             <td><?= (int)($t['total_tokens'] ?? 0) ?: '—' ?></td>
-                            <td><?= (float)($t['cost'] ?? 0) > 0 ? '¥' . $num($t['cost']) : '—' ?></td>
+                            <td><?= (float)($t['cost'] ?? 0) > 0 ? '$' . $costNum($t['cost']) : '—' ?></td>
                             <td><?= (int)($t['duration_ms'] ?? 0) > 0 ? ((int)$t['duration_ms']) . 'ms' : '—' ?></td>
-                            <td><?= $escape((string)$t['status']) ?></td>
+                            <?php $traceStatus = (string)$t['status']; ?>
+                            <td><span title="<?= $escape($traceStatus) ?>"><?= $escape((string)($traceStatusLabels[$traceStatus] ?? $traceStatus)) ?></span></td>
                             <td><small><?= $escape(mb_substr((string)$t['summary'], 0, 80)) ?></small></td>
                         </tr>
                     <?php endforeach; ?>
-                    <?php if (empty($traces)): ?><tr><td colspan="9"><?= $escape(__('暂无轨迹')) ?></td></tr><?php endif; ?>
+                    <?php if (empty($traces)): ?><tr><td colspan="9"><?= $escape($traceFilterActive ? __('筛选条件下暂无轨迹——可调整筛选或清除后查看全部') : __('暂无轨迹')) ?></td></tr><?php endif; ?>
                     </tbody>
                 </table>
             </div>

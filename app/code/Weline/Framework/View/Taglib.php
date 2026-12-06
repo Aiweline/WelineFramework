@@ -736,6 +736,9 @@ class Taglib
             return null;
         }
         if (str_starts_with($paramsExpr, '[')) {
+            if (!$this->isSafeLiteralExpression($paramsExpr)) {
+                return null;
+            }
             try {
                 /** @var mixed $value */
                 $value = eval('return ' . $paramsExpr . ';');
@@ -757,6 +760,137 @@ class Taglib
         parse_str(str_replace('&amp;', '&', $normalized), $out);
 
         return is_array($out) ? $out : null;
+    }
+
+    /**
+     * Guard in front of the compile-time eval() calls in this class.
+     *
+     * Only literal arrays/scalars are accepted. Function calls, operators,
+     * includes, backticks, interpolated strings and every other executable
+     * construct are rejected, so a template cannot smuggle code into the
+     * compiler. With $allowVariableReferences, `&$name` references are allowed
+     * (block `$vars=['x'=>&$x]`) together with the literal `$vars` parameter.
+     *
+     * @param string|null $allowedCall single function name allowed as the first token
+     */
+    private function isSafeLiteralExpression(
+        string $expr,
+        bool $allowVariableReferences = false,
+        ?string $allowedCall = null
+    ): bool {
+        $expr = \trim($expr);
+        if ($expr === '') {
+            return false;
+        }
+
+        $tokens = @\token_get_all('<?php ' . $expr . ';');
+        if (!\is_array($tokens) || $tokens === []) {
+            return false;
+        }
+
+        $previous = null;
+        $semicolons = 0;
+        $callSeen = false;
+        $expectOpenParen = false;
+
+        foreach ($tokens as $index => $token) {
+            if (\is_array($token)) {
+                [$id, $text] = $token;
+                if ($id === \T_OPEN_TAG || $id === \T_WHITESPACE) {
+                    continue;
+                }
+            }
+
+            if ($expectOpenParen) {
+                if (\is_array($token) || $token !== '(') {
+                    return false;
+                }
+                $expectOpenParen = false;
+                $previous = '(';
+                continue;
+            }
+
+            if (\is_array($token)) {
+                [$id, $text] = $token;
+
+                if ($id === \T_CONSTANT_ENCAPSED_STRING || $id === \T_LNUMBER || $id === \T_DNUMBER) {
+                    $previous = $id;
+                    continue;
+                }
+                if ($id === \T_DOUBLE_ARROW || $id === \T_ARRAY) {
+                    $previous = $id;
+                    continue;
+                }
+                if ($id === \T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG || $id === \T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG) {
+                    if (!$allowVariableReferences) {
+                        return false;
+                    }
+                    $previous = '&';
+                    continue;
+                }
+                if ($id === \T_STRING) {
+                    $lower = \strtolower($text);
+                    if (!$callSeen && $allowedCall !== null && $previous === null && $lower === \strtolower($allowedCall)) {
+                        $callSeen = true;
+                        $previous = $id;
+                        $expectOpenParen = true;
+                        continue;
+                    }
+                    if (\in_array($lower, ['true', 'false', 'null'], true)) {
+                        $previous = $id;
+                        continue;
+                    }
+                    return false;
+                }
+                if ($id === \T_VARIABLE) {
+                    if (!$allowVariableReferences) {
+                        return false;
+                    }
+                    if ($previous !== '&' && $text !== '$vars') {
+                        return false;
+                    }
+                    // 禁止变量函数调用：$vars('id') —— 模板数据可把 $vars 赋成任意
+                    // 可调用名，等于把白名单调用变成任意函数执行。
+                    for ($peekIndex = $index + 1, $peekCount = \count($tokens); $peekIndex < $peekCount; $peekIndex++) {
+                        $peek = $tokens[$peekIndex];
+                        if (\is_array($peek) && $peek[0] === \T_WHITESPACE) {
+                            continue;
+                        }
+                        if ($peek === '(') {
+                            return false;
+                        }
+                        break;
+                    }
+                    $previous = $id;
+                    continue;
+                }
+
+                return false;
+            }
+
+            if ($token === '&') {
+                if (!$allowVariableReferences) {
+                    return false;
+                }
+                $previous = '&';
+                continue;
+            }
+            if (\in_array($token, ['[', ']', '(', ')', ',', '='], true)) {
+                $previous = $token;
+                continue;
+            }
+            if ($token === ';') {
+                $semicolons++;
+                $previous = ';';
+                continue;
+            }
+
+            return false;
+        }
+
+        return $semicolons === 1
+            && $callSeen === ($allowedCall !== null)
+            && !\str_ends_with($expr, ';');
     }
 
     /**
@@ -2044,7 +2178,7 @@ class Taglib
                                                     $moduleName = $parts[0] ?? '';
                                                 } else {
                                                     // 简单格式：尝试从注册表中查找所属模块
-                                                    $hookModule = $hookRegistry->getHookModule($hook_name);
+                                                    $hookModule = CompiledExtensionRegistry::hookModule($hook_name);
                                                     if ($hookModule) {
                                                         $moduleName = $hookModule;
                                                     } else {
@@ -2214,7 +2348,7 @@ class Taglib
                                             $moduleName = $parts[0] ?? '';
                                         } else {
                                             // 简单格式：尝试从注册表中查找所属模块
-                                            $hookModule = $hookRegistry->getHookModule($hook_name);
+                                            $hookModule = CompiledExtensionRegistry::hookModule($hook_name);
                                             if ($hookModule) {
                                                 $moduleName = $hookModule;
                                             } else {
@@ -4850,6 +4984,9 @@ class Taglib
         }
 
         $expression = $matches[1];
+        if (!$this->isSafeLiteralExpression($expression, true, 'framework_view_process_block')) {
+            return null;
+        }
         $data = $template->getData();
         if (!\is_array($data)) {
             $data = [];

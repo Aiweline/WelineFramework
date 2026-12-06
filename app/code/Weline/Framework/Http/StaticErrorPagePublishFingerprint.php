@@ -25,12 +25,18 @@ final class StaticErrorPagePublishFingerprint
 
     public function localeDictionaryToken(string $lang): string
     {
-        $path = \rtrim((string)BP, DIRECTORY_SEPARATOR)
+        // BUG-253：union 袋退役后指纹锚到三区袋串联——任一区袋（shared/frontend/backend）
+        // 变化都必须失效维护页静态缓存；缺袋按 missing 参与串联不误判「袋未变化」。
+        $base = \rtrim((string)BP, DIRECTORY_SEPARATOR)
             . DIRECTORY_SEPARATOR . 'generated'
             . DIRECTORY_SEPARATOR . 'language'
-            . DIRECTORY_SEPARATOR . $lang . '.php';
+            . DIRECTORY_SEPARATOR . $lang . '.';
+        $parts = [];
+        foreach (['shared', 'frontend', 'backend'] as $area) {
+            $parts[] = $this->fingerprints->fingerprintFile($base . $area . '.php');
+        }
 
-        return $this->fingerprints->fingerprintFile($path);
+        return \hash('sha256', \implode('|', $parts));
     }
 
     public function maintenanceInputHash(

@@ -3,24 +3,24 @@
 数据暂时无法加载。参考编号：%{1},"Data cannot be loaded right now. Reference: %{1}"
 积分与会员,"Points and Membership"
 gift,gift
-"积分、成长值、VIP 等级、积分账本与抵扣记录","积分、成长值、VIP 等级、积分账本与抵扣记录"
+"积分、成长值、VIP 等级、积分账本与抵扣记录","Points, growth value, VIP level, points ledger and redemption records"
 积分概览,"Points Overview"
 chart,chart
-查看积分与会员概览,查看积分与会员概览
+查看积分与会员概览,"View points and membership overview"
 "VIP 等级","VIP Levels"
 circle,circle
-"查看 VIP 等级门槛与权益","查看 VIP 等级门槛与权益"
+"查看 VIP 等级门槛与权益","View VIP tier thresholds and benefits"
 会员成长,"Membership Growth"
 users,users
-查看会员成长值与累计积分,查看会员成长值与累计积分
+查看会员成长值与累计积分,"View member growth value and accumulated points"
 积分账本,"Points Ledger"
 book,book
-查看积分赚取与退款扣回记录,查看积分赚取与退款扣回记录
+查看积分赚取与退款扣回记录,"View points earning and refund deduction records"
 抵扣记录,"Redemption Records"
 cash,cash
-查看结账积分抵扣记录,查看结账积分抵扣记录
+查看结账积分抵扣记录,"View points redemption records at checkout"
 eye,eye
-查看积分设置,查看积分设置
+查看积分设置,"View points settings"
 使用积分抵扣,"Use points"
 可用积分,"Available points"
 本单最多抵扣,"Maximum for this order"
@@ -29,11 +29,11 @@ eye,eye
 取消,Cancel
 积分抵扣已应用,"Points redemption applied"
 积分抵扣不可用,"Points redemption is unavailable"
-"配置写入当前作用范围；切换范围后页面按新范围加载。抵扣还需在 Payment 积分资产中打开启用与兑换比例。","配置写入当前作用范围；切换范围后页面按新范围加载。抵扣还需在 Payment 积分资产中打开启用与兑换比例。"
-在统一配置中心打开,在统一配置中心打开
-作用范围,作用范围
-"Payment 积分资产（抵扣前置条件）","Payment 积分资产（抵扣前置条件）"
-"结账抵扣要求同时打开 Payment 的积分资产启用与正的兑换比例；折扣角色由积分模块策略自动声明，无需在此打开。","结账抵扣要求同时打开 Payment 的积分资产启用与正的兑换比例；折扣角色由积分模块策略自动声明，无需在此打开。"
+"配置写入当前作用范围；切换范围后页面按新范围加载。抵扣还需在 Payment 积分资产中打开启用与兑换比例。","Configuration is written to the current scope; after switching scopes the page loads per the new scope. Deduction also requires enabling the points asset and exchange rate in Payment."
+在统一配置中心打开,"Open in unified config center"
+作用范围,Scope
+"Payment 积分资产（抵扣前置条件）","Payment points assets (deduction prerequisites)"
+"结账抵扣要求同时打开 Payment 的积分资产启用与正的兑换比例；折扣角色由积分模块策略自动声明，无需在此打开。","Checkout deduction requires both the points asset enablement in Payment and a positive exchange rate; the discount role is declared automatically by the points module policy and needs no toggle here."
 是,Yes
 否,No
 万能积分,"Universal Points"
@@ -48,9 +48,9 @@ eye,eye
 "可用 %{1} 积分，本单最多抵扣 %{2} %{3}","%{1} points available; up to %{2} %{3} off this order"
 "本单可抵扣积分为 0","This order has no redeemable points"
 "积分按后台兑换比例折算，单笔最多抵扣订单金额的 %{1}%；抵扣后余额不足部分不可透支。","Points convert at the backend exchange ratio; a single order can redeem at most %{1}% of its amount. Insufficient balance cannot be overdrawn."
-"赚分比例、成长值比例、商品默认值、抵扣上限与 VIP 开关在系统配置中维护。","赚分比例、成长值比例、商品默认值、抵扣上限与 VIP 开关在系统配置中维护。"
+"赚分比例、成长值比例、商品默认值、抵扣上限与 VIP 开关在系统配置中维护。","Earn-point ratio, growth-value ratio, product defaults, deduction caps, and the VIP switch are maintained in system configuration."
 打开积分与会员配置,"Open points and membership settings"
-查看积分设置入口,查看积分设置入口
+查看积分设置入口,"View points settings entry"
 积分与会员等级,"Points and VIP Levels"
 "赚分、成长值、VIP 等级、商品积分属性与结账抵扣","Points earning, growth, VIP levels, product points attributes and checkout redemption"
 可花积分余额由客户资产账本持有；赚分、抵扣与等级按站点基准货币和后台比例执行。,"Spendable points live in the customer asset ledger; earning, redemption and levels use the website base currency and backend ratios."

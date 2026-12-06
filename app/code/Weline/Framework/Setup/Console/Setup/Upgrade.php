@@ -2633,6 +2633,12 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
         $missingModules = [];
         $metadataRefreshModules = [];
         $relocatedModules = [];
+        // BUG-155（2026-11-30）：register.php 版本参数 vs etc/module.php 双源漂移检测。
+        // etc/module.php 存在时是版本权威（resolveAuthoritativeModuleMetadata 静默覆盖
+        // register.php 参数）——bump 错文件升级永不触发且零提示（BUG-150 实证：
+        // register.php 2.12.0 / module.php 2.11.0 挂了一个版本周期无人察觉，全库抽样
+        // 7/7 模块漂移）。此处只告警不改行为：register.php 参数仍是非权威兼容桥。
+        $versionDivergentModules = [];
         foreach ($dependencyModules as $moduleName => $module) {
             $registerFile = (string)($module['register'] ?? '');
             if ($registerFile === '' || !is_file($registerFile)) {
@@ -2641,6 +2647,26 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
 
             $localBasePath = rtrim(dirname($registerFile), '/\\') . DS;
             $localBasePathKey = $normalisePath($localBasePath);
+
+            $registerVersion = trim((string)($module['register_version'] ?? ''));
+            if ($registerVersion !== '') {
+                $manifestFile = $localBasePath . 'etc' . DS . 'module.php';
+                if (is_file($manifestFile)) {
+                    try {
+                        $manifestVersion = (string)(new ModuleManifestReader())->read($localBasePath)->version;
+                        if ($manifestVersion !== '' && $manifestVersion !== $registerVersion) {
+                            $versionDivergentModules[] = sprintf(
+                                '%s(register.php=%s module.php=%s)',
+                                $moduleName,
+                                $registerVersion,
+                                $manifestVersion
+                            );
+                        }
+                    } catch (\Throwable) {
+                        // 清单不可读时跳过漂移比对（解析异常由 moduleMetadataNeedsRefresh 路径另行暴露）
+                    }
+                }
+            }
 
             if (!isset($currentModules[$moduleName])) {
                 $missingModules[$moduleName] = $registerFile;
@@ -2661,6 +2687,13 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
                 $currentModules[$moduleName]['env_file'] = $localBasePath . 'etc' . DS . 'env.php';
                 $relocatedModules[] = $moduleName;
             }
+        }
+
+        if ($versionDivergentModules !== []) {
+            $this->printing->warning(__(
+                '以下模块 register.php 版本与权威清单 etc/module.php 不一致（升级触发以 module.php 为准，register.php 版本参数将被静默忽略）：%{1}',
+                [implode('、', $versionDivergentModules)]
+            ));
         }
 
         if ($relocatedModules !== []) {
@@ -4836,6 +4869,11 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
         }
         $m = $config['db']['master'];
         $type = strtolower((string)($m['type'] ?? ''));
+        if ($type === 'sqlite') {
+            // 桌面 APP 等嵌入式场景允许 sqlite 主库（显式配置 path 即视为有效）
+            $path = trim((string)($m['path'] ?? $m['database'] ?? ''));
+            return $path !== '';
+        }
         $dbname = trim((string)($m['database'] ?? ''));
         $user = trim((string)($m['username'] ?? ''));
         return ($type === 'pgsql' || $type === 'mysql') && $dbname !== '' && $user !== '';
@@ -4856,6 +4894,20 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
         }
         $m = $config['db']['master'];
         $type = strtolower((string)($m['type'] ?? ''));
+        if ($type === 'sqlite') {
+            $path = trim((string)($m['path'] ?? $m['database'] ?? ''));
+            if ($path === '' || $path === ':memory:') {
+                return true;
+            }
+            $dir = dirname($path);
+            if ($dir !== '' && $dir !== '.' && !is_dir($dir)) {
+                return is_writable(dirname($dir)) || is_writable(BP ?? $dir);
+            }
+            if (is_file($path)) {
+                return is_writable($path) || is_writable(dirname($path));
+            }
+            return is_writable($dir !== '' && $dir !== '.' ? $dir : (BP ?? '.'));
+        }
         $host = $m['hostname'] ?? $m['host'] ?? '127.0.0.1';
         $port = $m['hostport'] ?? $m['port'] ?? ('pgsql' === $type ? '5432' : '3306');
         $dbname = trim((string)($m['database'] ?? ''));

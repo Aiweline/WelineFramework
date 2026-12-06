@@ -546,12 +546,18 @@ final class ResumableTaskStore
     /**
      * @return list<array<string,mixed>>
      */
-    public function eventsAfter(string $taskId, int $afterSequence, int $limit = 200): array
+    public function eventsAfter(string $taskId, int $afterSequence, int $limit = 200, string $nodeKey = ''): array
     {
-        $rows = $this->newEventModel()
+        $query = $this->newEventModel()
             ->where(ResumableTaskEvent::schema_fields_TASK_ID, $taskId)
-            ->where(ResumableTaskEvent::schema_fields_SEQUENCE, max(0, $afterSequence), '>')
-            ->order(ResumableTaskEvent::schema_fields_SEQUENCE, 'ASC')
+            ->where(ResumableTaskEvent::schema_fields_SEQUENCE, max(0, $afterSequence), '>');
+        if ($nodeKey !== '') {
+            // 旁观端点的节点过滤：SQL 侧直接筛掉其他节点事件——否则万级事件积压时
+            // 客户端游标要几十轮轮询才能爬到目标节点（实时面板空屏根因）。
+            // payload_json 写入端格式固定 {"node_key":"K",...}，片段匹配即可。
+            $query->where(ResumableTaskEvent::schema_fields_PAYLOAD_JSON, '%"node_key":"' . $nodeKey . '"%', 'LIKE');
+        }
+        $rows = $query->order(ResumableTaskEvent::schema_fields_SEQUENCE, 'ASC')
             ->limit(min(500, max(1, $limit)))
             ->select()
             ->fetchArray();
@@ -972,18 +978,27 @@ final class ResumableTaskStore
         $status = (string)$task->getData(ResumableTask::schema_fields_STATUS);
         $nextStatus = $status === 'starting' ? 'cancelled' : 'cancel_requested';
         $now = time();
-        $task->setData([
+        $patch = [
             ResumableTask::schema_fields_STATUS => $nextStatus,
             ResumableTask::schema_fields_CANCEL_INTENT_ID => $intentId,
             ResumableTask::schema_fields_CANCEL_REASON => trim($reason),
             ResumableTask::schema_fields_CANCEL_REQUESTED_AT => date('Y-m-d H:i:s', $now),
-        ]);
-        if ($nextStatus === 'cancelled') {
-            $task->setData([
-                ResumableTask::schema_fields_FINISHED_AT => date('Y-m-d H:i:s', $now),
-                ResumableTask::schema_fields_EXECUTION_LEASE_UNTIL => null,
-            ]);
+        ];
+        if ($nextStatus === 'cancel_requested') {
+            // 兜底收割期限：runner 应在协作窗口内自行退出；窗口过后 watchdog
+            // 强杀并 finalize。缺了它，runner 失联/卡死的 cancel_requested 任务
+            // 永远等不到 cooperativeStopDeadlineReached → 前端「恢复任务」永久等待。
+            // 已有 deadline（重复取消/看门狗已写）不重置，防止反复取消无限推迟强杀。
+            if (empty($task->getData(ResumableTask::schema_fields_STOP_DEADLINE_AT))) {
+                $policyArr = $this->decodeJson((string)$task->getData(ResumableTask::schema_fields_POLICY_JSON));
+                $policy = ResumableTaskPolicyHydrator::fromArray(is_array($policyArr) ? $policyArr : []);
+                $patch[ResumableTask::schema_fields_STOP_DEADLINE_AT] = date('Y-m-d H:i:s', $now + $policy->cooperativeStopGraceSeconds);
+            }
+        } elseif ($nextStatus === 'cancelled') {
+            $patch[ResumableTask::schema_fields_FINISHED_AT] = date('Y-m-d H:i:s', $now);
+            $patch[ResumableTask::schema_fields_EXECUTION_LEASE_UNTIL] = null;
         }
+        $task->setData($patch);
         $task->save();
         return $this->taskRow($task);
     }

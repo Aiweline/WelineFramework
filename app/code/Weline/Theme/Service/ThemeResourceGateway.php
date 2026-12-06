@@ -104,6 +104,12 @@ final class ThemeResourceGateway
         if ($relativePath === '' || $this->containsParentTraversal($relativePath)) {
             return null;
         }
+        // W20/D-FW-17（2026-11-29 生产实证）：theme asset URL 自本修复起带
+        // 文件名级内容指纹（name.v-<hash16>.js）。源文件按无指纹路径解析，
+        // 但发布目标保留指纹名——新指纹文件盘上不存在 → nginx 418 → 本通道
+        // 按需发布新字节到指纹路径，此后 nginx 直serve，浏览器/CF/源站三层
+        // 凝滞同时自愈。
+        $sourceRelativePath = self::stripContentFingerprint($relativePath);
 
         // 按请求补发也必须服从静态发布排除规则，否则一次针对
         // `/static/{Vendor}/{Module}/php/connector.minimal.php` 的请求就能把
@@ -114,6 +120,14 @@ final class ThemeResourceGateway
 
         $moduleBasePath = $this->resolveModuleBasePath($resource['vendor'], $resource['module']);
         if ($moduleBasePath === '') {
+            // 设计主题 area 资产形态：`/static/{Vendor}/{theme}/{frontend|backend}/assets/...`
+            // （如 /static/Weline/playinginchina/frontend/assets/fonts/…）——{theme} 不是
+            // 注册模块，模块解析必空。生产靠升级 cutover 铺盘活着，但 DEV 跳过静态发布、
+            // cutover 增量亦不覆盖新增文件，按需补发是此类 URL 在本环境的唯一活路。
+            if (($resource['kind'] ?? '') === 'flat_statics') {
+                return $this->publishDesignAreaStaticResource($resource, $relativePath);
+            }
+
             return null;
         }
 
@@ -128,7 +142,7 @@ final class ThemeResourceGateway
             . 'view' . DIRECTORY_SEPARATOR
             . 'theme' . DIRECTORY_SEPARATOR
             . $resource['area'] . DIRECTORY_SEPARATOR
-            . $relativePath;
+            . $sourceRelativePath;
 
         // Prefer theme identity from namespaced /static/{theme}/... URLs so multi-site
         // CSS/JS requests do not fall back to a global active/default theme (e.g. a design theme)
@@ -190,6 +204,59 @@ final class ThemeResourceGateway
             . $resource['vendor']
             . '/'
             . $resource['module']
+            . '/'
+            . str_replace(DIRECTORY_SEPARATOR, '/', $relativePath);
+
+        $publishedFile = $this->absolutePublishedPath($publicRelativePath);
+        if (!$this->publishResolvedFile($sourceFile, $publishedFile)) {
+            return null;
+        }
+
+        return str_replace('\\', '/', $publicRelativePath);
+    }
+
+    /**
+     * 设计主题 area 资产按需补发：`/static/{Vendor}/{theme}/{area}/<rest>`。
+     *
+     * 源解析走与模板同一继承链（当前主题 → 父主题 → Default 模块树），与升级
+     * cutover 的设计 overlay 铺盘语义一致；发布目标就是 URL 原路径，此后 nginx 直serve。
+     * fail-closed：URL 命名空间必须能反查出登记主题、rest 必须落在 frontend/backend
+     * area 段下、继承链必须命中真实文件——任一不满足返回 null（绝不把别站字节
+     * 写进本命名空间）。
+     */
+    private function publishDesignAreaStaticResource(array $resource, string $relativePath): ?string
+    {
+        $publicNs = trim($resource['vendor'] . '/' . $resource['module'], '/');
+        $theme = $this->resolveThemeFromPublicPath($publicNs);
+        if (!$theme || !$theme->getId()) {
+            return null;
+        }
+
+        $segments = explode(DIRECTORY_SEPARATOR, str_replace('/', DIRECTORY_SEPARATOR, $relativePath));
+        $area = strtolower((string)($segments[0] ?? ''));
+        if ($area !== 'frontend' && $area !== 'backend') {
+            return null;
+        }
+        $rest = implode(DIRECTORY_SEPARATOR, array_slice($segments, 1));
+        if ($rest === '' || str_contains($rest, '..')) {
+            return null;
+        }
+
+        $sourceFile = null;
+        $sourceRelative = self::stripContentFingerprint($rest);
+        foreach ($this->directoryResolver->getAreaDirectories($area, $theme) as $directory) {
+            $candidate = rtrim((string)$directory['path'], '\\/') . DIRECTORY_SEPARATOR . $sourceRelative;
+            if (is_file($candidate)) {
+                $sourceFile = $candidate;
+                break;
+            }
+        }
+        if ($sourceFile === null) {
+            return null;
+        }
+
+        $publicRelativePath = '/pub/static/'
+            . $publicNs
             . '/'
             . str_replace(DIRECTORY_SEPARATOR, '/', $relativePath);
 
@@ -284,6 +351,12 @@ final class ThemeResourceGateway
             return '';
         }
 
+        // W20/D-FW-17（2026-11-29 生产实证）：无指纹 immutable URL 三层凝滞——
+        // 浏览器一年缓存不重取、CF 边缘缓存旧字节、源站 pub/static 镜像
+        // mtime 门控永无刷新机会（nginx 直serve 磁盘文件使 PHP 按需发布旁路）。
+        // 修复后 URL 指纹随内容旋转；旧指纹文件物理保留永久可服务，无破窗。
+        $fingerprintedPath = $this->fingerprintThemeAssetPath($moduleName, $area, $relativePath, $resolvedTheme);
+
         return $this->buildStaticUrl(
             $this->buildThemeModulePublicPath(
                 $publicThemePath,
@@ -293,9 +366,81 @@ final class ThemeResourceGateway
             . '/'
             . $area
             . '/'
-            . $relativePath,
+            . $fingerprintedPath,
             $absolute
         );
+    }
+
+    /** 进程内指纹记忆：sha256(path|mtime|size)，mtime 变即指纹变。 */
+    private static array $themeAssetFingerprintMemo = [];
+
+    /**
+     * 为 js/css 主题资产计算文件名级指纹路径（name.v-<hash16>.ext）。
+     * 源不可解析时返回原路径（保持与修复前一致的 fail-open 行为）。
+     */
+    private function fingerprintThemeAssetPath(
+        string $moduleName,
+        string $area,
+        string $relativePath,
+        ?WelineTheme $resolvedTheme,
+    ): string {
+        if (!preg_match('/\.(js|css)$/i', $relativePath)) {
+            return $relativePath;
+        }
+        // 已带指纹（如上游重复调用）不重复注入。
+        if (self::stripContentFingerprint($relativePath) !== $relativePath) {
+            return $relativePath;
+        }
+        $moduleBasePath = '';
+        if (preg_match('/^([^_]+)_(.+)$/', $moduleName, $m) === 1) {
+            $moduleBasePath = $this->resolveModuleBasePath($m[1], $m[2]);
+        }
+        if ($moduleBasePath === '') {
+            return $relativePath;
+        }
+        $moduleThemeFile = rtrim($moduleBasePath, '\\/') . DIRECTORY_SEPARATOR
+            . 'view' . DIRECTORY_SEPARATOR
+            . 'theme' . DIRECTORY_SEPARATOR
+            . $area . DIRECTORY_SEPARATOR
+            . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
+        // 先解析真实源文件（模块 tree 或设计主题 overlay），
+        // 记忆键 = 解析后路径 + 其 mtime：部署后 mtime 变 → 键变 → 重算指纹，
+        // 常驻 worker 不会在换代后吐出换代前指纹。
+        $resolvedFile = '';
+        if ($resolvedTheme && $resolvedTheme->getId()) {
+            $resolved = $this->directoryResolver->resolveThemeTemplatePath($moduleThemeFile, $resolvedTheme);
+            if (is_string($resolved) && is_file($resolved)) {
+                $resolvedFile = $resolved;
+            }
+        }
+        if ($resolvedFile === '') {
+            return $relativePath;
+        }
+        $memoKey = $resolvedFile . '|' . (filemtime($resolvedFile) ?: 0);
+        if (array_key_exists($memoKey, self::$themeAssetFingerprintMemo)) {
+            $fp = self::$themeAssetFingerprintMemo[$memoKey];
+        } else {
+            $fp = substr(hash('sha256', $resolvedFile . '|' . filemtime($resolvedFile) . '|' . filesize($resolvedFile)), 0, 16);
+            // 防膨胀：换代/部署累积的过期键有界回收。
+            if (count(self::$themeAssetFingerprintMemo) > 512) {
+                self::$themeAssetFingerprintMemo = array_slice(self::$themeAssetFingerprintMemo, -256, null, true);
+            }
+            self::$themeAssetFingerprintMemo[$memoKey] = $fp;
+        }
+        if ($fp === '') {
+            return $relativePath;
+        }
+
+        return preg_replace('/\.(js|css)$/i', '.v-' . $fp . '.$1', $relativePath) ?? $relativePath;
+    }
+
+    /**
+     * 剥离文件名级内容指纹段：`name.v-<hex8-64>.ext` → `name.ext`。
+     * 非指纹形态原样返回。
+     */
+    private static function stripContentFingerprint(string $path): string
+    {
+        return preg_replace('/\.v-[a-f0-9]{8,64}(\.(?:js|css))$/i', '$1', $path) ?? $path;
     }
 
     public function buildLayoutAssetDiskPath(
@@ -582,6 +727,12 @@ final class ThemeResourceGateway
     private function publishResolvedFile(string $sourceFile, string $targetFile): bool
     {
         if (is_file($targetFile) && filemtime($targetFile) >= filemtime($sourceFile)) {
+            // D-FW-14：mtime 未变的早退也要治 .br 缺/陈旧——nginx brotli_static 对 br 客户端
+            // 优先服务 .br，明文健康但 sidecar 缺席时此处是唯一自愈机会。
+            if (!is_file($targetFile . '.br')) {
+                StaticAssetBrotliSidecar::publish($targetFile);
+            }
+
             return true;
         }
 

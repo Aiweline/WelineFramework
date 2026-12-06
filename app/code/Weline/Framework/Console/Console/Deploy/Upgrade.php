@@ -808,6 +808,12 @@ class Upgrade extends CommandAbstract
             }
             $this->treeChanged = true;
         }
+        // D-FW-14（2026-11-28 生产实证）：pub/static 的 .br 不会随明文发布自动重建——
+        // nginx brotli_static 对 Accept-Encoding:br 客户端优先服务陈旧 .br（内容已变 br 仍是旧字节）。
+        // 明文未变但 sidecar 缺失/悬空时也必须补写；sidecar 内部有字节相等短路，重复发布成本可忽略。
+        if (!$primaryUnchanged || !is_file($targetPath . '.br')) {
+            \Weline\Framework\Http\Fpc\StaticAssetBrotliSidecar::publish($targetPath);
+        }
 
         // Frontend weline.js preferMinJsPath() rewrites foo.js → foo.min.js in PROD.
         // Transform may minify the pretty path in place, but the companion URL must
@@ -837,6 +843,10 @@ class Upgrade extends CommandAbstract
         if (is_file($companion)) {
             $existing = @file_get_contents($companion);
             if ($existing !== false && $existing === $content) {
+                if (!is_file($companion . '.br')) {
+                    \Weline\Framework\Http\Fpc\StaticAssetBrotliSidecar::publish($companion);
+                }
+
                 return;
             }
         }
@@ -853,6 +863,8 @@ class Upgrade extends CommandAbstract
             return;
         }
         $this->treeChanged = true;
+        // 同伴重写后同步重建 .br（D-FW-14）。
+        \Weline\Framework\Http\Fpc\StaticAssetBrotliSidecar::publish($companion);
     }
 
     /**

@@ -216,27 +216,27 @@ Multipass管理,"Multipass management"
 保存成功,"Saved successfully"
 保存失败,"Save Failed"
 已配置提供方,"Configured providers"
-新增提供方,新增提供方
+新增提供方,"Add provider"
 "暂无官网登录提供方。目标站点需要配置官网生成的 client_id 和 client_secret 后才能发起授权登录。","No official login provider configured. Target sites must configure the official client_id and client_secret before starting authorization login."
 名称,Name
-授权地址,授权地址
+授权地址,"Authorization URL"
 密钥,Secret
-操作,操作
+操作,Actions
 删除,Delete
 添加官网登录提供方,"Add official login provider"
-关闭,关闭
+关闭,Close
 例如：Weline官网,"For example: Weline official site"
 官网授权地址,"Official authorization URL"
 官网接口地址,"Official API URL"
 "留空时默认使用官网授权地址 + /api123。","Leave blank to use official authorization URL + /api123."
 "Client Secret","Client Secret"
-编辑时留空将保留已有密钥,编辑时留空将保留已有密钥
+编辑时留空将保留已有密钥,"Leave blank when editing to keep the existing key"
 本站回调地址,"This site's callback URL"
 排序,"Sort order"
-"Multipass API 不可用","Multipass API 不可用"
-编辑官网登录提供方,编辑官网登录提供方
-确认删除该官网登录提供方？,确认删除该官网登录提供方？
-保存中…,保存中…
+"Multipass API 不可用","Multipass API unavailable"
+编辑官网登录提供方,"Edit website login provider"
+确认删除该官网登录提供方？,"Delete this website login provider?"
+保存中…,Saving...
 站点列表,"Site List"
 添加站点,"Add Site"
 暂无站点配置，请点击右上角「添加站点」按钮创建,"No site configuration. Please click the ""Add Site"" button in the top right corner to create one."

@@ -79,6 +79,21 @@ final class ResumableTaskRunnerStore implements RuntimeRunnerStoreInterface
             || !empty($row['recovery_stop_requested']);
     }
 
+    public function stopRequestKind(RuntimeRunnerClaim $claim): string
+    {
+        $row = $this->store->findTask($claim->taskId);
+        if (!is_array($row)) {
+            // Fence loss is neither a user cancel nor a graceful eviction;
+            // treating it as cancel keeps business settlement conservative.
+            return 'cancel';
+        }
+        if (!empty($row['recovery_stop_requested'])
+            && (string)$row['status'] !== ResumableTaskStatus::CANCEL_REQUESTED->value) {
+            return 'recovery';
+        }
+        return 'cancel';
+    }
+
     public function finish(RuntimeRunnerClaim $claim, RuntimeRunnerExecutionResult $result, DateTimeImmutable $now): void
     {
         $row = $this->store->findTask($claim->taskId);
@@ -149,6 +164,10 @@ final class ResumableTaskRunnerStore implements RuntimeRunnerStoreInterface
         if (!in_array($taskResult->status, [
             ResumableTaskStatus::COMPLETED,
             ResumableTaskStatus::FAILED,
+            // BUG-83：cancelled 是框架原生终态（子流程收割/业务侧自我结算路径），
+            // 此前不在白名单——handler 如实上报 cancelled 被改写为 invalid_task_result
+            // failed，取消又被混进失败统计（BUG-71 同族在结算边界的残余病灶）。
+            ResumableTaskStatus::CANCELLED,
             ResumableTaskStatus::RECOVERY_UNSAFE,
             ResumableTaskStatus::EVENT_BACKLOG_LIMIT,
         ], true)) {

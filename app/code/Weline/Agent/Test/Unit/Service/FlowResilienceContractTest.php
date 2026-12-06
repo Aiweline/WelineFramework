@@ -1,0 +1,243 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\Agent\Test\Unit\Service;
+
+use PHPUnit\Framework\TestCase;
+use Weline\Agent\Model\AgentFlow;
+use Weline\Agent\Service\FlowCanvasService;
+use Weline\Agent\Service\PatrolService;
+use Weline\Agent\Service\TurnResilienceService;
+
+/**
+ * 流程失败韧性体系（2026-12-05）契约+行为测试：
+ * A 迭代耗尽自动续跑 / B 失败 run 续跑入口 / C 牵头人巡检+节点巡检三态 /
+ * D 失败即时汇报+报告卡+桌面通知 / E 节点 max_iterations 暴露
+ *
+ * 行为级（免 DB 纯逻辑）与源码契约级混合——续跑内层循环深嵌 run() 主流程，
+ * 全链路行为测需引擎桩+真实库，契约锚点保证机制不被静默移除。
+ */
+final class FlowResilienceContractTest extends TestCase
+{
+    private const ROOT = '/Users/weline/Project/Official/框架/app/code/Weline/Agent';
+
+    /* ---------------- 行为级：纯逻辑 ---------------- */
+
+    public function testClassifyIterationCapIsStable(): void
+    {
+        $svc = (new \ReflectionClass(TurnResilienceService::class))->newInstanceWithoutConstructor();
+        $err = new \RuntimeException('The AI tool loop exceeded the maximum iteration count of 30 for this turn.');
+        self::assertSame(TurnResilienceService::ERR_ITERATION_CAP, $svc->classify($err));
+        // 非 cap 错误不误判
+        self::assertNotSame(TurnResilienceService::ERR_ITERATION_CAP, $svc->classify(new \RuntimeException('connection timeout')));
+        // 立法锁死：iteration_cap 永不可重试（BUG-216 同参重跑数学上必再耗尽=白烧）
+        self::assertFalse($svc->isRetryable(TurnResilienceService::ERR_ITERATION_CAP));
+    }
+
+    /** @return AgentFlow 内存态模型（newInstanceWithoutConstructor 避开 AbstractModel PROD 环境依赖） */
+    private function memFlow(array $data): AgentFlow
+    {
+        $flow = (new \ReflectionClass(AgentFlow::class))->newInstanceWithoutConstructor();
+        foreach ($data as $k => $v) {
+            $flow->setData($k, $v);
+        }
+        return $flow;
+    }
+
+    public function testResolveLeadRoleIdManualFirstThenTopoFallback(): void
+    {
+        $svc = (new \ReflectionClass(PatrolService::class))->newInstanceWithoutConstructor();
+
+        // 手选牵头人优先
+        $flow = $this->memFlow([
+            AgentFlow::schema_fields_LEAD_ROLE_ID => 7,
+            AgentFlow::schema_fields_GRAPH_JSON => json_encode(['nodes' => [['role_id' => 3], ['role_id' => 5]]]),
+        ]);
+        self::assertSame(7, $svc->resolveLeadRoleId($flow));
+
+        // 未手选 → 拓扑末节点角色回退（末节点 role_id=5）
+        $flow2 = $this->memFlow([
+            AgentFlow::schema_fields_GRAPH_JSON => json_encode(['nodes' => [['role_id' => 3], ['role_id' => 5]]]),
+        ]);
+        self::assertSame(5, $svc->resolveLeadRoleId($flow2));
+
+        // 末节点无角色 → 前扫最近的有角色节点
+        $flow3 = $this->memFlow([
+            AgentFlow::schema_fields_GRAPH_JSON => json_encode(['nodes' => [['role_id' => 3], ['flow_id' => 9]]]),
+        ]);
+        self::assertSame(3, $svc->resolveLeadRoleId($flow3));
+
+        // 全图无角色 → 0
+        $flow4 = $this->memFlow([
+            AgentFlow::schema_fields_GRAPH_JSON => json_encode(['nodes' => []]),
+        ]);
+        self::assertSame(0, $svc->resolveLeadRoleId($flow4));
+    }
+
+    public function testNormalizeGraphShapeInspectIntervalThreeState(): void
+    {
+        $svc = new FlowCanvasService();
+
+        // absent → null（自动巡检语义，不落 0）
+        $out = $svc->normalizeGraphShape(['nodes' => [['node_key' => 'n1', 'role_id' => 1]]]);
+        self::assertNull($out['nodes'][0]['inspect_interval'], 'absent inspect_interval must stay null (auto)');
+        self::assertNull($out['nodes'][0]['max_iterations']);
+
+        // 显式 0 → 0（不巡检语义）
+        $out0 = $svc->normalizeGraphShape(['nodes' => [['node_key' => 'n1', 'role_id' => 1, 'inspect_interval' => 0]]]);
+        self::assertSame(0, $out0['nodes'][0]['inspect_interval'], 'explicit 0 must survive (no-patrol)');
+
+        // 自定义秒数保留且 clamp 上限 2592000
+        $outC = $svc->normalizeGraphShape(['nodes' => [['node_key' => 'n1', 'role_id' => 1, 'inspect_interval' => 3600]]]);
+        self::assertSame(3600, $outC['nodes'][0]['inspect_interval']);
+        $outCap = $svc->normalizeGraphShape(['nodes' => [['node_key' => 'n1', 'role_id' => 1, 'inspect_interval' => 99999999]]]);
+        self::assertSame(2592000, $outCap['nodes'][0]['inspect_interval']);
+
+        // max_iterations clamp 50
+        $outMi = $svc->normalizeGraphShape(['nodes' => [['node_key' => 'n1', 'role_id' => 1, 'max_iterations' => 99]]]);
+        self::assertSame(50, $outMi['nodes'][0]['max_iterations']);
+        $outMi2 = $svc->normalizeGraphShape(['nodes' => [['node_key' => 'n1', 'role_id' => 1, 'max_iterations' => 20]]]);
+        self::assertSame(20, $outMi2['nodes'][0]['max_iterations']);
+    }
+
+    /* ---------------- 契约级：源码锚点 ---------------- */
+
+    public function testAllResilienceContractsPass(): void
+    {
+        $failures = [];
+        foreach ($this->contractChecks() as $name => $fn) {
+            try {
+                $fn();
+            } catch (\Throwable $e) {
+                $failures[] = $name . ': ' . $e->getMessage();
+            }
+        }
+        self::assertSame([], $failures, implode("\n", $failures));
+    }
+
+    /** @return array<string, callable(): void> */
+    private function contractChecks(): array
+    {
+        return [
+            // A 迭代耗尽自动续跑
+            'A::continuation_loop' => function () {
+                $src = $this->src('Service/FlowRunner.php');
+                foreach (['NODE_CONTINUE_MAX', 'node_continue', 'flow_node_continue',
+                    '断点续跑', 'ERR_ITERATION_CAP', 'CONTINUE_COUNT'] as $n) {
+                    self::assertStringContainsString($n, $src);
+                }
+            },
+            'A::continue_count_column' => function () {
+                $src = $this->src('Model/AgentFlowNodeRun.php');
+                self::assertStringContainsString('schema_fields_CONTINUE_COUNT', $src);
+            },
+            'A::no_whole_node_retry_after_cap' => function () {
+                // 立法行为锁（见 testClassifyIterationCapIsStable）：iteration_cap 不可重试；
+                // 此处锚 RETRYABLE 表不含 cap——防止有人顺手把 cap 加进白名单复活白烧
+                $svc = (new \ReflectionClass(TurnResilienceService::class))->newInstanceWithoutConstructor();
+                self::assertFalse($svc->isRetryable(TurnResilienceService::ERR_ITERATION_CAP));
+                // FlowRunner 续跑循环存在且续跑后仍失败会落到分类重试段（而非静默吞掉）
+                $src = $this->src('Service/FlowRunner.php');
+                self::assertStringContainsString('isRetryable', $src);
+            },
+            // D 失败翻牌
+            'D::expedite_hook_in_runner' => function () {
+                $src = $this->src('Service/FlowRunner.php');
+                self::assertStringContainsString('expeditePatrolOnFailure', $src);
+                self::assertStringContainsString('expediteFlowPatrol', $src);
+            },
+            'D::expedite_hook_in_task_handler' => function () {
+                $src = $this->src('Service/Resumable/AgentFlowRunTaskHandler.php');
+                self::assertStringContainsString('expediteFlowPatrol', $src);
+            },
+            // B 失败 run 续跑入口
+            'B::resume_service' => function () {
+                $src = $this->src('Service/FlowResumeService.php');
+                foreach (['AUTO_RESUME_PER_RUN_MAX', 'AUTO_RESUME_PER_FLOW_DAILY_MAX',
+                    'manual_resume_count', 'auto_resume_count', 'resume_run_id', 'startSystem'] as $n) {
+                    self::assertStringContainsString($n, $src);
+                }
+            },
+            'B::task_handler_resume_path' => function () {
+                $src = $this->src('Service/Resumable/AgentFlowRunTaskHandler.php');
+                foreach (['resume_run_id', 'flow_resume_manual', 'resume_invalid'] as $n) {
+                    self::assertStringContainsString($n, $src);
+                }
+            },
+            'B::api_endpoint' => function () {
+                $src = $this->src('Controller/Api/V1/Flow.php');
+                self::assertStringContainsString('postResumeRun', $src);
+                self::assertStringContainsString('resume-run', $src);
+                self::assertStringContainsString('FlowResumeService', $src);
+            },
+            'B::frontend_resume_button' => function () {
+                $js = file_get_contents(self::ROOT . '/view/statics/js/agent-flow.js');
+                self::assertStringContainsString('续跑', $js);
+                self::assertStringContainsString('resume-run', $js);
+            },
+            // C 牵头人巡检 + 三态
+            'C::scope_flow_constant' => function () {
+                $src = $this->src('Model/AgentPatrol.php');
+                self::assertStringContainsString("SCOPE_FLOW = 'flow'", $src);
+            },
+            'C::patrol_service_flow_chain' => function () {
+                $src = $this->src('Service/PatrolService.php');
+                foreach (['syncFlowPatrols', 'resolveLeadRoleId', 'expediteFlowPatrol',
+                    'flowEvidence', 'flowStateHash', 'failed_run', 'node_loss_streak',
+                    'FLOW_RESUME', 'EXPEDITE_DELAY_SECONDS', 'NODE_PATROL_DEFAULT_INTERVAL'] as $n) {
+                    self::assertStringContainsString($n, $src);
+                }
+            },
+            'C::health_sweep_covers_flow' => function () {
+                $src = $this->src('Service/AgentHealthService.php');
+                self::assertStringContainsString('SCOPE_FLOW', $src);
+            },
+            'C::upgrade_migration' => function () {
+                $src = $this->src('Setup/Upgrade.php');
+                self::assertStringContainsString('FLOW_RESILIENCE_VERSION', $src);
+                $mig = $this->src('Setup/FlowResilienceMigrator.php');
+                self::assertStringContainsString('inspect_interval', $mig);
+            },
+            'C::lead_role_ui' => function () {
+                $phtml = file_get_contents(self::ROOT . '/view/templates/frontend/flow/index.phtml');
+                self::assertStringContainsString('flowLeadRole', $phtml);
+                $js = file_get_contents(self::ROOT . '/view/statics/js/agent-flow.js');
+                self::assertStringContainsString('lead_role_id', $js);
+            },
+            // D 汇报路由 + 报告卡 + 桌面通知
+            'D::report_route_fixed' => function () {
+                $src = $this->src('Service/PatrolService.php');
+                foreach (['ceo_role_id', 'flowLeadContextForRole', 'projectReportSessionId',
+                    "'flow_id' => \$scope === 'flow'"] as $n) {
+                    self::assertStringContainsString($n, $src);
+                }
+            },
+            'D::report_card_frontend' => function () {
+                $js = file_get_contents(self::ROOT . '/view/statics/js/agent-chat.js');
+                foreach (['appendTeamReportCard', 'reportAttentionPing', 'team_report',
+                    'ac-report', '/agent/frontend/flow?flow_id='] as $n) {
+                    self::assertStringContainsString($n, $js);
+                }
+                $phtml = file_get_contents(self::ROOT . '/view/templates/frontend/chat/index.phtml');
+                self::assertStringContainsString('.ac-report-body', $phtml);
+            },
+            // E 迭代预算 UI
+            'E::max_iterations_chain' => function () {
+                $js = file_get_contents(self::ROOT . '/view/statics/js/agent-flow.js');
+                self::assertStringContainsString('max_iterations', $js);
+                $canvas = $this->src('Service/FlowCanvasService.php');
+                self::assertStringContainsString('max_iterations', $canvas);
+                $api = $this->src('Controller/Api/V1/Flow.php');
+                self::assertStringContainsString('max_iterations', $api);
+            },
+        ];
+    }
+
+    private function src(string $rel): string
+    {
+        $path = self::ROOT . '/' . $rel;
+        self::assertFileExists($path, 'missing ' . $rel);
+        return (string)file_get_contents($path);
+    }
+}

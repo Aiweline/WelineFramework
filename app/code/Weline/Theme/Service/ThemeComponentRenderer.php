@@ -157,11 +157,37 @@ class ThemeComponentRenderer
         array $context = [],
         ?WelineTheme $theme = null,
     ): string {
-        // Only attach product dims when the instance dictionary explicitly carries them.
-        // Chrome shells (coupon/notice/mini-cart) must not inherit PDP currentOffer and
-        // shard guest-safe bags per product URL.
+        // Explicit instance dims win. When the dictionary carries none, fall back to the
+        // ambient PDP offer — same rule as Weline\Widget\Taglib\Widget runtime-inline keys.
+        //
+        // Why ambient must join (P0, verified 2026-11-28): product-layout widgets
+        // (product-buy-now/help-pay/quick-pay/express-payment/delivery-mode/…) resolve
+        // the offer per request via StorefrontOfferResolver — their output IS
+        // product-specific. Without this dimension one process-local leaf served
+        // product A's data-product-id / offer uuid on product B's page (reproduced on
+        // the test site: B2 answered A's product id after one alternating fetch pair).
+        //
+        // Cost side is bounded: off-PDP pages have no currentOffer so chrome shells
+        // never shard there; on PDP a chrome leaf per product is the same sharding the
+        // taglib path already pays, inside a CAP/byte-limited process bag.
         $productId = max(0, (int)($dictionary['card_product_id'] ?? $dictionary['product_id'] ?? 0));
         $offerId = max(0, (int)($dictionary['offer_id'] ?? $dictionary['product_offer_id'] ?? 0));
+        if (($productId <= 0 || $offerId <= 0) && \class_exists(\Weline\Product\Helper\StorefrontOfferResolver::class)) {
+            try {
+                $ambientOffer = \Weline\Product\Helper\StorefrontOfferResolver::currentOffer();
+                if (\is_array($ambientOffer) && $ambientOffer !== []) {
+                    if ($productId <= 0) {
+                        $productId = max(0, (int)($ambientOffer['product_id'] ?? 0));
+                    }
+                    if ($offerId <= 0) {
+                        $offerId = max(0, (int)($ambientOffer['offer_id'] ?? $ambientOffer['product_offer_id'] ?? 0));
+                    }
+                }
+            } catch (\Throwable) {
+                // Ambient resolution is best-effort; a blank dim degrades to the old
+                // shared leaf rather than breaking the render.
+            }
+        }
 
         $share = WidgetOutputCache::resolveShare(
             ['share' => $context['share'] ?? null],
@@ -175,8 +201,19 @@ class ThemeComponentRenderer
             $themeId = max(0, (int)$theme->getId());
         }
 
+        // @widget.cache_vary {path}: templates whose output depends on the request path
+        // itself (category-filters resolves the category from the URI) opt into an extra
+        // path-hash segment, folded into identity so no buildKey signature change is needed.
+        $identity = $definition->getIdentity();
+        $vary = WidgetOutputCache::normalizeCacheVary(
+            $definition->meta['cache_vary'] ?? $dictionary['_cache_vary'] ?? $dictionary['cache_vary'] ?? null,
+        );
+        if (\in_array('path', $vary, true)) {
+            $identity .= '|vary-path:' . WidgetOutputCache::requestPathSegment();
+        }
+
         return WidgetOutputCache::buildKey([
-            'identity' => $definition->getIdentity(),
+            'identity' => $identity,
             'template_path' => $templatePath,
             'node_uid' => (string)($dictionary['node_uid'] ?? $dictionary['_node_uid'] ?? $dictionary['_widget_instance_key'] ?? ''),
             'product_id' => $productId,

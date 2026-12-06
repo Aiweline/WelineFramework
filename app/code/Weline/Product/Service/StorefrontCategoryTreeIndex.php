@@ -189,6 +189,15 @@ final class StorefrontCategoryTreeIndex
             StorefrontCatalogCacheCoordinator::categoryTreePolicy(),
             self::logicalCacheKey($websiteId),
         );
+        // D-FW-10（2026-11-28 生产实证）：本地化 presentation 键（名字/描述/横幅，sha256(locale) 后缀）
+        // 不在失效链时，分类文案变更后 presentation 缓存驻留（fresh 1h/stale 24h），且 stale 条目
+        // 触发 queueRefresh 自我续期——catalog 代次 bump 之外的显式失效必须覆盖它们。
+        foreach (StorefrontCatalogCacheCoordinator::catalogPresentationLocales() as $locale) {
+            $this->hotCache->forgetPolicy(
+                StorefrontCatalogCacheCoordinator::categoryLocalizedPresentationPolicy(),
+                StorefrontCatalogCacheCoordinator::categoryPresentationLogicalKey($websiteId, (string)$locale),
+            );
+        }
     }
 
     /**

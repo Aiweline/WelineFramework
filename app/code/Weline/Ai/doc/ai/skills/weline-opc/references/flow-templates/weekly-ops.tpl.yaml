@@ -1,0 +1,58 @@
+# 系统流程模板：周运营轮转（weekly-ops）
+tpl_schema: 1
+tpl_id: weekly-ops
+title: 周运营轮转（指标→情报→决策→轻执行→复盘→归档）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: weekly-ops
+    path: references/workflows/weekly-ops.yaml
+    mode: simulate
+    note: 周一 09:30 轮转（可定时）
+
+roles:
+  - {id: R8_growth, inherits_role: R8_growth, notes: AARRR 台账+实验}
+  - {id: R1_research, inherits_role: R1_research, notes: 增量情报}
+  - {id: R3_demand, inherits_role: R3_demand, notes: 需求信号}
+  - {id: R2_verify, inherits_role: R2_verify, notes: 核数}
+  - {id: R_decision, inherits_role: R_decision, notes: 周决策闸门+技术调整裁决}
+  - {id: R5_site, inherits_role: R5_site, notes: 站审计}
+  - {id: R6_seo, inherits_role: R6_seo, notes: SEO}
+  - {id: R7_content, inherits_role: R7_content, notes: 内容}
+  - {id: R9_sales, inherits_role: R9_sales, notes: 销售}
+
+params:
+  mode: {type: enum, values: [simulate, formal], default: simulate}
+  cron: {type: string, default: "30 9 * * 1"}
+  sites: {type: enum, values: [from_registry_active, explicit], default: from_registry_active}
+  tech_adjustment_required: {type: bool, default: true, note: 每轮必裁 none|theme_only|eng_handoff|blocked_need_data}
+
+vars:
+  domain: "{domain}"
+  ledger_root: "~/.weline-ops/sites/{domain}/"
+
+produces:
+  - {path: "{ledger_root}ops/weekly-{yyyyww}.md", kind: file, required: true}
+  - {path: "{ledger_root}ops/ledger.json", kind: file, required: false}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer, content-publisher, saas, other]
+  money_model: [seo-content-ecommerce, social-seeding-conversion]
+  has_authorization: []
+  requires_data: [ga4]
+  intent: [周运营, 每周复盘, 周运转, opc-weekly, weekly ops, 周报]
+
+override_points:
+  - param: cron
+  - param: sites
+  - add_step: {title: 组织专属周会摘要, role: R_growth_planner, after: "WO_CADENCE_CLOSE"}
+
+requires_gaps: [ga4-property]
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true

@@ -147,12 +147,32 @@ a:hover { text-decoration: underline; }
 .tm-badge.warn { color: var(--tm-warn); border-color: rgba(217,160,91,.4); }
 .tm-badge.err { color: var(--tm-err); border-color: rgba(229,115,115,.4); }
 .tm-badge.info { color: var(--tm-info); border-color: rgba(127,168,201,.4); }
+.tm-badge.run { color: var(--tm-ok); border-color: rgba(127,185,138,.4); animation: tmBadgePulse 1.6s ease-in-out infinite; }
+@keyframes tmBadgePulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .tm-badge.run { animation: none; } }
 
-/* ---------- Tabs ---------- */
-.tm-tabs {
-    display: flex; gap: 2px; padding: 0 18px;
-    border-bottom: 1px solid var(--tm-border-soft); overflow-x: auto;
+/* ---------- 团队平台视图菜单（左侧栏，取代横向 tabs） ---------- */
+.tm-platform {
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 6px 12px 10px; margin-top: 4px;
+    border-top: 1px solid var(--tm-border-soft);
+    overflow-y: auto; flex: 1; min-height: 0;
 }
+.tm-platform-title {
+    font-size: 11px; color: var(--tm-text-3); letter-spacing: .08em;
+    padding: 8px 12px 5px; user-select: none;
+}
+.tm-plat-link {
+    padding: 6px 12px; border-radius: var(--tm-radius-sm);
+    font-size: 12.5px; color: var(--tm-text-3); text-decoration: none;
+    transition: background .15s, color .15s;
+    display: flex; align-items: center; gap: 8px;
+}
+.tm-plat-link:hover { background: var(--tm-bg-hover); color: var(--tm-text); text-decoration: none; }
+.tm-plat-link.active { background: var(--tm-accent-soft); color: var(--tm-accent); font-weight: 600; }
+
+/* ---------- Tabs（旧横向条：视图已挪左侧栏，隐藏保留 DOM 兼容 JS 绑定） ---------- */
+.tm-tabs { display: none; }
 .tm-tab {
     padding: 10px 14px; font-size: 13px; color: var(--tm-text-3); cursor: pointer;
     border-bottom: 2px solid transparent; white-space: nowrap; user-select: none;
@@ -174,10 +194,17 @@ a:hover { text-decoration: underline; }
     font-weight: 600; font-size: 13px;
 }
 .tm-card-h .tm-hint { font-weight: 400; font-size: 11.5px; color: var(--tm-text-3); }
-.tm-card-b { padding: 12px 14px; }
+.tm-card-b { padding: 12px 14px; overflow-x: auto; }
 .tm-msg { font-size: 12.5px; color: var(--tm-text-3); min-height: 18px; margin: 8px 0; }
 .tm-msg.err { color: var(--tm-err); white-space: pre-wrap; }
+.tm-msg.warn { color: #b8860b; background: rgba(184,134,11,.08); border: 1px solid rgba(184,134,11,.25); border-radius: 8px; padding: 8px 12px; white-space: pre-wrap; }
 .tm-empty { padding: 28px 0; text-align: center; color: var(--tm-text-3); font-size: 13px; }
+.tm-empty-hint { margin-top: 6px; font-size: 12px; color: var(--tm-text-3); opacity: .8; }
+.tm-alert-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--tm-border-soft); font-size: 12.5px; align-items: baseline; }
+.tm-alert-row:last-child { border-bottom: none; }
+.tm-alert-type { flex: none; font-family: var(--tm-mono, monospace); font-size: 11px; color: var(--tm-warn); background: rgba(217,160,91,.12); border-radius: 6px; padding: 1px 8px; }
+.tm-alert-summary { flex: 1; min-width: 0; color: var(--tm-text); }
+.tm-alert-time { flex: none; font-size: 11px; color: var(--tm-text-3); }
 
 /* ---------- 表格 ---------- */
 .tm-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -191,6 +218,68 @@ a:hover { text-decoration: underline; }
 .tm-table tr.clickable:hover td { background: var(--tm-bg-hover); }
 .tm-table .tm-actions { white-space: nowrap; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .tm-mono { font-family: var(--tm-mono); font-size: 11px; color: var(--tm-text-3); }
+/* BUG-24：日期列被宽列挤压逐段竖排——表内时间戳禁止换行（宽度换可读性） */
+.tm-nowrap { white-space: nowrap; }
+/* BUG-24 续：长文本列换行撑高行+撑爆表格总宽溢出容器——表格内名称/项目等文本列
+   单行省略（title 悬停全文、行点击展开详情，语义无损），行高回归紧凑 */
+.tm-table td.tm-cell-ellipsis {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px;
+}
+.tm-table td.tm-cell-ellipsis-sm {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px;
+}
+/* BUG-24 续二：表格卡片横向滚动容器——nowrap/ellipsis 后总宽仍可能超卡片，
+   裁剪丢列（操作/日期不可见）比滚动更糟；sticky 首列暂不需要，行数少 */
+.tm-card-b { overflow-x: auto; }
+
+/* ---------- 任务行展开详情（BUG-04） ---------- */
+.tm-task-detail-row > td { background: var(--tm-bg-side); padding: 10px 14px; }
+.tm-task-detail { display: flex; flex-direction: column; gap: 8px; }
+.tm-task-detail-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.tm-task-detail-kv { font-size: 11.5px; color: var(--tm-text-2); white-space: nowrap; }
+.tm-task-detail-kv .k { color: var(--tm-text-3); margin-right: 4px; }
+.tm-task-detail-kv .v { font-family: var(--tm-mono); font-size: 11px; }
+.tm-task-detail-h { font-size: 11px; color: var(--tm-text-3); letter-spacing: .05em; margin-top: 4px; }
+.tm-task-detail-h.err { color: var(--tm-err); }
+.tm-task-detail-pre {
+    margin: 0; padding: 8px 10px; border: 1px solid var(--tm-border-soft);
+    border-radius: var(--tm-radius-sm); background: var(--tm-bg);
+    font-family: var(--tm-mono); font-size: 11.5px; line-height: 1.55; color: var(--tm-text);
+    white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto;
+    user-select: text; cursor: text;
+}
+.tm-task-detail-pre.err { border-color: rgba(229,115,115,.4); color: var(--tm-err); }
+/* BUG-135：任务执行结果 markdown 渲染容器（与 pre 同边界语言，正文排版语义化） */
+.tm-task-detail-md {
+    margin: 0; padding: 8px 12px; border: 1px solid var(--tm-border-soft);
+    border-radius: var(--tm-radius-sm); background: var(--tm-bg);
+    font-size: 12.5px; line-height: 1.7; color: var(--tm-text);
+    max-height: 420px; overflow: auto; user-select: text; cursor: text;
+}
+.tm-task-detail-md .tm-md-h { margin: 10px 0 4px; font-size: 13.5px; color: var(--tm-text); }
+.tm-task-detail-md .tm-md-h:first-child { margin-top: 0; }
+.tm-task-detail-md .tm-md-p { margin: 5px 0; }
+.tm-task-detail-md .tm-md-list { margin: 5px 0 5px 20px; }
+.tm-task-detail-md .tm-md-list li { margin: 2px 0; }
+.tm-task-detail-md .tm-md-pre {
+    margin: 6px 0; padding: 7px 9px; border-radius: var(--tm-radius-sm);
+    background: var(--tm-bg-side); border: 1px solid var(--tm-border-soft);
+    font-family: var(--tm-mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word;
+}
+.tm-task-detail-md .tm-md-code {
+    font-family: var(--tm-mono); font-size: 11px; padding: 1px 4px;
+    background: var(--tm-bg-side); border-radius: 3px;
+}
+.tm-task-detail-md .tm-md-quote {
+    margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--tm-border-soft);
+    color: var(--tm-text-2);
+}
+.tm-task-detail-md .tm-md-table { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.tm-task-detail-md .tm-md-table th,
+.tm-task-detail-md .tm-md-table td { border: 1px solid var(--tm-border-soft); padding: 4px 8px; text-align: left; }
+.tm-task-detail-md .tm-md-hr { border: none; border-top: 1px solid var(--tm-border-soft); margin: 8px 0; }
+.tm-task-detail-md a { color: var(--tm-accent, #7aa2f7); }
+.tm-task-detail-trunc { font-size: 11px; color: var(--tm-text-3); margin-top: 2px; }
 
 /* ---------- 组织树 ---------- */
 .tm-org { display: flex; flex-direction: column; gap: 8px; }
@@ -210,9 +299,11 @@ a:hover { text-decoration: underline; }
 }
 .tm-org-main { flex: 1; min-width: 0; }
 .tm-org-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tm-org-title { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.tm-org-nametext { overflow-wrap: anywhere; }
+.tm-org-badges { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 0 0 auto; }
 .tm-org-code { font-family: var(--tm-mono); font-size: 11px; color: var(--tm-text-3); }
-.tm-org-desc { font-size: 11.5px; color: var(--tm-text-3); margin-top: 1px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-org-desc { font-size: 11.5px; color: var(--tm-text-3); margin-top: 1px; }
 .tm-org-children { margin-left: 22px; padding-left: 14px; border-left: 1px solid var(--tm-border-soft);
     display: flex; flex-direction: column; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
 .tm-org-detail {
@@ -285,8 +376,59 @@ a:hover { text-decoration: underline; }
     .tm-side.open { transform: translateX(0); }
     .tm-topbar { padding-left: 52px; }
 }
+/* BUG-265（2026-12-02 R153 立法）：组织树窄屏塌缩治理——390 实证 depth-2 行
+   ops 四钮（~190px）+ico（28px）挤占后 main 仅剩 ~20px，中文角色名逐字竖排成柱
+   完全不可读。修法三件套：
+   ①row 允许换行——main 首行独占 ops 四钮溢至第二行（name 得全宽）；
+   ②children indent 36px→18px——层级 indent 是桌面美学，窄屏是宽度杀手；
+   ③ops 钮紧凑化 padding/字号收缩。桌面端零影响（media 闸内）。 */
+@media (max-width: 640px) {
+    .tm-org-row { flex-wrap: wrap; gap: 6px; padding: 8px 9px; }
+    .tm-org-main { flex: 1 1 calc(100% - 40px); min-width: 0; }
+    .tm-role-ops { flex: 1 1 100%; justify-content: flex-end; }
+    .tm-role-ops button { padding: 3px 7px; font-size: 11px; }
+    .tm-org-children { margin-left: 9px; padding-left: 8px; }
+    .tm-org-detail .tm-kv { grid-template-columns: 72px 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
+}
+
+/* ---------- 任务分页条 ---------- */
+.tm-pager { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--tm-text-3); flex-wrap: wrap; }
+.tm-pager[hidden] { display: none; }
+.tm-pager button {
+    min-width: 26px; height: 26px; padding: 0 7px;
+    border: 1px solid var(--tm-border); border-radius: 7px;
+    background: var(--tm-bg-panel); color: var(--tm-text-2); cursor: pointer; font-size: 12px;
+}
+.tm-pager button:hover:not(:disabled) { border-color: var(--tm-accent); color: var(--tm-accent); }
+.tm-pager button.active { border-color: var(--tm-accent); color: var(--tm-accent); background: var(--tm-accent-soft); }
+.tm-pager button:disabled { opacity: .4; cursor: default; }
+.tm-pager .tm-pager-info { margin-left: auto; }
+
+/* ---------- 批量审批条 ---------- */
+.tm-batch-bar {
+    display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 12px;
+    border: 1px solid var(--tm-accent); border-radius: 8px;
+    background: var(--tm-accent-soft); font-size: 12.5px; color: var(--tm-text-2);
+}
+.tm-batch-bar[hidden] { display: none; }
+.tm-batch-bar .tm-batch-count { flex: 1; }
+.tm-batch-bar .tm-btn { padding: 3px 12px; font-size: 12px; }
+
+/* ---------- 监控矩阵可排序表头 ---------- */
+.tm-table th.tm-sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.tm-table th.tm-sortable:hover { color: var(--tm-text); }
+.tm-table th.tm-sortable::after { content: ' ⇅'; opacity: .3; font-size: 10px; }
+.tm-table th.tm-sortable.asc::after { content: ' ↑'; opacity: .95; }
+.tm-table th.tm-sortable.desc::after { content: ' ↓'; opacity: .95; }
+
+/* ---------- 长文本两行截断 ---------- */
+.tm-org-desc, .tm-task-prompt {
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2;
+    -webkit-box-orient: vertical; overflow: hidden;
+    white-space: normal;
 }
 </style>
 </head>
@@ -312,6 +454,17 @@ a:hover { text-decoration: underline; }
             <a href="/agent/frontend/team" class="active"><?= $e(__('团队', 'Team')) ?></a>
             <a href="/agent/frontend/flow"><?= $e(__('流程编排', 'Flows')) ?></a>
         </nav>
+        <div class="tm-platform" id="tmPlatformNav">
+            <div class="tm-platform-title"><?= $e(__('团队平台', 'Team platform')) ?></div>
+            <a href="#org" class="tm-plat-link active" data-view="org"><?= $e(__('组织', 'Org')) ?></a>
+            <a href="#roles" class="tm-plat-link" data-view="roles"><?= $e(__('角色管理', 'Roles')) ?></a>
+            <a href="#projects" class="tm-plat-link" data-view="projects"><?= $e(__('项目', 'Projects')) ?></a>
+            <a href="#flows" class="tm-plat-link" data-view="flows"><?= $e(__('流程', 'Flows')) ?></a>
+            <a href="#materials" class="tm-plat-link" data-view="materials"><?= $e(__('资料', 'Materials')) ?></a>
+            <a href="#tasks" class="tm-plat-link" data-view="tasks"><?= $e(__('任务', 'Tasks')) ?></a>
+            <a href="#monitor" class="tm-plat-link" data-view="monitor"><?= $e(__('监控', 'Monitor')) ?></a>
+            <a href="#deliverables" class="tm-plat-link" data-view="deliverables"><?= $e(__('产出', 'Deliverables')) ?></a>
+        </div>
         <div class="tm-side-foot">
             <?php if ($isLoggedIn): ?>
             <div class="tm-foot-links">
@@ -345,9 +498,10 @@ a:hover { text-decoration: underline; }
             <div class="tm-tab active" data-view="org"><?= $e(__('组织', 'Org')) ?></div>
             <div class="tm-tab" data-view="roles"><?= $e(__('角色管理', 'Roles')) ?></div>
             <div class="tm-tab" data-view="projects"><?= $e(__('项目', 'Projects')) ?></div>
+            <div class="tm-tab" data-view="flows"><?= $e(__('流程', 'Flows')) ?></div>
+            <div class="tm-tab" data-view="materials"><?= $e(__('资料', 'Materials')) ?></div>
             <div class="tm-tab" data-view="tasks"><?= $e(__('任务', 'Tasks')) ?></div>
             <div class="tm-tab" data-view="monitor"><?= $e(__('监控', 'Monitor')) ?></div>
-            <div class="tm-tab" data-view="flows"><?= $e(__('流程', 'Flows')) ?></div>
             <div class="tm-tab" data-view="deliverables"><?= $e(__('产出', 'Deliverables')) ?></div>
         </div>
 
@@ -383,6 +537,30 @@ a:hover { text-decoration: underline; }
             </div>
         </section>
 
+        <!-- 资料管理（组织级 + 项目级；组织资料项目只读引用） -->
+        <section class="tm-view" id="tmViewMaterials" weline-code="team.materials.section">
+            <div class="tm-view-in">
+                <div class="tm-toolbar">
+                    <select class="tm-select" id="matProject"></select>
+                    <select class="tm-select" id="matScope">
+                        <option value="project"><?= $e('项目资料', 'Project materials') ?></option>
+                        <option value="org"><?= $e('组织级资料', 'Org materials') ?></option>
+                    </select>
+                    <input type="search" class="tm-select" id="matQ" placeholder="<?= $e('搜索资料标题/key', 'Search title/key') ?>" style="min-width:150px">
+                    <button type="button" class="tm-btn primary" id="matNewBtn"><?= $e('＋ 登记资料', '+ Add material') ?></button>
+                    <button type="button" class="tm-btn" id="matReload"><?= $e('刷新', 'Refresh') ?></button>
+                </div>
+                <div class="tm-msg" id="matMsg"></div>
+                <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
+                    <thead><tr>
+                        <th>ID</th><th><?= $e('层级', 'Scope') ?></th><th><?= $e('资料 key', 'Material key') ?></th><th><?= $e('标题', 'Title') ?></th>
+                        <th><?= $e('类型', 'Type') ?></th><th><?= $e('位置', 'Location') ?></th><th><?= $e('引用格式', 'Mention') ?></th><th></th>
+                    </tr></thead>
+                    <tbody id="matRows"></tbody>
+                </table></div></div>
+            </div>
+        </section>
+
         <!-- 任务 -->
         <section class="tm-view" id="tmViewTasks" weline-code="team.tasks.section">
             <div class="tm-view-in">
@@ -397,17 +575,25 @@ a:hover { text-decoration: underline; }
                         <option value="failed"><?= $e(__('失败', 'Failed')) ?></option>
                         <option value="cancelled"><?= $e(__('已取消', 'Cancelled')) ?></option>
                     </select>
+                    <input type="search" class="tm-input" id="taskQ" placeholder="<?= $e('搜索任务内容…', 'Search tasks…') ?>" style="max-width:220px">
                     <button type="button" class="tm-btn" id="taskReload"><?= $e('刷新', 'Refresh') ?></button>
+                </div>
+                <div class="tm-batch-bar" id="taskBatchBar" hidden>
+                    <span class="tm-batch-count" id="taskBatchCount"></span>
+                    <button type="button" class="tm-btn primary" id="taskBatchApprove"><?= $e('批量批准', 'Approve selected') ?></button>
+                    <button type="button" class="tm-btn danger" id="taskBatchReject"><?= $e('批量拒绝', 'Reject selected') ?></button>
                 </div>
                 <div class="tm-msg" id="taskMsg"></div>
                 <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
                     <thead><tr>
+                        <th style="width:34px"><input type="checkbox" id="taskCheckAll" title="<?= $e('勾选待审批任务', 'Select awaiting-approval tasks') ?>"></th>
                         <th>ID</th><th><?= $e('项目', 'Project') ?></th><th><?= $e('指派', 'Assignee') ?></th>
                         <th><?= $e('任务', 'Task') ?></th><th><?= $e('状态', 'Status') ?></th>
                         <th><?= $e('创建', 'Created') ?></th><th></th>
                     </tr></thead>
                     <tbody id="taskRows"></tbody>
                 </table></div></div>
+                <div class="tm-pager" id="taskPager" hidden></div>
             </div>
         </section>
 
@@ -427,14 +613,14 @@ a:hover { text-decoration: underline; }
                 <div class="tm-card">
                     <div class="tm-card-h"><?= $e('项目矩阵', 'Projects') ?><span class="tm-hint"><?= $e('按项目聚合消耗与活跃度', 'Usage & activity per project') ?></span></div>
                     <div class="tm-card-b" style="padding:0"><table class="tm-table">
-                        <thead><tr><th><?= $e('项目', 'Project') ?></th><th><?= $e('调用', 'Calls') ?></th><th><?= $e('失败', 'Failed') ?></th><th><?= $e('tokens', 'Tokens') ?></th><th><?= $e('成本', 'Cost') ?></th><th><?= $e('失败率', 'Fail %') ?></th></tr></thead>
+                        <thead><tr><th class="tm-sortable" data-col="name"><?= $e('项目', 'Project') ?></th><th class="tm-sortable" data-col="calls"><?= $e('调用', 'Calls') ?></th><th class="tm-sortable" data-col="failed"><?= $e('失败', 'Failed') ?></th><th class="tm-sortable" data-col="tokens"><?= $e('tokens', 'Tokens') ?></th><th class="tm-sortable" data-col="cost"><?= $e('成本', 'Cost') ?></th><th class="tm-sortable" data-col="failrate"><?= $e('失败率', 'Fail %') ?></th></tr></thead>
                         <tbody id="monProjects"></tbody>
                     </table></div>
                 </div>
                 <div class="tm-card">
                     <div class="tm-card-h"><?= $e('角色矩阵', 'Roles') ?><span class="tm-hint"><?= $e('按角色聚合消耗与活跃度', 'Usage & activity per role') ?></span></div>
                     <div class="tm-card-b" style="padding:0"><table class="tm-table">
-                        <thead><tr><th><?= $e('角色', 'Role') ?></th><th><?= $e('调用', 'Calls') ?></th><th><?= $e('失败', 'Failed') ?></th><th><?= $e('tokens', 'Tokens') ?></th><th><?= $e('成本', 'Cost') ?></th><th><?= $e('失败率', 'Fail %') ?></th></tr></thead>
+                        <thead><tr><th class="tm-sortable" data-col="name"><?= $e('角色', 'Role') ?></th><th class="tm-sortable" data-col="calls"><?= $e('调用', 'Calls') ?></th><th class="tm-sortable" data-col="failed"><?= $e('失败', 'Failed') ?></th><th class="tm-sortable" data-col="tokens"><?= $e('tokens', 'Tokens') ?></th><th class="tm-sortable" data-col="cost"><?= $e('成本', 'Cost') ?></th><th class="tm-sortable" data-col="failrate"><?= $e('失败率', 'Fail %') ?></th></tr></thead>
                         <tbody id="monRoles"></tbody>
                     </table></div>
                 </div>
@@ -454,8 +640,10 @@ a:hover { text-decoration: underline; }
                 <div class="tm-msg" id="flowMsg"></div>
                 <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
                     <thead><tr>
-                        <th>ID</th><th><?= $e('名称', 'Name') ?></th><th><?= $e('项目', 'Project') ?></th>
-                        <th><?= $e('状态', 'Status') ?></th><th>v</th><th><?= $e('更新', 'Updated') ?></th><th></th>
+                        <th>ID</th><th><?= $e('流程', 'Flow') ?></th><th><?= $e('项目', 'Project') ?></th>
+                        <th><?= $e('状态/工作', 'Status/Work') ?></th><th><?= $e('智能体', 'Agents') ?></th>
+                        <th><?= $e('消耗', 'Usage') ?></th><th><?= $e('产出', 'Outputs') ?></th>
+                        <th><?= $e('最近运行', 'Last run') ?></th><th></th>
                     </tr></thead>
                     <tbody id="flowRows"></tbody>
                 </table></div></div>
@@ -475,13 +663,15 @@ a:hover { text-decoration: underline; }
                         <option value="published"><?= $e(__('已发布', 'Published')) ?></option>
                         <option value="archived"><?= $e(__('已归档', 'Archived')) ?></option>
                     </select>
+                    <input type="search" class="tm-select" id="dlvQ" placeholder="<?= $e('搜索名称/路径/链接', 'Search name/path/url') ?>" style="min-width:160px">
+                    <input type="search" class="tm-select" id="dlvSession" placeholder="<?= $e('会话ID（数字）', 'Session ID') ?>" style="width:110px" inputmode="numeric">
                     <button type="button" class="tm-btn" id="dlvReload"><?= $e('刷新', 'Refresh') ?></button>
                 </div>
                 <div class="tm-msg" id="dlvMsg"></div>
                 <div class="tm-card"><div class="tm-card-b" style="padding:0"><table class="tm-table">
                     <thead><tr>
-                        <th>ID</th><th><?= $e('名称', 'Name') ?></th><th><?= $e('类型', 'Type') ?></th>
-                        <th><?= $e('状态', 'Status') ?></th><th><?= $e('来源', 'Ref') ?></th>
+                        <th>ID</th><th><?= $e('名称', 'Name') ?></th><th><?= $e('项目', 'Project') ?></th><th><?= $e('类型', 'Type') ?></th>
+                        <th><?= $e('状态', 'Status') ?></th><th><?= $e('来源', 'Ref') ?></th><th><?= $e('会话', 'Session') ?></th>
                         <th><?= $e('创建', 'Created') ?></th><th></th>
                     </tr></thead>
                     <tbody id="dlvRows"></tbody>
@@ -499,6 +689,7 @@ echo json_encode([
     'monitorApi' => '/agent/api/v1/monitor',
     'flowApi' => '/agent/api/v1/flow',
     'deliverableApi' => '/agent/api/v1/deliverable',
+    'materialApi' => '/agent/api/v1/material',
     'roleApi' => '/agent/api/v1/role',
     'flowUrl' => '/agent/frontend/flow',
     'chatUrl' => '/agent/frontend/chat',
@@ -514,6 +705,33 @@ echo json_encode([
         'sessions' => __('会话', 'Sessions'),
         'tasks' => __('任务', 'Tasks'),
         'flows' => __('流程', 'Flows'),
+        // BUG-137（2026-11-30 R61）：meta/明细行裸英文 token 歼灭——
+        // delivery/createdByType/项目明细键全部走 i18n。
+        'delivery' => __('交付', 'Delivery'),
+        'deliverySync' => __('同步', 'Sync'),
+        'deliveryQueue' => __('队列', 'Queue'),
+        'deliveryInterrupt' => __('打断', 'Interrupt'),
+        'cbAgent' => __('智能体', 'Agent'),
+        'cbUser' => __('用户', 'User'),
+        'cbSystem' => __('系统', 'System'),
+        'cbPatrol' => __('巡检', 'Patrol'),
+        'projKey' => __('标识', 'Key'),
+        'projOwner' => __('归属', 'Owner'),
+        'projWorkdir' => __('工作目录', 'Workdir'),
+        'projCreated' => __('创建', 'Created'),
+        'sessRole' => __('角色', 'Role'),
+        'sessMsgs' => __('消息', 'Msgs'),
+        'sessTok' => __('令牌', 'Tokens'),
+        'dlvTypeDocument' => __('文档', 'Document'),
+        'dlvTypeReport' => __('报告', 'Report'),
+        'dlvTypeArtifact' => __('产物', 'Artifact'),
+        'dlvTypeData' => __('数据', 'Data'),
+        'dlvTypeCode' => __('代码', 'Code'),
+        'refSession' => __('会话', 'Session'),
+        'refNode' => __('节点', 'Node'),
+        'refManual' => __('手工', 'Manual'),
+        'refTask' => __('任务', 'Task'),
+        'unattributed' => __('（未归属）', '(unattributed)'),
     ],
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 ?></script>

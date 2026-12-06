@@ -1,0 +1,404 @@
+/**
+ * ac-ask v2 — Claude 风格选择问题卡
+ *
+ * 参考 Claude Code 原生选择问题卡，把 chat.ask 改造为：
+ *   Tab 分组 + Radio 大卡片（标题+描述+推荐）+ 自定义多行输入+图片附件 +
+ *   底部提交/和智能体聊聊/下一题 + 页码进度
+ *
+ * 与 .ac-choice 旧卡并存：schema 含 description/recommended/icon/category/allow_attach/
+ * custom_multiline 任一字段时走 ac-ask，否则保持旧 ac-choice 渲染。
+ *
+ * 颜色/尺寸变量沿用 index.phtml 的 --ac-* 主题 token。
+ */
+
+/* ===== 卡片骨架 ===== */
+.ac-ask {
+    margin: 14px 0;
+    border: 1px solid var(--ac-accent);
+    border-radius: var(--ac-radius-sm);
+    background: var(--ac-bg-panel);
+    font-size: 13px;
+    max-width: 720px;
+    overflow: hidden;
+}
+
+/* 卡片头：询问者 + 状态 + 页码 */
+.ac-ask-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--ac-border-soft);
+    background: var(--ac-bg);
+    font-weight: 600;
+}
+.ac-ask-icon {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 1.5px solid var(--ac-accent);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--ac-accent); font-size: 11px;
+    flex: none;
+}
+.ac-ask-asker {
+    color: var(--ac-accent); font-weight: 600;
+    border: 0; background: transparent; padding: 0; font: inherit;
+    cursor: pointer;
+    text-decoration: underline; text-decoration-style: dotted;
+    text-underline-offset: 3px;
+}
+.ac-ask-asker:hover { filter: brightness(1.18); }
+.ac-ask-title-text { color: var(--ac-text); }
+.ac-ask-state {
+    margin-left: auto;
+    font-size: 11px; font-weight: 500;
+    padding: 2px 10px; border-radius: 999px;
+    background: var(--ac-accent-soft); color: var(--ac-accent);
+    border: 1px solid var(--ac-accent);
+}
+.ac-ask-state.is-done {
+    background: transparent; color: var(--ac-ok); border-color: var(--ac-ok);
+}
+.ac-ask-page {
+    font-size: 11px;
+    color: var(--ac-text-3);
+    font-family: var(--ac-mono);
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--ac-bg-hover);
+}
+
+/* ===== Tab 行 ===== */
+.ac-ask-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 8px 14px 0;
+    border-bottom: 1px solid var(--ac-border-soft);
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.ac-ask-tab {
+    position: relative;
+    padding: 7px 14px 9px;
+    border: none; background: transparent;
+    color: var(--ac-text-3);
+    font-size: 12.5px; font-weight: 500;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color .15s, border-color .15s;
+    white-space: nowrap;
+    font-family: inherit;
+}
+.ac-ask-tab:hover { color: var(--ac-text); }
+.ac-ask-tab.is-active {
+    color: var(--ac-text);
+    border-bottom-color: var(--ac-accent);
+    font-weight: 600;
+}
+.ac-ask-tab.is-done::after {
+    content: '✓';
+    position: absolute;
+    top: 2px; right: 2px;
+    font-size: 9px;
+    color: var(--ac-ok);
+    font-weight: 700;
+}
+
+/* ===== 题目主体 ===== */
+.ac-ask-body {
+    padding: 16px 18px;
+}
+.ac-ask-qtext {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ac-text);
+    margin-bottom: 12px;
+    line-height: 1.5;
+}
+
+/* ===== Radio 大卡片选项 ===== */
+.ac-ask-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.ac-ask-opt {
+    position: relative;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border: 1px solid var(--ac-border);
+    border-radius: 8px;
+    background: var(--ac-bg);
+    color: var(--ac-text);
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    transition: border-color .15s, background .15s;
+}
+.ac-ask-opt:hover:not(:disabled) {
+    border-color: var(--ac-accent);
+    background: var(--ac-bg-hover);
+}
+.ac-ask-opt.is-picked {
+    border-color: var(--ac-accent);
+    background: var(--ac-accent-soft);
+}
+.ac-ask-opt:disabled {
+    cursor: default;
+    opacity: 0.85;
+}
+.ac-ask-opt:disabled.is-picked {
+    opacity: 1;
+}
+.ac-ask-radio {
+    flex: none;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ac-text-3);
+    margin-top: 2px;
+    position: relative;
+    transition: border-color .15s;
+}
+.ac-ask-opt.is-picked .ac-ask-radio {
+    border-color: var(--ac-accent);
+}
+.ac-ask-opt.is-picked .ac-ask-radio::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: var(--ac-accent);
+}
+.ac-ask-opt-main {
+    flex: 1; min-width: 0;
+}
+.ac-ask-opt-label {
+    font-size: 13.5px;
+    font-weight: 550;
+    color: var(--ac-text);
+    line-height: 1.4;
+}
+.ac-ask-opt-rec {
+    display: inline-block;
+    margin-left: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ac-accent);
+}
+.ac-ask-opt-desc {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--ac-text-3);
+    line-height: 1.5;
+    word-break: break-word;
+}
+.ac-ask-opt-icon {
+    flex: none;
+    font-size: 16px;
+    margin-top: 1px;
+    margin-right: 2px;
+}
+
+/* ===== 自定义输入 ===== */
+.ac-ask-custom-wrap {
+    margin-top: 4px;
+}
+.ac-ask-custom-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--ac-text-3);
+    margin-bottom: 6px;
+}
+.ac-ask-attach-btn {
+    border: 0; background: transparent;
+    color: var(--ac-text-3); font-size: 11.5px;
+    cursor: pointer; padding: 2px 6px;
+    border-radius: 4px;
+    font-family: inherit;
+    transition: color .15s, background .15s;
+}
+.ac-ask-attach-btn:hover {
+    color: var(--ac-accent);
+    background: var(--ac-accent-soft);
+}
+.ac-ask-custom {
+    width: 100%; box-sizing: border-box;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    border: 1px solid var(--ac-border-soft);
+    background: var(--ac-bg);
+    color: var(--ac-text);
+    font-family: inherit;
+    outline: none;
+    resize: vertical;
+    min-height: 40px;
+}
+.ac-ask-custom[data-multiline="1"] {
+    min-height: 88px;
+    line-height: 1.55;
+}
+.ac-ask-custom:focus { border-color: var(--ac-accent); }
+.ac-ask-custom:disabled { opacity: 0.8; background: var(--ac-bg-panel); }
+
+/* 附件 strip（沿用 .ac-img-strip 风格，但卡片内嵌） */
+.ac-ask-attach-strip {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+.ac-ask-attach-chip {
+    position: relative;
+    width: 48px; height: 48px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--ac-border-soft);
+    flex: none;
+}
+.ac-ask-attach-chip img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.ac-ask-attach-x {
+    position: absolute;
+    top: 1px; right: 1px;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(0,0,0,.65);
+    color: #fff;
+    font-size: 9px;
+    line-height: 14px;
+    text-align: center;
+    cursor: pointer;
+    padding: 0;
+}
+
+/* ===== 底部按钮行 ===== */
+.ac-ask-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--ac-border-soft);
+    background: var(--ac-bg);
+}
+.ac-ask-submit {
+    padding: 8px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+    border: none;
+    background: var(--ac-accent);
+    color: #fff;
+    font-family: inherit;
+    transition: opacity .15s, transform .1s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.ac-ask-submit kbd {
+    font-size: 10px;
+    font-family: var(--ac-mono);
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(255,255,255,.18);
+    border: 1px solid rgba(255,255,255,.25);
+}
+.ac-ask-submit:hover:not(:disabled) { opacity: 0.9; }
+.ac-ask-submit:active:not(:disabled) { transform: scale(0.98); }
+.ac-ask-submit:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.ac-ask-chat {
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    cursor: pointer;
+    border: 1px solid var(--ac-border);
+    background: transparent;
+    color: var(--ac-text-2);
+    font-family: inherit;
+    transition: border-color .15s, color .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.ac-ask-chat:hover {
+    border-color: var(--ac-accent);
+    color: var(--ac-accent);
+}
+.ac-ask-next {
+    margin-left: auto;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    cursor: pointer;
+    border: 1px solid var(--ac-border);
+    background: transparent;
+    color: var(--ac-text-2);
+    font-family: inherit;
+    transition: border-color .15s, color .15s;
+}
+.ac-ask-next:hover:not(:disabled) {
+    border-color: var(--ac-accent);
+    color: var(--ac-accent);
+}
+.ac-ask-next:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ===== 错误提示 ===== */
+.ac-ask-err {
+    margin: 0 18px 10px;
+    color: var(--ac-err);
+    font-size: 12px;
+}
+
+/* ===== 已答摘要 ===== */
+.ac-ask-answered {
+    margin: 0 18px 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--ac-border-soft);
+    color: var(--ac-text-3);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* ===== 移动端断点 768 ===== */
+@media (max-width: 768px) {
+    .ac-ask {
+        max-width: 100%;
+        margin: 12px 0;
+    }
+    .ac-ask-tabs {
+        padding: 6px 10px 0;
+    }
+    .ac-ask-tab {
+        padding: 6px 10px 8px;
+        font-size: 12px;
+    }
+    .ac-ask-body {
+        padding: 14px 14px;
+    }
+    .ac-ask-foot {
+        flex-wrap: wrap;
+        padding: 10px 14px;
+    }
+    .ac-ask-submit {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+    .ac-ask-next {
+        margin-left: 0;
+    }
+}

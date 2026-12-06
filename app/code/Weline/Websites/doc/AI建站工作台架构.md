@@ -125,3 +125,47 @@ B 路径通过 `purchase_domain_and_build_site` 工具直接调用。
 4. 工作区前端一律用 path-only URL（`getBackendUrlPath`），避免 E2E 代理下 Cookie 丢失。
 5. `SiteBuilderWorkbenchQueryHandler` 拒绝 `url/method/headers` 传输参数——它是命令
    白名单分发，不是通用 HTTP 代理。
+
+## 七、通用智能体聊天接入（Weline_Agent 复用）
+
+建站智能体已接入 `Weline_Agent` 的通用聊天前端（`/agent/frontend/chat`），用户在同一个
+聊天壳里选角色/模型/项目/智能体，与其他任务型智能体一致。
+
+### 链路
+
+```
+agent/frontend/chat (agent-chat.js)
+  → runtime_task agent.chat_turn (Api/V1/Chat → AgentChatTurnTaskHandler)
+  → AgentRuntimeService::runTurn
+      ├─ input.agent_code 命中 Weline_Ai 任务型 Agent 目录（is_active && is_present）
+      │    → runTaskAgentTurn → AiRuntimeInterface::executeAgent(agentCode, prompt, modelCode, params, streamCallback)
+      │    → WebsiteBuilderAgent::execute（ReAct 工具循环）
+      └─ 未命中 → 原 AgentEngine（Role+Skill）路径不变
+```
+
+- 委托只看 **turn 显式传入的 `agent_code`**；Role 上绑定的 `agent_code` 仍是元数据，
+  默认 `general` 角色行为不变。
+- `WebsiteBuilderAgent` 新增上下文参数：`history_messages`（会话历史回放为 messages）、
+  `website_id`（绑定网站时注入站点上下文）。
+- `WebsiteAgentContextService`（Weline_Websites）：`isAiCreated` 判定 = Website EAV
+  `is_ai_created`（`WebsiteAttributeEntity` 声明）优先，`AiSiteBuilderSession.website_id`
+  兜底；`buildEditorLinks` 给传统站返回 ThemeEditor + VirtualTheme 两个后台编辑器链接；
+  `bindSessionWebsite/resolveBoundWebsite` 维护 `AgentChatSession.metadata.website_id`。
+- `WebsiteAgentService::buildFromDescription` 建站成功后写 `is_ai_created=1`。
+
+### 入口与绑定
+
+- 后台网站表单「在智能体中打开」：`websites/admin/website/open-in-agent?website_id=N`
+  （`Admin\Website::getOpenInAgent`，ACL `Weline_Websites::website_open_in_agent`）——
+  创建 AgentChatSession（metadata 带 website_id/agent_code=website_builder）并 302 到
+  `/agent/frontend/chat?session=<id>&agent=website_builder`。
+- 聊天页深链：`?session=<id>` 打开指定会话；`?agent=<code>` 预选任务型智能体下拉。
+- 前端「智能体」下拉由 `/agent/api/v1/chat/agents`（或 session-context）提供目录，
+  选中后 turn input 携带 `agent_code`；传统站由 agent 在回复中给编辑器链接，
+  AI 创建站（`is_ai_created=1`）可继续由 agent 修改。
+
+### 注意
+
+- `AgentChatTurnTaskHandler::prepareStart` 白名单已放行 `agent_code`/`website_id`/`mode`；
+  新增参数须同步白名单，否则被静默丢弃。
+- Weline_Agent 是软依赖：Websites 侧入口用 `class_exists` 兜底，未启用时提示而非致命。

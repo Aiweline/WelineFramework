@@ -240,7 +240,7 @@ class Alter extends AbstractTable implements AlterInterface
                     try {
                         $this->query($sql)->fetch();
                     } catch (\Exception $exception) {
-                        exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                        throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                     }
                 }
             }
@@ -256,7 +256,7 @@ class Alter extends AbstractTable implements AlterInterface
                 try {
                     $this->query($sql)->fetch();
                 } catch (\Exception $exception) {
-                    exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                    throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                 }
             }
         }
@@ -271,7 +271,7 @@ class Alter extends AbstractTable implements AlterInterface
                 try {
                     $this->query($sql)->fetch();
                 } catch (\Exception $exception) {
-                    exit($exception->getMessage() . PHP_EOL . __('SQLite alter table failed: %{1}', $sql) . PHP_EOL);
+                    throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('SQLite alter table failed: %{1}', $sql), 0, $exception);
                 }
             }
             $this->fields = [];
@@ -458,7 +458,7 @@ class Alter extends AbstractTable implements AlterInterface
                     try {
                         $this->query($sql)->fetch();
                     } catch (\Exception $exception) {
-                        exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                        throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                     }
                 }
 
@@ -530,7 +530,7 @@ class Alter extends AbstractTable implements AlterInterface
                             $this->query($sql)->fetch();
                         }
                     } catch (\Exception $exception) {
-                        exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                        throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                     }
                 }
             }
@@ -545,15 +545,17 @@ class Alter extends AbstractTable implements AlterInterface
                         $this->query($sql)->fetch();
                     }
                 } catch (\Exception $exception) {
-                    exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                    throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                 }
             }
 
         } catch (\Exception $exception) {
-            exit($exception->getMessage());
+            throw new \RuntimeException($exception->getMessage(), 0, $exception);
         }
         if ($dump_sql) {
-            dd($dump_sqls);
+            foreach ($dump_sqls as $dumpSql) {
+                w_log_info('[alter-dump] ' . $dumpSql, [], 'database');
+            }
         }
 
         return true;

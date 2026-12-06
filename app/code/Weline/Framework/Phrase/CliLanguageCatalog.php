@@ -110,7 +110,10 @@ final class CliLanguageCatalog
         $generatedDir = \rtrim(Env::path_TRANSLATE_FILES_PATH, '/\\');
         if ($generatedDir !== '' && \is_dir($generatedDir)) {
             foreach (\glob($generatedDir . DS . '*.php') ?: [] as $file) {
-                $locale = CliLanguage::normalize((string)\pathinfo((string)$file, PATHINFO_FILENAME));
+                $base = (string)\pathinfo((string)$file, PATHINFO_FILENAME);
+                // BUG-253：union 退役后袋面只有区袋——剥区后缀归一到 locale。
+                $base = (string)\preg_replace('/\.(shared|frontend|backend)$/', '', $base);
+                $locale = CliLanguage::normalize($base);
                 if ($locale !== '' && !\str_ends_with($locale, '_total')) {
                     $codes[$locale] = true;
                 }

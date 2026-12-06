@@ -109,7 +109,7 @@ class Deliverable extends BackendController
             if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
                 throw $e;
             }
-            $payload = ['success' => false, 'msg' => $e->getMessage()];
+            $payload = ['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('交付物操作'))];
         }
         return $this->respondMutation($payload, '*/backend/deliverable/listing');
     }

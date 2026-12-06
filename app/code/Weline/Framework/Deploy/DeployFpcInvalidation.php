@@ -69,6 +69,8 @@ final class DeployFpcInvalidation
 
     /**
      * 日常 Upgrade 完成点：优先 bump；无 stamp/树变更的空跑不 thrash；不默认 purge_fpc_all。
+     * 树变更时 purge FPC 静态镜像整树（generated/static/live，BUG-187）——该键不影响
+     * 返回的 purged 标志（purged 语义专指 purge_fpc_all 业务 FPC）。
      *
      * @return array{invalidated:bool,purged:bool,skipped:bool,stamp:string}
      */
@@ -84,6 +86,13 @@ final class DeployFpcInvalidation
             ];
         }
 
+        // BUG-187（2026-12-01 R90）：静态树变更的 upgrade 必须清 FPC 静态镜像整树。
+        // 镜像叶是 write-once：nginx try_files 命中即永不回源，不 purge 则任何
+        // 重新发布的静态内容被旧叶 immutable 永生（实证：weline.modules.js monitor1
+        // 版本串断层 + server-monitor.js 25508/25622 分叉，浏览器 no-store 救不回）。
+        // 镜像本就设计为 cold-fill（WLS origin MISS 时重镜像），purge 只付出一轮
+        // 冷填充代价，正确性优先。HTML 镜像树（generated/html/live）不在此范围。
+        FpcStaticDiskStore::purgeAllLive();
         $this->publishInvalidation(
             self::TRIGGER_UPGRADE,
             purgeFpcAll: false,

@@ -33,7 +33,14 @@
         proxy.hidden = false;
         proxy.removeAttribute('aria-hidden');
         proxy.disabled = !!primary.disabled;
-        var label = (primary.getAttribute('data-default-label') || primary.textContent || '').trim();
+        // Mirror the LIVE rendered label first: after hydration the variant state
+        // machine rewrites primary.textContent (e.g. "Not for sale" -> "Add to cart")
+        // but nothing updates data-default-label, which still holds the stale SSR
+        // placeholder. Preferring the attribute mirrored that stale value forever
+        // (D-P0-14). data-default-label remains the fallback for the pre-hydration
+        // window where textContent may be empty.
+        var liveText = (primary.textContent || '').trim();
+        var label = liveText || (primary.getAttribute('data-default-label') || '').trim();
         if (label) {
             proxy.textContent = label;
         }

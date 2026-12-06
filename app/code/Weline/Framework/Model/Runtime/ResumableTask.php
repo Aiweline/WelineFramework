@@ -60,11 +60,11 @@ class ResumableTask extends Model
     public const schema_fields_STATUS = 'status';
     #[Col(type: 'longtext', nullable: true, comment: '终态结果 JSON')]
     public const schema_fields_RESULT_JSON = 'result_json';
-    #[Col(type: 'varchar', length: 64, nullable: false, default: '', comment: '失败码')]
+    #[Col(type: 'varchar', length: 128, nullable: false, default: '', comment: '失败码')]
     public const schema_fields_FAILURE_CODE = 'failure_code';
     #[Col(type: 'text', nullable: true, comment: '失败信息')]
     public const schema_fields_FAILURE_MESSAGE = 'failure_message';
-    #[Col(type: 'varchar', length: 64, nullable: false, default: '', comment: '终止原因')]
+    #[Col(type: 'text', nullable: false, default: '', comment: '终止原因')]
     public const schema_fields_TERMINATION_REASON = 'termination_reason';
     #[Col(type: 'int', length: 11, nullable: false, default: 0, comment: 'Runner PID')]
     public const schema_fields_RUNNER_PID = 'runner_pid';

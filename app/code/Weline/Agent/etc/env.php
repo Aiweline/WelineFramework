@@ -6,6 +6,16 @@
 return [
     'router' => 'agent',
     'backend_router' => 'agent',
+    // 幻觉仿写/空成功 failover 备用模型链（2026-11-28 裸探立法）：
+    // 首选 cline/nvidia/nemotron-3-ultra——3/3 工具透传 + 中文生成双通（唯一双通免费上游）；
+    // auto/free 仅作末位兜底：工具透传 3/3 稳定但 zh 生成返空率 endemic，靠空成功熔断兜底拦截
+    'failover_model_codes' => [
+        'grok/grok-4.7',
+        'cline/baidu/ernie-5.5-flash-preview:free',
+        'cline/nvidia/nemotron-3.5-lightning:free',
+        'cline/nvidia/nemotron-3-ultra-550b-a55b:free',
+        'auto/free',
+    ],
     // Humanized guided setup defaults for role configuration.
     'guided_setup' => [
         'enabled' => true,

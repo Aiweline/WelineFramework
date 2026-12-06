@@ -47,13 +47,39 @@ final class ProductCategoryAttributeServiceTest extends TestCase
         );
     }
 
-    public function testPickLocalizedAttributeValueDoesNotFallbackToOtherLanguages(): void
+    public function testPickLocalizedAttributeValueFallsBackToEnUsBaseline(): void
     {
+        // Storefront read whitelist already includes en_US rows; presenting the
+        // English pivot beats degrading to path slugs on untranslated locales.
+        self::assertSame(
+            'Fiction',
+            ProductCategoryAttributeService::pickLocalizedAttributeValue(
+                ['en_US' => 'Fiction'],
+                'ru_RU',
+            ),
+        );
+        // Chinese-family locales keep the Chinese source/default instead of English.
         self::assertSame(
             '',
             ProductCategoryAttributeService::pickLocalizedAttributeValue(
                 ['en_US' => 'Fiction'],
                 'zh_Hans_CN',
+            ),
+        );
+        // Non-baseline foreign languages must never leak across locales.
+        self::assertSame(
+            '',
+            ProductCategoryAttributeService::pickLocalizedAttributeValue(
+                ['fr_FR' => 'Roman'],
+                'de_DE',
+            ),
+        );
+        // Exact locale always wins over the en_US baseline.
+        self::assertSame(
+            'Женщинам',
+            ProductCategoryAttributeService::pickLocalizedAttributeValue(
+                ['en_US' => 'Women', 'ru_RU' => 'Женщинам'],
+                'ru_RU',
             ),
         );
     }

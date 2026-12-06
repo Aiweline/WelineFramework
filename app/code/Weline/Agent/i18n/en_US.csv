@@ -1,29 +1,29 @@
 ﻿不支持的智能体操作：%{1},"Unsupported agent operation: %{1}"
 请先登录后台,"Please log in to the backend first."
-项目名称不能为空,项目名称不能为空
+项目名称不能为空,"Project name cannot be empty"
 项目根目录必须是已存在的绝对路径目录：%{1},"Project root must be an existing absolute directory: %{1}"
 "项目 ID 无效","Invalid project ID"
 项目不存在,"Project not found"
 项目状态无效,"Invalid project status"
-项目与流程名称必填,项目与流程名称必填
-"流程节点数超过上限 %{1}","流程节点数超过上限 %{1}"
-通用对话智能体,通用对话智能体
-"角色 leader 的默认任务型委托目标：带会话历史的通用 LLM 对话。","角色 leader 的默认任务型委托目标：带会话历史的通用 LLM 对话。"
+项目与流程名称必填,"Project and flow name are required"
+"流程节点数超过上限 %{1}","Number of workflow nodes exceeds the limit of %{1}"
+通用对话智能体,"General conversation agent"
+"角色 leader 的默认任务型委托目标：带会话历史的通用 LLM 对话。","Default task delegation target for the leader role: general-purpose LLM chat with session history."
 编码智能体,"Coding Agent"
 "专为代码编写、编辑、分析设计的智能体。支持读取文件、搜索替换、grep 搜索、目录浏览、glob 查找、执行终端命令等工具。","Agent for coding: read files, search/replace, grep, list dir, glob, run terminal commands."
 "正在调用 AI...","Calling AI..."
 未找到工具：%{1},"Tool not found: %{1}"
 "执行失败: %{1}","Execution failed: %{1}"
-"ego 浏览器","ego 浏览器"
-"驱动 ego lite 真实浏览器完成网页操作与验收（导航/快照/点击/填写/JS 求值/Chrome 数据导入）。Web 项目验收优先使用本技能。","驱动 ego lite 真实浏览器完成网页操作与验收（导航/快照/点击/填写/JS 求值/Chrome 数据导入）。Web 项目验收优先使用本技能。"
+"ego 浏览器","ego browser"
+"驱动 ego lite 真实浏览器完成网页操作与验收（导航/快照/点击/填写/JS 求值/Chrome 数据导入）。Web 项目验收优先使用本技能。","Drive the ego lite real browser to perform web operations and acceptance testing (navigation/snapshot/click/fill/JS evaluation/Chrome data import). Prefer this skill for web project acceptance."
 操作类型,"Action Type"
-"goto：目标 URL","goto：目标 URL"
-"click/fill/type 目标：CSS/role 选择器或快照 @ref","click/fill/type 目标：CSS/role 选择器或快照 @ref"
-"fill/type 输入文本；click 可省略","fill/type 输入文本；click 可省略"
-"evaluate：页面内 JS（可访问 document/window）","evaluate：页面内 JS（可访问 document/window）"
-"import_chrome：Chrome profile 目录名，默认 Default；空字符串=全部","import_chrome：Chrome profile 目录名，默认 Default；空字符串=全部"
-"snapshot 范围","snapshot 范围"
-超时秒数,超时秒数
+"goto：目标 URL","goto: target URL"
+"click/fill/type 目标：CSS/role 选择器或快照 @ref","click/fill/type target: CSS/role selector or snapshot @ref"
+"fill/type 输入文本；click 可省略","fill/type for text input; click can be omitted"
+"evaluate：页面内 JS（可访问 document/window）","evaluate: in-page JS (can access document/window)"
+"import_chrome：Chrome profile 目录名，默认 Default；空字符串=全部","import_chrome: Chrome profile directory name, default Default; empty string = all"
+"snapshot 范围","Snapshot scope"
+超时秒数,"Timeout seconds"
 "HTTP 请求","HTTP Request"
 "发送 HTTP 请求","Send HTTP request"
 "请求 URL","Request URL"
@@ -32,24 +32,103 @@
 请求体（JSON）,"Body (JSON)"
 超时时间（秒）,"Timeout (seconds)"
 是否跟随重定向,"Follow Redirects"
+"正文回灌最大字符数（HTML 页面建议保持默认防上下文爆炸；JSON 响应不截断）","正文回灌最大字符数（HTML 页面建议保持默认防上下文爆炸；JSON 响应不截断）"
 文件系统,Filesystem
 文件读写操作,"File read/write operations"
 文件路径,"File Path"
 "写入内容（仅 write 操作）","Content (write only)"
 写入模式,"Write Mode"
 文件编码,"File Encoding"
+"字节偏移——从第 N 字节开始读（分段读大文件用）","字节偏移——从第 N 字节开始读（分段读大文件用）"
+"最多读取字节数（默认 65536；分段读时按需求调小）","最多读取字节数（默认 65536；分段读时按需求调小）"
+写入内容,写入内容
 文件写入成功,"File written successfully"
 文件删除成功,"File deleted successfully"
 "Shell 命令执行","Shell Execute"
 "执行 Shell 命令（受白名单限制）","Execute Shell commands (whitelisted)"
-要执行的命令,"Command to execute"
+"要执行的命令。注意：命令受白名单约束，依赖安装/系统管理类命令（apt/brew/xcode-select/全局 pip 安装/sudo）一律被拒且重试无意义——装包用 python3 -m pip --user，系统工具若缺失应向用户报告而非尝试安装","要执行的命令。注意：命令受白名单约束，依赖安装/系统管理类命令（apt/brew/xcode-select/全局 pip 安装/sudo）一律被拒且重试无意义——装包用 python3 -m pip --user，系统工具若缺失应向用户报告而非尝试安装"
 工作目录,"Working Directory"
 检测到危险命令模式，禁止执行,"Dangerous command pattern detected, execution forbidden"
-流程画布,流程画布
-"读取/编排流程画布：查看全貌与节点详情，应用结构化 ops 补丁增删改节点与连线（受会话 flow_scope 限制）","读取/编排流程画布：查看全貌与节点详情，应用结构化 ops 补丁增删改节点与连线（受会话 flow_scope 限制）"
-"操作类型：overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","操作类型：overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁"
-"流程ID（scope 会话可省略）","流程ID（scope 会话可省略）"
-"node_detail 目标节点 key","node_detail 目标节点 key"
+命令不在白名单中,命令不在白名单中
+团队编排,"Team orchestration"
+"团队编排：bootstrap 按访谈结果创建/复用项目与牵头人、建流程草稿并异步派单让牵头人搭建团队；status 查询团队搭建进度","Team orchestration: bootstrap creates/reuses projects and leads based on interview results, builds process drafts, and asynchronously dispatches tasks for leads to assemble teams; status queries team setup progress"
+操作类型：bootstrap=创建/编排团队；status=查询团队进度,"Operation type: bootstrap = create/orchestrate team; status = query team progress"
+"bootstrap 项目/团队名称（必填）","bootstrap project/team name (required)"
+"bootstrap 组织与项目要求：做什么、给谁、预期产出（访谈结论汇总）","bootstrap organization and project requirements: what to do, for whom, expected deliverables (summary of interview findings)"
+"bootstrap 老板/CEO 名字（必填，用户指定——组织顶层老板，统管所有团队；已有常设 CEO 时自动复用）","Bootstrap boss/CEO name (required, specified by user — top-level boss of the organization who oversees all teams; automatically reuses an existing permanent CEO)"
+"bootstrap 复用指定 CEO 角色 code（可选）","Bootstrap: reuse specified CEO role code (optional)"
+"bootstrap 复用指定 CEO 角色ID（可选）","Bootstrap: reuse specified CEO role ID (optional)"
+"bootstrap CEO 系统提示词（可选，缺省用 CEO 默认人格）","Bootstrap CEO system prompt (optional; defaults to the CEO default persona)"
+"bootstrap 团队规模预期（可选，如 1-3/4-6/7-10/10+）——进建团简报指导牵头人规划角色数量","bootstrap expected team size (optional, e.g. 1-3/4-6/7-10/10+) — included in the team-building briefing to guide the lead in planning the number of roles"
+"bootstrap 主流程名（可选，缺省用项目名）","bootstrap main process name (optional, defaults to the project name)"
+"bootstrap 定时任务需求（用户访谈结论；每项 {name,assignee,prompt,when}，when 为 cron 或自然语言）","bootstrap scheduled task requirements (from user interviews; each item {name,assignee,prompt,when}, where when is a cron expression or natural language)"
+"bootstrap 牵头人项目巡检间隔秒（可选，默认 3600）","bootstrap lead project inspection interval in seconds (optional, default 3600)"
+"status 项目ID（可选，缺省用会话绑定项目）","status Project ID (optional, defaults to the session-bound project)"
+组织路由,"Organization routing"
+"组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场","组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场"
+"dispatch 目标角色 code（必须是你的直属下属，chart 可查）","Dispatch target role code (must be one of your direct subordinates, checkable in the chart)"
+"dispatch 派单内容：任务目标+输入+验收口径","Dispatch content: task goal + input + acceptance criteria"
+"dispatch 可选：true 时任务停 awaiting_approval 等人工批准后才执行（高风险/不可逆操作用）","dispatch optional: when true, the task stays in awaiting_approval and executes only after manual approval (for high-risk/irreversible operations)"
+"escalate 上报事项：需要上级决策什么","escalate item to report: what decision needs to be made by a superior"
+原因/上下文（可选）,"Reason/context (optional)"
+"report 完工汇报正文：结论+关键数据+交付物清单（必填）","report completion report body: conclusion + key data + deliverable list (required)"
+"report 可选：建议的下一步（如打回开发/转发布/归档）","report optional: suggested next step (e.g. send back to development / proceed to release / archive)"
+"escalate 原始任务上下文摘录（可选）","escalate excerpt of original task context (optional)"
+"deliverable_register 交付物名称","deliverable_register deliverable name"
+交付物类型：document/code/site/page/report/data/artifact,"Deliverable type: document/code/site/page/report/data/artifact"
+交付物内容/摘要,"Deliverable content/summary"
+交付物链接,"Deliverable link"
+交付物文件路径,"Deliverable file path"
+"状态值：deliverable_list 筛选用 / deliverable_set_status 目标状态：draft/review/approved/published/archived","Status values: for deliverable_list filtering / deliverable_set_status target status: draft/review/approved/published/archived"
+"deliverable_get 交付物ID（deliverable_list 返回的 deliverable_id）","deliverable_get deliverable ID (deliverable_id returned by deliverable_list)"
+"项目ID（可选，缺省用会话/流程绑定项目；不知道ID时先 action=projects 按名查）","Project ID (optional; defaults to the session/workflow-bound project; if you don't know the ID, first use action=projects to look it up by name)"
+"项目名称/项目key（可选，自动解析为 project_id——不知道数字ID时直接传名字）","Project name/project key (optional, automatically resolved to project_id — pass the name directly if you don't know the numeric ID)"
+"projects 动作：按名称/key/workdir 模糊过滤（可选，缺省列全部活跃项目）","projects action: fuzzy filter by name/key/workdir (optional; lists all active projects by default)"
+"tasks 动作：返回条数上限（1-50，缺省 20）","tasks 动作：返回条数上限（1-50，缺省 20）"
+定时任务管理,"Scheduled task management"
+"定时任务管理：list 查看、save 创建/更新（when 支持 cron 或「每天早上9点」「每30分钟」等自然语言）、delete 删除","Scheduled task management: list to view, save to create/update (when supports cron or natural language such as ""every day at 9 AM"" or ""every 30 minutes""), delete to remove"
+"save 更新/delete 目标 schedule_id（list 返回值）","save target schedule_id to update/delete (value returned by list)"
+"save 目标角色ID（与 role_code 二选一）","save target role ID (choose either this or role_code)"
+"save 目标角色 code（与 role_id 二选一）","save target role code (choose either this or role_id)"
+项目ID（可选，缺省用会话绑定项目）,"Project ID (optional; defaults to the session-bound project)"
+"save 任务名称（必填）","save task name (required)"
+"save 任务描述（可选）","save task description (optional)"
+"save 到点执行的提示词（必填）","save prompt to execute at the scheduled time (required)"
+"save 触发时间：cron 表达式（如 0 9 * * *）或自然语言（每天早上9点/每30分钟/每小时）","save trigger time: cron expression (e.g. 0 9 * * *) or natural language (every day at 9 AM / every 30 minutes / hourly)"
+"save 状态：enabled/disabled（缺省 enabled）","save status: enabled/disabled (default enabled)"
+流程运行,流程运行
+"启动/预检/查询流程运行：用户说开始运行时先 check_input 预检（缺参会返回逐节点询问 question，收集齐再 start），start 真正启动，status 查询运行状态","启动/预检/查询流程运行：用户说开始运行时先 check_input 预检（缺参会返回逐节点询问 question，收集齐再 start），start 真正启动，status 查询运行状态"
+"操作类型：check_input=启动预检（是否缺用户输入） start=启动运行 status=查询最近运行状态 cancel=取消进行中的运行","操作类型：check_input=启动预检（是否缺用户输入） start=启动运行 status=查询最近运行状态 cancel=取消进行中的运行"
+流程ID（画布会话可省略，自动取会话绑定流程）,流程ID（画布会话可省略，自动取会话绑定流程）
+"运行输入：用户提供的业务信息/需求原文。check_input 时传用户已说的话，start 时传收集齐全后的完整输入","运行输入：用户提供的业务信息/需求原文。check_input 时传用户已说的话，start 时传收集齐全后的完整输入"
+"结构化答案（可选）：{node_key: 答案文本}，与 input_text 合并为最终输入；用户逐项回答时使用","结构化答案（可选）：{node_key: 答案文本}，与 input_text 合并为最终输入；用户逐项回答时使用"
+true=用户明确说「直接运行/不用补充」时按流程既定目标启动（跳过信息收集）,true=用户明确说「直接运行/不用补充」时按流程既定目标启动（跳过信息收集）
+"true=跳过能力体检硬闸强制启动（仅限用户逐项看过 capability_blocked 修复清单后明确要求强跑的极端场景；滥用=流程必死零产出）","true=跳过能力体检硬闸强制启动（仅限用户逐项看过 capability_blocked 修复清单后明确要求强跑的极端场景；滥用=流程必死零产出）"
+角色管理,"Role Management"
+"操作：list=角色目录 save=新建/更新角色 toggle=启停角色","Actions: list=role catalog save=create/update role toggle=enable/disable role"
+"save 更新/toggle 目标角色ID（list 可省略）","save update/toggle target role ID (optional for list)"
+角色代码（小写字母/数字/下划线，创建必填；更新可省略）,"Role code (lowercase letters/numbers/underscores; required on create; optional on update)"
+角色名称（创建必填）,"Role name (required when creating)"
+系统提示词（角色的人设/职责/输出规范）,"System prompt (role persona/responsibilities/output rules)"
+角色描述（列表展示用，一句话）,"Role description (one sentence, shown in list)"
+直接上级角色ID（组织汇报链；0=顶层）,"Direct parent role ID (organization reporting chain; 0 = top level)"
+"绑定任务型智能体代码（Weline_Ai 目录；空=跟随引擎）","Bind a task-based agent code (Weline_Ai directory; empty = follow engine)"
+授予的技能代码列表（须为已存在的激活技能）,"List of granted skill codes (must be existing activated skills)"
+"授权权限列表（技能=工具面，权限=放行闸，两者都要配）：格式 <type>.<action>[:<scope>]，如 http.request:* / fs.read:/path/* / fs.write:/path/* / shell.execute。执行岗无权限会连撞 Permission denied 无法实操","Authorized permission list (skills = tool surface, permissions = release gate, both must be configured): format <type>.<action>[:<scope>], e.g. http.request:* / fs.read:/path/* / fs.write:/path/* / shell.execute. Without permissions, an execution role will repeatedly hit Permission denied and be unable to operate"
+默认执行档位,"Default execution tier"
+"角色归属：project=当前流程项目（默认） global=全局复用","Role scope: project=current workflow project (default) global=globally reusable"
+"显式指定项目ID（覆盖 scope；0=全局）","Explicitly specify project ID (overrides scope; 0 = global)"
+"toggle 目标状态（缺省=切换）","Toggle target state (default = toggle)"
+流程画布,"Process canvas"
+"读取/编排流程画布：查看全貌与节点详情，应用结构化 ops 补丁增删改节点与连线（受会话 flow_scope 限制）","Read/orchestrate the flow canvas: view the full picture and node details, apply structured ops patches to add/remove/modify nodes and connections (limited by the session's flow_scope)"
+"操作类型：list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","操作类型：list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁"
+"流程ID（scope 会话可省略；不知道时用 action=list 先查）","流程ID（scope 会话可省略；不知道时用 action=list 先查）"
+"node_detail 目标节点 key","node_detail target node key"
+聊天选择问题,"Chat selectable question"
+"向用户抛出结构化选择问题卡（点选或自定义回答）：需要用户确认关键信息/决策时使用，一次 1-6 题每题最多 8 选项；target=report+reply_back 可异步向用户提问并把答案派单回本角色","Present a structured choice question card to the user (click to select or custom answer): use when the user needs to confirm key information/decisions, 1-6 questions at a time with up to 8 options each; target=report+reply_back can ask the user asynchronously and dispatch the answer back to this role"
+"问题集（必填，1-6 题）：每项 {key?, question(必填), options?: [{value,label,hint?}](最多8个), allow_custom?: bool(默认true), required?: bool(默认true)}；无选项的开放题务必 allow_custom=true","问题集（必填，1-6 题）：每项 {key?, question(必填), options?: [{value,label,hint?}](最多8个), allow_custom?: bool(默认true), required?: bool(默认true)}；无选项的开放题务必 allow_custom=true"
+投递目标：current=当前会话（默认）；report=项目汇报会话（牵头人异步向用户提问）,"Delivery target: current = current session (default); report = project report session (lead asks the user questions asynchronously)"
+"true=用户答案作为任务派单回本角色（异步回路，配合 target=report 使用）；false=答案在用户会话内驱动正常回合（默认）","true=User's answer is dispatched back to this role as a task (async loop, used with target=report); false=the answer drives a normal turn within the user session (default)"
 数据库查询,"Database Query"
 "执行数据库查询（仅限 SELECT）","Execute database query (SELECT only)"
 "SQL 查询语句（仅支持 SELECT）","SQL Query (SELECT only)"
@@ -65,6 +144,10 @@
 面向监控、日志分析、事件分流与变更安全操作的适配器。,"Adapter tuned for monitoring, log analysis, incident triage, and change-safe operations."
 智能体适配器,"Agent Adapter"
 默认适配器：基于角色的智能体对话，含工具、记忆上下文与安全护栏。,"Default adapter for role-based agent conversations with tools, memory context, and safety guardrails."
+知识库管理,知识库管理
+治理智能体项目知识块（SOP/轨迹/备注）,治理智能体项目知识块（SOP/轨迹/备注）
+知识块列表,知识块列表
+查看知识块列表,查看知识块列表
 会话不存在,"Session does not exist"
 会话管理,"Session Management"
 "管理 AI 对话会话","Manage AI chat sessions"
@@ -74,28 +157,34 @@
 查看会话详情,"View session detail"
 归档会话,"Archive session"
 删除会话,"Delete session"
-交付物台账,交付物台账
-管理项目交付物,管理项目交付物
-交付物列表,交付物列表
-查看交付物列表,查看交付物列表
-"插件扫描完成：扫描 %d，登记 %d，缺失 %d","插件扫描完成：扫描 %d，登记 %d，缺失 %d"
-插件不存在,插件不存在
-当前状态不可切换,当前状态不可切换
+交付物不存在,"Deliverable does not exist"
+交付物已删除,"Deliverable deleted"
+交付物操作,交付物操作
+交付物台账,"Deliverable ledger"
+管理项目交付物,"Manage project deliverables"
+交付物列表,"Deliverable list"
+查看交付物列表,"View deliverables list"
+删除交付物,"Delete deliverable"
+删除交付物（含孤儿产物清理）,"Delete deliverable (with orphan artifact cleanup)"
+"插件扫描完成：扫描 %d，登记 %d，缺失 %d","Plugin scan complete: scanned %d, registered %d, missing %d"
+导入插件,导入插件
+插件不存在,"Plugin does not exist"
+当前状态不可切换,"Cannot switch in the current state"
 状态已更新,"Status updated"
-插件管理,插件管理
-管理智能体插件,管理智能体插件
-插件列表,插件列表
-查看插件列表,查看插件列表
-扫描插件,扫描插件
-扫描并登记插件,扫描并登记插件
+切换插件状态,切换插件状态
+插件管理,"Plugin management."
+管理智能体插件,"Manage AI agent plugins"
+插件列表,"Plugin list"
+查看插件列表,"View plugin list"
+扫描插件,"Scan plugins"
+扫描并登记插件,"Scan and register plugins"
 切换状态,"Toggle status"
-启用/禁用插件,启用/禁用插件
+启用/禁用插件,"Enable/disable plugins"
 角色不存在,"Role not found"
 选择角色模板,"Choose role template"
 描述业务场景与项目数量,"Describe business context and project count"
 "生成 AI 建议","Generate AI Suggestion"
 检查并保存,"Review and save"
-角色管理,"Role Management"
 管理智能体角色,"Manage agent roles"
 角色列表,"Role List"
 查看角色列表,"View role list"
@@ -120,10 +209,10 @@
 查看技能,"View skill"
 查看技能详情,"View skill detail"
 启用/禁用技能,"Enable/disable skill"
-运行监控,运行监控
-查看智能体消耗与调用监控,查看智能体消耗与调用监控
-监控首页,监控首页
-查看运行监控,查看运行监控
+运行监控,"Run monitoring"
+查看智能体消耗与调用监控,"View AI agent consumption and call monitoring"
+监控首页,"Monitor home"
+查看运行监控,"View run monitoring"
 任务不存在,"Task not found"
 调度任务,"Schedule Tasks"
 "管理 AI 智能体调度任务","Manage AI agent schedule tasks"
@@ -140,180 +229,453 @@
 切换任务状态,"Toggle task status"
 立即执行,"Run Now"
 立即执行任务,"Run task now"
+执行日志,执行日志
+查看调度执行日志,查看调度执行日志
 操作成功,"Operation successful"
 操作失败,"Operation failed"
 记忆管理,"Memory Management"
 管理智能体记忆图谱节点与边,"Manage agent memory graph nodes and edges"
 记忆列表,"Memory List"
 查看记忆列表,"View memory list"
+消息不能为空,"Message cannot be empty"
+请先选择角色,"Please select a role first"
+解析回合,解析回合
+参数无效,"Invalid parameter"
+审批请求不存在或已处理,"Approval request does not exist or has already been processed"
+记录审批,记录审批
+已记录,Recorded
 聊天控制台,"Chat Console"
 "与 AI 智能体对话","Chat with AI agent"
 聊天界面,"Chat UI"
 访问聊天控制台,"Access chat console"
-流程不存在,流程不存在
-流程已删除,流程已删除
-流程编排,流程编排
-管理可视化角色流程,管理可视化角色流程
-流程列表,流程列表
-查看流程列表,查看流程列表
-删除流程,删除流程
-删除流程定义,删除流程定义
-"project_id 必填","project_id 必填"
-请求体非法,请求体非法
-交付物不存在,交付物不存在
-"登记失败：project_id/name 必填","登记失败：project_id/name 必填"
-已更新,已更新
-更新失败,更新失败
-"key/config 必填","key/config 必填"
-已保存,已保存
-消息不能为空,"Message cannot be empty"
+流程不存在,"Process does not exist"
+流程已删除,"Process deleted"
+流程操作,流程操作
+流程编排,"Process orchestration"
+管理可视化角色流程,"Manage visual role workflows"
+流程列表,"Process list"
+查看流程列表,"View workflow list"
+删除流程,"Delete Flow"
+删除流程定义,"Delete Flow Definition"
+查询角色清单,查询角色清单
+查询项目清单,查询项目清单
+查询项目明细,查询项目明细
+会话清单加载失败：,会话清单加载失败：
+会话清单加载失败，请稍后重试,会话清单加载失败，请稍后重试
+任务清单加载失败：,任务清单加载失败：
+任务清单加载失败，请稍后重试,任务清单加载失败，请稍后重试
+流程清单加载失败：,流程清单加载失败：
+流程清单加载失败，请稍后重试,流程清单加载失败，请稍后重试
+会话统计加载失败：,会话统计加载失败：
+会话统计加载失败，请稍后重试,会话统计加载失败，请稍后重试
+任务统计加载失败：,任务统计加载失败：
+任务统计加载失败，请稍后重试,任务统计加载失败，请稍后重试
+流程统计加载失败：,流程统计加载失败：
+流程统计加载失败，请稍后重试,流程统计加载失败，请稍后重试
+保存资料,保存资料
+删除资料,删除资料
+请求体非法,"Invalid request body"
+"正文内容超过 512KB 上限，请拆分为多个交付物或使用文件路径关联","正文内容超过 512KB 上限，请拆分为多个交付物或使用文件路径关联"
+无效的状态值「%{1}」，可选：%{2},无效的状态值「%{1}」，可选：%{2}
+"登记失败：project_id/name 必填","Registration failed: project_id/name are required"
+产出物不存在,"Artifact does not exist"
+关联文件不存在或不可访问,"Associated file does not exist or is not accessible"
+文件读取失败,"Failed to read file"
+文件不可下载（路径不存在或越出站点目录）,"File is not downloadable (path does not exist or is outside the site directory)"
+该产出物无正文内容也无关联文件，无法下载,"This artifact has no body content and no associated file, cannot download"
+"交付物 ID 无效","交付物 ID 无效"
+已更新,Updated
+交付物不存在或已被删除,交付物不存在或已被删除
+查询角色,查询角色
+智能体目录加载失败,智能体目录加载失败
+加载智能体目录,加载智能体目录
+技能清单加载失败,技能清单加载失败
+加载技能清单,加载技能清单
+模型清单加载失败,模型清单加载失败
+加载模型清单,加载模型清单
+项目清单加载失败,项目清单加载失败
+加载项目清单,加载项目清单
+工作模式清单加载失败,工作模式清单加载失败
+加载工作模式清单,加载工作模式清单
+"角色 ID 无效","角色 ID 无效"
+任务操作,任务操作
+"任务 ID 无效","任务 ID 无效"
+只有失败或已取消的任务可以重试（当前状态：%{1}）,只有失败或已取消的任务可以重试（当前状态：%{1}）
+当前状态（%{1}）的任务不能拒绝，只有排队中或待审批的任务可以拒绝,当前状态（%{1}）的任务不能拒绝，只有排队中或待审批的任务可以拒绝
+排队中,Queuing
+执行中,执行中
+待审批,"Pending approval"
+已完成,Completed
+失败,Failed
+已取消,Cancelled
+保存项目,保存项目
+"key/config 必填","key/config is required"
+已保存,Saved
+"消息过长（32KB 内），请拆分发送","消息过长（32KB 内），请拆分发送"
 成功,Success
+发送消息,发送消息
+参数不完整（session_id/question_id/display_text）,"Incomplete parameters (session_id/question_id/display_text)"
+问题不存在或已过期,"Question does not exist or has expired"
+问题不属于该会话,"Question does not belong to this session"
+目标消息不是选择问题,"Target message is not a selectable question"
+已回答过,"Already answered"
+答案写入,答案写入
+答案已转达,"Answer relayed"
+答案已记录（转达失败）,"Answer recorded (relay failed)"
+提交回答,提交回答
+流式接收消息,流式接收消息
+生成回复,生成回复
+未知错误,未知错误
+回复生成失败，请稍后重试,回复生成失败，请稍后重试
 "会话 ID 无效","Invalid session ID"
 历史已清除,"History cleared"
-工作模式不存在或不可见,工作模式不存在或不可见
+部分已归档会话加载失败，列表可能不完整,部分已归档会话加载失败，列表可能不完整
+部分会话加载失败，列表可能不完整,部分会话加载失败，列表可能不完整
+部分协作会话加载失败，列表可能不完整,部分协作会话加载失败，列表可能不完整
+工作模式不存在或不可见,"Work mode does not exist or is not visible"
 项目会话的沙盒由项目配置管理,"Project session sandbox is managed by project configuration"
-模型代码无效,模型代码无效
-模型不存在或已停用,模型不存在或已停用
-会话或消息不存在,会话或消息不存在
-分叉失败,分叉失败
-历史较短，无需压缩,历史较短，无需压缩
-压缩失败或会话无需压缩,压缩失败或会话无需压缩
-已压缩,已压缩
+模型代码无效,"Invalid model code"
+模型不存在或已停用,"The model does not exist or has been disabled."
+会话或消息不存在,"Session or message not found"
+分叉失败,"Fork failed"
+历史较短，无需压缩,"History is short, no compression needed"
+压缩失败或会话无需压缩,"Compression failed or the session does not need compression"
+已压缩,Compressed
 已归档,Archived
-参数无效,参数无效
-审批请求不存在或已处理,审批请求不存在或已处理
-已记录,已记录
-"流程 ID 无效","流程 ID 无效"
-流程名称不能为空,流程名称不能为空
-"graph.nodes 必须为数组","graph.nodes 必须为数组"
-"节点 %s 未选择角色","节点 %s 未选择角色"
-"节点 %s 未选择子流程","节点 %s 未选择子流程"
-流程至少需要一个节点,流程至少需要一个节点
-"节点 %s 的子流程不能引用自身","节点 %s 的子流程不能引用自身"
-"节点 %s 引用的子流程不存在","节点 %s 引用的子流程不存在"
-"节点 %s 引用的子流程已停用","节点 %s 引用的子流程已停用"
-"运行 ID 无效","运行 ID 无效"
-运行不存在,运行不存在
-"graph 或 flow_id 必填","graph 或 flow_id 必填"
-请描述要创建的流程,请描述要创建的流程
-"AI 生成失败：","AI 生成失败："
-"AI 未返回内容","AI 未返回内容"
-"AI 返回无法解析为流程图","AI 返回无法解析为流程图"
-请先保存流程再使用该模式,请先保存流程再使用该模式
-"task 模式需要 node_key","task 模式需要 node_key"
-节点不存在,节点不存在
-子流程节点不支持节点会话,子流程节点不支持节点会话
-节点未绑定角色,节点未绑定角色
-节点角色不存在或已停用,节点角色不存在或已停用
-"assist 模式需要 node_key","assist 模式需要 node_key"
-流程生成助手角色未就绪，请先运行模块升级,流程生成助手角色未就绪，请先运行模块升级
-会话创建失败：,会话创建失败：
-"flow_id/node_key 必填","flow_id/node_key 必填"
-"AI 优化失败：","AI 优化失败："
-"flow_id/node_key/prompt 必填","flow_id/node_key/prompt 必填"
-子流程节点不支持直接下达任务，请进入子流程操作,子流程节点不支持直接下达任务，请进入子流程操作
-流程未绑定项目，无法派单,流程未绑定项目，无法派单
-任务已下达,任务已下达
-派单失败,派单失败
-默认（跟随角色）,默认（跟随角色）
+已恢复,Restored
+标题不能为空,"Title is required"
+已重命名,Renamed
+已删除,Deleted
+已标记已读,"Marked as read"
+扫描供应商,扫描供应商
+模型目录加载失败，列表可能不完整,模型目录加载失败，列表可能不完整
+读取会话上下文,读取会话上下文
+音频数据为空,"Audio data is empty"
+"音频过大（10 分钟内/10MB 内），请分段录制","音频过大（10 分钟内/10MB 内），请分段录制"
+语音转写,语音转写
+"流程 ID 无效","Invalid flow ID"
+"请输入运行需求（32KB 内）","请输入运行需求（32KB 内）"
+流程已禁用，启用后才能运行,流程已禁用，启用后才能运行
+流程已暂停，恢复后才能运行,流程已暂停，恢复后才能运行
+流程尚未启用（草稿态不能运行）,流程尚未启用（草稿态不能运行）
+并发检查暂时不可用，请稍后重试（防止重复启动保护）,并发检查暂时不可用，请稍后重试（防止重复启动保护）
+该流程已有一个运行在进行中（#%{1}），等它结束或先停止,该流程已有一个运行在进行中（#%{1}），等它结束或先停止
+解析操作者身份,解析操作者身份
+流程能力体检未通过（角色配置存在必死缺陷），请逐项修复后再启动：,流程能力体检未通过（角色配置存在必死缺陷），请逐项修复后再启动：
+启动运行,启动运行
+流程已启动,流程已启动
+"task_id 无效","task_id 无效"
+运行任务不存在,运行任务不存在
+运行已结束,运行已结束
+取消运行,取消运行
+停止请求已发送,停止请求已发送
+运行统计加载失败，计数可能显示为零,运行统计加载失败，计数可能显示为零
+参数缺失,"Missing parameter"
+节点不存在,"Node does not exist"
+节点未绑定角色,"Node not bound to a role"
+查询数据,查询数据
+节点标识含非法字符,节点标识含非法字符
+角色无可用智能体实例,角色无可用智能体实例
+该任务类型不允许旁观,该任务类型不允许旁观
+"flow_id 必填","flow_id 必填"
+流程已停用，请先恢复为启用状态再运行。,流程已停用，请先恢复为启用状态再运行。
+流程处于暂停状态，请先恢复再运行。,流程处于暂停状态，请先恢复再运行。
+流程名称不能为空,"Process name cannot be empty"
+"graph.nodes 必须为数组","graph.nodes must be an array"
+"节点 %s 未选择角色","Node %s has no role selected"
+"节点 %s 未选择子流程","Node %s has no subprocess selected"
+流程至少需要一个节点,"A process requires at least one node"
+"节点 %s 的子流程不能引用自身","Sub-flows of node %s cannot reference itself"
+"节点 %s 引用的子流程不存在","Subprocess referenced by node %s does not exist"
+"节点 %s 引用的子流程已停用","Subprocess referenced by node %s is disabled"
+"graph 必须为对象","graph must be an object"
+节点数超过上限,"Node count exceeds the limit"
+画布已被更新，请刷新后再改,"The canvas has been updated; please refresh before editing"
+"运行 ID 无效","Invalid run ID"
+运行不存在,"Run does not exist"
+节点执行失败,节点执行失败
+文件锁等待异常（已了结）,文件锁等待异常（已了结）
+文件锁等待异常,文件锁等待异常
+产物清单加载失败：,产物清单加载失败：
+产物清单加载失败，请稍后重试,产物清单加载失败，请稍后重试
+"graph 或 flow_id 必填","graph or flow_id is required"
+"AI 深度体检失败：","AI 深度体检失败："
+"AI 深度体检暂时不可用，结构性检查结果不受影响","AI 深度体检暂时不可用，结构性检查结果不受影响"
+请描述要创建的流程,"Please describe the flow to create"
+"AI 生成",AI-generated
+"AI 未返回内容","AI returned no content"
+"AI 返回无法解析为流程图","AI response could not be parsed into a flowchart"
+请先保存流程再使用该模式,"Save the workflow before using this mode"
+"task 模式需要 node_key","task mode requires node_key"
+子流程节点不支持节点会话,"Subprocess nodes do not support node sessions"
+节点角色不存在或已停用,"Node role does not exist or is disabled"
+"assist 模式需要 node_key","assist mode requires node_key"
+流程生成助手角色未就绪，请先运行模块升级,"Process assistant role is not ready, please run the module upgrade first"
+创建会话,创建会话
+"flow_id/node_key 必填","flow_id/node_key are required"
+"AI 优化","AI 优化"
+"flow_id/node_key/prompt 必填","flow_id/node_key/prompt are required"
+子流程节点不支持直接下达任务，请进入子流程操作,"Subprocess nodes do not support assigning tasks directly. Please operate within the subprocess."
+流程未绑定项目，无法派单,"Process is not bound to a project, cannot dispatch orders"
+任务已下达,"Task issued"
+派单失败,"Order dispatch failed"
+"非法目标状态（仅支持 active/paused/disabled）","Invalid target status (only active/paused/disabled are supported)"
+状态未变化,"Status unchanged"
+只有启用中的流程可以暂停；当前状态：%{1},"Only enabled workflows can be paused; current status: %{1}"
+已启用,Enabled
+已暂停,Paused
+已禁用,Disabled
+（在途运行不受影响）,"(In-flight runs are unaffected)"
+该流程未绑定定时任务,该流程未绑定定时任务
+定时任务已删除,定时任务已删除
+定时任务已停用,定时任务已停用
+"触发时间格式不正确，请使用标准 Cron 表达式（分 时 日 月 周），如 0 9 * * * 表示每天 9 点","触发时间格式不正确，请使用标准 Cron 表达式（分 时 日 月 周），如 0 9 * * * 表示每天 9 点"
+流程没有可用角色节点，无法定时执行,流程没有可用角色节点，无法定时执行
+"定时触发已保存（已自动为执行角色补齐 flow.run 技能，否则调度无法启动流程）","定时触发已保存（已自动为执行角色补齐 flow.run 技能，否则调度无法启动流程）"
+定时触发已保存,定时触发已保存
+已复制,Copied
+不支持的流程格式：%{1},不支持的流程格式：%{1}
+导入的流程,"Imported workflow"
+"第 %{1} 个节点结构非法","第 %{1} 个节点结构非法"
+"第 %{1} 个节点缺少 node_key","第 %{1} 个节点缺少 node_key"
+"节点 node_key 重复：%{1}","节点 node_key 重复：%{1}"
+存在指向未知节点的连线：%{1},存在指向未知节点的连线：%{1}
+流程内容编码失败（可能含非法字符）：%{1},流程内容编码失败（可能含非法字符）：%{1}
+以下角色在本机不存在，相关节点需在画布重新绑定：%{1},以下角色在本机不存在，相关节点需在画布重新绑定：%{1}
+已导入,Imported
+已关闭分享,"Share closed"
+已开启分享,"Share enabled"
+分享令牌无效,"Invalid share token"
+分享不存在或已关闭,"Share does not exist or is closed"
+"请提供流程 URL","Please provide the flow URL"
+"URL 内容不是合法 JSON","URL content is not valid JSON"
+"URL 拉取失败：%{1}","URL 拉取失败：%{1}"
+重定向次数超过上限,重定向次数超过上限
+"URL 返回 HTTP","URL returned HTTP"
+"URL 内容超过 2MB 上限","URL content exceeds the 2MB limit"
+"仅支持 http/https 链接","Only http/https links are supported"
+"URL 缺少主机名","URL 缺少主机名"
+不允许访问本机地址,不允许访问本机地址
+不允许访问内网/本机地址,不允许访问内网/本机地址
+主机名无法解析,主机名无法解析
+目标主机解析到内网/保留地址，已拒绝,目标主机解析到内网/保留地址，已拒绝
+默认（跟随角色）,"Default (follow role)"
 智能体,Agent
 新会话,"New session"
-聊天,聊天
-团队,团队
-下载桌面版,下载桌面版
+聊天,Chat
+团队,Team
 会话,Sessions
-个人中心,个人中心
-退出登录,退出登录
-菜单,菜单
-"任务型智能体（Weline_Ai Agent 目录）","任务型智能体（Weline_Ai Agent 目录）"
-扫描本地供应商并刷新模型,扫描本地供应商并刷新模型
-工作模式（方法论）,工作模式（方法论）
-模式,模式
-执行档位,执行档位
+筛选会话…,"Filter sessions…"
+个人中心,"User Center"
+退出登录,"Sign out."
+下载桌面版,"Download desktop version"
+菜单,Menu:
+"任务型智能体（Weline_Ai Agent 目录）","Task-based AI agent (Weline_Ai Agent directory)"
+扫描本地供应商并刷新模型,"Scan local providers and refresh models"
+工作模式（方法论）：控制智能体的思考策略与工具使用；「自动·」表示按项目/角色自动解析,"Working mode (methodology): controls the agent's thinking strategy and tool usage; ""Auto·"" resolves automatically per project/role"
+模式,Mode
+执行档位,"Execution tier"
 沙盒：文件与命令限制在工作目录内,"Sandbox: files and commands are confined to the workspace directory"
 沙盒,Sandbox
-目标循环：多轮推进直到「目标达成」或轮数上限,目标循环：多轮推进直到「目标达成」或轮数上限
-目标,目标
-知识库绑定,知识库绑定
-"项目仓库 / 沙盒 / GitLab 设置","项目仓库 / 沙盒 / GitLab 设置"
+目标循环：多轮推进直到「目标达成」或轮数上限,"Target loop: iterate multiple rounds until ""target achieved"" or the round limit is reached"
+目标,Target
+知识库绑定,"Knowledge base binding"
+"项目仓库 / 沙盒 / GitLab 设置","Project repository / Sandbox / GitLab settings"
 项目,Project
 任务,Tasks
-"团队任务 / 审批","团队任务 / 审批"
-有什么可以帮你？,有什么可以帮你？
-"选择角色与模型开始对话；项目会话内可用 @role:code / @agent:code 派单给团队。","选择角色与模型开始对话；项目会话内可用 @role:code / @agent:code 派单给团队。"
-团队派单,团队派单
+智能体协作动态：@派单/互相通知时间线,"Agent collaboration activity: @dispatch / mutual notification timeline"
+协作,Collaborate
+产物管理：本会话/全部产出的格式预览与搜索,"Artifact management: format preview and search for artifacts from this session or all sessions"
+产物,Artifact
+"团队任务 / 审批","Team tasks / Approval"
+"协作动态（@ 派单 / 互相通知）","Collaboration activity (@ dispatch / mutual notifications)"
+产物管理,"Artifact management"
+搜索名称/路径/链接…,"Search name/path/link…"
+切换本会话/全部产物,"Switch between this session / all artifacts"
+本会话,"This session"
+恢复进行中的任务…,"Restoring in-progress tasks…"
+"放弃恢复该回合,直接开始新对话","Discard restoring this turn and start a new chat"
+放弃,Discard
+有什么可以帮你？,"How can I help you?"
+"选择角色与模型开始对话；项目会话内输入 @ 呼出团队树，可派单给角色/智能体（排队/打断/引导）。","Select a role and model to start a conversation; in a project session, type @ to open the team tree and assign tasks to roles/agents (queue, interrupt, guide)."
+呼出团队树派单,"Open team tree dispatch"
 发送,Send
-换行,换行
-添加图片,添加图片
-"输入消息，/ 命令 · @ 提及 · Enter 发送","输入消息，/ 命令 · @ 提及 · Enter 发送"
-停止生成,停止生成
-"内容由 AI 生成，请注意核实重要信息","内容由 AI 生成，请注意核实重要信息"
+换行,"Line break"
+"已归档会话 · 发送消息将自动恢复","已归档会话 · 发送消息将自动恢复"
+添加图片,"Add image"
+语音输入（浏览器端侧识别）,"Voice input (browser on-device recognition)"
+"输入消息，Enter 发送 · Shift+Enter 换行 · / 命令 · @ 提及","输入消息，Enter 发送 · Shift+Enter 换行 · / 命令 · @ 提及"
+停止生成,"Stop generating"
+"内容由 AI 生成，请注意核实重要信息","Content is AI-generated; please verify important information"
 提及,Mentions
-工作模式,工作模式
-恢复进行中的任务…,恢复进行中的任务…
-发送失败：,发送失败：
-流式连接失败：,流式连接失败：
-错误：,错误：
-(已取消),(已取消)
-(任务已过期，请重试),(任务已过期，请重试)
-工具调用,工具调用
-工具结果,工具结果
+工作模式,"Work mode"
+发送失败：,"Sending failed:"
+流式连接失败：,"Streaming connection failed:"
+错误：,Error:
+(已取消),(Canceled)
+(任务已过期，请重试),"(Task expired, please retry)"
+工具调用,"Tool call"
+工具结果,"Tool result"
+工具请求,"Tool request"
+正在调用工具…,"Calling tool…"
+步,Step
+(未返回结果),"(No result returned)"
+团队派单,"Team Assignment"
+思考过程,"Thinking process"
+(事件积压超限，过程展示可能不完整),"(Event backlog exceeded, process display may be incomplete)"
 复制,Copy
-已复制,已复制
-团队平台,团队平台
-"组织 · 项目 · 任务 · 监控 · 流程","组织 · 项目 · 任务 · 监控 · 流程"
-后台监控,后台监控
-刷新,刷新
-组织,组织
-监控,监控
-流程,流程
+团队平台,"Team Platform"
+组织,Organization
+流程,Process
+资料,Profile
+监控,Monitoring
+产出,Output
+跳转到后台管理端（新窗口）,"Open admin panel in new window"
+后台·角色,"Admin · Roles"
+后台·监控,"Admin · Monitoring"
+刷新,Refresh
+全部项目,"All projects"
+全局角色,"Global roles"
+"＋ 新建角色","＋ New Role"
 全部状态,"All Statuses"
-排队中,排队中
-运行中,运行中
-待审批,待审批
-已完成,已完成
-失败,失败
-已取消,已取消
-加载中…,加载中…
-加载失败：,加载失败：
-暂无数据,暂无数据
-批准,批准
-拒绝,拒绝
-打开编排,打开编排
-去对话,去对话
-项目明细,项目明细
-角色流程,角色流程
-"＋ 新建流程","＋ 新建流程"
+运行中,Running
+草稿,Draft
+待审核,"Pending review"
+已通过,Approved
+已发布,Published
+加载中…,Loading…
+加载失败：,"Failed to load:"
+暂无数据,"No data available."
+批准,Approve
+拒绝,Reject
+打开编排,"Open orchestration"
+去对话,"Go to conversation"
+项目明细,"Project details"
+交付,交付
+同步,同步
+队列,队列
+打断,打断
+用户,User
+系统,System
+巡检,巡检
+标识,标识
+归属,归属
+创建,创建
+角色,Role
+消息,Messages
+令牌,令牌
+文档,文档
+报告,报告
+数据,数据
+代码,Code
+节点,Node
+手工,手工
+（未归属）,（未归属）
+角色流程,"Role workflow"
+"＋ 新建流程","＋ New Process"
 保存,Save
-流程名称,流程名称
-描述（可选）,描述（可选）
-草稿,草稿
+"组织 / 项目","Organization / Project"
+点击流程行展开画布，现场编排/运行,"Click a workflow row to expand the canvas and orchestrate or run it inline"
+连线仅为视觉串联——执行顺序由节点排列决定，可用卡片内「↑↓」调整,连线仅为视觉串联——执行顺序由节点排列决定，可用卡片内「↑↓」调整
+按组织/项目过滤流程,"Filter workflows by organization/project"
+全部流程,"All workflows"
+组织级,Organization-level
+按状态筛选,"Filter by status"
+启用中,Enabling
+搜索流程名/描述…,"Search workflow name/description…"
+排序方式,排序方式
+最近更新,最近更新
+"名称 A→Z","名称 A→Z"
+节点数,节点数
+运行次数,运行次数
+流程详情,"Workflow details"
+"全屏编排：隐藏左栏和列表，画布占满，专心编排（ESC 退出）","Fullscreen layout: hide the left panel and list, canvas fills the screen for focused layout (ESC to exit)"
+"⛶ 全屏编排","⛶ Fullscreen layout"
+收起画布详情（列表始终可见，点行再开）,"Collapse canvas details (list stays visible; click a row to reopen)"
+"收起 ▾","Collapse ▾"
+流程名称,"Process name"
+描述（可选）,"Description (optional)"
 启用,Active
+暂停,Pause
 停用,Disable
-体检,体检
-"AI 生成","AI 生成"
-自动排列,自动排列
-点击左侧「新建流程」，或选择一个已有流程开始编排,点击左侧「新建流程」，或选择一个已有流程开始编排
-输入需求（整个流程的原始输入，会依次传给各节点）,输入需求（整个流程的原始输入，会依次传给各节点）
-"▶ 运行流程","▶ 运行流程"
-画布会话,画布会话
-在会话工作台打开,在会话工作台打开
-关闭,关闭
-描述你想要的改动…,描述你想要的改动…
+所属项目（派单/节点任务需要绑定项目）,"Associated project (dispatch/node tasks require a bound project)"
+未绑定项目,"Unbound items"
+体检,"Health check"
+自动排列,"Auto arrange"
+复制当前流程,"Copy current workflow"
+"导出为 JSON 分享","Export as JSON to share"
+导出,Export
+"导入流程 JSON","Import workflow JSON"
+导入,Import
+生成分享链接，别人打开即可安装副本,"Generate a share link; recipients can open it to install a copy"
+分享,Share
+"从 URL 安装流程（分享链接或 .flow.json 地址）","Install flow from URL (share link or .flow.json address)"
+链接安装,"Install via link"
+查看当前流程的全部产物（按时间倒序）,"View all artifacts of the current flow (newest first)"
+召出画布助手（移动端/折叠后点此展开）,"Open Canvas Assistant (tap here to expand on mobile / when collapsed)"
+"💬 助手","💬 Assistant"
+画布缩放（Ctrl/⌘+滚轮也可缩放）,"Canvas zoom (Ctrl/⌘+scroll wheel also zooms)"
+缩小,"Zoom out"
+"重置为 100%","Reset to 100%"
+放大,"Zoom in"
+撤销上一步编排操作（Ctrl/⌘+Z）,撤销上一步编排操作（Ctrl/⌘+Z）
+重做（Ctrl/⌘+Shift+Z）,重做（Ctrl/⌘+Shift+Z）
+从零编排一个角色流程,"Build a role flow from scratch"
+"① 左侧「＋ 新建流程」创建空白流程","① Create a blank flow with ""+ New flow"" on the left"
+"② 点画布上的「+」按钮添加角色节点","② Click the ""+"" button on the canvas to add role nodes"
+"③ 「▶ 运行流程」把需求依次传给各节点角色","③ ""Run flow"" passes the requirement to each node role in order"
+也可以点左侧已有流程行，直接在画布上编排,"Or click an existing flow on the left to edit it on the canvas"
+收起运行面板为胶囊,收起运行面板为胶囊
+输入需求（整个流程的原始输入，会依次传给各节点）,"Enter requirement (raw input for the whole workflow, passed to each node in order)"
+"▶ 运行流程","▶ Run workflow"
+展开运行面板（输入需求/查看运行日志）,展开运行面板（输入需求/查看运行日志）
+运行,Run
+画布会话,"Canvas session"
+点击展开画布助手,"Click to expand Canvas Assistant"
+展开,Expand
+在会话工作台打开,"Open in Session Workbench"
+折叠为窄条,"Collapse to narrow bar"
+生成,Generate
+节点助手,"Node Assistant"
+对话,Chat
+点击定位节点,"Click to locate node"
+解除节点绑定,"Unbind Node"
+模型,Model
+会话模型（对本会话后续回合生效）,"Session model (applies to subsequent turns in this session)"
+描述你想要的改动…,"Describe the change you want…"
+语音输入（端侧识别，识别结果填入输入框）,"Voice input (on-device recognition; results fill the input box)"
+关闭,Close
+节点观察,"Node Observation"
+执行,执行
+异常,异常
+"💬 角色对话","💬 Character Chat"
+"🧭 节点助手","🧭 Node Assistant"
+未知,Unknown
+编辑调度,"Edit Schedule"
+返回列表,"Back to list"
+状态,Status
+开始,开始
+结束,结束
+耗时,Duration
+"产出 / 错误","产出 / 错误"
+—,—
+还没有执行记录,还没有执行记录
+调度执行后，每次运行的状态、耗时和产出都会留在这里。,调度执行后，每次运行的状态、耗时和产出都会留在这里。
 让智能体按时间自动执行任务，适合巡检、汇总和定期清理。,"Let the agent run tasks on a schedule—ideal for inspections, summaries, and periodic cleanup."
 新建调度,"New Schedule"
-角色,Role
 触发,Trigger
-状态,Status
 下次运行,"Next Run"
+运行统计,运行统计
+最近执行,最近执行
 操作,Actions
+次,times
 编辑,Edit
+日志,日志
+删除,Delete
 还没有定时任务,"No scheduled tasks yet"
 先准备好角色，再创建第一条调度。例如：每天早上生成一份运营摘要。,"Prepare roles first, then create your first schedule. Example: generate an operations summary every morning."
 创建第一条调度,"Create the first schedule"
-编辑调度,"Edit Schedule"
 写清楚要做什么、何时做、用哪个角色执行。,"Clearly state what to do, when to do it, and which role should execute it."
-返回列表,"Back to list"
 任务名称,"Task name"
 例如：每日运营摘要,"Example: daily operations summary"
 执行角色,"Execution role"
@@ -325,6 +687,7 @@
 要智能体做什么,"What should the agent do"
 附加上下文（JSON，可选）,"Additional context (JSON, optional)"
 保存调度,"Save schedule"
+"触发时间格式不正确：应为 5 段 Cron（分 时 日 月 周），如 0 9 * * * 表示每天 9 点","触发时间格式不正确：应为 5 段 Cron（分 时 日 月 周），如 0 9 * * * 表示每天 9 点"
 "Weline.Api 不可用，无法保存","Weline.Api unavailable, unable to save"
 保存失败,"Save failed"
 保存成功,"Saved successfully"
@@ -333,7 +696,6 @@
 引导已关闭,"Guidance is off"
 创建角色,"Create Role"
 已有角色,"Existing Roles"
-已启用,Enabled
 可用模板,"Available templates"
 创建步骤,"Creation steps"
 "1. 选配置","1. Select configuration"
@@ -354,7 +716,6 @@
 模板会预填人设、技能与安全边界，创建后仍可改。,"The template pre-fills persona, skills, and safety boundaries; you can still change them after creation."
 空白新建,"Create blank"
 名称,Name
-代码,Code
 默认,Default
 更新,Update
 还没有角色,"No roles yet"
@@ -414,54 +775,89 @@
 建议生成失败,"Failed to generate suggestion"
 建议已生成,"Suggestion generated"
 隐藏高级设置,"Hide advanced settings"
-"智能体运行监控：LLM 调用消耗（tokens 为估算值）、工时、轨迹、巡检与告警，全部来自真实运行表。","智能体运行监控：LLM 调用消耗（tokens 为估算值）、工时、轨迹、巡检与告警，全部来自真实运行表。"
-天,天
-"⚠ 活跃告警","⚠ 活跃告警"
-启用/总角色,启用/总角色
-活跃项目,活跃项目
-今日会话,今日会话
-运行中流程+任务,运行中流程+任务
-待审批任务,待审批任务
-启用巡检,启用巡检
-今日深转,今日深转
-"今日 tokens（估算）","今日 tokens（估算）"
-"今日 LLM 调用","今日 LLM 调用"
-今日成本,今日成本
-今日平均耗时/次,今日平均耗时/次
-暂无用量数据,暂无用量数据
-次,次
-柱高=当日成本；悬停看明细,柱高=当日成本；悬停看明细
-"tokens 合计","tokens 合计"
-消耗趋势图,消耗趋势图
+"LLM 调用","LLM Call"
+轨迹事件,"Track events"
+完成,Done
+错误,Error
+僵尸任务回收,"Zombie task reaping"
+"LLM 用量轨迹腿","LLM usage traces leg"
+轨迹事件腿,"Trajectory events leg"
+工具调用腿,"Tool call traces leg"
+告警记录,"Alert recording"
+今日告警查重,"Today alert dedup check"
+项目名称映射,"Project name mapping"
+角色名称映射,"Role name mapping"
+计数查询,"Count query"
+今日计数,"Today count query"
+今日轨迹计数,"Today trajectory count query"
+"智能体运行监控：LLM 调用消耗（tokens 为估算值）、工时、轨迹、巡检与告警，全部来自真实运行表。","Agent runtime monitoring: LLM call usage (tokens are estimated), work hours, traces, inspections, and alerts, all from real runtime tables."
+天,Day
+"⚠ 部分数据源查询失败，以下数据可能不完整","⚠ 部分数据源查询失败，以下数据可能不完整"
+"⚠ 活跃告警","⚠ Active alerts"
+"查看相关轨迹 »","View related traces »"
+启用/总角色,"Enabled/total roles"
+活跃项目,"Active projects"
+今日会话,"Today's sessions"
+运行中流程+任务,"Running workflows + tasks"
+待审批任务,"Pending approval tasks"
+启用巡检,"Enable inspection"
+今日深转,"Today's deep conversions"
+"今日 tokens（估算）","Today's tokens (estimated)"
+"今日 LLM 调用","LLM calls today"
+今日成本,"Today's cost"
+今日平均耗时/次,"Average time per run today"
+暂无用量数据,"No usage data yet"
+柱高=当日成本；悬停看明细,"Bar height = daily cost; hover for details"
+"tokens 合计","Total tokens"
+消耗趋势图,"Consumption trend chart"
 tokens,tokens
-调用,调用
-成本,成本
-"实线=tokens · 虚线=调用次数 · 点线=成本 · 底纹=成本柱","实线=tokens · 虚线=调用次数 · 点线=成本 · 底纹=成本柱"
-按项目,按项目
-失败率,失败率
-工时(分),工时(分)
-超时(分),超时(分)
-轨迹事件,轨迹事件
-按角色,按角色
-工时,工时
-分,分
-按模型,按模型
-模型,模型
-供应商,供应商
-"调用轨迹（最近 50 条）","调用轨迹（最近 50 条）"
-时间,时间
+调用,Invoke
+成本,Cost
+"实线=tokens · 虚线=调用次数 · 点线=成本 · 底纹=成本柱","Solid line = tokens · dashed line = call count · dotted line = cost · shading = cost bars"
+按项目,"By project"
+失败率,"Failure rate"
+工时(分),"Work time (min)"
+超时(分),"Timeout (minutes)"
+按角色,"By role"
+工时,"Work hours"
+分,Division
+按模型,"By model"
+供应商,Supplier
+"调用轨迹（最近 50 条）","Call trace (last 50 entries)"
+全部角色,"All roles"
 类型,Type
-模型/事件,模型/事件
-耗时,耗时
-摘要,摘要
-暂无轨迹,暂无轨迹
+全部类型,"All types"
+巡检深转,"Deep patrol escalation"
+监控告警,"Monitor alert"
+筛选,Filter
+清除筛选,"Clear filters"
+"筛选生效中：仅显示符合条件的最近 50 条轨迹","Filter active: showing only the latest 50 matching traces"
+时间,Time
+模型/事件,Models/events
+摘要,Summary
+筛选条件下暂无轨迹——可调整筛选或清除后查看全部,"No traces match the current filters — adjust or clear them to see all"
+暂无轨迹,"No traces yet"
+事实,Fact
+事件,Event
+实体,Entity
+偏好,Preference
+属于,"Part of"
+约束,Constrains
+受约束于,"Constrained by"
+适用于,"Applies to"
+缺陷于,"Defect of"
+修复,Fixes
+包含,Contains
+启动流程,"Starts flow"
+关联,"Related to"
+含钩子,"Contains hook"
 智能体从对话里记住的事实、偏好与事件。不需要的可以归档。,"Facts, preferences, and events the agent remembers from conversations. Archive what you don’t need."
 记忆节点,"Memory node"
 近期关系,"Recent relationships"
-全部类型,"All Types"
-筛选,Filter
 内容,Content
 重要度,Importance
+归档,Archive
+恢复,恢复
 还没有可展示的记忆,"No memories to display yet"
 多聊几轮有价值的信息后，智能体会自动提炼记忆节点。,"After a few rounds of valuable information, the agent will automatically extract memory nodes."
 去聊天产生记忆,"Chat to create memories"
@@ -496,6 +892,9 @@ tokens,tokens
 历史会话,"Chat history"
 管理角色,"Manage roles"
 可用角色,"Available Roles"
+过滤角色（名称/代码/描述）…,过滤角色（名称/代码/描述）…
+过滤角色,过滤角色
+没有匹配的角色，换个关键词试试。,没有匹配的角色，换个关键词试试。
 没有可用角色,"No roles available"
 请先创建并启用至少一个角色，再回来聊天。,"Please create and enable at least one role, then come back to chat."
 去创建角色,"Go create a role"
@@ -506,25 +905,50 @@ tokens,tokens
 未选择角色,"No role selected"
 先选左侧角色，再开始对话,"Select a role on the left, then start chatting"
 发送后会在此显示你的消息与智能体回复。工具调用结果会出现在时间线里。,"After sending, your message and the agent’s reply appear here. Tool call results show up in the timeline."
-消息,Messages
 输入要问智能体的话…,"Enter what you want to ask the agent…"
-项目交付物台账：流程节点产出自动登记于此，支持按项目/类型/状态筛选。,项目交付物台账：流程节点产出自动登记于此，支持按项目/类型/状态筛选。
-全部项目,全部项目
-版本,版本
-来源,来源
-链接/路径,链接/路径
-暂无交付物,暂无交付物
-插件为智能体提供可安装的能力包（技能集合）。扫描登记后可绑定到角色。,插件为智能体提供可安装的能力包（技能集合）。扫描登记后可绑定到角色。
-插件,插件
-模块,模块
-绑定角色,绑定角色
-—,—
-未绑定,未绑定
-暂无插件，点击「扫描插件」登记模块内的能力包。,暂无插件，点击「扫描插件」登记模块内的能力包。
-用户,User
-系统,System
+项目交付物台账：流程节点产出自动登记于此，支持按项目/类型/状态筛选。,"Project deliverables ledger: process node outputs are registered here automatically; filter by project/type/status."
+孤儿产物,"Orphan artifacts"
+全部,All
+只看孤儿（来源已删除）,"Show orphans only (source deleted)"
+版本,Version
+来源,Source
+链接/路径,Link/path
+已批准,已批准
+来源实体已删除于,"Source entity deleted at"
+已删,Deleted
+确定批准该交付物吗？批准后进入已批准状态。,确定批准该交付物吗？批准后进入已批准状态。
+确定退回该交付物吗？退回后回到草稿状态。,确定退回该交付物吗？退回后回到草稿状态。
+退回,退回
+确定重新送审该交付物吗？,确定重新送审该交付物吗？
+送审,送审
+确定发布该交付物吗？发布是批准的正式产出终态。,确定发布该交付物吗？发布是批准的正式产出终态。
+发布,发布
+确定归档该交付物吗？归档后从默认列表淡出。,确定归档该交付物吗？归档后从默认列表淡出。
+确定恢复该交付物为草稿吗？,确定恢复该交付物为草稿吗？
+确认删除该交付物？不可恢复。,"Delete this deliverable? This cannot be undone."
+暂无交付物,"No deliverables yet"
+插件为智能体提供可安装的能力包（技能集合）。扫描登记后可绑定到角色。,"Plugins provide installable capability packages (skill sets) for agents. After scanning and registration, they can be bound to roles."
+插件,Plugin
+模块,Module
+绑定角色,"Bind role"
+未绑定,Unbound
+暂无插件，点击「扫描插件」登记模块内的能力包。,"No plugins yet. Click ""Scan Plugins"" to register capability packages in the module."
+"SOP 流程","SOP 流程"
+轨迹,轨迹
+备注,备注
+"智能体在任务中沉淀的 SOP 流程与知识。命中次数高但内容过时/错误的知识会污染每次检索注入，不需要的可以归档——归档后检索即刻不再命中。","智能体在任务中沉淀的 SOP 流程与知识。命中次数高但内容过时/错误的知识会污染每次检索注入，不需要的可以归档——归档后检索即刻不再命中。"
+知识块,知识块
+累计命中,累计命中
+"项目 ID","项目 ID"
+0=全局,0=全局
+标题搜索,标题搜索
+"SOP 关键词…","SOP 关键词…"
+"标题 / 内容","标题 / 内容"
+命中,命中
+全局,全局
+还没有知识块,还没有知识块
+"智能体在任务中输出 SOP 反思标记后，知识会自动沉淀到这里。","智能体在任务中输出 SOP 反思标记后，知识会自动沉淀到这里。"
 工具,Tools
-未知,Unknown
 会话详情,"Session Detail"
 回放完整对话时间线，便于排查角色行为与上下文。,"Replay the full conversation timeline to troubleshoot role behaviour and context."
 会话信息,"Session Info"
@@ -533,22 +957,24 @@ tokens,tokens
 消息数,"Message Count"
 更新时间,"Updated At"
 消息时间线,"Message timeline"
+（发起工具调用——结果见下方工具消息；若无后续，回合在工具阶段中断）,（发起工具调用——结果见下方工具消息；若无后续，回合在工具阶段中断）
+（空回复——回合中断或失败的历史遗迹）,（空回复——回合中断或失败的历史遗迹）
 该会话暂无消息,"This session has no messages yet"
 去聊天控制台跟角色说几句，这里就会出现对话记录。,"Go to the chat console, say a few words to the role, and conversation records will appear here."
 去聊天,"Go to chat"
 查看人与智能体的对话记录，便于回放和排查。,"View conversation logs between people and agents for replay and troubleshooting."
 打开聊天台,"Open chat console"
 标题,Title
-归档,Archive
-删除,Delete
 还没有会话,"No sessions yet"
-"可视化角色流程：节点选择角色 + 可选提示词覆盖，串行执行。编排在前台编辑器中进行。","可视化角色流程：节点选择角色 + 可选提示词覆盖，串行执行。编排在前台编辑器中进行。"
-打开编排器,打开编排器
-最近运行,最近运行
-节点,节点
-编排,编排
-确认删除该流程？,确认删除该流程？
-暂无流程，点击「打开编排器」创建第一个角色流程。,暂无流程，点击「打开编排器」创建第一个角色流程。
+"可视化角色流程：节点选择角色 + 可选提示词覆盖，串行执行。编排在前台编辑器中进行。","Visual role flow: nodes select roles + optional prompt overrides, executed serially. Orchestration is done in the frontend editor."
+打开编排器,"Open orchestrator"
+最近运行,"Recently executed"
+编排,Orchestration
+确认删除该流程？运行记录将一并删除；未勾选级联时关联产物会保留并标记来源。,"Delete this flow? Run records will be deleted too; artifacts are kept and marked by source unless cascade is checked."
+删除流程，关联产物保留并标记来源（可在交付物台账继续管理）,"Delete flow, keep associated artifacts and mark their source (can still be managed in the deliverable ledger)"
+删除流程并级联删除全部关联产物（不可恢复）,"Delete flow and cascade-delete all associated artifacts (irreversible)"
+删除含产物,"Delete including artifacts"
+暂无流程，点击「打开编排器」创建第一个角色流程。,"No workflows yet. Click ""Open Orchestrator"" to create your first role workflow."
 智能体派单队列,"Agent Dispatch Queue"
 "按 AgentTask 异步执行 @派单；queue 模式经实例会话投递。","Executes @dispatch asynchronously via AgentTask; queue mode delivers through instance sessions."
 "缺少 task_id","Missing task_id"
@@ -556,7 +982,6 @@ tokens,tokens
 "任务状态不是 queued","Task status is not queued"
 "任务投递模式不是 queue","Task delivery mode is not queue"
 无效队列内容,"Invalid queue content"
-完成,Done
 在路径下按模式搜索文件，返回匹配行及其文件路径与行号。,"Search for a pattern in files under path. Returns matching lines with file path and line number."
 搜索模式（支持正则）,"Search pattern (regex supported)"
 "搜索目录（相对项目根），默认 app/code","Directory to search (relative to project root), default app/code"
@@ -602,33 +1027,97 @@ tokens,tokens
 替换失败,"Replacement failed"
 写入文件失败：%{1},"Failed to write file: %{1}"
 "已应用 %{1} 处替换","%{1} replacement(s) applied"
+知识块不存在,知识块不存在
+已归档，检索将不再命中,已归档，检索将不再命中
+记忆节点不存在,记忆节点不存在
+已退回草稿,已退回草稿
+已提交审核,已提交审核
 角色代码和名称必填,"Role code and name are required"
 角色代码已存在,"Role code already exists"
+上级角色不能是自己,上级角色不能是自己
+上级角色会形成汇报环,上级角色会形成汇报环
+上级角色不存在,上级角色不存在
 默认角色不可删除,"Default role cannot be deleted"
+该角色被启用中的调度引用，请先停用或改绑：%{1},该角色被启用中的调度引用，请先停用或改绑：%{1}
 删除成功,"Deleted successfully"
 任务名称和提示词不能为空,"Task name and prompt cannot be empty"
-任务已加入执行队列,"Task queued for execution"
-已删除,Deleted
-请先选择角色,"Please select a role first"
+任务已停用，请先启用再执行,任务已停用，请先启用再执行
+"已领取，将在下一调度周期（5 分钟内）执行，执行结果见执行日志","已领取，将在下一调度周期（5 分钟内）执行，执行结果见执行日志"
 角色不存在或已禁用,"Role does not exist or is disabled"
 会话与角色不匹配,"Session and role mismatch"
 对话失败,"Conversation failed"
 回复已生成,"Reply generated"
-智能体回合在确认结果前中断，无法安全重试。,智能体回合在确认结果前中断，无法安全重试。
-智能体回合执行失败：,智能体回合执行失败：
+智能体回合在确认结果前中断，无法安全重试。,"The agent round was interrupted before confirming results and cannot be retried safely."
+智能体回合执行失败,智能体回合执行失败
 "AI 建议不可用，已应用模板草稿。","AI suggestion unavailable, applied template draft."
 未找到可用模型，已应用模板草稿。,"No active model found, applied template draft."
 知识条目,"Knowledge entries"
-"＋ 新会话","＋ 新会话"
-通用智能体,通用智能体
-"选择角色与模型，开始对话。支持 @role:code / @agent:code 团队派单（需项目会话）。","选择角色与模型，开始对话。支持 @role:code / @agent:code 团队派单（需项目会话）。"
-"输入消息，Enter 发送，Shift+Enter 换行","输入消息，Enter 发送，Shift+Enter 换行"
-"点击「＋ 新建流程」或从左侧选择一个流程开始编排","点击「＋ 新建流程」或从左侧选择一个流程开始编排"
+%{1}失败，请稍后重试或联系管理员,%{1}失败，请稍后重试或联系管理员
+操作失败，请稍后重试或联系管理员,操作失败，请稍后重试或联系管理员
+"agent:scaffold 生成目录范式智能体骨架","agent:scaffold generates the directory paradigm agent skeleton"
+"目标模块（默认 Weline_Agent）","Target module (default Weline_Agent)"
+"生成 agents/my_scribe/ 骨架","Generate agents/my_scribe/ skeleton"
+"module 形如 Vendor_Module","module in the form Vendor_Module"
+"目录已存在: %s","Directory already exists: %s"
+"骨架已生成: %s","Skeleton generated: %s"
+"下一步: 编辑 agent.md / agent.json / extends/*.md，然后执行","Next step: edit agent.md / agent.json / extends/*.md, then run"
+"agent:sync 同步目录范式智能体与属性技能","agent:sync syncs directory paradigm agents and attribute skills"
+显示详细过程,"Show detailed process"
+扫描并同步全部目录智能体与属性技能,"Scan and sync all directory agents and attribute skills"
+"目录约定：app/code/<Vendor>/<Module>/agents/<code>/{agent.md,agent.json,extends/*.md,knowledge/*,Agent.php}","Directory convention: app/code/<Vendor>/<Module>/agents/<code>/{agent.md,agent.json,extends/*.md,knowledge/*,Agent.php}"
+"技能约定：实现 SkillInterface 且类上标注 #[\Weline\Agent\Attribute\Skill]","Skill convention: implement SkillInterface and annotate the class with #[\Weline\Agent\Attribute\Skill]"
+"== 目录范式智能体 ==","== Directory Paradigm Agents =="
+"== 属性技能 ==","== Attribute Skills =="
+"完成：%d 个目录智能体，%d 个属性技能\n","Done: %d directory agents, %d attribute skills\n"
+要执行的命令,"Command to execute"
+点击按钮发送,"Click the button to send"
+不支持的流程格式：,"Unsupported flow format:"
+第,第
+个节点结构非法,个节点结构非法
+"个节点缺少 node_key","个节点缺少 node_key"
+"节点 node_key 重复：","节点 node_key 重复："
+存在指向未知节点的连线：,存在指向未知节点的连线：
+流程内容编码失败（可能含非法字符）：,流程内容编码失败（可能含非法字符）：
+以下角色在本机不存在，相关节点需在画布重新绑定：,以下角色在本机不存在，相关节点需在画布重新绑定：
+"URL 拉取失败：","Failed to fetch URL:"
+更新失败,"Update failed"
+无法解析操作者身份：,无法解析操作者身份：
+智能体回合执行失败：,"Agent round execution failed:"
+智能体目录加载失败：,智能体目录加载失败：
+技能清单加载失败：,技能清单加载失败：
+模型清单加载失败：,模型清单加载失败：
+项目清单加载失败：,项目清单加载失败：
+工作模式清单加载失败：,工作模式清单加载失败：
+答案写入失败:,"Failed to write answer:"
+启动失败：,启动失败：
+取消失败：,取消失败：
+查询失败：,"Query failed:"
+"AI 生成失败：","AI generation failed:"
+会话创建失败：,"Failed to create session:"
+"AI 优化失败：","AI optimization failed:"
+"role_id required","role_id required"
+"组织协作路由：查看组织位置(chart)、向直属下属派单(dispatch)、向上级反馈决策(escalate)、完工后向上级汇报结论(report)、登记/查询/流转项目交付物(deliverable_register/deliverable_list/deliverable_set_status——完工后把报告置 review、验收后 approved/published、结案 archived)、按名查项目(projects——会话未绑定项目时先这里拿 project_id)、检查任务工作现场(tasks——卡死/排队淤积/跨项目扫描，巡检与上级盯进度用)","Organization collaboration routing: view organization chart, dispatch tasks to direct subordinates (dispatch), escalate decisions to superiors (escalate), report conclusions to superiors upon completion (report), register/query/route project deliverables (deliverable_register/deliverable_list/deliverable_set_status — set reports to review after completion, approved/published after acceptance, archived after closure), find projects by name (projects — use this to get project_id when the session is not bound to a project), inspect task work sites (tasks — stuck/queued backlog/cross-project scanning, for inspections and superiors tracking progress)"
+"操作类型：overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","Operation type: overview=full process view node_detail=node details roles=available roles catalog patch=apply ops patch"
+"流程ID（scope 会话可省略）","Process ID (can be omitted for session scope)"
+"输入消息，/ 命令 · @ 提及 · 点击发送","Type a message, / commands · @ mentions · click to send"
+点击左侧「新建流程」，或选择一个已有流程开始编排,"Click ""New Process"" on the left, or select an existing process to start orchestration"
+任务已加入执行队列,"Task queued for execution"
+"project_id 必填","project_id is required"
+工作模式（方法论）,"Work mode (methodology)"
+"选择角色与模型开始对话；项目会话内可用 @role:code / @agent:code 派单给团队。","Select a role and model to start a conversation; within a project session you can dispatch tasks to the team with @role:code / @agent:code."
+"输入消息，/ 命令 · @ 提及 · Enter 发送","Type a message, / commands · @ mentions · Enter to send"
+"组织 · 项目 · 任务 · 监控 · 流程","Organization · Project · Task · Monitoring · Process"
+后台监控,"Backoffice monitoring"
+确认删除该流程？,"Are you sure you want to delete this workflow?"
+"＋ 新会话","＋ New Session"
+通用智能体,"General agent"
+"选择角色与模型，开始对话。支持 @role:code / @agent:code 团队派单（需项目会话）。","Select a role and model to start a conversation. Supports @role:code / @agent:code team dispatch (requires a project session)."
+"输入消息，Enter 发送，Shift+Enter 换行","Type a message, press Enter to send, Shift+Enter for a new line"
+"点击「＋ 新建流程」或从左侧选择一个流程开始编排",Click
 调度管理,"Schedule Management"
 完整对话体验即将接入,"Full conversation experience coming soon"
 当前可先确认左侧角色是否齐全。流式聊天与工具调用面板会在此展开。,"For now, confirm that the roles on the left are complete. The streaming chat and tool-call panel will expand here."
 查看历史会话,"View conversation history"
-已暂停,Paused
 用自然语言写清楚目标，例如：汇总昨日订单异常并给出处理建议。,"Describe the goal in natural language, e.g.: summarize yesterday's order anomalies and suggest actions."
 响应无效,"Invalid response"
 "角色 ID","Role ID"
@@ -659,7 +1148,6 @@ tokens,tokens
 需要确认,"Requires Confirmation"
 ID,ID
 类名,Class
-全部,All
 暂无技能记录。,"No skill records found."
 智能体聊天控制台,"Agent Chat Console"
 未找到已启用角色。请先创建并启用角色。,"No enabled role found. Please create and enable roles first."
@@ -715,3 +1203,4 @@ ID,ID
 "要执行的命令（例如 php bin/w cache:clear）","Command to run (e.g. php bin/w cache:clear)"
 文件,Files
 知识库,"Knowledge base"
+部分数据源查询失败，以下数据可能不完整,"Some data sources failed to load; data below may be incomplete"

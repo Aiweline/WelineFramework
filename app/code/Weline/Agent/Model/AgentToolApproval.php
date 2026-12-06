@@ -68,16 +68,14 @@ class AgentToolApproval extends Model
     #[Col('text', comment: '执行结果 JSON')]
     public const schema_fields_RESULT = 'result';
 
+    #[Col('varchar', 16, nullable: false, default: 'tool', comment: '审批种类：tool=危险工具确认 / permission=权限不足授权')]
+    public const schema_fields_KIND = 'kind';
+
+    #[Col('text', comment: '权限审批缺失授权串建议清单 JSON（kind=permission 时填充，审批卡授权范围展示）')]
+    public const schema_fields_MISSING_GRANTS = 'missing_grants';
+
     public function isPending(): bool
     {
         return (string)$this->getData(self::schema_fields_STATUS) === self::STATUS_PENDING;
-    }
-
-    protected function _beforeSave(): void
-    {
-        $now = time();
-        if (!$this->getData(self::schema_fields_CREATED_AT)) {
-            $this->setData(self::schema_fields_CREATED_AT, $now);
-        }
     }
 }

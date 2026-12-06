@@ -319,7 +319,7 @@ class GeminiProvider implements ProviderInterface, ImageGenerationProviderInterf
     {
         $pump = FiberTaskRunner::currentPump();
         if ($pump !== null) {
-            $handleId = $pump->register($ch);
+            $handleId = $pump->register($ch, null, 45.0, 45.0); // BUG-359 字节静默死刑阈值
             $body = '';
             $curlResult = ['ok' => false, 'errno' => 0, 'error' => ''];
 

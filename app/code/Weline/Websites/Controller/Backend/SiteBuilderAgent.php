@@ -18,6 +18,7 @@ use Weline\Server\Api\Domain\LocalDomainPolicy;
 use Weline\Websites\Model\AiSiteBuilderEvent;
 use Weline\Websites\Model\AiSiteBuilderSession;
 use Weline\Websites\Model\DomainRegistrarAccount;
+use Weline\Websites\Service\AiWorkbench\AiModelOptionService;
 use Weline\Websites\Service\AiWorkbench\ArtifactService;
 use Weline\Websites\Service\AiWorkbench\DomainPurchaseWorkbenchService;
 use Weline\Websites\Service\AiWorkbench\EventStreamService;
@@ -268,6 +269,7 @@ class SiteBuilderAgent extends BackendController
         $accountId = (int)$this->getRequestBodyValue('account_id', 0);
         $useAi = ((string)$this->getRequestBodyValue('use_ai', '1') === '1');
         $fakeMode = $this->isFakeModeRequested();
+        $modelCode = $this->resolveRequestModelCode(false);
 
         $scopeError = '';
         $providerStateError = '';
@@ -301,7 +303,8 @@ class SiteBuilderAgent extends BackendController
             $scope['build_execution_mode'] = 'local_fake_demo';
         }
         $scope = \array_replace($scope, $scopeSeed);
-        $scope = $this->prefillWorkspaceBriefByAi($scope, $description, $domain, $providerCode, $accountId, $useAi);
+        $scope = $this->applyModelCodeToScope($scope, $modelCode);
+        $scope = $this->prefillWorkspaceBriefByAi($scope, $description, $domain, $providerCode, $accountId, $useAi, $modelCode !== '' ? $modelCode : null);
 
         $providerState = [
             'entry' => [
@@ -404,7 +407,8 @@ class SiteBuilderAgent extends BackendController
         string $domain,
         string $providerCode,
         int $accountId,
-        bool $useAi
+        bool $useAi,
+        ?string $modelCode = null
     ): array {
         if (!$useAi) {
             return $scope;
@@ -426,7 +430,7 @@ class SiteBuilderAgent extends BackendController
             return $scope;
         }
 
-        $aiPatch = $this->generateAiWorkspaceBriefPatch($description, $domain, $providerCode, $accountId);
+        $aiPatch = $this->generateAiWorkspaceBriefPatch($description, $domain, $providerCode, $accountId, $modelCode);
         if ($aiPatch === []) {
             return $scope;
         }
@@ -454,7 +458,8 @@ class SiteBuilderAgent extends BackendController
         string $description,
         string $domain,
         string $providerCode,
-        int $accountId
+        int $accountId,
+        ?string $modelCode = null
     ): array {
         $aiService = $this->getAiRuntime();
         if ($aiService === null) {
@@ -483,7 +488,7 @@ class SiteBuilderAgent extends BackendController
         ]);
 
         try {
-            $result = $aiService->executeAgent('website_builder', $prompt, null, ['account_id' => $accountId], null);
+            $result = $aiService->executeAgent('website_builder', $prompt, $modelCode, ['account_id' => $accountId], null);
             if (!$result->success || !\is_string($result->content) || \trim($result->content) === '') {
                 return [];
             }
@@ -748,6 +753,7 @@ class SiteBuilderAgent extends BackendController
         $description = $this->resolveRecommendDescriptionFromGet($adminId);
         $preferredDomain = \strtolower(\trim((string)$this->request->getGet('domain', '')));
         $accountId = (int)$this->request->getGet('account_id', 0);
+        $modelCode = $this->resolveRequestModelCode(true);
 
         if ($description === '' && $preferredDomain === '') {
             $sse->sendError((string)__('请先描述建站目标，或先输入偏好域名。'));
@@ -816,7 +822,8 @@ class SiteBuilderAgent extends BackendController
                 $preferredDomain,
                 $roundNo,
                 $minLabelLength,
-                20
+                20,
+                $modelCode !== '' ? $modelCode : null
             );
             if ($this->isDevDomainSimulationEnabled() && $roundNo === 2) {
                 $roundCandidates[] = self::DEV_SIM_DOMAIN;
@@ -917,7 +924,8 @@ class SiteBuilderAgent extends BackendController
         string $preferredDomain,
         int $round,
         int $minLabelLength,
-        int $targetCount = 20
+        int $targetCount = 20,
+        ?string $modelCode = null
     ): array {
         $aiService = $this->getAiRuntime();
         if ($aiService === null) {
@@ -943,7 +951,7 @@ class SiteBuilderAgent extends BackendController
         ]);
 
         try {
-            $result = $aiService->executeAgent('website_builder', $prompt, null, [], null);
+            $result = $aiService->executeAgent('website_builder', $prompt, $modelCode, [], null);
             if (!$result->success || $result->content === '') {
                 return [];
             }
@@ -1246,7 +1254,7 @@ class SiteBuilderAgent extends BackendController
                     $promptLines[] = 'Use the AI style snapshot as the visual direction contract, but do not copy reference-site content or invent contact facts.';
                 }
                 $prompt = \implode("\n", $promptLines);
-                $aiRaw = (string)$ai->generate($prompt, null, null, null, [
+                $aiRaw = (string)$ai->generate($prompt, $this->modelCodeFromScope($scope), null, null, [
                     'disable_style_prompt_injection' => true,
                 ], $adminId, true);
                 $decoded = $this->extractFirstJsonObject($aiRaw);
@@ -1570,7 +1578,7 @@ class SiteBuilderAgent extends BackendController
             }
 
             if ($useAi && $this->getAiRuntime() !== null) {
-                $this->runAiAgent($sse, $description, $domain, $accountId);
+                $this->runAiAgent($sse, $description, $domain, $accountId, $this->resolveRequestModelCode(true));
                 return;
             }
 
@@ -1624,7 +1632,8 @@ class SiteBuilderAgent extends BackendController
         SseWriter $sse,
         string $description,
         string $domain,
-        int $accountId
+        int $accountId,
+        ?string $modelCode = null
     ): void {
         $resolvedDescription = \trim($description);
         $resolvedDomain = \strtolower(\trim($domain));
@@ -1700,7 +1709,7 @@ class SiteBuilderAgent extends BackendController
             if ($aiService === null) {
                 throw new \RuntimeException((string)__('AI 服务未启用'));
             }
-            $result = $aiService->executeAgent('website_builder', $prompt, null, $params, $mapEvent);
+            $result = $aiService->executeAgent('website_builder', $prompt, $modelCode, $params, $mapEvent);
 
             if ($result->success && $result->content !== '' && !$hasAiChunkStream) {
                 $sse->sendEvent('chunk', ['content' => $result->content]);
@@ -3021,6 +3030,49 @@ class SiteBuilderAgent extends BackendController
         /** @var VirtualThemeWorkbenchService $service */
         $service = ObjectManager::getInstance(VirtualThemeWorkbenchService::class);
         return $service;
+    }
+
+    private function getAiModelOptionService(): ?AiModelOptionService
+    {
+        try {
+            $service = ObjectManager::getInstance(AiModelOptionService::class);
+            return $service instanceof AiModelOptionService ? $service : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function resolveRequestModelCode(bool $fromGet): string
+    {
+        $service = $this->getAiModelOptionService();
+        if ($service === null) {
+            return '';
+        }
+        $raw = $fromGet
+            ? $this->request->getGet('ai_model_code', '')
+            : $this->getRequestBodyValue('ai_model_code', '');
+        return $service->normalizeCode($raw);
+    }
+
+    /** @param array<string,mixed> $scope */
+    private function modelCodeFromScope(array $scope): ?string
+    {
+        $service = $this->getAiModelOptionService();
+        if ($service === null) {
+            return null;
+        }
+        $code = $service->readFromScope($scope);
+        return $code !== '' ? $code : null;
+    }
+
+    /** @param array<string,mixed> $scope @return array<string,mixed> */
+    private function applyModelCodeToScope(array $scope, string $modelCode): array
+    {
+        $service = $this->getAiModelOptionService();
+        if ($service === null) {
+            return $scope;
+        }
+        return $service->applyToScope($scope, $modelCode);
     }
 
     private function getAiRuntime(): ?AiRuntimeInterface

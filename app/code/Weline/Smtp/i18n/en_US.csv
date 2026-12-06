@@ -44,30 +44,30 @@
 设置发件人默认联系人/收件邮箱，供消息通知等调用,"Set the default sender contact/recipient email for message notifications, etc."
 默认收件邮箱,"Default Recipient Email"
 获取发件人默认联系人/收件邮箱,"Retrieved sender's default contact/receiving email"
-"推荐自建邮局：点「用自建邮局一键配置」自动确保 contact@、写传输并绑全渠，再测试发信。也可手工添加外部 SMTP。","推荐自建邮局：点「用自建邮局一键配置」自动确保 contact@、写传输并绑全渠，再测试发信。也可手工添加外部 SMTP。"
-"请先在企业邮箱完成引擎/域名（及 DNS），或在此添加外部 SMTP。自建路径就绪后可一键确保 contact@。","请先在企业邮箱完成引擎/域名（及 DNS），或在此添加外部 SMTP。自建路径就绪后可一键确保 contact@。"
+"推荐自建邮局：点「用自建邮局一键配置」自动确保 contact@、写传输并绑全渠，再测试发信。也可手工添加外部 SMTP。","Recommended self-hosted mail server: click ""One-click setup with self-hosted mail server"" to automatically ensure contact@, configure transport, and bind all channels, then test sending. You can also add an external SMTP manually."
+"请先在企业邮箱完成引擎/域名（及 DNS），或在此添加外部 SMTP。自建路径就绪后可一键确保 contact@。","Set up the engine/domain (and DNS) on your business mailbox first, or add external SMTP here. Once the self-hosted path is ready, contact@ can be ensured with one click."
 通信,Communication
 选择发信方式,"Choose send path"
-"当前为自建邮局（mail_account / contact@）。分流发件请用配置页「分流」区建箱挂渠道。","当前为自建邮局（mail_account / contact@）。分流发件请用配置页「分流」区建箱挂渠道。"
-"当前为自建邮局路径。请对 mail_default 点「测试」确认发信；真实账号须先填 SMTP 密码。","当前为自建邮局路径。请对 mail_default 点「测试」确认发信；真实账号须先填 SMTP 密码。"
-"当前为外部 SMTP。生产请改走自建邮局：点「用自建邮局一键配置」确保 contact@ 并挂渠，再测发；旧外部账户会保留。","当前为外部 SMTP。生产请改走自建邮局：点「用自建邮局一键配置」确保 contact@ 并挂渠，再测发；旧外部账户会保留。"
-"当前为外部 SMTP。若要本站域名邮箱，请先完成企业邮箱引擎/域名/DNS，再回此页一键配置。","当前为外部 SMTP。若要本站域名邮箱，请先完成企业邮箱引擎/域名/DNS，再回此页一键配置。"
-"同时存在外部 SMTP 与自建邮局。建议渠道统一绑到 mail_default（contact@），测发通过后再删外部账户；需要时可 URL 加 rebind=1 强制全渠切回。","同时存在外部 SMTP 与自建邮局。建议渠道统一绑到 mail_default（contact@），测发通过后再删外部账户；需要时可 URL 加 rebind=1 强制全渠切回。"
+"当前为自建邮局（mail_account / contact@）。分流发件请用配置页「分流」区建箱挂渠道。","This is a self-hosted mail server (mail_account / contact@). For split sending, use the ""Split"" section on the settings page to create mailboxes attached to channels."
+"当前为自建邮局路径。请对 mail_default 点「测试」确认发信；真实账号须先填 SMTP 密码。","Currently using the self-hosted mail path. Click ""Test"" for mail_default to confirm sending; real accounts must have the SMTP password filled in first."
+"当前为外部 SMTP。生产请改走自建邮局：点「用自建邮局一键配置」确保 contact@ 并挂渠，再测发；旧外部账户会保留。","Currently on external SMTP. For production, switch to the self-hosted mail server: click 'One-click configure with self-hosted mail server' to ensure contact@ and bind it to channels, then test send; the old external account will be retained."
+"当前为外部 SMTP。若要本站域名邮箱，请先完成企业邮箱引擎/域名/DNS，再回此页一键配置。","Currently using external SMTP. For a mailbox on this site's domain, first complete the enterprise email engine/domain/DNS setup, then return to this page for one-click configuration."
+"同时存在外部 SMTP 与自建邮局。建议渠道统一绑到 mail_default（contact@），测发通过后再删外部账户；需要时可 URL 加 rebind=1 强制全渠切回。","External SMTP and a self-hosted mail server both exist. We recommend binding all channels to mail_default (contact@), then deleting the external account after a successful test send; if needed, add rebind=1 to the URL to force all channels back."
 "配置 SMTP 发信","Configure SMTP sending"
 "尚未配置 SMTP 传输账户。外部 SMTP 请手工添加；自建邮局请用「一键配置」由 Smtp 自动写入。","No SMTP transport yet. Add external SMTP manually, or use one-click ensure for self-hosted mail."
 "已确认可用（当前继承自 %{1}，路径：%{2}）。","Confirmed (inherited from %{1}, path: %{2})."
 已确认可用（当前范围自有配置，路径：%{1}）。,"Confirmed (own scope config, path: %{1})."
-"自建邮局传输已就绪（默认 contact@ / mail_default）。请打开配置页点「测试」发确认邮件；真实账号须先填 SMTP 密码。","自建邮局传输已就绪（默认 contact@ / mail_default）。请打开配置页点「测试」发确认邮件；真实账号须先填 SMTP 密码。"
-"仍是外部 SMTP。请先一键改走自建邮局（确保 contact@），再测发确认。","仍是外部 SMTP。请先一键改走自建邮局（确保 contact@），再测发确认。"
-"已检测到继承自 %{1} 的外部 SMTP，请打开配置页发送测试邮件确认。","已检测到继承自 %{1} 的外部 SMTP，请打开配置页发送测试邮件确认。"
-"已检测到外部 SMTP 配置，请发送测试邮件确认后再上线。","已检测到外部 SMTP 配置，请发送测试邮件确认后再上线。"
-"混合路径：请确认渠道已绑 mail_default，对自建传输测发通过后再考虑移除外部 SMTP。","混合路径：请确认渠道已绑 mail_default，对自建传输测发通过后再考虑移除外部 SMTP。"
+"自建邮局传输已就绪（默认 contact@ / mail_default）。请打开配置页点「测试」发确认邮件；真实账号须先填 SMTP 密码。","The self-hosted mail transport is ready (default contact@ / mail_default). Open the configuration page and click ""Test"" to send a confirmation email; for a real account, first fill in the SMTP password."
+"仍是外部 SMTP。请先一键改走自建邮局（确保 contact@），再测发确认。","Still on external SMTP. First switch to the self-hosted mail server with one click (ensuring contact@), then test send to confirm."
+"已检测到继承自 %{1} 的外部 SMTP，请打开配置页发送测试邮件确认。","External SMTP inherited from %{1} detected. Open the configuration page to send a test email to confirm."
+"已检测到外部 SMTP 配置，请发送测试邮件确认后再上线。","An external SMTP configuration has been detected. Please send a test email to confirm before going live."
+"混合路径：请确认渠道已绑 mail_default，对自建传输测发通过后再考虑移除外部 SMTP。","Mixed path: confirm the channel is bound to mail_default, and test sending through the self-hosted transport successfully before considering removing external SMTP."
 "已检测到继承自 %{1} 的 SMTP 配置，请打开配置页发送测试邮件确认。","SMTP config inherited from %{1} detected; open config page and send a test email to confirm."
 "已检测到当前范围的 SMTP 配置，请发送测试邮件确认后再上线。","SMTP config detected for current scope; send a test email before going live."
 绑定发信渠道,"Bind send channels"
-"请先配置传输账户；自建邮局一键会自动确保 contact@ 并绑定全部已注册渠道。","请先配置传输账户；自建邮局一键会自动确保 contact@ 并绑定全部已注册渠道。"
-"尚有 %{1} 个发信渠道未绑定：%{2}%{3}。点一键可补绑到 contact@ 传输（已有分流不会被冲掉）。","尚有 %{1} 个发信渠道未绑定：%{2}%{3}。点一键可补绑到 contact@ 传输（已有分流不会被冲掉）。"
-"全部已注册发信渠道均已绑定。需要独立 From 时用「分流」新建邮箱并挂指定渠道。","全部已注册发信渠道均已绑定。需要独立 From 时用「分流」新建邮箱并挂指定渠道。"
+"请先配置传输账户；自建邮局一键会自动确保 contact@ 并绑定全部已注册渠道。","Please configure a transport account first; the self-hosted mail one-click setup will automatically ensure contact@ and bind all registered channels."
+"尚有 %{1} 个发信渠道未绑定：%{2}%{3}。点一键可补绑到 contact@ 传输（已有分流不会被冲掉）。","There are still %{1} sending channels unbound: %{2}%{3}. Click One-click to bind them to the contact@ transport (existing routing will not be overwritten)."
+"全部已注册发信渠道均已绑定。需要独立 From 时用「分流」新建邮箱并挂指定渠道。","All registered sending channels are bound. To use a separate From, create a new mailbox via 'Routing' and attach it to the specified channel."
 配置邮件模板,"Configure email template"
 无法检测邮件模板表，请打开渠道管理确认模板已种子化。,"Cannot detect email template table; open channel management to confirm templates seeded."
 "尚有 %{1} 个发信渠道无模板：%{2}%{3}","%{1} send channels still lack templates: %{2}%{3}"
@@ -85,21 +85,21 @@ settings,settings
 邮件配置项管理,"Email config item management"
 查看邮件配置,"View email settings"
 查看邮件配置项,"View email config items"
-"请先启用 Smtp 服务","请先启用 Smtp 服务"
-证书已就绪,证书已就绪
-证书同步未完成,证书同步未完成
-启用失败,启用失败
-已关闭,已关闭
-中继服务已开启,中继服务已开启
-中继服务已关闭,中继服务已关闭
-系统中继账号创建失败：%{1},系统中继账号创建失败：%{1}
-密码（仅一次）：%{1},密码（仅一次）：%{1}
-创建失败,创建失败
-重置失败,重置失败
-更新失败,更新失败
-删除失败,删除失败
-"已废止：Smtp 不依赖邮局启域。请启用上方 Smtp 服务并填写外部 SMTP 传输。","已废止：Smtp 不依赖邮局启域。请启用上方 Smtp 服务并填写外部 SMTP 传输。"
-"已废止：请在企业邮局模块管理邮箱；Smtp 配置不创建邮局账号。","已废止：请在企业邮局模块管理邮箱；Smtp 配置不创建邮局账号。"
+"请先启用 Smtp 服务","Please enable the SMTP service first"
+证书已就绪,"Certificate ready"
+证书同步未完成,"Certificate sync incomplete"
+启用失败,"Failed to enable"
+已关闭,Disabled
+中继服务已开启,"Relay service is enabled"
+中继服务已关闭,"Relay service is disabled"
+系统中继账号创建失败：%{1},"Failed to create system relay account: %{1}"
+密码（仅一次）：%{1},"Password (shown once): %{1}"
+创建失败,"Create failed"
+重置失败,"Reset failed"
+更新失败,"Update failed"
+删除失败,"Deletion failed"
+"已废止：Smtp 不依赖邮局启域。请启用上方 Smtp 服务并填写外部 SMTP 传输。","Deprecated: SMTP no longer depends on the mail hosting domain. Enable the SMTP service above and fill in the external SMTP transport."
+"已废止：请在企业邮局模块管理邮箱；Smtp 配置不创建邮局账号。","Deprecated: Please manage mailboxes in the Enterprise Mail module; SMTP configuration no longer creates mail accounts."
 Smtp配置成功！为了保证Smtp邮件服务正常工作，请测试确认。,"Smtp configuration successful! In order to ensure that the Smtp mail service works properly, please test and confirm."
 "[SMTP 测试] 发件人 %{1}","[SMTP Test] Sender %{1}"
 这是一封测试邮件。如果您收到此邮件，说明该发件人配置正确。,"This is a test email. If you receive this email, the sender configuration is correct."
@@ -168,48 +168,48 @@ copy,copy
 "暂无模块注册发信渠道。业务模块需 Extends 实现 MailChannelProviderInterface。","No module-registered send channels yet. Business modules must Extends implement MailChannelProviderInterface."
 绑定传输账户,"Bind transfer account"
 说明,Description
-"<strong>Smtp 服务</strong>：与邮局完全无关。先启用（域名池点选或自填外接域名，DNS 通过后入池出证），再建 Smtp 账户 / 中继。","<strong>Smtp 服务</strong>：与邮局完全无关。先启用（域名池点选或自填外接域名，DNS 通过后入池出证），再建 Smtp 账户 / 中继。"
-"<strong>传输账户</strong>：填外部 SMTP 主机账号，或把上方 Smtp 账户凭据抄进传输；不依赖企业邮是否启域。","<strong>传输账户</strong>：填外部 SMTP 主机账号，或把上方 Smtp 账户凭据抄进传输；不依赖企业邮是否启域。"
-<strong>发信渠道绑定</strong>：按渠道选择传输账户。,<strong>发信渠道绑定</strong>：按渠道选择传输账户。
-"Smtp 服务（独立于邮局）","Smtp 服务（独立于邮局）"
-"DNS 未指向本机","DNS 未指向本机"
-证书需要配置,证书需要配置
-证书同步失败,证书同步失败
-已启用,已启用
-中继服务开,中继服务开
-重试证书接线,重试证书接线
-关闭中继服务,关闭中继服务
-开启中继服务,开启中继服务
-"关闭 Smtp 服务","关闭 Smtp 服务"
-"新建 Smtp 账户","新建 Smtp 账户"
+"<strong>Smtp 服务</strong>：与邮局完全无关。先启用（域名池点选或自填外接域名，DNS 通过后入池出证），再建 Smtp 账户 / 中继。","<strong>Smtp service</strong>: completely independent of the mail server. First enable it (pick from the domain pool or enter an external domain; after DNS passes it enters the pool and issues certificates), then create Smtp accounts / relays."
+"<strong>传输账户</strong>：填外部 SMTP 主机账号，或把上方 Smtp 账户凭据抄进传输；不依赖企业邮是否启域。","<strong>Transport account</strong>: enter an external SMTP host account, or copy the Smtp account credentials above into the transport; independent of whether the enterprise mail domain is enabled."
+<strong>发信渠道绑定</strong>：按渠道选择传输账户。,"<strong>Outbound channel binding</strong>: select a transport account per channel."
+"Smtp 服务（独立于邮局）","SMTP service (independent of the mail server)"
+"DNS 未指向本机","DNS does not point to this machine"
+证书需要配置,"Certificate configuration required"
+证书同步失败,"Certificate sync failed"
+已启用,Enabled
+中继服务开,"Relay service on"
+重试证书接线,"Retry certificate binding"
+关闭中继服务,"Disable Relay Service"
+开启中继服务,"Enable relay service"
+"关闭 Smtp 服务","Disable SMTP service"
+"新建 Smtp 账户","New SMTP account"
 关闭,Close
-"新建账户 local_part","新建账户 local_part"
-角色,角色
-提交账号,提交账号
-中继账号（需已开中继服务）,中继账号（需已开中继服务）
+"新建账户 local_part","New account local_part"
+角色,Role:
+提交账号,"Submit account"
+中继账号（需已开中继服务）,"Relay account (relay service must be enabled)"
 取消,Cancel
-创建并显示一次密码,创建并显示一次密码
-系统账号,系统账号
-"不可删除 / 不可改密","不可删除 / 不可改密"
-重置密码,重置密码
+创建并显示一次密码,"Create and show password once"
+系统账号,"System account"
+"不可删除 / 不可改密","Cannot delete / Cannot change password"
+重置密码,"Reset Password"
 "确认删除该 Smtp 账户？将同时从本机 Stalwart 移除。","Delete this SMTP account? It will also be removed from local Stalwart."
 删除,Delete
-中继账号,中继账号
-状态,状态
-启用,启用
-停用,停用
+中继账号,"Relay account"
+状态,Status
+启用,Enable
+停用,Disable
 保存修改,"Save changes"
-"启用时录入域名：须 DNS 已解析，才会统一进入域名池并申请证书。可外接。与企业邮局是否启域无关，不必先开邮局。","启用时录入域名：须 DNS 已解析，才会统一进入域名池并申请证书。可外接。与企业邮局是否启域无关，不必先开邮局。"
-域名来源,域名来源
-从域名池选择,从域名池选择
-自己填写（可外接）,自己填写（可外接）
-域名池,域名池
-请选择,请选择
-"自填域名或 smtp.主机","自填域名或 smtp.主机"
-"预期解析 IP（可选）","预期解析 IP（可选）"
-同时开启中继服务（允许创建可拷贝给外部的中继账号）,同时开启中继服务（允许创建可拷贝给外部的中继账号）
-启用并入池出证,启用并入池出证
-当前发信路径：%{1},当前发信路径：%{1}
+"启用时录入域名：须 DNS 已解析，才会统一进入域名池并申请证书。可外接。与企业邮局是否启域无关，不必先开邮局。","Domains entered when enabled: DNS must already resolve; only then will they be added to the domain pool and certificates requested. External domains are supported. This is independent of whether the enterprise mail domain is enabled; you do not need to enable the mail server first."
+域名来源,"Domain source"
+从域名池选择,"Select from domain pool"
+自己填写（可外接）,"Enter manually (external allowed)"
+域名池,"Domain pool"
+请选择,"Please select..."
+"自填域名或 smtp.主机","Custom domain or smtp.host"
+"预期解析 IP（可选）","Expected resolved IP (optional)"
+同时开启中继服务（允许创建可拷贝给外部的中继账号）,"Also enable relay service (allows creating relay accounts that can be copied externally)"
+启用并入池出证,"Enable and add to pool for certificate issuance"
+当前发信路径：%{1},"Current sending path: %{1}"
 "未绑定渠道 %{1} 个","%{1} unbound channel(s)"
 "SMTP 配置分区","SMTP config section"
 添加账户,"Add account"
@@ -220,7 +220,7 @@ copy,copy
 显示名称,"Display name"
 如：默认发件人,"e.g., Default Sender"
 发件来源,"Sender source"
-"外部 SMTP（与邮局无关）","外部 SMTP（与邮局无关）"
+"外部 SMTP（与邮局无关）","External SMTP (independent of mail server)"
 默认联系人（收件邮箱）,"Default Contact (Recipient Email)"
 "该发件人默认收件人，可被 w_query 设置","The sender's default recipient can be set by w_query"
 "SMTP 主机","SMTP host"
@@ -368,140 +368,140 @@ Smtp配置,"Smtp configuration"
 系统,System
 官方商城客户服务,"Official store customer service"
 "周一至周五 9:00 - 18:00","Mon–Fri 9:00–18:00"
-"邮局与 Smtp 已拆分：请在 Smtp 配置中启用服务（选池或自填域名，DNS 通过后入池），创建 Smtp 账户后再绑定渠道传输。","邮局与 Smtp 已拆分：请在 Smtp 配置中启用服务（选池或自填域名，DNS 通过后入池），创建 Smtp 账户后再绑定渠道传输。"
-请至少选择一个发信渠道,请至少选择一个发信渠道
-未知发信渠道：%{1},未知发信渠道：%{1}
-分流邮箱开通失败,分流邮箱开通失败
-分流邮箱结果无效,分流邮箱结果无效
-"已将 %{1} 挂到 %{2} 个渠道（传输 %{3}）。","已将 %{1} 挂到 %{2} 个渠道（传输 %{3}）。"
-主机名为空,主机名为空
-"TLS 状态查询失败","TLS 状态查询失败"
-"请选择或填写 Smtp 域名","请选择或填写 Smtp 域名"
-"DNS 未解析通过，不能入池","DNS 未解析通过，不能入池"
-入域名池失败：%{1},入域名池失败：%{1}
-入池/出证暂未能同步：%{1},入池/出证暂未能同步：%{1}
-入域名池失败,入域名池失败
-入池/出证暂未能同步,入池/出证暂未能同步
-"DNS 未指向本机，不能启用本机 Smtp","DNS 未指向本机，不能启用本机 Smtp"
-"；Stalwart 证书已就绪","；Stalwart 证书已就绪"
-"；DNS 未指向本机，Stalwart 未接线","；DNS 未指向本机，Stalwart 未接线"
-；证书需要配置,；证书需要配置
-"；Stalwart 证书同步暂未能完成：%{1}","；Stalwart 证书同步暂未能完成：%{1}"
-；系统账号创建失败：%{1},；系统账号创建失败：%{1}
-"Smtp 已启用（域名已在池中）。%{1}","Smtp 已启用（域名已在池中）。%{1}"
-"Smtp 已启用：DNS 已通并已入域名池申请证书","Smtp 已启用：DNS 已通并已入域名池申请证书"
-"Smtp 服务已关闭（域名池记录保留；账户停止新建）","Smtp 服务已关闭（域名池记录保留；账户停止新建）"
-"主机 %{1} 尚未解析到 A/AAAA，不能入域名池","主机 %{1} 尚未解析到 A/AAAA，不能入域名池"
-"主机 %{1} 解析到 %{2}，与预期 %{3} 不符","主机 %{1} 解析到 %{2}，与预期 %{3} 不符"
-"DNS 已解析","DNS 已解析"
-"本机 Smtp 服务","本机 Smtp 服务"
-请填写或选择域名,请填写或选择域名
-"DNS 未通过","DNS 未通过"
-入池失败：%{1},入池失败：%{1}
-入池失败,入池失败
-"DNS 未指向本机，不能登记为本机 Smtp 服务","DNS 未指向本机，不能登记为本机 Smtp 服务"
-"本机 Smtp 服务已启用（域名已在池中）。%{1}","本机 Smtp 服务已启用（域名已在池中）。%{1}"
-"本机 Smtp 服务已启用并入池出证","本机 Smtp 服务已启用并入池出证"
-已创建系统账号，密码（仅一次）：%{1},已创建系统账号，密码（仅一次）：%{1}
-系统账号已就绪：%{1},系统账号已就绪：%{1}
-系统账号未就绪：%{1},系统账号未就绪：%{1}
-"外部 Smtp","外部 Smtp"
-"请填写外部 SMTP 主机","请填写外部 SMTP 主机"
-密码密封失败：%{1},密码密封失败：%{1}
-"外部 Smtp 已登记（不入本机域名池；可拷贝给邮箱外投或传输）","外部 Smtp 已登记（不入本机域名池；可拷贝给邮箱外投或传输）"
-状态无效,状态无效
-服务不存在,服务不存在
-状态已更新,状态已更新
-仅外部填入服务可在此改主机凭据,仅外部填入服务可在此改主机凭据
-"外部 Smtp 凭据已更新","外部 Smtp 凭据已更新"
-"准备从本机 Stalwart 与目录移除 %{1} 个账户…","准备从本机 Stalwart 与目录移除 %{1} 个账户…"
-"准备从目录移除 %{1} 个账户（保留本机 Stalwart）…","准备从目录移除 %{1} 个账户（保留本机 Stalwart）…"
-"正在从本机 Stalwart 删除 %{1}…","正在从本机 Stalwart 删除 %{1}…"
-正在删除账户…,正在删除账户…
-"；若只需移除 Weline 配置，请改用「仅删除本地记录」","；若只需移除 Weline 配置，请改用「仅删除本地记录」"
+"邮局与 Smtp 已拆分：请在 Smtp 配置中启用服务（选池或自填域名，DNS 通过后入池），创建 Smtp 账户后再绑定渠道传输。","Mail server and SMTP are now separated: enable the service in SMTP Configuration (select a pool or enter a domain manually; the domain enters the pool after DNS passes), then create an SMTP account before binding it to channel transport."
+请至少选择一个发信渠道,"Please select at least one sending channel."
+未知发信渠道：%{1},"Unknown sending channel: %{1}"
+分流邮箱开通失败,"Routing mailbox activation failed"
+分流邮箱结果无效,"Invalid routing mailbox result"
+"已将 %{1} 挂到 %{2} 个渠道（传输 %{3}）。","Attached %{1} to %{2} channels (transferred %{3})."
+主机名为空,"Hostname is empty"
+"TLS 状态查询失败","Failed to query TLS status"
+"请选择或填写 Smtp 域名","Select or enter an SMTP domain"
+"DNS 未解析通过，不能入池","DNS resolution failed; cannot join the pool"
+入域名池失败：%{1},"Failed to add to domain pool: %{1}"
+入池/出证暂未能同步：%{1},"Pool entry/certificate issuance not yet synced: %{1}"
+入域名池失败,"Failed to add to domain pool"
+入池/出证暂未能同步,"Pool entry/certificate issuance not yet synced"
+"DNS 未指向本机，不能启用本机 Smtp","DNS does not point to this machine; local SMTP cannot be enabled"
+"；Stalwart 证书已就绪","; Stalwart certificate is ready"
+"；DNS 未指向本机，Stalwart 未接线","; DNS is not pointing to this machine, Stalwart is not wired"
+；证书需要配置,"; Certificate configuration required"
+"；Stalwart 证书同步暂未能完成：%{1}","; Stalwart certificate sync could not be completed: %{1}"
+；系统账号创建失败：%{1},"; system account creation failed: %{1}"
+"Smtp 已启用（域名已在池中）。%{1}","SMTP enabled (domain is already in the pool). %{1}"
+"Smtp 已启用：DNS 已通并已入域名池申请证书","SMTP enabled: DNS is resolving and the domain has joined the pool to request a certificate"
+"Smtp 服务已关闭（域名池记录保留；账户停止新建）","SMTP service is disabled (domain pool records are kept; account creation is stopped)"
+"主机 %{1} 尚未解析到 A/AAAA，不能入域名池","Host %{1} has not resolved to A/AAAA yet and cannot be added to the domain pool."
+"主机 %{1} 解析到 %{2}，与预期 %{3} 不符","Host %{1} resolves to %{2}, which does not match the expected %{3}"
+"DNS 已解析","DNS resolved"
+"本机 Smtp 服务","Local SMTP service"
+请填写或选择域名,"Please enter or select a domain."
+"DNS 未通过","DNS not passed"
+入池失败：%{1},"Failed to add to pool: %{1}"
+入池失败,"Failed to add to pool"
+"DNS 未指向本机，不能登记为本机 Smtp 服务","DNS is not pointing to this machine; cannot register as the local SMTP service"
+"本机 Smtp 服务已启用（域名已在池中）。%{1}","Local SMTP service is enabled (the domain is already in the pool). %{1}"
+"本机 Smtp 服务已启用并入池出证","Local SMTP service enabled and added to the pool for certificate issuance"
+已创建系统账号，密码（仅一次）：%{1},"System account created, password (shown once): %{1}"
+系统账号已就绪：%{1},"System account is ready: %{1}"
+系统账号未就绪：%{1},"System account is not ready: %{1}"
+"外部 Smtp","External SMTP"
+"请填写外部 SMTP 主机","Enter the external SMTP host"
+密码密封失败：%{1},"Password sealing failed: %{1}"
+"外部 Smtp 已登记（不入本机域名池；可拷贝给邮箱外投或传输）","External SMTP registered (not included in local domain pool; can be copied for mailbox outbound or transport)"
+状态无效,"Invalid status"
+服务不存在,"Service does not exist"
+状态已更新,"Status updated"
+仅外部填入服务可在此改主机凭据,"Only externally populated services can have host credentials changed here."
+"外部 Smtp 凭据已更新","External SMTP credentials updated"
+"准备从本机 Stalwart 与目录移除 %{1} 个账户…","Preparing to remove %{1} accounts from local Stalwart and the directory…"
+"准备从目录移除 %{1} 个账户（保留本机 Stalwart）…","Preparing to remove %{1} accounts from the directory (local Stalwart kept)…"
+"正在从本机 Stalwart 删除 %{1}…","Deleting %{1} from local Stalwart…"
+正在删除账户…,"Deleting account…"
+"；若只需移除 Weline 配置，请改用「仅删除本地记录」","; if you only need to remove the Weline configuration, use ""Delete local records only"" instead"
 "Stalwart 删除账户 %{1} 失败，服务与目录未改：%{2}","Stalwart failed to delete account %{1}; service and directory unchanged: %{2}"
-正在删除目录账户…,正在删除目录账户…
-"正在删除外部 Smtp 服务目录…","正在删除外部 Smtp 服务目录…"
-"正在删除 Smtp 服务目录行…","正在删除 Smtp 服务目录行…"
-"外部 Smtp 已删除","外部 Smtp 已删除"
+正在删除目录账户…,"Deleting directory account…"
+"正在删除外部 Smtp 服务目录…","Deleting the external SMTP service directory…"
+"正在删除 Smtp 服务目录行…","Deleting the SMTP service directory row…"
+"外部 Smtp 已删除","External SMTP deleted"
 "本机 Smtp 服务已删除，下属账户 %{1} 个已从目录与本机 Stalwart 移除","Local SMTP service deleted; %{1} account(s) removed from directory and local Stalwart"
-"本机 Smtp 服务已从目录删除（下属账户 %{1} 个），本机 Stalwart 账户已保留","本机 Smtp 服务已从目录删除（下属账户 %{1} 个），本机 Stalwart 账户已保留"
-外部填入服务不建本机账户；请直接拷贝主机凭据,外部填入服务不建本机账户；请直接拷贝主机凭据
-服务未启用,服务未启用
-请先在该服务开启中继,请先在该服务开启中继
-账号或域名无效,账号或域名无效
-"系统账号 %{1}@%{2} 由本机启用自动创建，不能手动新建；已有则不可删除/改密","系统账号 %{1}@%{2} 由本机启用自动创建，不能手动新建；已有则不可删除/改密"
-账户已存在,账户已存在
-"Stalwart 开通失败：%{1}","Stalwart 开通失败：%{1}"
-"账户已创建（已同步 Stalwart），请立即复制密码","账户已创建（已同步 Stalwart），请立即复制密码"
-外部服务无本机中继开关,外部服务无本机中继开关
-账户不存在,账户不存在
-外部填入服务不在此修改本机账户,外部填入服务不在此修改本机账户
-角色无效,角色无效
+"本机 Smtp 服务已从目录删除（下属账户 %{1} 个），本机 Stalwart 账户已保留","Local Smtp service deleted from the directory (%{1} subordinate accounts); local Stalwart accounts preserved"
+外部填入服务不建本机账户；请直接拷贝主机凭据,"Services populated externally do not create local accounts; copy host credentials directly"
+服务未启用,"Service not enabled"
+请先在该服务开启中继,"Please enable relay in this service first"
+账号或域名无效,"Invalid account or domain"
+"系统账号 %{1}@%{2} 由本机启用自动创建，不能手动新建；已有则不可删除/改密","System account %{1}@%{2} is created automatically when enabled on this machine and cannot be created manually; if it already exists, it cannot be deleted or have its password changed"
+账户已存在,"Account already exists"
+"Stalwart 开通失败：%{1}","Stalwart provisioning failed: %{1}"
+"账户已创建（已同步 Stalwart），请立即复制密码","Account created (synced to Stalwart); copy the password immediately"
+外部服务无本机中继开关,"No local relay switch for external services"
+账户不存在,"Account not found"
+外部填入服务不在此修改本机账户,"Services populated externally do not modify local accounts here"
+角色无效,"Invalid role"
 "启用前须有密封密码：请先「重置密码」再保存为 active","Sealed password required before enabling: reset password first, then save as active"
 "；已同步写入本机 Stalwart","; synced to local Stalwart"
 "；已从本机 Stalwart 移除登录","; removed login from local Stalwart"
 "Stalwart 同步失败，目录未改：%{1}","Stalwart sync failed; directory unchanged: %{1}"
 账户已更新：%{1}%{2},"Account updated: %{1}%{2}"
-外部填入服务不在此删除本机账户,外部填入服务不在此删除本机账户
-"Stalwart 删除失败，目录未改：%{1}","Stalwart 删除失败，目录未改：%{1}"
-"准备删除目录账户 %{1}…","准备删除目录账户 %{1}…"
-"正在删除目录账户 %{1}…","正在删除目录账户 %{1}…"
-"已删除账户 %{1}%{2}","已删除账户 %{1}%{2}"
-"（含本机 Stalwart）","（含本机 Stalwart）"
-"外部 · %{1}（%{2}:%{3}）","外部 · %{1}（%{2}:%{3}）"
-"本机 · %{1}（%{2} → %{3}:%{4}）","本机 · %{1}（%{2} → %{3}:%{4}）"
-"请选择 Smtp 账户或服务","请选择 Smtp 账户或服务"
-"Smtp 账户不存在","Smtp 账户不存在"
-"所属本机 Smtp 服务无效","所属本机 Smtp 服务无效"
-无法读取账户密码,无法读取账户密码
-"外部 Smtp 服务不存在","外部 Smtp 服务不存在"
-"无法解密外部 Smtp 密码：%{1}","无法解密外部 Smtp 密码：%{1}"
-该账户无密封密码,该账户无密封密码
-无法解密密码：%{1},无法解密密码：%{1}
-密码如下（请立即复制，页面不会常显）,密码如下（请立即复制，页面不会常显）
+外部填入服务不在此删除本机账户,"Services populated externally do not delete local accounts here"
+"Stalwart 删除失败，目录未改：%{1}","Stalwart deletion failed; directory unchanged: %{1}"
+"准备删除目录账户 %{1}…","Preparing to delete directory account %{1}…"
+"正在删除目录账户 %{1}…","Deleting directory account %{1}…"
+"已删除账户 %{1}%{2}","Deleted account %{1}%{2}"
+"（含本机 Stalwart）","(including local Stalwart)"
+"外部 · %{1}（%{2}:%{3}）","External · %{1} (%{2}:%{3})"
+"本机 · %{1}（%{2} → %{3}:%{4}）","Local · %{1} (%{2} → %{3}:%{4})"
+"请选择 Smtp 账户或服务","Select an SMTP account or service"
+"Smtp 账户不存在","SMTP account does not exist"
+"所属本机 Smtp 服务无效","The associated local SMTP service is invalid"
+无法读取账户密码,"Unable to read the account password"
+"外部 Smtp 服务不存在","External SMTP service does not exist"
+"无法解密外部 Smtp 密码：%{1}","Unable to decrypt external SMTP password: %{1}"
+该账户无密封密码,"This account has no sealed password"
+无法解密密码：%{1},"Unable to decrypt the password: %{1}"
+密码如下（请立即复制，页面不会常显）,"Password below (copy immediately; it will not stay visible)"
 "本机 Stalwart 邮局","Local Stalwart mail server"
 "本机 Stalwart 邮局（%{1}）","Local Stalwart mail server (%{1})"
-"本机 Smtp · %{1}","本机 Smtp · %{1}"
-"企业邮箱域名池为空，请先在「域名与 DNS」登记本机邮局域名","企业邮箱域名池为空，请先在「域名与 DNS」登记本机邮局域名"
-"已从企业邮箱域名同步：新增 %{1} 个 Smtp 服务，已有 %{2} 个跳过；同步账号目录 %{3} 个。","已从企业邮箱域名同步：新增 %{1} 个 Smtp 服务，已有 %{2} 个跳过；同步账号目录 %{3} 个。"
-非本机已跳过：%{1},非本机已跳过：%{1}
-"…等共 %{1} 条","…等共 %{1} 条"
+"本机 Smtp · %{1}","Local SMTP · %{1}"
+"企业邮箱域名池为空，请先在「域名与 DNS」登记本机邮局域名","The enterprise email domain pool is empty. Please first register the local mail server domain under “Domains & DNS”."
+"已从企业邮箱域名同步：新增 %{1} 个 Smtp 服务，已有 %{2} 个跳过；同步账号目录 %{3} 个。","Synced from enterprise mailbox domains: added %{1} SMTP services, skipped %{2} existing; synchronized %{3} account directory entries."
+非本机已跳过：%{1},"Skipped non-local: %{1}"
+"…等共 %{1} 条","…and %{1} items in total"
 "外部填入服务无需从本机 Stalwart 同步账号","External services do not sync accounts from local Stalwart"
 服务域名无效,"Service domain is invalid"
 "读取本机 Stalwart 账号失败：%{1}","Failed to read local Stalwart accounts: %{1}"
 "已从本机 Stalwart 同步：新增 %{1} 个目录账号，已有 %{2} 个跳过。无密码账号请先「重置密码」。","Synced from local Stalwart: added %{1} catalog account(s), skipped %{2} existing. Reset password for accounts without a sealed secret."
-账户邮箱无效,账户邮箱无效
-"外部填入服务无需写入本机 Stalwart","外部填入服务无需写入本机 Stalwart"
+账户邮箱无效,"Invalid account email"
+"外部填入服务无需写入本机 Stalwart","Externally configured services do not need to be written to local Stalwart"
 "%{1} 已在本机 Stalwart 邮局%{2}，无需再写入","%{1} already exists on local Stalwart mail server%{2}; no write needed"
-该账户无密封密码，请先重置密码,该账户无密封密码，请先重置密码
+该账户无密封密码，请先重置密码,"This account has no sealed password. Please reset the password first."
 "写入本机 Stalwart 邮局失败：%{1}","Failed to write to local Stalwart mail server: %{1}"
 "已将 %{1} 写入本机 Stalwart 邮局%{2}（密码未改）","Wrote %{1} to local Stalwart mail server%{2} (password unchanged)"
-外部填入服务不创建本机系统账号,外部填入服务不创建本机系统账号
-域名无效,域名无效
-系统账号失败,系统账号失败
-无需创建系统账号,无需创建系统账号
-新建密码（仅一次）：%{1},新建密码（仅一次）：%{1}
-系统账号已存在,系统账号已存在
-系统账号保存失败,系统账号保存失败
-系统账号已创建,系统账号已创建
-"缺少 %{1}","缺少 %{1}"
-"%{1} 无密封密码","%{1} 无密封密码"
-"%{1} 密封密码无法解密","%{1} 密封密码无法解密"
-"%{1} 状态非 active（%{2}）","%{1} 状态非 active（%{2}）"
-"%{1} 未写入本机 Stalwart","%{1} 未写入本机 Stalwart"
-修复失败,修复失败
-"%{1} 密封无法解密，已重制","%{1} 密封无法解密，已重制"
+外部填入服务不创建本机系统账号,"External input service does not create local system accounts"
+域名无效,"Invalid domain"
+系统账号失败,"System account failed"
+无需创建系统账号,"No need to create a system account"
+新建密码（仅一次）：%{1},"New password (one-time only): %{1}"
+系统账号已存在,"System account already exists"
+系统账号保存失败,"Failed to save system account"
+系统账号已创建,"System account created"
+"缺少 %{1}","Missing %{1}"
+"%{1} 无密封密码","%{1} has no sealed password"
+"%{1} 密封密码无法解密","%{1} sealed password cannot be decrypted"
+"%{1} 状态非 active（%{2}）","%{1} status is not active (%{2})"
+"%{1} 未写入本机 Stalwart","%{1} was not written to the local Stalwart"
+修复失败,"Repair failed"
+"%{1} 密封无法解密，已重制","%{1} seal cannot be decrypted and has been regenerated"
 %{1}：%{2},%{1}：%{2}
-系统代理账户已修复,系统代理账户已修复
-就绪：%{1},就绪：%{1}
-已补写：%{1},已补写：%{1}
-新建/补密封密码（仅一次）：%{1},新建/补密封密码（仅一次）：%{1}
-"系统账号 %{1} 不可删除（本机 Smtp 固定账号）","系统账号 %{1} 不可删除（本机 Smtp 固定账号）"
-"系统账号 %{1} 不可修改密码；请用已密封密码查看/复制","系统账号 %{1} 不可修改密码；请用已密封密码查看/复制"
-"系统账号 %{1} 不可停用","系统账号 %{1} 不可停用"
-"系统账号 %{1} 不可改角色","系统账号 %{1} 不可改角色"
-"系统账号 %{1} 不可执行该操作","系统账号 %{1} 不可执行该操作"
+系统代理账户已修复,"System proxy account repaired"
+就绪：%{1},"Ready: %{1}"
+已补写：%{1},"Backfilled: %{1}"
+新建/补密封密码（仅一次）：%{1},"Create/re-seal password (one time only): %{1}"
+"系统账号 %{1} 不可删除（本机 Smtp 固定账号）","System account %{1} cannot be deleted (fixed local SMTP account)."
+"系统账号 %{1} 不可修改密码；请用已密封密码查看/复制","The password for system account %{1} cannot be changed; use the sealed password to view/copy it"
+"系统账号 %{1} 不可停用","System account %{1} cannot be disabled"
+"系统账号 %{1} 不可改角色","The role of system account %{1} cannot be changed"
+"系统账号 %{1} 不可执行该操作","System account %{1} cannot perform this operation"
 "异步/CLI 发信必须显式传入 scope 或 website_code","Async/CLI send must pass scope or website_code explicitly"
 "异步/CLI 发信必须显式传入 locale，或确保网站有默认语言","Async/CLI send must pass locale explicitly, or ensure website has a default language"
 未标注渠道,"Unlabeled channel"
@@ -512,36 +512,36 @@ Global,Global
 "已同步自建邮局传输账户 %{1}，并将 %{2} 个发信渠道切到该传输。请发送测试邮件确认。","Synced self-hosted transport %{1} and pointed %{2} channel(s) to it. Send a test email to confirm."
 "已同步自建邮局传输账户 %{1}，并补齐 %{2} 个未绑定渠道。请发送测试邮件确认。","Synced self-hosted transport %{1} and bound %{2} unbound channel(s). Send a test email to confirm."
 "真实邮局账号请在传输账户中填写 SMTP 密码后再测试。","For real mailboxes, set the SMTP password on the transport before testing."
-"请先启用 Smtp 并完成域名入池","请先启用 Smtp 并完成域名入池"
-请先开启中继服务再创建中继账号,请先开启中继服务再创建中继账号
-账号名格式无效,账号名格式无效
-"该 Smtp 账户已存在","该 Smtp 账户已存在"
-"Smtp 账户保存失败","Smtp 账户保存失败"
-"Smtp 账户已创建（已同步 Stalwart），请立即复制密码","Smtp 账户已创建（已同步 Stalwart），请立即复制密码"
-"Stalwart 密码同步失败：%{1}","Stalwart 密码同步失败：%{1}"
-"密码已重置并同步 Stalwart，请立即复制","密码已重置并同步 Stalwart，请立即复制"
+"请先启用 Smtp 并完成域名入池","Please enable SMTP and complete domain pool onboarding first"
+请先开启中继服务再创建中继账号,"Please enable the relay service before creating a relay account."
+账号名格式无效,"Invalid account name format"
+"该 Smtp 账户已存在","This SMTP account already exists"
+"Smtp 账户保存失败","Failed to save SMTP account"
+"Smtp 账户已创建（已同步 Stalwart），请立即复制密码","SMTP account created (synced with Stalwart). Copy the password now"
+"Stalwart 密码同步失败：%{1}","Stalwart password sync failed: %{1}"
+"密码已重置并同步 Stalwart，请立即复制","Password reset and synced to Stalwart; copy it immediately"
 配置项不齐全%{1},"Configuration item is incomplete %{1}"
 "发件人配置不完整：缺少 host 或 username","Sender configuration incomplete: missing host or username"
 "SMTP Host 未配置","SMTP Host is not configured"
 "SMTP 用户名未配置","SMTP username is not configured"
 接受者邮箱为空：请正确设置接收邮箱！,"Recipient email is empty: Please set the receiving email correctly!"
 发送者邮箱为空：请正确设置发件邮箱！,"Sender email is empty: please set the sending email correctly!"
-"已卸邮局，正在删除目录账户 %{1}…","已卸邮局，正在删除目录账户 %{1}…"
-"已默认创建发信账号 %{1}，密码（仅一次）：%{2}","已默认创建发信账号 %{1}，密码（仅一次）：%{2}"
-"已默认创建发信账号 %{1}","已默认创建发信账号 %{1}"
-默认账号未创建：%{1},默认账号未创建：%{1}
-"本机 Smtp 服务及下属账户已删除","本机 Smtp 服务及下属账户已删除"
-账户已更新：%{1},账户已更新：%{1}
-"写入 Stalwart 失败：%{1}","写入 Stalwart 失败：%{1}"
-"已将 %{1} 写入 Stalwart（密码未改）","已将 %{1} 写入 Stalwart（密码未改）"
-账户已创建，请立即复制密码,账户已创建，请立即复制密码
-"Smtp 账户已创建，请立即复制密码","Smtp 账户已创建，请立即复制密码"
-密码已重置，请立即复制,密码已重置，请立即复制
-完成,完成
-失败,失败
-分流邮箱已挂接,分流邮箱已挂接
-分流挂接失败,分流挂接失败
-"旧「一键绑邮局账号」已停用：请先启用上方 Smtp 服务并创建账户，再手工配置传输。","旧「一键绑邮局账号」已停用：请先启用上方 Smtp 服务并创建账户，再手工配置传输。"
+"已卸邮局，正在删除目录账户 %{1}…","Mail service removed; deleting directory account %{1}…"
+"已默认创建发信账号 %{1}，密码（仅一次）：%{2}","Outgoing email account %{1} created by default; password (shown only once): %{2}"
+"已默认创建发信账号 %{1}","Sending account %{1} created by default"
+默认账号未创建：%{1},"Default account not created: %{1}"
+"本机 Smtp 服务及下属账户已删除","Local SMTP service and its accounts have been deleted"
+账户已更新：%{1},"Account updated: %{1}"
+"写入 Stalwart 失败：%{1}","Failed to write to Stalwart: %{1}"
+"已将 %{1} 写入 Stalwart（密码未改）","Wrote %{1} to Stalwart (password unchanged)"
+账户已创建，请立即复制密码,"Account created. Please copy the password immediately."
+"Smtp 账户已创建，请立即复制密码","SMTP account created, please copy the password now"
+密码已重置，请立即复制,"Password reset. Copy it immediately."
+完成,Done
+失败,Failed
+分流邮箱已挂接,"Routing mailbox attached"
+分流挂接失败,"Routing attachment failed"
+"旧「一键绑邮局账号」已停用：请先启用上方 Smtp 服务并创建账户，再手工配置传输。","The old “One-click Bind Mailbox Account” feature is disabled: enable the SMTP service above and create an account first, then configure the transport manually."
 用自建邮局一键配置,"One-click self-hosted mail setup"
 分流：新建邮局邮箱并挂渠道,"Route: create mailbox and bind channels"
 "默认全渠走 contact@。若某业务要独立发件身份，填写 local_part、勾选渠道后提交即可。","All channels use contact@ by default. Create a local_part and select channels for a separate From identity."
@@ -552,25 +552,25 @@ Global,Global
 自建邮局账号,"Self-hosted mailbox account"
 选择自建邮箱账号,"Select self-hosted mailbox account"
 可搜索标签选择；选中后自动填充连接信息,"Searchable tag select; auto-fills connection info on select"
-"<strong>Smtp 服务</strong>：与邮局企业邮箱拆分。先启用（池选或自填域名，DNS 解析通过后入域名池出证），再建 Smtp 账户；可另开中继服务拷贝凭据给外部。","<strong>Smtp 服务</strong>：与邮局企业邮箱拆分。先启用（池选或自填域名，DNS 解析通过后入域名池出证），再建 Smtp 账户；可另开中继服务拷贝凭据给外部。"
-"<strong>发信路径</strong>：外部 SMTP 手工填连接；或选用已启用的 Smtp 账户作传输。","<strong>发信路径</strong>：外部 SMTP 手工填连接；或选用已启用的 Smtp 账户作传输。"
+"<strong>Smtp 服务</strong>：与邮局企业邮箱拆分。先启用（池选或自填域名，DNS 解析通过后入域名池出证），再建 Smtp 账户；可另开中继服务拷贝凭据给外部。","<strong>Smtp service</strong>: separated from the mail server's enterprise mailboxes. First enable it (pick from the pool or enter a domain; after DNS resolution it enters the domain pool and issues certificates), then create Smtp accounts; you can also enable a relay service and copy credentials externally."
+"<strong>发信路径</strong>：外部 SMTP 手工填连接；或选用已启用的 Smtp 账户作传输。","<strong>Outbound path</strong>: for external SMTP, fill in the connection manually; or choose an enabled Smtp account as the transport."
 "<strong>传输账户管理</strong>：录入 SMTP 连接；可在账户上直接用标签绑定发信渠道。","<strong>Transfer account management</strong>: enter SMTP connection; bind send channels with tags directly on the account."
 <strong>发信渠道绑定</strong>：按渠道选择传输账户；也可稍后在此集中调整。,"<strong>Send channel binding</strong>: pick transfer accounts per channel; or adjust centrally here later."
 "上方用 Tab 切换两个分区，无需整页上下翻找。","Use Tabs above to switch the two sections; no need to scroll the whole page."
 账号/渠道选择使用系统可搜索标签（theme:search-select），支持搜索。,"Account/channel selection uses system searchable tags (theme:search-select) with search support."
-"启用时录入域名：须 DNS 已解析，才会统一进入域名池并申请证书。可外接，不必是本机站。","启用时录入域名：须 DNS 已解析，才会统一进入域名池并申请证书。可外接，不必是本机站。"
+"启用时录入域名：须 DNS 已解析，才会统一进入域名池并申请证书。可外接，不必是本机站。","Domains entered when enabled: DNS must already resolve; only then will they be added to the domain pool and certificates requested. External domains are supported; they do not need to be on this server."
 当前路径,"Current path"
 已有分流,Routed
 暂无可用自建邮箱账号，请先在企业邮箱模块创建并启用账号。,"No available self-hosted mailbox account. Create and activate one in the Mail module first."
 自动配置摘要,"Auto configuration summary"
 "一键确保 contact@ 域名邮箱，写入 mail_account 传输并挂接渠道。已有分流邮箱时默认只补未绑定，不会冲掉分流；需要全渠切回 contact 时在 URL 加 rebind=1。","One click ensures contact@, writes a mail_account transport, and binds channels. Existing routed mailboxes are kept unless rebind=1."
-"<strong>发信路径</strong>：外部 SMTP 手工填连接；自建邮局一键会确保 contact@ 并写 mail_account 传输、挂接渠道（已有分流时默认不冲绑）。","<strong>发信路径</strong>：外部 SMTP 手工填连接；自建邮局一键会确保 contact@ 并写 mail_account 传输、挂接渠道（已有分流时默认不冲绑）。"
-"无法确保默认 Smtp 提交账号","无法确保默认 Smtp 提交账号"
-"默认 Smtp 账号结果缺少 account_id","默认 Smtp 账号结果缺少 account_id"
-"已确保默认 Smtp %{1}。","已确保默认 Smtp %{1}。"
-"无法确保 contact@ 邮局账号","无法确保 contact@ 邮局账号"
-"contact@ 账号创建结果缺少 account_id","contact@ 账号创建结果缺少 account_id"
-"已确保 %{1}。","已确保 %{1}。"
+"<strong>发信路径</strong>：外部 SMTP 手工填连接；自建邮局一键会确保 contact@ 并写 mail_account 传输、挂接渠道（已有分流时默认不冲绑）。","<strong>Outbound path</strong>: for external SMTP, fill in the connection manually; for self-hosted mail, one click will ensure contact@, write the mail_account transport, and attach the channel (by default it will not rebind when traffic splitting already exists)."
+"无法确保默认 Smtp 提交账号","Unable to ensure the default SMTP submission account"
+"默认 Smtp 账号结果缺少 account_id","The default SMTP account result is missing account_id"
+"已确保默认 Smtp %{1}。","Default SMTP %{1} ensured."
+"无法确保 contact@ 邮局账号","Unable to ensure the contact@ mailbox account"
+"contact@ 账号创建结果缺少 account_id","contact@ account creation result is missing account_id"
+"已确保 %{1}。","Ensured %{1}."
 "请选择发信方式：在 Smtp配置 使用「外部 SMTP」，或点「用自建邮局一键配置」由 Smtp 自动挂接邮局账号并绑定渠道。","Choose a send path: add External SMTP on Smtp config, or click One-click self-hosted mail so Smtp attaches a mailbox and binds channels."
 "请选择发信方式：在 Smtp配置 添加「外部 SMTP」；若要用本站域名邮箱，请先完成企业邮箱（引擎/域名/账号）再建传输。","Choose a send path: add External SMTP on Smtp config; for domain mailboxes finish Mail (engine/domain/account) first."
 "当前为自建邮局路径（mail_account）。传输与渠道绑定由 Smtp 自管，请完成测试确认。","Self-hosted path (mail_account). Smtp owns transport/bindings—finish with a test send."

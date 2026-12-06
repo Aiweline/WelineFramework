@@ -36,6 +36,9 @@ class Router implements RouterInterface
         'cookie-policy' => 'policy/cookie',
         'refund' => 'policy/refund',
         'refund-policy' => 'policy/refund',
+        // 跨境标准尺码指南短路径（ASOS/SHEIN/Amazon 同构）→ canonical /guide hub。
+        'size-guide' => 'guide',
+        'size_guide' => 'guide',
     ];
 
     public static function rewritePreviewThemeQuery(string &$path, array &$rule): void

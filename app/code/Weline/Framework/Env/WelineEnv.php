@@ -721,14 +721,31 @@ class WelineEnv
 
     /**
      * Localization display locale (may be adjusted by Weline_Framework_Cookie::lang_local).
+     *
+     * D-FW-15（2026-11-28）：request override 必须在缓存与 route.language 之前。
+     * 此前本函数跳过 State::getRequestLanguageOverride()，与 getLang() 分叉——
+     * 覆盖语境（主题编辑预览 / 404 静态渲染 / 邮件壳）里 route.language 停在外层
+     * 请求 locale，而 Parser 词典区键与 Template data-local 读本函数，导致同一份
+     * 文档 data-lang（getLang，认覆盖）与 data-local/词典（本函数，不认覆盖）说
+     * 两种语言。setRequestLanguageOverride 已 resetLangLocalCache，优先读它无缓存风险。
      */
     public static function getLangLocal(): string
     {
+        $context = Context::getCurrent();
+        $forced = \Weline\Framework\App\State::getRequestLanguageOverride();
+        if ($forced !== '' && \Weline\Framework\App\State::isLanguageCodeShape($forced)) {
+            $lang = \Weline\Framework\App\State::normalizeLanguageCode($forced);
+            if ($context !== null) {
+                $context->set('state.lang_local_cache', $lang);
+            }
+
+            return $lang;
+        }
+
         // 请求上下文在初始化时已写好语言（App::primeRequestRouteHints →
         // RequestContext::setWelineUserLang），显示语言在同一请求内恒定为
         // `route.language`。请求内直接读上下文；只有语言被覆盖/切换
         // （State::resetLangLocalCache 清空缓存）时才重算。
-        $context = Context::getCurrent();
         if ($context !== null) {
             $cached = $context->get('state.lang_local_cache', null);
             if (\is_string($cached) && $cached !== '') {

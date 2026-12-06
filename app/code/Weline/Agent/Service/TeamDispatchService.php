@@ -5,6 +5,7 @@ namespace Weline\Agent\Service;
 
 use Weline\Agent\Model\AgentChatMessage;
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentDeliverable;
 use Weline\Agent\Model\AgentMention;
 use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
@@ -121,10 +122,24 @@ final class TeamDispatchService
         // 用户会话深度=0。超过上限拒绝，防 org.route dispatch/escalate 跨任务无限套娃
         $depth = $this->resolveSourceDepth($fromSessionId) + 1;
         if ($depth > self::MAX_MENTION_DEPTH) {
-            return ['success' => false, 'error' => 'mention_depth_exceeded'];
+            // BUG-161（2026-11-30）：裸机码零语义——模型把「重试也许能过」当默认
+            // 反应，sess=2128 同指令连环重派 3 次全撞墙（70 例/周）。附判决级
+            // 语义：深度是终局事实不会因重试改变，并给两条合法出路。
+            return ['success' => false, 'error' => 'mention_depth_exceeded：派单链深度 ' . $depth . ' 超过上限 ' . self::MAX_MENTION_DEPTH
+                . '（防无限套娃的终局性拒绝，重试必然同结果，不要重试）。合法出路：'
+                . '①把任务内容整合进你自己的回复/交付物，由你这一层直接完成；'
+                . '②确实需要更高层协调时 action=report 向上一级汇报（report 深度计算独立）'];
         }
 
-        $idempotencyKey = 'dispatch_' . hash('sha256', $fromSessionId . '|' . $toRoleCode . '|' . $prompt);
+        // BUG-93：幂等键必须带时间维度——此前键只含 会话|角色|prompt 且 DB 有
+        // 唯一索引，意味着同一文本派单终身只能执行一次：用户/组织角色隔天重派
+        // 同一指令（「帮我写个周报」类高频合法操作）被幂等回放静默吞掉，
+        // 返回 success+旧任务——什么都没执行却报成功（谎言式幂等，BUG-77 同族）。
+        // 分钟桶语义：分钟内的重复调用（模型工具循环重击/双击重发）照常去重，
+        // 跨分钟的显式重派是用户明确意图必须执行。
+        $minuteBucket = (int)floor(time() / 60);
+        $idempotencyKey = 'dispatch_' . hash('sha256', $fromSessionId . '|' . $toRoleCode . '|' . $prompt)
+            . '|m' . $minuteBucket;
 
         try {
             $prototype = ObjectManager::getInstance(AgentTask::class);
@@ -241,7 +256,9 @@ final class TeamDispatchService
             return ['success' => false, 'error' => "role '{$roleCode}' not found"];
         }
 
-        $idempotencyKey = 'dispatch_' . hash('sha256', 'project|' . $projectId . '|' . $roleCode . '|' . $prompt . '|' . $createdById);
+        // BUG-93 同立法（dispatch() 分钟桶注释）：时间维度幂等
+        $idempotencyKey = 'dispatch_' . hash('sha256', 'project|' . $projectId . '|' . $roleCode . '|' . $prompt . '|' . $createdById)
+            . '|m' . (int)floor(time() / 60);
         try {
             $prototype = ObjectManager::getInstance(AgentTask::class);
             $existing = clone $prototype;
@@ -297,7 +314,17 @@ final class TeamDispatchService
         return $this->executeTask($task, $taskId, $projectId, $role, $prompt, $runtime);
     }
 
-    /** 审批放行：awaiting_approval → 执行 */
+    /**
+     * 审批放行：awaiting_approval → 排队执行。
+     *
+     * BUG-94：此前批准后同步 executeTask 内联执行——审批 HTTP 请求被阻塞到
+     * 整个 LLM 任务跑完（分钟级），撞 nginx 90s 结构性超时（BUG-54 同族），
+     * 用户点「批准」后看到的是网关超时但任务其实还在跑（执行语义与反馈脱节）。
+     * 批准是放行决策不是同步执行请求：正确语义是置 queued 走标准队列消费链
+     * （Weline.Queue runQueuedTask → executeTask），审批请求秒回。
+     * require_approval 同步清零——批准动作本身即审批要求的满足，否则消费端
+     * 「requires approval」防御分支会永远拒执。
+     */
     public function approve(int $taskId): array
     {
         try {
@@ -313,23 +340,27 @@ final class TeamDispatchService
             return ['success' => false, 'error' => 'task is not awaiting approval'];
         }
 
-        $projectId = (int)$task->getData(AgentTask::schema_fields_PROJECT_ID);
-        $roleId = (int)$task->getData(AgentTask::schema_fields_ASSIGNEE_ROLE_ID);
-        $prompt = (string)$task->getData(AgentTask::schema_fields_PROMPT);
+        $task->setData(AgentTask::schema_fields_REQUIRE_APPROVAL, 0);
+        $task->setData(AgentTask::schema_fields_DELIVERY_MODE, self::DELIVERY_QUEUE);
+        $task->setData(AgentTask::schema_fields_STATUS, AgentTask::STATUS_QUEUED);
+        $task->save();
 
-        $role = null;
-        try {
-            $prototype = $this->roleModel ?? ObjectManager::getInstance(AgentRole::class);
-            $role = clone $prototype;
-            $role->load($roleId);
-        } catch (\Throwable) {
-        }
-        if (!$role || !$role->getId()) {
-            return ['success' => false, 'error' => 'assignee role missing'];
+        $queueId = $this->admitQueue($taskId);
+        if ($queueId <= 0) {
+            // 入队失败不能让任务死在 queued 无人消费——回滚待批状态如实报错
+            $task->setData(AgentTask::schema_fields_REQUIRE_APPROVAL, 1);
+            $task->setData(AgentTask::schema_fields_STATUS, AgentTask::STATUS_AWAITING_APPROVAL);
+            $task->save();
+            return ['success' => false, 'error' => 'queue admission failed'];
         }
 
-        $runtime = $this->runtime ?? ObjectManager::getInstance(AgentRuntimeService::class);
-        return $this->executeTask($task, $taskId, $projectId, $role, $prompt, $runtime);
+        return [
+            'success' => true,
+            'task_id' => $taskId,
+            'status' => AgentTask::STATUS_QUEUED,
+            'queue_id' => $queueId,
+            'note' => 'approved_and_queued',
+        ];
     }
 
     /**
@@ -360,7 +391,10 @@ final class TeamDispatchService
             $delivery = self::DELIVERY_QUEUE;
         }
         if ($mentionDepth > self::MAX_MENTION_DEPTH) {
-            return ['success' => false, 'error' => 'mention_depth_exceeded'];
+            // BUG-161 同构：判决级语义+合法出路（见 dispatch 同源注释）
+            return ['success' => false, 'error' => 'mention_depth_exceeded：提及链深度 ' . $mentionDepth . ' 超过上限 ' . self::MAX_MENTION_DEPTH
+                . '（终局性拒绝，重试必然同结果，不要重试）。合法出路：'
+                . '①把任务整合进你自己的回复/交付物由本层直接完成；②需要更高层协调时向上一级 report'];
         }
 
         // 来源会话解析（项目上下文在目标解析后统一裁决，见 resolveDispatchProject）
@@ -687,6 +721,8 @@ final class TeamDispatchService
             $task->setData(AgentTask::schema_fields_ERROR, 'assignee role missing');
             $task->setData(AgentTask::schema_fields_FINISHED_TIME, time());
             $task->save();
+            // BUG-130：直写终态旁路 finishTask，mention/回流须显式同步
+            $this->writebackTerminal($task, $taskId, AgentTask::STATUS_FAILED, 'assignee role missing');
             return ['success' => false, 'task_id' => $taskId, 'error' => 'assignee role missing'];
         }
 
@@ -732,7 +768,11 @@ final class TeamDispatchService
                     continue;
                 }
                 $instSid = (int)($row[AgentTask::schema_fields_INSTANCE_SESSION_ID] ?? 0);
-                $taskTouched = (int)($row['update_time'] ?? 0);
+                // update_time 是 datetime 字符串（2026-11-27 误收割实测立法）：
+                // (int)强转得到年份 2026，now-2026 恒超宽限，grace 判据从未生效——
+                // 一切收割决定退化纯看会话活水位。必须 strtotime 规范化。
+                $rawTouched = (string)($row['update_time'] ?? '');
+                $taskTouched = $rawTouched !== '' ? (int)strtotime($rawTouched) : 0;
                 if ($taskTouched <= 0) {
                     $taskTouched = (int)($row[AgentTask::schema_fields_STARTED_TIME] ?? 0);
                 }
@@ -759,7 +799,14 @@ final class TeamDispatchService
                 if ($alive || $finalizing) {
                     continue;
                 }
-                $grace = $instSid > 0 ? 120 : 1800;
+                // 宽限必须覆盖「单次阻塞型 LLM 调用的最大静音期」（2026-11-28
+                // task#296 伪收割实测立法）：心跳只在 LLM/工具边界点火，一次
+                // 480s 的非流式调用全程静默——120s 宽限必然把所有长思考任务
+                // 判成死人（执行体其实活着，完成后还会真 done，账本被收割器
+                // 撕成矛盾态）。600s = llm_timeout 480s + 边界余量 120s。
+                // 代价：真死 worker 的任务最晚 10 分钟才被收割——比误杀活人
+                // 便宜得多。
+                $grace = $instSid > 0 ? 600 : 1800;
                 if (($now - $taskTouched) < $grace) {
                     continue;
                 }
@@ -776,8 +823,21 @@ final class TeamDispatchService
                     $task->setData(AgentTask::schema_fields_ERROR, 'stale task reaped: assignee role missing');
                     $task->setData(AgentTask::schema_fields_FINISHED_TIME, $now);
                     $task->save();
+                    // BUG-130：直写终态旁路 finishTask，mention/回流须显式同步
+                    $this->writebackTerminal($task, $taskId, AgentTask::STATUS_FAILED, 'stale task reaped: assignee role missing');
                     $reaped++;
                     continue;
+                }
+                // 收割竞态防护（2026-11-27 run5 立法）：收割判据永远落后于真实
+                // 执行体状态——finishTask 直接判 failed 时，若执行体其实活着且接近
+                // 完成，会出现「账本 failed 但随后被 done 覆盖/双写回流」矛盾。
+                // 先戳 interrupt_at：活着的执行体下一心跳自决 cancelled（干净路径）；
+                // 只有执行体真的死了（心跳不再来）才由收割 finishTask 归一 failed。
+                // 真死场景 interrupt_at 无消费者，不影响归一结果。
+                $interruptAt = (int)$task->getData(AgentTask::schema_fields_INTERRUPT_AT);
+                if ($interruptAt <= 0) {
+                    $task->setData(AgentTask::schema_fields_INTERRUPT_AT, $now);
+                    $task->save();
                 }
                 $this->finishTask(
                     $task,
@@ -861,6 +921,9 @@ final class TeamDispatchService
                         'channel' => AgentChatSession::CHANNEL_AGENT,
                         'skip_mentions' => true,
                         'mention_depth' => $mentionDepth,
+                        // 无人值守免审批（同 executeTask 立法）：guide+wake 回合
+                        // 对端无人，审批必超时；安全边界在角色授权 scope。
+                        'auto_approve_tools' => true,
                     ]);
                 }
             } catch (\Throwable $e) {
@@ -906,6 +969,7 @@ final class TeamDispatchService
         $depth = (int)($opts['mention_depth'] ?? 0);
         $fromSessionId = (int)($opts['session_id'] ?? 0);
 
+        // BUG-93 同立法（dispatch() 分钟桶注释）：时间维度幂等
         $idempotencyKey = 'mention_' . hash('sha256', implode('|', [
             $fromSessionId,
             (int)$role->getId(),
@@ -913,7 +977,7 @@ final class TeamDispatchService
             $delivery,
             $depth,
             $prompt,
-        ]));
+        ])) . '|m' . (int)floor(time() / 60);
 
         try {
             $prototype = ObjectManager::getInstance(AgentTask::class);
@@ -947,8 +1011,8 @@ final class TeamDispatchService
         return ['task' => $task];
     }
 
-    /** Weline.Queue 幂等入队（biz_key=agent_task:{id}，单消费槽位） */
-    private function admitQueue(int $taskId): int
+    /** Weline.Queue 幂等入队（biz_key=agent_task:{id}，单消费槽位）；BUG-201 public 化——postRetry 曾反射私刑调用 */
+    public function admitQueue(int $taskId): int
     {
         try {
             $admission = ObjectManager::getInstance(IdempotentQueueAdmission::class);
@@ -974,22 +1038,26 @@ final class TeamDispatchService
      * 转述给用户。skip_mentions 防再派单；kind=dispatch_relay 标记触发指令
      * 消息供前端隐藏；任何失败静默（转述是增强不是阻断点）。
      */
-    private function triggerRelayTurn(AgentChatSession $source, AgentTask $task, int $taskId, string $statusText, string $excerpt = ''): void
+    private function triggerRelayTurn(AgentChatSession $source, AgentTask $task, int $taskId, string $statusText, string $excerpt = '', bool $waitForDrain = true): void
     {
         try {
             $sm = $this->sessionManager ?? ObjectManager::getInstance(ChatSessionManager::class);
             // 快队列环境下回流常落在来源回合在途期间——等待排水（6×10s 上限），
             // 否则转述永远不发、用户只能看到裸 system 回报。排水失败则放弃
             // （system 消息已在库，前端「协作回流」仍可见，不丢失）。
-            for ($i = 0; $i < 6; $i++) {
-                $act = $sm->sessionActivity($source);
-                $busy = (($act['activity_status'] ?? '') === 'running'
-                    && (int)($act['activity_at'] ?? 0) > 0
-                    && (time() - (int)$act['activity_at']) < 300);
-                if (!$busy) {
-                    break;
+            // BUG-12 修复（2026-11-27）：放弃不再永久——sweepPendingRelays cron
+            // 会扫到缺转述的回报补投。$waitForDrain=false 供 sweep 非阻塞调用。
+            if ($waitForDrain) {
+                for ($i = 0; $i < 6; $i++) {
+                    $act = $sm->sessionActivity($source);
+                    $busy = (($act['activity_status'] ?? '') === 'running'
+                        && (int)($act['activity_at'] ?? 0) > 0
+                        && (time() - (int)$act['activity_at']) < 300);
+                    if (!$busy) {
+                        break;
+                    }
+                    sleep(10);
                 }
-                sleep(10);
             }
             $act = $sm->sessionActivity($source);
             if (($act['activity_status'] ?? '') === 'running'
@@ -1021,8 +1089,148 @@ final class TeamDispatchService
         }
     }
 
+    /**
+     * 缺转述回报补投（BUG-12，2026-11-27 立法）：
+     * triggerRelayTurn 排水失败/并发护栏命中时转述永久丢失，用户永远等不到
+     * 承诺的「第一时间转述」（实测 task#254 完成恰逢 interrupt 回合在途，
+     * relay 静默放弃）。本方法由 cron 周期调用：扫最近 dispatch_result 回报，
+     * 同会话无 dispatch_relay 即补投（非阻塞，忙则下轮再试）。
+     *
+     * @return array{scanned:int,relayed:int,skipped:int}
+     */
+    public function sweepPendingRelays(int $sinceSeconds = 86400): array
+    {
+        $stats = ['scanned' => 0, 'relayed' => 0, 'skipped' => 0];
+        try {
+            $rows = (clone ObjectManager::getInstance(AgentChatMessage::class))
+                ->reset()->clearQuery()
+                ->where(AgentChatMessage::schema_fields_CREATED_AT, time() - $sinceSeconds, '>=')
+                ->where('meta_json', '%"kind":"dispatch_result"%', 'LIKE')
+                ->order(AgentChatMessage::schema_fields_CREATED_AT, 'ASC')
+                ->limit(100)
+                ->select()->fetchArray();
+        } catch (\Throwable) {
+            return $stats;
+        }
+        if (!is_array($rows) || $rows === []) {
+            return $stats;
+        }
+
+        $sm = $this->sessionManager ?? ObjectManager::getInstance(ChatSessionManager::class);
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $stats['scanned']++;
+            try {
+                $meta = json_decode((string)($row['meta_json'] ?? ''), true);
+                if (!is_array($meta)) {
+                    continue;
+                }
+                $taskId = (int)($meta['task_id'] ?? 0);
+                $sessionId = (int)($row[AgentChatMessage::schema_fields_SESSION_ID] ?? 0);
+                if ($taskId <= 0 || $sessionId <= 0) {
+                    continue;
+                }
+                // 已有转述（触发指令或应答任一即算）→ 跳过
+                // BUG-134（2026-11-30）：dedup 原用 LIKE '%"kind":"dispatch_relay","task_id":12%'
+                // 前缀碰撞——task_id=12 会误配 120/123/128 等全部前缀家族，后续 task 被判
+                // 「已有转述」跳过，补投承诺对用户静默违约。LIKE 仅作粗筛（索引友好），
+                // 精确判定必须 PHP 侧解码比对。
+                $dupRows = (clone ObjectManager::getInstance(AgentChatMessage::class))
+                    ->reset()->clearQuery()
+                    ->where(AgentChatMessage::schema_fields_SESSION_ID, $sessionId)
+                    ->where('meta_json', '%"kind":"dispatch_relay"%', 'LIKE')
+                    ->limit(50)
+                    ->select()->fetchArray();
+                $hasRelay = false;
+                foreach ((array)$dupRows as $dr) {
+                    if (!is_array($dr)) {
+                        continue;
+                    }
+                    $dm = json_decode((string)($dr['meta_json'] ?? ''), true);
+                    if (is_array($dm) && ($dm['kind'] ?? '') === 'dispatch_relay' && (int)($dm['task_id'] ?? 0) === $taskId) {
+                        $hasRelay = true;
+                        break;
+                    }
+                }
+                if ($hasRelay) {
+                    $stats['skipped']++;
+                    continue;
+                }
+                // 仅 queue 档需要转述（sync/interrupt 本在用户回合上下文呈现）
+                $task = clone ObjectManager::getInstance(AgentTask::class);
+                $task->clearData()->load($taskId);
+                if (!$task->getId()
+                    || (string)$task->getData(AgentTask::schema_fields_DELIVERY_MODE) !== self::DELIVERY_QUEUE) {
+                    $stats['skipped']++;
+                    continue;
+                }
+                // 会话繁忙 → 下轮再试（不计 skipped，保持在 pending 池）
+                $source = $sm->getSession($sessionId);
+                if (!$source) {
+                    $stats['skipped']++;
+                    continue;
+                }
+                $act = $sm->sessionActivity($source);
+                if (($act['activity_status'] ?? '') === 'running'
+                    && (int)($act['activity_at'] ?? 0) > 0
+                    && (time() - (int)$act['activity_at']) < 300) {
+                    continue;
+                }
+                $finalStatus = (string)$task->getData(AgentTask::schema_fields_STATUS);
+                $statusText = match ($finalStatus) {
+                    AgentTask::STATUS_DONE => '完成',
+                    AgentTask::STATUS_CANCELLED => '已被打断',
+                    default => '失败：' . ((string)$task->getData(AgentTask::schema_fields_ERROR) ?: 'unknown'),
+                };
+                $excerpt = '';
+                $rj = json_decode((string)$task->getData(AgentTask::schema_fields_RESULT_JSON), true);
+                if (is_array($rj)) {
+                    $excerpt = mb_substr(trim((string)($rj['content'] ?? '')), 0, 1500);
+                }
+                $this->triggerRelayTurn($source, $task, $taskId, $statusText, $excerpt, false);
+                $stats['relayed']++;
+            } catch (\Throwable) {
+                $stats['skipped']++;
+            }
+        }
+        return $stats;
+    }
+
+    /**
+     * 任务终态旁路回填（BUG-130）：reap/级联/前置失败等不走 finishTask 的
+     * 直写终态路径，mention 账与系统回流仍须同步——否则任务已终态而 mention
+     * 永驻 queued/running 假活（实测 mention#71↔task#425 收割后断裂）。
+     *
+     * relay 置 false：收割多在 cron/巡检上下文执行，同步转述是阻塞型 LLM
+     * 调用会拖死巡检；system 回流落库后 sweepPendingRelays 自然会补投转述。
+     */
+    public function writebackTerminal(AgentTask $task, int $taskId, string $finalStatus, ?string $error): void
+    {
+        try {
+            $role = $this->loadRole((int)$task->getData(AgentTask::schema_fields_ASSIGNEE_ROLE_ID));
+        } catch (\Throwable) {
+            $role = null;
+        }
+        try {
+            $this->writebackResult(
+                $task,
+                $taskId,
+                (int)$task->getData(AgentTask::schema_fields_PROJECT_ID),
+                $role,
+                (string)$task->getData(AgentTask::schema_fields_PROMPT),
+                null,
+                $error,
+                $finalStatus,
+                false
+            );
+        } catch (\Throwable) {
+        }
+    }
+
     /** 结果回流：来源会话 system 消息 + mention 按 task_id 回填 + 轨迹事件 */
-    private function writebackResult(AgentTask $task, int $taskId, int $projectId, AgentRole $role, string $prompt, mixed $result, ?string $error, string $finalStatus): void
+    private function writebackResult(AgentTask $task, int $taskId, int $projectId, ?AgentRole $role, string $prompt, mixed $result, ?string $error, string $finalStatus, bool $relay = true): void
     {
         $sourceSessionId = (int)$task->getData(AgentTask::schema_fields_SESSION_ID);
         $excerpt = '';
@@ -1037,7 +1245,13 @@ final class TeamDispatchService
         $body = "【团队派单结果】@" . (string)$task->getData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE)
             . "（任务 #{$taskId}，{$statusText}）\n" . $excerpt;
 
-        if ($sourceSessionId > 0) {
+        // system 回流消息仅 queue 档落库（BUG-13，2026-11-27 立法）：
+        // sync/interrupt 的结果已通过实时 dispatch_result 气泡（进度呈现）+
+        // 主持人回合答案（终稿，用户在场亲见）双重呈现，再落 system 消息是
+        // 同答案第三遍渲染——历史里用户看到生硬回流原文+主持人转述两遍。
+        // queue 档不同：用户不在场/异步，system 回流是 relay 转述的载体与未读数源。
+        $deliveryMode = (string)$task->getData(AgentTask::schema_fields_DELIVERY_MODE);
+        if ($sourceSessionId > 0 && $deliveryMode === self::DELIVERY_QUEUE) {
             try {
                 $sm = $this->sessionManager ?? ObjectManager::getInstance(ChatSessionManager::class);
                 $source = $sm->getSession($sourceSessionId);
@@ -1051,12 +1265,11 @@ final class TeamDispatchService
                         '',
                         ['kind' => 'dispatch_result', 'task_id' => $taskId, 'status' => $finalStatus]
                     );
-                    // 转述回合：仅 queue 档——sync/interrupt 结果本就在用户回合上下文
-                    // 内呈现，无需转述；且 sync writeback 发生在用户在途回合内，
-                    // 触发转述会与自己的回合并发冲突、等待循环卡死在途回合。
-                    if ((string)$task->getData(AgentTask::schema_fields_DELIVERY_MODE) === 'queue') {
+                    if ($relay) {
                         $this->triggerRelayTurn($source, $task, $taskId, $statusText, $excerpt);
                     }
+                    // relay=false 的旁路终态（BUG-130 收割类）：转述由
+                    // sweepPendingRelays 补投——system 回报已在库，补投扫描会命中。
                 }
             } catch (\Throwable) {
             }
@@ -1080,11 +1293,61 @@ final class TeamDispatchService
                 'project_id' => $projectId,
                 'ref_type' => AgentLedgerService::REF_TASK,
                 'ref_id' => $taskId,
-                'actor_role_id' => (int)$role->getId(),
+                'actor_role_id' => $role !== null ? (int)$role->getId() : 0,
                 'actor_agent_code' => (string)$task->getData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE),
                 'summary' => '派单任务' . $statusText . '：@' . (string)$task->getData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE),
                 'payload' => ['task_id' => $taskId, 'status' => $finalStatus, 'source_session_id' => $sourceSessionId],
             ]);
+        } catch (\Throwable) {
+        }
+
+        // R271：产物发布任务终态 → 服务端权威回写发布状态机（用户面板直读）。
+        // note 优先取执行结果摘要（常含线上链接），失败时取错误原因。
+        $publishNote = $excerpt !== '' ? $excerpt : (string)($error ?? '');
+        $this->syncDeliverablePublishState($task, $finalStatus, mb_substr($publishNote, 0, 1500));
+    }
+
+    /**
+     * R271：产物发布状态机同步（服务端权威，不依赖角色自觉）。
+     * 按 publish_task_id 反查产物行：
+     *  - running：任务进入执行 → markPublishRunning；
+     *  - done/failed/cancelled：终态 → finalizePublish（其内部有不降级守卫，
+     *    角色已自行置 published 时不会被 failed 覆盖）。
+     */
+    private function syncDeliverablePublishState(AgentTask $task, string $state, string $note = ''): void
+    {
+        try {
+            $taskId = (int)$task->getData(AgentTask::schema_fields_TASK_ID);
+            if ($taskId <= 0) {
+                $taskId = (int)$task->getId();
+            }
+            if ($taskId <= 0) {
+                return;
+            }
+            $row = (clone ObjectManager::getInstance(AgentDeliverable::class))
+                ->reset()->clearQuery()
+                ->where(AgentDeliverable::schema_fields_PUBLISH_TASK_ID, $taskId)
+                ->limit(1)
+                ->select()->fetchArray();
+            $first = is_array($row) ? ($row[0] ?? null) : null;
+            if (!is_array($first)) {
+                return;
+            }
+            $deliverableId = (int)($first[AgentDeliverable::schema_fields_DELIVERABLE_ID] ?? 0);
+            if ($deliverableId <= 0) {
+                return;
+            }
+            $svc = ObjectManager::getInstance(DeliverableService::class);
+            if ($state === AgentDeliverable::PUBLISH_RUNNING) {
+                $svc->markPublishRunning($deliverableId);
+                return;
+            }
+            // 终态：done=成功；failed/cancelled=失败（cancelled 语义=发布未完成）
+            $svc->finalizePublish($deliverableId, $state === 'done', $note);
+            // R275：成功终态做真实核验——任务 done ≠ 真上线，服务端探测回执 URL
+            // 判四态（confirmed/blocked/failed/unverified）独立落 publish_verify
+            ObjectManager::getInstance(PublishVerificationService::class)
+                ->verifyTerminal($deliverableId, $state === 'done', $note);
         } catch (\Throwable) {
         }
     }
@@ -1160,6 +1423,8 @@ final class TeamDispatchService
             $task->setData(AgentTask::schema_fields_ERROR, 'instance session failed: ' . $e->getMessage());
             $task->setData(AgentTask::schema_fields_FINISHED_TIME, time());
             $task->save();
+            // BUG-130：直写终态旁路 finishTask，mention/回流须显式同步
+            $this->writebackTerminal($task, $taskId, AgentTask::STATUS_FAILED, 'instance session failed: ' . $e->getMessage());
             return ['success' => false, 'task_id' => $taskId, 'error' => $task->getData(AgentTask::schema_fields_ERROR)];
         }
 
@@ -1167,6 +1432,9 @@ final class TeamDispatchService
         $task->setData(AgentTask::schema_fields_STARTED_TIME, time());
         $task->setData(AgentTask::schema_fields_INSTANCE_SESSION_ID, $instanceSessionId);
         $task->save();
+
+        // R271：产物发布任务转入执行中 → 发布状态机 running（用户在产物面板可见）。
+        $this->syncDeliverablePublishState($task, AgentDeliverable::PUBLISH_RUNNING);
 
         // interrupt 心跳：引擎在 LLM/工具边界周期性调用；interrupt_at 非空或
         // status=cancelled → 抛错中止，executeTask 归一为 cancelled
@@ -1182,10 +1450,47 @@ final class TeamDispatchService
                 if ($status === AgentTask::STATUS_CANCELLED || ($interruptAt > 0 && $status === AgentTask::STATUS_RUNNING)) {
                     throw new \RuntimeException('agent_task_interrupted');
                 }
+                // 任务行活性水位（2026-11-27 误收割立法二）：收割器的宽限判据
+                // 是 taskTouched（任务行 update_time），而 executeTask 只在状态迁移时
+                // save——长任务开场 120s 后 update_time 静止，实例会话一旦也静默
+                // （嵌套派单链阻塞）收割器无任何活信号可认。心跳顺带戳任务行，
+                // 让「worker 还在干活」在收割判据里直接可见。
+                //
+                // 必须走 query 级单字段 UPDATE（2026-11-28 僵尸覆写实测立法）：
+                // save() 按 getModelChangedData 差异写——心跳若 load 到收割器
+                // finishTask 前的快照，update_time 之外还带一串陈旧字段差异，
+                // 会把 error/状态列覆写回旧值。单字段 UPDATE 只戳水位、永不
+                // 搬运其他列。注意 ->fetch() 才真正执行。
+                try {
+                    $fresh->getQuery()->clearQuery()
+                        ->where(AgentTask::schema_fields_TASK_ID, $taskId)
+                        ->update(['update_time' => date('Y-m-d H:i:s')])
+                        ->fetch();
+                } catch (\Throwable) {
+                }
             } catch (\RuntimeException $e) {
                 throw $e;
             } catch (\Throwable) {
                 // 读取失败不阻断执行
+            }
+            // 活性上溯（2026-11-27 BUG-15 run5 误收割立法）：嵌套同步派单链中
+            // 祖先回合阻塞等后代，自己的实例会话停止打点——收割器以「会话 activity
+            // 300s 静默」判死，把活着的编排链整树误杀（实测 task#289/291 在
+            // 后代 task#292 正在执行时被 reap）。后代有心跳 = 祖先会话必然有在途
+            // 派单，此处顺带刷新祖先实例会话的 activity_at 水位。
+            try {
+                $taskRow = clone ObjectManager::getInstance(AgentTask::class);
+                $taskRow->clearData()->load($taskId);
+                $dispatcherSid = (int)$taskRow->getData(AgentTask::schema_fields_SESSION_ID);
+                if ($dispatcherSid > 0) {
+                    $sm = ObjectManager::getInstance(ChatSessionManager::class);
+                    $ancestor = $sm->getSession($dispatcherSid);
+                    if ($ancestor) {
+                        $sm->touchSessionActivity($ancestor);
+                    }
+                }
+            } catch (\Throwable) {
+                // 活性上溯失败不阻断执行
             }
         };
 
@@ -1207,6 +1512,19 @@ final class TeamDispatchService
                 'heartbeat' => $heartbeat,
                 // 异步工作回合：编排/多步任务工具迭代放宽（默认 5 轮不够建团队）
                 'max_iterations' => 20,
+                // BUG-15 复测实测（2026-11-27）：强模型组织编排单次 LLM 调用
+                // （大 prompt×多工具 schema）远超 180s 默认超时，无人值守回合
+                // 时间便宜——放宽到 480s 防复杂编排任务被误杀。
+                'llm_timeout' => 480,
+                // 无人值守任务回合免人工审批（2026-11-27 伪完成根因立法）：
+                // 派单执行链路另一端没有任何人——filesystem.write/shell.execute
+                // 这类 is_dangerous 工具的审批请求永远等不到点击，120s 后批准
+                // 超时、写操作全部 failed，执行者只能在报告里「纸面完成」
+                // （实测 task#292 六次写全部 Tool approval timeout，零落盘
+                // 零交付物却记 done）。安全边界由 PermissionValidator 的角色
+                // 授权（fs.write:<项目工作目录> 等 scope）承担，与 FlowRunner
+                // 无人值守节点同口径（其 turnOpts 早已 auto_approve_tools=true）。
+                'auto_approve_tools' => true,
             ]);
         } catch (\Throwable $e) {
             return $this->finishTask($task, $taskId, $projectId, $role, $prompt, null, $e->getMessage());
@@ -1237,6 +1555,11 @@ final class TeamDispatchService
             $task->setData(AgentTask::schema_fields_ERROR, 'interrupted by newer mention');
         } elseif ($ok) {
             $task->setData(AgentTask::schema_fields_STATUS, AgentTask::STATUS_DONE);
+            // 账本一致性（2026-11-27 收割竞态立法）：收割器误杀/中断竞态下 error
+            // 字段可能已被写入（stale task reaped / interrupted），而执行体其实
+            // 活着并完成——done 终态必须清 error 残留，否则下游验收/审计读到
+            // 「done 但带错误」的矛盾账本（run5 task#289 实测）。
+            $task->setData(AgentTask::schema_fields_ERROR, null);
             $task->setData(AgentTask::schema_fields_RESULT_JSON, json_encode([
                 'content' => (string)$result->content,
                 'agent_code' => $result->agentCode ?? '',
@@ -1248,6 +1571,23 @@ final class TeamDispatchService
         }
         $task->setData(AgentTask::schema_fields_FINISHED_TIME, time());
         $task->save();
+
+        // 强制清账（2026-11-28 task#296 实测立法）：save() 按差异写——竞态下
+        // 收割器已把 error 写库，而本对象内存快照 error 本就为 null（未变更），
+        // setData(null) 不产生差异 → DB 里的 reap 错误永远清不掉，产出
+        // 「done 但 error 残留」矛盾账本。终态归一必须按终态事实强制落写
+        // error 列（done/cancelled=空，failed=截断文本）。
+        try {
+            $forcedErrorValue = match ($task->getData(AgentTask::schema_fields_STATUS)) {
+                AgentTask::STATUS_DONE => null,
+                default => mb_substr((string)$task->getData(AgentTask::schema_fields_ERROR), 0, 8000),
+            };
+            $task->getQuery()->clearQuery()
+                ->where(AgentTask::schema_fields_TASK_ID, $taskId)
+                ->update(['error' => $forcedErrorValue])
+                ->fetch();
+        } catch (\Throwable) {
+        }
 
         $finalStatus = (string)$task->getData(AgentTask::schema_fields_STATUS);
         try {

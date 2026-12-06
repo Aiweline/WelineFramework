@@ -387,6 +387,55 @@ class Website extends BackendController
     }
 
     /**
+     * 「在智能体中打开」：创建/绑定 AgentChatSession（metadata.website_id）
+     * 并跳转通用智能体聊天页（预选 website_builder 智能体）。
+     * Weline_Agent 为软依赖，未启用时给出可读错误。
+     */
+    #[Acl('Weline_Websites::website_open_in_agent', '在智能体中打开', 'robot', '绑定网站并跳转通用智能体聊天', 'Weline_Websites::website_list')]
+    public function getOpenInAgent()
+    {
+        $websiteId = (int)$this->request->getGet('website_id', 0);
+        try {
+            if ($websiteId <= 0) {
+                throw new \InvalidArgumentException((string)__('缺少网站 ID'));
+            }
+            if (!class_exists(\Weline\Agent\Service\ChatSessionManager::class)
+                || !class_exists(\Weline\Agent\Service\AgentRuntimeService::class)) {
+                throw new \RuntimeException((string)__('智能体模块（Weline_Agent）未启用'));
+            }
+            $website = ObjectManager::getInstance(\Weline\Websites\Model\Website::class, [], false)->load($websiteId);
+            if ((int)$website->getId() !== $websiteId) {
+                throw new \InvalidArgumentException((string)__('网站不存在'));
+            }
+
+            $role = ObjectManager::getInstance(\Weline\Agent\Service\AgentRuntimeService::class)->resolveRole([]);
+            $session = ObjectManager::getInstance(\Weline\Agent\Service\ChatSessionManager::class)->createSession(
+                $role,
+                \Weline\Agent\Model\AgentChatSession::CHANNEL_WEB,
+                '',
+                [
+                    'website_id' => $websiteId,
+                    'agent_code' => 'website_builder',
+                    'opened_from' => 'website_admin',
+                ]
+            );
+            ObjectManager::getInstance(\Weline\Websites\Service\WebsiteAgentContextService::class)
+                ->bindSessionWebsite((int)$session->getId(), $websiteId);
+
+            $chatUrl = $this->request->getUrlBuilder()->getUrl('agent/frontend/chat', [
+                'session' => (int)$session->getId(),
+                'agent' => 'website_builder',
+            ]);
+            $this->request->getResponse()->redirect($chatUrl);
+        } catch (\Weline\Framework\Http\ResponseTerminateException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            $this->getMessageManager()->addError($e->getMessage());
+            $this->redirect('*/admin/website/index');
+        }
+    }
+
+    /**
      * 一次性令牌消费入口：故意不挂 #[Acl]。
      * 有 Acl 时 RouteBefore 会按受保护路由强制登录，而本请求尚未装上子站会话。
      * 鉴权靠 WebsiteBackendEntryBridgeService 的短时一次性 token。

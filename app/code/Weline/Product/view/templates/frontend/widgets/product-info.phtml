@@ -17,7 +17,7 @@ use Weline\Theme\Helper\WidgetI18n;
  * @widget.position {["content"]}
  * @widget.page_layouts {["product"]}
  * @widget.supports {["layout-product-main","product-info","product-gallery","product-detail"]}
- * @widget.source {Weline_Product::css/widgets/product-native-detail.css,Weline_Theme::js/widgets/widget-assets-runtime.js,Weline_Product::js/widgets/widget-product-info-0.js,Weline_Product::js/widgets/widget-product-info-1.js,Weline_Theme::css/widgets/widget-instance-styles.css,Weline_Theme::js/widgets/widget-instance-styles.js}
+ * @widget.source {Weline_Product::css/widgets/product-native-detail.css,Weline_Theme::js/widgets/widget-assets-runtime.js,Weline_Product::js/widgets/widget-product-info-0.js,Weline_Product::js/widgets/widget-product-info-1.js,Weline_Product::js/widgets/product-detail-reveal.js,Weline_Theme::css/widgets/widget-instance-styles.css,Weline_Theme::js/widgets/widget-instance-styles.js}
  * @param show_brand {default=true,type="bool",label="显示品牌"}
  * @param show_supplier {default=true,type="bool",label="显示供应商"}
  * @param show_breadcrumb {default=true,type="bool",label="显示部件内面包屑",description="为 false 时不渲染部件内面包屑；product 布局已用 Theme partial 壳面包屑时应关闭，避免双条"}
@@ -737,22 +737,14 @@ if ($productBreadcrumbs === []) {
                 <?php elseif ($minor > 0): ?>
                     <div class="product-native-detail__price-block">
                         <span class="product-native-detail__price-label"><lang>价格</lang>:</span>
-                        <span class="product-native-detail__price">
-                            <span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span>
-                            <span class="product-native-detail__price-whole"><?= $priceWhole ?></span>
-                            <span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span>
-                        </span>
+                        <span class="product-native-detail__price"><span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span><span class="product-native-detail__price-whole"><?= $priceWhole ?></span><span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span></span>
                         <?php if ($hasActiveDeal && $originalPriceMinor > $minor): ?>
                             <?php
                             $originalWhole = (int) floor($originalPriceMinor / 100);
                             $originalFraction = sprintf('%02d', $originalPriceMinor % 100);
                             ?>
                             <span class="product-native-detail__price-original"
-                                  data-testid="product-price-original">
-                                <span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span>
-                                <span class="product-native-detail__price-original-whole"><?= $originalWhole ?></span>
-                                <span class="product-native-detail__price-original-fraction">.<?= $originalFraction ?></span>
-                            </span>
+                                  data-testid="product-price-original"><span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span><span class="product-native-detail__price-original-whole"><?= $originalWhole ?></span><span class="product-native-detail__price-original-fraction">.<?= $originalFraction ?></span></span>
                             <?php if ($campaignLabel !== ''): ?>
                                 <?php if ($canPickCampaign): ?>
                                     <div class="product-native-detail__campaign-picker"
@@ -986,19 +978,13 @@ if ($productBreadcrumbs === []) {
                    data-deal-value="<?= $escape((string)$dealDiscountValue) ?>">
                 <?php if ($minor > 0 && !$currencyUnavailable): ?>
                     <div class="product-native-detail__buybox-price">
-                        <span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span>
-                        <span class="product-native-detail__price-whole"><?= $priceWhole ?></span>
-                        <span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span>
+                        <span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span><span class="product-native-detail__price-whole"><?= $priceWhole ?></span><span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span>
                         <?php if ($hasActiveDeal && $originalPriceMinor > $minor): ?>
                             <?php
                             $originalWholeBuybox = (int) floor($originalPriceMinor / 100);
                             $originalFractionBuybox = sprintf('%02d', $originalPriceMinor % 100);
                             ?>
-                            <span class="product-native-detail__price-original">
-                                <span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span>
-                                <span class="product-native-detail__price-original-whole"><?= $originalWholeBuybox ?></span>
-                                <span class="product-native-detail__price-original-fraction">.<?= $originalFractionBuybox ?></span>
-                            </span>
+                            <span class="product-native-detail__price-original"><span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span><span class="product-native-detail__price-original-whole"><?= $originalWholeBuybox ?></span><span class="product-native-detail__price-original-fraction">.<?= $originalFractionBuybox ?></span></span>
                             <?php if ($campaignLabel !== ''): ?>
                                 <?php if ($canPickCampaign): ?>
                                     <span class="product-native-detail__price-campaign"
@@ -1367,11 +1353,7 @@ if ($productBreadcrumbs === []) {
                         <span class="product-native-detail__sticky-purchase-title"><?= $escape($name) ?></span>
                         <span class="product-native-detail__sticky-purchase-price"
                               data-sticky-price
-                              aria-live="polite">
-                            <span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span>
-                            <span class="product-native-detail__price-whole"><?= $priceWhole ?></span>
-                            <span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span>
-                        </span>
+                              aria-live="polite"><span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span><span class="product-native-detail__price-whole"><?= $priceWhole ?></span><span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span></span>
                     </div>
                     <div class="product-native-detail__sticky-purchase-specs"
                          data-sticky-specs

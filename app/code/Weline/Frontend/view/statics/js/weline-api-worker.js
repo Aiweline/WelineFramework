@@ -17,6 +17,40 @@
     const encoder = new TextEncoder();
     const decoder = new TextDecoder('utf-8', { fatal: true });
 
+    /**
+     * D-FW-C/D（2026-11-28 生产实证）：worker 侧 fetch 此前没有任何超时。
+     * 所有签名查询串行在 signedRequestChain 上——饱和期一条悬挂的 socket（WLS
+     * 接受了连接但永不响应）会把整个标签页的 API 链**永久**堵死：主线程每个请求
+     * 15s 超时空转，worker 内的链头永远不解，ATC 按钮死在 loading。
+     * 统一超时收口：悬挂变失败 → 链向前推进 → 既有 transient 重试/退避语义接管。
+     */
+    const WORKER_FETCH_TIMEOUT_DEFAULT_MS = 12000;
+
+    function fetchWithTimeout(url, init, timeoutMs) {
+        const budget = Number.isFinite(timeoutMs) && timeoutMs > 0
+            ? Math.floor(timeoutMs)
+            : WORKER_FETCH_TIMEOUT_DEFAULT_MS;
+        if (typeof AbortController !== 'function') {
+            return fetch(url, init);
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(function () {
+            try {
+                controller.abort();
+            } catch (_ignore) {
+                /* abort race is harmless */
+            }
+        }, budget);
+        const merged = Object.assign({}, init, { signal: controller.signal });
+        return fetch(url, merged).finally(function () {
+            clearTimeout(timer);
+        });
+    }
+
+    function isAbortError(error) {
+        return !!error && (error.name === 'AbortError' || /aborted|abort/i.test(String((error && error.message) || '')));
+    }
+
     // SharedWorker survives full navigations: Scope-keyed sessions stay in one process
     // across tabs; Dedicated Worker falls back to the same map per tab.
     /** @type {Map<string, {session:object, backendBootstrapId:string}>} */
@@ -720,9 +754,12 @@
     }
 
     async function dispatchCachedOrNetwork(message, config, packetPayload, capability) {
+        const clientOptions = message && message.options && typeof message.options === 'object'
+            ? message.options
+            : null;
         const ttlMs = packetPayload && packetPayload.type === 'call' ? responseCacheTtlMs(capability) : 0;
         if (!(ttlMs > 0) || wantsBypassResponseCache(message)) {
-            const result = await executeSignedRequest(config, packetPayload, capability);
+            const result = await executeSignedRequest(config, packetPayload, capability, clientOptions);
             await maybeInvalidateAfterWrite(packetPayload, capability, config, result);
             return withCacheHeader(result, ttlMs > 0 ? 'bypass' : 'live');
         }
@@ -740,7 +777,7 @@
         }
 
         const promise = (async () => {
-            const networkResult = await executeSignedRequest(config, packetPayload, capability);
+            const networkResult = await executeSignedRequest(config, packetPayload, capability, clientOptions);
             if (networkResult.responseOk && networkResult.body && networkResult.body.ok === true) {
                 await storeResponseCache(key, ttlMs, config, networkResult);
             }
@@ -911,7 +948,10 @@
 
         let response;
         try {
-            response = await fetch(config.endpoint, {
+            // Bounded handshake: a hung socket must not pin the session bootstrap
+            // (and with it the whole signed chain) forever. 10s is generous for a
+            // tiny packet even on a contended edge.
+            response = await fetchWithTimeout(config.endpoint, {
                 method: 'POST',
                 credentials: 'same-origin',
                 redirect: 'manual',
@@ -925,9 +965,10 @@
                     'X-Weline-Theme-Published-Version-Id': config.themePublishedVersionId || '',
                 },
                 body: rawBody,
-            });
+            }, 10000);
         } catch (error) {
-            // Transient network: short soft backoff only (not capacity semantics).
+            // Transient network (incl. timeout abort): short soft backoff only
+            // (not capacity semantics).
             noteHandshakeSoftBackoff();
             throw error;
         }
@@ -1026,16 +1067,16 @@
         return false;
     }
 
-    async function executeSignedRequest(config, payload, capability) {
+    async function executeSignedRequest(config, payload, capability, clientOptions) {
         const lane = isTelemetryCapability(capability) ? 'telemetry' : 'interactive';
-        let result = await postSigned(config, payload, capability, lane);
+        let result = await postSigned(config, payload, capability, lane, clientOptions);
         if (!result.responseOk && isNonceReuse(result.status, result.body)) {
             // Nonce replay means this exact signed request was already committed.
             // The session is still valid — only mint a fresh nonce and retry once.
-            result = await postSigned(config, payload, capability, lane);
+            result = await postSigned(config, payload, capability, lane, clientOptions);
         } else if (!result.responseOk && shouldInvalidateWorkerSession(result.status, result.body)) {
             clearSession(config);
-            result = await postSigned(config, payload, capability, lane);
+            result = await postSigned(config, payload, capability, lane, clientOptions);
         }
         // Worker bounce / nginx 502 / admission 503: retry without killing the session
         // so concurrent QueryBin callers are not blocked by one transient failure.
@@ -1048,7 +1089,7 @@
                 noteHandshakeSoftBackoff();
             }
             await sleepMs(250 * gatewayAttempt);
-            result = await postSigned(config, payload, capability, lane);
+            result = await postSigned(config, payload, capability, lane, clientOptions);
         }
         return result;
     }
@@ -1114,7 +1155,9 @@
             return null;
         }
         try {
-            const response = await fetch(leafUrl, {
+            // Cache-HIT probe: a contended edge that never answers must fall through
+            // to the signed POST quickly, not pin the chain for the full budget.
+            const response = await fetchWithTimeout(leafUrl, {
                 method: 'GET',
                 credentials: 'same-origin',
                 redirect: 'manual',
@@ -1123,7 +1166,7 @@
                     Accept: CONTENT_TYPE,
                     'Accept-Encoding': 'br',
                 },
-            });
+            }, 6000);
             if (!response || !response.ok) {
                 return null;
             }
@@ -1167,6 +1210,10 @@
         let rel = '';
         /** @type {Record<string, string>} */
         const bag = {};
+        // ASCII-only lowercase mirrors PHP strtolower() byte semantics in
+        // FpcAllowlistedQueryIdentity::canonicalValue — full-unicode toLowerCase()
+        // would diverge on accented values and break sha1 leaf identity.
+        const asciiLower = (text) => String(text).replace(/[A-Z]/g, (ch) => ch.toLowerCase());
         if (operation === 'filteredListingPage' && provider.indexOf('product') !== -1) {
             let listingPath = String(params.listing_path || 'products').replace(/\\/g, '/');
             listingPath = listingPath.replace(/^\/+|\/+$/g, '');
@@ -1182,7 +1229,7 @@
                 if (v === undefined || v === null) {
                     return;
                 }
-                const s = String(v).trim();
+                const s = asciiLower(String(v).trim());
                 if (!s || (key === 'page' && s === '1')) {
                     return;
                 }
@@ -1204,7 +1251,7 @@
                 if (v === undefined || v === null) {
                     return;
                 }
-                const s = String(v).trim();
+                const s = asciiLower(String(v).trim());
                 if (!s) {
                     return;
                 }
@@ -1220,7 +1267,7 @@
                 if (v === undefined || v === null) {
                     return;
                 }
-                const s = String(v).trim();
+                const s = asciiLower(String(v).trim());
                 if (!s) {
                     return;
                 }
@@ -1233,7 +1280,10 @@
         if (!keys.length) {
             return null;
         }
-        const canonical = keys.map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(bag[k])).join('&');
+        // PHP rawurlencode() escapes !'()* as well; encodeURIComponent does not.
+        // Mirror exactly or the sha1 leaf identity diverges on apostrophed values.
+        const rawurlencode = (text) => encodeURIComponent(text).replace(/[!'()*]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
+        const canonical = keys.map((k) => rawurlencode(k) + '=' + rawurlencode(bag[k])).join('&');
         const sha = await sha1Hex(canonical);
         let base = String(endpoint || SIGNED_PATH);
         try {
@@ -1258,7 +1308,7 @@
         return bytesToHex(new Uint8Array(digest));
     }
 
-    async function postSigned(config, payload, capability, lane) {
+    async function postSigned(config, payload, capability, lane, clientOptions) {
         return enqueueSignedRequest(async () => {
             const fpcHit = await tryFetchQueryBinFpcLeaf(config.endpoint, payload);
             if (fpcHit) {
@@ -1294,9 +1344,27 @@
                 config
             );
 
+            // Per-request budget mirrors the main thread's precedence
+            // (options.requestTimeoutMs/timeoutMs/timeout) minus a small epsilon so
+            // a structured service_unavailable beats the opaque worker_timeout and
+            // the chain head clears. Unspecified callers get the 12s default, which
+            // is shorter than the main thread's 15s watchdog on purpose.
+            // NOTE: buildPayload() strips options off the wire packet by design — the
+            // client-side budget travels as clientOptions, payload.options never exists.
+            const payloadOptions = clientOptions && typeof clientOptions === 'object'
+                ? clientOptions
+                : {};
+            const declaredTimeout = parseInt(
+                payloadOptions.requestTimeoutMs || payloadOptions.timeoutMs || payloadOptions.timeout || 0,
+                10
+            );
+            const fetchTimeoutMs = Number.isFinite(declaredTimeout) && declaredTimeout > 0
+                ? Math.max(3000, declaredTimeout - 1000)
+                : WORKER_FETCH_TIMEOUT_DEFAULT_MS;
+
             let response;
             try {
-                response = await fetch(fetchUrl, {
+                response = await fetchWithTimeout(fetchUrl, {
                     method: 'POST',
                     credentials: 'same-origin',
                     redirect: 'manual',
@@ -1316,14 +1384,17 @@
                         'X-Weline-Worker-Signature': signature,
                     },
                     body: rawBody,
-                });
+                }, fetchTimeoutMs);
             } catch (networkError) {
-                // Upstream refuse / brief Worker bounce → structured transient, not a thrown
-                // that aborts the signedRequestChain for sibling callers.
+                // Upstream refuse / brief Worker bounce / hung-socket timeout abort →
+                // structured transient, not a thrown that aborts the signedRequestChain
+                // for sibling callers. The chain head MUST advance either way.
                 noteHandshakeSoftBackoff();
-                const message = networkError instanceof Error
-                    ? networkError.message
-                    : String(networkError || 'network_error');
+                const message = isAbortError(networkError)
+                    ? 'worker fetch timed out after ' + String(fetchTimeoutMs) + 'ms (hung upstream socket)'
+                    : (networkError instanceof Error
+                        ? networkError.message
+                        : String(networkError || 'network_error'));
                 return {
                     responseOk: false,
                     status: 0,

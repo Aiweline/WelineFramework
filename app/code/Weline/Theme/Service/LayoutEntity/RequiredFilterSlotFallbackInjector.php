@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Weline\Theme\Service\LayoutEntity;
 
+use Weline\Framework\Cache\KeyBuilder;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Theme\Api\Version\ThemeVersionIdentity;
 use Weline\Theme\Helper\ThemeData;
 use Weline\Theme\Service\ThemeContextService;
+use Weline\Widget\Cache\WidgetOutputCache;
 
 /**
  * Storefront safety net when solidify falls back to the source layout template.
@@ -22,6 +24,10 @@ use Weline\Theme\Service\ThemeContextService;
 final class RequiredFilterSlotFallbackInjector
 {
     private const FILTER_SLOTS = ['list-filters', 'category-filters'];
+    private const FALLBACK_WIDGET_TTL = 300;
+
+    /** @var array<string, string> */
+    private static array $widgetKeyMemo = [];
 
     public function ensure(string $html): string
     {
@@ -127,22 +133,69 @@ final class RequiredFilterSlotFallbackInjector
 
     private function renderFiltersWidget(string $slotId): string
     {
+        // D-FW-B（2026-11-28）：目录页无缓存整目录 SSR 是 fetch_file_after 主成本之一。
+        // 与隔壁 RequiredDefaultInjectionRuntimeSafetyNet 同构——WidgetOutputCache::remember
+        // 300s，key memo 按 slot+theme+路径+环境哈希（lang/currency/website 隔离）。
+        //
+        // 路径维度是硬正确性（同族修复 2026-11-28 二轮）：category-filters.phtml 的
+        // 输出按请求路径分化——`#(?:^|/)category/(.+)$#` 提取类目 → resolveListingOffers
+        // 按类目拉 offers → buildPanel 部门高亮/属性面/价格桶全类目相关。没有路径段，
+        // /category/tang 先填的叶会在 300s 内串给 /category/song 的 fallback。
+        $pathSeg = $this->requestPathSegment();
+        $themeId = 0;
         try {
+            $themeId = (int)(ThemeData::getCurrentTheme()?->getId() ?? 0);
+        } catch (\Throwable) {
             $themeId = 0;
+        }
+        if ($themeId < 1) {
             try {
-                $themeId = (int)(ThemeData::getCurrentTheme()?->getId() ?? 0);
+                $themeId = (int)ObjectManager::getInstance(ThemeContextService::class)
+                    ->resolveTheme('frontend', null, true)?->getId();
             } catch (\Throwable) {
                 $themeId = 0;
             }
-            if ($themeId < 1) {
-                try {
-                    $themeId = (int)ObjectManager::getInstance(ThemeContextService::class)
-                        ->resolveTheme('frontend', null, true)?->getId();
-                } catch (\Throwable) {
-                    $themeId = 0;
-                }
-            }
+        }
 
+        $render = function () use ($slotId, $themeId): string {
+            return $this->renderFiltersWidgetUncached($slotId, $themeId);
+        };
+
+        $cacheKey = '';
+        try {
+            $memoKey = $slotId . '|' . $themeId . '|' . $pathSeg . '|' . KeyBuilder::environmentHash();
+            if (!isset(self::$widgetKeyMemo[$memoKey])) {
+                if (\count(self::$widgetKeyMemo) >= 256) {
+                    self::$widgetKeyMemo = [];
+                }
+                self::$widgetKeyMemo[$memoKey] = WidgetOutputCache::buildKey([
+                    'identity' => 'category-filters|' . $slotId . '|' . $pathSeg . '|fallback-injection',
+                    'node_uid' => 'fallback-filters-' . $slotId,
+                    'theme_id' => $themeId,
+                    'layout' => 'fallback-injection',
+                ], []);
+            }
+            $cacheKey = self::$widgetKeyMemo[$memoKey];
+        } catch (\Throwable) {
+            $cacheKey = '';
+        }
+
+        if ($cacheKey === '') {
+            return $render();
+        }
+
+        try {
+            $html = WidgetOutputCache::remember(self::FALLBACK_WIDGET_TTL, $cacheKey, $render);
+        } catch (\Throwable) {
+            return $render();
+        }
+
+        return $this->restampWidgetUid($html);
+    }
+
+    private function renderFiltersWidgetUncached(string $slotId, int $themeId): string
+    {
+        try {
             /** @var ThemeLayoutEntityWidgetRenderer $renderer */
             $renderer = ObjectManager::getInstance(ThemeLayoutEntityWidgetRenderer::class);
             $entry = [
@@ -171,6 +224,53 @@ final class RequiredFilterSlotFallbackInjector
         } catch (\Throwable) {
             return '';
         }
+    }
+
+    /**
+     * 缓存 key 的路径维度：与 category-filters.phtml 的请求路径解析链逐字节对齐
+     * （WELINE_ORIGIN_REQUEST_URI → REQUEST_URI → getUri → parse path → 小写 trim）。
+     * 模板消费什么路径，key 就按什么路径分叶——离线/CLI 取不到路径时退化为 'nouri'
+     * 常量段（无请求上下文的渲染共享一叶，与无路径可分的渲染语义一致）。
+     */
+    private function requestPathSegment(): string
+    {
+        try {
+            /** @var \Weline\Framework\Http\Request $request */
+            $request = ObjectManager::getInstance(\Weline\Framework\Http\Request::class);
+            $uri = (string)(
+                $request->getServer('WELINE_ORIGIN_REQUEST_URI')
+                ?: $request->getServer('REQUEST_URI')
+                ?: $request->getUri()
+                ?: ''
+            );
+        } catch (\Throwable) {
+            $uri = '';
+        }
+        $path = \strtolower(\trim(\str_replace('\\', '/', (string)(\parse_url($uri, \PHP_URL_PATH) ?: '')), '/'));
+        if ($path === '') {
+            return 'nouri';
+        }
+
+        return 'p' . \substr(\sha1($path), 0, 12);
+    }
+
+    /**
+     * 缓存复用的部件体必须重 stamping data-uid——同一 uid 跨实例复用会让 JS
+     * querySelector 绑错节点（SafetyNet 同 idiom）。
+     */
+    private function restampWidgetUid(string $html): string
+    {
+        if ($html === '' || !str_contains($html, 'data-uid=')) {
+            return $html;
+        }
+        $nonce = \bin2hex(\random_bytes(4));
+        $replaced = \preg_replace_callback(
+            '/data-uid="([^"]*?)-[0-9a-f]{8}"/',
+            static fn(array $m): string => 'data-uid="' . $m[1] . '-' . $nonce . '"',
+            $html,
+        );
+
+        return \is_string($replaced) ? $replaced : $html;
     }
 
     private function replaceOrAppendInSlot(string $html, string $slotId, string $widgetHtml): string

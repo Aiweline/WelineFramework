@@ -301,8 +301,8 @@ Token已撤销,"Token has been revoked"
 Token无效,"Token is invalid"
 获取token信息成功,"Successfully got token information"
 获取token信息失败：%{1},"Failed to get token information: %{1}"
-查询成功,查询成功
-查询失败：%{1},查询失败：%{1}
+查询成功,"Query successful"
+查询失败：%{1},"Query failed: %{1}"
 消息主题不能为空,"Message subject cannot be empty"
 消息标题不能为空,"Message title cannot be empty"
 消息内容不能为空,"Message content cannot be empty"
@@ -541,16 +541,16 @@ URL,URL
 删除备份：,"Delete backup:"
 用户不存在，请联系管理员,"The user does not exist, please contact the administrator"
 用户不存在！,"User does not exist!"
-运行模式,运行模式
-请求区域,请求区域
+运行模式,"Runtime mode"
+请求区域,"Request region"
 Website,Website
-全局,全局
-站点范围,站点范围
+全局,Global
+站点范围,"Site scope"
 站点URL,"Site URL"
-请求Host,请求Host
-进程主机,进程主机
+请求Host,"Request Host"
+进程主机,"Process Host"
 项目路径,"Project path"
-请求ID,请求ID
+请求ID,"Request ID"
 "框架约定错误：菜单 ACL 断层。菜单 %{1}（模块 %{2}）声明了不存在的父级 %{3}（文件与数据库均未找到）。请修复 menu.xml 的 parent/source 链。","Framework contract error: broken menu ACL chain. Menu %{1} (module %{2}) declares missing parent %{3} (not found in files or database). Fix the parent/source chain in menu.xml."
 模块不存在：%{1},"Module does not exist: %{1}"
 后台安全凭证暂不可用，请稍后刷新页面。,"The background security credentials are temporarily unavailable, please refresh the page later."
@@ -602,10 +602,10 @@ Website,Website
 菜单无变化。,"No changes to menu."
 清理事件缓存...,"Clearing Event Cache..."
 事件缓存清理失败：%{1},"Event cache cleanup failed: %{1}"
-"菜单相关缓存已按 diff 定点失效（不做全量清缓存、不做预热）。","菜单相关缓存已按 diff 定点失效（不做全量清缓存、不做预热）。"
+"菜单相关缓存已按 diff 定点失效（不做全量清缓存、不做预热）。","Menu-related caches were invalidated precisely by diff (no full cache clear, no warm-up)."
 菜单收集和系统更新完成！菜单已生效。,"Menu collection and system update complete! Menu is now active."
 重建后台菜单搜索索引...,"Rebuilding backend menu search index..."
-后台菜单搜索索引已交给变更队列追平,后台菜单搜索索引已交给变更队列追平
+后台菜单搜索索引已交给变更队列追平,"Backoffice menu search index has been queued to the change queue for catching up"
 后台菜单搜索索引重建失败：%{1},"Failed to rebuild backend menu search index: %{1}"
 编译插件/DI...,"Compile plugin/DI..."
 DI编译失败：%{1},"DI compilation failed: %{1}"

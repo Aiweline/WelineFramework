@@ -66,6 +66,16 @@ class ConfigResolver
             $config['supplier'] = $providerCode;
         }
 
+        // 4.1 magpie 活端口重写（2026-11-27 实测立法）：magpie 桌面应用重启后
+        // 网关监听端口漂移（8788→3425 实测），DB/配置里的静态 base_url 立刻
+        // 全灭（connection refused）。magpie 每次启动把当前监听地址写进
+        // ~/.config/magpie/gateway.json——运行时以该文件为唯一事实源重写。
+        if ($providerCode === 'magpie') {
+            foreach (['base_url', 'api_url'] as $urlKey) {
+                $config[$urlKey] = $this->resolveMagpieLiveUrl((string)($config[$urlKey] ?? ''));
+            }
+        }
+
         // 5. 验证必要配置
         $this->validateConfig($config, $modelCode);
         
@@ -323,6 +333,47 @@ class ConfigResolver
      * 过滤掉空值（空字符串和 null）
      * 用于 array_merge 前过滤配置，避免用空值覆盖有效值
      */
+    /**
+     * magpie 网关活端口解析：base_url 指向本机回环时以
+     * ~/.config/magpie/gateway.json 的当前 addr 为准重写 host:port，
+     * 保留原路径（/v1 等）。文件缺失/解析失败/非回环地址 → 原样返回。
+     */
+    private function resolveMagpieLiveUrl(string $url): string
+    {
+        if ($url === '') {
+            return $url;
+        }
+        $parts = parse_url($url);
+        if (!is_array($parts)) {
+            return $url;
+        }
+        $host = strtolower((string)($parts['host'] ?? ''));
+        if (!in_array($host, ['127.0.0.1', 'localhost', '::1'], true)) {
+            return $url; // 非本机地址不是 magpie 网关模式，不动
+        }
+        $home = (string)(getenv('HOME') ?: '');
+        if ($home === '') {
+            return $url;
+        }
+        $stateFile = $home . '/.config/magpie/gateway.json';
+        if (!is_file($stateFile)) {
+            return $url;
+        }
+        try {
+            $state = json_decode((string)file_get_contents($stateFile), true);
+        } catch (\Throwable) {
+            return $url;
+        }
+        $addr = trim((string)($state['addr'] ?? ''));
+        if ($addr === '' || !str_contains($addr, ':')) {
+            return $url;
+        }
+        $scheme = (string)($parts['scheme'] ?? 'http');
+        $path = (string)($parts['path'] ?? '');
+        $query = isset($parts['query']) ? '?' . $parts['query'] : '';
+        return $scheme . '://' . $addr . $path . $query;
+    }
+
     private function filterEmptyValues(array $config): array
     {
         return array_filter($config, function ($value) {

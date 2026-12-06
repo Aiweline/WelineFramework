@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Bt_Center\Service;
 
 use Weline\Bt_Center\Model\BtServer;
+use Weline\Framework\App\Env;
 
 class DefaultBtServerSeeder
 {
@@ -65,72 +66,67 @@ class DefaultBtServerSeeder
         return $existing;
     }
 
+    /**
+     * Default servers are opt-in configuration, never shipped credentials.
+     *
+     * Sources, highest priority first:
+     *   1. env var WELINE_BT_CENTER_DEFAULT_SERVERS (JSON array)
+     *   2. app/etc/env.php: bt_center.default_servers (array or JSON string)
+     *
+     * Each entry: name, platform, external_url, username, password and the
+     * optional internal_url, port, description. Entries missing
+     * external_url/username/password are skipped. With no configuration the
+     * seeder does nothing.
+     */
     private function getDefaultServers(): array
     {
-        $username = 'iqdlzpys';
-        $password = '835378d4';
+        $configured = $this->readConfiguredServers();
+        $servers = [];
 
-        return [
-            [
-                BtServer::schema_fields_NAME => '服务器1',
-                BtServer::schema_fields_PLATFORM => BtServer::PLATFORM_AWS,
-                BtServer::schema_fields_EXTERNAL_URL => 'https://3.7.199.83:22248/f9a64fa7',
-                BtServer::schema_fields_INTERNAL_URL => '',
+        foreach ($configured as $index => $server) {
+            if (!\is_array($server)) {
+                continue;
+            }
+
+            $externalUrl = \trim((string)($server['external_url'] ?? ''));
+            $username = (string)($server['username'] ?? '');
+            $password = (string)($server['password'] ?? '');
+
+            if ($externalUrl === '' || $username === '' || $password === '') {
+                continue;
+            }
+
+            $servers[] = [
+                BtServer::schema_fields_NAME => (string)($server['name'] ?? ('服务器' . ($index + 1))),
+                BtServer::schema_fields_PLATFORM => (string)($server['platform'] ?? BtServer::PLATFORM_AWS),
+                BtServer::schema_fields_EXTERNAL_URL => $externalUrl,
+                BtServer::schema_fields_INTERNAL_URL => (string)($server['internal_url'] ?? ''),
                 BtServer::schema_fields_USERNAME => $username,
                 BtServer::schema_fields_PASSWORD => $password,
-                BtServer::schema_fields_PORT => 22248,
-                BtServer::schema_fields_DESCRIPTION => '默认导入的 BT 面板服务器',
-            ],
-            [
-                BtServer::schema_fields_NAME => '服务器2',
-                BtServer::schema_fields_PLATFORM => BtServer::PLATFORM_AWS,
-                BtServer::schema_fields_EXTERNAL_URL => 'https://13.203.163.19:22248/f9a64fa7',
-                BtServer::schema_fields_INTERNAL_URL => '',
-                BtServer::schema_fields_USERNAME => $username,
-                BtServer::schema_fields_PASSWORD => $password,
-                BtServer::schema_fields_PORT => 22248,
-                BtServer::schema_fields_DESCRIPTION => '默认导入的 BT 面板服务器',
-            ],
-            [
-                BtServer::schema_fields_NAME => '服务器3',
-                BtServer::schema_fields_PLATFORM => BtServer::PLATFORM_AWS,
-                BtServer::schema_fields_EXTERNAL_URL => 'https://13.234.229.115:22248/f9a64fa7',
-                BtServer::schema_fields_INTERNAL_URL => '',
-                BtServer::schema_fields_USERNAME => $username,
-                BtServer::schema_fields_PASSWORD => $password,
-                BtServer::schema_fields_PORT => 22248,
-                BtServer::schema_fields_DESCRIPTION => '默认导入的 BT 面板服务器',
-            ],
-            [
-                BtServer::schema_fields_NAME => '服务器4-Leo',
-                BtServer::schema_fields_PLATFORM => BtServer::PLATFORM_AWS,
-                BtServer::schema_fields_EXTERNAL_URL => 'https://13.203.120.70:22248/f9a64fa7',
-                BtServer::schema_fields_INTERNAL_URL => '',
-                BtServer::schema_fields_USERNAME => $username,
-                BtServer::schema_fields_PASSWORD => $password,
-                BtServer::schema_fields_PORT => 22248,
-                BtServer::schema_fields_DESCRIPTION => '默认导入的 Leo BT 面板服务器',
-            ],
-            [
-                BtServer::schema_fields_NAME => '服务器5-Leo',
-                BtServer::schema_fields_PLATFORM => BtServer::PLATFORM_AWS,
-                BtServer::schema_fields_EXTERNAL_URL => 'https://13.235.153.67:22248/f9a64fa7',
-                BtServer::schema_fields_INTERNAL_URL => '',
-                BtServer::schema_fields_USERNAME => $username,
-                BtServer::schema_fields_PASSWORD => $password,
-                BtServer::schema_fields_PORT => 22248,
-                BtServer::schema_fields_DESCRIPTION => '默认导入的 Leo BT 面板服务器',
-            ],
-            [
-                BtServer::schema_fields_NAME => '服务器6 Saas',
-                BtServer::schema_fields_PLATFORM => BtServer::PLATFORM_AWS,
-                BtServer::schema_fields_EXTERNAL_URL => 'https://43.205.103.113:22248/f9a64fa7',
-                BtServer::schema_fields_INTERNAL_URL => '',
-                BtServer::schema_fields_USERNAME => $username,
-                BtServer::schema_fields_PASSWORD => $password,
-                BtServer::schema_fields_PORT => 22248,
-                BtServer::schema_fields_DESCRIPTION => '默认导入的 Saas BT 面板服务器',
-            ],
-        ];
+                BtServer::schema_fields_PORT => (int)($server['port'] ?? 22248),
+                BtServer::schema_fields_DESCRIPTION => (string)($server['description'] ?? ''),
+            ];
+        }
+
+        return $servers;
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    private function readConfiguredServers(): array
+    {
+        $raw = \getenv('WELINE_BT_CENTER_DEFAULT_SERVERS');
+
+        if (!\is_string($raw) || \trim($raw) === '') {
+            $raw = Env::get('bt_center.default_servers', []);
+        }
+
+        if (\is_string($raw)) {
+            $decoded = \json_decode($raw, true);
+            return \is_array($decoded) ? $decoded : [];
+        }
+
+        return \is_array($raw) ? $raw : [];
     }
 }

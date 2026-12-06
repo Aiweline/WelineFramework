@@ -1,7 +1,7 @@
-﻿"缺少 job_id","缺少 job_id"
-索引任务不存在：%{1},索引任务不存在：%{1}
-任务已在队列/运行/完成，无需重复入队,任务已在队列/运行/完成，无需重复入队
-"已入队 #%{1}","已入队 #%{1}"
+﻿"缺少 job_id","Missing job_id"
+索引任务不存在：%{1},"Index task does not exist: %{1}"
+任务已在队列/运行/完成，无需重复入队,"Task is queued/running/completed; no need to enqueue again"
+"已入队 #%{1}","Enqueued #%{1}"
 数据库管理,"Database management"
 数据写入成功,"Data written successfully"
 "删除操作需要确认短语 I_UNDERSTAND_THE_RISK","The delete operation requires the confirmation phrase I_UNDERSTAND_THE_RISK"
@@ -60,7 +60,7 @@ download,download
 字段索引视图结构管理,"Field index view structure management"
 索引管理,"Index Management"
 list,list
-"查看异步 schema 索引开关、待索引与索引状态","查看异步 schema 索引开关、待索引与索引状态"
+"查看异步 schema 索引开关、待索引与索引状态","View async schema index switch, pending index, and index status"
 待索引,"Pending indexes"
 运行中,Running
 已应用,Applied
@@ -170,10 +170,10 @@ list,list
 列,Column.
 引用,Reference
 刷新,refresh
-"验证失败：缺少 job_id。","验证失败：缺少 job_id。"
-"验证失败：索引任务 #%{1} 不存在。","验证失败：索引任务 #%{1} 不存在。"
-"索引任务 #%{1} 已结束，跳过。","索引任务 #%{1} 已结束，跳过。"
-"索引任务 #%{1}：%{2}（%{3}ms）%{4}","索引任务 #%{1}：%{2}（%{3}ms）%{4}"
+"验证失败：缺少 job_id。","Validation failed: missing job_id."
+"验证失败：索引任务 #%{1} 不存在。","Verification failed: index task #%{1} does not exist."
+"索引任务 #%{1} 已结束，跳过。","Index job #%{1} has already ended, skipping."
+"索引任务 #%{1}：%{2}（%{3}ms）%{4}","Index task #%{1}: %{2} (%{3}ms) %{4}"
 "模块 %{1} 的代码切换路径无效","Invalid code switching path for module %{1}"
 "模块 %{1} 切换前的制品校验失败","Module %{1} product verification failed before switching"
 "无法备份模块当前代码: %{1}","Unable to backup module current code: %{1}"
@@ -237,19 +237,19 @@ list,list
 无法创建备份文件,"Unable to create backup file"
 "SQL 文件包含非法空字节","SQL file contains illegal null bytes"
 非法导入令牌,"Illegal import of token"
-物理索引存在但状态不一致,物理索引存在但状态不一致
-物理索引缺失,物理索引缺失
-"CONCURRENTLY 索引 DDL 不能在事务中执行","CONCURRENTLY 索引 DDL 不能在事务中执行"
-"当前适配器不支持同名索引 rebuild","当前适配器不支持同名索引 rebuild"
-"rebuild 临时索引无效：%{1}","rebuild 临时索引无效：%{1}"
-"rebuild 重命名后索引无效：%{1}","rebuild 重命名后索引无效：%{1}"
-索引构建后物理回读无效：%{1},索引构建后物理回读无效：%{1}
-索引删除后仍存在：%{1},索引删除后仍存在：%{1}
-"索引任务定义 JSON 无效：#%{1}","索引任务定义 JSON 无效：#%{1}"
-索引任务定义缺少名称：#%{1},索引任务定义缺少名称：#%{1}
-索引任务定义缺少字段：#%{1},索引任务定义缺少字段：#%{1}
-异步索引任务表声明不可解析：%{1},异步索引任务表声明不可解析：%{1}
-"索引定义 JSON 编码失败：%{1}","索引定义 JSON 编码失败：%{1}"
+物理索引存在但状态不一致,"Physical index exists but its status is inconsistent"
+物理索引缺失,"Physical index missing"
+"CONCURRENTLY 索引 DDL 不能在事务中执行","CREATE INDEX CONCURRENTLY DDL cannot run inside a transaction"
+"当前适配器不支持同名索引 rebuild","Current adapter does not support rebuilding an index with the same name"
+"rebuild 临时索引无效：%{1}","rebuild temporary index invalid: %{1}"
+"rebuild 重命名后索引无效：%{1}","rebuild index invalid after rename: %{1}"
+索引构建后物理回读无效：%{1},"Physical read-back invalid after index build: %{1}"
+索引删除后仍存在：%{1},"Index still exists after deletion: %{1}"
+"索引任务定义 JSON 无效：#%{1}","Invalid indexer task definition JSON: #%{1}"
+索引任务定义缺少名称：#%{1},"Index task definition is missing a name: #%{1}"
+索引任务定义缺少字段：#%{1},"Index task definition is missing a field: #%{1}"
+异步索引任务表声明不可解析：%{1},"Async index task table declaration is unparseable: %{1}"
+"索引定义 JSON 编码失败：%{1}","Failed to encode indexer definition JSON: %{1}"
 不可用,"Not available"
 "本地没有模块 %{1} 版本 %{2} 的不可变快照","There is no immutable snapshot of module %{1} version %{2} locally."
 "模块目录不存在: %{1}","Module directory does not exist: %{1}"
@@ -267,49 +267,49 @@ list,list
 "无法创建制品目录: %{1}","Unable to create product catalog: %{1}"
 "复制模块制品失败: %{1}","Failed to copy module artifacts: %{1}"
 "拒绝删除非受管模块制品临时目录: %{1}","Refuse to delete unmanaged module artifact temporary directory: %{1}"
-没有运行中的索引构建。,没有运行中的索引构建。
-"运行中 %{1} 个索引构建，负载正常。","运行中 %{1} 个索引构建，负载正常。"
-适配器不支持取消索引构建，跳过看门狗。,适配器不支持取消索引构建，跳过看门狗。
-系统正在更新，索引构建改到闲时再做。,系统正在更新，索引构建改到闲时再做。
-自动索引未启用，跳过。,自动索引未启用，跳过。
-当前不在索引窗口（%{1}），跳过。,当前不在索引窗口（%{1}），跳过。
-"系统负载超过索引阈值 %{1}，本轮跳过。","系统负载超过索引阈值 %{1}，本轮跳过。"
-"已有索引构建运行中，达到并发上限 %{1}，本轮跳过。","已有索引构建运行中，达到并发上限 %{1}，本轮跳过。"
-"待索引任务数据异常，缺少 job_id。","待索引任务数据异常，缺少 job_id。"
-"索引任务 #%{1} 已入队 #%{2}。","索引任务 #%{1} 已入队 #%{2}。"
-"索引任务 #%{1} 入队失败：%{2}","索引任务 #%{1} 入队失败：%{2}"
-"一次性 cutover：baseline + 快照 + 旧表归档","一次性 cutover：baseline + 快照 + 旧表归档"
-"baseline release_id（必填）","baseline release_id（必填）"
-"baseline manifest JSON（--actual 生成）","baseline manifest JSON（--actual 生成）"
-旧表名，逗号分隔,旧表名，逗号分隔
-"归档后缀，缺省 Ymd","归档后缀，缺省 Ymd"
-"只建 baseline，不归档旧表","只建 baseline，不归档旧表"
-"跳过实际 schema 指纹校验（仅测试）","跳过实际 schema 指纹校验（仅测试）"
-"执行 RSSE release：快照 → expand → transform → contract → commit","执行 RSSE release：快照 → expand → transform → contract → commit"
-release_id（必填）,release_id（必填）
-只处理指定模块，逗号分隔,只处理指定模块，逗号分隔
-"release manifest JSON 文件路径","release manifest JSON 文件路径"
-"manifest 签名（非 baseline 必填）","manifest 签名（非 baseline 必填）"
-"输出格式：text（默认）或 json","输出格式：text（默认）或 json"
-"只读查看 RSSE release、checkpoint、scope 与 table owner 状态","只读查看 RSSE release、checkpoint、scope 与 table owner 状态"
-"指定 release_id，缺省显示最新 release","指定 release_id，缺省显示最新 release"
-"生成当前代码的 RSSE SchemaManifest","生成当前代码的 RSSE SchemaManifest"
-只生成指定模块，逗号分隔,只生成指定模块，逗号分隔
-"从实际库生成 baseline manifest（cutover 用）","从实际库生成 baseline manifest（cutover 用）"
-"写入文件；缺省输出到 stdout","写入文件；缺省输出到 stdout"
-"回滚 RSSE release 到目标版本（L2 快照恢复）","回滚 RSSE release 到目标版本（L2 快照恢复）"
-"当前 release_id（必填）","当前 release_id（必填）"
-"目标 release_id（必填）","目标 release_id（必填）"
-"只读规划 RSSE release 的 expand/transform/contract 变更","只读规划 RSSE release 的 expand/transform/contract 变更"
-只规划指定模块，逗号分隔,只规划指定模块，逗号分隔
-"请指定 --job=<job_id> 或 --pending","请指定 --job=<job_id> 或 --pending"
-"执行异步 schema 索引任务（默认 CREATE INDEX CONCURRENTLY）。","执行异步 schema 索引任务（默认 CREATE INDEX CONCURRENTLY）。"
-"索引任务 ID","索引任务 ID"
-取下一条待索引任务执行,取下一条待索引任务执行
-"巡检声明索引的物理状态；--fix 时为漂移项入队修复任务。","巡检声明索引的物理状态；--fix 时为漂移项入队修复任务。"
-只巡检指定表（逻辑表名）,只巡检指定表（逻辑表名）
-为漂移索引入队修复任务,为漂移索引入队修复任务
-"输出 JSON（默认即 JSON）","输出 JSON（默认即 JSON）"
+没有运行中的索引构建。,"No index build running."
+"运行中 %{1} 个索引构建，负载正常。","%{1} index builds running, load is normal."
+适配器不支持取消索引构建，跳过看门狗。,"Adapter does not support canceling index builds; watchdog skipped."
+系统正在更新，索引构建改到闲时再做。,"The system is updating; index building will run during idle time."
+自动索引未启用，跳过。,"Auto index not enabled, skipping."
+当前不在索引窗口（%{1}），跳过。,"Currently outside the index window (%{1}), skipping."
+"系统负载超过索引阈值 %{1}，本轮跳过。","System load exceeds the index threshold %{1}; skipping this round."
+"已有索引构建运行中，达到并发上限 %{1}，本轮跳过。","An index build is already running, concurrency limit %{1} reached; skipping this round."
+"待索引任务数据异常，缺少 job_id。","Pending index task data is invalid, missing job_id."
+"索引任务 #%{1} 已入队 #%{2}。","Index task #%{1} enqueued #%{2}."
+"索引任务 #%{1} 入队失败：%{2}","Failed to enqueue index task #%{1}: %{2}"
+"一次性 cutover：baseline + 快照 + 旧表归档","One-time cutover: baseline + snapshot + old table archiving"
+"baseline release_id（必填）","baseline release_id (required)"
+"baseline manifest JSON（--actual 生成）","baseline manifest JSON (generated by --actual)"
+旧表名，逗号分隔,"Old table names, comma-separated"
+"归档后缀，缺省 Ymd","Archive suffix, defaults to Ymd"
+"只建 baseline，不归档旧表","Create baseline only, do not archive old tables"
+"跳过实际 schema 指纹校验（仅测试）","Skip actual schema fingerprint validation (testing only)"
+"执行 RSSE release：快照 → expand → transform → contract → commit","Execute an RSSE release: snapshot → expand → transform → contract → commit"
+release_id（必填）,"release_id (required)"
+只处理指定模块，逗号分隔,"Process only the specified modules, comma-separated"
+"release manifest JSON 文件路径","release manifest JSON file path"
+"manifest 签名（非 baseline 必填）","Manifest signature (required for non-baseline)"
+"输出格式：text（默认）或 json","Output format: text (default) or json"
+"只读查看 RSSE release、checkpoint、scope 与 table owner 状态","Inspect RSSE release, checkpoint, scope, and table owner status in read-only mode"
+"指定 release_id，缺省显示最新 release","Specify a release_id; defaults to showing the latest release"
+"生成当前代码的 RSSE SchemaManifest","Generate the RSSE SchemaManifest for the current code"
+只生成指定模块，逗号分隔,"Generate only the specified modules, comma-separated"
+"从实际库生成 baseline manifest（cutover 用）","Generate baseline manifest from actual database (for cutover)"
+"写入文件；缺省输出到 stdout","Write to file; outputs to stdout by default"
+"回滚 RSSE release 到目标版本（L2 快照恢复）","Roll back an RSSE release to the target version (L2 snapshot restore)"
+"当前 release_id（必填）","Current release_id (required)"
+"目标 release_id（必填）","Target release_id (required)"
+"只读规划 RSSE release 的 expand/transform/contract 变更","Plan RSSE release expand/transform/contract changes in read-only mode"
+只规划指定模块，逗号分隔,"Only plan specified modules, comma-separated"
+"请指定 --job=<job_id> 或 --pending","Please specify --job=<job_id> or --pending"
+"执行异步 schema 索引任务（默认 CREATE INDEX CONCURRENTLY）。","Run async schema index task (CREATE INDEX CONCURRENTLY by default)."
+"索引任务 ID","Index task ID"
+取下一条待索引任务执行,"Take the next pending indexing task for execution"
+"巡检声明索引的物理状态；--fix 时为漂移项入队修复任务。","Inspects the physical state of declared indexes; with --fix, enqueues repair tasks for drifted items."
+只巡检指定表（逻辑表名）,"Inspect only the specified tables (logical table names)"
+为漂移索引入队修复任务,"Enqueue repair task for drift index"
+"输出 JSON（默认即 JSON）","Output JSON (JSON is the default)"
 "operation_id 长度不能超过 64 字符","operation_id length cannot exceed 64 characters"
 "迁移检查：共 %{count} 个激活模块","Migration check: %{count} active modules total"
 "迁移检查进度 %{i}/%{total} · %{module} · 已用 %{sec}s","Migration check progress %{i}/%{total} · %{module} · elapsed %{sec}s"
@@ -557,8 +557,8 @@ release_id（必填）,release_id（必填）
 数据库迁移备份恢复命令,"Database migration backup restore command"
 "备份记录 ID（恢复单条备份）","Backup record ID (restore single backup)"
 "迁移记录 ID（恢复该迁移的所有备份）","Migration record ID (restore all backups for this migration)"
-"负载超过阈值 %{1}，已取消 %{2}/%{3} 个索引构建并延后重试。","负载超过阈值 %{1}，已取消 %{2}/%{3} 个索引构建并延后重试。"
-"CREATE INDEX CONCURRENTLY 不能在事务中执行","CREATE INDEX CONCURRENTLY 不能在事务中执行"
+"负载超过阈值 %{1}，已取消 %{2}/%{3} 个索引构建并延后重试。","Load exceeded threshold %{1}; canceled %{2}/%{3} index builds and postponed retry."
+"CREATE INDEX CONCURRENTLY 不能在事务中执行","CREATE INDEX CONCURRENTLY cannot run inside a transaction"
 "迁移检查 [%{i}/%{total}] %{module}","Migration check [%{i}/%{total}] %{module}"
 "迁移检查完成：共 %{total} · 空闲 %{idle}（无待执行 %{none} / 已执行跳过 %{skip}）· 执行 %{work} 模块 %{migrations} 条 · 游标延后 %{defer} · 失败 %{failed}","Migration check done: %{total} total · idle %{idle} (none pending %{none} / executed skip %{skip}) · run %{work} modules %{migrations} rows · cursor defer %{defer} · failed %{failed}"
 加载数据,"Loading data"

@@ -73,7 +73,7 @@ class ProviderFactory
      * @return ProviderInterface
      * @throws Exception
      */
-    public function getProvider(AiModel $model): ProviderInterface
+    public function getProvider(AiModel|\Weline\Ai\Api\AiModel $model): ProviderInterface
     {
         $modelCode = $model->getModelCode();
         $vendor = strtolower(trim($model->getVendor()));

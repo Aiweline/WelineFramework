@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Agent\Service;
 
 use Weline\Agent\Model\AgentFlow;
+use Weline\Agent\Model\AgentFlowRun;
 use Weline\Agent\Model\AgentRole;
 use Weline\Framework\Manager\ObjectManager;
 
@@ -54,6 +55,29 @@ class FlowCanvasService
         ];
     }
 
+    /**
+     * BUG-271/BUG-294：run_id/flow_id 混淆矫正教学（双技能共用唯一出处）。
+     * 数字恰为已知 run_id 时输出区分教学；否则指明合法发现通道。
+     */
+    public function flowNotFoundMessage(int $flowId): string
+    {
+        try {
+            $rows = (clone ObjectManager::getInstance(AgentFlowRun::class))
+                ->reset()->clearQuery()
+                ->where(AgentFlowRun::schema_fields_RUN_ID, $flowId)
+                ->limit(1)
+                ->select()->fetchArray();
+            $row = is_array($rows[0] ?? null) ? $rows[0] : null;
+            if ($row !== null) {
+                $realFlowId = (int)($row[AgentFlowRun::schema_fields_FLOW_ID] ?? 0);
+                return '流程不存在: ' . $flowId . '。注意：' . $flowId . ' 是运行ID（run_id，属于流程#' . $realFlowId . '）不是流程ID——'
+                    . '查询该运行进度改用 flow_id=' . $realFlowId . ' action=status；要启动新运行也用 flow_id=' . $realFlowId . '。';
+            }
+        } catch (\Throwable) {
+        }
+        return '流程不存在: ' . $flowId . '。先用 flow.canvas(action=list) 发现可用流程拿到正确 flow_id 再重试。';
+    }
+
     /** 新建空画布流程（草稿），供画布会话落点 */
     public function createDraftFlow(string $name, int $projectId = 0): int
     {
@@ -98,7 +122,15 @@ class FlowCanvasService
                     ? trim((string)$node['output_contract'])
                     : FlowLintService::DEFAULT_OUTPUT_CONTRACT,
                 'label' => trim((string)($node['label'] ?? '')),
-                'inspect_interval' => max(0, min(2592000, (int)($node['inspect_interval'] ?? 0))),
+                // 巡检间隔三态（2026-12-05 流程韧性立法）：null=自动（系统默认节奏）、
+                // 显式 0=不巡检、>0=自定义秒数。缺省不得落 0——0 是「显式关闭」语义
+                'inspect_interval' => isset($node['inspect_interval']) && is_numeric($node['inspect_interval'])
+                    ? max(0, min(2592000, (int)$node['inspect_interval'])) : null,
+                // 节点迭代预算（轮，0/null=默认 30，上限 50；FlowRunner 执行端读取）
+                'max_iterations' => isset($node['max_iterations']) && is_numeric($node['max_iterations'])
+                    ? max(0, min(50, (int)$node['max_iterations'])) : null,
+                'requires_input' => !empty($node['requires_input']) ? 1 : 0,
+                'input_prompt' => mb_substr(trim((string)($node['input_prompt'] ?? '')), 0, 500),
                 'x' => isset($node['x']) && is_numeric($node['x']) ? (float)$node['x'] : null,
                 'y' => isset($node['y']) && is_numeric($node['y']) ? (float)$node['y'] : null,
             ];
@@ -109,8 +141,10 @@ class FlowCanvasService
             if (!is_array($edge)) {
                 continue;
             }
-            $from = (string)($edge['from_node_key'] ?? '');
-            $to = (string)($edge['to_node_key'] ?? '');
+            // 兼容化石边键 from/to（前端历史版本写入形态）——读入即归一为
+            // 规范键，避免整边被过滤后误触发按序补链重构非线性图拓扑
+            $from = (string)($edge['from_node_key'] ?? $edge['from'] ?? '');
+            $to = (string)($edge['to_node_key'] ?? $edge['to'] ?? '');
             if (!in_array($from, $validKeys, true) || !in_array($to, $validKeys, true) || $from === $to) {
                 continue;
             }
@@ -124,7 +158,10 @@ class FlowCanvasService
         // 无边时按节点顺序补链（与 postSave 口径一致）
         if ($edges === [] && count($nodes) > 1) {
             for ($i = 0; $i < count($nodes) - 1; $i++) {
-                $edges[] = ['from_node_key' => $nodes[$i]['node_key'], 'to_node_key' => $nodes[$i + 1]['node_key']];
+                // BUG-163 配套：补链边必须带 data_type——缺字段的边二次归一化时被
+                // 上方循环补默认值，输出不再等于输入，归一化幂等性破损
+                //（净态零变化比对永不命中，autosave 版本膨胀死灰复燃）
+                $edges[] = ['from_node_key' => $nodes[$i]['node_key'], 'to_node_key' => $nodes[$i + 1]['node_key'], 'data_type' => 'text'];
             }
         }
         return ['nodes' => $nodes, 'edges' => $edges];
@@ -223,8 +260,9 @@ class FlowCanvasService
             $label = trim((string)($n['label'] ?? ''));
             $title = $label !== '' ? $label : ($type === 'flow' ? '子流程' : $roleTxt);
             $contract = mb_substr((string)($n['output_contract'] ?? ''), 0, 80);
-            $lines[] = sprintf('%d. %s%s %s [%s] 契约:%s',
-                $i + 1, $key, $mark, $title, $roleTxt, $contract);
+            $needInput = !empty($n['requires_input']) ? ' ⚠需输入' : '';
+            $lines[] = sprintf('%d. %s%s %s [%s] 契约:%s%s',
+                $i + 1, $key, $mark, $title, $roleTxt, $contract, $needInput);
         }
         if ($edges !== []) {
             $lines[] = '连线：' . implode(' → ', array_map(
@@ -251,7 +289,8 @@ class FlowCanvasService
             $roles = $this->roleCatalog();
             $out = ['节点详情 ' . $nodeKey . '：'];
             foreach (['node_type', 'role_id', 'flow_id', 'agent_code', 'model_code', 'label',
-                      'prompt_override', 'output_contract', 'inspect_interval', 'x', 'y'] as $f) {
+                      'prompt_override', 'output_contract', 'inspect_interval', 'max_iterations',
+                      'requires_input', 'input_prompt', 'x', 'y'] as $f) {
                 $v = $n[$f] ?? null;
                 if ($v === null || $v === '') {
                     continue;
@@ -262,9 +301,12 @@ class FlowCanvasService
                 if ($f === 'prompt_override' || $f === 'output_contract') {
                     $v = mb_substr((string)$v, 0, 600);
                 }
+                if ($f === 'requires_input') {
+                    $v = !empty($v) ? '1（启动前需向用户收集 input_prompt 描述的信息）' : '0';
+                }
                 $out[] = "  {$f}: {$v}";
             }
-            $out[] = '可修改字段（patch ops.update_node.fields）：label/role_id/flow_id/node_type/agent_code/model_code/prompt_override/output_contract/inspect_interval';
+            $out[] = '可修改字段（patch ops.update_node.fields）：label/role_id/flow_id/node_type/agent_code/model_code/prompt_override/output_contract/inspect_interval/max_iterations/requires_input/input_prompt';
             return implode("\n", $out);
         }
         return '节点不存在：' . $nodeKey;
@@ -289,14 +331,201 @@ class FlowCanvasService
         ][$mode] ?? ('模式：' . $mode);
 
         $ctx = "【流程画布会话】{$modeText}\n"
-            . $this->overview($flow, $mode === self::MODE_TASK ? null : $scope) . "\n"
-            . '修改画布统一走 flow.canvas 工具（patch ops），不要口头描述改动代替实际调用。';
+            . $this->overview($flow, $mode === self::MODE_TASK ? null : $scope) . "\n";
+        if ($mode === self::MODE_TASK && $nodeKey !== '') {
+            // 角色对话设计修复（2026-11-26 用户指出）：角色必须知道自己这一环
+            // 的运行状态、下游节点在干嘛、派出/收到的工单态势，否则对话脱离实际
+            $ctx .= $this->runtimeStateSection($flow, $nodeKey) . "\n";
+        }
+        $ctx .= '修改画布统一走 flow.canvas 工具（patch ops），不要口头描述改动代替实际调用。';
         return $ctx;
     }
 
     /**
+     * task 模式运行态势注入：本环节点状态 + 全链各节点实时状态 + 角色相关工单。
+     * 数据来自最近一次运行（活跃则实时，终态则为最近结果）；无运行时明确说明，不伪造。
+     */
+    public function runtimeStateSection(array $flow, string $nodeKey): string
+    {
+        try {
+            return $this->buildRuntimeStateSection($flow, $nodeKey);
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private function buildRuntimeStateSection(array $flow, string $nodeKey): string
+    {
+        $flowId = (int)($flow['flow_id'] ?? 0);
+        if ($flowId <= 0) {
+            return '';
+        }
+        $lines = [];
+        $lines[] = '【运行态势·实时注入】以下是流程最近一次运行的真实状态，回答用户时必须以此为准，禁止凭印象编造进度。';
+
+        // 最近一次运行
+        $runRows = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentFlowRun::class))
+            ->reset()->clearQuery()
+            ->where(\Weline\Agent\Model\AgentFlowRun::schema_fields_FLOW_ID, $flowId)
+            ->order(\Weline\Agent\Model\AgentFlowRun::schema_fields_RUN_ID, 'DESC')
+            ->limit(1)
+            ->select()->fetchArray();
+        $runRow = is_array($runRows) ? array_values($runRows) : [];
+        if ($runRow === [] || !is_array($runRow[0] ?? null) || (int)($runRow[0][\Weline\Agent\Model\AgentFlowRun::schema_fields_RUN_ID] ?? 0) <= 0) {
+            $lines[] = '本流程还没有任何运行记录。';
+        } else {
+            $r = $runRow[0];
+            $runId = (int)$r[\Weline\Agent\Model\AgentFlowRun::schema_fields_RUN_ID];
+            $runStatus = (string)$r[\Weline\Agent\Model\AgentFlowRun::schema_fields_STATUS];
+            $started = (int)($r['created_time'] ?? 0);
+            $age = $started > 0 ? max(0, time() - $started) : 0;
+            $lines[] = '运行 #' . $runId . ' 状态=' . $runStatus . '，启动于 ' . $this->fmtAge($age) . '前。';
+
+            // 节点状态表（按 graph 顺序，标注本环/上下游关系）
+            $nrRows = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentFlowNodeRun::class))
+                ->reset()->clearQuery()
+                ->where(\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_RUN_ID, $runId)
+                ->order(\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_NODE_RUN_ID, 'ASC')
+                ->select()->fetchArray();
+            $nrRows = is_array($nrRows) ? $nrRows : [];
+            $byKey = [];
+            foreach ($nrRows as $row) {
+                $byKey[(string)($row[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_NODE_KEY] ?? '')] = $row;
+            }
+
+            $scopeDown = $this->scopeKeys($flow['graph'], $nodeKey) ?: [];
+            $now = time();
+            $lines[] = '全链状态（★=你这一环 ↓=你的下游）：';
+            foreach ((array)($flow['graph']['nodes'] ?? []) as $n) {
+                $key = (string)($n['node_key'] ?? '');
+                $label = trim((string)($n['label'] ?? '')) !== '' ? trim((string)$n['label']) : $key;
+                $mark = $key === $nodeKey ? '★' : (in_array($key, $scopeDown, true) && $key !== $nodeKey ? '↓' : '·');
+                $row = $byKey[$key] ?? null;
+                if ($row === null) {
+                    $lines[] = sprintf('  %s %s（%s）：未执行/排队中', $mark, $label, $key);
+                    continue;
+                }
+                $st = (string)($row[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_STATUS] ?? '');
+                $stTime = (int)($row[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_STARTED_TIME] ?? 0);
+                $finTime = (int)($row[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_FINISHED_TIME] ?? 0);
+                $dur = $stTime > 0 ? (($finTime > 0 ? $finTime : $now) - $stTime) : 0;
+                $piece = sprintf('  %s %s（%s）：%s，耗时 %s', $mark, $label, $key, $st, $this->fmtAge(max(0, $dur)));
+                $out = trim((string)($row[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_OUTPUT] ?? ''));
+                if ($out !== '' && in_array($st, ['done', 'failed'], true)) {
+                    $piece .= '；产出/结果：' . mb_substr(preg_replace('/\s+/u', ' ', $out), 0, 120);
+                }
+                $lines[] = $piece;
+            }
+
+            // 本环详情：输入（任务）摘要
+            $selfRow = $byKey[$nodeKey] ?? null;
+            if ($selfRow !== null) {
+                $inSum = trim((string)($selfRow[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_INPUT_SUMMARY] ?? ''));
+                if ($inSum !== '') {
+                    $lines[] = '你这一环收到的任务输入（摘要）：' . mb_substr(preg_replace('/\s+/u', ' ', $inSum), 0, 200);
+                }
+            }
+        }
+
+        // 角色工单态势：本节点角色相关的未结工单 + 近 24h 失败单
+        $roleId = 0;
+        foreach ((array)($flow['graph']['nodes'] ?? []) as $n) {
+            if ((string)($n['node_key'] ?? '') === $nodeKey) {
+                $roleId = (int)($n['role_id'] ?? 0);
+                break;
+            }
+        }
+        if ($roleId > 0) {
+            $lines[] = $this->ticketLines($roleId);
+        }
+        return implode("\n", array_filter($lines, static fn($l) => $l !== ''));
+    }
+
+    /** 角色相关工单行：未结（派出+收到）与近 24h 失败/卡死 */
+    private function ticketLines(int $roleId): string
+    {
+        try {
+            $open = ['queued', 'running', 'awaiting_approval'];
+            $rows = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentTask::class))
+                ->reset()->clearQuery()
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_ASSIGNEE_ROLE_ID, $roleId)
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_STATUS, $open, 'IN')
+                ->order(\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID, 'DESC')
+                ->limit(6)
+                ->select()->fetchArray();
+            $rows = is_array($rows) ? $rows : [];
+            // 派出的未结工单（created_by 本角色）
+            $rows2 = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentTask::class))
+                ->reset()->clearQuery()
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_CREATED_BY_ID, $roleId)
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_STATUS, $open, 'IN')
+                ->order(\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID, 'DESC')
+                ->limit(6)
+                ->select()->fetchArray();
+            $rows2 = is_array($rows2) ? $rows2 : [];
+            // 近 24h 失败单，暴露卡死没人管的执行失败
+            $rows3 = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentTask::class))
+                ->reset()->clearQuery()
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_ASSIGNEE_ROLE_ID, $roleId)
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_STATUS, ['failed'], 'IN')
+                ->where(\Weline\Agent\Model\AgentTask::schema_fields_CREATED_TIME, time() - 86400, '>')
+                ->order(\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID, 'DESC')
+                ->limit(4)
+                ->select()->fetchArray();
+            $rows3 = is_array($rows3) ? $rows3 : [];
+
+            $out = [];
+            $now = time();
+            $fmt = static function (array $row, string $dir) use ($now): string {
+                $id = (int)($row[\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID] ?? 0);
+                $st = (string)($row[\Weline\Agent\Model\AgentTask::schema_fields_STATUS] ?? '');
+                $ct = (int)($row[\Weline\Agent\Model\AgentTask::schema_fields_CREATED_TIME] ?? 0);
+                $age = $ct > 0 ? max(0, $now - $ct) : 0;
+                $p = trim((string)($row[\Weline\Agent\Model\AgentTask::schema_fields_PROMPT] ?? ''));
+                $p = mb_substr(preg_replace('/\s+/u', ' ', $p), 0, 60);
+                return '#' . $id . '（' . $dir . '，' . $st . '，' . sprintf('%d分钟前', (int)floor($age / 60)) . '）' . $p;
+            };
+            foreach ($rows as $row) {
+                if (is_array($row) && (int)($row[\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID] ?? 0) > 0) {
+                    $out[] = '  收到待处理 ' . $fmt($row, '交办给你');
+                }
+            }
+            foreach ($rows2 as $row) {
+                if (is_array($row) && (int)($row[\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID] ?? 0) > 0) {
+                    $ar = (int)($row[\Weline\Agent\Model\AgentTask::schema_fields_ASSIGNEE_ROLE_ID] ?? 0);
+                    if ($ar !== $roleId) {
+                        $out[] = '  派出未结 ' . $fmt($row, '你派出');
+                    }
+                }
+            }
+            foreach ($rows3 as $row) {
+                if (is_array($row) && (int)($row[\Weline\Agent\Model\AgentTask::schema_fields_TASK_ID] ?? 0) > 0) {
+                    $out[] = '  失败单 ' . $fmt($row, '失败');
+                }
+            }
+            if ($out === []) {
+                return '【工单态势】当前没有与你相关的未结/失败工单。';
+            }
+            return "【工单态势】与你相关的工单（回答前先正视这些，特别是失败/卡死单）：\n" . implode("\n", array_slice($out, 0, 10));
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private function fmtAge(int $seconds): string
+    {
+        if ($seconds < 90) {
+            return $seconds . ' 秒';
+        }
+        if ($seconds < 5400) {
+            return floor($seconds / 60) . ' 分钟';
+        }
+        return round($seconds / 3600, 1) . ' 小时';
+    }
+
+    /**
      * 应用结构化补丁。ops 支持：
-     *  - add_node {after?, node:{node_type,role_id|flow_id,label,prompt_override,output_contract,inspect_interval,agent_code,model_code}}
+     *  - add_node {after?, node:{node_type,role_id|flow_id,label,prompt_override,output_contract,inspect_interval,max_iterations,agent_code,model_code}}
      *  - update_node {node_key, fields:{...}}
      *  - delete_node {node_key}
      *  - move_node {node_key, after}（after=null 移到最前）
@@ -308,7 +537,8 @@ class FlowCanvasService
     {
         $flow = $this->loadFlow($flowId);
         if ($flow === null) {
-            return ['ok' => false, 'msg' => '流程不存在'];
+            // BUG-294：写路径同样给 run_id 混淆教学（该出口喂给 flow.canvas 写操作）
+            return ['ok' => false, 'msg' => $this->flowNotFoundMessage($flowId)];
         }
         if ($ops === [] || count($ops) > self::MAX_OPS) {
             return ['ok' => false, 'msg' => 'ops 为空或超过 ' . self::MAX_OPS . ' 条'];
@@ -317,6 +547,7 @@ class FlowCanvasService
         $graph = $flow['graph'];
         $nodes = (array)$graph['nodes'];
         $edges = (array)$graph['edges'];
+        $ops = $this->presignBatchNodeKeys($ops, $nodes);
         $roles = $this->roleCatalog();
         $changes = [];
 
@@ -403,6 +634,61 @@ class FlowCanvasService
 
     /* ---------------- ops 实现 ---------------- */
 
+    /**
+     * BUG-334（2026-12-03 R209）：同批 add_node 缺省 node_key 预签序键 n1/n2/...
+     *
+     * 病灶实证（sess2725 用户「建一个两节点流程」iteration-cap 全灭）：模型的自然
+     * 命名先验就是 n1/n2——ops[0] 不给 key（系统原生成 node_xxxxxxxx 随机 key），
+     * ops[1] 天真 after=n1 引用必炸「after 节点不存在」，教学化错误也没救回模型
+     * （重试回归畸形缺 ops 三连）。批量执行顺序应用语义下，同批引用前序新建节点
+     * 是唯一自然用法，随机 key 等于结构性拒绝服务。
+     *
+     * 立法：add_node 不显式给 key 时按 op 位置预签 n{opIdx+1}（与画布既有 key、
+     * 同批显式 key、同批已签 key 冲突则沿数值递增避让）——序键与模型先验同构，
+     * after=n1/edge 引用同批节点零教学零重写自然命中。显式 key 契约完全不变。
+     *
+     * @param array<int,mixed> $ops
+     * @param array<int,array<string,mixed>> $nodes 当前画布节点
+     * @return array<int,mixed>
+     */
+    private function presignBatchNodeKeys(array $ops, array $nodes): array
+    {
+        $taken = [];
+        foreach ($nodes as $n) {
+            $k = trim((string)($n['node_key'] ?? ''));
+            if ($k !== '') {
+                $taken[$k] = true;
+            }
+        }
+        foreach ($ops as $op) {
+            if (is_array($op) && ($op['action'] ?? '') === 'add_node') {
+                $k = trim((string)($op['node']['node_key'] ?? ''));
+                if ($k !== '') {
+                    $taken[$k] = true;
+                }
+            }
+        }
+        foreach ($ops as $idx => $op) {
+            if (!is_array($op) || ($op['action'] ?? '') !== 'add_node') {
+                continue;
+            }
+            $node = is_array($op['node'] ?? null) ? $op['node'] : [];
+            if (trim((string)($node['node_key'] ?? '')) !== '') {
+                continue;
+            }
+            $n = $idx + 1;
+            do {
+                $key = 'n' . $n;
+                $n++;
+            } while (isset($taken[$key]));
+            $taken[$key] = true;
+            $node['node_key'] = $key;
+            $op['node'] = $node;
+            $ops[$idx] = $op;
+        }
+        return $ops;
+    }
+
     private function findNodeIdx(array $nodes, string $key): int
     {
         foreach ($nodes as $i => $n) {
@@ -435,6 +721,8 @@ class FlowCanvasService
         }
         $key = trim((string)($node['node_key'] ?? ''));
         if ($key === '') {
+            // BUG-334：常规路径已被 presignBatchNodeKeys 预签序键（n1/n2/...），
+            // 此随机兜底仅防御直接调用 opAddNode 的非标准路径。
             $key = 'node_' . substr(md5((string)microtime(true) . random_int(0, 9999)), 0, 8);
         }
         if ($this->findNodeIdx($nodes, $key) >= 0) {
@@ -463,7 +751,11 @@ class FlowCanvasService
         } elseif ($after !== '') {
             $ai = $this->findNodeIdx($nodes, $after);
             if ($ai < 0) {
-                return ['ok' => false, 'msg' => "after 节点 {$after} 不存在"];
+                // BUG-311（2026-12-03）+ BUG-334（2026-12-03）：教学化错误更新为序键契约——
+                // 同批 add_node 不显式给 key 时已按 op 位置预签 n1/n2/...（presignBatchNodeKeys），
+                // 走到这里说明引用的 key 既不在画布也不在任何 add_node 的序键/显式键覆盖范围，
+                // 属于真正幻觉引用（如引用超出本批序位或不存在的既有节点）。
+                return ['ok' => false, 'msg' => "after 节点 {$after} 不存在。链式引用规则：①引用同批新增节点用其序键 n1/n2/...（按 ops 顺序）或显式 node.node_key；②引用既有节点用画布已有 key；③省略 after 则节点按 ops 数组顺序自动串链。当前已有节点 key：" . implode(', ', array_map(fn($n) => (string)($n['node_key'] ?? '?'), $nodes))];
             }
             if (!$this->inScope($scope, $after)) {
                 return ['ok' => false, 'msg' => "after 节点 {$after} 不在可修改范围内"];
@@ -495,7 +787,13 @@ class FlowCanvasService
             'output_contract' => trim((string)($node['output_contract'] ?? '')) !== ''
                 ? trim((string)$node['output_contract']) : FlowLintService::DEFAULT_OUTPUT_CONTRACT,
             'label' => trim((string)($node['label'] ?? '')),
-            'inspect_interval' => max(0, min(2592000, (int)($node['inspect_interval'] ?? 0))),
+            // 三态同 normalizeGraphShape：缺省 null=自动巡检节奏
+            'inspect_interval' => isset($node['inspect_interval']) && is_numeric($node['inspect_interval'])
+                ? max(0, min(2592000, (int)$node['inspect_interval'])) : null,
+            'max_iterations' => isset($node['max_iterations']) && is_numeric($node['max_iterations'])
+                ? max(0, min(50, (int)$node['max_iterations'])) : null,
+            'requires_input' => !empty($node['requires_input']) ? 1 : 0,
+            'input_prompt' => mb_substr(trim((string)($node['input_prompt'] ?? '')), 0, 500),
             'x' => null, 'y' => null,
         ];
         array_splice($nodes, $insertIdx, 0, [$newNode]);
@@ -532,7 +830,8 @@ class FlowCanvasService
         }
         $fields = is_array($op['fields'] ?? null) ? $op['fields'] : [];
         $allowed = ['label', 'role_id', 'flow_id', 'node_type', 'agent_code', 'model_code',
-                    'prompt_override', 'output_contract', 'inspect_interval'];
+                    'prompt_override', 'output_contract', 'inspect_interval', 'max_iterations',
+                    'requires_input', 'input_prompt'];
         $n = $nodes[$idx];
         foreach ($fields as $f => $v) {
             if (!in_array($f, $allowed, true)) {
@@ -559,7 +858,17 @@ class FlowCanvasService
                 $v = $v === 'flow' ? 'flow' : 'role';
             }
             if ($f === 'inspect_interval') {
-                $v = max(0, min(2592000, (int)$v));
+                // 三态：null/空串=自动（删键语义），数值按秒 clamp
+                $v = ($v === null || $v === '') ? null : max(0, min(2592000, (int)$v));
+            }
+            if ($f === 'max_iterations') {
+                $v = ($v === null || $v === '') ? null : max(0, min(50, (int)$v));
+            }
+            if ($f === 'requires_input') {
+                $v = !empty($v) ? 1 : 0;
+            }
+            if ($f === 'input_prompt') {
+                $v = mb_substr(trim((string)$v), 0, 500);
             }
             $n[$f] = is_string($v) ? trim($v) : $v;
         }
@@ -633,7 +942,7 @@ class FlowCanvasService
         } else {
             $ai = $this->findNodeIdx($nodes, $after);
             if ($ai < 0) {
-                return ['ok' => false, 'msg' => "after 节点 {$after} 不存在"];
+                return ['ok' => false, 'msg' => "after 节点 {$after} 不存在。当前已有节点 key：" . implode(', ', array_map(fn($n) => (string)($n['node_key'] ?? '?'), $nodes))];
             }
             if (!$this->inScope($scope, $after)) {
                 return ['ok' => false, 'msg' => "after 节点 {$after} 不在可修改范围内"];

@@ -45,6 +45,18 @@ class Compiler implements \Weline\Framework\Event\ObserverInterface
                     // 清空文件后重新写入，确保没有旧内容残留
                     file_put_contents($path, '', LOCK_EX);
                     file_put_contents($path, $content, LOCK_EX);
+                    // BUG-186（2026-12-01 R90）：后台编译产出与前台同型——必须即刷 FPC 静态
+                    // 镜像。nginx try_files 命中镜像即永不回源，不重发则任何重编译后的
+                    // 新注册内容被旧叶 immutable 永生（实证：server-monitor monitor1/2 版本
+                    // 串断层，浏览器 no-store 都救不回）。前台侧同修复见 BUG-166。
+                    try {
+                        \Weline\Framework\Http\Fpc\FpcStaticDiskStore::republishFromFileOnAllHosts(
+                            '/Weline/Backend/view/statics/base/weline.modules.js',
+                            $path
+                        );
+                    } catch (\Throwable) {
+                        // 镜像刷新 best-effort：失败不阻断编译主流程（下次 origin 命中自愈）
+                    }
                     break;
                 default:
             endswitch;

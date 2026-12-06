@@ -46,7 +46,11 @@ final class MiniCartAsyncShellContractTest extends TestCase
     public function testScriptMountsShellByVersionedLocalCache(): void
     {
         $js = $this->jsSource();
-        self::assertStringContainsString("var shellCachePrefix = 'weline.mini-cart.shell.v1:';", $js);
+        // v3：v1 无语言前缀毒键 + v2 空网站段 scope 退化（与 v1 同形跨站共享）两代污染一次性失效。
+        self::assertStringContainsString("var shellCachePrefix = 'weline.mini-cart.shell.v3:';", $js);
+        // scope 必须兜底 host：website id 在前台配置三个层级都可能不下发（实测），
+        // 退化成空段就会与历史毒化键同形。
+        self::assertStringContainsString('window.location && window.location.host', $js);
         self::assertStringContainsString('function mountShell(root)', $js);
         self::assertStringContainsString("var base = '/theme/frontend/widget/shell';", $js);
         self::assertStringContainsString('data-mini-cart-shell-version', $js);
@@ -57,6 +61,26 @@ final class MiniCartAsyncShellContractTest extends TestCase
         self::assertStringContainsString('pruneShellCache(scope, key);', $js);
         // 壳未挂载时先取壳再开抽屉。
         self::assertStringContainsString('data-mini-cart-shell-pending', $js);
+    }
+
+    /**
+     * 语言前缀契约：壳按请求路径语言渲染，无语言前缀的请求一律出默认语言壳。
+     * 端点必须由 SSR 经 w_url 下发（与 FragmentRegionProvider::localizedEndpoint 同链），
+     * js 首选读挂载点属性；window.Weline.Url.resolve 在前台不存在，不得再依赖它。
+     */
+    public function testShellEndpointCarriesLocalePrefix(): void
+    {
+        $src = $this->templateSource();
+        self::assertStringContainsString("w_url('/theme/frontend/widget/shell')", $src);
+        self::assertStringContainsString('data-mini-cart-shell-endpoint', $src);
+
+        $js = $this->jsSource();
+        self::assertStringContainsString("data-mini-cart-shell-endpoint", $js);
+        self::assertStringContainsString('function shellEndpointUrl(root, version)', $js);
+        self::assertStringContainsString('shellEndpointUrl(root, version)', $js);
+        // 前台不存在该 API：禁止回到「调用 Weline.Url.resolve 解析端点」这条死路
+        //（注释里可以提及它作为历史教训，但不得再出现调用形态）。
+        self::assertStringNotContainsString('window.Weline.Url.resolve(', $js);
     }
 
     /**

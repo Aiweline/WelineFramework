@@ -1,0 +1,490 @@
+# weline-opc 技能目录（权威 · 调度只认本表 + role-tree）
+# 重写 2026-11-27：能力全部内嵌 capabilities/ tools/，不再依赖外链独立技能（原死链已清）
+# status:
+#   core     — 默认展开进任务单
+#   optional — 按需/有密钥/用户点名
+#   alias    — 不重复派单，路由到 primary
+#   meta     — 维护技能包用，不进运营树
+#   out      — 已装但不纳入 OPC
+# path 字段：相对 weline-opc 根的实际目录（capabilities/<domain>/<id> 或 tools/<id>）
+version: 6
+updated: 2026-11-27
+policy:
+  evidence: evidence-real-web.md
+  no_fabricated_data: true
+  prefer_solopreneur_variant_when_overlap: true
+
+catalog:
+  # —— 调度本身 ——
+  - id: weline-opc
+    status: core
+    role: OPC
+    path: .
+    note: 总调度，不替代叶子
+
+  # —— 系统流程模板（接入层 · 组织/项目从模板继承自己的流程）——
+  - id: flow-template
+    status: core
+    role: R_flow_architect
+    path: capabilities/flow-template
+    when: 新建流程 / 流程模板 / 继承模板 / 流程接入 / 给这站/这组织配流程 / 推荐用哪套流程 / 复制流程改成自己的
+    note: >
+      ★系统流程模板引擎：内置 6 套系统模板（references/flow-templates/*.tpl.yaml），三级继承 system→org→project。
+      三种入口：推荐继承（读画像/money-model 给 top-3）/ 手动选模板 / 从零（_base）。物化成 sites/<domain>/flows/<id>.yaml
+      （只写声明不跑、不自动排程）。脚本 capabilities/flow-template/scripts/flow_template.rb（list/show/recommend/validate/instantiate）。
+    refs: [references/flow-templates/README.md, capabilities/flow-template/references/template-schema.md]
+
+  # —— 站点自动运营（每日定时 · 建自动化）——
+  - id: opc-site-autopilot
+    status: core
+    role: OPC
+    path: capabilities/opc-site-autopilot
+    when: 运营某个站点 / 自动运营 <站点> / 每天更新 N 篇博客 / 建每日运营定时任务
+    note: 站点自动运营定时任务创建器；定义 site-daily-ops 每日跑法。建完仍由 weline-opc 调度。
+
+  # —— OBC 业务项目经理 ——
+  - id: obc-project-manager
+    status: core
+    role: R_obc_pm
+    path: capabilities/obc-project-manager
+    when: OBC经理 / 整理需求给工程 / 跟进某站开发 / 双层验收
+    note: 业务侧 PM；产出 eng handoff；不替代工程 Team:项目经理:。
+
+  # —— 公司底座 ——
+  - id: solopreneur-context
+    status: core
+    role: R0_context
+    path: capabilities/decision/solopreneur-context
+  - id: archive
+    status: core
+    role: R12_archive
+    path: tools/archive
+  - id: local-vault
+    status: core
+    roles: [R12_archive, R2_verify]
+    path: tools/local-vault
+  - id: firecrawl-parse
+    status: optional
+    role: R12_archive
+    path: tools/firecrawl-parse
+    note: PDF/Office→md 入库时用
+
+  # —— 情报 ——
+  - id: firecrawl-search
+    status: core
+    roles: [R1_research, R_domain_explore, R_supervisor]
+    path: tools/firecrawl-search
+    default_args: "--sources web"
+  - id: firecrawl-scrape
+    status: core
+    roles: [R1_research, R_domain_explore, R_supervisor]
+    path: tools/firecrawl-scrape
+  - id: firecrawl-map
+    status: optional
+    role: R1_research
+    path: tools/firecrawl-map
+  - id: firecrawl-monitor
+    status: optional
+    role: R1_research
+    path: tools/firecrawl-monitor
+    note: 周运营盯竞对页变更；勿每票默认开
+  - id: analyst-research
+    status: core
+    role: R1_research
+    path: capabilities/decision/analyst-research
+  - id: verifying
+    status: core
+    roles: [R2_verify, R_domain_explore, R_supervisor]
+    path: tools/verifying
+  - id: internet-money-domain-explore
+    status: core
+    role: R_domain_explore
+    path: capabilities/research/internet-money-domain-explore
+    when: 不知道做什么 / 开域赚钱路子
+  - id: requesthunt
+    status: optional
+    role: R3_demand
+    path: capabilities/research/requesthunt
+    requires_key: true
+  - id: reddit
+    status: optional
+    role: R3_demand
+    path: capabilities/research/reddit
+  - id: twitter
+    status: optional
+    role: R3_demand
+    path: capabilities/research/twitter
+    requires_key: true
+  - id: producthunt
+    status: optional
+    role: R3_demand
+    path: capabilities/research/producthunt
+    requires_key: true
+  - id: competitor-analysis
+    status: optional
+    role: R6_seo
+    path: capabilities/research/competitor-analysis
+    when: 竞品 SERP / 竞品内容差距
+  - id: last30days
+    status: optional
+    role: R_data
+    path: capabilities/research/last30days
+    when: 决策前近 30 天舆情 / 社区与竞品近况
+
+  # —— 舆情监控（R_social_listen）——
+  - id: social-listening
+    status: core
+    role: R_social_listen
+    path: capabilities/social
+    when: 舆情 / 舆情监控 / 口碑 / 品牌提及 / 社交监听
+    note: >
+      原独立 social 技能（listening）能力已并入 capabilities/social 领域。
+      舆情聆听用 social 领域的 community-management + audience-research + crisis-and-moderation；
+      写文案用 content/copywriter。
+  - id: public-relations
+    status: optional
+    role: R_social_listen
+    path: capabilities/marketing/public-relations
+    when: 舆情危机 / 负面扩散 / 回应口径 / 危机公关
+
+  # —— 决策（赚钱闸门）——
+  - id: monetization-strategy
+    status: core
+    role: R_decision
+    path: capabilities/marketing/monetization-strategy
+  - id: business-model
+    status: core
+    role: R_decision
+    path: capabilities/decision/business-model
+  - id: before-you-build
+    status: core
+    role: R_decision
+    path: capabilities/decision/before-you-build
+  - id: pricing
+    status: core
+    role: R_decision
+    path: capabilities/marketing/pricing
+    note: 一人公司定价主技能（pricing-strategy 已并入此）
+  - id: paywalls
+    status: optional
+    role: R_decision
+    path: capabilities/marketing/paywalls
+    note: 应用内付费墙；网站结账页优先 saas-landing-page
+  - id: decision-playbook
+    status: core
+    role: R_decision
+    path: capabilities/decision/decision-playbook
+  - id: strategic-review
+    status: optional
+    role: R_decision
+    path: capabilities/decision/strategic-review
+    note: 重大选项才开，避免每轮重型对抗
+  - id: red-team
+    status: optional
+    role: R_decision
+    path: capabilities/decision/red-team
+    when: 批准前攻击成形方案 / 红队 / premortem / 找承重墙假设；≥500元或≥3天投入或不可逆动作强制
+    note: 与 strategic-review 互补（review 决策前选对，red-team 选定后往死里打）；攻击者≠方案作者
+
+  # —— 产品 / 站 / 增长 ——
+  - id: gtm-saas
+    status: core
+    role: R4_product
+    path: capabilities/marketing/gtm-saas
+  - id: solo
+    status: core
+    roles: [R4_product, R11_ops, R8_growth]
+    path: capabilities/decision/solo
+    note: 按子命令拆用途；R4→offer/onboard；R8→leads/audience/revenue；R11→support/books/tax/time
+  - id: website-audit
+    status: core
+    role: R5_site
+    path: capabilities/marketing/website-audit
+  - id: saas-landing-page
+    status: core
+    role: R5_site
+    path: capabilities/marketing/saas-landing-page
+
+  # —— SEO 领域（capabilities/seo/）——
+  - id: seo-site-profiler
+    status: core
+    role: R6_seo
+    path: capabilities/seo/site-profiler
+    note: 站点画像+业务类型探测（核心入口）
+  - id: seo-inventory
+    status: core
+    role: R6_seo
+    path: capabilities/seo/inventory
+    note: 全站 URL+页面盘点
+  - id: seo-keyword-miner
+    status: core
+    role: R6_seo
+    path: capabilities/seo/keyword-miner
+    note: 词库引擎（ex seo-geo）：autocomplete/SERP/PAA/GSC 挖词、意图聚类、优先级
+  - id: seo-content-planner
+    status: core
+    role: R6_seo
+    path: capabilities/seo/content-planner
+    note: 从词库产出排产单
+  - id: seo-technical-doctor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/technical-doctor
+    when: 抓取·索引·CWV·canonical·hreflang 深挖
+  - id: seo-onpage-doctor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/onpage-doctor
+    when: 单页 title/meta/H结构/图/内链
+  - id: seo-schema-doctor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/schema-doctor
+    when: JSON-LD 检测+生成
+  - id: seo-backlinks-doctor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/backlinks-doctor
+    when: 外链画像+毒性+缺口+建设路径（含原 offsite-signal-analyzer/backlink）
+  - id: seo-geo-doctor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/geo-doctor
+    when: AI Overview / LLM citability / GEO 优化
+  - id: seo-programmatic
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/programmatic
+    when: 程序化 SEO 批量页面（慎薄内容）
+  - id: seo-verifier
+    status: core
+    role: R6_seo
+    path: capabilities/seo/verifier
+    note: 词库覆盖断言 + schema 机器断言（机器判定）
+  - id: seo-drift-watcher
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/drift-watcher
+    note: baseline diff，SEO 回归检测
+  - id: seo-ops-reporter
+    status: core
+    role: R6_seo
+    path: capabilities/seo/ops-reporter
+    note: 周/月复盘（融合 GSC+词库+drift+社媒）
+  - id: seo-competitor-analysis
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/seo-competitor-analysis
+    when: SEO 竞品分析+关键词+反链+内容映射
+  - id: on-page-seo-auditor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/on-page-seo-auditor
+    when: 单页 on-page SEO 审计/排名诊断
+
+  # —— 内容领域（capabilities/content/）——
+  - id: blog-writer
+    status: core
+    role: R7_content
+    path: capabilities/content/blog-writer
+    note: 博客生产全流程（选题→写作→配图→发布）
+  - id: copywriter
+    status: core
+    role: R7_content
+    path: capabilities/content/copywriter
+    note: 营销文案/落地页（原 copywriting/content-writer 能力并入）
+  - id: seo-writer
+    status: core
+    role: R7_content
+    path: capabilities/content/seo-writer
+    note: SEO 正文长文（与 copywriter 勿双派同 URL）
+  - id: content-strategist
+    status: core
+    role: R7_content
+    path: capabilities/content/strategist
+    note: 内容策略（原 content-strategy 并入）
+  - id: zh-polish
+    status: optional
+    role: R7_content
+    path: capabilities/content/zh-polish
+    note: 中文写作去 AI 味（原 stop-slop-zh）
+  - id: brief-generator
+    status: optional
+    role: R7_content
+    path: capabilities/content/brief-generator
+    note: 主题简报 HTML
+  - id: wechat-ai-publisher
+    status: optional
+    role: R7_content
+    path: capabilities/content/wechat-ai-publisher
+    note: 微信公众号采集/选题/写作/排版/发布
+
+  # —— 社媒领域（capabilities/social/ 98+ 子能力）——
+  - id: social-domain
+    status: core
+    role: R7_content
+    path: capabilities/social
+    note: >
+      社媒领域入口索引。98+ 子能力按需在内部调度：
+      写作（hook-writer/thread-writer/caption-writer/carousel-writer/short-form-video-script）、
+      日历排期（content-calendar/scheduling-and-queue/batch-content-plan）、
+      改写分发（cross-platform-repurposing/content-recycling）、
+      平台增长（instagram-growth/tiktok-growth/x-growth/linkedin-growth/youtube-long-form）、
+      分析（analytics-and-reporting/social-seo）、
+      品牌（brand-profile/profile-optimization）、
+      视觉（thumbnail-design/quote-cards/infographic-and-data-viz/image-prompt）。
+      详见 capabilities/social/SKILL.md。
+  - id: media-social
+    status: core
+    role: R_social_accounts
+    path: capabilities/social/media-social
+    when: 注册社媒账号 / 开号 / 社媒台账
+  - id: brand-social-account-ops
+    status: optional
+    role: R_social_accounts
+    path: capabilities/social/brand-social-account-ops
+    when: 批量开/配海外社媒账号（CDP+平台 API）
+  - id: ego-browser
+    status: core
+    role: R_social_publish
+    external: true
+    when: 社媒发布 / 任何浏览器操作
+    note: >
+      **唯一浏览器执行通道**（外部 ego-skills symlink，保留独立）。
+      ego_doctor → ego_recall → ego_run → 收口 keep:false。
+      禁 puppeteer/Playwright/headless；禁抢焦点；禁读 Cookie。
+  - id: postiz-publisher
+    status: out
+    role: R_social_publish
+    path: capabilities/social/postiz-publisher
+    note: 2026-11-02 用户明确 Postiz 停用，发布一律 ego-browser。保留目录仅历史，不派单。
+
+  # —— 增长/获客/销售/留存（capabilities/marketing/）——
+  - id: launch-strategy
+    status: core
+    role: R8_growth
+    path: capabilities/marketing/launch-strategy
+  - id: aarrr-website-metrics
+    status: core
+    roles: [R8_growth, R9_sales, R_supervisor]
+    path: capabilities/metrics/aarrr-website-metrics
+    note: 网站 AARRR 台账 + 周实验日志；禁造数
+  - id: marketing-ideas
+    status: optional
+    role: R8_growth
+    path: capabilities/marketing/marketing-ideas
+  - id: marketing-plan
+    status: optional
+    role: R8_growth
+    path: capabilities/marketing/marketing-plan
+    note: 外部 fCMO 风格通用 13 段计划写作技能（吃 ~/marketing-plans/<slug>/）；OPC 内作为「战略叙事咨询」被 plan-orchestrator 调用，消费绑定见其 references/opc-binding.md
+  - id: plan-orchestrator
+    status: core
+    role: R_growth_planner
+    path: capabilities/marketing/plan-orchestrator
+    when: 营销计划 / 增长计划 / 分析画像后做营销计划 / 跑营销计划 / 营销周期 / 增长复盘 / 计划检查
+    note: >
+      ★营销计划编排内核（顶层，不是文案技能）：画像+需求心理+增长词+变现→plan.yaml（增长槽+钱效指标+kill 线）
+      →周任务槽→定期检查→派 ACTOR 真落地→台账回流→调计划。底层技能是它编排的材料
+      （输入材料/动作执行者/可选咨询，见其 references/skill-consumption.md）。挂 workflows/marketing-plan-build.yaml + marketing-cycle.yaml。
+    workflow: [marketing-plan-build, marketing-cycle]
+    playbook: references/playbooks/marketing-plan-operations.md
+  - id: ab-testing
+    status: optional
+    role: R8_growth
+    path: capabilities/marketing/ab-testing
+  - id: community-marketing
+    status: optional
+    role: R8_growth
+    path: capabilities/marketing/community-marketing
+  - id: cold-email
+    status: optional
+    role: R8_growth
+    path: capabilities/marketing/cold-email
+    note: 默认 skipped，除非用户批准外发草稿
+  - id: churn-prevention
+    status: optional
+    role: R8_growth
+    path: capabilities/marketing/churn-prevention
+    note: 有订阅/会员后才开
+  - id: sales-enablement
+    status: core
+    role: R9_sales
+    path: capabilities/marketing/sales-enablement
+  - id: revops
+    status: core
+    role: R9_sales
+    path: capabilities/marketing/revops
+
+  # —— 品牌（capabilities/brand/）——
+  - id: domain-hunter
+    status: optional
+    role: R10_brand
+    path: capabilities/brand/domain-hunter
+  - id: logo-creator
+    status: optional
+    role: R10_brand
+    path: capabilities/brand/logo-creator
+  - id: banner-creator
+    status: optional
+    role: R10_brand
+    path: capabilities/brand/banner-creator
+  - id: nanobanana
+    status: core
+    role: R10_brand
+    path: tools/nanobanana
+    note: 生图底座；由 logo/banner/社媒视觉技能调用，不单独派运营票
+
+  # —— 站级 playbook（迁出台账，不进通用调度）——
+  - id: fcdc-seo-operations
+    status: meta
+    path: ~/.weline-ops/sites/fcdcmotor.com/playbook/fcdc-seo-operations
+    note: FCDC Motor 站级 SEO SOP，已迁入站点台账 playbook；FCDC 站运营时按台账引用
+
+  # —— 不进 OPC 运营树 ——
+  - id: add-new-opc-skill
+    status: meta
+    note: 给 ReScienceLab 开源仓贡献技能用，非运营
+
+dedupe_rules:
+  - "seo 领域内部：整站诊断 seo-site-profiler/technical-doctor；单页 onpage-doctor 或 on-page-seo-auditor；同页不双派"
+  - "seo-keyword-miner 是词库唯一权威引擎（ex seo-geo）；不再存在独立 seo-geo/keyword-research"
+  - "外链 seo-backlinks-doctor 含原 offsite-signal-analyzer/backlink-analyzer；不重复派"
+  - "内容 seo-writer vs copywriter → 同 URL 只派其一"
+  - "marketing-plan vs launch-strategy / gtm-saas → 同战役只派一个主技能"
+  - "plan-orchestrator vs marketing-plan → plan-orchestrator 是内核（产 plan.yaml 真身+派工+检查，唯一调度者）；marketing-plan 只是它调用的战略叙事咨询，不独立产计划、不派工"
+  - "community-marketing vs research/reddit → 社区获客只派一个主技能"
+  - "solo 禁止与 copywriter/seo-writer 同票重复写同一文案；solo 管体系"
+  - "strategic-review 仅 decision 重大节点"
+  - "pricing 一人公司定价唯一主技能（pricing-strategy 并入）"
+  - "ego-browser 管发布执行（浏览器操作），content/social 管文案；同批内容不双派"
+  - "社媒聆听用 social 领域 community-management/audience-research；写文案用 content/copywriter"
+  - "opc-site-autopilot vs weekly-ops → 每日闭环不替代周运；同日先跑每日、周运另排"
+
+coverage_gaps_accepted:
+  - "无独立账本 SaaS 技能：用 solo:books/tax"
+  - "Weline 改主题/路由：不进 OPC，走 Weline MCP / weline-framework"
+  - "分析平台未接时 AARRR 大量 n/a 为正确状态，禁止填假 UV"
+
+# —— 死链墓碑（2026-11-27 清理：这些旧技能名已并入，不再存在，禁止再引用）——
+tombstone_merged:
+  seo-geo: seo-keyword-miner
+  ai-seo: seo-keyword-miner
+  seo-audit: seo-site-profiler
+  keyword-research: seo-keyword-miner
+  technical-seo-checker: seo-technical-doctor
+  on-page-seo-checker: seo-onpage-doctor
+  offsite-signal-analyzer: seo-backlinks-doctor
+  backlink-analyzer: seo-backlinks-doctor
+  backlink-building-sop: seo-backlinks-doctor
+  quality-link-prospect: seo-backlinks-doctor
+  programmatic-seo: seo-programmatic
+  copywriting: copywriter
+  content-writer: seo-writer
+  content-strategy: content-strategist
+  stop-slop-zh: zh-polish
+  social: social-domain
+  social-content: social-domain
+  local-social-ops: postiz-publisher  # 且 postiz out
+  pricing-strategy: pricing
+  seo-operations-playbook: seo-ops-reporter

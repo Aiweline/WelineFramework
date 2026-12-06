@@ -207,4 +207,13 @@
                   disabled="false"
                   shared="true" sort="20"/>
     </event>
+
+    <!-- ModuleSetup 阶段回滚会使 Install 种子丢失但 setup_version 已推进；
+         每次 upgrade_after 幂等补种默认 Website/门店/渠道/品牌/联系地址。 -->
+    <event name="Weline_Framework_Setup::upgrade_after">
+        <observer name="Weline_Websites::setup_upgrade_after_ensure_seeds"
+                  instance="Weline\Websites\Observer\SetupUpgradeAfter"
+                  disabled="false"
+                  shared="true" sort="100"/>
+    </event>
 </config>

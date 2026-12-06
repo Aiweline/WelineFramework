@@ -22,6 +22,7 @@ return array (
     'Weline\\Ai\\Api\\Configuration\\ScenarioConfigurationInterface' => 'Weline\\Ai\\Service\\Configuration\\ScenarioConfiguration',
     'Weline\\Ai\\Api\\Image\\ImageRuntimeInterface' => 'Weline\\Ai\\Api\\Image\\ImageRuntime',
     'Weline\\Ai\\Api\\Image\\TextToImageScenarioBindingInterface' => 'Weline\\Ai\\Service\\Image\\TextToImageScenarioBindingManager',
+    'Weline\\Ai\\Api\\ModelCatalogInterface' => 'Weline\\Ai\\Service\\ModelCatalogService',
     'Weline\\Ai\\Api\\Provider\\ProviderRuntimeInterface' => 'Weline\\Ai\\Service\\Provider\\ProviderRuntime',
     'Weline\\Ai\\Api\\SecretStoreInterface' => 'Weline\\Ai\\Service\\SecretStoreService',
     'Weline\\Ai\\Api\\StyleRuntimeInterface' => 'Weline\\Ai\\Api\\StyleRuntime',

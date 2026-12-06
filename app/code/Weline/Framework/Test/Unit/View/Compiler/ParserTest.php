@@ -93,6 +93,64 @@ final class ParserTest extends TestCase
         self::assertInstanceOf(TextNode::class, $document->nodes()[0]);
     }
 
+    /**
+     * BUG-173 回归钉：HTML 注释内的 w: 标签是文档散文，不得当活标签编译。
+     * 与旧编译器同契约（Taglib 将 <!-- ... --> 发射为单个 TEXT 记号）。
+     * 真实语料：layouts/account/auth.phtml 头部注释写「声明 <w:slot>」，
+     * v3 曾把它解析为 attrs=[] 的空属性标签，触发 SlotValidator 致命错误。
+     */
+    public function testTagsInsideHtmlCommentAreNotParsed(): void
+    {
+        $source = "<!-- 布局各自声明 <w:slot>，不得再 fetch -->\n<div><w:slot id=\"content\">x</w:slot></div>";
+        $document = $this->parser(['w:slot'])->parse($source);
+
+        $this->assertRoundTrip($document, $source);
+        $tags = [];
+        foreach ($document->nodes() as $node) {
+            if ($node instanceof TagNode) {
+                $tags[] = $node;
+            }
+        }
+        // 只有注释外的真实 slot 一个；注释内的散文标签不能进树。
+        self::assertCount(1, $tags);
+        self::assertSame('content', $tags[0]->attributes()['id'] ?? null);
+        self::assertTrue($tags[0]->isPaired());
+    }
+
+    public function testInlineTagInsideHtmlCommentIsNotParsed(): void
+    {
+        $source = "<!-- 用 @lang{词} 写文案 -->\n<w:block>@lang{词}</w:block>";
+        $document = $this->parser(['w:block', 'lang'])->parse($source);
+
+        $this->assertRoundTrip($document, $source);
+        $inlineCount = 0;
+        foreach ($document->nodes() as $node) {
+            if ($node instanceof TagNode) {
+                foreach ($node->children() as $child) {
+                    if ($child instanceof InlineNode) {
+                        $inlineCount++;
+                    }
+                }
+            }
+            if ($node instanceof InlineNode) {
+                $inlineCount++;
+            }
+        }
+        // 仅 block 体内那一个内联标签；注释内的不进树。
+        self::assertSame(1, $inlineCount);
+    }
+
+    public function testUnterminatedCommentSwallowsRestAsText(): void
+    {
+        $source = "<div>a</div><!-- 未闭合 <w:slot id=\"x\">";
+        $document = $this->parser(['w:slot'])->parse($source);
+
+        $this->assertRoundTrip($document, $source);
+        foreach ($document->nodes() as $node) {
+            self::assertNotInstanceOf(TagNode::class, $node);
+        }
+    }
+
     public function testTagWrappingPhpKeepsStructure(): void
     {
         $source = '<w:block><?php echo 1; ?></w:block>';

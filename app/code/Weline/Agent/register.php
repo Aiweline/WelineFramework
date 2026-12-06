@@ -14,7 +14,7 @@ Register::register(
     Register::MODULE,
     'Weline_Agent',
     __DIR__,
-    '1.1.1',
+    '2.16.0',
     'AI 智能体模块 - 显式角色系统、原生任务调度、模块化技能生态、持久化记忆引擎',
     ['Weline_Framework', 'Weline_Ai', 'Weline_Cron', 'Weline_Backend', 'Weline_I18n']
 );

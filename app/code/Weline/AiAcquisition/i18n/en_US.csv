@@ -13,9 +13,9 @@
 请选择模型。,"Please select a model."
 运行参数格式不正确。,"Invalid run parameters."
 运行记录不存在。,"Run does not exist."
-只有执行中的运行可以暂停。,只有执行中的运行可以暂停。
-只有已暂停的运行可以继续。,只有已暂停的运行可以继续。
-执行中或已暂停的运行不能删除，请先停止。,执行中或已暂停的运行不能删除，请先停止。
+只有执行中的运行可以暂停。,"Only running executions can be paused."
+只有已暂停的运行可以继续。,"Only paused runs can be resumed."
+执行中或已暂停的运行不能删除，请先停止。,"Running or paused executions cannot be deleted. Stop it first."
 "智能体未注册，请先执行 ai:agent:scan。","Agent is not registered. Run ai:agent:scan first."
 "AI 获客","AI Acquisition"
 "客户线索、获客提示词、AI 模型预估与智能体运行管理。","Lead records, acquisition prompts, AI model estimates and agent run management."
@@ -29,20 +29,15 @@
 "AI 调用失败：%{1}","AI call failed: %{1}"
 未找到工具：%{1},"Tool not found: %{1}"
 已达到最大轮次，未得到最终结论。请缩小检索范围后重试。,"Maximum iterations reached without a final conclusion. Narrow the search scope and try again."
-创建获客运行,创建获客运行
-查看客户线索,"View leads"
-公开网络获客,公开网络获客
-线索复核与跟进,线索复核与跟进
-"已入库 %{1} 条线索 · %{2} 次运行","已入库 %{1} 条线索 · %{2} 次运行"
 运行记录不存在,"Run does not exist"
 事件拉取失败,"Failed to pull events"
-运行当前状态不可接入：%{1},运行当前状态不可接入：%{1}
-只有执行中的运行可以暂停,只有执行中的运行可以暂停
-只有已暂停的运行可以继续,只有已暂停的运行可以继续
-不支持的运行控制：%{1},不支持的运行控制：%{1}
+运行当前状态不可接入：%{1},"Cannot connect in current run state: %{1}"
+只有执行中的运行可以暂停,"Only running executions can be paused"
+只有已暂停的运行可以继续,"Only paused runs can be resumed"
+不支持的运行控制：%{1},"Unsupported run control: %{1}"
 "payload 必须是 JSON 对象","payload must be a JSON object"
 "payload 过大","payload is too large"
-"urls 必须是数组","urls 必须是数组"
+"urls 必须是数组","urls must be an array"
 "messages 不能为空","messages cannot be empty"
 "messages 数量超出上限","too many messages"
 "tools 必须是数组","tools must be an array"
@@ -52,66 +47,67 @@
 "lead 必须是 JSON 对象","lead must be a JSON object"
 运行状态不合法,"Invalid run status"
 "stats 必须是数组","stats must be an array"
-未找到符合条件的线索，请调整目标市场或检索词后重试。,未找到符合条件的线索，请调整目标市场或检索词后重试。
+未找到符合条件的线索，请调整目标市场或检索词后重试。,"No matching leads found. Please adjust the target market or search terms and try again."
 请求处理失败，请稍后重试,"Request failed. Please try again later."
 "仅接受 application/json 请求体","Only application/json request bodies are accepted"
 "请求体必须是 JSON 对象","Request body must be a JSON object"
 请求体过大,"Request body is too large"
 缺少票据,"Missing ticket"
-运行已暂停，请在扩展助手或运行记录中继续,运行已暂停，请在扩展助手或运行记录中继续
-运行当前状态不可执行：%{1},运行当前状态不可执行：%{1}
-本地模型结果为空。,本地模型结果为空。
-"本地模型 tool_calls 必须是数组。","本地模型 tool_calls 必须是数组。"
-扩展目录不存在,扩展目录不存在
-无法创建扩展压缩包,无法创建扩展压缩包
-扩展压缩包落盘失败,扩展压缩包落盘失败
-"macOS 安装器目录不存在","macOS 安装器目录不存在"
-无法创建安装器压缩包,无法创建安装器压缩包
-安装器压缩包落盘失败,安装器压缩包落盘失败
-压缩包不存在,压缩包不存在
-"AI 获客配置","AI 获客配置"
+运行已暂停，请在扩展助手或运行记录中继续,"The run is paused. Continue it in the extension assistant or run history"
+运行当前状态不可执行：%{1},"Cannot execute in current run state: %{1}"
+本地模型结果为空。,"Local model result is empty."
+"本地模型 tool_calls 必须是数组。","Local model tool_calls must be an array."
+扩展目录不存在,"Extension directory does not exist"
+无法创建扩展压缩包,"Failed to create extension archive"
+扩展压缩包落盘失败,"Failed to write extension archive to disk"
+"macOS 安装器目录不存在","macOS installer directory does not exist"
+无法创建安装器压缩包,"Failed to create installer archive"
+安装器压缩包落盘失败,"Failed to write installer archive to disk"
+压缩包不存在,"Archive does not exist"
+"AI 获客配置","AI lead acquisition settings"
 settings,settings
-"AI 自动回复频控、外发账户、模型与提示词模板配置","AI 自动回复频控、外发账户、模型与提示词模板配置"
-"查看 AI 获客配置","查看 AI 获客配置"
+"AI 自动回复频控、外发账户、模型与提示词模板配置","AI auto-reply rate limiting, outbound accounts, model and prompt template configuration"
+"查看 AI 获客配置","View AI lead acquisition settings"
 search,search
 "AI 获客智能体运行与浏览器桥","AI acquisition agent runs and browser bridge"
 查看获客智能体,"View acquisition agent"
 list,list
 查看获客智能体运行记录,"View acquisition agent runs"
-线索不存在,线索不存在
-线索未登记有效邮箱，无法发信,线索未登记有效邮箱，无法发信
-主题和正文不能为空,主题和正文不能为空
-无可用发件账户，请先在企业邮箱启用账户,无可用发件账户，请先在企业邮箱启用账户
-邮件发送失败,邮件发送失败
-邮件已发送,邮件已发送
-线索邮件沟通,线索邮件沟通
+线索不存在,"Lead not found"
+线索未登记有效邮箱，无法发信,"Lead has no valid email registered; unable to send message"
+主题和正文不能为空,"Subject and body are required"
+无可用发件账户，请先在企业邮箱启用账户,"No available sending account. Please enable an account in Business Email first."
+邮件发送失败,"Email sending failed."
+邮件已发送,"Email sent"
+线索邮件沟通,"Lead Email Communication"
 message,message
-打开线索邮件弹窗与往来时间线,打开线索邮件弹窗与往来时间线
-线索邮件发送,线索邮件发送
-经企业邮箱给线索发信并写入沟通记录,经企业邮箱给线索发信并写入沟通记录
+打开线索邮件弹窗与往来时间线,"Open lead email popup and interaction timeline"
+线索邮件发送,"Lead Email Sending"
+经企业邮箱给线索发信并写入沟通记录,"Send email to lead via enterprise mailbox and log communication record"
 "AI 获客线索","AI acquisition leads"
 users,users
 "AI 获客客户线索库","AI acquisition lead library"
+查看客户线索,"View leads"
 "查看 AI 获客客户线索","View AI acquisition leads"
-缺少线索ID,缺少线索ID
-线索转为客户,线索转为客户
+缺少线索ID,"Missing lead ID"
+线索转为客户,"Convert Lead to Customer"
 user-plus,user-plus
-把可转化线索转为匿名客户,把可转化线索转为匿名客户
-配置写入当前作用范围；切换范围后页面会按新范围加载。自动回复默认开启，模型与获客运行页同源。,配置写入当前作用范围；切换范围后页面会按新范围加载。自动回复默认开启，模型与获客运行页同源。
-在统一配置中心打开,在统一配置中心打开
-作用范围,作用范围
-发件账户,发件账户
-无可用发件账户,无可用发件账户
-收件人,收件人
-主题,主题
-正文,正文
-发送,发送
-往来时间线,往来时间线
-暂无往来记录，发送第一封邮件后显示。,暂无往来记录，发送第一封邮件后显示。
-发出,发出
-收到,收到
-【%1】合作跟进,【%1】合作跟进
-公司名,公司名
+把可转化线索转为匿名客户,"Convert convertible leads into anonymous customers"
+配置写入当前作用范围；切换范围后页面会按新范围加载。自动回复默认开启，模型与获客运行页同源。,"Configuration is written to the current scope; after switching scopes, the page loads based on the new scope. Auto-reply is enabled by default and shares the same origin as the model and acquisition run pages."
+在统一配置中心打开,"Open in unified config center"
+作用范围,Scope
+发件账户,"Sender account"
+无可用发件账户,"No available sending account"
+收件人,Recipient
+主题,Theme
+正文,Body
+发送,Send
+往来时间线,"Transaction timeline"
+暂无往来记录，发送第一封邮件后显示。,"No history yet. It will appear after the first email is sent."
+发出,Outbound
+收到,Received
+【%1】合作跟进,"[%1] Partnership follow-up"
+公司名,"Company Name"
 "运行 ID 无效","Invalid run ID"
 票据为空或格式不正确,"Ticket is empty or malformed"
 票据无效或已过期,"Ticket is invalid or expired"
@@ -125,22 +121,22 @@ user-plus,user-plus
 "模型 %{1} 无法匹配供应商 %{2}：%{3}","Model %{1} could not be matched to provider %{2}: %{3}"
 模型代码不能为空。,"Model code cannot be empty."
 模型不存在：%{1},"Model does not exist: %{1}"
-请根据以上线索上下文，撰写一封面向该客户的英文跟进邮件正文。,请根据以上线索上下文，撰写一封面向该客户的英文跟进邮件正文。
-"【%1】感谢您的关注 — 跟进","【%1】感谢您的关注 — 跟进"
-模型运行方式不支持：%{1},模型运行方式不支持：%{1}
+请根据以上线索上下文，撰写一封面向该客户的英文跟进邮件正文。,"Based on the lead context above, write the body of an English follow-up email for this customer."
+"【%1】感谢您的关注 — 跟进","[%1] Thank you for your interest — follow-up"
+模型运行方式不支持：%{1},"Model execution mode not supported: %{1}"
 "没有可用的文本模型，请先在 AI 模块配置模型：%{1}","No text model is available. Configure a model in the AI module first: %{1}"
-请填写本地模型服务地址（http/https）。,请填写本地模型服务地址（http/https）。
-"请填写本地模型名，例如 qwen2.5:3b。","请填写本地模型名，例如 qwen2.5:3b。"
-请先选择要获客的网站。,请先选择要获客的网站。
-网站不存在或尚未配置可用的站点画像。,网站不存在或尚未配置可用的站点画像。
+请填写本地模型服务地址（http/https）。,"Please enter the local model service address (http/https)."
+"请填写本地模型名，例如 qwen2.5:3b。","Please enter a local model name, e.g. qwen2.5:3b."
+请先选择要获客的网站。,"Please select a website to acquire customers for first."
+网站不存在或尚未配置可用的站点画像。,"Website does not exist or has no available site profile configured."
 提示词档案不存在：%{1},"Prompt profile does not exist: %{1}"
 运行记录创建失败。,"Failed to create the run record."
 "finish 只接受终态，收到：%{1}","finish only accepts terminal statuses; received: %{1}"
-"线索状态 %{1} 不可转化","线索状态 %{1} 不可转化"
-线索邮箱为空或格式不正确，不可转化,线索邮箱为空或格式不正确，不可转化
+"线索状态 %{1} 不可转化","Lead status %{1} cannot be converted"
+线索邮箱为空或格式不正确，不可转化,"Lead email is empty or invalid; cannot convert"
 "Open one public page and extract title, meta description, company name, public emails, country hints and a text excerpt. Use it to verify buyer intent before saving a lead.","Open one public page and extract title, meta description, company name, public emails, country hints and a text excerpt. Use it to verify buyer intent before saving a lead."
 "url 不能为空，请给出搜索结果中的公开页面地址。","url cannot be empty. Provide a public page URL from the search results."
-该页面在此站点已扫描过，请换别的候选页或换关键词。,该页面在此站点已扫描过，请换别的候选页或换关键词。
+该页面在此站点已扫描过，请换别的候选页或换关键词。,"This page has already been scanned on this site. Try another candidate page or keyword."
 页面检查失败：%{1},"Page inspection failed: %{1}"
 "Check whether a lead already exists before saving. Searches existing leads by company, email, domain or source URL keyword and returns a short summary.","Check whether a lead already exists before saving. Searches existing leads by company, email, domain or source URL keyword and returns a short summary."
 "keyword 不能为空，请给出公司名、邮箱、域名或来源 URL 关键词。","keyword cannot be empty. Provide a company name, email, domain or source URL keyword."
@@ -158,6 +154,10 @@ user-plus,user-plus
 "query 不能为空，请给出体现买家意向的检索词。","query cannot be empty. Provide keywords that express buyer intent."
 搜索失败：%{1},"Search failed: %{1}"
 没有检索到结果。请更换同义词、买家意向词或来源后重试，不要据此编造线索。,"No results found. Try synonyms, other buyer-intent keywords or another source; do not invent leads."
-这些结果都已扫描过（或已入库线索）。请更换关键词、换目标国家/渠道，不要重复抓同一批页面。,这些结果都已扫描过（或已入库线索）。请更换关键词、换目标国家/渠道，不要重复抓同一批页面。
+这些结果都已扫描过（或已入库线索）。请更换关键词、换目标国家/渠道，不要重复抓同一批页面。,"All of these results have already been scanned (or the leads are stored). Change the keywords, or pick a different target country/channel; do not re-scrape the same pages."
+创建获客运行,"Create lead-generation run"
+公开网络获客,"Public Web Lead Acquisition"
+线索复核与跟进,"Lead Review and Follow-up"
+"已入库 %{1} 条线索 · %{2} 次运行","%{1} leads imported · %{2} runs"
 录入方式,"Entry channel"
 "Entry channel","Entry channel"

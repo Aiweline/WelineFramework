@@ -884,6 +884,19 @@
         padding-inline-end: calc(var(--weline-space-3) + 1.15rem);
     }
     :where(.w-input, .w-select)[data-size="sm"] { min-height: var(--weline-control-height-sm); padding-block: var(--weline-space-1); font-size: var(--weline-font-size-sm); }
+    /* BUG-270 iOS/touch 输入缩放陷阱全域立法
+       实证（2026-12-02 R157）：后台表单输入 computed 14px（本基类未设 font-size 继承
+       14px）、前台聊天 composer 14.5px——iOS Safari/WebKit 聚焦 font-size<16px 的输入
+       控件自动缩放页面且失焦不回缩，用户输入体验是眩晕位移；聊天 composer 是全域
+       最高频输入。粗指针设备输入控件一律抬 16px（Apple HIG 触屏输入字号基线），
+       桌面细指针零影响（pointer:coarse 闸）；data-size 变体同被本规则覆盖（粗指针下
+       可读性优先于桌面密度语义）。 */
+    @media (pointer: coarse) {
+        .w-input, .w-select, .w-textarea,
+        :where(.w-input, .w-select)[data-size="sm"] {
+            font-size: 1rem;
+        }
+    }
     .w-textarea { min-height: 7rem; resize: vertical; }
     .w-input::placeholder, .w-textarea::placeholder {
         color: var(--weline-theme-text-subtle);
@@ -2365,6 +2378,12 @@
     }
     .w-button[data-icon-only="true"] { border-radius: var(--weline-radius-round); }
     .w-button[data-icon-only="true"]:hover { box-shadow: var(--weline-theme-shadow-sm); }
+    /* BUG-203：icon-only 无文本，水平 padding 是纯浪费且会吃光固定 inline-size 的内容盒
+       （32px 按钮 padding 28+border 2 后内容盒 2px，svg 被 max-width:100% 钳成 2px 空框）。
+       foundation.css 的 padding-inline:0 与本文件 [data-size] 规则同层同特异度（0,2,0），
+       合并序不可控时源序后者反杀——此处用高一档特异度（0,3,0）免疫源序，
+       独立 bundle（weline-ui-button.css）同步自洽。 */
+    .w-button[data-icon-only="true"][data-size] { padding-inline: 0; }
     .w-button:disabled,
     .w-button[aria-disabled="true"] {
         opacity: 0.55;
@@ -2599,6 +2618,19 @@
             border-color var(--weline-motion-fast) var(--weline-motion-ease),
             box-shadow var(--weline-motion-fast) var(--weline-motion-ease),
             background-color var(--weline-motion-fast) var(--weline-motion-ease);
+    }
+    /* BUG-270 iOS/touch 输入缩放陷阱全域立法（field.css 决战点）
+       实证（2026-12-02 R157）：本文件上方基类 font-size:var(--weline-font-size-sm)（14px）
+       源序在 foundation.css 之后——foundation 的 media 修复被本文件无条件规则源序反杀
+       （级联分析实证 hits×2 同层同特异度）。修复必须落在本文件基类之后才能终结反杀：
+       iOS Safari/WebKit 聚焦 <16px 输入自动缩放页面且失焦不回缩；粗指针闸内抬 16px，
+       桌面细指针零影响。 */
+    @media (pointer: coarse) {
+        .w-input,
+        .w-select,
+        .w-textarea {
+            font-size: 1rem;
+        }
     }
     .w-textarea { min-block-size: calc(var(--weline-control-height) * 2.5); padding-block: var(--weline-space-2); resize: vertical; }
     .w-input:hover,

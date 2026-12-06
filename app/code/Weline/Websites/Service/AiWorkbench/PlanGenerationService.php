@@ -52,6 +52,8 @@ class PlanGenerationService
         $conversation = $this->normalizeConversation($draftPayload['chat_messages'] ?? []);
         $currentPlan = \is_array($draftPayload['current_plan'] ?? null) ? $draftPayload['current_plan'] : [];
         $fakeMode = $this->isTruthyFlag($draftPayload['fake_mode'] ?? false);
+        $modelCode = \trim((string)($draftPayload[AiModelOptionService::SCOPE_KEY] ?? ''));
+        $modelCode = $modelCode !== '' ? $modelCode : null;
 
         if ($emit !== null) {
             $emit('status', [
@@ -61,7 +63,7 @@ class PlanGenerationService
 
         $generated = $fakeMode
             ? $this->buildFakePlan($brief, $references, $userMessage, $emit)
-            : $this->streamAiPlan($brief, $references, $conversation, $currentPlan, $userMessage, $emit);
+            : $this->streamAiPlan($brief, $references, $conversation, $currentPlan, $userMessage, $emit, $modelCode);
 
         $generated['build_mode'] = $this->normalizeBuildMode((string)($generated['build_mode'] ?? ''));
         $generated['page_types'] = $this->normalizeGeneratedPageTypes(
@@ -108,7 +110,8 @@ class PlanGenerationService
         bool $fakeMode = false,
         string $contentLocale = '',
         string $planLocale = '',
-        array $languageCodes = []
+        array $languageCodes = [],
+        ?string $modelCode = null
     ): array {
         $description = \trim($description);
         if ($description === '') {
@@ -150,7 +153,7 @@ class PlanGenerationService
         try {
             $polished = \trim((string)$aiService->generate(
                 $instruction,
-                null,
+                $modelCode !== null && \trim($modelCode) !== '' ? \trim($modelCode) : null,
                 self::PLAN_SCENARIO_CODE,
                 $planLocale,
                 [
@@ -448,7 +451,8 @@ MD;
         array $conversation,
         array $currentPlan,
         string $userMessage,
-        ?callable $emit
+        ?callable $emit,
+        ?string $modelCode = null
     ): array {
         $aiService = $this->getAiRuntime();
         if ($aiService === null) {
@@ -469,7 +473,7 @@ MD;
                         ]);
                     }
                 },
-                null,
+                $modelCode,
                 self::PLAN_SCENARIO_CODE,
                 'zh_Hans_CN',
                 [

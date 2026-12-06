@@ -87,12 +87,43 @@ class SkillPackageManager
         return $tools;
     }
 
+    /**
+     * 有效 schema 公开读取（BUG-305，2026-12-03）：后台技能详情页展示用——
+     * DB 种子参数是安装时化石快照（实测 23 启用技能 21 漂移），详情页直渲
+     * 化石会让运营按不存在的参数/能力配置角色。运行时口径与 getToolsForRole
+     * 完全一致：类 getParametersForCode/getParameters 优先，回落 DB 快照。
+     */
+    public function effectiveParameters(AgentSkill $skill): array
+    {
+        return $this->resolveEffectiveParameters($skill);
+    }
+
+    /** 有效描述公开读取（同 BUG-305）：类优先回落 DB */
+    public function effectiveDescription(AgentSkill $skill): string
+    {
+        return $this->resolveEffectiveDescription($skill);
+    }
+
     /** 类优先解析有效 schema；无类/类异常回落 DB 快照 */
     private function resolveEffectiveParameters(AgentSkill $skill): array
     {
         $instance = $this->resolveSkillInstance($skill);
         if ($instance instanceof SkillInterface) {
             try {
+                // per-code schema 收窄（BUG-147，2026-11-30）：一类多码技能
+                // （todo.read/write 同 TodoSkill、filesystem.* 同 FilesystemSkill）
+                // 类级 getParameters 是全部子码的超集——read 码暴露写参数、
+                // write 码暴露 action 枚举，每回合每次迭代的 wire 都白烧。
+                // 类可选实现 getParametersForCode($code) 按码收窄（duck-typing，
+                // 不进接口——第三方技能零负担）；执行层本就按参数形态分流，
+                // 收窄只影响模型 wire 不影响执行。
+                $code = (string)$skill->getData(AgentSkill::schema_fields_CODE);
+                if ($code !== '' && method_exists($instance, 'getParametersForCode')) {
+                    $variant = $instance->getParametersForCode($code);
+                    if (is_array($variant) && $variant !== []) {
+                        return $variant;
+                    }
+                }
                 $params = $instance->getParameters();
                 if (is_array($params) && $params !== []) {
                     return $params;

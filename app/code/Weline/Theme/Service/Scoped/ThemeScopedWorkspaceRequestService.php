@@ -681,13 +681,17 @@ final class ThemeScopedWorkspaceRequestService
                 );
                 $invalidation = $this->cacheCleaner->invalidateAfterVersionPublish($identity, $reason);
             } else {
-                $scopeContext = ObjectManager::getInstance(ScopeHierarchyInterface::class)
-                    ->fromStorageScope($context->scope->storageScope, true);
-                $invalidation = $this->cacheCleaner->clearScopedCaches(
-                    $scopeContext,
-                    $resolvedThemeId > 0 ? $resolvedThemeId : null,
-                    $reason,
-                );
+                // BUG-169：fromStorageScope 返回 ?ScopeIdentity 非 ScopeContext——
+                // 直喂 clearScopedCaches(ScopeContext) 必 TypeError；须 contextFromIdentity 包装。
+                $scopeHierarchy = ObjectManager::getInstance(ScopeHierarchyInterface::class);
+                $scopeIdentity = $scopeHierarchy->fromStorageScope($context->scope->storageScope, true);
+                if ($scopeIdentity instanceof \Weline\Framework\Runtime\ScopeIdentity) {
+                    $invalidation = $this->cacheCleaner->clearScopedCaches(
+                        $scopeHierarchy->contextFromIdentity($scopeIdentity),
+                        $resolvedThemeId > 0 ? $resolvedThemeId : null,
+                        $reason,
+                    );
+                }
             }
         } catch (\Throwable $e) {
             $invalidation['failures']['scoped_invalidate'] = $e->getMessage();

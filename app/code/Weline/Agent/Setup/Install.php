@@ -27,6 +27,9 @@ class Install implements InstallInterface
         $this->registerAgentAdapters();
         (new GeneralRoleSeeder())->ensure();
         (new PluginSeeder())->seed();
+        // BUG-150：filesystem.list/exists/delete 注册行——createBuiltinSkills 只播
+        // read/write 两码，目录操作三码由该 seeder 补齐（幂等，与 Upgrade 2.12.0 同源）
+        (new FilesystemOpsSeeder())->ensure();
     }
 
     /**
@@ -60,11 +63,18 @@ class Install implements InstallInterface
                 'name' => '通用助手',
                 'agent_code' => 'chat_agent',
                 'system_prompt' => '你是一个通用智能助手，具备文件操作、Shell执行、网络请求等能力。请根据用户指令安全、高效地完成任务。对于危险操作，请务必先询问用户确认。',
+                // 种子权限基线（2026-12-01 立法）：旧种子 /app/*、/var/* 是上古路径，
+                // 数学上永不覆盖现代项目工作区 dev/agent-work/<project>——角色「配了
+                // fs 技能」却「scope 级必拒」的配置病温床（汉服爆款视频零产出标本）。
+                // @workspace 符号授权执行期解析为本项目工作区，角色跨项目复用天然正确。
+                // shell.execute 裸授权：seatbelt OS 级写墙 + 危险确认卡 + 无人值守
+                // auto_approve 已是纵深（与 http.request:* 同口径）。
                 'permissions' => json_encode([
-                    'fs.read:/app/*',
-                    'fs.read:/var/*',
-                    'fs.write:/var/*',
+                    'fs.read',
+                    'fs.write:@workspace',
+                    'fs.write:/tmp/*',
                     'http.request:*',
+                    'shell.execute',
                 ], JSON_UNESCAPED_UNICODE),
                 'skills' => json_encode(['filesystem.read', 'filesystem.write', 'http.request', 'shell.execute'], JSON_UNESCAPED_UNICODE),
                 'model_id' => $modelId,
@@ -75,6 +85,7 @@ class Install implements InstallInterface
                 ], JSON_UNESCAPED_UNICODE),
                 'status' => 'enabled',
                 'is_default' => 1,
+                'is_system' => 1,
                 'description' => '默认通用角色，具备基础文件操作和网络请求能力',
                 'icon' => 'mdi-robot',
                 'created_at' => $now,
@@ -147,8 +158,11 @@ class Install implements InstallInterface
                     'required' => ['path', 'content'],
                 ]),
                 'permission_required' => json_encode(['fs.write']),
-                'is_dangerous' => 1,
-                'requires_confirmation' => 1,
+                // BUG-223（2026-12-01 R113）：write 免审批——沙盒内+可重写恢复
+                // 的内容型常态动作，审批闸实证 69% 失败是超时烧回合而非挡威胁；
+                // 不可逆的 delete 保留审批闸（见 FilesystemOpsSeeder）。
+                'is_dangerous' => 0,
+                'requires_confirmation' => 0,
                 'module' => 'Weline_Agent',
                 'is_active' => 1,
                 'is_builtin' => 1,

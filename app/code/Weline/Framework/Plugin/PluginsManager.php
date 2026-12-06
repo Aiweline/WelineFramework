@@ -91,6 +91,11 @@ class PluginsManager implements ProcessSharedInterface
                         if ($targetClass === '' || !is_array($pluginAttrs)) {
                             continue;
                         }
+                        // 拦截目标类所属模块缺席时，整个拦截声明无意义，跳过
+                        if ($this->pluginInstanceModuleAbsent($targetClass, $env)) {
+                            unset($instances[$k]);
+                            continue;
+                        }
                         $pluginInstance = trim((string)($pluginAttrs['instance'] ?? ''));
                         if ($pluginInstance === '') {
                             continue;
@@ -117,7 +122,14 @@ class PluginsManager implements ProcessSharedInterface
                                 }
                             }
                         }
-                        
+
+                        // 可选集成：instance 类归属的模块未安装/未启用时跳过
+                        // （精简模块集/桌面 APP 场景；全集安装行为不变）
+                        if ($this->pluginInstanceModuleAbsent($pluginInstance, $env)) {
+                            unset($instances[$k]);
+                            continue;
+                        }
+
                         $this->plugins[$targetClass][] = $pluginAttrs;
                     }
                 }
@@ -574,6 +586,30 @@ class PluginsManager implements ProcessSharedInterface
             }
         }
 
+        return true;
+    }
+
+    /**
+     * 判断插件 instance 类归属的模块是否缺席（未安装或未启用）。
+     * Weline\\X\\... → Weline_X（长名优先匹配已知模块）；非 Weline 类返回 false。
+     */
+    private function pluginInstanceModuleAbsent(string $class, \Weline\Framework\App\Env $env): bool
+    {
+        if (!str_starts_with($class, 'Weline\\')) {
+            return false;
+        }
+        $parts = explode('\\', substr($class, 7));
+        if ($parts === [] || $parts[0] === '') {
+            return false;
+        }
+        $moduleNames = array_keys($env->getModuleList());
+        for ($n = min(3, count($parts)); $n >= 1; $n--) {
+            $candidate = 'Weline_' . implode('_', array_slice($parts, 0, $n));
+            if (in_array($candidate, $moduleNames, true)) {
+                return !$env->getModuleStatus($candidate);
+            }
+        }
+        // 候选模块完全不在册：视为可选集成缺席
         return true;
     }
 }

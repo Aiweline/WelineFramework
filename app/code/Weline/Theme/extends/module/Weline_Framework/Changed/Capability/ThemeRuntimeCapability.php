@@ -47,10 +47,20 @@ final class ThemeRuntimeCapability implements ChangedCapabilityInterface
         $cleaner = ObjectManager::getInstance(ThemeRuntimeCacheCleaner::class);
         $reason = 'changed:' . $change->resourceType();
         $scope = $change->resourceScope();
+        $scopeContext = null;
         if (is_string($scope) && trim($scope) !== '') {
-            $scopeContext = ObjectManager::getInstance(
+            // BUG-169：fromStorageScope 返回的是 ?ScopeIdentity 而非 ScopeContext——
+            // 直喂 clearScopedCaches(ScopeContext) 必 TypeError（database_transaction
+            // 通道高频实证）。正确链路：identity 还原→contextFromIdentity 包装。
+            $scopeHierarchy = ObjectManager::getInstance(
                 \Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface::class
-            )->fromStorageScope(trim($scope), true);
+            );
+            $scopeIdentity = $scopeHierarchy->fromStorageScope(trim($scope), true);
+            if ($scopeIdentity instanceof \Weline\Framework\Runtime\ScopeIdentity) {
+                $scopeContext = $scopeHierarchy->contextFromIdentity($scopeIdentity);
+            }
+        }
+        if ($scopeContext instanceof \Weline\SystemConfig\Api\Scope\ScopeContext) {
             $result = $cleaner->clearScopedCaches($scopeContext, $themeId, $reason);
         } else {
             // No scope on the change: do not clearAll (would thrash every website FPC).

@@ -1,0 +1,83 @@
+# 工作流树：决策通过后的执行子树（由 product-analysis / project-run-through / site-operate formal 打开）
+id: site-execute
+title: 决策后执行
+version: 2
+trigger: [内部 spawn, 执行已批准决策, formal 执行]
+requires: [decision_record.approved]
+mode_default: simulate
+# project-run-through / 用户跑通意图 spawn 时必须 mode=formal
+tree:
+  id: SE_ROOT
+  title: 执行
+  kind: workflow_root
+  children:
+    - id: SE_GATE
+      title: 确认 decision_record 边界
+      kind: step
+      role: OPC
+      action: assert_decision_approved
+
+    - id: SE_PARALLEL
+      kind: parallel_group
+      children:
+        - id: SE_PRODUCT
+          role: R4_product
+          skills: [solo, pricing]
+          when: decision_record.touches_offer
+        - id: SE_SITE
+          role: R5_site
+          skills: [website-audit, saas-landing-page]
+        - id: SE_SEO
+          role: R6_seo
+          skills: [seo-site-profiler, seo-keyword-miner]
+        - id: SE_CONTENT
+          role: R7_content
+          skills: [content-strategist, copywriter, social-domain]
+        - id: SE_SALES
+          role: R9_sales
+          skills: [sales-enablement, revops]
+          when: decision_record.touches_offer
+        - id: SE_GROWTH
+          role: R8_growth
+          skills: [launch-strategy, cold-email]
+          when: decision_record.allow_outreach
+          # simulate: cold-email 只出草稿；formal 仍须单独批准发送
+
+    - id: SE_APPLY_FORMAL
+      title: formal 才落地：写 formal-changes/ 并真正改站柜/主题
+      kind: conditional_step
+      when: mode == formal
+      role: OPC
+      action: apply_approved_site_changes
+      consume: [decision_record]
+      produce: [formal_changes_log]
+      hard_rule: >
+        simulate：只写 would_do / artifact_preview，禁止改站。
+        formal：必须按已批项改 theme/cabinet 内容，并落盘 formal-changes/<run_id>.md。
+        formal 改完后由 project-run-through RT_SHIP 上线 + RT_ACCEPT 验收（OPC 老板自持；勿等用户说提交）。
+        触及 app/code / 结账 / 框架 → 停本节点，改派 SE_OBC_PM，禁止 OPC 直接写业务码。
+        零落地且无 blocker → 本工作流失败。
+
+    - id: SE_OBC_PM
+      title: 须工程时交接 OBC 项目经理
+      kind: conditional_step
+      when: mode == formal and decision_record.needs_eng
+      role: R_obc_pm
+      skills: [obc-project-manager]
+      spawn_workflow: obc-eng-handoff
+      produce: [obc_eng_handoff]
+
+    - id: SE_OPS
+      role: R11_ops
+      skills: [solo]
+      optional: true
+
+    - id: SE_BRAND
+      role: R10_brand
+      skills: [banner-creator, logo-creator, nanobanana]
+      when: decision_record.needs_brand
+      optional: true
+
+    - id: SE_ARCHIVE
+      role: R12_archive
+      skills: [archive]

@@ -99,7 +99,7 @@ class AutoReplyEngine
             }
         }
 
-        // 发件账户：SystemConfig 配置优先，缺省 contact@changanhanfu.com 对应账户
+        // 发件账户：SystemConfig 配置优先，缺省取配置的默认发件邮箱账户
         $accountId = $this->resolveOutboundAccountId();
         if ($accountId <= 0) {
             return ['skipped' => 'no_mail_account'];
@@ -219,9 +219,14 @@ class AutoReplyEngine
         if ($configured > 0) {
             return $configured;
         }
-        // 缺省：contact@changanhanfu.com 对应的启用账户
+        // 缺省：配置的默认发件邮箱对应的启用账户；未配置则不由邮箱反查
+        $defaultEmail = trim((string)$this->config('ai_acquisition/outreach/default_account_email', ''));
+        if ($defaultEmail === '') {
+            return 0;
+        }
+
         return ObjectManager::getInstance(MailAccountDirectoryInterface::class)
-            ->activeAccountIdByEmail('contact@changanhanfu.com');
+            ->activeAccountIdByEmail($defaultEmail);
     }
 
     private function resolveModel(): array|null

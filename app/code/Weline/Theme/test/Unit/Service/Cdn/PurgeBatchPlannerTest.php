@@ -111,14 +111,58 @@ class PurgeBatchPlannerTest extends TestCase
         self::assertSame(0, $result['done']);
     }
 
-    public function testStaticOnlyImpactProducesNoPlan(): void
+    public function testStaticOnlyImpactWithoutUrlTargetsProducesNoPlan(): void
     {
         $plan = (new PurgeBatchPlanner())->plan(
             ['shared' => false, 'exact' => [], 'static' => true, 'prefixes' => []],
             ['site.test'],
         );
 
-        self::assertSame([], $plan, '静态走 ?v=，不需要 HTML 失效');
+        self::assertSame([], $plan, '无精确 URL 目标、无 HTML 失效目标时不出计划');
+    }
+
+    /**
+     * D-FW-12：无版本静态 URL 挂 immutable 一年缓存——静态影响面带 URL 目标时必须出 purge 计划。
+     */
+    public function testStaticUrlTargetsProducePurgePlan(): void
+    {
+        $plan = (new PurgeBatchPlanner())->plan(
+            [
+                'shared' => false,
+                'exact' => [],
+                'static' => true,
+                'prefixes' => [],
+                'static_urls' => [
+                    '/static/Weline/Customer/js/account-social-quick.js',
+                    '/static/Weline/Customer/js/account-social-quick.min.js',
+                ],
+            ],
+            ['site.test'],
+        );
+
+        self::assertCount(1, $plan);
+        self::assertContains('/static/Weline/Customer/js/account-social-quick.js', $plan[0]['targets']);
+        self::assertContains('/static/Weline/Customer/js/account-social-quick.min.js', $plan[0]['targets']);
+    }
+
+    /**
+     * D-FW-12：shared 前缀 purge 不覆盖按 URL 键控的长缓存静态对象——静态目标随共享计划一并发出。
+     */
+    public function testSharedPlanKeepsStaticUrlTargets(): void
+    {
+        $plan = (new PurgeBatchPlanner())->plan(
+            [
+                'shared' => true,
+                'exact' => [],
+                'static' => true,
+                'prefixes' => [],
+                'static_urls' => ['/static/Weline/hanfu/frontend/assets/js/hanfu-float-anchors.js'],
+            ],
+            ['site.test'],
+        );
+
+        self::assertContains('/', $plan[0]['targets']);
+        self::assertContains('/static/Weline/hanfu/frontend/assets/js/hanfu-float-anchors.js', $plan[0]['targets']);
     }
 
     public function testGuardedRunRetriesThenSucceeds(): void

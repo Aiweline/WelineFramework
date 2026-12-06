@@ -208,6 +208,7 @@ refresh,刷新
 "退款回库库存 CAS 重试耗尽","退款回库库存 CAS 重试耗尽"
 "Reservation patch 字段为空或不受支持：%{1}","Reservation patch 字段为空或不受支持：%{1}"
 "expiry batch limit 必须在 1..1000","expiry batch limit 必须在 1..1000"
+"stale reservation batch limit 必须在 1..1000","stale reservation batch limit 必须在 1..1000"
 "Reservation 终态缺少对应 immutable ledger","Reservation 终态缺少对应 immutable ledger"
 "reserved_minor 小于待释放数量","reserved_minor 小于待释放数量"
 "释放/过期 ledger 重放竞争需要回滚","释放/过期 ledger 重放竞争需要回滚"

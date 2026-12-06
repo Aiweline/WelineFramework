@@ -14,6 +14,8 @@ use Weline\Checkout\Model\CheckoutSession;
 use Weline\Framework\Database\AbstractModel;
 use Weline\Framework\Database\Connection\Adapter\Pgsql\Connector as PgsqlConnector;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\RuntimeControlBroadcasterInterface;
+use Weline\Framework\Runtime\RuntimeProviderResolver;
 use Weline\Inventory\Model\InventoryLedger;
 use Weline\Inventory\Model\InventoryStock;
 use Weline\Inventory\Model\Reservation;
@@ -27,13 +29,20 @@ use Weline\Payment\Extends\Module\Weline_Payment\PaymentProvider\FakeProvider;
 use Weline\Payment\Model\PaymentMethod;
 use Weline\Payment\Service\PaymentMethodManager;
 use Weline\Product\Model\Shard\AttributeValue;
+use Weline\Product\Model\Shard\Category;
+use Weline\Product\Model\Shard\CategoryLink;
 use Weline\Product\Model\Shard\Offer;
 use Weline\Product\Model\Shard\Price;
 use Weline\Product\Model\Shard\Product;
 use Weline\Product\Model\Shard\StoreOffer;
+use Weline\Product\Model\Shard\StoreProduct;
 use Weline\Product\Repository\AttributeValueRepository;
+use Weline\Product\Repository\CategoryLinkRepository;
+use Weline\Product\Repository\CategoryRepository;
 use Weline\Product\Repository\OfferRepository;
 use Weline\Product\Repository\PriceRepository;
+use Weline\Product\Repository\StoreOfferRepository;
+use Weline\Product\Repository\StoreProductRepository;
 use Weline\Product\Repository\ProductRepository;
 use Weline\Product\Service\ProductShardProvisioner;
 use Weline\Shipping\Model\Carrier;
@@ -50,6 +59,7 @@ use Weline\SystemConfig\Api\ConfigStore;
 use Weline\SystemConfig\Model\SystemConfig;
 use Weline\SystemConfig\Model\SystemConfigVersion;
 use Weline\Websites\Model\Store;
+use Weline\Websites\Model\Website;
 
 $root = dirname(__DIR__, 7);
 require $root . '/app/bootstrap.php';
@@ -399,7 +409,7 @@ function r43_store_read_snapshot(string $token): array
     return $decoded;
 }
 
-function r43_store_prepare_payment(string $country): string
+function r43_store_prepare_payment(string $country, string $currency = 'CNY'): string
 {
     $snapshotToken = r43_store_write_snapshot(r43_store_payment_snapshot());
     try {
@@ -419,7 +429,7 @@ function r43_store_prepare_payment(string $country): string
             'payment/method/fake_card/enabled' => true,
             'payment/method/fake_card/environment' => 'sandbox',
             'payment/method/fake_card/config_test_status' => 'passed',
-            'payment/method/fake_card/supported_currencies' => ['CNY'],
+            'payment/method/fake_card/supported_currencies' => [$currency],
             'payment/method/fake_card/supported_countries' => ['CN', $country],
         ];
         foreach ($values as $key => $value) {
@@ -557,7 +567,24 @@ function r43_store_prepare(): array
     $country = 'XZ';
     $sku = 'R43-STORE-' . strtoupper(substr($run, -12));
     $name = 'R43 Storefront Product ' . substr($run, -6);
-    $snapshotToken = r43_store_prepare_payment($country);
+    // 店面展示币种跟随 Website 0 default_currency（当前 USD）。夹具商品价/运费模板/
+    // 支付通道支持币种必须与之同币种，否则 freeze 时 cart USD vs line CNY 触发
+    // currency_conflict（与 plan-p2e002 fixture 同一约定）。
+    $displayCurrency = 'CNY';
+    try {
+        $websiteRow = (new Website())
+            ->where(Website::schema_fields_ID, 0)
+            ->find()
+            ->fetch();
+        $candidate = strtoupper(trim((string)($websiteRow instanceof Website
+            ? $websiteRow->getData(Website::schema_fields_DEFAULT_CURRENCY)
+            : '')));
+        if (preg_match('/^[A-Z]{3}$/', $candidate) === 1) {
+            $displayCurrency = $candidate;
+        }
+    } catch (Throwable) {
+    }
+    $snapshotToken = r43_store_prepare_payment($country, $displayCurrency);
     $owned = [
         'run' => $run,
         'website_id' => 0,
@@ -654,7 +681,7 @@ function r43_store_prepare(): array
             RateTemplate::schema_fields_VOLUME_UNIT => 'm3',
             RateTemplate::schema_fields_VOLUME_RATE => '0',
             RateTemplate::schema_fields_QUANTITY_RATE => '0',
-            RateTemplate::schema_fields_CURRENCY_CODE => 'CNY',
+            RateTemplate::schema_fields_CURRENCY_CODE => $displayCurrency,
             RateTemplate::schema_fields_IS_ACTIVE => 1,
             RateTemplate::schema_fields_CREATED_AT => $now,
             RateTemplate::schema_fields_UPDATED_AT => $now,
@@ -748,6 +775,9 @@ function r43_store_prepare(): array
         $attributes = ObjectManager::getInstance(AttributeValueRepository::class);
         $attributes->writeExplicit($websiteId, 0, 'product', $productId, 'name', '', $name, true);
         $attributes->writeExplicit($websiteId, 0, 'product', $productId, 'product_type', '', 'simple', true);
+        // 国际运费按重量报价：缺 weight_kg 时结账页「配送方式」直接不可用，
+        // 与站内其它商品保持一致的 number 类型写法（value_text+value_number）。
+        $attributes->writeTyped($websiteId, 0, 'product', $productId, 'weight_kg', '', 'number', '0.8', true);
         $products->publish($websiteId, $productId, 0);
 
         /** @var OfferRepository $offers */
@@ -761,7 +791,7 @@ function r43_store_prepare(): array
         $offers->publish($websiteId, $offerId, 0);
         /** @var PriceRepository $prices */
         $prices = ObjectManager::getInstance(PriceRepository::class);
-        $prices->writeExplicit($websiteId, 0, $offerId, 'CNY', 12900);
+        $prices->writeExplicit($websiteId, 0, $offerId, $displayCurrency, 12900);
 
         $storeIds = [0];
         foreach (r43_store_rows(r43_store_model(Store::class), [Store::schema_fields_WEBSITE_ID => $websiteId]) as $storeRow) {
@@ -774,9 +804,48 @@ function r43_store_prepare(): array
         $owned['store_ids'] = $storeIds;
         /** @var InventoryService $inventory */
         $inventory = ObjectManager::getInstance(InventoryService::class);
+        /** @var StoreProductRepository $storeProducts */
+        $storeProducts = ObjectManager::getInstance(StoreProductRepository::class);
+        /** @var StoreOfferRepository $storeOffers */
+        $storeOffers = ObjectManager::getInstance(StoreOfferRepository::class);
         foreach ($storeIds as $storeId) {
             $key = $run . '-stock-' . $storeId;
             $inventory->setOnHand($websiteId, $storeId, $offerId, 20, $key, hash('sha256', $key));
+            // 目录货架按「门店已选 product/offer」解析可售 offer：缺 StoreProduct/
+            // StoreOffer 选中行时商品能上架但 sellable=false、global_offer_uuid 为空，
+            // 加购按钮不渲染（e2e 实证）。
+            $storeProducts->select($websiteId, $storeId, $productId, true);
+            $storeOffers->select($websiteId, $storeId, $offerId, true);
+        }
+
+        // 336+ 商品的全量目录里，新品按任意排序都可能落在十几页之后，spec 无法稳定
+        // 定位卡片。给商品挂一个 run 私有分类（/category/r43-store-<run>），分类页
+        // 只列链接商品，保证夹具卡片恒在第一页（e2e 实证：name_asc 下 R43 排第 13 页）。
+        $categoryPath = 'r43-store-' . strtolower(substr($run, -12));
+        /** @var CategoryRepository $categories */
+        $categories = ObjectManager::getInstance(CategoryRepository::class);
+        $category = $categories->create($websiteId, [
+            Category::schema_fields_PARENT_ID => 0,
+            Category::schema_fields_PATH => '/' . $categoryPath,
+            Category::schema_fields_POSITION => 0,
+        ]);
+        $categoryId = (int)$category->getId();
+        $owned['category_id'] = $categoryId;
+        $owned['category_path'] = $categoryPath;
+        /** @var CategoryLinkRepository $categoryLinks */
+        $categoryLinks = ObjectManager::getInstance(CategoryLinkRepository::class);
+        $categoryLinks->link($websiteId, $categoryId, $productId, 0, true, 0);
+
+        // 目录 offers/货架读模型有 hot cache（fresh 300s / stale 1800s，worker 共享 L2）：
+        // prepare 写完必须等 worker 缓存清理落地，否则目录页拿到旧候选集，
+        // 新商品不进主网格（只进全量 offers 货架）（e2e 实证）。
+        try {
+            $broadcaster = ObjectManager::getInstance(RuntimeProviderResolver::class)
+                ->resolve(RuntimeControlBroadcasterInterface::class);
+            if ($broadcaster instanceof RuntimeControlBroadcasterInterface) {
+                $broadcaster->cacheClearAndWait(null, 5.0);
+            }
+        } catch (Throwable) {
         }
 
         return [
@@ -790,8 +859,15 @@ function r43_store_prepare(): array
             'product_uuid' => $productUuid,
             'offer_id' => $offerId,
             'offer_uuid' => $offerUuid,
+            'category_id' => $categoryId,
+            'category_path' => $categoryPath,
             'unit_price_minor' => 12900,
-            'currency' => 'CNY',
+            'currency' => $displayCurrency,
+            // 供 spec 断言的展示文案：卡片价 = 货币符号+金额，成功页 = ISO+金额。
+            'price_label' => \Weline\Currency\Helper\CurrencySymbol::forCode($displayCurrency) . '129.00',
+            // fake_card 支付方式自带 -$5.00 支付优惠（环境既有配置，支付预镜像
+            // 不含该激励规则）：129.00 + 9.90 - 5.00 = 133.90（e2e 实证）。
+            'total_label' => $displayCurrency . ' 133.90',
             'country_code' => $country,
             'service_code' => $run,
             'payment_method' => 'fake_card',
@@ -829,7 +905,10 @@ function r43_store_find_session(string $groupUuid, int $offerId, string $prepare
         $query->where(CheckoutSession::schema_fields_CREATED_AT, $preparedAt, '>=');
     }
     $sessions = $query->select()->fetch();
-    foreach ($sessions->getItems() as $session) {
+    // fetch() 返回 RowCollection：getItems() 是原始数组行，必须 toModels()
+    // 水合成 CheckoutSession 实例，否则 instanceof 全灭、session 永远找不到
+    // （数组化 fetch 重构后本函数静默失效，e2e 实证 session_found=false）。
+    foreach ($sessions->toModels() as $session) {
         if (!$session instanceof CheckoutSession) {
             continue;
         }
@@ -987,6 +1066,7 @@ function r43_store_cleanup(array $fixture, string $groupUuid, string $orderUuid)
         r43_store_delete(r43_store_model(Reservation::class), [Reservation::schema_fields_OFFER_ID => $offerId]);
         r43_store_delete(r43_store_model(InventoryStock::class), [InventoryStock::schema_fields_OFFER_ID => $offerId]);
         r43_store_delete(r43_store_shard_model(StoreOffer::class, $websiteId), [StoreOffer::schema_fields_OFFER_ID => $offerId]);
+        r43_store_delete(r43_store_shard_model(StoreProduct::class, $websiteId), [StoreProduct::schema_fields_PRODUCT_ID => $productId]);
         r43_store_delete(r43_store_shard_model(Price::class, $websiteId), [Price::schema_fields_OFFER_ID => $offerId]);
     }
     if ($productId > 0) {
@@ -996,6 +1076,15 @@ function r43_store_cleanup(array $fixture, string $groupUuid, string $orderUuid)
         ]);
         r43_store_delete(r43_store_shard_model(Offer::class, $websiteId), [Offer::schema_fields_PRODUCT_ID => $productId]);
         r43_store_delete(r43_store_shard_model(Product::class, $websiteId), [Product::schema_fields_ID => $productId]);
+    }
+    $categoryId = (int)($fixture['category_id'] ?? 0);
+    if ($categoryId > 0) {
+        r43_store_delete(r43_store_shard_model(CategoryLink::class, $websiteId), [
+            CategoryLink::schema_fields_CATEGORY_ID => $categoryId,
+        ]);
+        r43_store_delete(r43_store_shard_model(Category::class, $websiteId), [
+            Category::schema_fields_ID => $categoryId,
+        ]);
     }
 
     // 覆盖/关联行先删（引用 service_id / carrier_id / region_id），再删服务本身，避免留下悬空关联。
@@ -1065,6 +1154,12 @@ function r43_store_cleanup(array $fixture, string $groupUuid, string $orderUuid)
                 ShippingProfileService::schema_fields_SERVICE_ID => (int)$fixture['service_id'],
             ])),
         'shipping_regions' => count(r43_store_rows(r43_store_model(Region::class), [Region::schema_fields_REGION_CODE => $run])),
+        'category_links' => $categoryId <= 0 ? 0 : count(r43_store_rows(r43_store_shard_model(CategoryLink::class, $websiteId), [
+            CategoryLink::schema_fields_CATEGORY_ID => $categoryId,
+        ])),
+        'categories' => $categoryId <= 0 ? 0 : count(r43_store_rows(r43_store_shard_model(Category::class, $websiteId), [
+            Category::schema_fields_ID => $categoryId,
+        ])),
     ];
     if (array_sum($remaining) !== 0) {
         throw new RuntimeException('r43_store_cleanup_left_rows:' . json_encode($remaining));

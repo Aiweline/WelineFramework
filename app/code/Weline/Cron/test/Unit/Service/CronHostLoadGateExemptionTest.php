@@ -28,6 +28,8 @@ final class CronHostLoadGateExemptionTest extends TestCase
             'bt_server_health_check',
             'wls_error_scanner',
             'process_gc',
+            // 2026-12-01 R121：承诺型调度派单器——用户定时承诺被 shed 即违约
+            'agent_schedule_runner',
         ];
         foreach ($mustBeExempt as $name) {
             self::assertTrue(

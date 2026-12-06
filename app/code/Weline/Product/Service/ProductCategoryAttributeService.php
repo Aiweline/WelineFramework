@@ -425,6 +425,15 @@ final class ProductCategoryAttributeService
     }
 
     /**
+     * Pick a presentable value along the storefront locale fallback chain.
+     *
+     * Order: exact locale → locale aliases (scriptless/regionless variants)
+     * → en_US baseline → language-neutral ''. The en_US step mirrors
+     * {@see \Weline\Product\Repository\AttributeValueRepository::storefrontReadLocales()}:
+     * the read query already whitelists en_US rows for the storefront, and
+     * presenting the English pivot is strictly better than degrading to path
+     * slugs when a category lacks an overlay row for the request locale.
+     *
      * @param array<string, string> $localeValues normalized locale => value
      */
     public static function pickLocalizedAttributeValue(array $localeValues, string $locale): string
@@ -443,6 +452,14 @@ final class ProductCategoryAttributeService
             if (isset($localeValues[$alias]) && $localeValues[$alias] !== '') {
                 return $localeValues[$alias];
             }
+        }
+        $isChineseFamily = strtolower(substr($locale, 0, 2)) === 'zh';
+        if (!$isChineseFamily
+            && $locale !== 'en_US'
+            && isset($localeValues['en_US'])
+            && $localeValues['en_US'] !== ''
+        ) {
+            return $localeValues['en_US'];
         }
         if (isset($localeValues['']) && $localeValues[''] !== '') {
             return $localeValues[''];

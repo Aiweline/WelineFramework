@@ -121,7 +121,7 @@ $proxyInfo = $this->getData('proxyInfo') ?? [];
                         <th class="w-text" data-align="end" data-tone="muted" style="--w-pt:var(--weline-space-2);--w-pb:var(--weline-space-2);--w-ps:var(--weline-space-4);--w-pe:var(--weline-space-4);"><?= __('输入Token价格') ?></th>
                         <td style="--w-pt:var(--weline-space-2);--w-pb:var(--weline-space-2);--w-ps:var(--weline-space-4);--w-pe:var(--weline-space-4);">
                             <span class="w-text" data-weight="strong" data-tone="success">
-                                $<?= number_format($model->getTokenPriceInput(), 6) ?>/1K
+                                <?php if ($model->getTokenPriceInput() > 0): ?>$<?= rtrim(rtrim(number_format($model->getTokenPriceInput(), 6, '.', ''), '0'), '.') ?>/1M<?php else: ?><?= __('价格未知') ?><?php endif; ?>
                             </span>
                         </td>
                     </tr>
@@ -129,7 +129,7 @@ $proxyInfo = $this->getData('proxyInfo') ?? [];
                         <th class="w-text" data-align="end" data-tone="muted" style="--w-pt:var(--weline-space-2);--w-pb:var(--weline-space-2);--w-ps:var(--weline-space-4);--w-pe:var(--weline-space-4);"><?= __('输出Token价格') ?></th>
                         <td style="--w-pt:var(--weline-space-2);--w-pb:var(--weline-space-2);--w-ps:var(--weline-space-4);--w-pe:var(--weline-space-4);">
                             <span class="w-text" data-weight="strong" data-tone="danger">
-                                $<?= number_format($model->getTokenPriceOutput(), 6) ?>/1K
+                                <?php if ($model->getTokenPriceOutput() > 0): ?>$<?= rtrim(rtrim(number_format($model->getTokenPriceOutput(), 6, '.', ''), '0'), '.') ?>/1M<?php else: ?><?= __('价格未知') ?><?php endif; ?>
                             </span>
                         </td>
                     </tr>

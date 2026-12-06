@@ -161,6 +161,15 @@ class Response implements ResponseInterface, RequestLocalInterface
         return $this;
     }
 
+    public function removeHeader(string $headerKey): static
+    {
+        $collector = $this->getHeaderCollector();
+        if (\method_exists($collector, 'removeHeader')) {
+            $collector->removeHeader($headerKey);
+        }
+        return $this;
+    }
+
     public function setHeaders(array $headers): static
     {
         $this->getHeaderCollector()->setHeaders($headers);
@@ -236,7 +245,14 @@ class Response implements ResponseInterface, RequestLocalInterface
         throw new ResponseTerminateException($this);
     }
 
-    public function redirect(string $url, int $code = 302): never
+    /**
+     * @param array<string, string> $headers 随重定向异常携带的额外响应头。
+     *   生产实证（D-FW-A 2026-11-28）：WLS 默认把**所有**重定向盖印为
+     *   no-cache,no-store——对 SEO 反爬 canonical 301 而言，爬虫每次重爬都回源
+     *   付整页探测成本（同 URL 最高 171 次）。语义正确的 301 必须允许调用方
+     *   声明可缓存性；登录/鉴权类 302 不传参，行为完全不变。
+     */
+    public function redirect(string $url, int $code = 302, array $headers = []): never
     {
         $this->flushSessionBeforeTerminate();
 
@@ -259,7 +275,16 @@ class Response implements ResponseInterface, RequestLocalInterface
         $url = (string)$data->getData('url');
         $code = (int)$data->getData('code');
 
-        throw new RedirectException($url, $code);
+        $exception = new RedirectException($url, $code);
+        foreach ($headers as $headerName => $headerValue) {
+            $headerName = trim((string)$headerName);
+            if ($headerName === '' || strtolower($headerName) === 'location') {
+                continue;
+            }
+            $exception->setHeader($headerName, (string)$headerValue);
+        }
+
+        throw $exception;
     }
 
     public function renderJson(array $data): string

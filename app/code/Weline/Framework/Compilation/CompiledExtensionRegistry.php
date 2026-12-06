@@ -29,6 +29,16 @@ final class CompiledExtensionRegistry
         return (bool)(self::hooks()[$name]['has_spec'] ?? false);
     }
 
+    /**
+     * Hook 所属模块（来自 generated/hooks.php 的 hook_to_module 映射）。
+     */
+    public static function hookModule(string $name): ?string
+    {
+        $map = self::load('hooks.php')['hook_to_module'] ?? [];
+        $module = $map[$name] ?? null;
+        return is_string($module) && $module !== '' ? $module : null;
+    }
+
     public static function count(string $file, ?string $key = null): int
     {
         $registry = self::load($file);

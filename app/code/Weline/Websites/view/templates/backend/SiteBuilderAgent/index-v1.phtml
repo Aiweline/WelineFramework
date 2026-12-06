@@ -8,6 +8,7 @@ $selectedProviderContext = \is_array($selectedProviderContext) ? $selectedProvid
 $fakeMode = (bool)($this->getData('fake_mode') ?? false);
 ?>
 <link rel="stylesheet" href="@static(Weline_Theme::ui/components/weline-language-select.css)">
+<link rel="stylesheet" href="@static(Weline_Websites::backend/site-builder-model-picker.css)">
 <!-- Weline backend theme: tool-internal styles, see 后端主题开发标准 §12 (pending migration) -->
 <style>
 .sbv1{display:grid;gap:20px}.sbv1-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px}.sbv1-card{border:1px solid #e2e8f0;border-radius:18px;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.08)}.sbv1-card .body{padding:22px}.sbv1-hero{padding:24px;border-radius:18px;background:linear-gradient(135deg,#f8fafc,#eff6ff)}.sbv1 label{display:block;font-weight:600;margin-bottom:8px}.sbv1 textarea,.sbv1 input,.sbv1 select,.sbv1-modal textarea,.sbv1-modal input,.sbv1-modal select{width:100%;max-width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px}.sbv1-sidebox .sbv1-actions{width:100%}.sbv1-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sbv1-status{display:inline-flex;align-items:center;padding:6px 10px;border-radius:10px;background:#f8fafc;color:#334155;font-size:13px}.sbv1-status.ok{background:#f0fdf4;color:#15803d}.sbv1-status.err{background:#fef2f2;color:#b91c1c}.sbv1-status.info{background:#eff6ff;color:#1d4ed8}.sbv1-list{display:grid;gap:10px}.sbv1-item{padding:12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}.sbv1-item.pick{border-color:#2563eb;background:#eff6ff}.sbv1-modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.56);z-index:1055}.sbv1-modal.open{display:flex}.sbv1-panel{width:min(1080px,100%);max-height:92vh;display:grid;grid-template-rows:auto 1fr auto;border-radius:20px;overflow:hidden;background:#fff}.sbv1-head,.sbv1-foot{padding:16px 20px;border-bottom:1px solid #e2e8f0}.sbv1-foot{border-bottom:none;border-top:1px solid #e2e8f0}.sbv1-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}.sbv1-plan{min-height:0;overflow:auto;padding:20px;background:#fafcff;border-right:1px solid #e2e8f0}.sbv1-plan pre{white-space:pre-wrap;margin:0}.sbv1-side{display:grid;grid-template-rows:auto 1fr auto;min-height:0}.sbv1-log{min-height:0;overflow:auto;background:#0f172a;color:#e2e8f0;padding:14px;font-size:13px}.sbv1-log div{margin:0 0 8px}.sbv1-sidebox{padding:14px;border-top:1px solid #e2e8f0}.sbv1-domain{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:0}.sbv1-tabs{padding:16px;background:#f8fafc;border-right:1px solid #e2e8f0;display:grid;gap:8px;align-content:start}.sbv1-tab{padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;text-align:left;font-weight:600}.sbv1-tab.on{background:#0f172a;color:#fff;border-color:#0f172a}.sbv1-pane-wrap{min-height:0;overflow:auto;padding:20px}.sbv1-pane{display:none}.sbv1-pane.on{display:block}.sbv1-modal[data-plan-busy="1"] .sbv1-panel{pointer-events:auto}.sbv1-modal[data-plan-busy="1"] [data-close="sbv1-plan-modal"],.sbv1-modal[data-plan-busy="1"] #sbv1-revise,.sbv1-modal[data-plan-busy="1"] #sbv1-confirm-plan,.sbv1-modal[data-plan-busy="1"] #sbv1-revise-msg{opacity:.55;cursor:not-allowed}@media(max-width:1024px){.sbv1-grid,.sbv1-body,.sbv1-domain{grid-template-columns:1fr}.sbv1-plan,.sbv1-tabs{border-right:none;border-bottom:1px solid #e2e8f0}}
@@ -82,6 +83,10 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
                 <div style="--w-mb:var(--weline-space-4);">
                     <label for="sbv1-refs">参考图片 URL / 网页 URL</label>
                     <textarea id="sbv1-refs" rows="4" placeholder="每行一个 URL。支持网页地址和图片地址。"></textarea>
+                </div>
+                <div style="margin-bottom:14px;">
+                    <div id="sbv1-model-picker"></div>
+                    <div class="text-muted small" style="margin-top:6px;">模型选择对方案生成、需求润色、域名推荐与工作区会话生效；留空跟随系统默认。</div>
                 </div>
                 <div class="sbv1-actions">
                     <button type="button" class="w-button" id="sbv1-generate" data-tone="primary">获取建站方案</button>
@@ -213,7 +218,9 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
     ['/site-builder-agent/save-page-type-layout','savePageTypeLayout'],
     ['/site-builder-agent/save-virtual-component','saveVirtualComponent'],
     ['/site-builder-agent/append-message','appendMessage'],
-    ['/site-builder-agent/start-domain-purchase','startDomainPurchase']
+    ['/site-builder-agent/start-domain-purchase','startDomainPurchase'],
+    ['/site-builder-agent/model-options','modelOptions'],
+    ['/site-builder-agent/set-model','setModel']
   ];
   function commandFor(route){
     var path='';
@@ -297,6 +304,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
   };
 })(window);
 </script>
+<script src="@static(Weline_Websites::backend/site-builder-model-picker.js)"></script>
 <script>
 (function(){
     var cfg={
@@ -315,7 +323,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
     };
     var DRAFT_KEY='websites.site_builder.v1.intake_draft';
     var draftTimer=null;
-    var st={draftId:'',planConfirmed:false,planBusy:false,planSse:null,recSse:null,recDomain:'',poolId:0,poolDomain:'',selectedDomain:'',selectedSource:''};
+    var st={draftId:'',planConfirmed:false,planBusy:false,planSse:null,recSse:null,recDomain:'',poolId:0,poolDomain:'',selectedDomain:'',selectedSource:'',modelCode:''};
     function toast(t,m){if(window.Weline.UI.toast&&typeof window.Weline.UI.toast[t]==='function'){window.Weline.UI.toast[t](String(m||''));return;}console[t==='error'?'error':'log'](m);}
     function byId(id){return document.getElementById(id);}
     function setStatus(id,text,kind){var n=byId(id);if(!n)return;n.textContent=String(text||'');n.className='sbv1-status'+(kind?(' '+kind):'');}
@@ -434,6 +442,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
             language_codes:langs.language_codes,
             draft_public_id:String(st.draftId||''),
             plan_confirmed:!!st.planConfirmed,
+            ai_model_code:String(st.modelCode||''),
             saved_at:Date.now()
         };
         var write=function(){try{localStorage.setItem(DRAFT_KEY,JSON.stringify(payload));setDraftStatus('浏览器本地草稿已保存 · '+formatDraftTime(payload.saved_at));}catch(_){setDraftStatus('浏览器本地草稿保存失败（存储不可用）');}};
@@ -454,6 +463,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
             if(typeof data.plan_locale==='string'&&data.plan_locale){setLocale('sbv1-plan-locale-select','sbv1-plan-locale',data.plan_locale);}
             if(Array.isArray(data.language_codes)&&data.language_codes.length){setLocales('sbv1-language-codes-select','sbv1-language-codes',data.language_codes);}
             if(typeof data.draft_public_id==='string'&&data.draft_public_id){st.draftId=String(data.draft_public_id);}
+            if(typeof data.ai_model_code==='string'){st.modelCode=String(data.ai_model_code||'');}
             st.planConfirmed=!!data.plan_confirmed&&!!st.draftId;
             // 已确认方案后刷新页面：自动回到选域名步骤，避免“都到这里了却说没确认”
             if(st.planConfirmed){open('sbv1-domain-modal');}
@@ -479,7 +489,8 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
             description:text,
             content_locale:langs.content_locale,
             plan_locale:langs.plan_locale,
-            language_codes:langs.language_codes
+            language_codes:langs.language_codes,
+            ai_model_code:String(st.modelCode||'')
         };
         if(cfg.fake){params.fake_mode='1';}
         var run=function(api){return api.resource('websites').polishSiteBrief(params,{requestTimeoutMs:180000});};
@@ -613,7 +624,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
     }
 
     function closeSse(key){if(st[key]){try{st[key].close();}catch(_){ }st[key]=null;}}
-    function runPlan(action){var langs=currentLanguagePayload();var url=action==='revise'?cfg.revise:cfg.gen;var msg=action==='revise'?String((byId('sbv1-revise-msg')||{}).value||'').trim():desc();if(action!=='revise'&&!msg){toast('warning','请先输入一句话需求。');return;}open('sbv1-plan-modal');setStatus('sbv1-main-status',action==='revise'?'正在修订方案':'正在生成方案','info');post(url,{provider_code:'websites_default',draft_public_id:st.draftId,description:desc(),message:msg,reference_urls:refs(),content_locale:langs.content_locale,plan_locale:langs.plan_locale,language_codes:(langs.language_codes||[]).join(',')}).then(function(d){if(!d||!d.success){toast('error',d&&d.message?d.message:'方案初始化失败');return;}st.draftId=String(d.draft_public_id||st.draftId||'');st.planConfirmed=false;saveIntakeDraft(true);if(d.draft&&d.draft.payload&&d.draft.payload.current_plan){renderPlan(d.draft.payload.current_plan);}byId('sbv1-plan-log').innerHTML='';closeSse('planSse');setStatus('sbv1-plan-stream-status','连接中','info');var s=(function(u){ var L={}; var api={close:function(){if(api._h)api._h.close();}, addEventListener:function(n,f){L[n]=f;}}; setTimeout(function(){ api._h=bqCollectSse(u, Object.assign({}, L, {_done:function(){}})); },0); return api; })(String(d.stream_url||''));st.planSse=s;s.addEventListener('start',function(ev){var p=parse(ev);addLog(p.message||'已开始');setStatus('sbv1-plan-stream-status','生成中','info');});s.addEventListener('status',function(ev){var p=parse(ev);addLog(p.message||'');});s.addEventListener('chunk',function(ev){var p=parse(ev);addLog(p.chunk||p.message||'');});s.addEventListener('warning',function(ev){var p=parse(ev);addLog(p.message||'');});s.addEventListener('plan_completed',function(ev){var p=parse(ev);if(p.plan){renderPlan(p.plan);}});s.addEventListener('done',function(ev){var p=parse(ev);if(p.plan){renderPlan(p.plan);}setStatus('sbv1-plan-stream-status',p.success===false?'失败':'已完成',p.success===false?'err':'ok');closeSse('planSse');});s.addEventListener('error',function(){setStatus('sbv1-plan-stream-status','连接重试中','info');});}).catch(function(){toast('error','网络错误，请稍后重试。');});
+    function runPlan(action){var langs=currentLanguagePayload();var url=action==='revise'?cfg.revise:cfg.gen;var msg=action==='revise'?String((byId('sbv1-revise-msg')||{}).value||'').trim():desc();if(action!=='revise'&&!msg){toast('warning','请先输入一句话需求。');return;}open('sbv1-plan-modal');setStatus('sbv1-main-status',action==='revise'?'正在修订方案':'正在生成方案','info');post(url,{provider_code:'websites_default',draft_public_id:st.draftId,description:desc(),message:msg,reference_urls:refs(),content_locale:langs.content_locale,plan_locale:langs.plan_locale,language_codes:(langs.language_codes||[]).join(','),ai_model_code:String(st.modelCode||'')}).then(function(d){if(!d||!d.success){toast('error',d&&d.message?d.message:'方案初始化失败');return;}st.draftId=String(d.draft_public_id||st.draftId||'');st.planConfirmed=false;saveIntakeDraft(true);if(d.draft&&d.draft.payload&&d.draft.payload.current_plan){renderPlan(d.draft.payload.current_plan);}byId('sbv1-plan-log').innerHTML='';closeSse('planSse');setStatus('sbv1-plan-stream-status','连接中','info');var s=(function(u){ var L={}; var api={close:function(){if(api._h)api._h.close();}, addEventListener:function(n,f){L[n]=f;}}; setTimeout(function(){ api._h=bqCollectSse(u, Object.assign({}, L, {_done:function(){}})); },0); return api; })(String(d.stream_url||''));st.planSse=s;s.addEventListener('start',function(ev){var p=parse(ev);addLog(p.message||'已开始');setStatus('sbv1-plan-stream-status','生成中','info');});s.addEventListener('status',function(ev){var p=parse(ev);addLog(p.message||'');});s.addEventListener('chunk',function(ev){var p=parse(ev);addLog(p.chunk||p.message||'');});s.addEventListener('warning',function(ev){var p=parse(ev);addLog(p.message||'');});s.addEventListener('plan_completed',function(ev){var p=parse(ev);if(p.plan){renderPlan(p.plan);}});s.addEventListener('done',function(ev){var p=parse(ev);if(p.plan){renderPlan(p.plan);}setStatus('sbv1-plan-stream-status',p.success===false?'失败':'已完成',p.success===false?'err':'ok');closeSse('planSse');});s.addEventListener('error',function(){setStatus('sbv1-plan-stream-status','连接重试中','info');});}).catch(function(){toast('error','网络错误，请稍后重试。');});
     }
     function confirmPlan(){if(st.planBusy){toast('warning','方案生成中，请等待完成后再确认。');return;}if(!st.draftId){toast('warning','请先生成方案。');return;}post(cfg.confirm,{draft_public_id:st.draftId}).then(function(d){if(!d||!d.success){toast('error',d&&d.message?d.message:'方案确认失败');return;}st.planConfirmed=true;saveIntakeDraft(true);setStatus('sbv1-main-status','方案已确认','ok');close('sbv1-plan-modal');open('sbv1-domain-modal');}).catch(function(err){toast('error',(err&&err.message)?String(err.message):'网络错误，请稍后重试。');});}
     function renderRec(list){var box=byId('sbv1-rec-list');if(!box)return;box.innerHTML='';(list||[]).forEach(function(domain){var btn=document.createElement('button');btn.type='button';btn.className='sbv1-item';btn.setAttribute('data-rec',String(domain));btn.textContent=String(domain);btn.onclick=function(){st.recDomain=String(domain);document.querySelectorAll('[data-rec]').forEach(function(n){n.classList.toggle('pick',String(n.getAttribute('data-rec')||'')===st.recDomain);});};box.appendChild(btn);});}
@@ -628,6 +639,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
         params.set('description',seed);
         if(st.draftId){params.set('draft_public_id',st.draftId);}
         params.set('account_id',account()||'0');
+        if(st.modelCode){params.set('ai_model_code',String(st.modelCode));}
         if(cfg.fake){params.set('fake_mode','1');}
         var url=cfg.recSse+(cfg.recSse.indexOf('?')>=0?'&':'?')+params.toString();
         var s=(function(u){ var L={}; var api={close:function(){if(api._h)api._h.close();}, addEventListener:function(n,f){L[n]=f;}}; setTimeout(function(){ api._h=bqCollectSse(u, Object.assign({}, L, {_done:function(){}})); },0); return api; })(url);
@@ -641,7 +653,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
     function checkManual(){var domain=String((byId('sbv1-manual-domain')||{}).value||'').trim().toLowerCase();if(!domain){toast('warning','请先输入域名。');return;}setStatus('sbv1-manual-status','校验中','info');post(cfg.check,{domain:domain,account_id:account()}).then(function(d){if(!d||!d.success||!d.available){setStatus('sbv1-manual-status',d&&d.message?d.message:'域名不可用','err');return;}setStatus('sbv1-manual-status',d.message||'域名可用','ok');}).catch(function(){setStatus('sbv1-manual-status','网络错误，请稍后重试。','err');});}
     function loadPool(){if(!st.draftId){toast('warning','方案会话已丢失，请重新生成并确认方案。');return;}setStatus('sbv1-pool-status','加载中','info');setDisabled('sbv1-use-pool-domain',true);st.poolId=0;st.poolDomain='';get(cfg.pool+'?draft_public_id='+encodeURIComponent(st.draftId)).then(function(d){var box=byId('sbv1-pool-list');if(!box)return;box.innerHTML='';if(!d||!d.success){setStatus('sbv1-pool-status',d&&d.message?d.message:'加载失败','err');return;}var items=Array.isArray(d.items)?d.items:[];if(!items.length){var empty=document.createElement('div');empty.className='text-muted small';empty.textContent='域名池暂无可用域名，请切换到“手动填写”或“AI 推荐”。';box.appendChild(empty);setStatus('sbv1-pool-status','暂无可用域名','warn');return;}items.forEach(function(item){var btn=document.createElement('button');btn.type='button';btn.className='sbv1-item';btn.setAttribute('data-pool-id',String(item.pool_id||'0'));btn.textContent=String(item.domain||'');btn.onclick=function(){st.poolId=parseInt(String(item.pool_id||'0'),10)||0;st.poolDomain=String(item.domain||'');setDisabled('sbv1-use-pool-domain',st.poolId<=0);document.querySelectorAll('[data-pool-id]').forEach(function(n){n.classList.toggle('pick',String(n.getAttribute('data-pool-id')||'')===String(st.poolId));});};box.appendChild(btn);});setStatus('sbv1-pool-status','已加载 '+String(items.length)+' 个域名','ok');}).catch(function(){setStatus('sbv1-pool-status','网络错误，请稍后重试。','err');});}
     function reservePool(){if(!st.poolId){toast('warning','请先从本地域名池选择域名。');return;}post(cfg.reservePool,{draft_public_id:st.draftId,pool_id:st.poolId,account_id:account()}).then(function(d){if(!d||!d.success){toast('error',d&&d.message?d.message:'本地域名池预占用失败');return;}st.selectedDomain=String(d.domain||st.poolDomain);st.selectedSource='local_pool';byId('sbv1-domain-summary').textContent='已选择域名：'+st.selectedDomain+'（本地域名池）';setStatus('sbv1-pool-status',d.message||'已预占用','ok');}).catch(function(){toast('error','网络错误，请稍后重试。');});}
-    function createSession(){if(!st.draftId){toast('warning','方案会话已丢失，请重新生成并确认方案。');return;}if(!st.selectedDomain){toast('warning','请先选择域名。');return;}post(cfg.createSession,{draft_public_id:st.draftId}).then(function(d){if(!d||!d.success){toast('error',d&&d.message?d.message:'创建会话失败');return;}window.location.href=String(d.workspace_url||'');}).catch(function(){toast('error','网络错误，请稍后重试。');});}
+    function createSession(){if(!st.draftId){toast('warning','方案会话已丢失，请重新生成并确认方案。');return;}if(!st.selectedDomain){toast('warning','请先选择域名。');return;}post(cfg.createSession,{draft_public_id:st.draftId,ai_model_code:String(st.modelCode||'')}).then(function(d){if(!d||!d.success){toast('error',d&&d.message?d.message:'创建会话失败');return;}window.location.href=String(d.workspace_url||'');}).catch(function(){toast('error','网络错误，请稍后重试。');});}
     function runPlanStrict(action){
         if(st.planBusy){
             toast('warning','方案正在生成中，请稍候。');
@@ -659,7 +671,7 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
         setStatus('sbv1-plan-stream-status','\u672a\u8fde\u63a5','');
         byId('sbv1-plan-content').textContent='\u7b49\u5f85\u751f\u6210\u65b9\u6848...';
         var langs=currentLanguagePayload();
-        var genPayload={provider_code:'websites_default',draft_public_id:st.draftId,description:desc(),message:msg,reference_urls:refs(),content_locale:langs.content_locale,plan_locale:langs.plan_locale,language_codes:(langs.language_codes||[]).join(',')};
+        var genPayload={provider_code:'websites_default',draft_public_id:st.draftId,description:desc(),message:msg,reference_urls:refs(),content_locale:langs.content_locale,plan_locale:langs.plan_locale,language_codes:(langs.language_codes||[]).join(','),ai_model_code:String(st.modelCode||'')};
         if(cfg.fake){genPayload.fake_mode='1';}
         post(url,genPayload).then(function(d){
             if(!d||!d.success){
@@ -757,6 +769,23 @@ $fakeMode = (bool)($this->getData('fake_mode') ?? false);
         n.addEventListener('change',function(){saveIntakeDraft(true);});
     });
     restoreIntakeDraft();
+    (function initModelPicker(){
+        var mount=byId('sbv1-model-picker');
+        if(!mount||typeof window.SiteBuilderModelPicker==='undefined'||typeof window.SiteBuilderModelPicker.init!=='function'){return;}
+        var modelOptionsUrl=String(cfg.gen||'').replace(/site-builder-plan\/generate.*$/,'site-builder-agent/model-options');
+        if(modelOptionsUrl===String(cfg.gen||'')){modelOptionsUrl='/websites/backend/site-builder-agent/model-options';}
+        window.SiteBuilderModelPicker.init(mount,{
+            storageKey:'websites.site_builder.v1.model',
+            value:st.modelCode,
+            loadOptions:function(){
+                return get(modelOptionsUrl).then(function(d){return d||{};});
+            },
+            onChange:function(code){
+                st.modelCode=String(code||'');
+                saveIntakeDraft(false);
+            }
+        });
+    })();
     byId('sbv1-confirm-plan').onclick=confirmPlan;
     byId('sbv1-recommend-domain').onclick=recommendDomain;
     byId('sbv1-use-rec-domain').onclick=function(){if(!st.recDomain){toast('warning','请先选择推荐域名。');return;}selectDomain(st.recDomain,'recommended');};

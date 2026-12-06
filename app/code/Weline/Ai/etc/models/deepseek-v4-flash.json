@@ -6,8 +6,8 @@
     "model_version": "4.1-alias",
 
     "primary_modality": "text2text",
-    "token_price_input": 0.00014,
-    "token_price_output": 0.00028,
+    "token_price_input": 0.14,
+    "token_price_output": 0.28,
     "max_tokens": 384000,
     "is_active": 1,
     "is_default": 0,

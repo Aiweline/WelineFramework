@@ -1,0 +1,89 @@
+# 单任务自持闭环：接到 → 监督(5min) → 依据门禁 → 自跑 → 自更新 → 自判完成才停
+id: task-own-until-done
+version: 2
+mode_default: formal_progress
+description: >
+  OBC/OPC 每收到一张未完成任务，必须挂 watch 并进入本工作流。
+  用户运营/站点优化任务须同时挂 R_supervisor（约 5min 一拍），
+  一切优化动作须过 site-optimize-evidence-gate（本站→站外→再动手）。
+  除非 status=closed，否则持续推进与复验，禁止停在「汇报完等用户」。
+
+entry: OWN_INTAKE
+nodes:
+  OWN_INTAKE:
+    role: OPC_dispatcher
+    must:
+      - write_ticket
+      - write_watch_json_run_until_done_true
+      - set_supervise_true_interval_5min_for_ops_optimize
+      - kick_own_loop_or_ensure_launchd
+      - spawn_R_supervisor_first_beat_via_Task
+    next: OWN_SUPERVISE
+  OWN_SUPERVISE:
+    role: R_supervisor
+    must:
+      - read_watch_and_staff_progress
+      - collect_onsite_or_offsite_evidence
+      - write_or_refresh_evidence_gate_json
+      - block_optimize_if_gate_fail
+      - update_last_supervise_at_and_next_check_at_plus_5min
+    policy_docs:
+      - supervisor-5min.md
+      - site-optimize-evidence-gate.md
+      - evidence-real-web.md
+    gate: evidence_gate_pass_or_need_more_data_only
+    on_pass: OWN_STEP
+    on_fail: OWN_FETCH_EVIDENCE
+  OWN_FETCH_EVIDENCE:
+    role: R1_research_and_or_R2_verify
+    must:
+      - onsite_first_then_offsite
+      - write_onsite_metrics_and_or_offsite_signals
+      - never_optimize_without_gate_pass
+    next: OWN_SUPERVISE
+  OWN_STEP:
+    role: from_ticket_or_R_decision_or_site_exec
+    must:
+      - require_evidence_gate_pass_before_site_mutate
+      - advance_one_concrete_step
+      - update_watch_progress_and_last_run_at
+      - write_short_progress_note
+    gate: done_criteria_met
+    on_pass: OWN_CLOSE
+    on_fail: OWN_WAIT_OR_RETRY
+  OWN_WAIT_OR_RETRY:
+    role: OPC_dispatcher
+    must:
+      - if_blocked_external_set_next_check_at_short
+      - never_leave_without_open_watch
+      - reenter_supervise_on_next_beat
+    next: OWN_SUPERVISE
+    note: 由本机 own-loop / watchdog 再次拉起；勿等聊天；每拍先监督再执行
+  OWN_CLOSE:
+    role: from_ticket
+    must:
+      - close_when_evidence_present
+      - status_awaiting_obc
+      - evidence_path
+    next: OWN_OBC_ACCEPT
+  OWN_OBC_ACCEPT:
+    role: R_obc_pm
+    must:
+      - review_completion_evidence
+      - write_obc_accept_pass_or_fail
+    on_pass:
+      - status_closed
+      - obc_accept_pass
+    on_fail: OWN_SUPERVISE
+    note: 只有 OBC 监督通过才停；打回后由 5 分钟后台再巡检
+
+hard_rules:
+  - run_until_done: true  # 默认；仅用户明示「先停」才可 pause
+  - no_report_only_hang: true
+  - weekly_ops_does_not_replace: true
+  - supervise_every_ops_task: true
+  - any_opc_task_hangs_5min_backend_patrol: true
+  - obc_supervises_completed_tasks: true
+  - close_requires_obc_accept: true
+  - supervise_interval_minutes: 5
+  - evidence_before_site_optimize: true  # 本站→站外→再动手

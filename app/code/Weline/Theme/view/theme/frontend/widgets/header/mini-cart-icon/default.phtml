@@ -263,6 +263,26 @@ try {
     }
 } catch (\Throwable) {
 }
+/**
+ * 抽屉壳水合端点：统一走 w_url（与 FragmentRegionProvider::localizedEndpoint 同口径）。
+ * 端点按请求路径语言渲染：/en_US/ 页面若取无语言前缀的 /theme/frontend/widget/shell，
+ * 壳会整体渲染成默认语言（中文）——js 侧 window.Weline.Url.resolve 在前台不存在，
+ * 曾经恒回落裸路径导致英文页抽屉 chrome 全中文（实测）。语言/货币前缀、
+ * 穿章 query 都由 Url 一处决定，这里只取「路径+查询串」下发给挂载点。
+ * @see \Weline\Theme\Region\FragmentRegionProvider::localizedEndpoint
+ */
+$shellEndpoint = '';
+try {
+    $shellEndpointUrl = (string)w_url('/theme/frontend/widget/shell');
+    $shellEndpointPath = (string)(parse_url($shellEndpointUrl, PHP_URL_PATH) ?? '');
+    if ($shellEndpointPath !== '' && str_starts_with($shellEndpointPath, '/')) {
+        $shellEndpointQuery = (string)(parse_url($shellEndpointUrl, PHP_URL_QUERY) ?? '');
+        $shellEndpoint = $shellEndpointQuery === '' ? $shellEndpointPath : $shellEndpointPath . '?' . $shellEndpointQuery;
+    }
+} catch (\Throwable) {
+    $shellEndpoint = '';
+}
+
 if ($shellMode) {
     ?>
     <div class="mini-cart-drawer__overlay"
@@ -453,6 +473,8 @@ if ($shellMode) {
     <div class="mini-cart-shell-host"
          data-mini-cart-shell-host
          data-mini-cart-shell-version="<?= $esc($shellVersion) ?>"
+         <?= $shellEndpoint !== '' ? 'data-mini-cart-shell-endpoint="' . $esc($shellEndpoint) . '"' : '' ?>
+         data-mini-cart-shell-scope="<?= $esc((string)w_env('website_id', '') . ':' . (string)w_env('user.lang', '')) ?>"
          hidden></div>
 </section>
 

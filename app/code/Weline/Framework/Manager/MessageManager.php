@@ -338,9 +338,17 @@ class MessageManager
     /**
      * 输出并消费消息：优先读 Cookie Flash，再回退 Session，读取后立即删除。
      * Cookie Flash 与 Session 解耦，不受 session destroy 影响。
+     *
+     * Flash 语义是「一消息一渲染」：同一请求内二次 render 必须为空。
+     * 后台 chrome（main-content.phtml）已含 message 组件时，页面模板再次 include 会让
+     * 同一条 flash 渲染两遍（Cookie::delete 只排 Set-Cookie 过期头，输入 cookie bag 在
+     * 本请求内仍然可读）——用户看到重复 toast。此处以请求级消费门兜底。
      */
     public function render(): string
     {
+        if (self::$messagesRenderedThisRequest) {
+            return '';
+        }
         $flash = self::flashRead();
         if ($flash !== null) {
             $content = $flash['c'];

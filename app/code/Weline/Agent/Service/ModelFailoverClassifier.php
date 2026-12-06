@@ -47,6 +47,43 @@ class ModelFailoverClassifier
         foreach ([
             '连不上', 'timeout', 'timed out', 'http 5',
             'failed to connect', 'connection refused',
+            // BUG-211（2026-12-01 R97）：中文界面下 OpenAiProvider/AnthropicProvider
+            // 超时错误全程本地化（「AI请求超时（已设置超时时间为 %d 秒）」），
+            // 英文词表 'timeout' 永远匹配不上——超时类故障 failover 级联从未生效，
+            // 完工汇报等长回合 480s 超时直接判死（72h 失败聚类 4/10 实证）。
+            // '超时' 同时覆盖「请求超时」「连接超时」「执行超时」全族；
+            // '连接失败'/'无法连接' 覆盖 LocalProviderDiscovery 等连接层中文错误。
+            '超时', '连接失败', '无法连接',
+            // BUG-18（2026-11-28 立法）：magpie 网关上游渠道层故障特征——
+            // 「ZCode did not stream」是网关对上游流式中断的包装，同渠道重试
+            // 无意义，换模型（换上游路由）是唯一出路
+            'did not stream', 'unexpected reply',
+            // 空成功（run#75 立法）：200 但零输出零工具调用——免费渠道路由假完成，
+            // 换上游路由（换模型）比同渠道死磕有意义
+            'empty_success', 'empty success',
+            // BUG-359（2026-12-04）：字节静默死刑——HTTP 200 保活但字节流死亡
+            // （grok-4.7 实证 40.9s 零字节空烧），CurlStreamPump/executeStreamCurl
+            // 静默超阈落账 'empty_stream_idle' 前缀。与 empty_success 同族语义：
+            // 上游连接活性≠内容活性，换上游是正确响应而非同渠道死等
+            'empty_stream_idle',
+            // BUG-234（2026-12-01 R124）：预算烧干型空响应（推理模型 CoT 烧干
+            // max_tokens 零正文）——本模型无救但 failover 换模型是核心出路
+            // （链上非推理模型无此病灶），必须保有降级资格
+            'empty_budget',
+            // 认证失败（run#83 accept_report 立法）：deepseek key 无效 401
+            // 「Authentication Fails」——auth 错对单模型是粘性故障（配错的 key 重试
+            // 一万次不会自愈），但对链上其他模型无传染性：grok 配额烧穿级联到
+            // deepseek 撞 401 后，继续烧剩余位置比直接判死有意义。熔断器记住
+            // 该病模型后，后续所有迭代零探测跳过——本回合降级与跨回合记忆两全。
+            'authentication', 'invalid api key', 'unauthorized', 'invalid_api_key',
+            'incorrect api key', 'api key invalid', 'http 401', ' 401 ', '401 ',
+            // BUG-300（2026-12-02 R181）：上游会话续签/拒签族——grok「couldn't renew
+            // the sign-in」、workbuddy「refused this account's sign-in (401)」。
+            // 与 auth 同语义：单上游粘性故障（会话过期重试不自愈）但不传染链上其他
+            // 上游——sess2714 实证 glm 烧穿 failover 到 grok 撞 sign-in 后链上
+            // ernie/lightning/ultra/auto-free 四个健康位置从未被走过（hop=1 即弃，
+            // 6 例生产死亡全在此族）。归并到 auth 立法同族可降级。
+            'sign-in', 'signin',
         ] as $h) {
             if (str_contains($m, $h)) {
                 return true;

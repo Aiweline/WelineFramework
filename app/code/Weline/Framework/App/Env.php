@@ -94,7 +94,8 @@ class Env extends DataObject
     public const path_TRANSLATE_FILES_PATH = self::GENERATED_DIR . DS . 'language' . DS;
 
     public const default_LANGUAGE_CODE = 'zh_Hans_CN';
-    public const path_TRANSLATE_DEFAULT_FILE = self::GENERATED_DIR . DS . 'language' . DS . self::default_LANGUAGE_CODE . '.php';
+    // BUG-253：union 袋退役——默认袋锚到 shared 区袋（仅存引用点是化石观察者 GetWordsFile 的 meta 路径）。
+    public const path_TRANSLATE_DEFAULT_FILE = self::GENERATED_DIR . DS . 'language' . DS . self::default_LANGUAGE_CODE . '.shared.php';
 
     // 日志
     public const log_path_ERROR = 'error';

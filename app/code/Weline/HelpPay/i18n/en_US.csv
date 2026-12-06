@@ -38,13 +38,13 @@
 物流方式,"Shipping method"
 请选择物流（仅影响运费，不展示收货地址）。,"Choose shipping (affects shipping cost only; address is hidden)."
 商品缺少重量，无法计算运费。请联系发起人或客服后再试。,"Product weight is missing, so shipping cannot be calculated. Please contact the initiator or support."
-该地址暂无可用配送方式，请联系发起人更换地址后重试。,该地址暂无可用配送方式，请联系发起人更换地址后重试。
+该地址暂无可用配送方式，请联系发起人更换地址后重试。,"No delivery methods are currently available for this address. Please contact the initiator to change the address and try again."
 配送方式,"Delivery method"
 支付方式,"Payment method"
 请选择适合您的支付方式完成付款。,"Choose a payment method that works for you to complete payment."
 选择支付方式,"Choose payment method"
 暂无可用支付方式,"No payment methods available"
-商品小计,商品小计
+商品小计,Subtotal
 运费,Shipping
 税费,Tax
 应付,Due
@@ -55,7 +55,7 @@
 本人快捷购买,"Buy now for yourself"
 订单归属你本人。请在此页完成支付。,"This order belongs to you. Complete payment on this page."
 立即支付,"Pay now"
-暂无可用支付方式，请稍后再试或联系客服。,暂无可用支付方式，请稍后再试或联系客服。
+暂无可用支付方式，请稍后再试或联系客服。,"No payment methods available. Please try again later or contact support."
 "换设备支付（链接 / 二维码）","Pay on another device (link / QR)"
 付款链接,"Payment link"
 扫码付款,"Scan to pay"
@@ -147,10 +147,10 @@
 分享,Share
 付款,Pay
 快捷购买买家,"Express-buy buyer"
-无需配送,无需配送
+无需配送,"No delivery required"
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
 税费（预估）,"Estimated tax"
 标准配送,"Standard shipping"
 加急配送,"Express shipping"

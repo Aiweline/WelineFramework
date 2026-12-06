@@ -306,9 +306,9 @@ final class AtomicCompiledFilePublisher
         @\fclose($handle);
         $modeLabel = $mode === \LOCK_SH ? 'shared' : 'exclusive';
         $holder = self::formatLockHolder($resolvedDirectory);
-        throw new \RuntimeException(
-            "Timed out after {$this->lockTimeoutMilliseconds}ms waiting for {$modeLabel} framework compile lock: {$lockFile}. {$holder}.",
-        );
+        // 专用异常类型（D-FW-E）：调用方需要把「锁被活着的对等实例持有」与真正的
+        // 执行失败区分开——前者应合并为空操作，后者才值得重试。
+        throw new CompileLockTimeoutException($lockFile, $this->lockTimeoutMilliseconds, $modeLabel, $holder);
     }
 
     private static function directoryLockKey(string $directory): string

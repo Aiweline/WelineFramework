@@ -24,6 +24,7 @@ class CustomVendorService
             [
                 'code' => 'ollama',
                 'name' => 'Ollama',
+                'kind' => 'ollama',
                 'base_url' => 'http://127.0.0.1:11434/v1',
                 'description' => '本机 Ollama OpenAI 兼容接口',
             ],
@@ -233,7 +234,8 @@ class CustomVendorService
     public function saveFromRequest(array $data, int $id = 0): CustomVendor
     {
         /** @var CustomVendor $vendor */
-        $vendor = ObjectManager::getInstance(CustomVendor::class);
+        // getInstance 返回共享实例：clearData 防止残留主键把 INSERT 变 UPDATE
+        $vendor = ObjectManager::getInstance(CustomVendor::class)->clearData();
         if ($id > 0) {
             $vendor->load($id);
             if (!$vendor->getId()) {
@@ -373,7 +375,7 @@ class CustomVendorService
         }
 
         /** @var Account $account */
-        $account = ObjectManager::getInstance(Account::class);
+        $account = ObjectManager::getInstance(Account::class)->clearData();
         $account->setData(Account::schema_fields_PROVIDER_CODE, $providerCode);
         $account->setData(Account::schema_fields_ACCOUNT_NAME, $providerCode . ' local');
         $account->setEncryptedApiKey('');
@@ -463,7 +465,8 @@ class CustomVendorService
             }
 
             /** @var AiModel $model */
-            $model = ObjectManager::getInstance(AiModel::class);
+            // getInstance 返回共享实例：clearData 防止上一轮模型主键残留导致 UPDATE 串行
+            $model = ObjectManager::getInstance(AiModel::class)->clearData();
             if ($id > 0) {
                 $model->load($id);
                 if ($model->getId()
@@ -487,7 +490,7 @@ class CustomVendorService
                     }
                     $model = $found;
                 } else {
-                    $model = ObjectManager::getInstance(AiModel::class);
+                    $model = ObjectManager::getInstance(AiModel::class)->clearData();
                 }
             }
 

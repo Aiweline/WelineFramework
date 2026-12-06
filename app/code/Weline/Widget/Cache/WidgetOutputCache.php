@@ -166,6 +166,66 @@ final class WidgetOutputCache
     }
 
     /**
+     * Normalize @widget.cache_vary — the extra key dimensions a widget opts into.
+     *
+     * Widget output is keyed by identity/template/node/product/offer/layout/theme/
+     * env/config-digest. Some templates additionally vary by inputs outside that set:
+     * `path` — output depends on the request path itself (category-filters extracts
+     * the category from the URI and builds department/price/attribute panels per
+     * category). Unknown tokens are dropped; absent/empty → no extra variance.
+     *
+     * @return list<string>
+     */
+    public static function normalizeCacheVary(mixed $raw): array
+    {
+        if (\is_string($raw)) {
+            $raw = \preg_split('/[\s,]+/', \strtolower(\trim($raw))) ?: [];
+        }
+        if (!\is_array($raw)) {
+            return [];
+        }
+        $allowed = ['path' => true];
+        $vary = [];
+        foreach ($raw as $token) {
+            $token = \strtolower(\trim((string)$token));
+            if ($token !== '' && isset($allowed[$token])) {
+                $vary[$token] = true;
+            }
+        }
+
+        return \array_keys($vary);
+    }
+
+    /**
+     * Cache-key path dimension for `cache_vary=path` widgets. Mirrors the resolution
+     * chain templates themselves use (WELINE_ORIGIN_REQUEST_URI → REQUEST_URI →
+     * getUri → parse path → lowercase trim) so the key varies exactly by what the
+     * template reads. Offline/CLI renders share the constant `nouri` leaf — correct,
+     * since those renders have no path to vary by either.
+     */
+    public static function requestPathSegment(): string
+    {
+        try {
+            /** @var \Weline\Framework\Http\Request $request */
+            $request = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Framework\Http\Request::class);
+            $uri = (string)(
+                $request->getServer('WELINE_ORIGIN_REQUEST_URI')
+                ?: $request->getServer('REQUEST_URI')
+                ?: $request->getUri()
+                ?: ''
+            );
+        } catch (\Throwable) {
+            $uri = '';
+        }
+        $path = \strtolower(\trim(\str_replace('\\', '/', (string)(\parse_url($uri, \PHP_URL_PATH) ?: '')), '/'));
+        if ($path === '') {
+            return 'nouri';
+        }
+
+        return 'p' . \substr(\sha1($path), 0, 12);
+    }
+
+    /**
      * Stable fingerprint of instance business params (excludes framework noise).
      *
      * @param array<string, mixed> $bag

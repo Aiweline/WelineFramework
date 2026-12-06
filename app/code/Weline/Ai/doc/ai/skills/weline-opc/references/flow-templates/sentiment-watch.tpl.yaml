@@ -1,0 +1,51 @@
+# 系统流程模板：舆情监控（sentiment-watch）
+tpl_schema: 1
+tpl_id: sentiment-watch
+title: 舆情监控（画像对齐→站外提及→核验→主题/情绪→crisis/watch/opportunity）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: sentiment-watch
+    path: references/workflows/sentiment-watch.yaml
+    mode: read_only
+    note: 只读；crisis 只出 alert，动作仍由用户/OBC 决定
+
+roles:
+  - {id: R_social_listen, inherits_role: R_social_listen, notes: 采集+主题+情绪}
+  - {id: R2_verify, inherits_role: R2_verify, notes: 抽样核验}
+
+params:
+  mode: {type: enum, values: [read_only], default: read_only}
+  cron: {type: string, default: "0 11 * * 1"}
+  notify_on: {type: list, default: [crisis]}
+
+vars:
+  domain: "{domain}"
+  ledger_root: "~/.weline-ops/sites/{domain}/sentiment/"
+
+produces:
+  - {path: "{ledger_root}{yyyymmdd}/analysis.json", kind: file, required: true}
+  - {path: "{ledger_root}{yyyy-mm-dd}-sentiment.md", kind: file, required: true}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer, content-publisher, saas, other]
+  money_model: [social-seeding-conversion]
+  has_authorization: []
+  requires_data: []
+  intent: [舆情, 舆情监控, 口碑, 品牌提及, 社交监听, social listening, sentiment]
+
+override_points:
+  - param: cron
+  - param: notify_on
+  - add_step: {title: 组织品牌响应话术, role: R7_content, after: "SW_SYNTH", note: 危机口径草稿，不自动外发}
+
+requires_gaps: []
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true
+  read_only: 不改站/不发帖/不建账号/不绕验证码

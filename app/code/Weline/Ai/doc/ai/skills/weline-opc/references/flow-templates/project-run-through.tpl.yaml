@@ -1,0 +1,67 @@
+# 系统流程模板：给项目即跑通（project-run-through）
+tpl_schema: 1
+tpl_id: project-run-through
+title: 项目跑通（复用/补决策 → formal 执行 → 上线 → 验收，禁停汇报）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: project-run-through
+    path: references/workflows/project-run-through.yaml
+    mode: formal
+    note: 跑通意图强制 formal；零落地且无 blocker = 失败
+  - id: site-execute
+    path: references/workflows/site-execute.yaml
+    mode: formal
+    note: 决策批准后的执行子树
+  - id: obc-eng-handoff
+    path: references/workflows/obc-eng-handoff.yaml
+    mode: formal
+    note: 改码/结账 → 工程 Team（可选）
+
+roles:
+  - {id: R_decision, inherits_role: R_decision, notes: 晋升 formal decision}
+  - {id: R5_site, inherits_role: R5_site}
+  - {id: R6_seo, inherits_role: R6_seo}
+  - {id: R7_content, inherits_role: R7_content}
+  - {id: R8_growth, inherits_role: R8_growth, notes: 验收证据}
+  - {id: R_obc_pm, inherits_role: R_obc_pm, notes: 工程交接+验收}
+  - {id: R_supervisor, inherits_role: R_supervisor}
+
+params:
+  mode: {type: enum, values: [formal], default: formal}
+  reuse_decision_hours: {type: int, default: 72}
+  allow_outreach: {type: bool, default: false, note: 外发/付费永不自动}
+  deploy_adapter: {type: enum, values: [scoped_git_push, custom_playbook, none], default: none}
+
+vars:
+  domain: "{domain}"
+  local_path: "{local_path}"
+  opc_root: "{local_path}/opc"
+
+produces:
+  - {path: "{opc_root}/dispatch/{run_id}/decision_record.json", kind: file, required: true}
+  - {path: "{opc_root}/formal-changes/", kind: dir, required: false}
+  - {path: "{opc_root}/reports/", kind: dir, required: true}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer, content-publisher, saas, other]
+  money_model: [seo-content-ecommerce, social-seeding-conversion]
+  has_authorization: [site_change]
+  requires_data: []
+  intent: [跑通, 正式运转, 正式执行, 干活, 不要只汇报, 去工作, run through, 交给OPC去工作]
+
+override_points:
+  - param: deploy_adapter
+  - param: reuse_decision_hours
+  - add_step: {title: 组织上线审批, role: R_obc_pm, after: "RT_SHIP"}
+
+requires_gaps: []
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true
+  ship_not_report: 零落地且无 blocker → 本工作流失败

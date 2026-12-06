@@ -63,6 +63,9 @@ final class GuidanceWorkflowCatalog
     /** 设计品味：UI/原型/审图的判断层（不产出 CSS；Token 落地仍归 frontend_development）。 */
     public const SURFACE_DESIGN_TASTE = 'design_taste';
 
+    /** 格物验收：SDD 规格先行 + TDD + PM 真机逐条取证（含版本指纹/探针/伪影分辨流程控制）。 */
+    public const SURFACE_SDD_TDD_ACCEPTANCE = 'sdd_tdd_acceptance';
+
     /** @return list<string> Repository-relative pinned doc paths. */
     public static function pinnedDocumentPaths(): array
     {

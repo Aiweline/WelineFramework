@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Weline\Agent\Service;
 
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentKnowledgeChunk;
+use Weline\Agent\Model\AgentMemoryNode;
 use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentSchedule;
@@ -24,7 +26,81 @@ class AgentAdminService
         private readonly ChatSessionManager $sessionManager,
         private readonly RoleConfigAssistant $roleConfigAssistant,
         private readonly AgentEngine $agentEngine,
+        private readonly AgentMemoryNode $memoryNodeModel,
+        private readonly AgentKnowledgeChunk $knowledgeChunkModel,
     ) {}
+
+    /**
+     * 归档/恢复知识块（R47）：SOP 纯机器写入零人工治理面——烂 SOP/测试残留
+     * 永久污染检索注入，此前只能 SQL 兜底。归档后检索即刻排除（status=active 过滤）。
+     * @return array{success: bool, msg: string, data?: array<string, mixed>}
+     */
+    public function toggleKnowledgeChunk(int $id): array
+    {
+        $chunk = $this->knowledgeChunkModel->clearData()->load($id);
+        if (!$chunk->getId()) {
+            return ['success' => false, 'msg' => (string)__('知识块不存在')];
+        }
+        $isActive = (string)$chunk->getData(AgentKnowledgeChunk::schema_fields_STATUS) === AgentKnowledgeChunk::STATUS_ACTIVE;
+        $newStatus = $isActive ? AgentKnowledgeChunk::STATUS_ARCHIVED : AgentKnowledgeChunk::STATUS_ACTIVE;
+        $chunk->setData(AgentKnowledgeChunk::schema_fields_STATUS, $newStatus);
+        $chunk->save();
+        return [
+            'success' => true,
+            'msg' => $isActive ? (string)__('已归档，检索将不再命中') : (string)__('已恢复'),
+            'data' => ['status' => $newStatus],
+        ];
+    }
+
+    /**
+     * 归档/恢复记忆节点。BUG-51：页面宣称「不需要的可以归档」但入口从未存在。
+     * @return array{success: bool, msg: string, data?: array<string, mixed>}
+     */
+    public function toggleMemoryNode(int $id): array
+    {
+        $node = $this->memoryNodeModel->load($id);
+        if (!$node->getId()) {
+            return ['success' => false, 'msg' => (string)__('记忆节点不存在')];
+        }
+        $isActive = (string)$node->getData(AgentMemoryNode::schema_fields_STATUS) === AgentMemoryNode::STATUS_ACTIVE;
+        $newStatus = $isActive ? AgentMemoryNode::STATUS_ARCHIVED : AgentMemoryNode::STATUS_ACTIVE;
+        $node->setData(AgentMemoryNode::schema_fields_STATUS, $newStatus);
+        $node->save();
+        return [
+            'success' => true,
+            'msg' => $isActive ? (string)__('已归档') : (string)__('已恢复'),
+            'data' => ['status' => $newStatus],
+        ];
+    }
+
+    /**
+     * 交付物状态流转（BUG-277）：审批闭环此前仅智能体侧（OrgRouteSkill）可达，
+     * 管理员/用户 UI 零触达——review 态产物永卡死。状态白名单与
+     * DeliverableService::setStatus 同口径（draft/review/approved/published/archived）。
+     * @return array{success: bool, msg: string, data?: array<string, mixed>}
+     */
+    public function setDeliverableStatus(int $id, string $status): array
+    {
+        if (!in_array($status, DeliverableService::statuses(), true)) {
+            return ['success' => false, 'msg' => (string)__('无效的状态值「%{1}」，可选：%{2}', [$status, implode('、', DeliverableService::statuses())])];
+        }
+        $ok = ObjectManager::getInstance(DeliverableService::class)->setStatus($id, $status);
+        if (!$ok) {
+            return ['success' => false, 'msg' => (string)__('交付物不存在或已被删除')];
+        }
+        $labels = [
+            'draft' => (string)__('已退回草稿'),
+            'review' => (string)__('已提交审核'),
+            'approved' => (string)__('已批准'),
+            'published' => (string)__('已发布'),
+            'archived' => (string)__('已归档'),
+        ];
+        return [
+            'success' => true,
+            'msg' => $labels[$status] ?? (string)__('状态已更新'),
+            'data' => ['status' => $status],
+        ];
+    }
 
     /**
      * @param array<string, mixed> $payload
@@ -73,8 +149,23 @@ class AgentAdminService
         }
 
         $role = $id > 0 ? $this->roleModel->load($id) : clone $this->roleModel;
+        // 系统角色锁定（2026-12-04 用户立法）：系统层通用角色（总控/OPC老板/总监/主管/
+        // 通用助手/流程生成助手等）是提供给用户控制系统的固定件，禁止经管理面/API/
+        // 智能体技能修改——只允许框架种子（直写 model，不走本服务）维护升级。
+        if ($id > 0 && $role->getId() && $role->isSystem()) {
+            return ['success' => false, 'msg' => (string)__('「%{1}」是系统角色，属于平台控制平面，不允许修改', [(string)$role->getData(AgentRole::schema_fields_NAME) ?: $code])];
+        }
         if ($id <= 0) {
             $role->setData(AgentRole::schema_fields_IS_DEFAULT, 0);
+        }
+        // 自优化学习默认开启；编辑既有角色未传键时保留原值
+        if (array_key_exists('self_optimize_enabled', $payload)) {
+            $role->setData(AgentRole::schema_fields_SELF_OPTIMIZE_ENABLED, !empty($payload['self_optimize_enabled']) ? 1 : 0);
+        } elseif ($id <= 0) {
+            $role->setData(AgentRole::schema_fields_SELF_OPTIMIZE_ENABLED, 1);
+        }
+        if ($id <= 0 && $role->getData(AgentRole::schema_fields_LEARNING_NOTES) === null) {
+            $role->setData(AgentRole::schema_fields_LEARNING_NOTES, '[]');
         }
         $role->setData(AgentRole::schema_fields_CODE, $code);
         $role->setData(AgentRole::schema_fields_NAME, $name);
@@ -87,25 +178,56 @@ class AgentAdminService
             AgentRole::schema_fields_SCENARIO_ADAPTER_CODE,
             $scenarioAdapterCode !== '' ? $scenarioAdapterCode : null
         );
-        $role->setPermissions($permissions);
-        $role->setSkills($selectedSkills);
-        $role->setPlugins($selectedPlugins);
+        // 权限/技能/插件三件套缺键保留（2026-11-26 数据破坏修复）：编辑既有角色时，
+        // 键不存在=调用方不管这三件（保留原值）；键存在（含显式空数组）=以入参为准。
+        // 此前无条件覆盖——团队页编辑器未暴露权限编辑却硬编码 permissions:[]
+        // 任何一次改名/改提示词保存都会把角色权限插件全清空，执行岗瞬间无牙。
+        // BUG-126（2026-11-30）：选技能即隐式授予其所需权限——UI 无权限编辑器，
+        // 新建角色 permissions 恒空=天生无牙角色（勾了 shell.execute 也永远 Permission
+        // denied）。技能是用户显式勾选的能力意图，权限是它的兑现前提：按所选技能
+        // 推断授权集并入（union，不覆盖显式授权）。与 RoleConfigAssistant
+        // inferPermissionsBySkills 同口径，创建/编辑同构——编辑新增技能同样补授权，
+        // 移除技能不回收权限（保留语义宽于技能面无害，收窄是管理员显式行为）。
+        $inferredPermissions = $this->inferPermissionsBySkills($selectedSkills);
+        if ($inferredPermissions !== []) {
+            $permissions = array_values(array_unique(array_merge($permissions, $inferredPermissions)));
+        }
+        if (array_key_exists('permissions', $payload) || $id <= 0) {
+            $role->setPermissions($permissions);
+        }
+        if (array_key_exists('skills', $payload) || $id <= 0) {
+            $role->setSkills($selectedSkills);
+        }
+        if (array_key_exists('plugins', $payload) || $id <= 0) {
+            $role->setPlugins($selectedPlugins);
+        }
         if ($agentCode !== '') {
             $role->setData(AgentRole::schema_fields_AGENT_CODE, $agentCode);
         }
         $role->setModelConfig($modelConfig);
         if ($hasOrgFields) {
-            // 上级角色：仅允许指向存在的角色，且不能指向自己（防环）
+            // 上级角色：仅允许指向存在的角色；自指/成环显式拒绝（BUG-98——
+            // 此前自指静默不写入上级，调用方看到「保存成功」以为生效，数据语义落空；
+            // 且本服务是全部写路径（API/role.manage/team.setup）的最后收口，
+            // RoleManageSkill 的 wouldCycle 防御不覆盖 API 直写面）。
             if (array_key_exists('parent_role_id', $payload)) {
                 $parentId = (int)$payload['parent_role_id'];
-                if ($parentId > 0 && $parentId !== $id) {
+                if ($parentId > 0) {
+                    if ($id > 0 && $parentId === $id) {
+                        return ['success' => false, 'msg' => (string)__('上级角色不能是自己')];
+                    }
+                    if ($id > 0 && $this->wouldCycle($id, $parentId)) {
+                        return ['success' => false, 'msg' => (string)__('上级角色会形成汇报环')];
+                    }
                     $parent = $this->roleModel->reset()
                         ->where(AgentRole::schema_fields_ROLE_ID, $parentId)
                         ->find()->fetch();
                     if ($parent->getId()) {
                         $role->setData(AgentRole::schema_fields_PARENT_ROLE_ID, $parentId);
+                    } else {
+                        return ['success' => false, 'msg' => (string)__('上级角色不存在') . ': ' . $parentId];
                     }
-                } elseif ($parentId <= 0) {
+                } else {
                     $role->setData(AgentRole::schema_fields_PARENT_ROLE_ID, null);
                 }
             }
@@ -143,6 +265,26 @@ class AgentAdminService
         ];
     }
 
+    /** parent 祖先链上溯，若能回到 roleId 则成环（BUG-98 写路径收口） */
+    private function wouldCycle(int $roleId, int $parentId): bool
+    {
+        $cur = $parentId;
+        for ($i = 0; $i < 20 && $cur > 0; $i++) {
+            if ($cur === $roleId) {
+                return true;
+            }
+            try {
+                $r = (clone $this->roleModel)->reset()
+                    ->where(AgentRole::schema_fields_ROLE_ID, $cur)
+                    ->find()->fetch();
+                $cur = (int)$r->getData(AgentRole::schema_fields_PARENT_ROLE_ID);
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     /**
      * @param array<string, mixed> $payload
      * @return array{success: bool, msg: string, data?: mixed}
@@ -171,8 +313,28 @@ class AgentAdminService
         if (!$role->getId()) {
             return ['success' => false, 'msg' => (string)__('角色不存在')];
         }
+        if ($role->isSystem()) {
+            return ['success' => false, 'msg' => (string)__('「%{1}」是系统角色，属于平台控制平面，不允许删除', [(string)$role->getData(AgentRole::schema_fields_NAME)])];
+        }
         if ($role->isDefault()) {
             return ['success' => false, 'msg' => (string)__('默认角色不可删除')];
+        }
+        // 引用护栏：启用中的调度引用该角色时删除=调度每次执行必败——
+        // 先用护栏挡住，管理员自行停用/改绑后再删（BUG-70 UI 首暴露删除入口即需此护栏）。
+        $boundSchedules = $this->scheduleModel->reset()
+            ->where(AgentSchedule::schema_fields_ROLE_ID, $id)
+            ->where(AgentSchedule::schema_fields_STATUS, AgentSchedule::STATUS_ENABLED)
+            ->select()
+            ->fetchArray();
+        if (is_array($boundSchedules) && $boundSchedules !== []) {
+            $names = array_map(
+                static fn($row) => is_array($row) ? (string)($row['name'] ?? '') : '',
+                array_slice($boundSchedules, 0, 3)
+            );
+            return [
+                'success' => false,
+                'msg' => (string)__('该角色被启用中的调度引用，请先停用或改绑：%{1}', implode('、', array_filter($names))),
+            ];
         }
         $role->delete();
         return ['success' => true, 'msg' => (string)__('删除成功')];
@@ -186,6 +348,9 @@ class AgentAdminService
         $role = $this->roleModel->load($id);
         if (!$role->getId()) {
             return ['success' => false, 'msg' => (string)__('角色不存在')];
+        }
+        if ($role->isSystem()) {
+            return ['success' => false, 'msg' => (string)__('「%{1}」是系统角色，属于平台控制平面，不允许停用/启用切换', [(string)$role->getData(AgentRole::schema_fields_NAME)])];
         }
         $newStatus = $role->isEnabled() ? AgentRole::STATUS_DISABLED : AgentRole::STATUS_ENABLED;
         $role->setData(AgentRole::schema_fields_STATUS, $newStatus);
@@ -214,6 +379,16 @@ class AgentAdminService
 
         if ($name === '' || $prompt === '') {
             return ['success' => false, 'msg' => (string)__('任务名称和提示词不能为空')];
+        }
+
+        // BUG-49：服务端 cron 表达式硬校验——此前「banana」可落库并静默按每小时执行。
+        $triggerExpr = trim($triggerExpr);
+        if ($triggerExpr === '' || !AgentSchedule::validateCronExpr($triggerExpr)) {
+            return ['success' => false, 'msg' => (string)__('触发时间格式不正确，请使用标准 Cron 表达式（分 时 日 月 周），如 0 9 * * * 表示每天 9 点')];
+        }
+
+        if (!in_array($status, [AgentSchedule::STATUS_ENABLED, AgentSchedule::STATUS_DISABLED], true)) {
+            $status = AgentSchedule::STATUS_ENABLED;
         }
 
         $schedule = $id > 0 ? $this->scheduleModel->load($id) : clone $this->scheduleModel;
@@ -284,7 +459,17 @@ class AgentAdminService
         if (!$schedule->getId()) {
             return ['success' => false, 'msg' => (string)__('任务不存在')];
         }
-        return ['success' => true, 'msg' => (string)__('任务已加入执行队列')];
+        // BUG-66：原实现纯哑弹——返回 success 但什么都没做（无队列无执行），
+        // 管理员点「立即执行」得到绿色提示任务却从不运行。修复为真实领取语义：
+        // next_run_at 置为当前时刻，cron 下一周期（≤5 分钟）拾取执行。
+        // 执行链复用 ScheduleRunner 全套语义（并发护栏/日志/失败记账），
+        // 不在 web 请求内同步跑 LLM（90s nginx 必死，BUG-54 同族病灶）。
+        if (!$schedule->isEnabled()) {
+            return ['success' => false, 'msg' => (string)__('任务已停用，请先启用再执行')];
+        }
+        $schedule->setData(AgentSchedule::schema_fields_NEXT_RUN_AT, time());
+        $schedule->save();
+        return ['success' => true, 'msg' => (string)__('已领取，将在下一调度周期（5 分钟内）执行，执行结果见执行日志')];
     }
 
     /**
@@ -465,6 +650,42 @@ class AgentAdminService
             ];
         }
         return $data;
+    }
+
+    /**
+     * 按所选技能推断所需权限（BUG-126）——与 RoleConfigAssistant::inferPermissionsBySkills
+     * 同口径：技能是用户显式勾选的能力意图，权限是兑现前提。仅产出推断集，
+     * 合并策略由调用方决定（union 并入，不覆盖显式授权）。
+     *
+     * @param array<string> $skills
+     * @return array<string>
+     */
+    private function inferPermissionsBySkills(array $skills): array
+    {
+        $permissions = [];
+
+        foreach ($skills as $skillCode) {
+            if (!is_string($skillCode)) {
+                continue;
+            }
+            if (str_starts_with($skillCode, 'filesystem.read')) {
+                $permissions[] = 'fs.read:/app/*';
+            }
+            if (str_starts_with($skillCode, 'filesystem.write')) {
+                $permissions[] = 'fs.write:/var/*';
+            }
+            if (str_starts_with($skillCode, 'shell.execute')) {
+                $permissions[] = 'shell.execute:*';
+            }
+            if (str_starts_with($skillCode, 'http.request')) {
+                $permissions[] = 'http.request:*';
+            }
+            if (str_starts_with($skillCode, 'database.query')) {
+                $permissions[] = 'db.read:*';
+            }
+        }
+
+        return array_values(array_unique($permissions));
     }
 
     /**

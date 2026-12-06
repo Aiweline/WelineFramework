@@ -17,6 +17,9 @@ final class FpcPolicySyncService
     /** 超过该待办量走一次 purge_everything，避免几千条 URL 逐批打 CF。 */
     private const PURGE_EVERYTHING_THRESHOLD = 200;
 
+    /** D-FW-E：真实执行失败后的最短重试间隔；状态驱动语义下 120s 内重入是纯重复。 */
+    private const RETRY_BACKOFF_SECONDS = 120;
+
     public function __construct(private readonly FpcPolicyStateService $states, private readonly FpcPolicyPublishService $publisher, private readonly FpcPolicyTargetService $targets, private readonly RuleManager $rules, private readonly AdapterResolver $adapters, private readonly AccountManager $accounts, private readonly FpcPolicyHttpVerificationService $http) {}
 
     public function binding(Domain $domain): array
@@ -99,6 +102,13 @@ final class FpcPolicySyncService
                 $queueIds[]=(int)$result['queue_id'];
                 // 原版本失败/已完成任务可能仍需处理手动重试与晚到的目标。
                 if (!($result['created'] ?? false) && in_array($result['status'] ?? '',['error','done','stop'],true)) {
+                    // D-FW-E 退避：真实执行失败（云端 5xx、网络、验证不过）后零退避立即重派
+                    // 会在 CF 故障窗内把同一作业打成风暴；每次失败还会叠加 invalidateHosts
+                    // 的全量 reload。作业是状态驱动的，120s 内的重入在语义上是纯重复——
+                    // 跳过本次重派，下一个 15min cron reconcile 或新目标 admit 自然会再拉。
+                    if ($this->shouldBackoffRetry($job)) {
+                        continue;
+                    }
                                         $retry=w_query('queue_admin','action',['action'=>'retry','queue_id'=>(int)$result['queue_id']]);
                     if (!($retry['success'] ?? false)) { throw new \RuntimeException((string)($retry['message'] ?? $retry['msg'] ?? 'cdn_fpc_queue_retry_failed')); }
                     w_query('queue','dispatch',['queue_id'=>(int)$result['queue_id']]);
@@ -117,6 +127,31 @@ final class FpcPolicySyncService
         return $this->admit($jobs);
     }
 
+    /**
+     * D-FW-E 重试退避：最近一次真实执行失败不足 120s 时跳过本次重派。
+     * 手动重试不受限——attempt_errors 只记录 run() 内部真实失败，手工动作不改写它。
+     *
+     * @param array<string,mixed> $job
+     */
+    private function shouldBackoffRetry(array $job): bool
+    {
+        $attempts = $job['attempt_errors'] ?? [];
+        if (!is_array($attempts) || $attempts === []) {
+            return false;
+        }
+        $last = end($attempts);
+        $at = is_array($last) ? (string)($last['at'] ?? '') : '';
+        if ($at === '') {
+            return false;
+        }
+        $timestamp = strtotime($at);
+        if ($timestamp === false) {
+            return false;
+        }
+
+        return (time() - $timestamp) < self::RETRY_BACKOFF_SECONDS;
+    }
+
     private function update(string $key, callable $callback): void
     {
         $this->states->mutate(static function (array &$state) use ($key,$callback): void {
@@ -129,9 +164,10 @@ final class FpcPolicySyncService
     {
         if ($jobKey!=='origin' && preg_match('/^[a-f0-9]{64}$/D',$jobKey)!==1) { throw new \InvalidArgumentException('cdn_fpc_invalid_job_key'); }
         $directory=BP.'/var/locks/cdn-fpc-jobs/'.$jobKey;
-        $lock=new AtomicCompiledFilePublisher(1000); $locked=$lock->acquireDirectoryLock($directory);
-        $stage='origin'; $zoneDirectory=null; $zoneLocked=false;
+        $lock=new AtomicCompiledFilePublisher(1000);
+        $stage='origin'; $zoneDirectory=null; $zoneLocked=false; $locked=false;
         try {
+            $locked=$lock->acquireDirectoryLock($directory);
             $job=$this->states->read()['jobs'][$jobKey] ?? throw new \RuntimeException('cdn_fpc_job_not_found');
             $version=(int)$job['desired_version'];
             $this->update($jobKey,static function (array &$row):void {$row['status']='running';$row['last_error']='';});
@@ -247,6 +283,19 @@ final class FpcPolicySyncService
             $latest=$this->states->read()['jobs'][$jobKey];
             if ($latest['status']==='pending') { $this->admit([$latest]); }
             return $latest;
+        } catch (\Weline\Framework\Compilation\CompileLockTimeoutException $lockTimeout) {
+            // D-FW-E（2026-11-28 生产实证）：锁被活着的对等实例持有 ≠ 执行失败。
+            // POSIX flock 在进程死亡时自动释放，能挡住我们的必然是正在推进同一作业
+            // （或同一 Zone）的活进程。同步作业是状态驱动的——desired_version 与
+            // pending_targets 全在持久状态里，对等实例跑完即覆盖本次意图，本实例
+            // 没有任何增量价值。此前这里走 error 路径 → admit() 零退避立即重试 →
+            // 重叠实例在 1s 锁上互相自杀，queue 51522 空转 10+ 小时。
+            $this->update($jobKey,static function (array &$row): void {
+                // 不改 status：保持原状（pending/running），让对等实例或 reconcile 收敛。
+                $row['last_error']='';
+                $row['coalesced_at']=gmdate(DATE_ATOM);
+            });
+            return ['coalesced'=>true,'job_key'=>$jobKey,'reason'=>'peer_instance_active','lock'=>$lockTimeout->lockFile()];
         } catch (\Throwable $error) {
             $this->update($jobKey,static function(array &$row)use($stage,$error):void{$row['status']='error';$row['last_error']=$stage.': '.$error->getMessage();$row['attempt_errors'][]=['at'=>gmdate(DATE_ATOM),'stage'=>$stage,'message'=>$error->getMessage(),'desired_version'=>$row['desired_version']];$row['attempt_errors']=array_slice($row['attempt_errors'],-20);});
             throw $error;
@@ -260,7 +309,7 @@ final class FpcPolicySyncService
     private function invalidateLocalEdge(string $jobKey,array $job,int $version): void
     {
         if ($job['pending_targets']===[]) { return; }
-        $covered=[]; $hosts=[];
+        $covered=[]; $hosts=[]; $hostVersions=[]; $targetHosts=[];
         foreach ($job['pending_targets'] as $key=>$pending) {
             $covered[$key]=(int)$pending['version'];
             $target=$pending['target'];
@@ -271,13 +320,25 @@ final class FpcPolicySyncService
                 throw new \RuntimeException('cdn_fpc_local_edge_invalid_target_host');
             }
             $hosts[$host]=true;
+            $targetHosts[$key]=$host;
+            $targetVersion=(int)$pending['version'];
+            if (($hostVersions[$host]??0)<$targetVersion) { $hostVersions[$host]=$targetVersion; }
         }
         ksort($covered,SORT_STRING); $hosts=array_keys($hosts); sort($hosts,SORT_STRING);
+        ksort($hostVersions,SORT_STRING);
         $previous=$job['local_edge_receipt'] ?? [];
+        // 复用判定（D-FW-E/F4）：边缘失效是 host 粒度的——一次 invalidate 把该 host
+        // 的全部叶子代次一起推掉。因此「该 target 的 host 曾在 >= target.version
+        // 被失效过」即已覆盖，与 target 键是否出现在上次批次无关。
+        // 旧逻辑的逐键比对在目标集合变化时必然失配，重试把同一 host 反复整站失效+reload。
         $reusable=($previous['success']??false)===true && ($previous['completed']??false)===true
-            && (int)($previous['requested_version']??-1)===$version;
-        foreach ($covered as $key=>$targetVersion) {
-            if ((int)($previous['target_versions'][$key]??-1)<$targetVersion) { $reusable=false; break; }
+            && is_array($previous['host_versions']??null);
+        if ($reusable) {
+            foreach ($covered as $key=>$targetVersion) {
+                $host=$targetHosts[$key] ?? '';
+                $invalidatedAt=(int)(($previous['host_versions'][$host]??-1));
+                if ($host==='' || $invalidatedAt<$targetVersion) { $reusable=false; break; }
+            }
         }
         if ($reusable) { return; }
         // 使用完整目标版本摘要，而非剩余批次/当前时间，崩溃重放仍是同一个操作。
@@ -303,7 +364,10 @@ final class FpcPolicySyncService
         } catch (\Throwable $error) {
             $receipt=array_replace($receipt,['success'=>false,'completed'=>false,'error_code'=>'local_edge_exception','message'=>$error->getMessage()]);
         }
-        $receipt['requested_version']=$version; $receipt['target_versions']=$covered; $receipt['recorded_at']=gmdate(DATE_ATOM);
+        $receipt['requested_version']=$version; $receipt['target_versions']=$covered;
+        // host 粒度覆盖证据（F4）：该 host 本次失效所覆盖的最高 target version。
+        $receipt['host_versions']=$hostVersions;
+        $receipt['recorded_at']=gmdate(DATE_ATOM);
         $this->update($jobKey,static function(array &$row)use($receipt):void{$row['local_edge_receipt']=$receipt;});
         if (($receipt['success']??false)!==true || ($receipt['completed']??false)!==true) {
             throw new \RuntimeException('cdn_fpc_local_edge: '.($receipt['error_code'] ?: 'incomplete').' '.$receipt['message']);

@@ -36,7 +36,7 @@
 "Amayum 站点已 seed：website=%{1} theme=%{2} sitemap=%{3}","Amayum site seeded: website=%{1} theme=%{2} sitemap=%{3}"
 "幂等写入 Amayum 站点资料、首页入口、主题绑定与 sitemap URL","Idempotently seed Amayum site profile, start page, theme binding and sitemap URLs"
 "站点资料 + frontend_start_page_path + 主题绑定 + 10 条 sitemap URL","Site profile + frontend_start_page_path + theme binding + 10 sitemap URLs"
-"路径重写写入失败（%{1}），/contact 与 /sitemap 可能被主题布局占用。","路径重写写入失败（%{1}），/contact 与 /sitemap 可能被主题布局占用。"
+"路径重写写入失败（%{1}），/contact 与 /sitemap 可能被主题布局占用。","Failed to write path rewrite (%{1}); /contact and /sitemap may be reserved by the theme layout."
 "Amayum 站点校验失败：%{1} 项。","Amayum site verification failed: %{1} item(s)."
 "Amayum 站点校验通过。","Amayum site verification passed."
 "校验 Amayum 站点资料、主题绑定、首页入口、sitemap 与路由","Verify Amayum site profile, theme binding, start page, sitemap and routes"

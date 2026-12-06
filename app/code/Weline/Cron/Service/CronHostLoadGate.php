@@ -52,6 +52,23 @@ final class CronHostLoadGate
         // 若它被 shed：固化风暴推高负载 → 排水被杀 → 风暴继续推高负载
         // （2026-11-29 生产实证的死亡螺旋）。它与哨兵任务同属「不跑站就死」类。
         'theme_layout_solidify_drain',
+        // 2026-12-01 R121 立法：agent_schedule_runner 是用户显式承诺的派单器
+        // 而非批量负载源——用户配置的「每天 08:30 生产视频」这类定时承诺，
+        // 在宿主高负载窗口（实测负载 78-105% 持续整个下午）会被 shed 静默跳票，
+        // 用户零感知（无告警无失败记录，next_run_at 从未到期语义下连「错过」
+        // 都不留痕）。它与 SEO/i18n 批量任务的本质差异：批量任务晚跑一轮只是
+        // 延迟，承诺型调度错过就是违约。派单器本身很轻（DB 扫行+引擎 invoke），
+        // 重的是下游 LLM/工具工作——那部分有自己的超时/熔断/并发护栏（BUG-65）
+        // 控制爆炸半径，不应由 shed 这层违约换稳。
+        'agent_schedule_runner',
+        // 2026-12-04 BUG-354 根治立法：theme_layout_origin_watch 是静态镜像的
+        // 「自愈机制」而非负载源——nginx try_files 命中陈旧叶即永不回源
+        // （mirrorAfterResolve 逻辑自锁），它是 dev/prod 静态资产唯一的主动
+        // 重发通道。若它被 shed：镜像叶陈旧 → JS/CSS 迭代部署链失效 → dev
+        // 验收全部读到化石版本（BUG-353 验收初判假失败的直接元凶）。它与
+        // solidify_drain 同属「不跑链就死」类：扫描是只读 stat+哈希对比，
+        // 无变化时零写零网络，不加重负载。
+        'theme_layout_origin_watch',
     ];
 
     /**

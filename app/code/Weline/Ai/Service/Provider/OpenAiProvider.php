@@ -172,13 +172,22 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             $reasoningContent,
             $finishReason,
         );
+        // 上游真实 usage 明细透传（BUG-145）：prompt_tokens_details.cached_tokens
+        // 是 prefix-cache 命中量（magpie 网关实测回报），成本经济学审计的唯一真实来源；
+        // 丢失则记账层只能回退启发式估算，缓存命中经济学永远不可见。
+        $usageDetails = [];
+        foreach (['prompt_tokens_details', 'completion_tokens_details'] as $detailKey) {
+            if (is_array($response['usage'][$detailKey] ?? null)) {
+                $usageDetails[$detailKey] = $response['usage'][$detailKey];
+            }
+        }
         $result = [
             'content' => $content,
-            'usage' => [
+            'usage' => array_merge([
                 'prompt_tokens' => $response['usage']['prompt_tokens'] ?? 0,
                 'completion_tokens' => $response['usage']['completion_tokens'] ?? 0,
                 'total_tokens' => $response['usage']['total_tokens'] ?? 0,
-            ],
+            ], $usageDetails),
             'model' => $response['model'] ?? '',
             'finish_reason' => $finishReason,
         ];
@@ -326,6 +335,16 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             'stream' => true,
         ];
 
+        // 真实用量记账（2026-11-28 run#77 立法）：tool_calls 回合一轮 content/reasoning
+        // 必空（正文在 arguments），estimateTokens 兜底恒出 completion_tokens=0——
+        // run#77 全部流式 grok 调用 out=0，成本与产线吞吐分析全失真。
+        // magpie 网关实测（裸探 grok/grok-4.7）支持 include_usage 且回真实
+        // usage chunk；不支持的上游忽略该字段无副作用（OpenAI 兼容层规范行为）。
+        // 显式 stream_include_usage=false 可关。
+        if (($params['stream_include_usage'] ?? true) !== false) {
+            $requestData['stream_options'] = ['include_usage' => true];
+        }
+
         // 智能体模式：添加 tools
         if (!empty($params['tools']) && is_array($params['tools'])) {
             $requestData['tools'] = $this->convertToolsToOpenAiFormat($params['tools']);
@@ -364,6 +383,7 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
         $toolCallsAccum = []; // index => ['id'=>..., 'name'=>..., 'arguments'=>'']
         $finishReason = '';
         $modelName = '';
+        $realUsage = null; // include_usage chunk 的真实用量（优先于估算兜底）
 
         $ch = $this->initCurl($apiUrl, $apiKey, $requestData, $proxyInfo, $timeout, $streamLowSpeedTime);
 
@@ -407,7 +427,7 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
         $consumeStreamChunk = function (string $data) use (
             &$fullContent, &$fullReasoning, &$toolCallsAccum, &$finishReason, &$modelName,
             &$rawResponseBuffer, &$hasValidChunk, &$sseLineBuffer, $startTime, $timeout,
-            $onReasoning, $onContent, $onHeartbeat
+            $onReasoning, $onContent, $onHeartbeat, &$realUsage
         ): void {
             if (strlen($rawResponseBuffer) < 4096) {
                 $rawResponseBuffer .= $data;
@@ -445,12 +465,30 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
                 if (!empty($chunk['model'])) {
                     $modelName = $chunk['model'];
                 }
+                // include_usage chunk：OpenAI 兼容层在收尾 chunk 带完整 usage（choices 空）
+                if (!empty($chunk['usage']) && is_array($chunk['usage'])
+                    && (int)($chunk['usage']['completion_tokens'] ?? 0) + (int)($chunk['usage']['prompt_tokens'] ?? 0) > 0) {
+                    $realUsage = $chunk['usage'];
+                }
 
-                // 推理/思考内容
-                if (!empty($delta['reasoning_content'])) {
-                    $fullReasoning .= $delta['reasoning_content'];
+                // 推理/思考内容：兼容 reasoning_content（OpenAI o系/DeepSeek）、
+                // reasoning（magpie/OpenRouter 系）与 reasoning_details[].text
+                $reasoningPiece = '';
+                if (!empty($delta['reasoning_content']) && is_string($delta['reasoning_content'])) {
+                    $reasoningPiece = $delta['reasoning_content'];
+                } elseif (!empty($delta['reasoning']) && is_string($delta['reasoning'])) {
+                    $reasoningPiece = $delta['reasoning'];
+                } elseif (!empty($delta['reasoning_details']) && is_array($delta['reasoning_details'])) {
+                    foreach ($delta['reasoning_details'] as $rd) {
+                        if (is_array($rd) && isset($rd['text']) && is_string($rd['text'])) {
+                            $reasoningPiece .= $rd['text'];
+                        }
+                    }
+                }
+                if ($reasoningPiece !== '') {
+                    $fullReasoning .= $reasoningPiece;
                     if ($onReasoning) {
-                        $onReasoning($delta['reasoning_content']);
+                        $onReasoning($reasoningPiece);
                     }
                 }
 
@@ -513,7 +551,7 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             }
             $toolCalls[] = [
                 'id' => $tc['id'],
-                'name' => $tc['name'],
+                'name' => $this->decodeToolName((string)$tc['name']),
                 'arguments' => $args,
             ];
         }
@@ -530,11 +568,28 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             (string)$finishReason,
         );
 
-        // 构建结果（与 generate() 返回格式一致）
+        // 构建结果（与 generate() 返回格式一致）；真实 usage chunk 优先于估算兜底
+        // 上游真实 usage 明细透传（BUG-145）：cached_tokens 缓存命中量随 details 保留
+        $realUsageDetails = [];
+        if (is_array($realUsage)) {
+            foreach (['prompt_tokens_details', 'completion_tokens_details'] as $detailKey) {
+                if (is_array($realUsage[$detailKey] ?? null)) {
+                    $realUsageDetails[$detailKey] = $realUsage[$detailKey];
+                }
+            }
+        }
         $result = [
             'content' => $fullContent,
-            'usage' => [
-                'prompt_tokens' => $this->estimateTokens(json_encode($requestData['messages'])),
+            'usage' => is_array($realUsage) ? array_merge([
+                'prompt_tokens' => (int)($realUsage['prompt_tokens'] ?? 0),
+                'completion_tokens' => (int)($realUsage['completion_tokens'] ?? 0),
+                'total_tokens' => (int)($realUsage['total_tokens'] ?? 0),
+            ], $realUsageDetails) : [
+                // INVALID_UTF8_SUBSTITUTE（2026-11-28 run#82 实证立法）：历史消息里
+                // 的 tool 结果曾被字节级截断切碎 UTF-8 多字节字符（上下文钳制 substr
+                // 副作用），裸 json_encode 返回 false → estimateTokens(false) TypeError
+                // 整节点死亡。与下方请求载荷编码同口径替换非法序列。
+                'prompt_tokens' => $this->estimateTokens((string)json_encode($requestData['messages'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)),
                 'completion_tokens' => $this->estimateTokens($fullContent . $fullReasoning),
                 'total_tokens' => 0,
             ],
@@ -611,6 +666,16 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             'max_tokens' => $this->capMaxTokens($model, $config, $params),
             'stream' => true,
         ];
+
+        // 真实用量记账（2026-11-28 run#77 立法）：tool_calls 回合一轮 content/reasoning
+        // 必空（正文在 arguments），estimateTokens 兜底恒出 completion_tokens=0——
+        // run#77 全部流式 grok 调用 out=0，成本与产线吞吐分析全失真。
+        // magpie 网关实测（裸探 grok/grok-4.7）支持 include_usage 且回真实
+        // usage chunk；不支持的上游忽略该字段无副作用（OpenAI 兼容层规范行为）。
+        // 显式 stream_include_usage=false 可关。
+        if (($params['stream_include_usage'] ?? true) !== false) {
+            $requestData['stream_options'] = ['include_usage' => true];
+        }
 
         // 智能体模式：添加 tools（function calling）
         if (!empty($params['tools']) && is_array($params['tools'])) {
@@ -1226,13 +1291,43 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             $openAiTools[] = [
                 'type' => 'function',
                 'function' => [
-                    'name' => $tool['name'],
+                    'name' => $this->encodeToolName((string)$tool['name']),
                     'description' => $tool['description'] ?? '',
                     'parameters' => $tool['parameters'] ?? ['type' => 'object', 'properties' => new \stdClass()],
                 ],
             ];
         }
         return $openAiTools;
+    }
+
+    /**
+     * OpenAI function name 只允许 ^[a-zA-Z0-9_-]{1,64}$。
+     * 技能码存在点号等命名空间写法（flow.canvas / filesystem.read），
+     * 直接上 wire 会被网关/上游静默丢弃，模型表现为"没有该工具"。
+     * 编码规则：非 [a-zA-Z0-9-] 字节 → _xHH_（_ 本身也转义 _x5f_，保证可逆无歧义）。
+     */
+    private function encodeToolName(string $name): string
+    {
+        $out = '';
+        foreach (str_split($name) as $ch) {
+            if ($ch === '_') {
+                $out .= '_x5f_';
+            } elseif (preg_match('/[a-zA-Z0-9-]/', $ch)) {
+                $out .= $ch;
+            } else {
+                $out .= '_x' . bin2hex($ch) . '_';
+            }
+        }
+        return substr($out, 0, 64);
+    }
+
+    private function decodeToolName(string $name): string
+    {
+        return (string)preg_replace_callback(
+            '/_x([0-9a-f]{2})_/',
+            static fn(array $m): string => chr((int)hexdec($m[1])),
+            $name
+        );
     }
 
     /**
@@ -1254,7 +1349,7 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
                 }
                 $toolCalls[] = [
                     'id' => $tc['id'] ?? uniqid('tc_'),
-                    'name' => $tc['function']['name'] ?? '',
+                    'name' => $this->decodeToolName((string)($tc['function']['name'] ?? '')),
                     'arguments' => $arguments,
                 ];
             }
@@ -1385,7 +1480,15 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
                 return $result;
             }
 
-            if (!\is_array($result) || !isset($result['choices'][0]['message']['content'])) {
+            $responseMessage = $result['choices'][0]['message'] ?? null;
+            $hasToolCalls = is_array($responseMessage) && !empty($responseMessage['tool_calls']);
+            // content 键存在即视为有效——值可能是 null/空串：
+            //  - 纯 tool_calls 响应 content 为 null（OpenAI 规范）
+            //  - 推理模型（deepseek/cline 等）在 max_tokens 被 reasoning_tokens 耗尽时返回 content=null+reasoning_content 非空
+            // 用 array_key_exists 而非 isset——isset 对 null 值返回 false，会把上述合法情况误判为格式错误
+            $hasContentKey = is_array($responseMessage) && array_key_exists('content', $responseMessage);
+            $hasReasoning = is_array($responseMessage) && !empty($responseMessage['reasoning_content']);
+            if (!\is_array($result) || !is_array($responseMessage) || (!$hasContentKey && !$hasToolCalls && !$hasReasoning)) {
                 throw new Exception("API响应格式错误");
             }
 
@@ -1458,7 +1561,7 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
     {
         $pump = \Weline\Framework\Php\FiberTaskRunner::currentPump();
         if ($pump !== null) {
-            $handleId = $pump->register($ch, $timeout > 0 ? (float)$timeout : null);
+            $handleId = $pump->register($ch, $timeout > 0 ? (float)$timeout : null, 45.0, 45.0); // BUG-359 字节静默死刑阈值
             $body = '';
             $curlResult = ['ok' => false, 'errno' => 0, 'error' => ''];
 
@@ -1525,9 +1628,10 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
         $timeLimit = $maxExecutionTime > 0 ? $maxExecutionTime : null;
         
         $ch = $this->initCurl($url, $apiKey, $data, $proxyInfo, $timeout, $lowSpeedTime);
-        if ($emitEmptyHeartbeat) {
-            $this->configureEmptyStreamHeartbeat($ch, $callback);
-        }
+        // BUG-359：心跳不再在 init 后独立安装——curl progress 单槽位会被
+        // executeStreamCurl 的字节静默死刑回调覆盖。心跳作为可选参数透传，
+        // 在执行路径内与死刑组装进同一个 progress 回调（blocking）或
+        // 独立纯心跳回调（pump 路径死刑由 pump 内建机制执行）。
         
         // 在执行前检查剩余时间，如果时间不足，提前抛出错误
         if ($timeLimit !== null && $timeLimit > 0) {
@@ -1597,8 +1701,8 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
             
         };
 
-        $curlResult = $this->executeStreamCurl($ch, $consumeStreamChunk, $timeout);
-        
+        $curlResult = $this->executeStreamCurl($ch, $consumeStreamChunk, $timeout, $emitEmptyHeartbeat ? $callback : null);
+
         // 获取 HTTP 状态码
         $httpCode = $curlResult['http_code'];
         
@@ -1689,11 +1793,17 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
      * @param callable(string):void $consumeChunk
      * @return array{http_code:int,error:string}
      */
-    private function executeStreamCurl(\CurlHandle $ch, callable $consumeChunk, int $timeout): array
+    private function executeStreamCurl(\CurlHandle $ch, callable $consumeChunk, int $timeout, ?callable $heartbeatCallback = null): array
     {
         $pump = \Weline\Framework\Php\FiberTaskRunner::currentPump();
         if ($pump !== null) {
-            $handleId = $pump->register($ch, $timeout > 0 ? (float)$timeout : null);
+            // BUG-359：pump 路径的死刑由 CurlStreamPump 内建字节静默机制执行（45s/45s）；
+            // 心跳仍需安装——curl progress 回调在 multi 模式下照常触发，WRITEFUNCTION
+            // 被 pump 覆盖不影响 XFERINFOFUNCTION（死刑 pump 侧已覆盖，这里只喂心跳）。
+            if ($heartbeatCallback !== null) {
+                $this->installHeartbeatOnlyProgress($ch, $heartbeatCallback);
+            }
+            $handleId = $pump->register($ch, $timeout > 0 ? (float)$timeout : null, 45.0, 45.0); // BUG-359 字节静默死刑阈值
             $curlResult = ['ok' => false, 'errno' => 0, 'error' => ''];
 
             try {
@@ -1721,14 +1831,47 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
         }
 
         try {
-            curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($curl, string $data) use ($consumeChunk): int {
+            // BUG-359 blocking 路径字节静默死刑：WRITEFUNCTION 字节打点 +
+            // XFERINFOFUNCTION 轮询判死返回 1 中断（CURLE_ABORTED_BY_CALLBACK）。
+            // 两阶段不对称阈值与 pump 路径同参（45s/45s）：首字节前覆盖冷启动，
+            // 首字节后覆盖中途死流；grok reasoning 静音>45s 的极端个案由
+            // failover 链兜底（切换上游重答），比用户正面空等 70s+ 成本低。
+            $idleWatch = ['lastByteAt' => microtime(true), 'everBytes' => false];
+            $firstByteIdleSeconds = 45.0;
+            $byteIdleSeconds = 45.0;
+            curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($curl, string $data) use ($consumeChunk, &$idleWatch): int {
+                if ($data !== '') {
+                    $idleWatch['lastByteAt'] = microtime(true);
+                    $idleWatch['everBytes'] = true;
+                }
                 $consumeChunk($data);
 
                 return strlen($data);
             });
+            // curl 只有一个 progress 槽位——心跳与死刑必须组装进同一回调，
+            // 否则后装者覆盖先装者（原 configureEmptyStreamHeartbeat 会被静默废掉）。
+            $progressCallback = $this->buildStreamProgressCallback(
+                $idleWatch,
+                $firstByteIdleSeconds,
+                $byteIdleSeconds,
+                $heartbeatCallback
+            );
+            curl_setopt($ch, CURLOPT_NOPROGRESS, false);
+            if (\defined('CURLOPT_XFERINFOFUNCTION')) {
+                curl_setopt($ch, CURLOPT_XFERINFOFUNCTION, $progressCallback);
+            } else {
+                curl_setopt($ch, CURLOPT_PROGRESSFUNCTION, $progressCallback);
+            }
             curl_exec($ch);
             $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $error = (string)curl_error($ch);
+            // BUG-359：死刑中断覆写错误语义——empty_stream_idle 前缀供
+            // ModelFailoverClassifier 按 empty_success 同族识别（可降级换上游）
+            if (!empty($idleWatch['killed'])) {
+                $phase = $idleWatch['everBytes'] ? 'steady' : 'first-byte';
+                $error = 'empty_stream_idle: upstream connection alive but byte stream silent beyond threshold'
+                    . " (blocking, phase={$phase})";
+            }
             curl_close($ch);
         } catch (\Throwable $throwable) {
             curl_close($ch);
@@ -1746,7 +1889,17 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
      * not produced its first token yet. The empty callback is transport-only and
      * never counts as model content.
      */
-    private function configureEmptyStreamHeartbeat(\CurlHandle $ch, callable $callback): void
+    /**
+     * 合并版进度回调组装：外层 SSE 心跳 + BUG-359 字节静默死刑共用一个
+     * XFERINFOFUNCTION 槽位（curl 只支持一个 progress 回调，后者覆盖前者）。
+     * $idleWatch 由调用方（executeStreamCurl 的 WRITEFUNCTION 打点）共享引用传入；
+     * 无心跳需求时 $callback 传 null 即为纯死刑回调。
+     */
+    /**
+     * pump 路径专用纯心跳安装：死刑由 CurlStreamPump 内建字节静默机制执行，
+     * progress 回调只承担外层 SSE 保活（与原 configureEmptyStreamHeartbeat 同语义）。
+     */
+    private function installHeartbeatOnlyProgress(\CurlHandle $ch, callable $callback): void
     {
         $lastHeartbeatAt = \microtime(true);
         $progress = static function (
@@ -1772,6 +1925,39 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
         }
 
         \curl_setopt($ch, \CURLOPT_PROGRESSFUNCTION, $progress);
+    }
+
+    private function buildStreamProgressCallback(
+        array &$idleWatch,
+        float $firstByteIdleSeconds,
+        float $byteIdleSeconds,
+        ?callable $callback
+    ): callable {
+        $lastHeartbeatAt = \microtime(true);
+        return static function (
+            mixed $curl,
+            float $downloadTotal,
+            float $downloadNow,
+            float $uploadTotal,
+            float $uploadNow
+        ) use (&$idleWatch, $firstByteIdleSeconds, $byteIdleSeconds, $callback, &$lastHeartbeatAt): int {
+            $now = \microtime(true);
+            // BUG-359：字节静默死刑优先判定——流死了就不用再喂心跳了
+            $threshold = $idleWatch['everBytes'] ? $byteIdleSeconds : $firstByteIdleSeconds;
+            if (($now - $idleWatch['lastByteAt']) >= $threshold) {
+                // 打 killed 标记——CURLE_ABORTED_BY_CALLBACK 错误文本无判别力，
+                // 调用方据此覆写为 empty_stream_idle 语义供 failover 分类器识别
+                $idleWatch['killed'] = true;
+                // 返回非零 → curl 以 CURLE_ABORTED_BY_CALLBACK 中断传输
+                return 1;
+            }
+            if ($callback !== null && ($now - $lastHeartbeatAt) >= 5.0) {
+                $callback('');
+                $lastHeartbeatAt = $now;
+            }
+
+            return 0;
+        };
     }
 
     /**
@@ -1989,8 +2175,16 @@ class OpenAiProvider implements ProviderInterface, ImageGenerationProviderInterf
         // 解码HTML实体
         $message = html_entity_decode($message, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         // 去除多余的空白字符
-        $message = trim(preg_replace('/\s+/', ' ', $message));
-        
+        // BUG-308（2026-12-03）：必须 /u——无 u 修饰符时 \s 走 locale ctype 表，
+        // 进程一旦继承/钉定 UTF-8 locale（PHP 默认继承环境 LANG；macOS/Linux
+        // 部署 shell 普遍 LANG=C.UTF-8，ConsoleEncoding 亦钉 C.UTF-8），glibc
+        // UTF-8 locale 的 ctype 表把 0xa0 判为空白，逐字节匹配会吃掉三字节
+        // CJK 字符的尾字节（因 e59ba0/加 e58aa0 等全谱系），产生的非法 UTF-8
+        // 残骸入库时被替换成 ?——超时文案「这可能是? 为/尝试增? 超时」mojibake
+        // 根因。/u 模式下 PCRE 按 Unicode 码点解析，0xa0 只是 因 的一部分不参与
+        // 空白判定，locale 无影响。
+        $message = trim(preg_replace('/\s+/u', ' ', (string)$message) ?? $message);
+
         return $message;
     }
 }

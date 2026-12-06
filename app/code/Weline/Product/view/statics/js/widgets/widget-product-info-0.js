@@ -1410,6 +1410,15 @@ window.WelineWidgetAssets.register('product-product-info-0', function (widgetScr
         if (qtyRow) {
             qtyRow.hidden = quoteOnly || !purchasable;
         }
+        // The "please select the specifications" offer-message hint is a static SSR
+        // element rendered for the initial unsellable state; nothing cleared it after
+        // hydration, so it lingered next to an enabled Add-to-cart. Hide once an exact
+        // purchasable offer is resolved; restore if selection becomes unpurchasable.
+        // The currency-unavailable hint (data-testid="currency-unavailable") belongs
+        // to a different flow and is excluded here.
+        root.querySelectorAll('.product-native-detail__unavailable:not([data-testid])').forEach(function (hint) {
+            hint.hidden = purchasable;
+        });
         if (qtySelect && exactOffer && purchasable) {
             const stock = Math.max(0, Number(exactOffer.stock) || 0);
             const maxQty = Math.max(1, Math.min(30, stock > 0 ? stock : 1));

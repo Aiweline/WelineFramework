@@ -293,7 +293,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
                     $sourceLabel = trim((string)($match[Option::schema_fields_value] ?? ''));
                     $code = trim((string)($match[Option::schema_fields_code] ?? ''));
                     $localized = trim((string)(
-                        $this->localFieldById(
+                        $this->localFieldByIdWithBaseline(
                             OptionLocalDescription::class,
                             OptionLocalDescription::schema_fields_value,
                             $locale,
@@ -803,7 +803,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
         }
         $optionLocals = $optionIds === []
             ? []
-            : $this->localFieldById(
+            : $this->localFieldByIdWithBaseline(
                 OptionLocalDescription::class,
                 OptionLocalDescription::schema_fields_value,
                 $locale,
@@ -923,6 +923,40 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
         }
 
         return $locale !== '' ? $locale : 'zh_Hans_CN';
+    }
+
+    /**
+     * Exact localized values with the cross-language English baseline.
+     *
+     * A non-Chinese storefront locale must never fall back from a missing exact
+     * translation directly to the source Chinese payload when an English row
+     * exists. Chinese-family locales keep the source language instead.
+     *
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    private function localFieldByIdWithBaseline(
+        string $modelClass,
+        string $field,
+        string $locale,
+        array $ids = [],
+    ): array {
+        $exact = $this->localFieldById($modelClass, $field, $locale, $ids);
+        $normalized = trim(str_replace('-', '_', $locale));
+        if ($normalized === 'en_US' || strtolower(substr($normalized, 0, 2)) === 'zh') {
+            return $exact;
+        }
+        $baseline = $this->localFieldById($modelClass, $field, 'en_US', $ids);
+        if ($baseline === []) {
+            return $exact;
+        }
+        $merged = $baseline;
+        foreach ($exact as $id => $value) {
+            if (trim((string)$value) !== '') {
+                $merged[$id] = $value;
+            }
+        }
+        return $merged;
     }
 
     /**

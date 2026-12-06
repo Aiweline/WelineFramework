@@ -937,7 +937,12 @@ class Register implements RegisterDataInterface
                 'dependencies' => $dependencies,
                 'env_file' => $env_file,
                 'base_path' => $base_path,
-                'env' => $env
+                'env' => $env,
+                // BUG-155（2026-11-30）：register.php 声明的版本随原始数据携带——
+                // 当 etc/module.php 存在时它是版本权威（resolveAuthoritativeModuleMetadata
+                // 静默覆盖本参数），双源漂移时 upgrade 流程据此告警，否则开发者
+                // bump 错文件升级永不触发且零提示（BUG-150 实证踩坑）。
+                'register_version' => trim((string)($registerArgs['version'] ?? ''), '\'"'),
             ];
         }
         // 更新依赖排序

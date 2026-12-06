@@ -256,6 +256,15 @@
         -webkit-appearance: none;
         appearance: none;
     }
+    /* BUG-272：iOS/触屏缩放陷阱残余面——上方 font-size:0.875rem（14px）硬编码
+       不带 .w-input 类，BUG-270 三层立法选择器覆盖不到；管理员移动端顶栏搜索
+       是高频路径，聚焦触发自动缩放且失焦不回缩。同层同文件紧跟原规则后补偿
+       （源序铁律：修复必须落在源序最后的同名选择器之后），粗指针闸内生效。 */
+    @media (pointer: coarse) {
+        .w-backend-topbar-search .w-search-input {
+            font-size: 1rem;
+        }
+    }
     .w-backend-topbar-search .w-search-input::placeholder {
         color: color-mix(in srgb, var(--backend-theme-text-muted) 88%, transparent);
     }

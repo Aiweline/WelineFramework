@@ -11,9 +11,11 @@ window.WelineModulesConfig.moduleAliases = window.WelineModulesConfig.moduleAlia
 Object.assign(window.WelineModulesConfig.modules, {
     agentChat: {
         paths: [
+            "Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2",
             "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4",
             "Weline_Agent::js/agent-tree-select.js?v=20261219-tree-select-2",
-            "Weline_Agent::js/agent-chat.js?v=20261219-agent-chat-55"
+            "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3",
+            "Weline_Agent::js/agent-chat.js?v=20261204-agent-chat-111"
         ],
         globalVar: null,
         load: "eager",
@@ -21,8 +23,10 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     agentFlow: {
         paths: [
+            "Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2",
             "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4",
-            "Weline_Agent::js/agent-flow.js?v=20261219-agent-flow-28"
+            "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3",
+            "Weline_Agent::js/agent-flow.js?v=20261204-agent-flow-104"
         ],
         globalVar: null,
         load: "eager",
@@ -30,7 +34,9 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     agentTeam: {
         paths: [
-            "Weline_Agent::js/agent-team.js?v=20261225-agent-team-7"
+            "Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2",
+            "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3",
+            "Weline_Agent::js/agent-team.js?v=20261202-agent-team-43"
         ],
         globalVar: null,
         load: "eager",

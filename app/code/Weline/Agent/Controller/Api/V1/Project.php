@@ -33,7 +33,7 @@ class Project extends FrontendController
                 ->limit(200)
                 ->select()->fetchArray();
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询项目清单'))]);
         }
         $list = [];
         foreach ((array)$rows as $row) {
@@ -135,8 +135,11 @@ class Project extends FrontendController
             if (!empty($data['provision_gitlab'])) {
                 $repoResult = $git->provisionGitlab($project);
             }
+        } catch (\Weline\Framework\Http\ResponseTerminateException $e) {
+            // fetchJson 终止控制流原样穿透（ResponseTerminateException extends Error，catch(\Throwable) 会误吞）
+            throw $e;
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('保存项目'))]);
         }
 
         return $this->fetchJson([

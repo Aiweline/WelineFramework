@@ -83,52 +83,59 @@ final class ParserModuleDictionaryBatchTest extends TestCase
         rmdir($this->directory);
     }
 
-    public function testWarmSnapshotBatchKeepsEmptyDictionaryFallbackAndModulePrecedence(): void
+    public function testCsvModulePrecedenceIgnoresPoisonedSharedSnapshots(): void
     {
+        // 6ff27d8b36 起模块词典 Shared Memory 整袋层整体退役：权威=模块 i18n/{locale}.csv。
+        // 即使池里种下毒快照也绝不命中——模块排序后逆序迭代，排位最后的模块胜出。
         foreach (['A', 'B', 'C'] as $name) {
             $this->seed($name, 'en_US', ['Source' => $name . ' shared English', 'Fallback' => $name . ' fallback']);
             $this->seed($name, 'fr_FR', $name === 'B' ? [] : ['Source' => $name . ' shared French']);
         }
         $layers = $this->layers(['A', 'B']);
-        // 翻译只读目标语文件层：B 的 fr 空快照不回落 DB/en 模块词，A 的法文仍可命中。
-        self::assertSame('A shared French', $this->translate('Source', $layers));
+        // B 排位在 A 之后：同词 B 的 fr_FR.csv 译文胜出，毒快照 'A shared French' 不得出现。
+        self::assertSame('B French', $this->translate('Source', $layers));
+        // Fallback 仅在 en_US.csv；读路径不回源 DB / 不合并回退语模块 CSV，原样返回。
         self::assertSame('Fallback', $this->translate('Fallback', $layers));
-        self::assertNotEmpty($this->batches);
+        self::assertSame([], $this->batches);
         self::assertSame(0, $this->singleReads);
         self::assertSame(0, $this->writes);
 
-        $this->layers(['A', 'B']);
         $expanded = $this->layers(['A', 'B', 'C']);
-        self::assertSame('C shared French', $this->translate('Source', $expanded));
+        // 加入 C 后 C 排位最后，C 的 fr_FR.csv 译文胜出，毒快照 'C shared French' 不得出现。
+        self::assertSame('C French', $this->translate('Source', $expanded));
+        self::assertSame([], $this->batches);
 
         Parser::clearWorkerCaches();
         $this->installPool();
         $this->layers(['A', 'B']);
-        self::assertGreaterThanOrEqual(2, \count($this->batches));
+        self::assertSame([], $this->batches);
+        self::assertSame(0, $this->singleReads);
+        self::assertSame(0, $this->writes);
     }
 
-    public function testBatchMissReadsAuthoritativeCsvWithoutRepeatingSingleGets(): void
+    public function testCsvAuthoritativeReadProducesZeroSharedPoolTraffic(): void
     {
         $layers = $this->layers(['A', 'B']);
         self::assertSame('B French', $this->translate('Source', $layers));
-        // Fallback 仅在 en_US.csv；读路径不回源 DB / 不合并回退语模块 CSV。
         self::assertSame('Fallback', $this->translate('Fallback', $layers));
-        self::assertNotEmpty($this->batches);
+        self::assertSame([], $this->batches);
         self::assertSame(0, $this->singleReads);
-        self::assertGreaterThan(0, $this->writes);
-        $writesAfterFirst = $this->writes;
+        self::assertSame(0, $this->writes);
         $this->layers(['A', 'B']);
-        self::assertSame($writesAfterFirst, $this->writes);
+        self::assertSame([], $this->batches);
+        self::assertSame(0, $this->writes);
     }
 
-    public function testBatchTransportFailureFallsBackToCsv(): void
+    public function testSharedPoolTransportStateIsIrrelevantToModuleCsvPath(): void
     {
+        // 传输失败前提随整袋层退役而消亡：池状态（可用/抛错）对模块 CSV 读路径零影响。
         $this->failBatch = true;
         $layers = $this->layers(['A', 'B']);
         self::assertSame('B French', $this->translate('Source', $layers));
-        self::assertNotEmpty($this->batches);
+        // failBatch 只在 getMultiple 触发时抛错——零调用即证明读路径不触碰共享池。
+        self::assertSame([], $this->batches);
         self::assertSame(0, $this->singleReads);
-        self::assertGreaterThan(0, $this->writes);
+        self::assertSame(0, $this->writes);
     }
 
     private function seed(string $name, string $locale, array $words): void

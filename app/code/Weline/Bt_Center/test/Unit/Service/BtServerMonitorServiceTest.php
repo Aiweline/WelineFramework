@@ -37,7 +37,7 @@ class BtServerMonitorServiceTest extends TestCase
             [
                 BtServer::schema_fields_SERVER_ID => 1,
                 BtServer::schema_fields_NAME => '服务器1',
-                BtServer::schema_fields_EXTERNAL_URL => 'https://3.7.199.83:22248/f9a64fa7',
+                BtServer::schema_fields_EXTERNAL_URL => 'https://panel.example.com:22248/example-entry',
             ],
             [
                 'http_code' => 500,

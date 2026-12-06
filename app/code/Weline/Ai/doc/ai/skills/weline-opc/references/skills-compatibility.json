@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "updated": "2026-11-27",
+  "purpose": "跨宿主能力矩阵 + fail-closed 降级表。宿主启动时核对本表：能力在当前宿主不可用时按 fallback 降级，禁止隐式失败或静默跳过。",
+  "hosts": {
+    "claude-code": {
+      "subagent_tool": "Agent / TeamCreate",
+      "browser": "ego-cli",
+      "web_search": "WebSearch + magpie anysearch",
+      "scheduler": "launchd + ScheduledTask"
+    },
+    "cursor": {
+      "subagent_tool": "Task (已停用原生 spawn)",
+      "browser": "ego-cli",
+      "web_search": " magpie anysearch / 无则 ego 抓 SERP",
+      "scheduler": "launchd"
+    },
+    "codex": {
+      "subagent_tool": "无原生子智能体",
+      "browser": "ego-cli",
+      "web_search": "无内置, 走 ego/anysearch CLI",
+      "scheduler": "launchd"
+    }
+  },
+  "capabilities": [
+    {
+      "id": "one_role_one_subagent",
+      "claude-code": "full",
+      "cursor": "degraded: Task 工具按环境差异可用性不一, 派单前必须试派一次验证",
+      "codex": "unavailable",
+      "fallback": "宿主无任何子智能体工具 -> status.executor=degraded + blocked_reason=no_subagent_tool, 只做单角色能完成的事并如实告知用户 (SKILL.md 硬规则0)",
+      "severity": "core"
+    },
+    {
+      "id": "ego-browser",
+      "claude-code": "full",
+      "cursor": "full",
+      "codex": "full",
+      "fallback": "ego 不可用时无顶替——浏览器任务直接 blocked, 禁止退回 puppeteer/playwright/headless",
+      "severity": "core"
+    },
+    {
+      "id": "firecrawl-*",
+      "claude-code": "full (需 FIRECRAWL_API_KEY)",
+      "cursor": "full (需 FIRECRAWL_API_KEY)",
+      "codex": "full (需 FIRECRAWL_API_KEY)",
+      "fallback": "无 key -> ego 打开 google.com/search 抓 a h3 兜底, 证据标 verification: serp_fact (SKILL.md 能力预检表)",
+      "severity": "optional"
+    },
+    {
+      "id": "web_search_native",
+      "claude-code": "full",
+      "cursor": "degraded: 可能无 key (DEEPSEEK_API_KEY 缺失直接报错)",
+      "codex": "unavailable",
+      "fallback": "ego SERP 抓取, 证据标 serp_fact; 禁止因此造数或停工",
+      "severity": "optional"
+    },
+    {
+      "id": "scheduled_task_host",
+      "claude-code": "full (ScheduledTask 桌面任务)",
+      "cursor": "unavailable",
+      "codex": "unavailable",
+      "fallback": "launchd plist (com.weline.opc.*) 出票制——定时器只出票不执行, 执行者是宿主会话 (SKILL.md 执行体定位)",
+      "severity": "core"
+    },
+    {
+      "id": "magpie-mcp-tools",
+      "claude-code": "full (anysearch/autoclip/memory/image)",
+      "cursor": "partial",
+      "codex": "unavailable",
+      "fallback": "对应能力标 blocked_by=tool_unavailable:magpie, 禁止宿主假扮工具效果",
+      "severity": "optional"
+    }
+  ],
+  "rules": [
+    "派单前核对本表: core 能力 unavailable 且无 fallback -> 票直接 blocked, 禁止开工",
+    "fallback 生效时必须在该票 progress 里写明 degraded_from=<capability_id>",
+    "本表只增不删; 宿主能力变化 (如 codex 加子智能体) 更新对应行而非新增 host 行",
+    "不确定当前宿主有什么 -> 先小样试派/试调一次再下结论, 禁止凭印象标 unavailable"
+  ]
+}

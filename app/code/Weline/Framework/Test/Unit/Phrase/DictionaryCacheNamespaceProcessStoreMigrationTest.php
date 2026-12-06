@@ -130,7 +130,8 @@ final class DictionaryCacheNamespaceProcessStoreMigrationTest extends TestCase
 
     public function testHeavyLocaleResidentCapStillPurgesSeededParserBags(): void
     {
-        self::assertSame(1, DictionaryCacheNamespace::heavyLocaleResidentMax());
+        // BUG-204：默认上限从 1 放宽到 4——双语站点交替访问下 max=1 每请求互逐全量重载。
+        self::assertSame(4, DictionaryCacheNamespace::heavyLocaleResidentMax());
 
         $localeCache = new ReflectionProperty(Parser::class, 'workerLocaleWordsCache');
         $globalCache = new ReflectionProperty(Parser::class, 'workerGlobalDictionaryWordsCache');
@@ -145,16 +146,17 @@ final class DictionaryCacheNamespaceProcessStoreMigrationTest extends TestCase
         };
 
         $touch = new \ReflectionMethod(Parser::class, 'touchHeavyLocaleResident');
-        foreach (['aa_AA', 'bb_BB', 'cc_CC'] as $locale) {
+        foreach (['aa_AA', 'bb_BB', 'cc_CC', 'dd_DD', 'ee_EE', 'ff_FF'] as $locale) {
             $seed($locale);
             $touch->invoke(null, $locale);
         }
 
-        self::assertSame(['cc_CC'], DictionaryCacheNamespace::localeBucketResidents());
+        self::assertSame(['cc_CC', 'dd_DD', 'ee_EE', 'ff_FF'], DictionaryCacheNamespace::localeBucketResidents());
         self::assertArrayNotHasKey('fp|aa_AA|heavy', $localeCache->getValue());
         self::assertArrayNotHasKey('fp|aa_AA|scope', $globalCache->getValue());
         self::assertArrayNotHasKey('fp|bb_BB|heavy', $localeCache->getValue());
         self::assertArrayHasKey('fp|cc_CC|heavy', $localeCache->getValue());
+        self::assertArrayHasKey('fp|ff_FF|heavy', $localeCache->getValue());
         self::assertSame([], DictionaryCacheNamespace::processMemoryStore()->keysInBucket('aa_AA'));
     }
 }

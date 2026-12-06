@@ -122,23 +122,70 @@ PROMPT;
             $toolMap[$t->getName()] = $t;
         }
 
+        $websiteId = (int) ($params['website_id'] ?? 0);
         $context = [
             'account_id' => $params['account_id'] ?? 0,
             'demo_mode' => !empty($params['demo_mode']),
+            'website_id' => $websiteId,
+            'mode' => (string) ($params['mode'] ?? ''),
+            'session_id' => (int) ($params['session_id'] ?? 0),
         ];
-        $messages = [
-            ['role' => 'system', 'content' => $this->getSystemPrompt($context)],
-            ['role' => 'user', 'content' => $prompt],
-        ];
-
-        $providerFactory = $params['provider_factory'] ?? $this->providerFactory;
-        if (!\is_object($providerFactory) || !\method_exists($providerFactory, 'getProvider')) {
-            return AgentResult::failure(
-                __('AI 提供者工厂未注入'),
-                $this->getCode()
-            );
+        $systemPrompt = $this->getSystemPrompt($context);
+        if ($websiteId > 0) {
+            try {
+                $systemPrompt .= \Weline\Framework\Manager\ObjectManager::getInstance(
+                    \Weline\Websites\Service\WebsiteAgentContextService::class
+                )->buildAgentContextHint($websiteId);
+            } catch (\Throwable) {
+            }
         }
-        $provider = $providerFactory->getProvider($model);
+
+        // 会话历史（通用智能体前端多轮对话）：history_messages → user/assistant 消息序列
+        $historyMessages = [];
+        $rawHistory = $params['history_messages'] ?? [];
+        if (is_array($rawHistory)) {
+            foreach (array_slice($rawHistory, -20) as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $role = (string) ($item['role'] ?? '');
+                $content = trim((string) ($item['content'] ?? ''));
+                if (($role === 'user' || $role === 'assistant') && $content !== '') {
+                    $historyMessages[] = ['role' => $role, 'content' => mb_substr($content, 0, 4000)];
+                }
+            }
+        }
+
+        $messages = array_merge(
+            [['role' => 'system', 'content' => $systemPrompt]],
+            $historyMessages,
+            [['role' => 'user', 'content' => $prompt]]
+        );
+
+        // 优先走 ProviderRuntime 桥（params['provider_runtime']）：
+        // 其 getProvider 接受 Api\AiModel 快照并内部水合成实体，
+        // 返回的 session 与原生 provider 方法签名一致（generate/generateStreamFull）。
+        // 直连 factory 的旧路径拿到的原生 provider 只收实体模型，
+        // 对 DTO 快照会 TypeError——仅作兜底。
+        $provider = null;
+        $providerRuntime = $params['provider_runtime'] ?? null;
+        if (\is_object($providerRuntime) && \method_exists($providerRuntime, 'getProvider')) {
+            try {
+                $provider = $providerRuntime->getProvider($model);
+            } catch (\Throwable) {
+                $provider = null;
+            }
+        }
+        if ($provider === null) {
+            $providerFactory = $params['provider_factory'] ?? $this->providerFactory;
+            if (!\is_object($providerFactory) || !\method_exists($providerFactory, 'getProvider')) {
+                return AgentResult::failure(
+                    __('AI 提供者工厂未注入'),
+                    $this->getCode()
+                );
+            }
+            $provider = $providerFactory->getProvider($model);
+        }
 
         $iteration = 0;
         $finalContent = '';

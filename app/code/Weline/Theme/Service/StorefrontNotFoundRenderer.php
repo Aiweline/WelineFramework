@@ -83,6 +83,17 @@ final class StorefrontNotFoundRenderer
 
         Context::current();
         State::setRequestLanguageOverride($lang);
+        // D-FW-15c（2026-11-28 生产实证）：键移除前必须先捕获调用方已安装的
+        // runtime application。installWebsiteThemeApplication 的 catch 本意是
+        // 「回落到现存上下文」，但键在这里被移除后 current() 恒 null——回落形同虚设，
+        // 重建失败即裸奔到 publishedLayoutStructureLogicalKey 抛
+        // theme_runtime_consumer_context_required → 兜底壳。捕获原上下文后，
+        // 重建失败时恢复它：按需构建场景（HTTP 路径）目标站就是当前站，恢复即正确。
+        $originalApplication = null;
+        try {
+            $originalApplication = ThemeApplicationContext::current(PreviewContextService::AREA_FRONTEND);
+        } catch (\Throwable) {
+        }
         try {
             StorefrontScopeHotCache::resetProcessCache();
             \Weline\Theme\Block\Partials::clearOutputCache();
@@ -92,8 +103,34 @@ final class StorefrontNotFoundRenderer
             RequestContext::remove(ThemeApplicationContext::REQUEST_KEY_PREFIX . 'frontend.preview');
             RequestContext::set(StaticErrorPagePublisher::CTX_PUBLISHING, true);
             RequestContext::installScopeIdentity($this->authoritativeWebsiteIdentity($websiteId, $websiteCode));
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            // D-FW-15c：上下文重置失败本身是取证信号（scope 安装失败等）。
+            self::logRenderWarning('isolated context reset partially failed', $e, [
+                'website_id' => $websiteId,
+                'website_code' => $websiteCode,
+            ]);
             RequestContext::set(StaticErrorPagePublisher::CTX_PUBLISHING, true);
+        }
+
+        // D-FW-15d（2026-11-29 生产实证）：resetWelineVars 把 route.language 重置为
+        // 框架默认 zh、route.currency 重置为 CNY——D-FW-15 只修了「显示管线」
+        // （getLangLocal 认 language override），但 catalog overlay/价格数据管线读的是
+        // RequestContext::getWelineUserLang()/getWelineUserCurrency()，二者均不认 override。
+        // 后果：de_DE 404 推荐卡商品名中文（overlay exact zh 行命中）、价格 ￥2150
+        // 而非 $320（PLP 同商品同 scope 正常）。peer warmer 族
+        // （StorefrontChromeLocaleCacheWarmer）对同一陷阱的既定 idiom 就是 reset 后
+        // 立即重钉——货币钉网站默认货币，与无前缀正常访客的 App 引导同口径。
+        try {
+            RequestContext::setWelineUserLang($lang);
+            $defaultCurrency = \Weline\Framework\App\State::resolveWebsiteDefaultCurrency();
+            if ($defaultCurrency !== '') {
+                RequestContext::setWelineUserCurrency($defaultCurrency);
+            }
+        } catch (\Throwable $e) {
+            self::logRenderWarning('lang/currency re-pin after reset failed', $e, [
+                'website_id' => $websiteId,
+                'lang' => $lang,
+            ]);
         }
 
         try {
@@ -115,19 +152,60 @@ final class StorefrontNotFoundRenderer
         Context::current();
         State::setRequestLanguageOverride($lang);
         try {
-            $html = $this->renderThemedNotFoundPage($websiteId, $websiteCode, $websiteUrl);
+            $html = $this->renderThemedNotFoundPage($websiteId, $websiteCode, $websiteUrl, $originalApplication);
             $html = SlotBoundaryMarkers::strip($html);
 
             return self::stripClientTranslationDictionaries($html);
-        } catch (\Throwable) {
-            return self::stripClientTranslationDictionaries($this->fallbackShellHtml());
+        } catch (\Throwable $e) {
+            // D-FW-15c（2026-11-28 生产实证）：吞掉即失明——生产数月产出兜底壳而
+            // 日志零痕迹。且退化输出绝不能进 per-locale FPC：一次 DB 抖动 / 快照
+            // 漂移把 4KB 兜底壳烘成永久叶，就是「翻译/主题正确却全站服务错壳」
+            // 的生产形态。返回空串 → ErrorPageRenderer 服务通用兜底壳（同一
+            // builtinHtml，视觉等价）且不写缓存，下个请求自动重试自愈。
+            self::logRenderWarning('themed render failed, falling back to uncached generic shell', $e, [
+                'website_id' => $websiteId,
+                'website_code' => $websiteCode,
+                'lang' => $lang,
+            ]);
+
+            return '';
         } finally {
             State::setRequestLanguageOverride('');
             RequestContext::set(StaticErrorPagePublisher::CTX_PUBLISHING, false);
         }
     }
 
-    private function renderThemedNotFoundPage(int $websiteId, string $websiteCode, string $websiteUrl): string
+    /**
+     * 渲染链故障取证日志。w_log_warning 缺失/抛错时静默——404 兜底壳本身已可服务，
+     * 日志绝不允许成为新的故障面。
+     *
+     * @param array<string, scalar> $extra
+     */
+    private static function logRenderWarning(string $message, ?\Throwable $e = null, array $extra = []): void
+    {
+        try {
+            if (!\function_exists('w_log_warning')) {
+                return;
+            }
+            $detail = '[storefront_not_found] ' . $message;
+            if ($e !== null) {
+                $detail .= ': ' . \get_class($e) . ': ' . $e->getMessage()
+                    . ' @ ' . $e->getFile() . ':' . $e->getLine();
+            }
+            if ($extra !== []) {
+                $detail .= ' | ' . \json_encode($extra, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE);
+            }
+            \w_log_warning($detail, [], 'theme_not_found_render');
+        } catch (\Throwable) {
+        }
+    }
+
+    private function renderThemedNotFoundPage(
+        int $websiteId,
+        string $websiteCode,
+        string $websiteUrl,
+        ?ThemeApplicationContext $originalApplication = null,
+    ): string
     {
         $identity = $this->authoritativeWebsiteIdentity($websiteId, $websiteCode);
         try {
@@ -148,7 +226,7 @@ final class StorefrontNotFoundRenderer
             }
         }
 
-        $application = $this->installWebsiteThemeApplication($identity, $websiteId);
+        $application = $this->installWebsiteThemeApplication($identity, $websiteId, $originalApplication);
         $theme = $application !== null
             ? $this->themeContext->resolveThemeForScope(PreviewContextService::AREA_FRONTEND, $application)
             : null;
@@ -156,7 +234,8 @@ final class StorefrontNotFoundRenderer
             $theme = $this->themeContext->resolveTheme(PreviewContextService::AREA_FRONTEND, null, false);
         }
         if (!$theme || !$theme->getId()) {
-            return $this->fallbackShellHtml();
+            // D-FW-15c：不可缓存退化——抛给外层转「服务通用壳但不写 FPC」。
+            throw new \RuntimeException('storefront_not_found_theme_unresolvable');
         }
 
         $themeId = (int)$theme->getId();
@@ -187,7 +266,8 @@ final class StorefrontNotFoundRenderer
             'Weline_Theme::theme/frontend/layouts/' . self::LAYOUT_TYPE . '/' . self::LAYOUT_OPTION . '.phtml'
         );
         if ($html === '') {
-            return $this->fallbackShellHtml();
+            // D-FW-15c：模板拉取为空同属不可缓存退化。
+            throw new \RuntimeException('storefront_not_found_template_empty');
         }
 
         $html = $this->slotRenderer->processSlots(
@@ -204,15 +284,27 @@ final class StorefrontNotFoundRenderer
     /**
      * Build + install Website ThemeApplicationContext for the target site.
      * resolveThemeForScope requires ThemeApplicationContext — never pass ScopeIdentity.
+     *
+     * D-FW-15c（2026-11-28）：重建失败时恢复调用方捕获的原 runtime application
+     * （键已被 renderInIsolatedContext 移除——这里的旧回落
+     * `ThemeApplicationContext::current()` 恒 null，等于没有回落）。
+     * 按需构建场景下原上下文就是目标站上下文，恢复即正确；真跨站场景里
+     * 错站 chrome 仍优于兜底壳，且日志会留下完整取证链。
      */
-    private function installWebsiteThemeApplication(ScopeIdentity $identity, int $websiteId): ?ThemeApplicationContext
-    {
+    private function installWebsiteThemeApplication(
+        ScopeIdentity $identity,
+        int $websiteId,
+        ?ThemeApplicationContext $originalApplication = null,
+    ): ?ThemeApplicationContext {
         try {
             /** @var Website $website */
             $website = ObjectManager::getInstance(Website::class);
             $website = (clone $website)->load($websiteId, null, true);
             if (!$website->hasData(Website::schema_fields_ID) && $websiteId !== Website::ID_DEFAULT) {
-                return null;
+                self::logRenderWarning('website row not found for theme application build', null, [
+                    'website_id' => $websiteId,
+                ]);
+                return $this->restoreOriginalApplication($originalApplication);
             }
             $locale = \trim((string)$website->getDefaultLanguage());
             if ($locale === '') {
@@ -231,19 +323,40 @@ final class StorefrontNotFoundRenderer
             $application->install();
 
             return $application;
-        } catch (\Throwable) {
-            return ThemeApplicationContext::current(PreviewContextService::AREA_FRONTEND);
+        } catch (\Throwable $e) {
+            self::logRenderWarning('theme application rebuild failed, restoring original context', $e, [
+                'website_id' => $websiteId,
+            ]);
+
+            return $this->restoreOriginalApplication($originalApplication);
         }
     }
 
-    private function fallbackShellHtml(): string
+    /**
+     * 把调用方捕获的原 application 重新装回当前请求上下文。
+     * 键已被移除（或从未安装过），直接 set——不走 install() 的
+     * already_fixed 守卫与 GenerationRegistry 重预热，恢复必须幂等不抛。
+     */
+    private function restoreOriginalApplication(?ThemeApplicationContext $originalApplication): ?ThemeApplicationContext
     {
-        return ErrorPageRenderer::render(404, '', [
-            'prefer_json' => false,
-            'is_dev' => false,
-            'home_href' => '/',
-            'skip_static' => true,
-        ]);
+        if ($originalApplication === null) {
+            return null;
+        }
+        try {
+            if (ThemeApplicationContext::current(
+                $originalApplication->area,
+                $originalApplication->purpose,
+            ) === null) {
+                RequestContext::set(
+                    ThemeApplicationContext::REQUEST_KEY_PREFIX
+                    . $originalApplication->area . '.' . $originalApplication->purpose,
+                    $originalApplication,
+                );
+            }
+        } catch (\Throwable) {
+        }
+
+        return $originalApplication;
     }
 
     private function ensureRecommendationDefaultInjections(int $themeId): void

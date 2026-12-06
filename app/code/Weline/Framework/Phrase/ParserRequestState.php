@@ -38,6 +38,17 @@ final class ParserRequestState
     /** @var array<string, array<string, true>> Successful module prefetches by locale. */
     public array $prefetchedGlobalModules = [];
 
+    /**
+     * BUG-291：本请求 pin 过的词典区（region => true）。
+     *  pin 的是「本 Fiber 渲染中正在用的 locale 桶」，请求结束（Parser::reset 回调）
+     *  统一 unpin——防止多 locale 预热并发时活跃渲染区被冷区驱逐/压扫逐出，
+     *  造成「驱逐-重载」颠簸：每次重载都是一个 ~6-12MB 区词典的全新驻留副本，
+     *  驱逐掉的旧副本在 Fiber 存活期内无法被 GC 回收，内存棘轮就此焊死。
+     *
+     * @var array<string, true>
+     */
+    public array $pinnedRegions = [];
+
     public function reset(): void
     {
         $this->wordsId = null;
@@ -51,5 +62,6 @@ final class ParserRequestState
         $this->isLoadingWords = false;
         $this->loadedLang = null;
         $this->prefetchedGlobalModules = [];
+        $this->pinnedRegions = [];
     }
 }

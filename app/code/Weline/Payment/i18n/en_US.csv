@@ -1,7 +1,7 @@
-﻿"Payment Webhook Inbox 已接收","Payment Webhook Inbox 已接收"
+﻿"Payment Webhook Inbox 已接收","Payment Webhook Inbox received"
 "PaymentCallbackReceiver 成功写入 immutable inbox 后触发，供 Dev Relay 等扩展消费。","Triggered by PaymentCallbackReceiver successfully writing to the immutable inbox, which is consumed by extensions such as Dev Relay."
-结账可用支付方式列表旁路注入,结账可用支付方式列表旁路注入
-"PaymentQueryProvider 组装可用方式后派发；Observer 写入 incentive_savings_minor 等扁字段。","PaymentQueryProvider 组装可用方式后派发；Observer 写入 incentive_savings_minor 等扁字段。"
+结账可用支付方式列表旁路注入,"Payment methods available at checkout (bypass injection)"
+"PaymentQueryProvider 组装可用方式后派发；Observer 写入 incentive_savings_minor 等扁字段。","PaymentQueryProvider assembles available methods and dispatches; Observer writes flat fields like incentive_savings_minor."
 …,…
 Stripe,Stripe
 "使用 Stripe Checkout 完成卡与本地支付方式。","Complete card and local payment methods with Stripe Checkout."
@@ -347,7 +347,7 @@ More,More
 暂无支付记录,"No Payment Records"
 来源,Source
 金额,Amount
-时间,时间
+时间,Time
 未指定,Unspecified
 未标记,Unmarked
 或使用下方结账,"Or continue below"
@@ -519,8 +519,8 @@ More,More
 否,No
 此工作台仅显示脱敏支付事实，不触发真实资金、修复或退款动作。,"This workbench only displays desensitized payment facts and does not trigger real funds, repair or refund actions."
 当前没有记录。,"There are currently no records."
-已开启,已开启
-未开启,未开启
+已开启,Enabled
+未开启,"Not enabled"
 支付提供商同步成功,"Payment provider sync successful"
 支付提供商同步失败,"Payment provider sync failed"
 支付方式排序已保存,"Payment method order saved"
@@ -757,13 +757,13 @@ More,More
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
 "共 %{1} 个支付供应商","%{1} payment provider(s)"
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
-迷你购物车,迷你购物车
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
-小计,小计
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
+迷你购物车,"Mini cart"
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
+小计,Subtotal
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
-去结算,去结算
-查看购物车,查看购物车
+去结算,"Proceed to Checkout"
+查看购物车,"View cart"
 了解本地测试支付的开发验证流程、适用场景与注意事项。,"Learn how local test payments work, when to use them, and what to watch for."
 "了解如何使用银行卡或本地支付方式通过 Stripe 完成支付，以及退款与争议处理规则。","Learn how to pay with cards or local payment methods via Stripe, and how refunds and disputes are handled."
 "了解如何使用 PayPal 账户或银行卡完成支付，以及退款与争议处理规则。","Learn how to pay with a PayPal account or card, and how refunds and disputes are handled."

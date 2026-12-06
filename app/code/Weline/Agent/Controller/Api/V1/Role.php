@@ -47,7 +47,7 @@ class Role extends FrontendController
                 ->limit(500)
                 ->select()->fetchArray();
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询角色'))]);
         }
 
         $roles = [];
@@ -76,7 +76,7 @@ class Role extends FrontendController
                 ->limit(500)
                 ->select()->fetchArray();
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询角色'))]);
         }
 
         $roles = [];
@@ -94,9 +94,38 @@ class Role extends FrontendController
         return $this->fetchJson(['success' => true, 'data' => ['roles' => $roles]]);
     }
 
+    /**
+     * GET /agent/api/v1/role/detail?id=N
+     * 单角色全量行（BUG-303）：编辑器打开必须以此为唯一数据源——
+     * org 树/list 之外的瘦身载荷（无 skills/permissions/plugins/system_prompt）
+     * 直接喂编辑器会产生「镜像全空→盲存清空四字段」的数据破坏链。
+     */
+    public function getDetail()
+    {
+        $id = (int)$this->request->getQuery('id', 0);
+        if ($id <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('角色 ID 无效')]);
+        }
+        try {
+            $rows = $this->roleModel->reset()
+                ->where(AgentRole::schema_fields_ROLE_ID, $id)
+                ->limit(1)
+                ->select()->fetchArray();
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询角色'))]);
+        }
+        $row = is_array($rows) && isset($rows[0]) && is_array($rows[0]) ? $rows[0] : null;
+        if ($row === null) {
+            return $this->fetchJson(['success' => false, 'msg' => __('角色不存在或已被删除')]);
+        }
+        return $this->fetchJson(['success' => true, 'data' => ['role' => $this->roleRow($row, true)]]);
+    }
+
     /** 任务型智能体目录（节点「智能体」选择器数据源） */
     public function getAgents()
     {
+        // BUG-76：目录服务死掉时 catch 空吞 = 选择器渲染空壳与「未安装任何智能体」不可区分
+        $warnings = [];
         $agents = [];
         try {
             $catalog = ObjectManager::getInstance(AgentCatalogService::class);
@@ -115,16 +144,20 @@ class Role extends FrontendController
                     'description' => (string)($item['effective_description'] ?? ''),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = __('智能体目录加载失败') . '：' . \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('加载智能体目录'));
         }
         usort($agents, static fn(array $a, array $b): int => strcmp((string)$a['code'], (string)$b['code']));
 
-        return $this->fetchJson(['success' => true, 'data' => ['agents' => $agents]]);
+        return $this->fetchJson(['success' => true, 'data' => ['agents' => $agents, 'warnings' => $warnings]]);
     }
 
     /** 角色编辑表单元数据：技能/模型/项目/工作模式/上级候选 */
     public function getFormMeta()
     {
+        // BUG-76：静默空 catch 会让「数据表死掉」与「未配置」不可区分——
+        // 全部降级为 warnings 通道随 success 下发，前端可展示「部分元数据加载失败」。
+        $warnings = [];
         $skills = [];
         try {
             $rows = ObjectManager::getInstance(AgentSkill::class)->reset()
@@ -144,7 +177,8 @@ class Role extends FrontendController
                     'description' => mb_substr((string)($row[AgentSkill::schema_fields_DESCRIPTION] ?? ''), 0, 120),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = __('技能清单加载失败') . '：' . \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('加载技能清单'));
         }
 
         $models = [];
@@ -171,7 +205,8 @@ class Role extends FrontendController
                     'supplier' => (string)($row[AiModel::schema_fields_SUPPLIER] ?? ''),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = __('模型清单加载失败') . '：' . \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('加载模型清单'));
         }
 
         $projects = [];
@@ -190,7 +225,8 @@ class Role extends FrontendController
                     'name' => (string)($row[AgentProject::schema_fields_NAME] ?? ''),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = __('项目清单加载失败') . '：' . \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('加载项目清单'));
         }
 
         $workModes = [];
@@ -208,7 +244,8 @@ class Role extends FrontendController
                     'enabled' => (int)($a['enabled'] ?? 1),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = __('工作模式清单加载失败') . '：' . \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('加载工作模式清单'));
         }
 
         return $this->fetchJson([
@@ -218,6 +255,7 @@ class Role extends FrontendController
                 'models' => $models,
                 'projects' => $projects,
                 'work_modes' => $workModes,
+                'warnings' => $warnings,
             ],
         ]);
     }
@@ -248,6 +286,7 @@ class Role extends FrontendController
             'project_id' => max(0, (int)($data['project_id'] ?? 0)),
             'work_mode' => trim((string)($data['work_mode'] ?? '')),
             'exec_tier' => strtolower(trim((string)($data['exec_tier'] ?? 'code'))),
+            'self_optimize_enabled' => array_key_exists('self_optimize_enabled', $data) ? (!empty($data['self_optimize_enabled']) ? 1 : 0) : 1,
             'is_default' => !empty($data['is_default']) ? 1 : 0,
         ]);
 
@@ -261,7 +300,7 @@ class Role extends FrontendController
         $data = is_array($data) ? $data : [];
         $id = (int)($data['role_id'] ?? $data['id'] ?? 0);
         if ($id <= 0) {
-            return $this->fetchJson(['success' => false, 'msg' => __('role_id required')]);
+            return $this->fetchJson(['success' => false, 'msg' => __('角色 ID 无效')]);
         }
         return $this->fetchJson($this->adminService->toggleRole($id));
     }
@@ -273,7 +312,7 @@ class Role extends FrontendController
         $data = is_array($data) ? $data : [];
         $id = (int)($data['role_id'] ?? $data['id'] ?? 0);
         if ($id <= 0) {
-            return $this->fetchJson(['success' => false, 'msg' => __('role_id required')]);
+            return $this->fetchJson(['success' => false, 'msg' => __('角色 ID 无效')]);
         }
         return $this->fetchJson($this->adminService->deleteRole($id));
     }
@@ -290,10 +329,13 @@ class Role extends FrontendController
             'icon' => (string)($row[AgentRole::schema_fields_ICON] ?? ''),
             'status' => (string)($row[AgentRole::schema_fields_STATUS] ?? ''),
             'is_default' => (int)($row[AgentRole::schema_fields_IS_DEFAULT] ?? 0),
+            'is_system' => (int)($row[AgentRole::schema_fields_IS_SYSTEM] ?? 0),
             'parent_role_id' => (int)($row[AgentRole::schema_fields_PARENT_ROLE_ID] ?? 0),
             'project_id' => (int)($row[AgentRole::schema_fields_PROJECT_ID] ?? 0),
             'work_mode' => (string)($row[AgentRole::schema_fields_WORK_MODE] ?? ''),
             'exec_tier' => (string)($row[AgentRole::schema_fields_EXEC_TIER] ?? ''),
+            'self_optimize_enabled' => (int)($row[AgentRole::schema_fields_SELF_OPTIMIZE_ENABLED] ?? 1),
+            'learning_notes' => $this->jsonArrayList($row[AgentRole::schema_fields_LEARNING_NOTES] ?? null),
             'updated_at' => (int)($row[AgentRole::schema_fields_UPDATED_AT] ?? 0),
         ];
         if ($full) {
@@ -309,6 +351,19 @@ class Role extends FrontendController
             $out['system_prompt'] = mb_substr((string)($row[AgentRole::schema_fields_SYSTEM_PROMPT] ?? ''), 0, 200);
         }
         return $out;
+    }
+
+    /** JSON 字符串/数组统一成 list<array>（角色经验教训等结构对象） */
+    private function jsonArrayList($raw): array
+    {
+        if (is_array($raw)) {
+            return array_values(array_filter($raw, 'is_array'));
+        }
+        if (!is_string($raw) || trim($raw) === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? array_values(array_filter($decoded, 'is_array')) : [];
     }
 
     /** JSON 字符串/数组统一成 list<string> */

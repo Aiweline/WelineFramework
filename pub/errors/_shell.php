@@ -14,6 +14,9 @@
  * @var string $detail
  * @var bool   $isDev
  * @var string $accent
+ * @var string $htmlLang      BCP-47 html lang (override-aware); defaults zh-CN for legacy callers.
+ * @var string $backHomeLabel translated 返回首页 label; defaults to Chinese source.
+ * @var string $backPrevLabel translated 返回上一页 label; defaults to Chinese source.
  */
 
 $statusCode = (int)($statusCode ?? $code ?? 500);
@@ -27,6 +30,12 @@ $requestId = (string)($requestId ?? '');
 $detail = (string)($detail ?? '');
 $isDev = (bool)($isDev ?? false);
 $accent = (string)($accent ?? 'neutral');
+// D-FW-15b（2026-11-28 生产实证）：lang/按钮曾是硬编码中文——en_US 404 同页
+// 混语。ErrorPageRenderer 现按当前 locale 下发翻译值；未下发的旧调用方回退
+// 中文源码，不劣于修复前。
+$htmlLang = (string)($htmlLang ?? 'zh-CN');
+$backHomeLabel = (string)($backHomeLabel ?? '返回首页');
+$backPrevLabel = (string)($backPrevLabel ?? '返回上一页');
 
 $h = static fn(string $value): string => \htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $codeClass = 'w-error-code' . match ($accent) {
@@ -38,7 +47,7 @@ $showMessage = $message !== '' && $message !== $statusText && $message !== $page
 $homeJs = \json_encode($homeHref !== '' ? $homeHref : '/', JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 ?>
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -159,8 +168,8 @@ $homeJs = \json_encode($homeHref !== '' ? $homeHref : '/', JSON_UNESCAPED_SLASHE
         <pre class="w-error-detail"><?= $h($detail) ?></pre>
     <?php endif; ?>
     <div class="w-error-actions">
-        <a class="primary" href="<?= $h($homeHref !== '' ? $homeHref : '/') ?>">返回首页</a>
-        <button type="button" data-w-error-back>返回上一页</button>
+        <a class="primary" href="<?= $h($homeHref !== '' ? $homeHref : '/') ?>"><?= $h($backHomeLabel) ?></a>
+        <button type="button" data-w-error-back><?= $h($backPrevLabel) ?></button>
     </div>
 </main>
 <script>

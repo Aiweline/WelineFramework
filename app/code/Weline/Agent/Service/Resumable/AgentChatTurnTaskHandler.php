@@ -86,6 +86,25 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
                 $turn['goal_max_rounds'] = min($maxRounds, 20);
             }
         }
+        // BUG-284：choice_answer 流式化——/answer 验证前置后由 runtime_task 驱动回合，
+        // 答案 meta（kind/answer_ref/answers）经信服务端验证的输入透传并入用户消息 meta_json。
+        // 白名单严格形状校验：客户端不可注入任意 meta 键（污染渲染/结算语义面）。
+        $metaExtra = $input['meta_json_extra'] ?? null;
+        if (is_string($metaExtra) && $metaExtra !== '') {
+            $metaExtra = json_decode($metaExtra, true);
+        }
+        if (is_array($metaExtra) && ($metaExtra['kind'] ?? '') === 'choice_answer') {
+            $answerRef = trim((string)($metaExtra['answer_ref'] ?? ''));
+            $answers = $metaExtra['answers'] ?? null;
+            if ($answerRef !== '' && strlen($answerRef) <= 128 && is_array($answers) && count($answers) <= 20
+                && strlen((string)json_encode($answers)) <= 16384) {
+                $turn['meta_json_extra'] = [
+                    'kind' => 'choice_answer',
+                    'answer_ref' => $answerRef,
+                    'answers' => $answers,
+                ];
+            }
+        }
 
         return new TaskStartRequest(
             input: [
@@ -220,10 +239,14 @@ final class AgentChatTurnTaskHandler implements ResumableTaskStartHandlerInterfa
 
         try {
             $result = $this->runtime->runTurn($turn);
+        } catch (\Weline\Framework\Runtime\Resumable\TaskStopRequestedException|\Weline\Framework\Runtime\Resumable\Runner\RuntimeRunnerStopRequestedException $e) {
+            // BUG-71：协作停止原样上抛——RuntimeTaskRunner 结算 stopped，
+            // 回合任务状态如实 cancelled 而非 failed（与 flow_run 同口径）。
+            throw $e;
         } catch (\Throwable $e) {
             return TaskResult::failed(
                 'agent_turn_failed',
-                (string)__('智能体回合执行失败：') . $e->getMessage(),
+                (string)__('智能体回合执行失败') . (\Weline\Agent\Service\ExceptionHumanizer::detail($e) !== '' ? '：' . \Weline\Agent\Service\ExceptionHumanizer::detail($e) : ''),
             );
         }
 

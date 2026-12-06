@@ -1665,7 +1665,11 @@ class Template extends DataObject implements RequestLocalInterface
         }
         $showComments = Env::getInstance()->getConfig('template.show_comments', false);
         if (!in_array($showComments, [true, 1, '1'], true)) {
-            $compiled = (string)preg_replace('/\<!--(?!@\/?weline-slot:)([\s\S]*?)-->/', '', $compiled);
+            // 注释剥除必须 token 感知：编译产物是 HTML/PHP 混合体，字节级正则会把
+            // PHP 字符串字面量里的 <!--...-->（如正则模板/反射标记剥除规则）当成
+            // HTML 注释吃掉中段，产出非法 PHP（2026-11-29 实测 Session/view.phtml
+            // 的 '/<!--(?:SOP|REFLECT):...-->/' 被吃成 '/.*$/' 整页 500）。
+            $compiled = self::stripHtmlCommentsTokenAware($compiled);
         }
         $eventData = new DataObject(['content' => $compiled, 'comFileName' => $compiledPath, 'tplFile' => $originPath, 'template' => $this]);
         $this->eventsManager->dispatch('Weline_Framework_Template::after_compile', $eventData);
@@ -1704,6 +1708,40 @@ class Template extends DataObject implements RequestLocalInterface
         clearstatcache(true, $compiledPath);
 
         return $compiledPath;
+    }
+
+    /**
+     * Token 感知的 HTML 注释剥除。
+     *
+     * 只剥 T_INLINE_HTML 区段内的 <!--...-->；PHP 标签内的一切（含字符串字面量
+     * 里的注释形态文本）原样保留。weline-slot/baked-hook 标记注释保留（编译期
+     * 结构标记）。TOKEN_PARSE 失败时退回原文——宁留注释不产坏文件。
+     */
+    private static function stripHtmlCommentsTokenAware(string $compiled): string
+    {
+        if ($compiled === '' || !str_contains($compiled, '<!--')) {
+            return $compiled;
+        }
+        try {
+            $tokens = \token_get_all($compiled);
+        } catch (\Throwable) {
+            return $compiled;
+        }
+
+        $out = '';
+        foreach ($tokens as $token) {
+            if (\is_array($token)) {
+                if ($token[0] === \T_INLINE_HTML) {
+                    $out .= (string)\preg_replace('/\<!--(?!@\/?weline-slot:|baked-hook:)([\s\S]*?)-->/', '', $token[1]);
+                    continue;
+                }
+                $out .= $token[1];
+                continue;
+            }
+            $out .= $token;
+        }
+
+        return $out;
     }
 
     /**

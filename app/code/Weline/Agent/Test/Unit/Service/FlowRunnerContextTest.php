@@ -152,4 +152,21 @@ final class FlowRunnerContextTest extends TestCase
         $this->assertStringNotContainsString('【上游交接链】', $input);
         $this->assertStringContainsString('【最高指示·总背景（不可修改）】', $input);
     }
+
+    public function testBuildNodeInputInjectsMaterialContextBeforeTask(): void
+    {
+        $node = [
+            'node_key' => 'a',
+            'material_context' => "【资料·长安汉服运营SOP】（material_key=hanfu_ops_sop，位置=/tmp/sop.md，只读——禁止修改）\nSOP 正文\n【资料完】",
+        ];
+        $runCtx = ['position' => 1, 'total' => 1, 'node_key' => 'a'];
+        $input = $this->call('buildNodeInput', ['需求', [], [], [], $node, $runCtx]);
+        $this->assertStringContainsString('【节点资料·只读引用】', $input);
+        $this->assertStringContainsString('material_key=hanfu_ops_sop', $input);
+        $this->assertStringContainsString('只读——禁止修改', $input);
+        $this->assertLessThan(
+            strpos($input, '【本节点任务】'),
+            strpos($input, '【节点资料·只读引用】')
+        );
+    }
 }

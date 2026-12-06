@@ -1,0 +1,75 @@
+# 系统流程模板：站点每日自动运营（site-daily-ops）
+tpl_schema: 1
+tpl_id: site-daily-ops
+title: 站点每日自动运营（需求→N 篇博客→GSC/GA4→有据优化→社媒）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: site-daily-ops
+    path: references/workflows/site-daily-ops.yaml
+    mode: formal
+    note: 站内博客闭环（每日）
+  - id: site-daily-social
+    path: references/workflows/site-daily-social.yaml
+    mode: formal_if_authorized
+    note: 当日社媒发布（须 authorization.daily_social_publish）
+
+roles:
+  - {id: R3_demand, inherits_role: R3_demand, notes: 需求挖掘}
+  - {id: R_data, inherits_role: R_data, notes: 真实指标}
+  - {id: R6_seo, inherits_role: R6_seo, notes: 词库/布局/优化}
+  - {id: R7_content, inherits_role: R7_content, notes: 写作发布}
+  - {id: R7_ugc, inherits_role: R7_ugc, notes: UGC/E-E-A-T}
+  - {id: R8_growth, inherits_role: R8_growth, notes: 捕获面}
+  - {id: R_social_publish, inherits_role: R_social_publish, notes: 社媒分发}
+  - {id: R_supervisor, inherits_role: R_supervisor, notes: 5min 监督}
+
+params:
+  mode: {type: enum, values: [simulate, formal], default: formal}
+  daily_posts: {type: int, default: 5, min: 1}
+  daily_pain_points: {type: int, default: 5}
+  time: {type: string, default: "09:00"}
+  timezone: {type: string, default: "Asia/Shanghai"}
+  min_words_per_post: {type: int, default: 900}
+  locales: {type: list, default: ["zh_Hans_CN", "en_US"]}
+  publish_adapter: {type: enum, values: [weline_blog, wordpress_rest, custom_playbook], default: weline_blog}
+  social_authorized: {type: bool, default: false}
+
+vars:
+  domain: "{domain}"
+  local_path: "{local_path}"
+  ledger_root: "~/.weline-ops/sites/{domain}/"
+  report_root: "{local_path}/opc/reports/"
+
+produces:
+  - {path: "{local_path}/opc/daily-ops/config.json", kind: file, required: true}
+  - {path: "{local_path}/opc/playbooks/site-daily-ops.md", kind: file, required: true}
+  - {path: "{local_path}/opc/site-persona.md", kind: file, required: true}
+  - {path: "{local_path}/opc/reports/", kind: dir, required: true}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer, content-publisher]
+  money_model: [seo-content-ecommerce, social-seeding-conversion]
+  has_authorization: [daily_blog_publish]
+  requires_data: [gsc, ga4]
+  intent: [运营某个站点, 运营某站, 自动运营, 每日运营, 每天更新N篇博客, daily site ops]
+
+override_points:
+  - param: daily_posts
+  - param: daily_pain_points
+  - param: time
+  - param: locales
+  - param: publish_adapter
+  - node: SD_P2_WRITE    # 覆写写作角色/技能
+  - add_step: {title: 品牌口吻人工抽检, role: R_supervisor, after: "SD_P2_REVIEW"}
+
+requires_gaps: [gsc-auth, ga4-property, chrome-authorize-once]
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true
+  stop_the_line: 所有数据源 blocked 连续 3 天 → 暂停发布只做结构选题

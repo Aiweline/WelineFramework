@@ -456,8 +456,8 @@ final class AttributeMetadataCatalogCacheTest extends TestCase
         self::assertNull($find(101, 'foreign'));
         self::assertSame($reads, $this->db->readCount('attribute_option'));
 
-        State::setRequestLanguageOverride('fr_FR');
-        self::assertSame('Legacy source', $find(101, '250')->label);
+        State::setRequestLanguageOverride('de_DE');
+        self::assertSame('Legacy translated', $find(101, '250')->label);
         self::assertSame($reads, $this->db->readCount('attribute_option'), 'Locale changes reuse raw scope rows.');
         $this->db->pdo->exec("UPDATE attribute_option SET code='new-legacy',value='Updated source' WHERE option_id=250");
         $this->newRequest('fr_FR');
@@ -492,6 +492,21 @@ final class AttributeMetadataCatalogCacheTest extends TestCase
             $this->db->pdo->exec('ALTER TABLE unavailable_options RENAME TO attribute_option');
         }
         self::assertSame(101, $this->catalog->productOptionIdentity($this->entity, 101, 'only_a')->id);
+    }
+
+    public function testMissingExactOptionLocaleFallsBackToEnglishBaseline(): void
+    {
+        State::setRequestLanguageOverride('de_DE');
+        $catalog = $this->catalog->catalogForProduct($this->entity, 101);
+        self::assertSame('English common', $catalog[0]->groups[0]->attributes[0]->options[0]->label);
+
+        State::setRequestLanguageOverride('fr_FR');
+        $french = $this->catalog->catalogForProduct($this->entity, 101);
+        self::assertSame('Commun', $french[0]->groups[0]->attributes[0]->options[0]->label);
+
+        State::setRequestLanguageOverride('zh_Hans_CN');
+        $chinese = $this->catalog->catalogForProduct($this->entity, 101);
+        self::assertSame('Common', $chinese[0]->groups[0]->attributes[0]->options[0]->label);
     }
 
     private function optionCodes(array $sets): array

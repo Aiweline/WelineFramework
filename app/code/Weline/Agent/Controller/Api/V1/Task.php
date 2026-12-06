@@ -23,22 +23,38 @@ class Task extends FrontendController
     {
         $projectId = (int)$this->request->getQuery('project_id', 0);
         $status = trim((string)$this->request->getQuery('status', ''));
+        $q = trim((string)$this->request->getQuery('q', ''));
+        $limit = max(1, min(200, (int)$this->request->getQuery('limit', 50)));
+        $offset = max(0, (int)$this->request->getQuery('offset', 0));
 
         try {
             $prototype = ObjectManager::getInstance(AgentTask::class);
             $query = clone $prototype;
-            $query->reset()->clearQuery()
-                ->order(AgentTask::schema_fields_TASK_ID, 'DESC')
-                ->limit(50);
+            $query->reset()->clearQuery();
             if ($projectId > 0) {
                 $query->where(AgentTask::schema_fields_PROJECT_ID, $projectId);
             }
             if ($status !== '') {
                 $query->where(AgentTask::schema_fields_STATUS, $status);
             }
-            $rows = $query->select()->fetchArray();
+            if ($q !== '') {
+                $query->where(AgentTask::schema_fields_PROMPT, '%' . $q . '%', 'LIKE');
+            }
+            // 同过滤条件的总数（分页用），不带 limit/offset
+            $total = 0;
+            try {
+                $countQuery = clone $query;
+                $total = (int)$countQuery->count();
+            } catch (\Throwable $e) {
+                \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'task_count_query');
+                $total = 0;
+            }
+            $rows = $query
+                ->order(AgentTask::schema_fields_TASK_ID, 'DESC')
+                ->limit($limit, $offset)
+                ->select()->fetchArray();
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('任务操作'))]);
         }
 
         $list = [];
@@ -65,7 +81,53 @@ class Task extends FrontendController
             ];
         }
 
-        return $this->fetchJson(['success' => true, 'tasks' => $list]);
+        return $this->fetchJson(['success' => true, 'tasks' => $list, 'total' => $total]);
+    }
+
+    /**
+     * 单任务详情（BUG-04）：任务行点击展开的完整数据——全 prompt/终稿/错误/时间线。
+     * GET /agent/api/v1/task/detail?task_id=N
+     */
+    public function getDetail()
+    {
+        $taskId = (int)$this->request->getQuery('task_id', 0);
+        if ($taskId <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('任务 ID 无效')]);
+        }
+        try {
+            $task = clone ObjectManager::getInstance(AgentTask::class);
+            $task->clearData()->load($taskId);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('任务操作'))]);
+        }
+        if (!$task->getId()) {
+            return $this->fetchJson(['success' => false, 'msg' => __('任务不存在')]);
+        }
+        return $this->fetchJson([
+            'success' => true,
+            'task' => [
+                'task_id' => (int)$task->getId(),
+                'project_id' => (int)$task->getData(AgentTask::schema_fields_PROJECT_ID),
+                'session_id' => (int)$task->getData(AgentTask::schema_fields_SESSION_ID),
+                'flow_run_id' => (int)$task->getData(AgentTask::schema_fields_FLOW_RUN_ID),
+                'assignee_role_id' => (int)$task->getData(AgentTask::schema_fields_ASSIGNEE_ROLE_ID),
+                'assignee_agent_code' => (string)$task->getData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE),
+                'prompt' => (string)$task->getData(AgentTask::schema_fields_PROMPT),
+                'require_approval' => (int)$task->getData(AgentTask::schema_fields_REQUIRE_APPROVAL),
+                'status' => (string)$task->getData(AgentTask::schema_fields_STATUS),
+                'delivery_mode' => (string)$task->getData(AgentTask::schema_fields_DELIVERY_MODE),
+                'instance_session_id' => (int)$task->getData(AgentTask::schema_fields_INSTANCE_SESSION_ID),
+                'mention_depth' => (int)$task->getData(AgentTask::schema_fields_MENTION_DEPTH),
+                'result_json' => (string)$task->getData(AgentTask::schema_fields_RESULT_JSON),
+                'error' => (string)$task->getData(AgentTask::schema_fields_ERROR),
+                'idempotency_key' => (string)$task->getData(AgentTask::schema_fields_IDEMPOTENCY_KEY),
+                'created_by_type' => (string)$task->getData(AgentTask::schema_fields_CREATED_BY_TYPE),
+                'created_by_id' => (string)$task->getData(AgentTask::schema_fields_CREATED_BY_ID),
+                'created_time' => (int)$task->getData(AgentTask::schema_fields_CREATED_TIME),
+                'started_time' => (int)$task->getData(AgentTask::schema_fields_STARTED_TIME),
+                'finished_time' => (int)$task->getData(AgentTask::schema_fields_FINISHED_TIME),
+            ],
+        ]);
     }
 
     /** 审批放行 awaiting_approval 任务 */
@@ -74,7 +136,7 @@ class Task extends FrontendController
         $data = $this->jsonBody();
         $taskId = (int)($data['task_id'] ?? 0);
         if ($taskId <= 0) {
-            return $this->fetchJson(['success' => false, 'msg' => 'task_id required']);
+            return $this->fetchJson(['success' => false, 'msg' => __('任务 ID 无效')]);
         }
         $service = ObjectManager::getInstance(TeamDispatchService::class);
         $result = $service->approve($taskId);
@@ -86,25 +148,81 @@ class Task extends FrontendController
         ]);
     }
 
+    /**
+     * 失败/取消任务重试（BUG-08）：以原 prompt+原班配置克隆一条新队列任务，
+     * 走标准 queue 消费链执行（幂等键带重试序号防撞）。返回新 task_id。
+     */
+    public function postRetry()
+    {
+        $data = $this->jsonBody();
+        $taskId = (int)($data['task_id'] ?? 0);
+        if ($taskId <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('任务 ID 无效')]);
+        }
+        try {
+            $task = clone ObjectManager::getInstance(AgentTask::class);
+            $task->clearData()->load($taskId);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('任务操作'))]);
+        }
+        if (!$task->getId()) {
+            return $this->fetchJson(['success' => false, 'msg' => __('任务不存在')]);
+        }
+        $status = (string)$task->getData(AgentTask::schema_fields_STATUS);
+        if (!in_array($status, [AgentTask::STATUS_FAILED, AgentTask::STATUS_CANCELLED], true)) {
+            return $this->fetchJson(['success' => false, 'msg' => __('只有失败或已取消的任务可以重试（当前状态：%{1}）', [self::statusLabel($status)])]);
+        }
+
+        try {
+            $newTask = clone ObjectManager::getInstance(AgentTask::class);
+            $newTask->clearData();
+            $newTask->setData(AgentTask::schema_fields_PROJECT_ID, (int)$task->getData(AgentTask::schema_fields_PROJECT_ID));
+            $newTask->setData(AgentTask::schema_fields_SESSION_ID, (int)$task->getData(AgentTask::schema_fields_SESSION_ID));
+            $newTask->setData(AgentTask::schema_fields_ASSIGNEE_ROLE_ID, (int)$task->getData(AgentTask::schema_fields_ASSIGNEE_ROLE_ID));
+            $newTask->setData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE, (string)$task->getData(AgentTask::schema_fields_ASSIGNEE_AGENT_CODE));
+            $newTask->setData(AgentTask::schema_fields_PROMPT, (string)$task->getData(AgentTask::schema_fields_PROMPT));
+            $newTask->setData(AgentTask::schema_fields_REQUIRE_APPROVAL, 0);
+            $newTask->setData(AgentTask::schema_fields_STATUS, AgentTask::STATUS_QUEUED);
+            $newTask->setData(AgentTask::schema_fields_DELIVERY_MODE, 'queue');
+            $newTask->setData(AgentTask::schema_fields_MENTION_DEPTH, (int)$task->getData(AgentTask::schema_fields_MENTION_DEPTH));
+            $newTask->setData(AgentTask::schema_fields_IDEMPOTENCY_KEY, 'retry_' . $taskId . '_' . time() . '_' . random_int(1000, 9999));
+            $newTask->setData(AgentTask::schema_fields_CREATED_BY_TYPE, 'user');
+            $newTask->setData(AgentTask::schema_fields_CREATED_BY_ID, 'retry');
+            $newTask->save();
+            $newTaskId = (int)$newTask->getId();
+
+            // BUG-201：admitQueue 已 public 化，反射私刑废除
+            ObjectManager::getInstance(TeamDispatchService::class)->admitQueue($newTaskId);
+        } catch (\Throwable $e) {
+            // 注意：成功返回的 fetchJson 必须在 try 外——WLS 下 fetchJson 以
+            // ResponseTerminateException(\Error) 做控制流，若写进 try 会被这个
+            // catch 吞成「业务失败」并二次 fetchJson 误报（BUG-08 实测
+            // "Response terminate with status 200"）。
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('任务操作'))]);
+        }
+
+        return $this->fetchJson(['success' => true, 'task_id' => $newTaskId, 'retry_of' => $taskId, 'status' => AgentTask::STATUS_QUEUED]);
+    }
+
     /** 拒绝：awaiting_approval/queued → cancelled */
     public function postReject()
     {
         $data = $this->jsonBody();
         $taskId = (int)($data['task_id'] ?? 0);
         if ($taskId <= 0) {
-            return $this->fetchJson(['success' => false, 'msg' => 'task_id required']);
+            return $this->fetchJson(['success' => false, 'msg' => __('任务 ID 无效')]);
         }
         try {
             $task = ObjectManager::getInstance(AgentTask::class)->clearData()->load($taskId);
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('任务操作'))]);
         }
         if (!$task->getId()) {
-            return $this->fetchJson(['success' => false, 'msg' => 'task not found']);
+            return $this->fetchJson(['success' => false, 'msg' => __('任务不存在')]);
         }
         $status = (string)$task->getData(AgentTask::schema_fields_STATUS);
         if (!in_array($status, [AgentTask::STATUS_QUEUED, AgentTask::STATUS_AWAITING_APPROVAL], true)) {
-            return $this->fetchJson(['success' => false, 'msg' => 'task cannot be rejected in status ' . $status]);
+            return $this->fetchJson(['success' => false, 'msg' => __('当前状态（%{1}）的任务不能拒绝，只有排队中或待审批的任务可以拒绝', [self::statusLabel($status)])]);
         }
         $task->setData(AgentTask::schema_fields_STATUS, AgentTask::STATUS_CANCELLED);
         $task->setData(AgentTask::schema_fields_FINISHED_TIME, time());
@@ -117,5 +235,19 @@ class Task extends FrontendController
         $body = $this->request->getBodyParams();
         $data = is_string($body) ? json_decode($body, true) : $body;
         return is_array($data) ? $data : [];
+    }
+
+    /** 任务状态中文标签（BUG-195：状态机内部词不再直泄用户） */
+    private static function statusLabel(string $status): string
+    {
+        return match ($status) {
+            AgentTask::STATUS_QUEUED => __('排队中'),
+            AgentTask::STATUS_RUNNING => __('执行中'),
+            AgentTask::STATUS_AWAITING_APPROVAL => __('待审批'),
+            AgentTask::STATUS_DONE => __('已完成'),
+            AgentTask::STATUS_FAILED => __('失败'),
+            AgentTask::STATUS_CANCELLED => __('已取消'),
+            default => $status,
+        };
     }
 }

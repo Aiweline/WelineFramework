@@ -1,0 +1,224 @@
+# 工作流树：营销计划周期执行（定期检查钱效 → 派工真落地 → 台账回流 → 调计划）
+# 顶层编排：plan-orchestrator 内核 + R_growth_planner 主责。底层技能作为动作执行者真干活。
+# 这是「只分析不干活」的解药：每个 slot 对照钱效指标检查 → 派真子智能体落地 → 回写 → 达不到就 fix/kill。
+id: marketing-cycle
+title: 营销计划周期执行（每周检查 → 派工落地 → 回流 → 调整计划）
+version: 1
+trigger: [营销周期, 计划检查, 增长复盘, 计划落地, 跑营销计划, marketing cycle, 本周营销, 执行营销计划]
+mode_default: formal
+owner: OPC
+entrypoint_skill: plan-orchestrator
+schedule_ref: references/automation.yaml#marketing_cycle
+# opc_root = {local_path}/opc；台账 = ~/.weline-ops/sites/<domain>/marketing/
+notes: |
+  前提：{domain}/marketing/plan.yaml 存在（无则先跑 marketing-plan-build）。
+  每周：读真实数据 → 逐槽对照 kpi → 判 keep/scale/fix/kill → 派 ACTOR 真落地 → 产物+验收 → ledger 回流 → 必要时调 plan.yaml。
+  连续 2 期未达 kill 线的槽 → 强制 fix/kill 决策，不许「继续按计划发」装作推进。
+  formal 仅落地决策已授权范围；外发社媒/邮件/付费永不自动（须 per-site 授权）。
+
+preflight:
+  - id: plan_present
+    action: assert_file
+    path: "~/.weline-ops/sites/{domain}/marketing/plan.yaml"
+    on_missing: "blocked → 先跑 marketing-plan-build"
+  - id: deps
+    action: check_dependencies
+    args: {workflow: marketing-cycle, out: "{run_dir}/missing_dependencies.json"}
+    strict: true
+    on_missing_core: blocked_tickets_and_stop
+  - id: intake
+    action: opc_task_intake
+    args:
+      ticket_id: T-marketing-cycle
+      supervise: true
+      interval_minutes: 5
+      objective: "按营销计划跑本周增长：检查钱效→派工落地→回流→调计划"
+      close_when: "runs/<date>-cycle.md 存在，含逐槽 verdict + 落地产物 + 数据证据 + 下轮调整"
+
+tree:
+  id: MC_ROOT
+  title: 营销计划周期执行
+  kind: workflow_root
+  children:
+    # ---------------- C1 读计划 + 真实数据 ----------------
+    - id: MC_C1_LOAD
+      title: 载入计划与本周期真实数据
+      kind: stage
+      children:
+        - id: MC_C1_PLAN
+          role: R_growth_planner
+          action: load_plan_and_week
+          read: ["{domain}/marketing/plan.yaml", "{domain}/marketing/weeks/{yyyy}-W{nn}.yaml"]
+          produce: [active_slots, due_actions]
+
+        - id: MC_C1_DATA
+          role: R_data
+          assist: [R2_verify]
+          skills: [aarrr-website-metrics, seo-keyword-miner]
+          action: pull_cycle_metrics
+          read:
+            - "{domain}/keywords/keywords.json"          # 词占位/coverage
+            - "{domain}/verify/assertions-*.json"         # 收录/schema 断言
+            - "{domain}/keywords/evidence/gsc-28d.json"   # 有登录才有
+            - "{domain}/evidence/ga4_metrics.json"
+            - "{domain}/social/published/"                # 社媒发布回流
+          produce: ["{domain}/marketing/runs/{date}-metrics.json"]
+          hard: >
+            逐槽 kpi 取真实值：traffic→收录/占位/点击；capture→订阅/询盘；
+            convert→询盘→订单；amplify→社媒→站引流/爆款率。每个数字带 source+observed_at+label；
+            拿不到标 Unknown+null 进 data_gap，禁造数；GSC/GA4 blocked 走降级源（Bing WM/访问日志/CF Analytics）。
+          not: [fabricate_metrics, treat_trends_as_volume]
+
+    # ---------------- C2 逐槽检查 + 裁决 ----------------
+    - id: MC_C2_CHECK
+      title: 逐增长槽对照钱效指标 → keep/scale/fix/kill
+      kind: stage
+      children:
+        - id: MC_C2_VERDICT
+          role: R_growth_planner
+          skills: [aarrr-website-metrics]
+          action: adjudicate_slots
+          depends_on: [MC_C1_LOAD]
+          input: [active_slots, "{date}-metrics.json", "plan.yaml.kill_criteria"]
+          produce: ["{domain}/marketing/runs/{date}-slot-verdicts.json"]
+          hard: >
+            每槽给 verdict：keep(达节奏)/scale(超预期加投)/fix(未达领先指标但未触 kill)/kill(触 kill 线)。
+            判据写数据证据（哪个 kpi 哪个值 vs target），不靠感觉；
+            连续 2 期 block/fix → 强制升级为 fix 决策（换词战场/换内容角度/换渠道）或 kill（回 BUILD 换套路）；
+            槽因缺口无法测 kpi → blocked_by_gap（不假装推进），拉 gaps.md。
+          not: [raise_output_to_mask_zero_kpi, mark_done_without_data]
+
+        - id: MC_C2_USERACTIONS
+          role: OPC
+          action: refresh_user_actions
+          depends_on: [MC_C2_VERDICT]
+          input: ["{domain}/marketing/inputs/gaps.md", "{date}-slot-verdicts.json"]
+          produce: [user-action-items.md]
+          hard: 未解决阻塞级 gap 逐条进报告 §User actions，并在对话显式提示；空则写「本轮无需用户动作」
+
+    # ---------------- C3 派工真落地（ACTOR 执行）----------------
+    - id: MC_C3_EXECUTE
+      title: 按 verdict 派 ACTOR 真干活（本周 due actions）
+      kind: stage
+      notes: |
+        派工依据 skill-consumption.md：每个 action 映射到 ACTOR 技能，一动作一真子智能体，写 subagent_id。
+        formal 才落地；改 app/code/结账/模板 → R_obc_pm；外发/付费须显式授权。
+      children:
+        - id: MC_C3_TRAFFIC
+          role: R6_seo
+          when: "traffic 槽 verdict in [keep, scale, fix]"
+          skills: [seo-keyword-miner, seo-content-planner, seo-verifier, seo-technical-doctor]
+          action: execute_traffic_actions
+          input: [due_actions, keywords-ref]
+          produce: [content-plan 更新, 发布/优化记录, verify/assertions]
+          hard: 选题只来自 content-plan；发布走授权通道；改码走 R_obc_pm
+
+        - id: MC_C3_CONTENT
+          role: R7_content
+          when: "traffic 槽有写作动作（本周 posts>0）"
+          skills: [seo-writer, copywriter]
+          action: write_and_publish_posts
+          depends_on: [MC_C3_TRAFFIC]
+          produce: ["公开 URL 列表", "*-sources.md"]
+          hard: 每篇带捕获 CTA；proof-kb 事实卡；公网核验 200+可见
+
+        - id: MC_C3_CAPTURE
+          role: R8_growth
+          when: "capture 槽 verdict in [keep, scale, fix]"
+          skills: [website-audit, saas-landing-page]
+          action: build_capture_surfaces
+          produce: [capture-audit.json, 捕获面部署记录]
+          hard: 最小可行优先（mailto+UTM / 样章换邮箱）；ESP 缺 → gap 不阻塞最小实现
+
+        - id: MC_C3_CONVERT
+          role: R5_site
+          when: "convert 槽 verdict in [keep, scale, fix]"
+          skills: [website-audit, saas-landing-page, pricing]
+          action: optimize_conversion
+          produce: [CRO 改动记录]
+          hard: 主题结构/模板改动 → R_obc_pm；内容级 CTA 优化须 evidence_gate pass
+
+        - id: MC_C3_PROVE
+          role: R7_ugc
+          when: "prove 槽 verdict in [keep, scale, fix]"
+          skills: [reddit, firecrawl-scrape, verifying]
+          action: collect_eeat_ugc
+          produce: [ugc-candidates.json]
+          not: [fabricate_user_quotes]
+
+        - id: MC_C3_AMPLIFY
+          role: R_social_publish
+          when: "amplify 槽 due 且 authorization.daily_social_publish==true"
+          skills: [cross-platform-repurposing, hook-writer, ego-browser]
+          action: distribute_and_verify
+          produce: [channel-status.json]
+          hard: 未授权 → 只列缺失项不发布；ego 唯一通道；公开页核验禁假「已发布」
+          not: [publish_without_authorization]
+
+        - id: MC_C3_HANDOFF
+          role: R_obc_pm
+          when: "任一 action 需改 app/code/结账/模板/路由"
+          skills: [obc-project-manager]
+          action: tech_handoff
+          produce: [eng_handoff_package]
+          note: "OPC 不写业务码；工程走 Team:项目经理: 双层验收"
+
+    # ---------------- C4 回流 + 调计划 ----------------
+    - id: MC_C4_FEEDBACK
+      title: 回流台账 + 按检查结果调 plan.yaml
+      kind: stage
+      children:
+        - id: MC_C4_LEDGER
+          role: OPC
+          action: append_ledger
+          depends_on: [MC_C3_EXECUTE]
+          append:
+            - "{domain}/marketing/ledger.jsonl"            # 计划执行流水
+            - "{domain}/ops/ledger.jsonl"
+          hard: 每动作记 {slot, action_id, owner, subagent_id, artifact_path, result, observed_at}
+
+        - id: MC_C4_ADJUST
+          role: R_growth_planner
+          action: adjust_plan
+          depends_on: [MC_C2_VERDICT, MC_C4_LEDGER]
+          when: "存在 fix/kill 或 kpi 口径需更新"
+          produce: ["{domain}/marketing/plan.yaml (v+1)", "{domain}/marketing/runs/{date}-cycle.md"]
+          hard: >
+            fix → 改词战场/内容角度/渠道配比并写明回退原因；kill → 该槽下线或回 BUILD 换套路（过 decision）；
+            scale → 加动作/预算（预算须用户批准）；keep → 不改结构只推进度。
+            cycle.md 含逐槽 verdict + 落地产物 + 数据证据 + 下轮调整 + §User actions。
+
+    # ---------------- C5 收口 ----------------
+    - id: MC_C5_CLOSE
+      kind: stage
+      children:
+        - id: MC_C5_SUPERVISE
+          role: R_supervisor
+          skills: [verifying, aarrr-website-metrics]
+          action: final_supervise
+          cadence_minutes: 5
+          policy: supervisor-5min.md
+          produce: [supervise/*.md, evidence/evidence_gate.json]
+          hard: 抽核每槽主张是否有数据路径；禁员工无证据报「已落地」
+
+        - id: MC_C5_REPORT
+          role: OPC
+          action: write_cycle_report
+          policy: [report-money-front.md, dataflow-contract.md]
+          produce: ["{domain}/marketing/runs/{date}-cycle.md (final)"]
+          hard: Money 置顶（north_star 进度）+ 逐槽 verdict + 落地清单(带公开 URL) + §User actions 对话提示
+
+        - id: MC_C5_ACCEPT
+          role: R_obc_pm
+          skills: [obc-project-manager]
+          action: obc_accept
+          accept_when: "本周 due actions 有产物/公开 URL（或 blocked 明因）+ 每槽有数据判据 + §User actions 已提示"
+          pass_status: closed
+          fail_status: open
+
+report_contract:
+  sections: [Money_north_star, Slot_verdicts, Executed_actions, Data_evidence, Plan_adjustments, User_actions, Blocked]
+  money_front: true
+  no_fabricated_metrics: true
+  action_must_land: "每个 keep/scale/fix 槽本周 due action 必须真落地（public URL/产物），零落地且无 blocker = 本工作流失败"
+  loop_guard: "连续 2 期未达 kill 线的槽 → 强制 fix/kill，禁无限按计划空转"

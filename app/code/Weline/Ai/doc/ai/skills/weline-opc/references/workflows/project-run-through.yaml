@@ -1,0 +1,179 @@
+# 工作流树：给项目即跑通（缺这段就会「只会汇报」）
+# 用户把站当项目交给 OPC，并说跑通/正式/干活 → 必须落到正式执行，禁止停在 simulate 总报告。
+id: project-run-through
+title: 项目跑通（决策→正式执行→验收证据）
+version: 1
+trigger:
+  - 跑通
+  - 正式运转
+  - 正式执行
+  - 干活
+  - 不要只汇报
+  - 去工作
+  - run through
+  - formal operate
+  - 交给OPC去工作
+mode_default: formal
+requires_note: >
+  formal 仍禁未批外发/发信/付费投放。
+  改主题/站柜内容可在 theme-only 约束内直接执行；
+  改 app/code / 结账 / 框架 → 必须 R_obc_pm → obc-eng-handoff，禁止 OPC 角色直接写业务码。
+
+tree:
+  id: RT_ROOT
+  title: 项目跑通
+  kind: workflow_root
+  children:
+    - id: RT_REGISTER
+      title: 钉死项目（local_path / 约束 / Host）
+      kind: step
+      role: OPC
+      action: upsert_registry
+      produce: [site_record]
+      notes: 只登记站柜路径与 theme-only 等约束；框架改法问 Weline MCP
+
+    - id: RT_INTENT
+      title: 判定跑通意图 → 强制 mode=formal
+      kind: step
+      role: OPC
+      action: assert_run_through_intent
+      produce: [run_mode]
+      hard_rule: >
+        用户本回合含跑通/正式/干活/不要只汇报 → run_mode=formal。
+        禁止再开纯 simulate 汇报后收口。
+        仅当用户明确只要「模拟/演练/simulate」才允许 simulate。
+
+    - id: RT_LOAD_PRIOR
+      title: 装载近期决策（可复用）
+      kind: step
+      role: OPC
+      action: load_prior_decision
+      produce: [prior_decision]
+      look_in:
+        # opc_root = {local_path}/opc（站）或 {framework_repo}/dev/opc（框架仓级）；禁仓库根 opc/
+        - "{opc_root}/dispatch/*/proposed_decision_record.json"
+        - "{opc_root}/dispatch/*/decision_record.json"
+        - "{opc_root}/dispatch/*/week_decision.json"
+      reuse_if: prior.verdict in [approve, approve_with_conditions] and age_hours <= 72
+
+    - id: RT_DECIDE_IF_NEEDED
+      title: 无可用批准则先决策（可短跑 weekly-ops / product-analysis）
+      kind: conditional_step
+      when: prior_decision.missing_or_stale_or_reject
+      role: OPC
+      action: spawn_decision_subtree
+      cases:
+        has_sku_focus: { spawn_workflow: weekly-ops, mode: simulate, stop_after: WO_DECISION }
+        unknown_offer: { spawn_workflow: product-analysis, mode: simulate, stop_after: PA_DECISION }
+      produce: [decision_record]
+      notes: 决策子树可用 simulate 写证据；本树随后仍须晋升 formal 执行
+
+    - id: RT_PROMOTE
+      title: 晋升 formal decision_record（跑通=授权已批范围）
+      kind: step
+      role: R_decision
+      action: promote_to_formal
+      consume: [prior_decision, decision_record]
+      produce: [formal_decision_record]
+      must_write: "{opc_root}/dispatch/<run_id>/decision_record.json"
+      fields_required: [verdict, chosen_model, conditions, cheapest_paid_test, do_not_spend]
+      notes: >
+        用户「跑通」解除「须另发 formal」条件中的改站授权（仍保留外发禁令与 conditions 其余条）。
+        一角色一 Task；禁止宿主自填冒充。
+
+    - id: RT_SPLIT
+      title: 分流：站内可执行 vs 须工程
+      kind: switch
+      role: OPC
+      on: formal_decision_record.change_surface
+      cases:
+        theme_or_cabinet_content:
+          next: RT_SITE_EXECUTE
+        needs_framework_or_checkout_or_app_code:
+          next: RT_OBC_PM
+        mixed:
+          next: RT_PARALLEL_EXEC
+
+    - id: RT_PARALLEL_EXEC
+      kind: parallel_group
+      children:
+        - id: RT_SITE_EXECUTE
+          title: 正式执行已批站点/主题/内容项
+          kind: step
+          role: OPC
+          action: spawn_workflow
+          spawn_workflow: site-execute
+          spawn_with:
+            mode: formal
+            from_decision: formal_decision_record
+          produce: [formal_changes_log, exec_artifacts]
+        - id: RT_OBC_PM
+          title: 须改框架/结账 → OBC 项目经理交接工程
+          kind: step
+          role: R_obc_pm
+          skills: [obc-project-manager]
+          action: spawn_workflow
+          spawn_workflow: obc-eng-handoff
+          spawn_with:
+            mode: formal
+            from_decision: formal_decision_record
+          produce: [obc_eng_handoff, eng_acceptance]
+
+    - id: RT_APPLY_BOARD
+      title: 勾掉已执行项；未做须标明 blocker / 下一拍
+      kind: step
+      role: OPC
+      action: update_exec_board
+      consume: [formal_changes_log, obc_eng_handoff, exec_artifacts]
+      produce: [exec_board]
+      must_fail_if: executed_nothing_and_no_blocker
+
+    - id: RT_SHIP
+      title: 正式上线（OPC 老板自持，勿等用户说提交）
+      kind: step
+      role: OPC
+      action: ship_approved_changes
+      consume: [exec_board, site_record, formal_changes_log]
+      produce: [ship_record]
+      hard_rule: >
+        formal 有主题/站柜/内容改动时必须按站点部署约定上线（Motor= scoped git commit + push origin/master）。
+        禁止停在「代码已改，请你确认提交/上线」。
+        用户明示「先别上线」才可跳过并写 blocker。
+        外发/付费广告仍禁。见 owner-operate-ship-accept.md。
+
+    - id: RT_ACCEPT
+      title: 上线后验收证据（公网/Host 真看见改动）
+      kind: step
+      role: R8_growth
+      skills: [aarrr-website-metrics]
+      action: collect_acceptance_evidence
+      consume: [exec_board, site_record, ship_record]
+      produce: [acceptance_evidence, aarrr_scorecard]
+      notes: >
+        先有 RT_SHIP（或硬 blocker）再验收。
+        至少：受影响公网 URL HTTP + 正文含本拍关键字符串；Web/UI 须真机/可回查内容 PASS。
+        禁止只报仓内 php -l /「已计划」。
+        结账未通只能报「主题已上线，收款通路未完成」。
+
+    - id: RT_REPORT
+      title: 总报告（Money 置顶；只报结果）
+      kind: step
+      role: OPC
+      action: write_ops_report
+      produce: [ops_report]
+      must_include:
+        - money_scorecard
+        - metrics_aarrr
+        - dataflow
+        - executed_site_changes
+        - live_visible
+        - remaining_blockers
+      hard_rule: >
+        若本拍零执行且无 blocker → 本工作流失败，须重跑执行节点。
+        禁止再交一份「仅 simulate 怎么运营」当作跑通完成。
+        禁止收口请用户提交/上线/代点验收；只汇报结果与真 blocker。
+
+    - id: RT_ARCHIVE
+      role: R12_archive
+      skills: [archive]
+      optional: true

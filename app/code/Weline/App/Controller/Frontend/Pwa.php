@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\App\Controller\Frontend;
 
 use Weline\App\Service\Pwa\PwaManifestBuilder;
+use Weline\Framework\App\Env;
 use Weline\Framework\App\Controller\FrontendController;
 use Weline\Framework\App\State;
 use Weline\Framework\Env\WelineEnv;
@@ -50,10 +51,29 @@ class Pwa extends FrontendController
     public function sw(): Response
     {
         $js = <<<'JS'
-const CACHE = 'weline-shell-v4';
+// v5（2026-11-30）： bump 代际以驱逐旧 cache-first SW 沉淀的毒缓存
+// （v4 及之前 cache-first 策略把静态资产永久钉在旧字节上，activate 时
+// 异名缓存全删正好清毒）；同时给资产缓存加上限——network-first 路径对
+// 每个 GET 资产都 cache.put 且版本号轮换后旧条目永不复用，单用户数日
+// 即沉淀 1700+ 条（上百 MB），超限触发浏览器整源 storage 核 eviction。
+const CACHE = 'weline-shell-v5';
+const CACHE_MAX_ENTRIES = 200;
 // Do not precache manifest: lang/currency query variants + CF edge must stay fresh,
 // otherwise mixed-content http:// icon src from an old shell cache fails BP audits.
 const PRECACHE = ['/pwa-icon-192.png'];
+// keys() 按插入序返回，超出上限时驱逐最老条目。
+function trimCache(cache) {
+  return cache.keys().then((keys) => {
+    if (keys.length <= CACHE_MAX_ENTRIES) return;
+    const excess = keys.slice(0, keys.length - CACHE_MAX_ENTRIES);
+    return Promise.all(excess.map((k) => cache.delete(k)));
+  }).catch(() => {});
+}
+function cachePut(req, res) {
+  caches.open(CACHE).then((c) =>
+    c.put(req, res).then(() => trimCache(c))
+  ).catch(() => {});
+}
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE).catch(() => {})));
@@ -84,8 +104,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req, { cache: 'no-cache' }).then((res) => {
         if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          cachePut(req, res.clone());
         }
         return res;
       }).catch(() => caches.match(req).then((hit) => hit || Response.error()))
@@ -103,8 +122,7 @@ self.addEventListener('fetch', (e) => {
   if (isNavigation && navigator.onLine === false) {
     e.respondWith(
       fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        cachePut(req, res.clone());
         return res;
       }).catch(() => caches.match(req).then((hit) => hit || caches.match('/')))
     );
@@ -165,11 +183,37 @@ JS;
             ?: 'localhost'
         );
         $hostLower = \strtolower(\preg_replace('/:\d+$/', '', $host) ?? $host);
-        if ($scheme !== 'https' && (\str_ends_with($hostLower, 'playinginchina.com') || \str_ends_with($hostLower, 'weline.com'))) {
+        if ($scheme !== 'https' && $this->shouldForceHttps($hostLower)) {
             $scheme = 'https';
         }
 
         return $scheme . '://' . $host;
+    }
+
+    /**
+     * CF Flexible / 反代场景下需要强制 https 的主机后缀。
+     *
+     * 站点域名不写死在代码里：由 env.php 的 pwa.force_https_host_suffixes 提供
+     * （数组或逗号分隔字符串）。未配置时不强制，交给 forwarded proto / isSecure 判定。
+     */
+    private function shouldForceHttps(string $hostLower): bool
+    {
+        $configured = Env::get('pwa.force_https_host_suffixes', []);
+        if (\is_string($configured)) {
+            $configured = \explode(',', $configured);
+        }
+        if (!\is_array($configured)) {
+            return false;
+        }
+
+        foreach ($configured as $suffix) {
+            $suffix = \strtolower(\trim((string)$suffix));
+            if ($suffix !== '' && \str_ends_with($hostLower, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function resolveWebsiteId(): int

@@ -28,6 +28,11 @@ class AgentPatrol extends Model
 
     public const SCOPE_NODE = 'node';
     public const SCOPE_PROJECT = 'project';
+    // scope=role：管理层巡检（ref_id = 管理者 role_id，PatrolService::syncRolePatrols 维护）
+    public const SCOPE_ROLE = 'role';
+    // scope=flow：流程牵头人巡检（2026-12-05 流程韧性，ref_id = flow_id，
+    // 执行者 = flow.lead_role_id 或拓扑末节点角色回退）
+    public const SCOPE_FLOW = 'flow';
 
     #[Col('int', primaryKey: true, autoIncrement: true, nullable: false, comment: '巡检ID')]
     public const schema_fields_PATROL_ID = 'patrol_id';

@@ -97,8 +97,10 @@ final class FlowHealthContractTest extends TestCase
             },
             'frontend::accordion_and_stats' => function () {
                 $src = file_get_contents(self::ROOT . '/view/statics/js/agent-flow.js');
+                // REQ-075 OPS 模式重构：统计从侧栏 statLink/af-flow-stats 变为行内 af-mg-chip
+                // （data-act=acc/deliverables 接线在 onManageClick），手风琴契约不变
                 foreach (['_accOpen', 'toggleFlowAcc', 'fillAccRuns', 'runRow',
-                    'openRunCanvas', 'openRunSession', 'statLink', 'af-flow-stats'] as $needle) {
+                    'openRunCanvas', 'openRunSession', 'af-mg-chip', 'openDeliverablesFor'] as $needle) {
                     self::assertStringContainsString($needle, $src);
                 }
                 // 牵头人会话深链参数（chat 页已内置 ?session=）

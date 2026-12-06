@@ -128,19 +128,19 @@ final class ParserEventScopeCacheTest extends TestCase
         self::assertTrue(EventDictionary::isActive('en_US'));
     }
 
-    public function testRefreshingAnOverlayInTheSameRequestUpdatesThePublicParseResult(): void
+    public function testRefreshingAnOverlayInTheSameRequestDoesNotAffectThePublicParseResult(): void
     {
-        $layers = $this->publicLayers();
-        $property = new ReflectionProperty(Parser::class, 'workerLayeredWordsCache');
-        $property->setValue(null, [$layers['cache_key'] => $layers]);
-
+        // a102cc6546 区域热路径设计：parse()/__() 只读进程级 (lang,area) 常驻词典，
+        // 请求级 overlay 永不进入热路径；overlay 语义仅存于 translateWordFromLayers 冷路径。
         $phrase = 'Scoped title';
-        self::assertSame('Store A title', Parser::parse($phrase));
+        self::assertSame('Scoped title', Parser::parse($phrase));
 
         EventDictionary::refresh();
         $this->setDictionary('website:one/store:main/channel:web', ['Scoped title' => 'Updated title']);
-        $phrase = 'Scoped title';
-        self::assertSame('Updated title', Parser::parse($phrase));
+        self::assertSame('Scoped title', Parser::parse($phrase));
+
+        // 冷路径对照：同一请求内 overlay 刷新后冷路径分层翻译仍服从新 overlay。
+        self::assertSame('Updated title', $this->translate('Scoped title', $this->publicLayers()));
     }
 
     private function setDictionary(string $scope, array $words, string $mode = EventDictionary::MODE_OVERLAY): void

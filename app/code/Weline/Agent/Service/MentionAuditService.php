@@ -207,6 +207,9 @@ final class MentionAuditService
                     'error' => (string)$m->getData(AgentMention::schema_fields_ERROR),
                     'interrupted_task_ids' => $m->getInterruptedTaskIds(),
                     'mention_depth' => (int)$m->getData(AgentMention::schema_fields_MENTION_DEPTH),
+                    // BUG-246：excerpt 是协作面板唯一的「说了什么」凭证——漏下发=has-excerpt 永不点亮、
+                    // 展开机制形同虚设（库里 72/72 行有数据，用户一行都看不到）
+                    'prompt_excerpt' => (string)$m->getData(AgentMention::schema_fields_PROMPT_EXCERPT),
                     'created_time' => (int)$m->getData(AgentMention::schema_fields_CREATED_TIME),
                     'dispatched_time' => (int)$m->getData(AgentMention::schema_fields_DISPATCHED_TIME),
                     'finished_time' => (int)$m->getData(AgentMention::schema_fields_FINISHED_TIME),

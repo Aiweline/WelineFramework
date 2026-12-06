@@ -800,6 +800,15 @@ final class SchemaDiffEngine
             // a composite primary key while retaining the portable declaration.
             return true;
         }
+        if ($databaseType === 'sqlite'
+            && $declared->autoIncrement
+            && !$declared->primaryKey
+            && !$actual->autoIncrement) {
+            // AUTOINCREMENT 在 SQLite 语法上只允许挂在单列 INTEGER PRIMARY KEY；
+            // 非主键列的声明式 autoIncrement 物理上不可表达，按等价处理避免
+            // 永久 modify_column 残余。
+            return true;
+        }
         return $declared->autoIncrement === $actual->autoIncrement;
     }
 

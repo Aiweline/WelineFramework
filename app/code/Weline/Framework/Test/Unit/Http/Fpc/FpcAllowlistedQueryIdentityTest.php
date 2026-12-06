@@ -35,6 +35,28 @@ final class FpcAllowlistedQueryIdentityTest extends TestCase
         );
     }
 
+    public function testCasePermutationsShareOneIdentity(): void
+    {
+        // D-FW-A（2026-11-28）：facet/搜索匹配在数据层就是大小写不敏感
+        // （LOWER() LIKE / normalizeComparable strtolower），case 排列是纯粹
+        // 的重复冷构建。identity 必须小写化，与 worker leaf mirror 同规则。
+        $allow = ['af_color' => true, 'sort' => true, 'q' => true];
+        $lower = FpcAllowlistedQueryIdentity::filterQueryString('af_color=red&sort=price_asc', $allow, false);
+        $mixed = FpcAllowlistedQueryIdentity::filterQueryString('af_color=RED&sort=Price_Asc', $allow, false);
+        self::assertSame($lower, $mixed);
+        self::assertSame('af_color=red&sort=price_asc', $lower);
+        self::assertSame(
+            FpcAllowlistedQueryIdentity::querySha1($lower),
+            FpcAllowlistedQueryIdentity::querySha1($mixed),
+        );
+        $params = FpcAllowlistedQueryIdentity::filterGetParams(
+            ['q' => 'HanFu', 'af_color' => ' Red '],
+            $allow,
+            false,
+        );
+        self::assertSame(['af_color' => 'red', 'q' => 'hanfu'], $params);
+    }
+
     public function testEmptyAllowlistedValuesDoNotForkIdentity(): void
     {
         $allow = [

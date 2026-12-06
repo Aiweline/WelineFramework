@@ -1,0 +1,64 @@
+# 基础流程模板骨架（_base.tpl.yaml）
+# 任何新系统/组织/项目流程都可从这份骨架继承，再覆写自己的 children/params/vars。
+# 字段权威说明见 capabilities/flow-template/references/template-schema.md。
+tpl_schema: 1
+tpl_id: _base
+title: 基础流程骨架（继承起点）
+inherits: null            # 系统最底层；org/project 级填 system/<id> 或 org/<org>/<id>
+layer: system             # system | org | project
+owner_org: weline         # 模板归属组织（org 级改自己的；project 实例记接入组织）
+version: 1
+
+# —— 模板引用的工作流树（不复制定义，只引用 authoritative path）——
+# 继承方填自己的条目；示例：
+#   - {id: marketing-cycle, path: references/workflows/marketing-cycle.yaml, mode: formal}
+workflows: []
+
+# —— 角色/席位（可裁剪可加，继承 role-tree.yaml 的角色；也可声明自定义角色）——
+roles:
+  - id: ""
+    inherits_role: ""     # 对应 references/role-tree.yaml 的角色 id
+    enabled: true
+    notes: ""
+
+# —— 参数（模板暴露给集成方可调的旋钮）——
+params:
+  mode: {type: enum, values: [simulate, formal], default: simulate}
+  # 例：daily_posts: {type: int, default: 5, min: 1}
+  # 例：timezone: {type: string, default: Asia/Shanghai}
+
+# —— 变量（物化时替换到工作流/台账路径里，如 {domain} {local_path}）——
+vars:
+  domain: "{domain}"
+  local_path: "{local_path}"
+  ledger_root: "~/.weline-ops/sites/{domain}/"
+
+# —— 产出的台账槽位（物化后应存在的目录/文件，供状态机检查）——
+produces:
+  - path: ""
+    kind: file          # dir | file
+    required: false
+
+# —— 何时推荐本模板（推荐引擎按这些信号打分，见 recommendation.md）——
+applies_when:
+  business_type: []     # dtc-ecommerce | b2b-manufacturer | saas | content-publisher | other
+  money_model: []       # seo-content-ecommerce | social-seeding-conversion | ...
+  has_authorization: [] # daily_blog_publish | daily_social_publish | ...
+  requires_data: []     # gsc | ga4 | esp | payment
+  intent: []            # 用户意图关键词（营销计划/日更/周运营/跑通…）
+
+# —— 可覆写点（给继承方的「安全改动清单」；改这些不需要 fork 整棵流程）——
+override_points:
+  - param: mode
+  - param: timezone
+  # 例：- node: SD_P2_WRITE   # 覆写某节点角色/技能
+  # 例：- add_step: {title: 客户专属审核, role: R_obc_pm, after: SD_P2_REVIEW}
+
+# —— 缺口（本模板要落地，集成方必须补的东西；物化时进 gaps.md / §User actions）——
+requires_gaps: []       # 例：[gsc-auth, esp-register]
+
+# —— 证据/发版纪律（继承方一般不改；改了要写理由）——
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true

@@ -559,6 +559,12 @@ $treeReturnUrl = trim((string)($tree_return_url ?? $this->getData('tree_return_u
                             <w:icon name="save" size="sm"></w:icon>
                             <lang>保存</lang>
                         </button>
+                        <?php if ($hasWebsite && $websiteEntityId > 0): ?>
+                            <a href="@backend-url{'*/admin/website/open-in-agent'}?website_id=<?= (int)$websiteEntityId ?>"
+                               class="w-button" data-tone="neutral" target="_blank" rel="noopener">
+                                <lang>在智能体中打开</lang>
+                            </a>
+                        <?php endif; ?>
                         <?php if (!$isEmbeddedForm): ?>
                             <a href="@url{'*/admin/website'}" class="w-button" data-tone="neutral"><lang>返回</lang></a>
                         <?php endif; ?>

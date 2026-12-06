@@ -53,6 +53,10 @@ final class McpSkillCatalog
         'weline-translation-engineer' => GuidanceWorkflowCatalog::SURFACE_TRANSLATION_ENGINEER,
         'weline-documentation-engineer' => GuidanceWorkflowCatalog::SURFACE_DOCUMENTATION_ENGINEER,
         'weline-code-review' => GuidanceWorkflowCatalog::SURFACE_CODE_REVIEW,
+        'weline-sdd-tdd-acceptance' => GuidanceWorkflowCatalog::SURFACE_SDD_TDD_ACCEPTANCE,
+        'sdd-tdd-acceptance' => GuidanceWorkflowCatalog::SURFACE_SDD_TDD_ACCEPTANCE,
+        'sdd_tdd_acceptance' => GuidanceWorkflowCatalog::SURFACE_SDD_TDD_ACCEPTANCE,
+        'gewu-acceptance' => GuidanceWorkflowCatalog::SURFACE_SDD_TDD_ACCEPTANCE,
     ];
 
     /**

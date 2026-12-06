@@ -16,6 +16,12 @@ final class FpcAllowlistedQueryIdentity
 {
     /**
      * Scalar string for allowlisted query identity (arrays → first scalar).
+     *
+     * Lowercased: every consumer keyspace in-tree (af_* listing facets, sort,
+     * price, page, category/type ids, q) matches case-insensitively at the data
+     * layer, so case permutations of one value were pure duplicate cold builds
+     * (D-FW-A 2026-11-28 生产实证：爬虫大小写排列每个都铸造独立 leaf)。
+     * The storefront worker leaf mirror lowercases the same way — do not fork.
      */
     public static function canonicalValue(mixed $value): string
     {
@@ -27,7 +33,7 @@ final class FpcAllowlistedQueryIdentity
             return '';
         }
 
-        return \trim((string)$value);
+        return \strtolower(\trim((string)$value));
     }
 
     /**

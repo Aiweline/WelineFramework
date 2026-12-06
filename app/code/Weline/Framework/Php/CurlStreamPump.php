@@ -48,14 +48,46 @@ final class CurlStreamPump
     /** @var array<int, float> */
     private array $deadlines = [];
 
+    /*
+     * BUG-359 僵尸流早夭立法：HTTP 200 连接活性≠内容活性——上游保活但零字节
+     * 空烧（grok-4.7 实证 40.9s 零字节空关闭）。总 timeout/deadline 对此类
+     * 早夭流无约束力，需要字节级静默计时器。
+     * 两阶段阈值不对称：首字节前冷启动期（长 prompt/排队合法慢）宽容，
+     * 首字节后稳态期（SSE 持续流，长静音即死）收紧；grok 系 reasoning
+     * think 40-60s 健康行为计入「首字节后」侧稳态阈值，避免误杀。
+     */
+
+    /** @var array<int, float> 每 handle 最近一次字节到达时刻 */
+    private array $lastByteAt = [];
+
+    /** @var array<int, bool> 是否已有过任何字节到达 */
+    private array $everBytes = [];
+
+    /** @var array<int, float> 首字节前允许的最大静默秒数（注册时刻起算） */
+    private array $firstByteIdleSeconds = [];
+
+    /** @var array<int, float> 首字节后相邻字节间允许的最大静默秒数 */
+    private array $byteIdleSeconds = [];
+
+    /** 字节静默死刑的错误码标记（对齐 failover 分类器可识别的 empty_stream_idle 语义） */
+    public const STREAM_IDLE_ERROR = 'empty_stream_idle: upstream connection alive but byte stream silent beyond threshold';
+
     /**
      * 把一个 cURL 句柄注册进多路调度器。
      * 句柄的 `WRITEFUNCTION` 会被覆盖为内部分发器；调用方设置的其它选项保持不变。
      *
+     * @param float|null $timeoutSeconds 总超时（硬死线，与字节静默死刑独立）
+     * @param float|null $firstByteIdleSeconds BUG-359：首字节前允许的最大静默秒数（null 不启用）
+     * @param float|null $byteIdleSeconds BUG-359：首字节后相邻字节间允许的最大静默秒数（null 不启用）
      * @return int handleId（基于 spl_object_id），同一 pump 内唯一
      * @throws \InvalidArgumentException 重复注册
      */
-    public function register(\CurlHandle $ch, ?float $timeoutSeconds = null): int
+    public function register(
+        \CurlHandle $ch,
+        ?float $timeoutSeconds = null,
+        ?float $firstByteIdleSeconds = null,
+        ?float $byteIdleSeconds = null
+    ): int
     {
         $id = \spl_object_id($ch);
         if (isset($this->handles[$id])) {
@@ -73,14 +105,32 @@ final class CurlStreamPump
         if ($timeoutSeconds !== null && $timeoutSeconds > 0.0) {
             $this->deadlines[$id] = \microtime(true) + $timeoutSeconds;
         }
+        // BUG-359：字节静默追踪初始化——注册时刻即首字节计时起点
+        if (($firstByteIdleSeconds !== null && $firstByteIdleSeconds > 0.0)
+            || ($byteIdleSeconds !== null && $byteIdleSeconds > 0.0)) {
+            $this->lastByteAt[$id] = \microtime(true);
+            $this->everBytes[$id] = false;
+            if ($firstByteIdleSeconds !== null && $firstByteIdleSeconds > 0.0) {
+                $this->firstByteIdleSeconds[$id] = $firstByteIdleSeconds;
+            }
+            if ($byteIdleSeconds !== null && $byteIdleSeconds > 0.0) {
+                $this->byteIdleSeconds[$id] = $byteIdleSeconds;
+            }
+        }
 
         \curl_setopt($ch, \CURLOPT_RETURNTRANSFER, true);
         \curl_setopt($ch, \CURLOPT_HEADER, false);
-        \curl_setopt($ch, \CURLOPT_WRITEFUNCTION, static function ($curl, string $data) use ($queue): int {
+        $trackBytes = isset($this->lastByteAt[$id]);
+        \curl_setopt($ch, \CURLOPT_WRITEFUNCTION, function ($curl, string $data) use ($queue, $trackBytes, $id): int {
             if ($data === '') {
                 return 0;
             }
             $queue->enqueue($data);
+            // BUG-359：字节到达打点——update lastByteAt/everBytes，供 tick() 死刑判定
+            if ($trackBytes) {
+                $this->lastByteAt[$id] = \microtime(true);
+                $this->everBytes[$id] = true;
+            }
 
             return \strlen($data);
         });
@@ -177,6 +227,12 @@ final class CurlStreamPump
             $hadProgress = true;
         }
 
+        // BUG-359：字节静默死刑——僵尸流（连接活性保持但字节流死亡）早夭，
+        // 不等总 timeout/deadline，把 40-70s 空烧压到阈值量级即 failover。
+        if ($this->expireByteIdleHandles()) {
+            $hadProgress = true;
+        }
+
         if ($this->totalQueuedChunks() > $beforeQueueLen) {
             $hadProgress = true;
         }
@@ -230,7 +286,16 @@ final class CurlStreamPump
                 @\curl_multi_remove_handle($this->multi, $ch);
             }
         }
-        unset($this->handles[$handleId], $this->queues[$handleId], $this->deadlines[$handleId]);
+        unset(
+            $this->handles[$handleId],
+            $this->queues[$handleId],
+            $this->deadlines[$handleId],
+            // BUG-359：字节静默追踪状态随 handle 生命周期一并释放
+            $this->lastByteAt[$handleId],
+            $this->everBytes[$handleId],
+            $this->firstByteIdleSeconds[$handleId],
+            $this->byteIdleSeconds[$handleId]
+        );
         $this->finalized[$handleId] = true;
 
         $this->releaseMultiIfEmpty();
@@ -292,11 +357,35 @@ final class CurlStreamPump
 
     private function clampSelectTimeoutToNearestDeadline(float $timeoutSeconds): float
     {
-        if ($this->deadlines === []) {
+        $now = \microtime(true);
+        $earliest = null;
+        if ($this->deadlines !== []) {
+            $earliest = \min($this->deadlines);
+        }
+        // BUG-359：字节静默死线也纳入 select 唤醒钳制——否则僵尸流静默期
+        // select 会一直睡到 DEFAULT_SELECT_TIMEOUT 之外的事件才醒（多路并发下
+        // 靠其它 handle 流量顺带唤醒还行，单 handle 场景会迟判死刑）。
+        foreach ($this->lastByteAt as $id => $lastByteAt) {
+            if (($this->finished[$id] ?? true)) {
+                continue;
+            }
+            $hasBytes = $this->everBytes[$id] ?? false;
+            $threshold = $hasBytes
+                ? ($this->byteIdleSeconds[$id] ?? null)
+                : ($this->firstByteIdleSeconds[$id] ?? null);
+            if ($threshold === null || $threshold <= 0.0) {
+                continue;
+            }
+            $expiry = $lastByteAt + $threshold;
+            if ($earliest === null || $expiry < $earliest) {
+                $earliest = $expiry;
+            }
+        }
+        if ($earliest === null) {
             return $timeoutSeconds;
         }
 
-        $remaining = \min($this->deadlines) - \microtime(true);
+        $remaining = $earliest - $now;
 
         return \max(0.0, \min($timeoutSeconds, $remaining));
     }
@@ -325,6 +414,55 @@ final class CurlStreamPump
                 'error' => 'Operation timed out at the cooperative cURL deadline',
             ];
             unset($this->deadlines[$id]);
+            $expired = true;
+        }
+
+        return $expired;
+    }
+
+    /**
+     * BUG-359 字节静默死刑判定：僵尸流（HTTP 200 保活但字节流死亡）早夭。
+     * 两阶段不对称阈值：首字节前用 firstByteIdleSeconds（冷启动宽容），
+     * 首字节后用 byteIdleSeconds（稳态收紧，须覆盖 grok reasoning 长静音窗口）。
+     * 死刑错误以 STREAM_IDLE_ERROR 前缀落账，failover 分类器据此识别为
+     * empty_success 同族——重试/切换上游是正确响应，用户不再正面空等 40-70s。
+     */
+    private function expireByteIdleHandles(): bool
+    {
+        if ($this->lastByteAt === []) {
+            return false;
+        }
+
+        $now = \microtime(true);
+        $expired = false;
+        foreach ($this->lastByteAt as $id => $lastByteAt) {
+            if (($this->finished[$id] ?? true)) {
+                continue;
+            }
+            $hasBytes = $this->everBytes[$id] ?? false;
+            $threshold = $hasBytes
+                ? ($this->byteIdleSeconds[$id] ?? null)
+                : ($this->firstByteIdleSeconds[$id] ?? null);
+            if ($threshold === null || $threshold <= 0.0) {
+                continue;
+            }
+            if (($now - $lastByteAt) < $threshold) {
+                continue;
+            }
+
+            $handle = $this->handles[$id] ?? null;
+            if ($handle instanceof \CurlHandle && $this->multi !== null) {
+                @\curl_multi_remove_handle($this->multi, $handle);
+            }
+            $this->finished[$id] = true;
+            unset($this->deadlines[$id]);
+            $phase = $hasBytes ? 'steady' : 'first-byte';
+            $silentSeconds = (int)\round($now - $lastByteAt);
+            $this->results[$id] = [
+                'ok' => false,
+                'errno' => \CURLE_ABORTED_BY_CALLBACK,
+                'error' => self::STREAM_IDLE_ERROR . " (phase={$phase}, silent={$silentSeconds}s, threshold={$threshold}s)",
+            ];
             $expired = true;
         }
 

@@ -1,0 +1,148 @@
+# 工作流树：产品分析 → 决策 → 回交 OPC
+# 对应用户举例：「产品分析」涉及分析岗找资料 → 结论 → 决策岗 → OPC 再调度执行
+id: product-analysis
+title: 产品分析与决策闭环
+version: 1
+trigger:
+  - 产品分析
+  - product analysis
+  - 要不要做/卖什么
+  - SKU/信息包规划
+mode_default: simulate
+
+# 树：父节点完成后，按 children 顺序（或 parallel 组）展开
+tree:
+  id: PA_ROOT
+  title: 产品分析战役
+  kind: workflow_root
+  children:
+    - id: PA_CONTEXT
+      title: 装载上下文
+      kind: step
+      role: R0_context
+      skills: [solopreneur-context]
+      produce: [company_context]
+      on_fail: stop
+
+    - id: PA_QUESTION
+      title: 钉死决策问题
+      kind: step
+      role: OPC
+      action: define_questions
+      produce: [decision_questions]
+      # 例：目标客群？免费层 vs 付费包？是否碰履约？
+      # 若问题本身是「不知道做什么」→ 改走 workflows/domain-explore.yaml
+
+    - id: PA_DOMAIN_IF_UNKNOWN
+      title: （条件）开域赚钱探索
+      kind: conditional_step
+      when: user_does_not_know_what_to_do_or_no_chosen_model
+      role: R_domain_explore
+      skills: [internet-money-domain-explore, firecrawl-search, firecrawl-scrape]
+      produce: [domain_paths, explore_shortlist]
+      policy_doc: evidence-real-web.md
+      notes: 有明确 SKU/站点课题时可跳过；禁止用假数据代替本步
+
+    - id: PA_INTEL
+      title: 情报采集（分析岗）
+      kind: parallel_group
+      children:
+        - id: PA_RESEARCH
+          title: 上网权威资料 + 研报
+          kind: step
+          role: R1_research
+          skills: [firecrawl-search, firecrawl-scrape, analyst-research]
+          consume: [decision_questions, company_context]
+          produce: [evidence_pack, research_memo]
+          policy_doc: evidence-real-web.md
+        - id: PA_PEER_MODELS
+          title: 竞对/同赛道「别人怎么赚钱」模式表（硬）
+          kind: step
+          role: R1_research
+          skills: [firecrawl-scrape, analyst-research]
+          consume: [decision_questions]
+          produce: [peer_monetization_models]
+          must_extract:
+            - who  # 竞对或可迁移品类玩家
+            - model  # 卖团/联盟/信息包/订阅/服务…
+            - price_band_if_public
+            - evidence_url_or_cabinet_doc
+            - crowdedness_hint  # 是否像红海
+          notes: 可优先读站柜竞对 docs；缺则上网补。无此表不得进决策闸门。
+        - id: PA_DEMAND
+          title: 需求信号
+          kind: step
+          role: R3_demand
+          skills: [requesthunt, reddit, twitter]
+          consume: [decision_questions]
+          produce: [demand_signals]
+          optional: true
+
+    - id: PA_VERIFY
+      title: 核数
+      kind: step
+      role: R2_verify
+      skills: [verifying, local-vault]
+      consume: [evidence_pack, research_memo, peer_monetization_models]
+      produce: [verified_facts, unverified_list, peer_models_verified]
+      gate: must_pass_or_mark_unverified
+
+    - id: PA_OPTIONS
+      title: 产品选项成型（每个选项必须挂一条 peer_model）
+      kind: step
+      role: R4_product
+      skills: [gtm-saas, pricing, solo]
+      consume: [verified_facts, demand_signals, decision_questions, peer_models_verified]
+      produce: [options_memo]
+      rule: each_option.maps_to_peer_model_id
+
+    - id: PA_DECISION
+      title: 决策闸门（先验别人已赚钱的模式 · 避红海）
+      kind: decision_gate
+      role: R_decision
+      bias: proven_peer_monetization_first
+      policy_doc: decision-money.md
+      consume: [options_memo, verified_facts, unverified_list, peer_models_verified]
+      produce: [decision_record, monetization_verdict]
+      skills_pipeline:
+        - monetization-strategy
+        - business-model
+        - before-you-build
+        - pricing
+        - paywalls
+        - decision-playbook
+        - strategic-review
+      must_answer:
+        - 别人用什么模式在赚钱？（peer_models≥2）
+        - 我们选中的是否来自 peer？红海评级？楔子？
+        - 谁付钱？为何现在付？多久第一笔？
+        - 最小付费验证与 kill 条件？
+        - 若是红海仿品或无 peer：reject 或 need_more_data
+      outcomes:
+        approve:
+          next: PA_HANDOFF_EXEC
+        approve_with_conditions:
+          next: PA_HANDOFF_EXEC
+          attach: conditions
+        reject:
+          next: PA_ARCHIVE
+        need_more_data:
+          next: PA_INTEL
+          loop_max: 2
+
+    - id: PA_HANDOFF_EXEC
+      title: 回交 OPC · 打开执行子树
+      kind: handoff_to_opc
+      produce: [exec_backlog]
+      spawn_workflow: site-execute
+      spawn_with:
+        from_decision: decision_record
+        default_roles: [R5_site, R6_seo, R7_content, R9_sales]
+
+    - id: PA_ARCHIVE
+      title: 归档
+      kind: step
+      role: R12_archive
+      skills: [archive, local-vault]
+      consume: [decision_record, evidence_pack]
+      produce: [archive_receipt]

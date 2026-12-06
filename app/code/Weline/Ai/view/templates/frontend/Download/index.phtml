@@ -1,0 +1,70 @@
+<?php
+/**
+ * AI Agent 桌面 APP 下载页（自包含，无店面布局）
+ * @var array $manifest @var array $platforms @var string $baseUrl
+ */
+$manifest = $manifest ?? ['version' => '', 'released_at' => '', 'notes' => '', 'downloads' => []];
+$platforms = $platforms ?? [];
+$baseUrl = $baseUrl ?? '/';
+$version = (string)($manifest['version'] ?? '');
+$releasedAt = (string)($manifest['released_at'] ?? '');
+$notes = (string)($manifest['notes'] ?? '');
+?><!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>下载 Weline Agent · 桌面版</title>
+<style>
+:root { --bg:#0f1420; --card:#171e30; --bd:#2a3550; --tx:#e8ecf5; --mut:#8b96b3; --ac:#4f8cff; --ac2:#2f6bff; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--tx); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:48px 16px; }
+.wrap { width:100%; max-width:880px; }
+header { text-align:center; margin-bottom:36px; }
+h1 { font-size:28px; font-weight:700; letter-spacing:.5px; }
+.sub { color:var(--mut); margin-top:10px; font-size:14px; }
+.ver { display:inline-block; margin-top:14px; padding:4px 14px; border:1px solid var(--bd); border-radius:999px; font-size:12px; color:var(--ac); background:#10182e; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+.card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:22px; display:flex; flex-direction:column; gap:10px; transition:.15s; }
+.card:hover { border-color:var(--ac); transform:translateY(-2px); }
+.os { font-size:18px; font-weight:600; }
+.meta { font-size:12px; color:var(--mut); }
+.size { font-size:13px; color:var(--mut); }
+.dl { margin-top:auto; display:inline-block; text-align:center; padding:10px 0; border-radius:9px; background:linear-gradient(135deg,var(--ac2),var(--ac)); color:#fff; text-decoration:none; font-weight:600; font-size:14px; }
+.dl:hover { filter:brightness(1.1); }
+.notes { margin-top:32px; background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:18px 22px; font-size:13px; color:var(--mut); line-height:1.7; white-space:pre-wrap; }
+.empty { text-align:center; color:var(--mut); padding:60px 0; font-size:15px; }
+footer { margin-top:40px; font-size:12px; color:var(--mut); }
+a { color:var(--ac); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Weline Agent 桌面版</h1>
+<div class="sub">内置智能体 · 开箱即用 · 支持自动更新</div>
+<?php if ($version !== ''): ?><div class="ver">v<?= htmlspecialchars($version) ?><?php if ($releasedAt !== ''): ?> · <?= htmlspecialchars(substr($releasedAt, 0, 10)) ?><?php endif; ?></div><?php endif; ?>
+</header>
+<?php if (empty($platforms)): ?>
+<div class="empty">桌面安装包正在构建中，敬请期待。</div>
+<?php else: ?>
+<div class="grid">
+<?php foreach ($platforms as $p):
+    $sizeMB = $p['size'] > 0 ? round($p['size'] / 1048576, 1) . ' MB' : '';
+    // 大文件（>200MB）WLS 静态快路径整文件 GET 会断连，统一走流式下载 action
+    $href = '/ai/frontend/download/file?f=' . rawurlencode($p['file']);
+?>
+<div class="card">
+<div class="os"><?= htmlspecialchars($p['label']) ?></div>
+<div class="meta"><?= htmlspecialchars($p['file']) ?><?= $p['arch'] !== '' ? ' · ' . htmlspecialchars($p['arch']) : '' ?></div>
+<div class="size"><?= $sizeMB ?><?php if ($p['sha256'] !== ''): ?> · sha256 <?= htmlspecialchars(substr($p['sha256'], 0, 12)) ?>…<?php endif; ?></div>
+<a class="dl" href="<?= htmlspecialchars($href) ?>" download>下载安装包</a>
+</div>
+<?php endforeach; ?>
+</div>
+<?php endif; ?>
+<?php if ($notes !== ''): ?><div class="notes"><?= htmlspecialchars($notes) ?></div><?php endif; ?>
+<footer>运行环境：PHP 8.4 + SQLite（已内置） · 首次启动自动初始化 · <a href="/agent/frontend/chat">返回在线版</a></footer>
+</div>
+</body>
+</html>

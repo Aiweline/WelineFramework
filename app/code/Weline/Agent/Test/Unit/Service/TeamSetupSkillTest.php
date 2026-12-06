@@ -13,7 +13,7 @@ use Weline\Agent\Skill\TeamSetupSkill;
 
 /**
  * TeamSetupSkill 单测（无 DB）：
- * - 参数前置校验：bootstrap 缺 project_name/lead_name、status 缺 project 上下文、未知 action
+ * - 参数前置校验：bootstrap 缺 project_name/ceo_name、status 缺 project 上下文、未知 action
  * - buildBrief 反射断言：简报必须含工具指引（role.manage/flow.canvas/schedule.manage/org.route）、
  *   REPORT 汇报契约、flow_id/project_id 注入
  */
@@ -68,7 +68,7 @@ final class TeamSetupSkillTest extends TestCase
 
         $r2 = $skill->execute(['action' => 'bootstrap', 'project_name' => 'SEO团队'], $this->context());
         $this->assertFalse($r2->isSuccess());
-        $this->assertStringContainsString('lead_name', (string)$r2->error);
+        $this->assertStringContainsString('ceo_name', (string)$r2->error);
     }
 
     public function testStatusRequiresProjectContext(): void
@@ -117,5 +117,23 @@ final class TeamSetupSkillTest extends TestCase
         $m->setAccessible(true);
         $brief = (string)$m->invoke($skill, [], 'P', 'brief', 'L', 1, 2, 'l', 3, 3600);
         $this->assertStringContainsString('未明确要求定时', $brief);
+    }
+
+    /**
+     * 执行岗技能基线契约（2026-11-26）：实测星阑团队执行岗零工具无法实操遭投诉，
+     * 建团简报必须明文要求执行岗配 filesystem/shell，测试岗另配 http.request，
+     * 且完工纪律（deliverable_register + report）写入 system_prompt 要求。
+     */
+    public function testBuildBriefContainsExecutionBaseline(): void
+    {
+        $skill = $this->skill();
+        $m = new \ReflectionMethod(TeamSetupSkill::class, 'buildBrief');
+        $m->setAccessible(true);
+        $brief = (string)$m->invoke($skill, [], 'P', 'brief', 'L', 1, 2, 'l', 3, 3600);
+        $this->assertStringContainsString('filesystem.read', $brief);
+        $this->assertStringContainsString('filesystem.write', $brief);
+        $this->assertStringContainsString('shell.execute', $brief);
+        $this->assertStringContainsString('http.request', $brief);
+        $this->assertStringContainsString('report', $brief);
     }
 }

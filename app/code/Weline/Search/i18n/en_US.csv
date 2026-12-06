@@ -1,9 +1,9 @@
-﻿"Search shard 重复声明表 %{1}","Search shard 重复声明表 %{1}"
+﻿"Search shard 重复声明表 %{1}","Search shard declares table %{1} more than once"
 搜索接口不支持该操作：%{1},"The Search API does not support this operation: %{1}"
 热搜词已加载,"Trending keywords loaded."
 搜索,Search
 热搜,Trending
-系统正在更新，搜索索引重建改到闲时再做。,系统正在更新，搜索索引重建改到闲时再做。
+系统正在更新，搜索索引重建改到闲时再做。,"The system is updating; search index rebuild will run during idle time."
 "Search 只接受 ResourceChange v1","Search only accepts ResourceChange v1"
 "Product Search 投影负载无效","Invalid Product Search projection payload"
 "Product Search 投影 Scope kind 无效","Product Search projection Scope kind is invalid"
@@ -53,9 +53,9 @@ chart,chart
 全部,All
 博客,Blog
 常问问题,FAQ
-正在搜索…,正在搜索…
+正在搜索…,Searching...
 未找到相关结果,"No matching results found"
-搜索失败，请稍后重试,搜索失败，请稍后重试
+搜索失败，请稍后重试,"Search failed, please try again later"
 "商品 0 条","0 products"
 暂无匹配商品，可换词或浏览分类,"No matching products — try another keyword or browse categories"
 请输入关键词开始搜索,"Enter a keyword to start searching"
@@ -95,9 +95,9 @@ chart,chart
 次数,Count
 类型,Type
 零结果词,"Zero-result words."
-"Search 内容索引变更","Search 内容索引变更"
-按版本写入或撤回一条内容索引；系统更新期间挂起,按版本写入或撤回一条内容索引；系统更新期间挂起
-系统正在更新，内容索引变更挂起。,系统正在更新，内容索引变更挂起。
+"Search 内容索引变更","Search content index changed"
+按版本写入或撤回一条内容索引；系统更新期间挂起,"Write or withdraw a content index by version; suspended during system updates"
+系统正在更新，内容索引变更挂起。,"The system is updating; content index changes are on hold."
 "Search 增量索引","Search incremental index"
 "从 Product current source 刷新 Website/Store Search 投影","Refresh Website/Store Search projection from Product current source"
 "Search 增量消费者只接受完整 Website 或 Store Scope，当前为 %{1}","Search incremental consumers only accept full Website or Store Scope, currently %{1}"
@@ -112,7 +112,7 @@ chart,chart
 "Search shard 无法进入 provisioning：status=%{1}","Search shard cannot enter provisioning: status=%{1}"
 "Search shard provision 返回身份不匹配","Search shard provision returns identity mismatch"
 "Search shard provision 失败","Search shard provision failed"
-"Search 内容索引 %{1} %{2}","Search 内容索引 %{1} %{2}"
+"Search 内容索引 %{1} %{2}","Search content index %{1} %{2}"
 未知搜索区域：%{1},"Unknown search area: %{1}"
 搜索不接受未知参数,"Search does not accept unknown parameters."
 搜索关键词过长,"Search query too long."
@@ -144,9 +144,9 @@ chart,chart
 "Search 查询参数超过允许长度","A Search request parameter exceeds the allowed length"
 "Search 禁止无来源的成功响应","Search cannot return a successful response without a source"
 "未知 search shard 实体：%{1}","Unknown search shard entity: %{1}"
-"Search 内容索引由变更队列追平","Search 内容索引由变更队列追平"
-不再整表重建。保存或删除进入队列，按版本追平；全量只在手动修复命令,不再整表重建。保存或删除进入队列，按版本追平；全量只在手动修复命令
-内容索引由变更队列追平，本任务不整表重建。,内容索引由变更队列追平，本任务不整表重建。
+"Search 内容索引由变更队列追平","Search content index caught up by the change queue"
+不再整表重建。保存或删除进入队列，按版本追平；全量只在手动修复命令,"No more full-table rebuilds. Saves and deletions enter a queue and catch up by version; full rebuild only runs via the manual repair command"
+内容索引由变更队列追平，本任务不整表重建。,"Content index is caught up by the change queue; this task does not rebuild the full table."
 "MIG-P3C：Search full clone shadow 到持久 alias CAS allowlist","MIG-P3C: Search full clone shadow to persistent alias CAS allowlist"
 打印帮助,"Print help"
 "在登记 full clone 只读清点 Product/Search/alias/rollout 证据","Register full clone read-only inventory Product/Search/alias/rollout evidence"
@@ -162,10 +162,10 @@ chart,chart
 "shadow 观察窗 locale（preflight/apply 必需）","shadow observation window locale (required for preflight/apply)"
 "shadow 观察窗 currency（preflight/apply 必需）","shadow observation window currency (required for preflight/apply)"
 显示本帮助,"Show this help"
-系统正在更新，全量修复改到更新结束后再执行。,系统正在更新，全量修复改到更新结束后再执行。
+系统正在更新，全量修复改到更新结束后再执行。,"The system is updating; full repair will run after the update finishes."
 "Provider 索引已重建：%{1}（website_id=%{2}，文档 %{3} 条）","Provider index rebuilt: %{1} (website_id=%{2}, %{3} docs)"
 "全部 Provider 索引已重建（website_id=%{1}，文档 %{2} 条）","All provider indexes rebuilt (website_id=%{1}, %{2} docs)"
-"手动修复 Search Provider 内容索引。日常更新走变更队列，不在这里定时整表重建。","手动修复 Search Provider 内容索引。日常更新走变更队列，不在这里定时整表重建。"
+"手动修复 Search Provider 内容索引。日常更新走变更队列，不在这里定时整表重建。","Manually repair Search Provider content index. Routine updates go through the change queue; scheduled full-table rebuilds do not belong here."
 "仅重建指定 provider code（如 blog）","Rebuild only the specified provider code (e.g. blog)"
 "Website 维度，默认 0","Website scope, default 0"
 显示帮助,"Show help"
@@ -184,13 +184,13 @@ chart,chart
 "搜索管理 · 搜索报告","Search Management · Search Reports"
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
-迷你购物车,迷你购物车
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
-小计,小计
+迷你购物车,"Mini cart"
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
+小计,Subtotal
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
-去结算,去结算
-查看购物车,查看购物车
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
+去结算,"Proceed to Checkout"
+查看购物车,"View cart"
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
 "共 %{1} 条","Total %{1} items"
 查看更多%{1}结果,"View more %{1} results"
 查看“%{1}”在本站商品、文章与帮助中的相关结果。,"See results for “%{1}” across products, articles, and help on this site."

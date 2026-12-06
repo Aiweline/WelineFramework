@@ -282,7 +282,10 @@ final class ShadowRunner
         }
         \usort(
             $files,
-            static fn (string $a, string $b): int => (int)\filemtime($a) <=> (int)\filemtime($b),
+            // BUG-180：并发请求同模板 diff 写入/prune 存在 TOCTOU——glob 后文件可能被
+            // 另一进程的本函数删掉，filemtime stat failed 警告污染错误日志
+            // （观测窗 7 连发）。失败语义本就容忍（false→0 视为最老），@ 仅抑噪声。
+            static fn (string $a, string $b): int => (int)@\filemtime($a) <=> (int)@\filemtime($b),
         );
         foreach (\array_slice($files, 0, \count($files) - $this->keep) as $old) {
             @\unlink($old);

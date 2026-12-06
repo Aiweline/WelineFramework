@@ -483,14 +483,33 @@ final class RequiredDefaultInjectionRuntimeSafetyNet
      */
     private function renderWidget(string $module, string $code, string $slotId, array $node, int $themeId): string
     {
-        // These are chrome widgets (footer links, nav, newsletter). Their markup depends
-        // only on module+code+slot+config+theme+lang+currency — never on the current
-        // product or page — yet the safety net re-rendered all of them on every request
-        // (measured 4–460ms each, ~20 injects per PDP).
+        // Most injected widgets are chrome (footer links, nav, newsletter) whose markup
+        // depends only on module+code+slot+config+theme+lang+currency — but the required
+        // inventory also covers PDP widgets (product-help-pay / product-quick-pay /
+        // product-express-payment / product-selection-share / product-delivery-mode)
+        // whose output is resolved per offer via StorefrontOfferResolver. The cache key
+        // must therefore carry the ambient PDP product/offer dimension — the same P0
+        // fix as ThemeComponentRenderer::buildWidgetOutputCacheKey (2026-11-28, verified
+        // on the test site: product A's buy-now leaf served product B's page without it).
+        // Off-PDP pages carry no currentOffer, so chrome keys there are unchanged.
         //
         // Cache the rendered markup and re-stamp only the per-instance `data-uid` nonce on
         // the way out, so two widgets never share a uid on one page (widget JS binds via
         // [data-uid="..."]).
+        $ambientProductId = 0;
+        $ambientOfferId = 0;
+        if (\class_exists(\Weline\Product\Helper\StorefrontOfferResolver::class)) {
+            try {
+                $ambientOffer = \Weline\Product\Helper\StorefrontOfferResolver::currentOffer();
+                if (\is_array($ambientOffer) && $ambientOffer !== []) {
+                    $ambientProductId = max(0, (int)($ambientOffer['product_id'] ?? 0));
+                    $ambientOfferId = max(0, (int)($ambientOffer['offer_id'] ?? $ambientOffer['product_offer_id'] ?? 0));
+                }
+            } catch (\Throwable) {
+                $ambientProductId = 0;
+                $ambientOfferId = 0;
+            }
+        }
         $cacheKey = '';
         try {
             // buildKey() ignores unknown keys: the identifying parts must go through
@@ -503,6 +522,7 @@ final class RequiredDefaultInjectionRuntimeSafetyNet
             // website / area), so a worker serving several locales never reuses one
             // locale's key for another.
             $memoKey = $module . '|' . $code . '|' . $slotId . '|' . $themeId . '|'
+                . $ambientProductId . '|' . $ambientOfferId . '|'
                 . \md5((string)\json_encode($config)) . '|'
                 . KeyBuilder::environmentHash();
             if (!isset(self::$widgetKeyMemo[$memoKey])) {
@@ -513,6 +533,8 @@ final class RequiredDefaultInjectionRuntimeSafetyNet
                     'identity' => $module . '|' . $code . '|' . $slotId . '|runtime-required-injection',
                     'node_uid' => 'runtime-required-' . $slotId . '-' . $code,
                     'theme_id' => $themeId,
+                    'product_id' => $ambientProductId,
+                    'offer_id' => $ambientOfferId,
                     'layout' => 'runtime-required-injection',
                 ], $config);
             }

@@ -404,7 +404,7 @@ class Alter extends AbstractTable implements AlterInterface
                 try {
                     $this->query($sql)->fetch();
                 } catch (\Exception $exception) {
-                    exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                    throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                 }
             }
         }
@@ -432,7 +432,7 @@ class Alter extends AbstractTable implements AlterInterface
                     try {
                         $this->query($sql)->fetch();  // 🔧 修复：必须调用 fetch() 才能真正执行 SQL
                     } catch (\Exception $exception) {
-                        exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                        throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                     }
                 }
             }
@@ -481,7 +481,7 @@ class Alter extends AbstractTable implements AlterInterface
                     try {
                         $this->query($sql)->fetch();
                     } catch (\Exception $exception) {
-                        exit(__('更新表注释错误：%{1}', $exception->getMessage()) . PHP_EOL);
+                        throw new \RuntimeException(__('更新表注释错误：%{1}', $exception->getMessage()), 0, $exception);
                     }
                 }
             }
@@ -505,7 +505,7 @@ class Alter extends AbstractTable implements AlterInterface
                             try {
                                 $this->query($sql)->fetch();
                             } catch (\Exception $exception) {
-                                exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                                throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                             }
                         }
                         $fieldName = $alter_field['field_name'];
@@ -525,7 +525,7 @@ class Alter extends AbstractTable implements AlterInterface
                             try {
                                 $this->query($sql)->fetch();
                             } catch (\Exception $exception) {
-                                exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                                throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                             }
                         }
                     }
@@ -545,7 +545,7 @@ class Alter extends AbstractTable implements AlterInterface
                             try {
                                 $this->query($sql)->fetch();
                             } catch (\Exception $exception) {
-                                exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                                throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                             }
                         }
                     }
@@ -561,16 +561,18 @@ class Alter extends AbstractTable implements AlterInterface
                     try {
                         $this->query($sql)->fetch();
                     } catch (\Exception $exception) {
-                        exit($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql) . PHP_EOL);
+                        throw new \RuntimeException($exception->getMessage() . PHP_EOL . __('数据库SQL:%{1}', $sql), 0, $exception);
                     }
                 }
             }
         } catch (\Exception $exception) {
-            exit($exception->getMessage());
+            throw new \RuntimeException($exception->getMessage(), 0, $exception);
         }
         
         if ($dump_sql) {
-            dd($dump_sqls);
+            foreach ($dump_sqls as $dumpSql) {
+                w_log_info('[alter-dump] ' . $dumpSql, [], 'database');
+            }
         }
 
         return true;

@@ -79,7 +79,7 @@ class Plugin extends BackendController
             if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
                 throw $e;
             }
-            $payload = ['success' => false, 'msg' => $e->getMessage()];
+            $payload = ['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('导入插件'))];
         }
         return $this->respondMutation($payload, '*/backend/plugin/listing');
     }
@@ -111,7 +111,7 @@ class Plugin extends BackendController
             if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
                 throw $e;
             }
-            $payload = ['success' => false, 'msg' => $e->getMessage()];
+            $payload = ['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('切换插件状态'))];
         }
         return $this->respondMutation($payload, '*/backend/plugin/listing');
     }

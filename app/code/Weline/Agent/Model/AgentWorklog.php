@@ -34,6 +34,8 @@ class AgentWorklog extends Model
     public const STATUS_RUNNING = 'running';
     public const STATUS_DONE = 'done';
     public const STATUS_FAILED = 'failed';
+    // 协作停止专用（BUG-71）：取消≠失败，工时绩效口径需分清
+    public const STATUS_CANCELLED = 'cancelled';
 
     #[Col('int', primaryKey: true, autoIncrement: true, nullable: false, comment: '工时记录ID')]
     public const schema_fields_WORKLOG_ID = 'worklog_id';
@@ -65,7 +67,7 @@ class AgentWorklog extends Model
     #[Col('varchar', 255, comment: '超时/异常原因')]
     public const schema_fields_OVERTIME_REASON = 'overtime_reason';
 
-    #[Col('varchar', 16, nullable: false, default: 'running', comment: 'running/done/failed')]
+    #[Col('varchar', 16, nullable: false, default: 'running', comment: 'running/done/failed/cancelled')]
     public const schema_fields_STATUS = 'status';
 
     #[Col('int', comment: '开始时间')]

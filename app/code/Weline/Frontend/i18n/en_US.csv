@@ -1,4 +1,4 @@
-"前端账户登录后（已废弃·迁 Customer）","After frontend account login (deprecated · moved to Customer)"
+﻿"前端账户登录后（已废弃·迁 Customer）","After frontend account login (deprecated · moved to Customer)"
 前端账户注册后,"After Frontend Account Registration"
 "前端用户注册成功后触发（现由 CustomerAccountService 派发本事件名），允许其他模块监听注册事件并执行相应操作。","Triggered after a user successfully registers on the frontend (now handled by CustomerAccountService). Allows other modules to listen for registration events and perform corresponding actions."
 前端头部,"Frontend Header"
@@ -13,12 +13,12 @@ edit,edit
 framework,framework
 "BinQuery Connect Query Call Graph","BinQuery Connect Query Call Graph"
 "Connect, inspect, call and graph through /bin/query","Connect, inspect, call and graph through /bin/query"
-后台页面凭证已失效，请刷新页面后重试。,后台页面凭证已失效，请刷新页面后重试。
+后台页面凭证已失效，请刷新页面后重试。,"Background page token expired. Please refresh the page and try again."
 模块不存在，请检查模块名称!,"Module does not exist, please check the module name!"
 通知,Notification
 暂无通知,"No notification yet"
-收起悬浮,收起悬浮
-展开悬浮,展开悬浮
+收起悬浮,"Collapse floating"
+展开悬浮,"Expand floating"
 "模块 %{1} 加载失败：未找到 %{2}","Module %{1} failed to load: %{2} not found."
 "模块 %{1} 加载超时：%{2}","Module %{1} load timed out: %{2}"
 "模块 %{1} 加载失败：无法加载 %{2}","Module %{1} failed to load: unable to load %{2}"
@@ -27,41 +27,16 @@ framework,framework
 "按需加载 Dom 微核失败","On-demand loading of the DOM microkernel failed."
 延迟部件模块加载完成,"Delayed component module loading complete."
 模块,Module.
-近屏部件模块加载,近屏部件模块加载
+近屏部件模块加载,"Near-screen component module loading"
 部件属性模块加载,"Component attribute module loading."
 页面,Page
 立即加载,"Load immediately."
-近屏延迟,近屏延迟
+近屏延迟,"Near-screen latency"
 空闲延迟,"Idle delay."
 已跳过（已加载/加载中）,"Skipped (already loaded/loading)."
 声明延后,"Deferred declaration."
 时间,Time
 "本页 DOM 无 data-weline-load / data-weline-declare","This page's DOM does not contain the attributes ""data-weline-load"" or ""data-weline-declare""."
-全部商品,全部商品
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
-分类,分类
-"Page %{1} of %{2}","Page %{1} of %{2}"
-迷你购物车,迷你购物车
-注册,注册
-登录,登录
-"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
-"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
-搜索筛选,搜索筛选
-订单确认,订单确认
-订单提交成功！,订单提交成功！
-订单号：,订单号：
-查看订单,查看订单
-继续购物,继续购物
-抱歉，找不到您要的页面,抱歉，找不到您要的页面
-您访问的链接可能已失效，或该页面已被移除。,您访问的链接可能已失效，或该页面已被移除。
-请检查网址是否输入正确，或返回首页继续购物。,请检查网址是否输入正确，或返回首页继续购物。
-SORRY,SORRY
-前往首页继续购物,前往首页继续购物
-返回上一页,返回上一页
-推荐产品,推荐产品
-Pagination,Pagination
-Previous,Previous
-Next,Next
 "WLS 已启动","WLS is started"
 模板加载正常,"Template loads normally"
 网站维护中…,"The website is under maintenance..."
@@ -72,74 +47,101 @@ Next,Next
 切换,Toggle
 用户不存在，请先在系统中注册,"The user does not exist, please register in the system first"
 用户头像,"User Avatar"
-商品类型,商品类型
-属性集,属性集
-品牌,品牌
-型号,型号
-颜色,颜色
-尺码,尺码
-类型,类型
-存储容量,存储容量
-处理器,处理器
-电池容量,电池容量
-充电规格,充电规格
-网络制式,网络制式
-适用面积,适用面积
-滤芯类型,滤芯类型
-功率,功率
-噪音,噪音
-智能控制,智能控制
-连接方式,连接方式
-接口数量,接口数量
-"PD 供电","PD 供电"
-兼容设备,兼容设备
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
+搜索筛选,"Search Filters"
+登录,"Log in"
+抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
+您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
+请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
+SORRY,SORRY
+前往首页继续购物,"Go to the homepage to continue shopping"
+返回上一页,Back
+推荐产品,"Recommended Products"
+分类,Categories
+Pagination,Pagination
+Previous,Previous
+"Page %{1} of %{2}","Page %{1} of %{2}"
+Next,Next
+注册,Register
+订单确认,"Confirm order"
+订单提交成功！,"Order submitted successfully!"
+订单号：,"Order number:"
+查看订单,"View Orders"
+继续购物,"Continue Shopping"
+迷你购物车,"Mini cart"
+"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
+"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
+全部商品,"Shop All"
+浏览当前网站已发布的商品，可按分类与价格筛选。,"You can browse the products currently listed on the website and filter them by category and price."
+商品类型,"Product Type"
+属性集,"Attribute set"
+品牌,Brand
+型号,Model
+颜色,Color
+尺码,Size
+类型,Type
+存储容量,"Storage capacity"
+处理器,Processor
+电池容量,"Battery capacity"
+充电规格,"Charging specifications."
+网络制式,"Network standard."
+适用面积,"Applicable area"
+滤芯类型,"Filter element type."
+功率,Power
+噪音,Noise
+智能控制,"Intelligent control"
+连接方式,"Connection methods."
+接口数量,"Number of interfaces"
+"PD 供电","PD power supply"
+兼容设备,"Compatible devices"
 DPI,DPI
-续航时间,续航时间
-吸力,吸力
-重量,重量
-容量,容量
-香型,香型
-材质,材质
-尺寸,尺寸
-"甲醛 CADR","甲醛 CADR"
-开锁方式,开锁方式
-配件,配件
-适用面料,适用面料
-保质期,保质期
-保养说明,保养说明
-质保(月),质保(月)
-系列,系列
-发动机,发动机
-排量,排量
-最大功率,最大功率
-最大扭矩,最大扭矩
-座高,座高
-离地间隙,离地间隙
-油箱容量,油箱容量
-整备质量,整备质量
-轮胎,轮胎
-按项目确认库存,按项目确认库存
-"仅剩 %{1} 件","仅剩 %{1} 件"
-有货,有货
-暂时缺货,暂时缺货
-"查看商品视频 %{1}","查看商品视频 %{1}"
-"查看商品图片 %{1}","查看商品图片 %{1}"
-"平均 %{1} 星","平均 %{1} 星"
-"%{1} 条评价","%{1} 条评价"
-暂不可购买,暂不可购买
-商品库存不足,商品库存不足
-加入收藏,加入收藏
-已收藏,已收藏
-暂不可售,暂不可售
-规格,规格
-选择图片或视频,选择图片或视频
-查看商品视频,查看商品视频
-查看商品图片,查看商品图片
-下单前请联系客服核实所选款式及目的地的预计发货与运输时间,下单前请联系客服核实所选款式及目的地的预计发货与运输时间
-当前规格暂不可售,当前规格暂不可售
-请填写邮箱或手机号,请填写邮箱或手机号
-提交失败，请稍后重试。,提交失败，请稍后重试。
-提交成功，我们会尽快联系您。,提交成功，我们会尽快联系您。
+续航时间,"Battery life."
+吸力,Suction.
+重量,Weight
+容量,Capacity
+香型,Fragrance
+材质,Material
+尺寸,Size
+"甲醛 CADR","Formaldehyde CADR"
+开锁方式,"Unlocking method."
+配件,Accessory
+适用面料,"Applicable fabrics."
+保质期,"Expiration date"
+保养说明,"Maintenance instructions."
+质保(月),"Warranty (months)"
+系列,Series
+发动机,Engine
+排量,Displacement
+最大功率,"Max power"
+最大扭矩,"Max torque"
+座高,"Seat height"
+离地间隙,"Ground clearance"
+油箱容量,"Fuel tank capacity"
+整备质量,"Curb weight"
+轮胎,Tire
+按项目确认库存,"Stock confirmed per project"
+"仅剩 %{1} 件","Only %{1} left in stock"
+有货,"In stock"
+暂时缺货,"Temporarily out of stock"
+"查看商品视频 %{1}","View product video %{1}"
+"查看商品图片 %{1}","View product image %{1}"
+"平均 %{1} 星","Average %{1} stars"
+"%{1} 条评价","%{1} ratings"
+暂不可购买,"Not currently available for purchase."
+商品库存不足,"Out of stock"
+加入收藏,"Add to favorites"
+已收藏,"Added to favorites"
+暂不可售,"Not for sale"
+规格,Specification
+选择图片或视频,"Choose image or video"
+查看商品视频,"View product video"
+查看商品图片,"View product images"
+下单前请联系客服核实所选款式及目的地的预计发货与运输时间,"Before ordering, contact us to confirm estimated dispatch and transit times for your chosen style and destination"
+当前规格暂不可售,"This option is currently unavailable"
+请填写邮箱或手机号,"Please provide an email or phone number"
+提交失败，请稍后重试。,"Submission failed. Please try again later."
+提交成功，我们会尽快联系您。,"Submission successful. We will contact you as soon as possible."
 关闭,closure
 确定,Sure
 取消,Cancel

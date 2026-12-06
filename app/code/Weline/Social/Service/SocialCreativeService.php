@@ -10,7 +10,13 @@ use Weline\Social\Model\SocialCreativeDraft;
 
 class SocialCreativeService
 {
-    private const SCENARIO_CODE = 'media_publisher_creative_generation';
+    /**
+     * BUG-176（2026-11-29）：原场景码 media_publisher_creative_generation 从未登记
+     * 适配器，generate() 无 null 回退恒抛「场景适配器不存在」——真实模式 AI 生成
+     * 自上线全灭（fake_mode 吞异常走兜底文案掩盖了死因）。本服务 prompt 完全
+     * 自包含（平台名单+需求直写 prompt），输出自由文本无需后处理/参数校验，
+     * 适配器零增益——传 null 直通，模型走全局默认解析链。
+     */
     private ?AiRuntimeInterface $aiRuntime;
 
     public function __construct(
@@ -43,7 +49,7 @@ class SocialCreativeService
                 $content = $this->aiRuntime()->generate(
                     $this->buildPrompt($prompt, $platformCodes),
                     null,
-                    self::SCENARIO_CODE,
+                    null,
                     null,
                     ['platforms' => $platformCodes, 'fake_mode' => $fakeMode],
                     null,
@@ -53,6 +59,9 @@ class SocialCreativeService
                 if (!$fakeMode) {
                     throw $throwable;
                 }
+                // BUG-176：fake 模式吞异常走兜底文案可容忍，但病因必须留痕——
+                // 静默吞掉曾让「场景未登记」存活全周期不可见。
+                error_log('[SocialCreativeService::generateCreative] AI 生成失败转入兜底：' . $throwable->getMessage());
             }
         }
 

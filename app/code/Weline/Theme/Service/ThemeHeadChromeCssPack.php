@@ -1022,9 +1022,52 @@ final class ThemeHeadChromeCssPack
      */
     private function resolveLayoutType(array $options): string
     {
+        // D-FW-06b 取证（2026-11-28）：布控时记录各档命中值与 fiber/context/rid 身份，
+        // 用于判定钉粘连 / 跨 fiber 不可见 / 错值写入到底是哪条通道。
+        // 警钟规则：probeArmed/probeLog 必须经 method_exists 守卫通道——部署快照
+        // 上的 resolver 可能没有探针方法，裸调用是 Error 级 fatal（e554 实证）。
+        // 布控判定也在 probeEmit 内（未布控 = 一次静态缓存读 + is_file，零成本早退）。
+        $probe = [];
+        $emit = function (string $final, string $stage) use (&$probe): void {
+            self::probeEmit('layout_type_resolve', $probe + [
+                'final' => $final,
+                'stage' => $stage,
+                'rid' => (string)(\Weline\Framework\Runtime\RequestContext::getId() ?? ''),
+                'ctx' => \Weline\Framework\Context::getCurrent() ? \spl_object_id(\Weline\Framework\Context::getCurrent()) : 0,
+                'fiber' => \Fiber::getCurrent() ? \spl_object_id(\Fiber::getCurrent()) : 'main',
+                'meta' => (string)(\Weline\Framework\Context::getCurrent()?->get('meta.type', '') ?? ''),
+                'uri' => (string)(\w_env('request.uri', '') ?? ''),
+            ]);
+        };
         $fromOpt = trim((string)($options['layout_type'] ?? ''));
         if ($fromOpt !== '') {
+            $emit($fromOpt, 'option');
             return $fromOpt;
+        }
+        // D-FW-06（2026-11-27）：RequestContext 固化身份优先于 Template 数据。
+        // 固化管线（SolidifiedControllerTemplateResolver）在页面服务入口就把
+        // layoutType.layoutOption 钉进 theme.current_layout_name——这是 widget/
+        // 局部渲染链里唯一可靠的 layoutType 事实源：Template 数据三键由
+        // ControllerFetchFileBefore 在整页 controller 管线写入，局部链绕开该
+        // 管线恒为空，URI 推断在 SSR/fragment 上下文不稳（实测 PDP/checkout/
+        // account layouts.* 叶子恒不命中只发 common，homepage 侥幸命中）。
+        try {
+            $pinned = trim((string)\Weline\Framework\Runtime\RequestContext::get(
+                \Weline\Widget\Cache\WidgetOutputCache::REQUEST_LAYOUT_NAME_KEY,
+                '',
+            ));
+            $probe['pin'] = $pinned;
+            if ($pinned !== '') {
+                // 钉入形状为 {type}.{option}（SolidifiedControllerTemplateResolver）——
+                // 与 ControllerFetchFileBefore 写入 Template 的 layoutType 同构
+                // （其 232 行同样是 type+option 点串）。不拆 option：selectOverlayLeaves
+                // 的 overlayLayoutLookupKeys 本就按 精确→点基→路径前缀 分解查找，
+                // 整串喂入才能命中 layouts 里的 type.option 精确键，退回 type 基键
+                // 也天然覆盖——拆串反而丢掉精确档。
+                $emit($pinned, 'pin');
+                return $pinned;
+            }
+        } catch (\Throwable) {
         }
         $fromTpl = '';
         try {
@@ -1040,7 +1083,9 @@ final class ThemeHeadChromeCssPack
             }
         } catch (\Throwable) {
         }
+        $probe['tpl'] = $fromTpl;
         if ($fromTpl !== '') {
+            $emit($fromTpl, 'template');
             return $fromTpl;
         }
         try {
@@ -1055,19 +1100,24 @@ final class ThemeHeadChromeCssPack
                 $request = null;
             }
             $resolved = trim($resolver->resolveLayoutType(null, null, $request, ''));
+            $probe['resolver'] = $resolved;
             if ($resolved !== '') {
+                $emit($resolved, 'resolver');
                 return $resolved;
             }
             $uri = (string)(\w_env('request.uri', '') ?? '');
             if ($uri !== '') {
                 $fromUri = trim($resolver->resolveLayoutTypeFromUri($uri, ''));
+                $probe['uri_inference'] = $fromUri;
                 if ($fromUri !== '') {
+                    $emit($fromUri, 'uri');
                     return $fromUri;
                 }
             }
         } catch (\Throwable) {
         }
 
+        $emit('', 'empty');
         return '';
     }
 
@@ -1288,6 +1338,43 @@ final class ThemeHeadChromeCssPack
             return $resolved instanceof WelineTheme && (int)$resolved->getId() > 0 ? $resolved : null;
         } catch (\Throwable) {
             return null;
+        }
+    }
+
+    /**
+     * 部署快照漂移守卫（2026-11-28 生产实证 e554 全站 500，D-FW-06b 警钟规则）：
+     * probeArmed/probeLog 是 ThemeDirectoryResolver 的后加取证方法，部署快照上
+     * 的 resolver 可能没有它们——裸调用是 Error 级 fatal，且本类在每请求 head
+     * 资产链执行。方法缺失/判定异常即静默跳过；判定结果进程内缓存一次。
+     */
+    private static function probesAvailable(): bool
+    {
+        static $available = null;
+        if ($available === null) {
+            try {
+                $available = \method_exists(ThemeDirectoryResolver::class, 'probeArmed')
+                    && \method_exists(ThemeDirectoryResolver::class, 'probeLog');
+            } catch (\Throwable) {
+                $available = false;
+            }
+        }
+
+        return $available;
+    }
+
+    /**
+     * 取证探针发射通道：方法缺失或未布控即静默，发射本体整体 try/catch——
+     * 探针是纯取证设施，在结构上绝不允许弄坏请求。
+     * （probeArmed 本体是 method_exists 守卫后的 is_file 静态缓存读，零成本。）
+     */
+    private static function probeEmit(string $event, array $data): void
+    {
+        try {
+            if (!self::probesAvailable() || !ThemeDirectoryResolver::probeArmed()) {
+                return;
+            }
+            ThemeDirectoryResolver::probeLog($event, $data);
+        } catch (\Throwable) {
         }
     }
 }

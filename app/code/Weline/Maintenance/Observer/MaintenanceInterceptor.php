@@ -14,7 +14,7 @@ declare(strict_types=1);
  * 维护模式拦截器：
  * - 监听 Weline_Framework::App::pre_route_gate 事件（最早时机）
  * - 此时 URL 未解析，无数据库连接，无第三方服务请求
- * - 从 generated/language 读取翻译，不依赖数据库
+ * - 从 generated/language 区袋读取翻译，不依赖数据库
  * - 在 pub/errors/maintenance/ 下生成静态文件，可被 nginx 直接返回
  */
 
@@ -45,7 +45,7 @@ use Weline\Maintenance\Service\WaitGiftService;
  * 
  * 性能优化：
  * - 静态文件存储在 pub/errors/maintenance/ 目录，可被 nginx 直接返回
- * - 从 generated/language/{lang}.php 读取翻译，无数据库依赖
+ * - 从 generated/language/{lang}.{shared|frontend|backend}.php 区袋读取翻译，无数据库依赖
  * - 静态文件存在时直接 readfile() 返回
  */
 class MaintenanceInterceptor implements \Weline\Framework\Event\ObserverInterface

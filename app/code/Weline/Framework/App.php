@@ -1362,8 +1362,11 @@ class App
         if (!defined('PHP_CS')) {
             define('PHP_CS', w_array_get($config, 'dev.php_cs', false));
         };
-        //报告错误
-        DEBUG ? error_reporting(E_ALL) : error_reporting(0);
+        //报告错误：生产也必须记录 warning/error（display_errors 已在下方单独关闭），
+        //只降噪 notice/deprecated，不再整体静音——否则排障时日志里什么都没有。
+        error_reporting(DEBUG
+            ? E_ALL
+            : (E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_NOTICE & ~E_USER_NOTICE));
 
         // 根据调试模式设置PHP错误显示
         if (DEBUG) {

@@ -5,11 +5,6 @@
 万能促销运营,"Universal Promotion Desk"
 "读取促销运营台快照与 campaign run 状态。","Read promotion desk snapshot and campaign run status."
 "促销活动 sitemap URL 提供器","Promo campaign sitemap URL provider"
-促销运营,促销运营
-促销运营台,促销运营台
-活动主题,"Activity Theme"
-复查促销运营台,复查促销运营台
-促销运营台已挂接,促销运营台已挂接
 活动页商品列表前,"Before campaign product list"
 在活动页商品列表渲染前输出轻量扩展内容，适合提示、活动说明或筛选入口。,"Emit light extensions before campaign product list render—tips, campaign notes, or filter entry."
 活动页商品列表后,"After campaign product list"
@@ -22,6 +17,7 @@
 "存在交叉 SKU，请确认后保存。","Overlapping SKUs exist; confirm then save."
 保存失败。,"Save failed."
 活动主题已保存。可点击各字段旁的「多语言」补全其它语言文案。,"Theme saved. Click Multilingual beside each field to fill other locales."
+活动主题,"Activity Theme"
 "mdi mdi-palette-outline","mdi mdi-palette-outline"
 管理前台活动主题、范围与多语言文案,"Manage storefront campaign themes, scopes, and multilingual copy"
 查看活动主题,"View campaign theme"
@@ -37,28 +33,12 @@
 预览条件选品,"Preview conditional selection"
 "mdi mdi-table-eye","mdi mdi-table-eye"
 按筛选规则预览活动命中商品,"Preview campaign hit products by filter rules"
-抱歉，找不到您要的页面,抱歉，找不到您要的页面
-您访问的链接可能已失效，或该页面已被移除。,您访问的链接可能已失效，或该页面已被移除。
-请检查网址是否输入正确，或返回首页继续购物。,请检查网址是否输入正确，或返回首页继续购物。
-SORRY,SORRY
-前往首页继续购物,前往首页继续购物
-返回上一页,返回上一页
-推荐产品,推荐产品
-分类,分类
-"Page %{1} of %{2}","Page %{1} of %{2}"
-登录,登录
-注册,注册
-全部商品,全部商品
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
-迷你购物车,迷你购物车
-促销活动,Promotions
-浏览活动商品，进入商品详情、购物车与结账路径。本页不展示虚假折扣，只承接真实可售商品。,"Browse campaign pieces and continue into product detail, cart and checkout. This page never invents fake discounts — only real sellable products."
-打开,Explore
 时令新章,"Seasonal new arrivals"
 新的活动正在筹备,"New activities are being prepared"
 当前没有可展示的限时活动。您仍可浏览在售商品、配饰与本季新作；活动上线后会在此处集中呈现。,"No limited-time campaigns to show right now. You can still browse products, accessories, and this season’s new pieces; campaigns will appear here when live."
 浏览全部商品,"Shop All"
 查看购物帮助,"View shopping help"
+促销活动,Promotions
 浏览活动商品,"Shop campaign pieces"
 匹配商品,"Matching products"
 活动入口,"Campaign collections"
@@ -67,6 +47,8 @@ SORRY,SORRY
 暂无活动商品,"No campaign products yet"
 当前视图没有可展示商品，请稍后再试或从商品列表继续购物。,"There are no products in this collection right now. Try again later or continue from the catalog."
 浏览商品,"Browse products"
+浏览活动商品，进入商品详情、购物车与结账路径。本页不展示虚假折扣，只承接真实可售商品。,"Browse campaign pieces and continue into product detail, cart and checkout. This page never invents fake discounts — only real sellable products."
+打开,Explore
 营销活动运营台,"Campaign Operations Desk"
 把优惠规则、活动商品、投放入口、客服恢复和效果复盘放到同一条后台路径里。当前不伪装完整折扣引擎，先让店长知道活动上线前要核对什么、出问题找哪里、收班交接怎么写。,"Put offer rules, campaign products, spend entries, support recovery, and performance review on one admin path. This is not a full discount engine—help store managers know what to check before launch, where to go when issues hit, and how to write shift handoffs."
 前台活动页,"Storefront campaign page"
@@ -198,7 +180,7 @@ ID,ID
 活动结束时间必须晚于开始时间。,"Campaign end time must be after start time."
 今日特价,"Today's Deals"
 今日特价专场,"Today's Deals"
-从价格友好的配饰、发冠与日常常服单品开始，引导买家进入购物车和结账路径。,从价格友好的配饰、发冠与日常常服单品开始，引导买家进入购物车和结账路径。
+从价格友好的配饰、发冠与日常常服单品开始，引导买家进入购物车和结账路径。,"Start with affordable accessories, hair crowns, and everyday casual pieces to guide shoppers into cart and checkout."
 轻量搭配入口,"Everyday edit"
 看今日特价,"View today's deals"
 节令主题,"Festival edit"
@@ -326,15 +308,33 @@ ID,ID
 全部店铺,"All stores"
 全部渠道,"All channels"
 "活动主题 ResourceChange 缺少有效 id","Campaign theme ResourceChange missing valid id"
-收起悬浮,收起悬浮
-展开悬浮,展开悬浮
+促销运营,"Promotion Operations"
+促销运营台,"Promotion Operations Console"
+复查促销运营台,"Review Promotion Operations Console"
+促销运营台已挂接,"Promotion Operations Console has been connected"
+抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
+您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
+请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
+SORRY,SORRY
+前往首页继续购物,"Go to the homepage to continue shopping"
+返回上一页,Back
+推荐产品,"Recommended Products"
+分类,Categories
+"Page %{1} of %{2}","Page %{1} of %{2}"
+登录,"Log in"
+注册,Register
+全部商品,"Shop All"
+浏览当前网站已发布的商品，可按分类与价格筛选。,"You can browse the products currently listed on the website and filter them by category and price."
+迷你购物车,"Mini cart"
+收起悬浮,"Collapse floating"
+展开悬浮,"Expand floating"
 从价格友好的配饰、头饰与日常单品开始，引导买家进入购物车和结账路径。,"Begin with accessible accessories, headwear, and everyday pieces, then move smoothly into cart and checkout."
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
-小计,小计
-税费与运费将在结算时计算,税费与运费将在结算时计算
-去结算,去结算
-查看购物车,查看购物车
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
+小计,Subtotal
+税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
+去结算,"Proceed to Checkout"
+查看购物车,"View cart"
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
 今日精选,"Today's picks"
 今日搭配精选,"Today's edit"
 看今日精选,"View today's picks"

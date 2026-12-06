@@ -93,7 +93,7 @@
 收货地址组件加载失败，请稍后重试。,"Failed to load shipping address component; please try again later."
 收货地址已就绪,"Shipping address ready"
 配送国家已更新,"Shipping country updated"
-请修改收货地址,请修改收货地址
+请修改收货地址,"Please change the delivery address."
 配送地址已选择,"Shipping address selected"
 验证码校验失败，请重试。,"Captcha verification failed. Please try again."
 配送地址已保存,"Shipping address saved"
@@ -105,11 +105,11 @@
 所选配送方式不可用，请重新选择配送方式。,"The selected shipping method is unavailable. Please choose another shipping method."
 订单创建成功,"Order created successfully"
 结账类型与购物车不一致，请刷新后重试,"Checkout type does not match the cart. Please refresh and try again."
-无需配送,无需配送
-电子交付,电子交付
+无需配送,"No delivery required"
+电子交付,"Electronic delivery"
 免邮,"Free shipping"
-购物车已有其他发货国家的商品，请先结算或清空后再加,购物车已有其他发货国家的商品，请先结算或清空后再加
-"购物车商品发货国家为 %1，请将地址改回该国，或先结算/清空后再换地","购物车商品发货国家为 %1，请将地址改回该国，或先结算/清空后再换地"
+购物车已有其他发货国家的商品，请先结算或清空后再加,"Your cart already contains items with a different shipping country. Please check out or empty the cart before adding."
+"购物车商品发货国家为 %1，请将地址改回该国，或先结算/清空后再换地","The shipping country for cart items is %1. Please change the address back to that country, or check out/empty the cart before changing it."
 前台结账,"Storefront checkout"
 结账遗弃信号,"Checkout abandonment signal"
 "只读 quoted 结账会话事实，供营销挽回使用（无遗弃 TTL、无触达）。","Read-only quoted checkout session facts for marketing recovery (no abandonment TTL, no outreach)."
@@ -281,7 +281,7 @@ SKU,SKU
 确定取消,"Confirm cancellation"
 保留订单,"reserve order"
 取消订单失败，请稍后重试,"Failed to cancel order, please try again later"
-打开数字交付,打开数字交付
+打开数字交付,"Open Digital Delivery"
 优惠,Discount
 该支付此前已取消，无需再次操作。,"This payment was already cancelled. No further action is needed."
 本次支付未完成，订单尚未付款。可继续支付或稍后再试。,"This payment was not completed and the order is unpaid. You can continue to pay or try again later."
@@ -365,8 +365,6 @@ SKU,SKU
 该地区暂不支持配送,"Shipping is not available for this region"
 应付合计,"Total payable"
 取消,Cancel
-正在前往结账...,"Proceeding to checkout..."
-结账准备失败,"Checkout preparation failed"
 全部,All
 请输入订单号,"Please enter order number"
 搜索,Search
@@ -406,6 +404,8 @@ SKU,SKU
 定位完成，但当前未启用地址添加模块。,"Location completed"
 定位完成，已自动选择国家/省市区，请补全收货人信息并保存。,"Location applied. Country/region cascade selected. Please complete recipient details and save."
 自动定位失败，请手动选择国家并完善地址。,"Auto-detect failed. Please select a country and complete the address."
+正在前往结账...,"Proceeding to checkout..."
+结账准备失败,"Checkout preparation failed"
 立即结账,"Proceed to checkout"
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
 批发定金,"Wholesale deposit"
@@ -503,9 +503,9 @@ SKU,SKU
 报价令牌缺失,"Quote token missing"
 快捷支付下单失败,"Express checkout order failed"
 请在支付商窗口完成授权,"Please complete authorization in the payment provider window"
-快捷支付缺少商品信息,快捷支付缺少商品信息
-游客会话缺失，请刷新后重试,游客会话缺失，请刷新后重试
-无法加入当前商品,无法加入当前商品
+快捷支付缺少商品信息,"Quick payment is missing product information"
+游客会话缺失，请刷新后重试,"Guest session missing. Please refresh and try again."
+无法加入当前商品,"Unable to add current product"
 商品暂不可售,"Product temporarily unavailable"
 无法更新订单金额,"Unable to update order amount"
 无法定位支付交易上下文,"Unable to locate payment transaction context"
@@ -527,7 +527,7 @@ SKU,SKU
 "订单项 %{1} 暂不可售","Line item %{1} is currently unavailable for sale"
 收货地址不能为空,"Shipping address cannot be empty"
 混合业务订单,"Mixed business orders"
-"优惠券 (%1)","优惠券 (%1)"
+"优惠券 (%1)","Coupon (%1)"
 多个不能共同收取运费的法务主体，当前阶段禁止结账,"Multiple legal entities that cannot jointly collect freight are prohibited from settling accounts at this stage."
 匿名结账需要填写有效邮箱。,"Guest checkout requires a valid email address."
 结账行不能为空,"Checkout line cannot be empty"
@@ -580,16 +580,16 @@ SKU,SKU
 浏览全部路线,"Browse all routes"
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
-"继续 →","继续 →"
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
-迷你购物车,迷你购物车
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
-去结算,去结算
-本站暂不代收美国销售税,本站暂不代收美国销售税
-本站不另收目的地销售税,本站不另收目的地销售税
+"继续 →","Continue →"
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
+迷你购物车,"Mini cart"
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
+去结算,"Proceed to Checkout"
+本站暂不代收美国销售税,"This site does not currently collect US sales tax."
+本站不另收目的地销售税,"This site does not separately collect destination sales tax."
 关税与税费,"Duties & taxes"
 关税与税费（预估）,"Duties & taxes (estimate)"
-税费（预估）,税费（预估）
+税费（预估）,"Tax (estimated)"
 批发快捷支付请使用完整结账,"Wholesale express checkout requires full checkout"
 确认收货地址、配送方式和支付信息后即可提交订单。,"Review your shipping and payment details"
 本地测试支付,"Local test payment"

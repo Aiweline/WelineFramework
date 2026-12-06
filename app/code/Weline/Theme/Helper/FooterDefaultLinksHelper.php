@@ -254,6 +254,8 @@ final class FooterDefaultLinksHelper
             ['text' => '隐私声明', 'url' => '/policy/privacy', 'open_in_new' => false],
             ['text' => 'Cookie 政策', 'url' => '/policy/cookie', 'open_in_new' => false],
             ['text' => '无障碍声明', 'url' => '/policy/accessibility', 'open_in_new' => false],
+            // 跨境生死线：Size Guide 是欧美服饰电商 footer 标配，置于法律链接行最末位
+            ['text' => '尺码指南', 'url' => '/size-guide', 'open_in_new' => false],
         ];
     }
 

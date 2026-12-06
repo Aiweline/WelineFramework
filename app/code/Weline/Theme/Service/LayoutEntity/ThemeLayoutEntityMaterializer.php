@@ -367,6 +367,17 @@ final class ThemeLayoutEntityMaterializer
             return;
         }
         if ($originReal !== $expectedReal) {
+            // D-FW-02/03 取证捕获（常驻）：violation 本身就是 writer 活动的终局证据。
+            // probeLog 由 /tmp/dfw02-probe-armed 文件门控，未布控时零成本早退。
+            // D-FW-06b 警钟规则：经 method_exists 守卫的 probeEmit——快照缺探针
+            // 方法时裸调用是 Error 级 fatal，violation 本身必须仍按 RuntimeException 抛出。
+            self::probeEmit('VIOLATION', [
+                'label' => $label,
+                'theme_id' => (int)$theme->getId(),
+                'theme_path' => (string)$theme->getPath(),
+                'expected' => $expected,
+                'resolved' => $origin,
+            ]);
             throw new \RuntimeException(
                 'theme_layout_source_override_violation: ' . $label
                 . ' theme_id=' . (int)$theme->getId()
@@ -451,5 +462,31 @@ final class ThemeLayoutEntityMaterializer
             return '<?php ' . $comment . substr($source, 5);
         }
         return '<?php ' . $comment . ' ?>' . $source;
+    }
+
+    /**
+     * 部署快照漂移守卫（2026-11-28 生产实证 e554 全站 500，D-FW-06b 警钟规则）：
+     * probeLog 是 ThemeDirectoryResolver 的后加取证方法，部署快照上的 resolver
+     * 可能没有它——裸调用是 Error 级 fatal。方法缺失/判定异常即静默跳过，
+     * 发射本体整体 try/catch：探针是纯取证设施，绝不允许弄坏烘焙/请求。
+     */
+    private static function probeEmit(string $event, array $data): void
+    {
+        try {
+            static $available = null;
+            if ($available === null) {
+                try {
+                    $available = \method_exists(\Weline\Theme\Service\ThemeDirectoryResolver::class, 'probeArmed')
+                        && \method_exists(\Weline\Theme\Service\ThemeDirectoryResolver::class, 'probeLog');
+                } catch (\Throwable) {
+                    $available = false;
+                }
+            }
+            if (!$available) {
+                return;
+            }
+            \Weline\Theme\Service\ThemeDirectoryResolver::probeLog($event, $data);
+        } catch (\Throwable) {
+        }
     }
 }

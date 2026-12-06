@@ -1,0 +1,639 @@
+# 工作流树：站点每日自动运营（定时 · 默认 formal）
+id: site-daily-ops
+title: 站点每日自动运营（需求→5 博客→GSC/GA4→有据优化→需求复核）
+version: 1
+trigger: [运营某个站点, 运营某站, 自动运营, 每日运营, daily site ops]
+mode_default: formal
+owner: OPC
+entrypoint_skill: opc-site-autopilot
+site_playbook: "{local_path}/opc/playbooks/site-daily-ops.md"
+config: "{local_path}/opc/daily-ops/config.json"
+run_dir: "{local_path}/opc/dispatch/daily-ops-{yyyymmdd}/"
+report: "{local_path}/opc/reports/{yyyy-mm-dd}-daily-ops.md"
+notes: |
+  每日闭环，不替代周运营（weekly-ops）与产品分析（product-analysis）。
+  节点约定：kind=workflow_root 根；kind=stage 仅分组（无角色，展开 children）；
+  kind=step 单角色步骤；preflight 为开跑前置（依赖/监督/幂等）。
+  mode=simulate 或 authorization.daily_blog_publish=false：只产草稿+提案，禁发布/禁改站，
+  status.simulated=true、posts_published=0；不得写「已发布」。
+  formal 授权范围见 config.authorization：站内博客发布 + 有 gate pass 的内容级优化；
+  外部社媒/邮件/付费永不自动；app/code/** 交 R_obc_pm。
+
+preflight:
+  - id: deps
+    action: check_dependencies
+    args: {workflow: site-daily-ops, out: "{run_dir}/missing_dependencies.json"}
+    strict: true
+    on_missing_core: blocked_tickets_and_stop
+  - id: idempotency
+    action: check_status_json
+    path: "{run_dir}/status.json"
+    skip_when: "run_complete == true and force != true"
+  - id: intake
+    action: opc_task_intake
+    args:
+      ticket_id: T-daily-ops
+      supervise: true
+      interval_minutes: 5
+      optimize_scope: site
+      objective: "每日站点运营：5 个需求痛点 → 5 篇博客公开 → GSC/GA4 数据分析 → 有据优化 → 当日需求复核改站评估"
+      close_when: "status.json run_complete=true 且 99_daily-ops-report.md 存在（含 5 痛点/5 篇 URL 或 blocked 明因/数据/gate/改站评估）"
+      pause_during_runner: true   # 主 runner 运行期间 watch.paused=true，避免第二执行体并发
+
+tree:
+  id: SD_ROOT
+  title: 每日站点运营
+  kind: workflow_root
+  children:
+    - id: SD_P0_CONTEXT
+      title: 上下文与基线
+      kind: step
+      role: OPC
+      assist: [R0_context]
+      skills: [my-opc-os, opc-site-autopilot]
+      action: load_context
+      read:
+        - "{site_playbook}"
+        - "{config}"
+        - "skills/my-opc-os/references/supervisor-5min.md"
+        - "skills/my-opc-os/references/site-optimize-evidence-gate.md"
+        - "skills/my-opc-os/references/browser-chrome-devtools.md"
+        - "skills/my-opc-os/references/evidence-real-web.md"
+        - "skills/my-opc-os/references/site-persona.md"
+        - "{local_path}/opc/site-persona.md"   # 网站画像（无则先按模板生成，见 P0b）
+      produce: [status_json_skeleton]
+
+    # ---------------- P0f 同日社媒任务派发（独立工作流，不并入博客 P2） ----------------
+    - id: SD_P0F_SOCIAL_DISPATCH
+      title: 同日社媒任务派发（有授权才跑）
+      kind: step
+      role: OPC
+      depends_on: [SD_P0_CONTEXT]
+      action: dispatch_site_daily_social
+      read:
+        - "{config}"
+        - "~/OPC/sites/daily-social-schedules.json"
+        - "{local_path}/opc/daily-social/config.json"
+      when: "daily_social_config.authorization.daily_social_publish == true 且 registry 有本站条目"
+      else: "写 artifacts/social-skipped.json（reason=unauthorized|not_scheduled）并在报告 §Social 标明；不发布"
+      note: >
+        社媒是本日第二任务，不并入博客 P2；由 OPC 调 `site-daily-social`（角色 R_social_publish / 技能 ego-browser，ego 直接操作官方渠道）。
+        与本站 site-daily-ops 抢同一 ego 会话时必须错开时间；已发同题/同片不重复。
+      produce: [artifacts/social-dispatch.json]
+      hard: 只有 config.authorization.daily_social_publish === true 且 registry 有本站条目才派发；否则写 social-skipped.json 明因，禁顺带外发。
+
+    # ---------------- P0c 词库层：候选词（R6_seo） ----------------
+    - id: SD_P0C_KEYWORDS
+      title: 候选词池（content-plan.json 缺失或 >7 天 → probe/inventory/suggest 重建）
+      kind: step
+      role: R6_seo
+      skills: [seo-keyword-miner]
+      action: build_keyword_candidates
+      notes: >
+        统一词库层路径 = {local_path}/opc/seo/（契约 seo-keyword-miner/references/output-contract.md）。
+        新鲜（generated_at ≤7 天）就直接读，不重复抓；否则 probe → inventory → suggest 重建 candidates.json + seeds.json。
+        这一步只产「候选词」，不许打分排序（打分要靠 R_data 的真实指标）。
+      read:
+        - "{local_path}/opc/seo/content-plan.json"
+        - "{local_path}/opc/seo/seeds.json"
+      produce:
+        - "{local_path}/opc/seo/candidates.json"
+        - "{local_path}/opc/seo/seeds.json"
+        - "{local_path}/opc/seo/inventory.json"
+      hard: 候选词必须来自真实通道（autocomplete / SERP / GSC），禁止凭记忆列词；off_topic 噪声要标记。
+
+    # ---------------- P0d 指标层：数据分析师干活（R_data → R2 核数） ----------------
+    - id: SD_P0D_METRICS
+      title: 真实指标采集与核数（数据分析师出数：4 引擎补全 / Trends / Wikipedia / SERP 竞争 / GSC）
+      kind: step
+      role: R_data
+      assist: [R2_verify]
+      depends_on: [SD_P0C_KEYWORDS]
+      skills: [seo-keyword-miner, aarrr-website-metrics]
+      action: collect_real_metrics
+      notes: >
+        指标口径 = seo-keyword-miner/references/metrics-layer.md。免费通道优先：
+        enrich（Google/Bing/YouTube/Amazon 补全 + Wikimedia 浏览量）→ 浏览器抓 Trends/SERP/GSC → metrics-ingest。
+        拿不到 GSC 就明写「无自有站实测数据」；绝对搜索量/难度拿不到一律 null + Unknown。
+      read:
+        - "{local_path}/opc/seo/candidates.json"
+      produce:
+        - "{local_path}/opc/seo/evidence/metrics.json"
+        - "{local_path}/opc/seo/evidence/metrics-browser.json"
+      hard: >
+        每个数字必须带 source + observed_at；禁止把 Trends 指数当搜索量；
+        交付必须写 data_coverage（有实测词数/总词数）；R2_verify 抽核 3 条（来源可回查才算 pass）；
+        【趋势新词发现 · 2026-12-04 起】autocomplete 原始响应全量落盘 artifacts/autocomplete-raw-<date>.json，
+        与上一期快照 diff 提取 new_words（新出现的建议词=需求演化信号），
+        连同种子词 rising/evergreen/declining 三分法判定写入 artifacts/trend-check.json（sop-four-phase P2）。
+
+    # ---------------- P0e 词表与布局：SEO 用数据排产（R6_seo） ----------------
+    - id: SD_P0E_PLAN
+      title: 词表与文章布局（brief：价值打分 → keywords.json + content-plan.json）
+      kind: step
+      role: R6_seo
+      depends_on: [SD_P0D_METRICS]
+      skills: [seo-keyword-miner, seo-verifier]
+      action: build_keyword_plan
+      notes: >
+        brief 用 metrics.json 的 demand/competition 打分；band=low-demand 的词不进布局；
+        无指标词标 data_gap，不许排在 quick-win 前面。
+      read:
+        - "{local_path}/opc/seo/evidence/metrics.json"
+        - "{local_path}/opc/seo/inventory.json"
+      produce:
+        - "{local_path}/opc/seo/keywords.json"
+        - "{local_path}/opc/seo/content-plan.json"
+        - "{local_path}/opc/seo/content-plan.md"
+      hard: >
+        排产选题只能来自 content-plan.json.articles[]（一页一主词）；
+        articles[].primary_keyword 为空的选题不许进 P2 写作；
+        发布后必须跑 seo-verifier 的 verify_keyword_coverage.py 并落 evidence/seo_keyword_coverage.json。
+
+    # ---------------- P0b 网站画像（缺失才生成） ----------------
+    - id: SD_P0B_PERSONA
+      title: 网站画像（site-persona 缺失或过期 >30 天才执行）
+      kind: step
+      when: "site-persona.md 缺失 或 as_of 距今 >30 天"
+      children:
+        - id: SD_P0B_STRUCTURE
+          role: R2_verify
+          skills: [firecrawl-map, firecrawl-scrape]
+          action: capture_site_structure
+          real_web_required: true
+          produce: [artifacts/persona-structure.json]
+          hard: sitemap + firecrawl-map + 样例页实抓；URL 结构/页面类型计数禁止凭记忆
+        - id: SD_P0B_AUDIT
+          role: R6_seo
+          skills: [seo-onpage-doctor, seo-technical-doctor, seo-keyword-miner]
+          action: audit_structure_defects
+          input: [artifacts/persona-structure.json]
+          produce: [artifacts/persona-audit.json]
+          hard: 检查清单 = 抓取/索引（canonical·sitemap·孤岛页）+ 结构化数据（Article/FAQPage/Trip schema）
+                + GEO（llms.txt、AI 引用友好形态）+ UGC 载体（Traveler Q&A/评论）+ 内链骨架；逐项带 URL 证据
+        - id: SD_P0B_WRITE
+          role: OPC
+          action: write_site_persona
+          depends_on: [SD_P0B_STRUCTURE, SD_P0B_AUDIT]
+          input: [artifacts/persona-structure.json, artifacts/persona-audit.json, "{config}"]
+          produce: ["{local_path}/opc/site-persona.md"]
+          hard: 按 references/site-persona.md 模板逐节填；§1/§2/§5/§7/§8 从站柜与 config 提炼；
+                §4 缺陷基线引用审计 run_id；写 as_of
+
+    # ---------------- P1 需求挖掘（三路输入：结构缺陷 + 官方数据 + 社媒画像） ----------------
+    - id: SD_P1_DEMAND
+      title: 需求挖掘（恰好 5 个用户痛点）
+      kind: stage
+      notes: >
+        三路输入缺一注明：A) 结构/缺陷基线（persona §4，结构问题直接成选题）；
+        B) 官方工具（GSC 长尾/低 CTR，通道可用才走）；C) 社媒画像痛点（对齐 persona §2/§7）。
+      children:
+        - id: SD_P1_GSC
+          role: R2_verify
+          action: browser_read_gsc_longtail
+          channel: user-chrome-devtools
+          when: "Chrome 通道可用（persona §6 状态非 blocked）"
+          windows: [28d_baseline]
+          produce: [evidence/gsc_longtail.json]
+          hard: "低 CTR 高曝光页 + 长尾词，带 retrieved_at；通道不可用 → evidence/gsc_longtail.json 写
+                status=blocked+reason，不阻塞 P1 其余两路"
+          not: [fabricate_metrics, new_debug_connection, bring_to_front, cookie_read]
+
+        - id: SD_P1_RESEARCH
+          role: R1_research
+          skills: [firecrawl-search, firecrawl-scrape, analyst-research]
+          action: real_web_research
+          real_web_required: true
+          input: ["{local_path}/opc/site-persona.md §7 挖掘锚点"]   # 社媒挖掘按画像对齐
+          produce: [evidence/offsite_signals.json]
+          hard: 信号必须带 persona 对齐标注（§2 哪个人群 / §5 哪个变现点）；与画像无关的泛讨论不收
+          not: [fabricate_market_data, use_memory_as_this_run]
+
+        - id: SD_P1_INVENTORY
+          role: R2_verify
+          skills: [firecrawl-map, firecrawl-scrape]
+          action: inventory_site_content
+          real_web_required: true
+          produce: [artifacts/content-inventory.json]
+          hard: URL + title + 类型 + retrieved_at；禁止凭记忆；P5 需求对比的唯一站内基线
+          not: [fabricate_inventory]
+
+        - id: SD_P1_SYNTH
+          role: R3_demand
+          skills: [content-strategist]
+          action: synthesize_pain_points
+          input: [evidence/offsite_signals.json, evidence/gsc_longtail.json, "{local_path}/opc/site-persona.md", sentiment_latest]
+          read:
+            - "{local_path}/opc/sentiment/ledger.md"          # 舆情台账（R_social_listen 产出）
+            - "{local_path}/opc/sentiment/{latest}/analysis.json"
+            - "{local_path}/opc/sentiment/{latest}/artifacts/handoff.md"
+          produce: [artifacts/pain-points.json]
+          hard: "恰好 5 个；每个含来源 URL + retrieved_at + 需求信号 + 站内缺口 + 博客选题 + AARRR 阶段
+                + 四路来源标注（A 结构缺陷 / B 官方工具 / C 社媒画像 / D 舆情信号）；舆情报告 ≤7 天才可引用，
+                超过 7 天或无报告 → 标注 sentiment=n/a 并照常按 A/B/C 选题，禁把旧舆情当本轮依据；
+                不足 5 个时按 C>D>B>A 优先补，结构缺陷类选题（A）计入但 ≤2 个，避免每日只修站不找需求"
+
+        - id: SD_P1_VERIFY
+          role: R2_verify
+          skills: [verifying]
+          action: verify_pain_point_evidence
+          depends_on: [SD_P1_SYNTH]
+          produce: [peer_models_verified.json, unverified_list.json]
+          fail_action: 退回 SD_P1_SYNTH 换题；仍不足 5 个 → blocked（禁凑数）
+
+        - id: SD_P1_SOCIAL_MINE
+          role: R3_demand
+          skills: [reddit, last30days]
+          action: mine_social_demand_keywords
+          input: ["{local_path}/opc/site-persona.md §7 挖掘锚点"]
+          produce: [artifacts/social-demand-keywords.json, artifacts/social-demand-report.md]
+          hard: "合同 references/social-demand-mining.md §1：≥50 个去重需求词；每条五证齐全
+                （keyword+source_url+逐字 quote+intent_type+persona）；负面信号词（scam/never arrived/
+                customs seized/no after-sales）是痛点金矿；维度覆盖矩阵（决策/对比/物流/关税合规/售后/
+                避坑/价格 MOQ/付款/市场适应）空格 ≤2；FB 群组抓不到正文记 access=blocked_partial 不硬闯登录；
+                缺 source_url/quote 的词作废，禁凑数"
+          not: [fabricate_keywords, use_memory_as_evidence]
+
+        - id: SD_P1_GAP
+          role: R6_seo
+          skills: [keyword-miner]
+          action: compare_social_words_vs_site_cloud
+          depends_on: [SD_P1_SOCIAL_MINE, SD_P1_INVENTORY]
+          input: [artifacts/social-demand-keywords.json, artifacts/content-inventory.json, "{local_path}/opc/seo/keywords.json", "{local_path}/opc/seo/content-plan.json"]
+          produce: [artifacts/gap-keywords.json]
+          hard: "合同 references/social-demand-mining.md §2：三层对比（L1 词库层/L2 内容云层已发布主词/
+                L3 排产层）→ missing 新写 / partial 补全或新写裁决（一页一主词）/ covered·scheduled 不写；
+                gap_score=heat×0.35+intent×0.35+trend+gap_type 排序；write_new 词集交给 P2 选题配比，
+                与 5 痛点选题去重合并（同需求合并不重复写）；
+                反凑数闸：全线 gap_score<2 或全撞内部竞争 → 当日转更新老文模式"
+          not: [skip_comparison_write_anyway]
+
+    # ---------------- P2 博客生产与发布 ----------------
+    - id: SD_P2_CONTENT
+      title: 5 篇博客生产与发布
+      kind: stage
+      notes: >
+        选题配比（专业原则：核心页做到行业第一 > 长尾灌量）：
+        ≥2 篇绑定 persona 核心目的地/变现词（核心目的地清单 = persona §3 + tier in [mid,premium]），
+        ≤2 篇长尾，1 篇转化型（对比/价格/流程，直连 pack 或询盘 CTA）。
+        转化链路未通（payment 未配/北极星为 0 期间）→ 每篇必须有
+        「捕获替代 CTA」：邮箱订阅锚点或询盘表单锚点，禁止只放浏览型内链。
+      children:
+        - id: SD_P2_TOPIC_RATIO
+          role: R3_demand
+          action: allocate_topic_ratio
+          depends_on: [SD_P1_VERIFY]
+          input: [artifacts/pain-points.json, "{local_path}/opc/site-persona.md §3"]
+          produce: [artifacts/topic-ratio.json]
+          hard: 5 篇逐篇标注 {core|longtail|conversion}；无 ratio 则退回 P1 重排
+
+        - id: SD_P2_WRITE
+          role: R7_content
+          skills: [seo-writer, copywriter]
+          action: write_posts
+          input: [artifacts/pain-points.json, artifacts/topic-ratio.json]
+          must_read: [app/code/Weline/Blog/doc/ai/skills/weline-blog-article/SKILL.md, dev/ai-command/blog/新建文章.md]
+          produce: [artifacts/posts-draft.json, "*-sources.md"]
+          hard: "每篇含一个转化/捕获锚点（询盘表单 / 邮箱订阅 / pack CTA 三选一，
+                转化链路未通时禁用购买型 CTA 文案）；core 篇须内链该目的地详情页与相关线路；
+                【E0 素材取证前置 · social-demand-mining §3】每篇开写前必须存在 artifacts/evidence-pack-<slug>.json，
+                四类取证（C1 统计数据官方源优先/C2 规格事实/C3 用户原话/C4 竞对实践）至少凑齐三类，
+                每条带 source_url+retrieved_at，L4 断言禁入正文，无 pack 不开写；
+                【E1 关键词布局饱和 · social-demand-mining §4】title 主词前置 / H1 唯一 /
+                首段 answer-first 主词前置 / H2×4-7 每个覆盖一个次词 / 正文 8-15 次词簇自然分布
+                （主词密度 0.5-1.5%，超 2% stuffing 返工）/ FAQ 3-5 条用社媒原话改写疑问句 /
+                同簇 gap 词 ≥60% 在文内有承接"
+          not: [thin_content, ai_watermark, duplicate_images, unsourced_claims, write_without_evidence_pack, keyword_stuffing]
+
+        - id: SD_P2_REVIEW
+          role: R2_verify
+          skills: [verifying]
+          action: review_posts_quality
+          depends_on: [SD_P2_WRITE]
+          produce: [unverified_list.json]
+
+        - id: SD_P2_PUBLISH
+          role: R7_content
+          action: publish_and_verify
+          depends_on: [SD_P2_REVIEW]
+          adapter: from_config_publish_adapter
+          actions: [weline_blog_admin_service|wordpress_rest|custom_playbook]
+          verify: public_url_200_visible_canonical
+          produce: [artifacts/posts-published.json]
+          fail_action: 单篇 blocked + 原因，其余继续
+
+    # ---------------- P3 官方数据复核与洞察（P1 已取长尾 → 此处取趋势面） ----------------
+    - id: SD_P3_ANALYTICS
+      title: GSC/GA4 数据检查（趋势面 + 洞察）
+      kind: stage
+      notes: >
+        P1 的 SD_P1_GSC 已取「长尾/低CTR」需求面；本阶段取趋势面（曝光/点击环比），
+        两份证据都要落盘；通道不可用全部 blocked，禁造数。
+      children:
+        - id: SD_P3_DEGRADE
+          role: OPC
+          action: decide_data_degradation
+          when: "P1_GSC 与本阶段通道均 blocked"
+          must:
+            - 启用替代数据源并按序尝试：Bing Webmaster（若在册）→ 站内搜索词日志 →
+              服务器 access log 路由会话数（R11_ops 有 SSH）→ Cloudflare Analytics
+            - 替代源写入 evidence/onsite_metrics.json 并标 source=degraded_{name}
+            - 连续 3 天全 blocked → status.data_degraded=true，当日只做
+              「结构缺陷类选题（A 路）+ UGC 收集」，暂停博客发布并如实报告用户
+          produce: [evidence/data_degradation.json]
+          hard: 禁止在无任何数据源时照常发布内容（stop-the-line）；禁造数
+
+        - id: SD_P3_GSC
+          role: R2_verify
+          action: browser_read_gsc
+          channel: user-chrome-devtools
+          windows: [yesterday_or_last_complete, 7d_vs_prev_7d, 28d_baseline]
+          produce: [evidence/onsite_metrics.json]
+          policy: browser-chrome-devtools.md
+          not: [fabricate_metrics, new_debug_connection, bring_to_front, cookie_read]
+
+        - id: SD_P3_GA4
+          role: R2_verify
+          action: browser_read_ga4
+          channel: user-chrome-devtools
+          produce: [evidence/ga4_metrics.json]
+          not: [fabricate_metrics]
+
+        - id: SD_P3_INSIGHTS
+          role: R6_seo
+          skills: [seo-site-profiler, seo-keyword-miner, seo-onpage-doctor]
+          action: derive_insights
+          input: [evidence/onsite_metrics.json, evidence/ga4_metrics.json, artifacts/pain-points.json,
+                  artifacts/index-coverage.json, artifacts/schema-coverage.json]
+          produce: [artifacts/insights.json]
+          empty_result_allowed: true   # 允许「本轮无启发」，禁止为改而改
+          hard: 洞察必须覆盖三个健康度指标（每周至少各一次）：
+                ①索引覆盖率（sitemap 收录/真实页面比，抽查 10 个未收录 URL 判因）
+                ②schema 覆盖率（目的地页 TouristDestination/FAQPage/BreadcrumbList 有无）
+                ③转化端健康（pack 页 CTA→checkout 可达性 + 询盘表单提交通路）
+
+        - id: SD_P3_INDEX_COVERAGE
+          role: R6_seo
+          skills: [firecrawl-scrape, verifying]
+          action: audit_index_coverage
+          real_web_required: true
+          produce: [artifacts/index-coverage.json, artifacts/schema-coverage.json]
+          hard: 对照 sitemap 实抓 vs persona §3 数据计数；未收录 >20% 列为 P1 选题候选（A 路）；
+                目的地详情页 schema 缺失 >50% → 生成 R_obc_pm 工程需求包（模板级 schema 注入）
+
+    # ---------------- P3b 站长矩阵巡检 + 产研协同（sop-four-phase Monitor&Sync 实例化） ----------------
+    - id: SD_P3B_WEBMASTER_SYNC
+      title: 站长平台矩阵巡检与技术票闭环
+      kind: stage
+      notes: >
+        合同见 references/sop-four-phase.md §5。四件事：
+        ①M1-M4 巡检（GSC/Bing/Yandex/百度资产盘点、sitemap/robots、收录异常五分类、渲染/TTFB/canonical 抽查）
+        → artifacts/webmaster-matrix.json；
+        ②T1-T4 产研协同：技术侧异常汇成 artifacts/tech-tickets.json，对照 opc/tech/ledger.json 去重，
+        新开票写 opc/formal-changes/R_obc_pm_handoff-<run>.json，每轮回检已提交票的生产修复状态
+        （verified_closed / reopen / 超 14 天 escalation）；
+        ③Execute 发布后须有 artifacts/index-push.json（IndexNow/GSC/sitemap/百度主动推送回执，
+        无凭证平台写 no_credentials 进 §User actions，禁假装已推送）；
+        ④通道 blocked 降级链与 stop-the-line 纪律同 P3。
+      children:
+        - id: SD_P3B_MATRIX
+          role: R6_seo
+          skills: [seo-technical-doctor, verifying]
+          action: webmaster_matrix_audit
+          produce: [artifacts/webmaster-matrix.json]
+          hard: 收录异常必须五分类（crawled_not_indexed/discovered_not_indexed/duplicate/redirect_or_404/blocked_directive），
+                每类计数+样本；技术侧异常标 owner=tech，运营侧进 P4
+        - id: SD_P3B_TICKETS
+          role: OPC
+          action: sync_tech_tickets
+          depends_on: [SD_P3B_MATRIX]
+          read: ["{local_path}/opc/tech/ledger.json"]
+          produce: [artifacts/tech-tickets.json, "{local_path}/opc/tech/ledger.json"]
+          hard: 同根因合并不重复开票；修复回检必须生产 loopback 实测取证才许 verified_closed
+
+    # ---------------- P4 有据优化 ----------------
+    - id: SD_P4_OPTIMIZE
+      title: 有数据启发才优化
+      kind: stage
+      children:
+        - id: SD_P4_SITE_AUDIT
+          role: R5_site
+          skills: [website-audit, saas-landing-page]
+          action: landing_page_audit
+          when: "insights 涉及落地页/CRO/跳出"
+          input: [artifacts/insights.json, evidence/ga4_metrics.json]
+          produce: [artifacts/landing-audit.json]
+          optional: true
+
+        - id: SD_P4_RATIONALE
+          role: R6_seo
+          skills: [seo-keyword-miner, seo-onpage-doctor]
+          action: write_optimize_rationale
+          when: "artifacts/insights.json 非空"
+          produce: [evidence/optimize_rationale.md]
+          require_evidence_refs: true
+
+        - id: SD_P4_GATE
+          role: R_supervisor
+          skills: [verifying]
+          action: sign_evidence_gate
+          depends_on: [SD_P4_RATIONALE]
+          when: "artifacts/insights.json 非空 且 evidence/optimize_rationale.md 存在"
+          require: [artifacts/insights.json, evidence/optimize_rationale.md]
+          policy: site-optimize-evidence-gate.md
+          produce: [evidence/evidence_gate.json]
+          gate_values: [pass, fail]
+          not: [sign_pass_without_insight, sign_pass_without_rationale]
+
+        - id: SD_P4_EXEC
+          role: R6_seo
+          action: execute_allowed_optimizations
+          depends_on: [SD_P4_GATE]
+          when: "evidence_gate.verdict == pass 且 insights 非空 且 rationale 存在"
+          require: [evidence/evidence_gate.json, evidence/optimize_rationale.md, artifacts/insights.json]
+          allowed: content_level_only  # title/meta/H1/internal_links/faq/alt/summary
+          produce: ["formal-changes/{yyyy-mm-dd}.md"]
+          after: public_reverify_no_cache
+          blocked: [theme_redesign, code_change, production_deploy_without_decision]
+
+    # ---------------- P4b UGC 素材收集（社媒找案例补内容） ----------------
+    - id: SD_P4B_UGC
+      title: UGC 素材收集（R7_ugc · 每日轻量）
+      kind: stage
+      notes: >
+        用户第三层逻辑：利用社媒找 UGC 案例/素材，补站点 E-E-A-T。每日只做「轻量收集」，
+        完整聚合（抓取→审核→改写→发布版块）由独立回合按 dev/ai-command/blog/UGC问答聚合.md 跑。
+      children:
+        - id: SD_P4B_CANDIDATE
+          role: R7_ugc
+          skills: [reddit, firecrawl-scrape, verifying]
+          action: collect_ugc_candidates
+          input: ["{local_path}/opc/site-persona.md §7", artifacts/pain-points.json, artifacts/insights.json]
+          produce: [artifacts/ugc-candidates.json]
+          hard: ≥1 个候选目的地（GSC 低 CTR / 本日痛点高相关优先）+ ≤5 条瞥见的高互动讨论 URL
+                （带原帖 URL + upvotes + retrieved_at）；对齐 persona §2 人群
+          not: [fabricate_user_quotes, impersonate_site_users, strip_source_links]
+
+        - id: SD_P4B_QUEUE
+          role: OPC
+          action: enqueue_full_aggregation
+          depends_on: [SD_P4B_CANDIDATE]
+          produce: [artifacts/ugc-queue.json]
+          note: >
+            候选入队；是否开跑完整聚合（每目的地 20-40 分钟）= 独立决策：
+            用户点名「UGC问答 {目的地}」或 weekly-ops decision_gate 批准后才跑。
+
+        - id: SD_P4B_DISTRIBUTE
+          role: R7_ugc
+          action: prepare_distribution_pack
+          depends_on: [SD_P4B_CANDIDATE]
+          produce: [artifacts/ugc-distribution-pack.md]
+          hard: >
+            每周 ≥1 次：把本周已发布的 UGC 版块/对比文整理成「人工分发包」——
+            目标 subreddit/版块、建议回帖文案（真实口吻、带 disclosure）、原文链接。
+            只产出包，不自动外发（外发授权永不自动）；用户批准后人工贴。
+          not: [auto_post_external, astroturf_without_disclosure]
+
+    # ---------------- P4c 转化捕获（漏斗第一层 · 专业补丁） ----------------
+    - id: SD_P4C_CAPTCHA
+      title: 邮箱捕获与询盘通道（R8_growth）
+      kind: stage
+      notes: >
+        跨境内容站铁律：冷流量先收邮箱再卖。转化链路（支付）未通期间，
+        邮箱是唯一可积累的资产；询盘表单是唯一可测的转化事件。
+      children:
+        - id: SD_P4C_AUDIT
+          role: R8_growth
+          skills: [aarrr-website-metrics]
+          action: audit_capture_surfaces
+          input: [artifacts/insights.json, "{local_path}/opc/site-persona.md §5"]
+          produce: [artifacts/capture-audit.json]
+          hard: 盘点 4 类捕获面现状：①footer/博客尾 newsletter 锚点有无；
+                ②decision pack 免费样章换邮箱页有无；③询盘表单提交通路是否可达（实测 POST）；
+                ④每篇博客的捕获 CTA 落地情况（对应 P2 hard）。逐项 200/404 + URL 证据
+          not: [fabricate_conversion_data]
+
+        - id: SD_P4C_PROPOSAL
+          role: R8_growth
+          action: propose_capture_fixes
+          depends_on: [SD_P4C_AUDIT]
+          when: "capture-audit 有缺失项"
+          produce: [artifacts/capture-fix-proposals.json]
+          note: >
+            修复提案走 SD_P5 决策（内容级 OPC 直改 / 模板级 R_obc_pm）；
+            提案必须含「最小可行版本」（如先用 mailto+UTM 替代正式 ESP），
+            禁止以「要配 Mailchimp 太重」为由不做捕获。
+
+    # ---------------- P5 当日运营需求复核 ----------------
+    - id: SD_P5_RECHECK
+      title: 当日运营需求复核（需求 vs 站点 → 改站评估）
+      kind: stage
+      children:
+        - id: SD_P5_COMPARE
+          role: R3_demand
+          action: compare_demand_vs_site
+          input: [artifacts/pain-points.json, artifacts/content-inventory.json, evidence/onsite_metrics.json, evidence/ga4_metrics.json, "{local_path}/opc/site-persona.md"]
+          produce: [artifacts/change-proposals.json]
+          hard: 每条提案标注对齐 persona §2 人群与 §5 转化路径；无对齐的提案降级为 backlog
+
+        - id: SD_P5_DECIDE
+          role: R_decision
+          skills: [decision-playbook, monetization-strategy]
+          action: adjudicate_change_proposals
+          depends_on: [SD_P5_COMPARE]
+          produce: [decision_record.json]
+          verdicts: [approve, approve_with_conditions, need_more_data, reject]
+          require_data_refs: true
+
+        - id: SD_P5_EXEC
+          role: OPC
+          action: execute_approved_changes
+          depends_on: [SD_P5_DECIDE]
+          when: "verdict in [approve, approve_with_conditions] and evidence_gate.verdict == pass"
+          require_action_in_gate_allowed_actions: true
+          route:
+            content: opc_direct                 # 仅内容级（title/meta/H1/内链/FAQ/alt/摘要），须 gate pass
+            structure_theme: R_obc_pm_handoff    # 主题结构/模板/路由一律 R_obc_pm，OPC 不直接改
+            code: R_obc_pm_handoff
+          produce: ["formal-changes/{yyyy-mm-dd}.md", "{site_playbook} 追加改站记录"]
+          ship_and_accept: true
+
+        - id: SD_P5_TECH_HANDOFF
+          role: R_obc_pm
+          skills: [obc-project-manager]
+          action: tech_adjustment_handoff
+          when: "存在 code/structure 改动"
+          produce: [eng_handoff_package]
+          note: "OPC 不写 app/code/**；工程侧走 Team:项目经理: 双层验收"
+
+        - id: SD_P5_USER_ACTIONS
+          role: OPC
+          action: surface_user_action_items
+          depends_on: [SD_P5_DECIDE]
+          produce: [user-action-items.md, report §User actions]
+          hard: >
+            每轮收口前必须盘点「只有用户能做/该拍板的事」，逐条写入日报独立小节 §User actions，
+            并在对话里向用户显式提示（不是埋在报告角落）。典型项：
+            ①流程缺陷检出但属工程/账号域：支付网关未配、GSC 授权、GA4 事件埋点、
+            模板级 schema 注入（R_obc_pm 需求包已备好）——提示用户批准排期或亲自操作；
+            ②账号/凭证类：GSC API key、Chrome 授权一次、ESP 注册；
+            ③生意决策类：定价/打包调整、外发分发包批准。
+            每条格式：[谁做] 动作 — 为什么 — 预计耗时/影响。空则写「本轮无需用户动作」。
+          not: [bury_in_report, auto_execute_account_actions, silently_drop_engineering_gaps]
+
+    # ---------------- P6 监督与收口 ----------------
+    - id: SD_P6_CLOSE
+      title: 监督、交接与收口
+      kind: stage
+      children:
+        - id: SD_P6_SUPERVISE
+          role: R_supervisor
+          action: final_supervise
+          cadence_minutes: 5
+          policy: supervisor-5min.md
+          produce: [supervise/*.md, evidence/evidence_gate.json]
+
+        - id: SD_P6_TRACE
+          role: OPC
+          action: write_invocation_trace
+          produce: [02_invocation_trace.json]
+          hard: 每个角色必须有 subagent_id；缺失本轮作废
+
+        - id: SD_P6_REPORT
+          role: OPC
+          action: write_daily_report
+          policy: [report-money-front.md, tech-adjustment-gate.md, dataflow-contract.md]
+          produce: [99_daily-ops-report.md, status.json(run_complete=true)]
+          copy_to: "{report}"
+          hard: 日报必含 §User actions（来自 SD_P5_USER_ACTIONS）；收口时在对话里
+                向用户逐条显式提示「需要你做的事」，不得只埋报告
+
+        - id: SD_P6_ARCHIVE
+          role: R12_archive
+          skills: [archive]
+          action: archive_daily_run
+          depends_on: [SD_P6_REPORT]
+          produce: [opc/reports/archive-index append]
+          note: 把 5 痛点/5 篇 URL/数据/gate/改站记录归档，供下轮检索
+
+        - id: SD_P6_ACCEPT
+          role: R_obc_pm
+          skills: [obc-project-manager]
+          action: obc_accept
+          depends_on: [SD_P6_REPORT]
+          accept_when: "5 痛点有来源 + 5 篇公开 URL（或 blocked 明因）+ gate 有 verdict + 报告齐全"
+          produce: [obc_accept]
+          pass_status: closed
+          fail_status: open
+
+report_contract:
+  sections: [Money, Metrics_AARRR, Demand_5_pain_points, Sentiment, Posts_published, Index_push, Social_publish, GSC_GA4, Webmaster_matrix, Tech_tickets, Optimize_evidence, Optimize_actions, UGC_candidates, Capture_surfaces, Index_schema_health, Site_change_assessment, User_actions, Tech_adjustment, Dataflow, Blocked]
+  sop: references/sop-four-phase.md   # 四阶段强制工作流（Plan/Execute/Monitor&Sync/Optimize）合同；本 YAML 是其实例化
+  money_front: true
+  no_fabricated_metrics: true
+  tech_adjustment_explicit_none: true
+  demand_source_labels: [A_structure_defect, B_official_tool, C_social_persona, D_sentiment]   # 5 痛点逐条标注四路来源
+  sentiment_section: "§Sentiment 写：引用哪份舆情报告（日期）+ 本轮用到几条信号；无报告写 n/a（≤7 天窗口）"
+  persona_required: "{local_path}/opc/site-persona.md"   # 缺失时 P0b 先生成；报告中引用 as_of
+  stop_the_line: "所有数据源 blocked 连续 3 天 → 暂停发布（data_degraded），只做 A 路结构选题 + UGC 收集"
+  user_actions_mandatory: "§User actions 必须出现在日报并在对话中显式提示用户；仅当确实无项时写「本轮无需用户动作」"

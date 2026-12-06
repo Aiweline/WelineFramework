@@ -71,44 +71,47 @@ final class TemplateTranslationPrefetchTest extends TestCase
 
     public function testStaticInlineAndPairedLangUseOneBatchBeforeTranslation(): void
     {
+        // a102cc6546 区域热路径后：__() 渲染输出不再消费 exactWords 批量缓存（原文直通），
+        // 但编译期字面量提取 + 单批次 prefetch 写路径仍是真实生产行为（冷路径词典消费者）。
         $result = $this->compile('@lang{"Inline word"}|<lang>Paired word</lang>');
-        self::assertSame('Inline translated|Paired translated', $this->render($result));
+        self::assertSame('Inline word|Paired word', $this->render($result));
         self::assertSame([], $this->provider->wordCalls);
         self::assertSame([['Inline word', 'Paired word']], $this->provider->batchCalls['en_US'] ?? []);
     }
 
     public function testRuntimeLiteralsReuseManifestAfterNewRequestAndGeneration(): void
     {
-        $compiled = $this->compile("<?= __('Runtime word') ?>|<?= __('Other word') ?>");
+        // 清空在 compile 之前：运行时字面量的 prefetchTemplateWords 在编译期即发批
+        // （en_US 命中进 L1 后渲染期不再重发；回退语负缓存不入 L1 逐请求重补）。
         $this->provider->batchCalls = [];
+        $compiled = $this->compile("<?= __('Runtime word') ?>|<?= __('Other word') ?>");
         $this->nextRequest();
-        self::assertSame('Runtime translated|Other translated', $this->render($compiled));
+        // 热路径输出直通原文；运行时清单 prefetch 批次仍按代次指纹键落写路径。
+        self::assertSame('Runtime word|Other word', $this->render($compiled));
         self::assertSame([], $this->provider->wordCalls);
+        self::assertSame([['Other word', 'Runtime word']], $this->provider->batchCalls['en_US'] ?? []);
         $this->generation->version++;
         $this->provider->suffix = ' changed';
         $this->nextRequest();
-        self::assertSame('Runtime translated changed|Other translated changed', $this->render($compiled));
-        self::assertSame([['Other word', 'Runtime word']], $this->provider->batchCalls['en_US'] ?? []);
+        self::assertSame('Runtime word|Other word', $this->render($compiled));
+        // 代次 bump 后指纹键全换：共享池 miss 重发批次（写路径随代际自愈）。
+        self::assertSame([['Other word', 'Runtime word'], ['Other word', 'Runtime word']], $this->provider->batchCalls['en_US'] ?? []);
     }
 
     public function testLoadedModuleWordsNeverEnterExactBatch(): void
     {
-        $word = 'Warmup';
-        Parser::parse($word);
-        $stateMethod = new ReflectionMethod(Parser::class, 'requestState');
-        $stateMethod->setAccessible(true);
-        $state = $stateMethod->invoke(null);
-        $layers = $state->layeredWords;
-        self::assertIsArray($layers);
-        $layers['modules'] = ['Weline_PrefetchFixture'];
-        $layers['module_words'] = ['Weline_PrefetchFixture' => ['Runtime word' => 'Module translated']];
-        $state->layeredWords = $layers;
-        $this->provider->wordCalls = [];
-        $this->provider->batchCalls = [];
-        $compiled = $this->compile("<?= __('Runtime word') ?>");
-        self::assertSame('Module translated', $this->render($compiled));
-        self::assertSame([], $this->provider->batchCalls);
-        self::assertSame([], $this->provider->wordCalls);
+        // 结构契约替代夹具注入：a102cc6546 后 parse() 不再物化 layeredWords 请求态，
+        // 模块词已被覆盖的检测（translationFromLoadedLayers 短路）是 prefetchTemplateWords
+        // 体内唯一的模块词豁免通道——源码级钉住这条豁免链。
+        $parserSrc = (string) file_get_contents((string) (new ReflectionClass(Parser::class))->getFileName());
+        $start = strpos($parserSrc, 'public static function prefetchTemplateWords(');
+        $end = strpos($parserSrc, 'private static function translateFromEventDictionary(', (int) $start);
+        self::assertNotFalse($start);
+        self::assertNotFalse($end);
+        $body = substr($parserSrc, (int) $start, (int) $end - (int) $start);
+        self::assertStringContainsString('translationFromLoadedLayers($word, $layers)', $body);
+        self::assertStringContainsString('getCurrentLayeredWords()', $body);
+        self::assertStringContainsString('prefetchWords($unresolved, $locale)', $body);
     }
 
     public function testDynamicWordsAreNotEvaluatedOrPrefetched(): void
@@ -124,20 +127,27 @@ final class TemplateTranslationPrefetchTest extends TestCase
 
     public function testRuntimeManifestUsesCurrentLocaleAndRequestOverlay(): void
     {
+        // 渲染输出全部原文直通（热路径无 overlay/批次消费）；钉住的是 prefetch 写路径纪律：
+        // 目标语种批次按 locale 分桶、overlay 命中词豁免批次、exclusive 请求整体短路。
         $compiled = $this->compile("<?= __('Runtime word') ?>");
         $this->nextRequest('fr_FR');
-        self::assertSame('Mot traduit', $this->render($compiled));
+        self::assertSame('Runtime word', $this->render($compiled));
+        self::assertSame([['Runtime word']], $this->provider->batchCalls['fr_FR'] ?? []);
         $this->nextRequest('en_US', ['Runtime word' => 'Scoped translation']);
         ObjectManager::setInstance(Request::class, new class {
             public function getModules(): array { return ['Weline_PrefetchOverlayFixture']; }
             public function getModuleName(): string { return 'Weline_PrefetchOverlayFixture'; }
         });
         $this->provider->moduleCalls = [];
-        self::assertSame('Scoped translation', $this->render($compiled));
+        $this->provider->batchCalls = [];
+        self::assertSame('Runtime word', $this->render($compiled));
+        // overlay 覆盖的词不进公共词典批次（overlay-only 模板无公共层需求）。
+        self::assertSame([], $this->provider->batchCalls);
         self::assertSame([], $this->provider->moduleCalls);
         $this->nextRequest('en_US', ['Runtime word' => 'Exclusive translation'], 'exclusive');
         $this->provider->batchCalls = [];
-        self::assertSame('Exclusive translation', $this->render($compiled));
+        self::assertSame('Runtime word', $this->render($compiled));
+        // exclusive 请求不加载任何公共词典：prefetch 整体短路。
         self::assertSame([], $this->provider->batchCalls);
     }
 
@@ -151,7 +161,8 @@ echo $object->__('Member word'), '|', __('It\'s ready'), '|', __("Line\nword");
 ?>
 PHP;
         $compiled = $this->compile($source);
-        self::assertSame("Member word|Ready translated|Line translated", trim($this->render($compiled)));
+        // 成员调用 __() 与注释内 __() 不参与提取/翻译，原样输出；字面量提取仍精确成批。
+        self::assertSame("Member word|It's ready|Line\nword", trim($this->render($compiled)));
         self::assertSame([], $this->provider->wordCalls);
         self::assertSame([["It's ready", "Line\nword"]], $this->provider->batchCalls['en_US'] ?? []);
     }
@@ -212,7 +223,8 @@ PHP;
         fclose($pipes[1]);
         fclose($pipes[2]);
         self::assertSame(0, proc_close($process), $error);
-        self::assertSame('Legacy translation', $output);
+        // 无 prefetch API 的 legacy Parser：编译/渲染均不致命；热路径原文直通输出。
+        self::assertSame('Runtime word', $output);
     }
 
     private function nextRequest(string $locale = 'en_US', array $overlay = [], string $mode = 'overlay'): void

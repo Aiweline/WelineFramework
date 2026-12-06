@@ -104,6 +104,9 @@ class Order extends BackendPageController
         $scopeService = ObjectManager::getInstance(OrderObjectScopeService::class);
         $guard = $this->objectAuthorizationGuard();
         foreach ($candidates as $candidate) {
+            if (\is_array($candidate)) {
+                $candidate = new OrderModel($candidate);
+            }
             if (!$candidate instanceof OrderModel) {
                 continue;
             }

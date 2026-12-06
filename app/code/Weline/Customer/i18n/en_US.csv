@@ -267,6 +267,8 @@ lock,lock
 请准备好订单号、商品名称和问题说明，避免客服反复确认基础信息。,"Please prepare the order number, product name and problem description to avoid customer service repeatedly confirming basic information."
 售后资料,"After-sales information"
 退换货问题建议附上商品照片、包装照片和物流凭证，能减少处理等待。,"For returns and exchanges, it is recommended to attach photos of the product, packaging photos and logistics vouchers, which can reduce the wait for processing."
+留言咨询,"Leave a message"
+留下姓名、邮箱和问题描述，支持团队会尽快回复。,"Leave your name, email, and issue description; the support team will reply as soon as possible."
 联系方式,"Contact information"
 完成社媒登录,"Finish social sign-in"
 绑定已有账户,"Link existing account"
@@ -525,13 +527,13 @@ Session标识,"Session ID"
 欢迎回来,"Welcome back"
 "首次使用 %{1} 登录：可绑定已有账户，或新建账户并自动登录。","First-time %{1} sign-in: link an existing account, or create one and sign in automatically."
 "欢迎来到 DaoCharms","WELCOME TO DAOCHARMS"
-迷你购物车,迷你购物车
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
-小计,小计
+迷你购物车,"Mini cart"
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
+小计,Subtotal
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
-去结算,去结算
-查看购物车,查看购物车
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
+去结算,"Proceed to Checkout"
+查看购物车,"View cart"
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
 "按 kind 粗评是否命中分群（无 DB 分群表）","Coarse-check segment hit by kind (no DB segment table)"
 "无法连接 Google 或 Facebook 登录服务。请确认本机出站代理已启动，或在「顾客社媒登录 → 出站代理」填写可用代理。","Unable to reach Google or Facebook sign-in. Start your local outbound proxy, or set a working proxy under Customer social login → Outbound proxy."
 社媒登录暂时失败，请稍后重试。,"Social sign-in failed temporarily. Please try again."

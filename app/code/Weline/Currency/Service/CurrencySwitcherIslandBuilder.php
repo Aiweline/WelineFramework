@@ -10,10 +10,13 @@ use Weline\Currency\Data\CurrencyData;
 use Weline\Currency\Helper\CurrencyDisplayName;
 use Weline\Currency\Helper\CurrencySymbol;
 use Weline\Currency\Model\Currency\LocalDescription;
+use Weline\Framework\App\Env;
 use Weline\Framework\App\State;
 use Weline\Framework\Cache\CachePolicy;
 use Weline\Framework\Cache\Service\StorefrontScopeHotCache;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Phrase\DictionaryCacheNamespace;
+use Weline\Framework\Phrase\Parser;
 use Weline\Framework\Runtime\ProcessSharedInterface;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\I18n\Helper\SwitcherInstanceId;
@@ -36,6 +39,34 @@ final class CurrencySwitcherIslandBuilder implements ProcessSharedInterface
 
     private const SELECTOR_PAGE_SIZE = 50;
     private const BAG_VERSION = 1;
+
+    /**
+     * Chrome 壳文案键集合：一次批量预取/词典装载的完整清单。
+     * 与 stampIslandHtml / renderDialogColumnHtml 的消费点保持同步。
+     */
+    private const CHROME_SOURCES = [
+        '切换货币',
+        '货币选项',
+        '搜索货币',
+        '搜索货币、货币码、符号或翻译',
+        '无匹配货币',
+        '加载更多',
+    ];
+
+    /**
+     * Chrome 词典候选模块（按 WidgetI18n::PREFERRED_MODULES 的优先级顺序裁剪：
+     * 只保留实际携带这些键的两个模块）。键以 Weline_I18n 为全集出处，
+     * Weline_Theme 携带同义覆盖（Theme 在前保持解析优先级）。
+     */
+    private const CHROME_DICTIONARY_MODULES = [
+        'Weline_Theme',
+        'Weline_I18n',
+    ];
+
+    private const BAG_CHROME_DICTIONARY = 'currency.switcher_island.chrome_words';
+
+    /** @var array<string, array<string, array<string, string>>> locale => module => words */
+    private static array $chromeDictionaryCache = [];
 
     public function __construct(
         private readonly StorefrontScopeHotCache $hotCache,
@@ -414,12 +445,13 @@ final class CurrencySwitcherIslandBuilder implements ProcessSharedInterface
         $triggerLabel = $triggerSymbol !== '' ? $triggerSymbol : $current;
 
         $escape = static fn(mixed $value): string => \htmlspecialchars((string)$value, \ENT_QUOTES, 'UTF-8');
-        $i18n = static function (string $source): string {
-            if (\class_exists(\Weline\Theme\Api\I18n\WidgetTranslationInterface::class)) {
-                return ObjectManager::getInstance(\Weline\Theme\Api\I18n\WidgetTranslationInterface::class)->label($source);
-            }
-
-            return $source;
+        // Chrome 文案必须跟随显式 $locale（与 options bag 同一语言），不得读运行时环境：
+        // 旧实现走 WidgetTranslationInterface::label()（WidgetI18n 环境通道），
+        // WLS worker 内该通道的模块 CSV 解析静默落空 → /en_US/ 页面 chrome 全中文（实测）。
+        // 镜像 LanguageSwitcher::translateChrome 的显式 locale 词典架构（线上实证可用）。
+        $chromeLabels = self::chromeLabels($locale);
+        $i18n = static function (string $source) use ($chromeLabels): string {
+            return $chromeLabels[$source] ?? $source;
         };
 
         $menuId = SwitcherInstanceId::create('w-currency-switcher-menu');
@@ -498,6 +530,170 @@ final class CurrencySwitcherIslandBuilder implements ProcessSharedInterface
             . '</weline-chrome-island>';
 
         return $html;
+    }
+
+    /**
+     * 显式 locale 的 chrome 文案表（source => translation）。
+     *
+     * 三层解析（镜像 LanguageSwitcher::translateChrome 架构）：
+     * 1. 候选模块 CSV 直接读（Weline_Theme → Weline_I18n 优先级）——en/zh 全量键出处，
+     *    不依赖运行时环境（WLS worker 内 WidgetI18n 通道静默失灵的根因规避）；
+     * 2. 全局词典批量预取（Parser::prefetchWords）——CSV Git 瘦身 locale 或新增键的兜底；
+     * 3. 原样返回源串。
+     *
+     * @return array<string, string>
+     */
+    private static function chromeLabels(string $locale): array
+    {
+        $locale = \trim($locale) !== '' ? \trim($locale) : 'zh_Hans_CN';
+
+        // 批量预取先跑：无论 CSV 是否命中都补齐全局词典层（内部命中缓存后近似零成本）。
+        try {
+            Parser::prefetchWords(self::CHROME_SOURCES, $locale);
+        } catch (\Throwable) {
+        }
+
+        $labels = [];
+        foreach (self::CHROME_SOURCES as $source) {
+            $labels[$source] = self::translateChromeSource($source, $locale);
+        }
+
+        return $labels;
+    }
+
+    private static function translateChromeSource(string $source, string $locale): string
+    {
+        $source = \trim($source);
+        if ($source === '') {
+            return '';
+        }
+        $isZh = self::isChineseLocale($locale);
+
+        foreach (self::CHROME_DICTIONARY_MODULES as $moduleName) {
+            $words = self::moduleChromeDictionary($moduleName, $locale);
+            if (!isset($words[$source])) {
+                continue;
+            }
+            $value = \trim((string)$words[$source]);
+            if ($value === '') {
+                continue;
+            }
+            // 与 TranslationResolver::isUsableModuleTranslation 同语义：
+            // 非中文 locale 的「身份行」（de_DE 等瘦身 CSV 里 value==中文源串）
+            // 是未翻译占位，不得透出——继续走全局词典/英文转轴。
+            if ($value !== $source || $isZh || !self::containsCjk($source)) {
+                return $value;
+            }
+        }
+
+        // 全局词典预取层：同 locale 优先；非中文 locale 再用 en_US 转轴
+        //（德语用户看英文远好于看中文）；zh_CN 层对非中文 locale 无意义
+        //（身份即源串），对中文 locale 亦同 locale 已覆盖——不进候选。
+        $candidates = [$locale];
+        if (!$isZh && $locale !== 'en_US') {
+            $candidates[] = 'en_US';
+        }
+        try {
+            foreach (\array_unique($candidates) as $candidate) {
+                $prefetched = \trim((string)(Parser::getPrefetchedGlobalWord($candidate, $source) ?? ''));
+                if ($prefetched !== '' && ($prefetched !== $source || $isZh || !self::containsCjk($source))) {
+                    return $prefetched;
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return $source;
+    }
+
+    private static function isChineseLocale(string $localeCode): bool
+    {
+        return \str_starts_with(\strtolower(\str_replace('-', '_', $localeCode)), 'zh');
+    }
+
+    private static function containsCjk(string $text): bool
+    {
+        return \preg_match('/[\x{4e00}-\x{9fff}]/u', $text) === 1;
+    }
+
+    /**
+     * 单模块单 locale 的 chrome 词典（只装载 CHROME_SOURCES 涉及的行，不全量读 CSV）。
+     * 进程级缓存 + 词典命名空间指纹（global/i18n 失效即重建）。
+     *
+     * @return array<string, string>
+     */
+    private static function moduleChromeDictionary(string $moduleName, string $locale): array
+    {
+        $cacheKey = $moduleName . '|' . $locale;
+        $bag = &DictionaryCacheNamespace::processBag(
+            self::BAG_CHROME_DICTIONARY,
+            self::$chromeDictionaryCache,
+            256,
+            [$locale],
+        );
+        if (isset($bag[$cacheKey])) {
+            return (array)$bag[$cacheKey];
+        }
+
+        $words = [];
+        $csvFile = self::moduleI18nCsvPath($moduleName, $locale);
+        if ($csvFile !== '') {
+            $handle = @\fopen($csvFile, 'rb');
+            if ($handle !== false) {
+                try {
+                    $wanted = \array_fill_keys(self::CHROME_SOURCES, true);
+                    while (($row = \fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
+                        if (!isset($row[0], $row[1])) {
+                            continue;
+                        }
+                        $key = \trim((string)$row[0]);
+                        if (!isset($wanted[$key])) {
+                            continue;
+                        }
+                        $value = \trim((string)$row[1]);
+                        if ($value !== '') {
+                            $words[$key] = $value;
+                        }
+                    }
+                } finally {
+                    \fclose($handle);
+                }
+            }
+        }
+
+        return $bag[$cacheKey] = $words;
+    }
+
+    /**
+     * 模块 i18n CSV 的物理路径：首选 Env 模块注册表，worker 内注册表读不到时
+     * 按 app/code 约定路径兜底（两处都失败返回空串，调用方按无词典处理）。
+     */
+    private static function moduleI18nCsvPath(string $moduleName, string $locale): string
+    {
+        $basePath = '';
+        try {
+            $moduleInfo = Env::getInstance()->getModuleInfo($moduleName);
+            $basePath = \trim((string)(\is_array($moduleInfo) ? ($moduleInfo['base_path'] ?? '') : ''));
+        } catch (\Throwable) {
+            $basePath = '';
+        }
+
+        $candidates = [];
+        if ($basePath !== '') {
+            $candidates[] = \rtrim($basePath, '/\\') . '/i18n/' . $locale . '.csv';
+        }
+        // 约定兜底：Weline_Theme → app/code/Weline/Theme/i18n/<locale>.csv
+        $convention = \rtrim((string)BP, '/\\') . '/app/code/'
+            . \str_replace('_', '/', $moduleName) . '/i18n/' . $locale . '.csv';
+        $candidates[] = $convention;
+
+        foreach ($candidates as $candidate) {
+            if (\is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return '';
     }
 
     private function choiceAssetsHtml(): string
@@ -628,9 +824,9 @@ final class CurrencySwitcherIslandBuilder implements ProcessSharedInterface
         $rejected = $notice->rejectedCode();
         $uri = $this->visitorUri();
         $safe = static fn (string $value): string => \htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
-        $placeholder = \class_exists(\Weline\Theme\Api\I18n\WidgetTranslationInterface::class)
-            ? ObjectManager::getInstance(\Weline\Theme\Api\I18n\WidgetTranslationInterface::class)->label('搜索货币')
-            : (string) __('搜索货币');
+        // 与 stampIslandHtml 同一显式 locale 词典通道（环境通道在 WLS worker 内会静默失译）。
+        $chromeLabels = self::chromeLabels($locale);
+        $placeholder = (string)($chromeLabels['搜索货币'] ?? '搜索货币');
         $html = '<div class="w-currency-switcher" data-currency-switcher data-currency-surface="dialog">'
             . '<div class="w-currency-switcher__menu" role="menu" aria-label="' . $safe($placeholder) . '">'
             . '<div class="w-language-switcher__search-wrap">'

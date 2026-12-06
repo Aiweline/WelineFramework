@@ -1807,9 +1807,53 @@ class Partials extends Block
             return $snapshotIdentity;
         }
 
+        // D-FW-09（2026-11-28）：快照身份缺失/不属本主题时，**请求钉死的应用上下文**
+        // 才是 chrome 服役版本权威——它携带着 storefront 正在服役的
+        // versionOwnerScope/versionOwnerStoreMode/themeVersionId。use_original=true
+        // （固化门返回原模板）时没有布局快照，旧代码硬编码回退
+        // default.default.default 全域，跨 scope 拿错版本烘焙（生产实证 v3 代 v81）。
+        try {
+            $application = \Weline\Framework\Runtime\ThemeApplicationContext::current($area);
+            if ($application instanceof \Weline\Framework\Runtime\ThemeApplicationContext
+                && (int)$application->themeId === $themeId
+                && (int)$application->themeVersionId > 0
+                && \strtolower((string)$application->area) === \strtolower($area)
+                && \trim((string)$application->versionOwnerScope) !== ''
+            ) {
+                return ThemeVersionIdentity::fromArray([
+                    'theme_id' => $themeId,
+                    'canonical_scope' => \trim((string)$application->versionOwnerScope),
+                    'store_mode' => \trim((string)$application->versionOwnerStoreMode) !== ''
+                        ? \trim((string)$application->versionOwnerStoreMode)
+                        : 'normal',
+                    'area' => $area,
+                    'theme_version_id' => (int)$application->themeVersionId,
+                    'mode' => ThemeVersionIdentity::MODE_FORMAL,
+                    'content_revision' => \max(1, (int)$application->contentRevision),
+                ]);
+            }
+        } catch (\Throwable) {
+            // 应用上下文不可读时继续走快照 scope 回落。
+        }
+
         // Active theme differs from the layout owner: use its published version.
         $scope = $snapshotIdentity?->canonicalScope;
         $storeMode = $snapshotIdentity?->storeMode;
+        if (!\is_string($scope) || \trim($scope) === '' || !\is_string($storeMode) || \trim($storeMode) === '') {
+            // 快照缺失且无应用上下文：按当前请求服务 scope 解析（与
+            // ControllerFetchFileBefore 同源），最后才回落全域默认值。
+            try {
+                /** @var ThemeContextService $ctxService */
+                $ctxService = ObjectManager::getInstance(ThemeContextService::class);
+                $resolvedScope = \trim((string)$ctxService->resolveCurrentScope($area));
+                if ($resolvedScope !== '') {
+                    $scope = $resolvedScope;
+                    $storeMode = 'normal';
+                }
+            } catch (\Throwable) {
+                // keep empty → final default below
+            }
+        }
         if (!\is_string($scope) || \trim($scope) === '' || !\is_string($storeMode) || \trim($storeMode) === '') {
             $scope = 'default.default.default';
             $storeMode = 'normal';

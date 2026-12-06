@@ -277,4 +277,52 @@ class BackendUserConfig extends Model
         $this->forceCheck();
         return parent::save($data, $sequence);
     }
+
+    public function save_before(): void
+    {
+        parent::save_before();
+        $this->ensureSqliteSurrogateId();
+    }
+
+    /**
+     * SQLite 无法表达「非主键 AUTO_INCREMENT」：物理列保持 int NOT NULL 且无默认值
+     * （SchemaDiffEngine 按等价容忍该抑制），因此 sqlite 写入必须显式携带 id。
+     * 仅在数据未提供时补 MAX(id)+1，与 AUTO_INCREMENT 语义对齐；id 为遗留代理列，
+     * 无唯一约束，更新路径复用该值不影响 (user_id, key) 自然键。
+     */
+    private function ensureSqliteSurrogateId(): void
+    {
+        $current = $this->getData(self::schema_fields_ID);
+        if ($current !== null && $current !== '') {
+            return;
+        }
+        $next = $this->nextSqliteSurrogateId();
+        if ($next !== null) {
+            $this->setData(self::schema_fields_ID, $next);
+        }
+    }
+
+    /**
+     * SQLite 下为遗留代理列 id 生成下一个值；非 sqlite 返回 null（交给方言自增）。
+     * 供绕过 save() 的直接 insert 路径（BackendUserConfigStore）复用。
+     */
+    public function nextSqliteSurrogateId(): ?int
+    {
+        if (!$this->isSqliteConnection()) {
+            return null;
+        }
+        $probe = clone $this;
+        $probe->clearData();
+        $row = $probe->getQuery()->clearQuery()
+            ->fields([self::schema_fields_ID . '_next' => 'MAX(' . self::schema_fields_ID . ')'])
+            ->find()
+            ->fetchArray();
+        return (int)($row[self::schema_fields_ID . '_next'] ?? 0) + 1;
+    }
+
+    private function isSqliteConnection(): bool
+    {
+        return strtolower((string)$this->getConnection()
+            ->getConnector()->getConfigProvider()->getDbType()) === 'sqlite';
+    }
 }

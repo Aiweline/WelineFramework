@@ -138,7 +138,7 @@ final class TemplateHookDictionaryPrefetchTest extends TestCase
         if ($oldParser) {
             $methods = str_replace('\\Weline\\Framework\\Phrase\\Parser', '\\' . HookPrefetchOldParser::class, $methods);
         }
-        $imports = 'use Weline\\Framework\\Context; use Weline\\Framework\\Cache\\KeyBuilder; use Weline\\Framework\\Http\\Request; use Weline\\Framework\\Runtime\\RequestContext; use Weline\\Framework\\Runtime\\RequestLifecycleTrace; use Weline\\Framework\\Runtime\\FiberOutputBuffer; use Weline\\Framework\\Test\\Unit\\View\\HookPrefetchObjectManager as ObjectManager;';
+        $imports = 'use Weline\\Framework\\Context; use Weline\\Framework\\Cache\\KeyBuilder; use Weline\\Framework\\Http\\Request; use Weline\\Framework\\Runtime\\RequestContext; use Weline\\Framework\\Runtime\\RequestLifecycleTrace; use Weline\\Framework\\Runtime\\FiberOutputBuffer; use Weline\\Framework\\Runtime\\TraceGate; use Weline\\Framework\\Runtime\\TemplateRenderRouteTrace; use Weline\\Framework\\View\\Engine\\HookRuntime; use Weline\\Framework\\View\\Helper\\HtmlCacheAdmission; use Weline\\Framework\\Test\\Unit\\View\\HookPrefetchObjectManager as ObjectManager;';
         eval('namespace Weline\\Framework\\Test\\Unit\\View; ' . $imports . ' class ' . $class . ' extends HookPrefetchRenderBoundary {' . $methods . '}');
         $name = __NAMESPACE__ . '\\' . $class;
         return new $name($this->request, $this->provider);
@@ -199,8 +199,9 @@ class HookPrefetchRenderBoundary
     public function __call(string $method, array $arguments): mixed
     {
         return match ($method) {
-            'shouldTraceAccountSidebarHook', 'shouldDecorateHookOutput', 'shouldLogHookDiagnostics' => false,
+            'shouldTraceAccountSidebarHook', 'shouldDecorateHookOutput', 'shouldLogHookDiagnostics', 'hookFileDiagnosticsRequested' => false,
             'hookLocaleCacheContext', 'baseUrlCacheContext', 'resolveTemplateCachePolicyContext' => 'fixture',
+            'shortRenderRouteIdentity' => 'fixture',
             'staticHookAggregateCacheTtl', 'staticHookOutputCacheTtl' => 60,
             'readStaticHookAggregateCache' => $this->aggregateResult,
             'readStaticHookOutputCache' => ['status' => 'fresh', 'html' => '<file-cached>'],

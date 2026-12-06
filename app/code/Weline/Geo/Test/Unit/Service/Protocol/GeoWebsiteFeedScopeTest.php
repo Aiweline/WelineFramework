@@ -9,6 +9,8 @@ use Weline\Geo\Model\FeedItem;
 use Weline\Geo\Service\Protocol\GeoWebsiteFeedScope;
 use Weline\Seo\Service\SeoWebsiteDirectory;
 
+require_once dirname(__DIR__, 8) . '/app/bootstrap.php';
+
 class GeoWebsiteFeedScopeTest extends TestCase
 {
     public function testItemBelongsToWebsiteFiltersByMetadataAndHost(): void
@@ -49,6 +51,26 @@ class GeoWebsiteFeedScopeTest extends TestCase
         self::assertSame(
             $scope->siteFeedDirectory(3) . '/site.json',
             $scope->siteJsonPath(3)
+        );
+    }
+
+    public function testAllowedHostsAcceptsDirectoryOriginRows(): void
+    {
+        $directory = $this->createMock(SeoWebsiteDirectory::class);
+        $directory->method('getWebsiteById')->willReturn([
+            'website_id' => 3,
+            'url' => 'https://playinginchina.com',
+        ]);
+        $directory->method('listPublicOrigins')->willReturn([
+            ['base_url' => 'https://playinginchina.com'],
+            ['base_url' => 'https://www.playinginchina.com/store/cn'],
+        ]);
+
+        $scope = new GeoWebsiteFeedScope($directory);
+
+        self::assertSame(
+            ['playinginchina.com', 'www.playinginchina.com'],
+            $scope->allowedHosts(3, 'https://playinginchina.com')
         );
     }
 }

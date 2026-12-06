@@ -544,11 +544,19 @@ final class TransactionCoordinator implements WriteIntentTransactionCoordinatorI
             try {
                 $callback();
             } catch (Throwable $exception) {
-                unset($key);
-                if ($phase === 'after_commit' && function_exists('w_log_error')) {
+                // D-FW-20：回调失败必须可定位到具体回调——带注册 key 与限长异常消息。
+                // 此前只记裸 error_code（rollback 相甚至落泛化 operation 码），生产出现
+                // transaction_after_commit_callback_failed 时无法判断是哪一个注册方失败，
+                // 发布类故障（publishLocale 写袋/CAS 冲突等）完全隐形，只能靠业务侧
+                // 「袋内缺词」这类二手症状倒查。
+                if (function_exists('w_log_error')) {
                     \w_log_error(
-                        'transaction_after_commit_callback_failed',
-                        ['error_code' => self::throwableErrorCode($exception)],
+                        'transaction_' . $phase . '_callback_failed',
+                        [
+                            'error_code' => self::throwableErrorCode($exception),
+                            'callback' => is_string($key) ? substr($key, 0, 128) : '',
+                            'exception' => substr($exception->getMessage(), 0, 500),
+                        ],
                         'database_transaction',
                     );
                     continue;

@@ -106,7 +106,7 @@ final class MemDiag
             $cycles = (int)\gc_collect_cycles();
         }
         $afterGc = \memory_get_usage(false);
-        self::event('after_reset', [
+        $eventData = [
             'uri' => self::$request['uri'] ?? '',
             'request_count' => self::$request['request_count'] ?? 0,
             'used_at_end' => (int)(self::$request['used_at_end'] ?? 0),
@@ -114,7 +114,20 @@ final class MemDiag
             'gc_cycles' => $cycles,
             'gc_freed' => $beforeGc - $afterGc,
             'caches' => self::cacheSnapshot(),
-        ]);
+        ];
+        // 周期性深扫：每 25 次 after_reset 一次，穿透对象图找基线膨胀根。
+        // BUG-204 侦察证据：静态数组浅扫全 KB 级，但 used 基线 90→270MB，盲点在对象图。
+        self::$deepScanCounter++;
+        if (self::$deepScanCounter % 25 === 1) {
+            $eventData['deep_statics'] = self::deepStaticCensus();
+            $eventData['gc_status'] = self::gcStatusSnapshot();
+            // R175：OM 实例池 per-class 分解——定位 per-render 驻留的逃逸缓存。
+            $omBreakdown = self::omInstancesBreakdown();
+            if ($omBreakdown !== []) {
+                $eventData['om_instances_breakdown'] = $omBreakdown;
+            }
+        }
+        self::event('after_reset', $eventData);
         self::$request = null;
     }
 
@@ -426,6 +439,166 @@ final class MemDiag
         }
         \usort($hits, static fn(array $a, array $b): int => $b['bytes'] <=> $a['bytes']);
         return \array_slice($hits, 0, $limit);
+    }
+
+    private static int $deepScanCounter = 0;
+
+    /**
+     * ObjectManager::$instances 逐类穿透估算：R175 驻留解剖专用。
+     * 只报 >256KB 的类，按字节降序 top 12。
+     *
+     * @return list<array{class:string,bytes:int}>
+     */
+    private static function omInstancesBreakdown(): array
+    {
+        try {
+            $rp = new \ReflectionProperty(\Weline\Framework\Manager\ObjectManager::class, 'instances');
+            $rp->setAccessible(true);
+            /** @var array<string, object> $instances */
+            $instances = $rp->getValue();
+            if (!\is_array($instances) || $instances === []) {
+                return [];
+            }
+            $rows = [];
+            foreach ($instances as $class => $obj) {
+                if (!\is_object($obj)) {
+                    continue;
+                }
+                $seen = [];
+                $stats = ['bytes' => 0, 'nodes' => 0, 'objects' => 0];
+                self::deepWalk($obj, $seen, $stats, 0);
+                if ($stats['bytes'] < 256 * 1024) {
+                    continue;
+                }
+                $rows[] = ['class' => (string)$class, 'bytes' => $stats['bytes']];
+            }
+            \usort($rows, static fn(array $a, array $b): int => $b['bytes'] <=> $a['bytes']);
+            return \array_slice($rows, 0, 12);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * 对象图穿透深扫：以每个 static 属性为根，递归穿透对象实例属性，
+     * 循环引用用 spl_object_id 去重。报告每个根的穿透估算字节。
+     * 诊断用途：只为找出 BUG-204 的基线膨胀根，节点上限保证单扫 <200ms。
+     *
+     * @return list<array{root:string,bytes:int,obj_count:int}>
+     */
+    private static function deepStaticCensus(int $limit = 24): array
+    {
+        $rows = [];
+        foreach (\get_declared_classes() as $class) {
+            if (!\str_starts_with($class, 'Weline\\')) {
+                continue;
+            }
+            try {
+                $rc = new \ReflectionClass($class);
+            } catch (\Throwable) {
+                continue;
+            }
+            foreach ($rc->getProperties(\ReflectionProperty::IS_STATIC) as $prop) {
+                try {
+                    if (!$prop->isStatic()) {
+                        continue;
+                    }
+                    $prop->setAccessible(true);
+                    $val = $prop->getValue();
+                } catch (\Throwable) {
+                    continue;
+                }
+                if ($val === null || \is_scalar($val)) {
+                    continue;
+                }
+                $seen = [];
+                $stats = ['bytes' => 0, 'nodes' => 0, 'objects' => 0];
+                self::deepWalk($val, $seen, $stats, 0);
+                if ($stats['bytes'] < 256 * 1024) {
+                    continue;
+                }
+                $rows[] = [
+                    'root' => $class . '::$' . $prop->getName(),
+                    'bytes' => $stats['bytes'],
+                    'obj_count' => $stats['objects'],
+                ];
+            }
+        }
+        \usort($rows, static fn(array $a, array $b): int => $b['bytes'] <=> $a['bytes']);
+        return \array_slice($rows, 0, $limit);
+    }
+
+    /**
+     * @param array<int, bool> $seen spl_object_id set
+     * @param array{bytes:int,nodes:int,objects:int} $stats
+     */
+    private static function deepWalk(mixed $value, array &$seen, array &$stats, int $depth): void
+    {
+        if ($stats['nodes'] > 60000 || $depth > 14) {
+            return;
+        }
+        $stats['nodes']++;
+        if ($value === null || \is_bool($value)) {
+            $stats['bytes'] += 1;
+            return;
+        }
+        if (\is_int($value) || \is_float($value)) {
+            $stats['bytes'] += 16;
+            return;
+        }
+        if (\is_string($value)) {
+            $stats['bytes'] += \strlen($value) + 32;
+            return;
+        }
+        if (\is_array($value)) {
+            // zval array bucket ~ 72B/entry （哈希桶+键）
+            $stats['bytes'] += 64 + \count($value) * 72;
+            foreach ($value as $k => $v) {
+                if (\is_string($k)) {
+                    $stats['bytes'] += \strlen($k);
+                }
+                self::deepWalk($v, $seen, $stats, $depth + 1);
+                if ($stats['nodes'] > 60000) {
+                    break;
+                }
+            }
+            return;
+        }
+        if (\is_object($value)) {
+            $id = \spl_object_id($value);
+            if (isset($seen[$id])) {
+                return;
+            }
+            $seen[$id] = true;
+            $stats['objects']++;
+            $stats['bytes'] += 88; // zend object header + handle table 近似
+            try {
+                // 穿透实例属性（含 private/protected）——泄漏根就在对象图里
+                $props = (array)$value;
+                foreach ($props as $pk => $pv) {
+                    self::deepWalk($pv, $seen, $stats, $depth + 1);
+                    if ($stats['nodes'] > 60000) {
+                        break;
+                    }
+                }
+            } catch (\Throwable) {
+            }
+            return;
+        }
+    }
+
+    /** @return array<string, int>|null */
+    private static function gcStatusSnapshot(): ?array
+    {
+        if (!\function_exists('gc_status')) {
+            return null;
+        }
+        try {
+            $s = \gc_status();
+            return \is_array($s) ? $s : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** Best-effort deep size estimate (caps nodes to keep snapshot cheap). */

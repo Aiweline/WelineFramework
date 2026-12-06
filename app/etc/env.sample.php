@@ -845,4 +845,10 @@ return [
             'wls_trace_sample_rate' => 0.0,
         ],
     ],
+
+    // PWA：CF Flexible / 反向代理下需要强制 https 的站点主机后缀（数组或逗号分隔字符串）。
+    // 未配置则不强制，交给 X-Forwarded-Proto / isSecure 判定；不要在模块代码里写死站点域名。
+    'pwa' => [
+        'force_https_host_suffixes' => ['example.com'],
+    ],
 ];

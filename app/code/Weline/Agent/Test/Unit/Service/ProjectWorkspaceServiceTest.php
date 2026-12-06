@@ -134,6 +134,75 @@ final class ProjectWorkspaceServiceTest extends TestCase
         $this->assertNotNull($r['error']);
     }
 
+    /* ---------- resolveCwd 白名单（BUG-153） ---------- */
+
+    public function testResolveCwdAllowsWhitelistedOutsideDir(): void
+    {
+        // 站柜语义：cwd 在工作区根外但命中白名单 → 放行（与 FilesystemSkill 同口径）
+        $r = ProjectWorkspaceService::resolveCwd($this->root, $this->outside, true, [$this->outside]);
+        $this->assertNull($r['error']);
+        $this->assertSame(realpath($this->outside), $r['cwd']);
+    }
+
+    public function testResolveCwdAllowsWhitelistedSubdir(): void
+    {
+        mkdir($this->outside . '/dispatch/daily', 0755, true);
+        $r = ProjectWorkspaceService::resolveCwd(
+            $this->root,
+            $this->outside . '/dispatch/daily',
+            true,
+            [$this->outside]
+        );
+        $this->assertNull($r['error']);
+        $this->assertStringEndsWith('/dispatch/daily', (string)$r['cwd']);
+    }
+
+    public function testResolveCwdStillRejectsUnlistedOutside(): void
+    {
+        // 白名单只含另一个目录时，目标外路径仍拒（白名单不放大）
+        $r = ProjectWorkspaceService::resolveCwd($this->root, $this->outside, true, [$this->root . '/sub']);
+        $this->assertNotNull($r['error']);
+        $this->assertNull($r['cwd']);
+    }
+
+    public function testResolveCwdRejectsPrefixCollisionOutsideWhitelist(): void
+    {
+        // 段边界：白名单 /tmp/ws_out_x 不得命中 /tmp/ws_out_xyz（前缀碰撞）
+        $collision = $this->outside . '_evil';
+        mkdir($collision, 0755, true);
+        try {
+            $r = ProjectWorkspaceService::resolveCwd($this->root, $collision, true, [$this->outside]);
+            $this->assertNotNull($r['error']);
+            $this->assertNull($r['cwd']);
+        } finally {
+            rmdir($collision);
+        }
+    }
+
+    public function testResolveCwdWhitelistRejectsSymlinkEscape(): void
+    {
+        // 白名单内符号链接指向更外层：canonicalize 拆穿后不命中白名单 → 仍拒
+        $deep = sys_get_temp_dir() . '/ws_deep_' . bin2hex(random_bytes(4));
+        mkdir($deep, 0755, true);
+        $link = $this->outside . '/esc';
+        symlink($deep, $link);
+        try {
+            // 白名单只授权 outside 本身；outside/esc 解析到 deep（outside 之外）→ 拒
+            $r = ProjectWorkspaceService::resolveCwd($this->root, $link, true, [$this->outside]);
+            $this->assertNotNull($r['error']);
+        } finally {
+            unlink($link);
+            rmdir($deep);
+        }
+    }
+
+    public function testResolveCwdRejectionMessageGuidesModel(): void
+    {
+        // 拒绝文案须带纠偏指引（bare 拒绝实证诱发同 session 连环重试）
+        $r = ProjectWorkspaceService::resolveCwd($this->root, $this->outside, true);
+        $this->assertStringContainsString('绝对路径', (string)$r['error']);
+    }
+
     /* ---------- normalizeWorkdir ---------- */
 
     public function testNormalizeWorkdirValid(): void
@@ -174,6 +243,38 @@ final class ProjectWorkspaceServiceTest extends TestCase
         } else {
             $this->assertNull($wrapped);
         }
+    }
+
+    /* ---------- Seatbelt 写白名单扩展（BUG-153） ---------- */
+
+    public function testSeatbeltProfileIncludesExtraWritePaths(): void
+    {
+        // 站柜写授权必须进 seatbelt 写白名单，否则 cwd 放行后重定向落盘仍被 OS 哑拒
+        $profile = ProjectWorkspaceService::seatbeltProfile($this->root, [$this->outside]);
+        $this->assertStringContainsString(realpath($this->outside), $profile);
+    }
+
+    public function testSeatbeltProfileExtraWritePathsKeepsSensitiveDeny(): void
+    {
+        // 敏感目录 deny 墙与写白名单正交：白名单扩站柜不影响 .ssh/Keychains 防线
+        $profile = ProjectWorkspaceService::seatbeltProfile($this->root, [$this->outside]);
+        $this->assertStringContainsString('.ssh', $profile);
+        $this->assertStringContainsString('deny file-read* file-write*', $profile);
+    }
+
+    public function testSeatbeltProfileIgnoresBlankAndDupExtras(): void
+    {
+        $base = ProjectWorkspaceService::seatbeltProfile($this->root, [$this->outside]);
+        $withNoise = ProjectWorkspaceService::seatbeltProfile($this->root, [$this->outside, '', '  ', $this->outside]);
+        $this->assertSame($base, $withNoise);
+    }
+
+    public function testSeatbeltProfileRejectsRootSlashExtra(): void
+    {
+        // '/' 作为额外写路径等于关掉写墙——拒绝收纳（防御性纵深）
+        $profile = ProjectWorkspaceService::seatbeltProfile($this->root, ['/']);
+        // 写白名单 require-not 段不得出现孤立 "/"（root 自身不是 '/' 时）
+        $this->assertStringNotContainsString('(require-not (subpath "/"))', $profile);
     }
 
     /* ---------- resolve() 解析优先级 ---------- */

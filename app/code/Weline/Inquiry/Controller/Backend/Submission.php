@@ -64,8 +64,10 @@ final class Submission extends BackendController
             ->fetchArray();
 
         $formNames = [];
+        $formCodes = [];
         foreach ($this->form->reset()->select()->fetchArray() as $form) {
             $formNames[(int)($form[Form::schema_fields_ID] ?? 0)] = (string)($form[Form::schema_fields_NAME] ?? '');
+            $formCodes[(int)($form[Form::schema_fields_ID] ?? 0)] = (string)($form[Form::schema_fields_CODE] ?? '');
         }
 
         $items = [];
@@ -84,6 +86,7 @@ final class Submission extends BackendController
         $this->assign('submissions', $items);
         $this->markMenuSignalRead($focusId, $rows);
         $this->assign('form_names', $formNames);
+        $this->assign('form_codes', $formCodes);
         $this->assign('pagination', $this->submission->getPagination());
 
         return $this->fetch();

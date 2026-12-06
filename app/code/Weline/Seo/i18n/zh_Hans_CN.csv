@@ -52,13 +52,6 @@
 只读查看站点检测、证据、发布与实验实时状态。,只读查看站点检测、证据、发布与实验实时状态。
 "SEO 事件表现分析","SEO 事件表现分析"
 将汇总的访客与搜索证据转换为一条有边界的结构化优化建议。,将汇总的访客与搜索证据转换为一条有边界的结构化优化建议。
-"GSC / SEO","GSC / SEO"
-"SEO 账户","SEO 账户"
-"连接 Google Search Console","连接 Google Search Console"
-"尚未绑定 SEO 账户","尚未绑定 SEO 账户"
-"站点已绑定 SEO 账户（含 GSC 通道时可用于日更分析）","站点已绑定 SEO 账户（含 GSC 通道时可用于日更分析）"
-"请到 SEO 模块绑定 Google 等账户","请到 SEO 模块绑定 Google 等账户"
-"无法读取 SEO 绑定状态","无法读取 SEO 绑定状态"
 "已绑定 SEO 站点账户。","已绑定 SEO 站点账户。"
 "绑定 Search Console / 分析账户后才能推送与诊断。","绑定 Search Console / 分析账户后才能推送与诊断。"
 SEO,SEO
@@ -161,6 +154,26 @@ refresh,刷新
 AI优化控制台,AI优化控制台
 sparkles,闪闪发光
 查看AI优化控制台,查看AI优化控制台
+请先选择站点,请先选择站点
+"探测完成：%{1} 条，正常 %{2}，问题 %{3}","探测完成：%{1} 条，正常 %{2}，问题 %{3}"
+（预算用完，下一轮继续）,（预算用完，下一轮继续）
+当前站点模式跳过探测,当前站点模式跳过探测
+探测失败：%{1},探测失败：%{1}
+没有可保存的规则,没有可保存的规则
+"已保存 %{1} 条规则","已保存 %{1} 条规则"
+"忽略 %{1} 条无效项","忽略 %{1} 条无效项"
+"缺少动作 ID","缺少动作 ID"
+撤销失败：%{1},撤销失败：%{1}
+索引健康,索引健康
+search,search
+"SEO 站点索引健康","SEO 站点索引健康"
+查看索引健康,查看索引健康
+读取索引健康数据,读取索引健康数据
+执行索引健康探测,执行索引健康探测
+保存索引健康规则,保存索引健康规则
+settings,settings
+撤销索引健康动作,撤销索引健康动作
+undo,undo
 "扫描完成：重复 %{1}，疑似 %{2}。报告：%{3}","扫描完成：重复 %{1}，疑似 %{2}。报告：%{3}"
 内容重复检测,内容重复检测
 重复内容报告,重复内容报告
@@ -561,6 +574,101 @@ Sitemap提交,网站地图提交
 版本与护栏,版本与护栏
 内容指纹,内容指纹
 "SEO 运维","SEO 运维"
+"在 cron 生成 sitemap 时探测本站 URL：404、403、4xx、5xx、软 404、重定向、robots 屏蔽先自己发现，再决定怎么处理。","在 cron 生成 sitemap 时探测本站 URL：404、403、4xx、5xx、软 404、重定向、robots 屏蔽先自己发现，再决定怎么处理。"
+立即探测,立即探测
+探测记录,探测记录
+切换,切换
+上次检查,上次检查
+最近跑批,最近跑批
+搜索地址,搜索地址
+处理状态,处理状态
+筛选,筛选
+搜索分类,搜索分类
+地址,地址
+状态码,状态码
+首次发现,首次发现
+最近检查,最近检查
+连续,连续
+处理,处理
+详情,详情
+该站点还没有匹配的探测记录。点右上角「立即探测」先跑一轮。,该站点还没有匹配的探测记录。点右上角「立即探测」先跑一轮。
+"robots 禁止","robots 禁止"
+最终地址,最终地址
+重定向,重定向
+上一页,上一页
+下一页,下一页
+自动处理规则,自动处理规则
+"404/410、403/401、4xx、5xx、软 404、重定向、robots 都可以单独配置：连续几次后移出 sitemap、是否自动加回、通知渠道。规则保存后由下一次 sitemap cron 在发布前执行；「预演」只写台账不执行。","404/410、403/401、4xx、5xx、软 404、重定向、robots 都可以单独配置：连续几次后移出 sitemap、是否自动加回、通知渠道。规则保存后由下一次 sitemap cron 在发布前执行；「预演」只写台账不执行。"
+问题类型,问题类型
+自动模式,自动模式
+处理方式,处理方式
+连续次数,连续次数
+恢复加回,恢复加回
+恢复阈值,恢复阈值
+通知渠道,通知渠道
+来源,来源
+默认,默认
+"预演只写台账；自动执行发生在 sitemap cron 的发布前，并受单次移除上限保护。","预演只写台账；自动执行发生在 sitemap cron 的发布前，并受单次移除上限保护。"
+保存规则,保存规则
+动作台账,动作台账
+"自动移除、恢复、替换都会记录在这里；cron 每轮按台账重新断言，Provider 同步复活也能压回去。已生效的移除/替换可以撤销。","自动移除、恢复、替换都会记录在这里；cron 每轮按台账重新断言，Provider 同步复活也能压回去。已生效的移除/替换可以撤销。"
+"还没有动作记录。规则设为「自动处理」或「预演」后，下一轮 cron 会在这里留下台账。","还没有动作记录。规则设为「自动处理」或「预演」后，下一轮 cron 会在这里留下台账。"
+时间,时间
+动作,动作
+跑批,跑批
+撤销,撤销
+触发,触发
+探测,探测
+正常,正常
+分类计数,分类计数
+耗时,耗时
+开始,开始
+结束,结束
+还没有探测跑批。点右上角「立即探测」。,还没有探测跑批。点右上角「立即探测」。
+"移出 sitemap","移出 sitemap"
+替换为重定向目标,替换为重定向目标
+替换为目标（不写重定向规则）,替换为目标（不写重定向规则）
+仅通知,仅通知
+只通知,只通知
+自动处理,自动处理
+预演（只记录）,预演（只记录）
+进行中,进行中
+完成,完成
+部分完成,部分完成
+待执行,待执行
+已生效,已生效
+已撤销,已撤销
+预演,预演
+"加回 sitemap","加回 sitemap"
+写入重定向,写入重定向
+加入保护名单,加入保护名单
+待处理,待处理
+已修复,已修复
+已忽略,已忽略
+已自动移除,已自动移除
+探测进行中，请稍候…,探测进行中，请稍候…
+探测失败,探测失败
+规则已保存,规则已保存
+规则保存中…,规则保存中…
+规则保存失败,规则保存失败
+确认撤销这条自动处理？,确认撤销这条自动处理？
+撤销失败,撤销失败
+"将按当前预算探测本站 sitemap URL，并按规则写动作台账。继续？","将按当前预算探测本站 sitemap URL，并按规则写动作台账。继续？"
+没有匹配的分类,没有匹配的分类
+尚未探测,尚未探测
+索引健康概览,索引健康概览
+"已检查 URL","已检查 URL"
+"问题 URL","问题 URL"
+索引健康视图,索引健康视图
+处理规则,处理规则
+操作台账,操作台账
+"搜索地址 / 模块 / 实体ID","搜索地址 / 模块 / 实体ID"
+"语言（如 zh-CN）","语言（如 zh-CN）"
+向左滚动分类,向左滚动分类
+按问题分类,按问题分类
+向右滚动分类,向右滚动分类
+跳,跳
+"共 %{1} 条，第 %{2}/%{3} 页","共 %{1} 条，第 %{2}/%{3} 页"
 "URL 同步只更新数据库；生成负责原子发布 canonical 文件；提交只发送给已绑定的平台。","URL 同步只更新数据库；生成负责原子发布 canonical 文件；提交只发送给已绑定的平台。"
 "同步 URL","同步 URL"
 "生成 canonical",生成规范
@@ -614,8 +722,6 @@ Provider,提供商
 更新频率,更新频率
 优先级,优先级
 请选择站点后打开,请选择站点后打开
-上一页,上一页
-下一页,下一页
 "停用会保留记录并排除出下次生成；删除后 Provider 同步可能重建该 URL。","停用会保留记录并排除出下次生成；删除后 Provider 同步可能重建该 URL。"
 "SEO 后台 API 不可用","SEO 后台 API 不可用"
 "Sitemap URL 已复制","Sitemap URL 已复制"
@@ -652,7 +758,6 @@ Provider,提供商
 "复制 %{1} 的 URL","复制 %{1} 的 URL"
 "搜索 URL","搜索 URL"
 主体列表,主体列表
-详情,详情
 关键词数,关键词数
 AI优化建议,AI优化建议
 刷新建议,刷新建议
@@ -664,6 +769,7 @@ AI优化建议,AI优化建议
 搜索量：,搜索量：
 难度：,难度：
 一眼看主体与关键词健康度；空站时按推荐步骤接入账户、绑定站点并创建主体。,一眼看主体与关键词健康度；空站时按推荐步骤接入账户、绑定站点并创建主体。
+"SEO 账户","SEO 账户"
 创建主体,创建主体
 "暂无 SEO 主体","暂无 SEO 主体"
 当前没有启用的主体。先创建主体，或按下方推荐步骤把平台账户接好。,当前没有启用的主体。先创建主体，或按下方推荐步骤把平台账户接好。
@@ -712,7 +818,6 @@ AI优化建议,AI优化建议
 "点「查看报告」打开稳定 run 地址。","点「查看报告」打开稳定 run 地址。"
 暂无跑批记录。选好站点后开始第一次扫描。,暂无跑批记录。选好站点后开始第一次扫描。
 问题数,问题数
-开始,开始
 报告,报告
 查看报告,查看报告
 按范围扫描,按范围扫描
@@ -724,7 +829,6 @@ AI优化建议,AI优化建议
 范围与过滤,范围与过滤
 本次跑批的站点、模式与路径前缀。,本次跑批的站点、模式与路径前缀。
 路径前缀,路径前缀
-时间,时间
 全部,全部
 仅重复,仅重复
 仅疑似,仅疑似
@@ -869,6 +973,75 @@ AI优化建议,AI优化建议
 "请提供绝对 http(s) URL","请提供绝对 http(s) URL"
 "无法根据当前 URL 匹配已配置网站","无法根据当前 URL 匹配已配置网站"
 "当前网站未绑定 Google Search Console 账户。请到后台 SEO → 站点账户绑定。","当前网站未绑定 Google Search Console 账户。请到后台 SEO → 站点账户绑定。"
+已自动恢复,已自动恢复
+"2xx 且非软 404、未被 robots 屏蔽。","2xx 且非软 404、未被 robots 屏蔽。"
+"404 未找到","404 未找到"
+"客户端错误 4xx","客户端错误 4xx"
+"页面返回 404，搜索引擎会从索引中移除。","页面返回 404，搜索引擎会从索引中移除。"
+"410 已删除","410 已删除"
+"页面明确声明已删除，可立即移出 sitemap。","页面明确声明已删除，可立即移出 sitemap。"
+"403 禁止访问","403 禁止访问"
+"可能是权限或 WAF/CDN 拦截，先不要自动移除。","可能是权限或 WAF/CDN 拦截，先不要自动移除。"
+"401 需认证","401 需认证"
+"页面需要登录，通常不应出现在 sitemap 中。","页面需要登录，通常不应出现在 sitemap 中。"
+"429 请求过多","429 请求过多"
+被限流，通常是临时问题，下一轮重试。,被限流，通常是临时问题，下一轮重试。
+"其他 4xx","其他 4xx"
+"400/405/406 等其他客户端错误。","400/405/406 等其他客户端错误。"
+"软 404","软 404"
+内容质量,内容质量
+"返回 200，但内容命中 404 模板指纹或“页面不存在”特征。","返回 200，但内容命中 404 模板指纹或“页面不存在”特征。"
+"503 服务不可用","503 服务不可用"
+"服务端错误 5xx","服务端错误 5xx"
+多为临时故障，连续多次才提示；默认不自动移除。,多为临时故障，连续多次才提示；默认不自动移除。
+"其他 5xx","其他 5xx"
+"500/502/504 等服务端错误，先排查服务，默认不移除。","500/502/504 等服务端错误，先排查服务，默认不移除。"
+同站重定向,同站重定向
+"sitemap 里放的是跳转地址；可替换为重定向最终目标。","sitemap 里放的是跳转地址；可替换为重定向最终目标。"
+跨站重定向,跨站重定向
+"跳到别的域名，通常不应留在本站 sitemap。","跳到别的域名，通常不应留在本站 sitemap。"
+重定向断链,重定向断链
+"重定向循环、超过 5 跳，或最终落到 4xx/5xx。","重定向循环、超过 5 跳，或最终落到 4xx/5xx。"
+"被 robots 屏蔽","被 robots 屏蔽"
+抓取权限,抓取权限
+"robots.txt 禁止 Googlebot 抓取，sitemap 里不应再列。","robots.txt 禁止 Googlebot 抓取，sitemap 里不应再列。"
+"sitemap 中的 noindex","sitemap 中的 noindex"
+"页面声明 noindex，却仍在 sitemap 里，信号矛盾。","页面声明 noindex，却仍在 sitemap 里，信号矛盾。"
+"canonical 指向别处","canonical 指向别处"
+"页面 canonical 不是自己，sitemap 收录该地址意义不大。","页面 canonical 不是自己，sitemap 收录该地址意义不大。"
+连接超时,连接超时
+网络与边缘,网络与边缘
+"连接或读取超时，可能是服务慢、被墙或 DNS 问题。","连接或读取超时，可能是服务慢、被墙或 DNS 问题。"
+"DNS/TLS 错误","DNS/TLS 错误"
+域名解析失败或证书错误。,域名解析失败或证书错误。
+连接失败,连接失败
+域名可解析但连不上端口，常见于服务未启动或防火墙拦截。,域名可解析但连不上端口，常见于服务未启动或防火墙拦截。
+"边缘/WAF 拦截","边缘/WAF 拦截"
+"被 Cloudflare/WAF 挑战页拦截，不代表页面失效。","被 Cloudflare/WAF 挑战页拦截，不代表页面失效。"
+已抓取未编入索引,已抓取未编入索引
+"Search Console","Search Console"
+"Google 已抓取但未收录；本地探测无法判断，只能从 GSC 导入。","Google 已抓取但未收录；本地探测无法判断，只能从 GSC 导入。"
+已发现未编入索引,已发现未编入索引
+"Google 已发现但尚未抓取；只能从 GSC 导入。","Google 已发现但尚未抓取；只能从 GSC 导入。"
+"Google 未知网址","Google 未知网址"
+"GSC 尚未发现该网址；只能从 GSC 导入。","GSC 尚未发现该网址；只能从 GSC 导入。"
+未分类,未分类
+其他,其他
+未能归类，需看探测详情。,未能归类，需看探测详情。
+"404 / 410","404 / 410"
+"403 / 401","403 / 401"
+"4xx 其他","4xx 其他"
+5xx,5xx
+"robots 屏蔽","robots 屏蔽"
+动作不存在,动作不存在
+只有已生效的动作可以撤销,只有已生效的动作可以撤销
+该动作不支持撤销,该动作不支持撤销
+"sitemap 中已找不到该地址，无法撤销","sitemap 中已找不到该地址，无法撤销"
+"SEO 索引健康：站点 #%{1}","SEO 索引健康：站点 #%{1}"
+"发现问题 %{1} 条：%{2}。本轮计划处理 %{3} 条，已生效 %{4} 条，恢复 %{5} 条，失败 %{6} 条。","发现问题 %{1} 条：%{2}。本轮计划处理 %{3} 条，已生效 %{4} 条，恢复 %{5} 条，失败 %{6} 条。"
+安全阀已触发：%{1},安全阀已触发：%{1}
+查看：%{1},查看：%{1}
+"Store mode 硬门禁：dev/test 不做站点健康探测","Store mode 硬门禁：dev/test 不做站点健康探测"
 已刷新建议,已刷新建议
 刷新失败：%{1},刷新失败：%{1}
 "缺少 website_id 参数","缺少 website_id 参数"
@@ -1114,13 +1287,42 @@ Canonical,典范
 "以下站点未绑定 SEO 账户，无法自动提交 sitemap：","以下站点未绑定 SEO 账户，无法自动提交 sitemap："
 "请前往""SEO管理 > Sitemap管理""或""站点管理""绑定 SEO 账户。","请前往""SEO管理 > Sitemap管理""或""站点管理""绑定 SEO 账户。"
 SEO账户配置,SEO账户配置
+"Probe sitemap URLs for one website and record 404/4xx/5xx/robots/soft-404 health","Probe sitemap URLs for one website and record 404/4xx/5xx/robots/soft-404 health"
+"Probe active sitemap URLs for one website (default 300 per run)","Probe active sitemap URLs for one website (default 300 per run)"
+"Max URLs to probe in this run (1-2000)","Max URLs to probe in this run (1-2000)"
+"Probe without writing url_health / observations","Probe without writing url_health / observations"
+"Per-request timeout seconds","Per-request timeout seconds"
+"Ignore store-mode hard gate","Ignore store-mode hard gate"
+"Print the effective policy matrix for the website and exit","Print the effective policy matrix for the website and exit"
+"Check that the five health tables exist and exit","Check that the five health tables exist and exit"
+"Probe a single URL and print the classification (no writes)","Probe a single URL and print the classification (no writes)"
+"URL: %{1} | status=%{2} | issue=%{3} (%{4}) | robots=%{5} | soft404=%{6} | final=%{7}","URL: %{1} | status=%{2} | issue=%{3} (%{4}) | robots=%{5} | soft404=%{6} | final=%{7}"
+"Error: %{1}","Error: %{1}"
+"Required: --website=CODE|ID or --url=URL","Required: --website=CODE|ID or --url=URL"
+"Website not found: %{1}","Website not found: %{1}"
+"Effective policy matrix for website_id=%{1}:","Effective policy matrix for website_id=%{1}:"
+"Health probe failed: %{1}","Health probe failed: %{1}"
+"Skipped by store mode hard gate","Skipped by store mode hard gate"
+"Health probe website_id=%{1} status=%{2} probed=%{3} ok=%{4} issues=%{5} duration=%{6}ms run=%{7}","Health probe website_id=%{1} status=%{2} probed=%{3} ok=%{4} issues=%{5} duration=%{6}ms run=%{7}"
+"Only %{1} of %{2} active URLs were considered in this run; next run continues with oldest checked.","Only %{1} of %{2} active URLs were considered in this run; next run continues with oldest checked."
+"Issues by category:","Issues by category:"
+"Dry run: nothing was written.","Dry run: nothing was written."
+"Redirect chain:","Redirect chain:"
+"Blocked by robots.txt rule at line %{1}: %{2}","Blocked by robots.txt rule at line %{1}: %{2}"
+"Soft 404: %{1}","Soft 404: %{1}"
+"Signals: noindex=%{1} canonical_mismatch=%{2} canonical=%{3}","Signals: noindex=%{1} canonical_mismatch=%{2} canonical=%{3}"
 "Refresh sitemap URL sync (+ file generate when store mode allows) for one website","Refresh sitemap URL sync (+ file generate when store mode allows) for one website"
 "Single-site sitemap refresh (sync table; may hard_gate file publish in dev/test)","Single-site sitemap refresh (sync table; may hard_gate file publish in dev/test)"
 "Optional: only sync one SitemapUrlProvider module","Optional: only sync one SitemapUrlProvider module"
 "Required: --website=CODE|ID","Required: --website=CODE|ID"
-"Website not found: %{1}","Website not found: %{1}"
 "Sitemap refresh failed: %{1}","Sitemap refresh failed: %{1}"
 "Store mode hard_gate: indexable sitemap files not materialized; table sync kept. active_locs=%{1}","Store mode hard_gate: indexable sitemap files not materialized; table sync kept. active_locs=%{1}"
+"GSC / SEO","GSC / SEO"
+"连接 Google Search Console","连接 Google Search Console"
+"尚未绑定 SEO 账户","尚未绑定 SEO 账户"
+"站点已绑定 SEO 账户（含 GSC 通道时可用于日更分析）","站点已绑定 SEO 账户（含 GSC 通道时可用于日更分析）"
+"请到 SEO 模块绑定 Google 等账户","请到 SEO 模块绑定 Google 等账户"
+"无法读取 SEO 绑定状态","无法读取 SEO 绑定状态"
 "在 Bing Webmaster Tools → Settings → API Access 生成","在 Bing Webmaster Tools → Settings → API Access 生成"
 "从网站列表选择；须与 Bing Webmaster Tools 已验证站点一致","从网站列表选择；须与 Bing Webmaster Tools 已验证站点一致"
 "网站根目录 Key 文件内容须与此一致","网站根目录 Key 文件内容须与此一致"

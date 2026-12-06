@@ -56,7 +56,7 @@ HTTP：%{1},HTTP：%{1}
 删除,Delete
 返回列表,"Back to List"
 基础信息,"Basic Information"
-保存成功,保存成功
+保存成功,"Save successful"
 保存失败,"Save failed"
 服务器名称,"Server Name"
 请输入服务器名称或标识,"Please enter the server name or identifier."

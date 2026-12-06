@@ -126,9 +126,13 @@ class FileAdapter implements CacheAdapterInterface
 
         $file = $this->getFilePath($key);
         $dir = dirname($file);
-        
+
         if (!is_dir($dir)) {
-            mkdir($dir, 0775, true);
+            // 滚动重载窗口多 worker 并发冷写同一缓存目录：is_dir 检查后 mkdir 前
+            // 目录已被另一进程建成是标准 TOCTOU 竞态（16:12 reload 窗口 13 连发
+            // 实证）。@ 抑噪 + is_dir 复验——竞态败方静默成功，真失败（权限等）
+            // 由后续 file_put_contents 的 false 返回正常暴露。
+            @mkdir($dir, 0775, true);
         }
         
         // expires/created first so a bounded header read can check expiry

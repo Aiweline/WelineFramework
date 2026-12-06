@@ -206,12 +206,22 @@ final class PurgeBatchPlanner
      */
     private function targetsFor(array $impact): array
     {
-        if (($impact['shared'] ?? false) === true) {
-            // 共享失效：每个 zone 只发一条全站前缀，避免把几千个页面路径塞进一次请求。
-            return ['/'];
+        // D-FW-12：无版本静态 URL 的精确路径 purge 目标，与 HTML 失效独立——
+        // shared 前缀不覆盖它们（CDN 按 URL 键控长缓存静态对象）。
+        $staticTargets = [];
+        foreach (($impact['static_urls'] ?? []) as $staticUrl) {
+            $staticUrl = \trim((string)$staticUrl);
+            if ($staticUrl !== '') {
+                $staticTargets[] = $staticUrl;
+            }
         }
 
-        $targets = [];
+        if (($impact['shared'] ?? false) === true) {
+            // 共享失效：每个 zone 只发一条全站前缀，避免把几千个页面路径塞进一次请求。
+            return \array_values(\array_unique(\array_merge(['/'], $staticTargets)));
+        }
+
+        $targets = $staticTargets;
         foreach (($impact['prefixes'] ?? []) as $prefix) {
             $prefix = \trim((string)$prefix);
             if ($prefix !== '') {

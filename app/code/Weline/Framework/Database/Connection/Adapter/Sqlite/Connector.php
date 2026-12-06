@@ -845,7 +845,9 @@ SELECT CONCAT('ALTER TABLE `', @rebuild_indexer_schema, '`.`', @rebuild_indexer_
     private function getPhysicalTableIndexesByName(string $table): array
     {
         $table = $this->exactSqliteTable($table);
-        $canonicalPrefix = Standar::getIndexName($table, '');
+        // 索引物理名与建表路径保持一致：带 logical schema（db_name）前缀，
+        // 例如 weline__w_acl__idx_*；只用裸表名会得到 default__ 前缀导致逻辑名剥离失败。
+        $canonicalPrefix = Standar::getIndexName($this->formatTableName($table), '');
         $indexList = $this->query("PRAGMA index_list(" . $this->getLink()->quote($table) . ")")->fetchArray();
         if (!is_array($indexList)) {
             return [];
@@ -1041,7 +1043,9 @@ SELECT CONCAT('ALTER TABLE `', @rebuild_indexer_schema, '`.`', @rebuild_indexer_
         $t = $d->quoteTable($this->formatTableName($table));
         $physicalTable = $this->exactSqliteTable($table);
         $logicalName = (string)($idx['name'] ?? '');
-        $physicalName = Standar::getIndexName($physicalTable, $logicalName);
+        // 与 Sqlite\Table\Create::addIndex 同一命名：formatTableName 含 schema，
+        // 产出 weline__w_x__idx 形式而非 default__w_x__idx。
+        $physicalName = Standar::getIndexName($this->formatTableName($physicalTable), $logicalName);
         $name = $d->quoteIdentifier($physicalName);
         $cols = array_map(fn (string $c) => $d->quoteIdentifier($c), $idx['columns'] ?? []);
         $colList = implode(',', $cols);
@@ -1057,7 +1061,7 @@ SELECT CONCAT('ALTER TABLE `', @rebuild_indexer_schema, '`.`', @rebuild_indexer_
     {
         if (str_starts_with(strtolower($indexName), IndexDefinitionContract::SQLITE_CONSTRAINT_INDEX_PREFIX)) {
             $physicalTable = $this->exactSqliteTable($table);
-            $canonical = Standar::getIndexName($physicalTable, $indexName);
+            $canonical = Standar::getIndexName($this->formatTableName($physicalTable), $indexName);
             $physicalIndexes = $this->query(
                 "PRAGMA index_list(" . $this->getLink()->quote($physicalTable) . ")"
             )->fetchArray();
@@ -1079,7 +1083,7 @@ SELECT CONCAT('ALTER TABLE `', @rebuild_indexer_schema, '`.`', @rebuild_indexer_
             return '';
         }
         $physicalTable = $this->exactSqliteTable($table);
-        $canonical = Standar::getIndexName($physicalTable, $indexName);
+        $canonical = Standar::getIndexName($this->formatTableName($physicalTable), $indexName);
         $statement = $this->getWrappedConnection()->prepare(
             "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=:table AND name IN (:raw, :canonical)"
         );

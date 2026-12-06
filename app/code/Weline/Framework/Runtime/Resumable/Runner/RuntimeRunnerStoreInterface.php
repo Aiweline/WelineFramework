@@ -23,5 +23,12 @@ interface RuntimeRunnerStoreInterface
 
     public function isStopRequested(RuntimeRunnerClaim $claim): bool;
 
+    /**
+     * Stop classification for throwIfStopRequested(): 'cancel' (user-initiated,
+     * terminal for the work product) or 'recovery' (watchdog/WLS eviction —
+     * non-terminal, a fresh generation will resume the same work).
+     */
+    public function stopRequestKind(RuntimeRunnerClaim $claim): string;
+
     public function finish(RuntimeRunnerClaim $claim, RuntimeRunnerExecutionResult $result, DateTimeImmutable $now): void;
 }

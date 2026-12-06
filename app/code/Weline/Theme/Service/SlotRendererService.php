@@ -3711,10 +3711,26 @@ HTML;
 
     /**
      * CoW 保留的失效 tip：从 HTML 回填 unavailableWidgets。
+     *
+     * 性能契约（D-FW-B 2026-11-28）：不可用部件的结构是紧耦合的——
+     * `<div class="widget-wrapper" data-unavailable="1" …><div class="widget-unavailable-tip"…>`
+     * tip 即部件体本身。因此先做字符串级快速路径：tip 位置向前最多 2KB 窗口内
+     * 找最近的 widget-wrapper 开标签，正则提属性，跳过整页 DOMDocument 解析
+     * （700KB 页面一次全量解析 30~80ms，风暴期每个 processSlots pass 都付）。
+     * 结构不符（嵌套包装/窗口外）的 tip 走完整 DOMDocument 慢路径——行为与旧版
+     * 逐字节一致。整页解析只发生在异常结构，非常态。
      */
     private function recoverUnavailableWidgetsFromHtml(string $html): void
     {
         if ($html === '' || !\str_contains($html, 'widget-unavailable-tip')) {
+            return;
+        }
+
+        [$fastRecovered, $needsDomScan] = $this->recoverUnavailableWidgetsFastPath($html);
+        foreach ($fastRecovered as [$widget, $reason, $tipText]) {
+            $this->recordUnavailableWidget($widget, $reason, $tipText);
+        }
+        if (!$needsDomScan) {
             return;
         }
 
@@ -3739,20 +3755,121 @@ HTML;
                 if (!$wrapper instanceof \DOMElement || $wrapper->getAttribute('data-unavailable') !== '1') {
                     continue;
                 }
+                // Fast path already recovered this exact (node_uid, tip text) pair —
+                // re-recording would double-count diagnostics.
+                $nodeUid = $wrapper->getAttribute('data-node-uid');
                 $reason = \trim($tip->getAttribute('data-unavailable-reason'));
+                $tipText = \trim($tip->textContent);
+                $dup = false;
+                foreach ($fastRecovered as [$seenWidget, , $seenText]) {
+                    if ((string)($seenWidget['node_uid'] ?? '') === $nodeUid && $seenText === $tipText) {
+                        $dup = true;
+                        break;
+                    }
+                }
+                if ($dup) {
+                    continue;
+                }
                 $this->recordUnavailableWidget([
-                    'node_uid' => $wrapper->getAttribute('data-node-uid'),
+                    'node_uid' => $nodeUid,
                     'layout_id' => (int)$wrapper->getAttribute('data-layout-id'),
                     'slot_id' => $wrapper->getAttribute('data-slot-id'),
                     'widget_code' => $wrapper->getAttribute('data-widget-code'),
                     'widget_module' => $wrapper->getAttribute('data-widget-module'),
                     'meta' => ['name' => $wrapper->getAttribute('data-widget-name') ?: $wrapper->getAttribute('data-widget-code')],
-                ], $reason !== '' ? $reason : 'missing_template', \trim($tip->textContent));
+                ], $reason !== '' ? $reason : 'missing_template', $tipText);
             }
         } finally {
             \libxml_clear_errors();
             \libxml_use_internal_errors($previousErrors);
         }
+    }
+
+    /**
+     * String-level extraction for the tight unavailable structure.
+     *
+     * @return array{0: list<array{0: array<string, mixed>, 1: string, 2: string}>, 1: bool}
+     *         [recovered triples, whether any tip still needs the DOM scan]
+     */
+    private function recoverUnavailableWidgetsFastPath(string $html): array
+    {
+        $recovered = [];
+        $needsDomScan = false;
+        $offset = 0;
+        $tipCount = 0;
+        while ($tipCount < 64 && ($tipPos = \strpos($html, 'widget-unavailable-tip', $offset)) !== false) {
+            $tipCount++;
+            $offset = $tipPos + 22;
+            // The tip class must belong to an actual opening tag — not JS/CSS text.
+            $tagStart = \strrpos(\substr($html, max(0, $tipPos - 512), min($tipPos, 512)), '<');
+            if ($tagStart === false) {
+                $needsDomScan = true;
+                continue;
+            }
+            $tipTagOpen = max(0, $tipPos - 512) + $tagStart;
+            $tipTagEnd = \strpos($html, '>', $tipTagOpen);
+            if ($tipTagEnd === false || $tipTagEnd > $tipPos + 512) {
+                $needsDomScan = true;
+                continue;
+            }
+            $tipTag = \substr($html, $tipTagOpen, $tipTagEnd - $tipTagOpen + 1);
+            // Wrapper open tag: nearest preceding <div … widget-wrapper …> within 2KB.
+            $windowStart = max(0, $tipTagOpen - 2048);
+            $window = \substr($html, $windowStart, $tipTagOpen - $windowStart);
+            if (!\preg_match_all(
+                '/<div\b[^>]*\bclass\s*=\s*"[^"]*\bwidget-wrapper\b[^"]*"[^>]*>/i',
+                $window,
+                $wrapperMatches,
+                PREG_OFFSET_CAPTURE
+            )) {
+                $needsDomScan = true;
+                continue;
+            }
+            $last = \end($wrapperMatches[0]);
+            $wrapperTag = (string)$last[0];
+            // Between wrapper open and tip open there must be no other closed div:
+            // tight structure means the tip is the wrapper's first/only child.
+            $between = \substr($window, (int)$last[1] + \strlen($wrapperTag));
+            if (\str_contains($between, '</div>')) {
+                $needsDomScan = true;
+                continue;
+            }
+            $attr = static function (string $tag, string $name): string {
+                return \preg_match(
+                    '/\b' . \preg_quote($name, '/') . '\s*=\s*"([^"]*)"/i',
+                    $tag,
+                    $m
+                ) === 1 ? (string)$m[1] : '';
+            };
+            if ($attr($wrapperTag, 'data-unavailable') !== '1') {
+                $needsDomScan = true;
+                continue;
+            }
+            // Tip body text: bounded forward read, tags stripped — diagnostics only.
+            $tipBodyEnd = \strpos($html, '</div>', $tipTagEnd);
+            $tipText = '';
+            if ($tipBodyEnd !== false && $tipBodyEnd - $tipTagEnd < 4096) {
+                $tipText = \trim((string)\preg_replace('/\s+/u', ' ', \strip_tags(
+                    \substr($html, $tipTagEnd + 1, $tipBodyEnd - $tipTagEnd - 1)
+                )));
+            }
+            $reason = \trim($attr($tipTag, 'data-unavailable-reason'));
+            $recovered[] = [
+                [
+                    'node_uid' => \html_entity_decode($attr($wrapperTag, 'data-node-uid'), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'layout_id' => (int)$attr($wrapperTag, 'data-layout-id'),
+                    'slot_id' => \html_entity_decode($attr($wrapperTag, 'data-slot-id'), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'widget_code' => \html_entity_decode($attr($wrapperTag, 'data-widget-code'), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'widget_module' => \html_entity_decode($attr($wrapperTag, 'data-widget-module'), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'meta' => ['name' => \html_entity_decode($attr($wrapperTag, 'data-widget-name'), ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                        ?: \html_entity_decode($attr($wrapperTag, 'data-widget-code'), ENT_QUOTES | ENT_HTML5, 'UTF-8')],
+                ],
+                $reason !== '' ? \html_entity_decode($reason, ENT_QUOTES | ENT_HTML5, 'UTF-8') : 'missing_template',
+                $tipText,
+            ];
+        }
+
+        return [$recovered, $needsDomScan];
     }
 
     private function markUnavailableWidgetWrapper(string $wrappedHtml): string

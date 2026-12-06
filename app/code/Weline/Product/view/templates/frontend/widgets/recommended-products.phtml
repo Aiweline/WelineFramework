@@ -26,6 +26,8 @@
  * @widget.slot {category-recommendations}
  *
  * @widget.default_injections {[{"placement":"injection","layout_type":"category","layout_option":"default","slot":"design-category-recommendations","area":"content","sort_order":0,"required":true,"reason":"分类页默认展示真实目录推荐产品","config":{"title":"推荐产品","limit":8,"columns":"4","layout":"grid"}},{"placement":"injection","layout_type":"products","layout_option":"default","slot":"design-list-recommendations","area":"content","sort_order":0,"required":true,"reason":"产品列表页默认展示真实目录推荐产品","config":{"title":"推荐产品","limit":8,"columns":"4","layout":"grid"}},{"placement":"injection","layout_type":"not_found","layout_option":"default","slot":"not-found-recommendations","area":"content","sort_order":0,"required":true,"reason":"404 静态页默认在推荐槽展示目录产品（生成快照时使用，运行时直读静态 HTML）","config":{"title":"推荐产品","limit":8,"columns":"4","layout":"grid"}}]}
+ *
+ * @widget.cache {300}
  */
 
 use Weline\Framework\Manager\ObjectManager;

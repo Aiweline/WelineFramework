@@ -12,8 +12,8 @@ use Weline\Framework\Manager\ObjectManager;
  * 团队编排种子：team.setup / schedule.manage 技能 + 通用助手绑定
  *
  * - team.setup：用户对通用助手说「建立一个团队」时的编排入口
- *   （访谈参数 → bootstrap 建项目/牵头人/流程草稿 → 队列异步派单）；
- * - schedule.manage：牵头人/管理层把定时需求落成 AgentSchedule；
+ *   （访谈参数 → bootstrap 建项目/常设 CEO/流程草稿 → 队列异步派单给 CEO）；
+ * - schedule.manage：CEO/牵头人/管理层把定时需求落成 AgentSchedule；
  * - general 角色 skills 追加 team.setup（幂等），system_prompt 追加
  *   【团队编排】指引块（标记包裹防重复）。
  */
@@ -36,7 +36,8 @@ final class TeamSetupSeeder
 4. 禁止编造团队已建好——任务是队列异步执行，完成前只能说「已派单正在搭建」。
 TXT;
 
-    private const PROMPT_BLOCK = <<<'TXT'
+    /** v2 旧块（精确匹配用于替换升级） */
+    private const PROMPT_BLOCK_V2 = <<<'TXT'
 
 【团队编排】当用户要「建立一个团队/项目组/AI 团队」时：
 1. 用 chat.ask 一次性抛出全部访谈问题（禁止纯文本逐条追问）：
@@ -49,6 +50,25 @@ TXT;
    不要自己逐步手搓；缺关键信息就再用 chat.ask 补问缺失项；
 3. bootstrap 返回后如实转述：牵头人是谁、任务已异步派出、进度可用 team.setup status 查询；
 4. 禁止编造团队已建好——任务是队列异步执行，完成前只能说「已派单正在搭建」。
+TXT;
+
+    private const PROMPT_BLOCK = <<<'TXT'
+
+【团队编排】当用户要「建立一个团队/项目组/AI 团队」时：
+1. 用 chat.ask 一次性抛出全部访谈问题（禁止纯文本逐条追问）：
+   - 团队/项目名称（开放题 allow_custom，无选项）；
+   - 做什么/业务方向与预期产出（开放题 allow_custom）；
+   - 老板/CEO 叫什么名字（开放题 allow_custom）——这是用户 AI 组织的顶层老板，统管所有团队；
+   - 团队规模（选项：1-3 人 / 4-6 人 / 7-10 人 / 10 人以上）；
+   - 是否需要定时任务（选项：需要——请在自定义里说明跑什么+什么时候跑 / 不需要）。
+2. 用户提交答案后：项目名与老板/CEO 名齐备即调 team.setup（action=bootstrap，含 ceo_name 与 team_scale）
+   一次性落地，不要自己逐步手搓；缺关键信息就再用 chat.ask 补问缺失项；
+3. bootstrap 返回后如实转述：CEO 是谁、任务已异步派出、进度可用 team.setup status 查询；
+4. 禁止编造团队已建好——任务是队列异步执行，完成前只能说「已派单正在搭建」；
+5. 你的使命到此结束——建团后 CEO 接管一切团队事务。转述时必须明确告知用户：
+   「后续请直接与 CEO 对话（角色选择器切换到 CEO 或新会话选 CEO），我不再介入团队搭建与管理」；
+   用户随后在本会话要求推进团队事务（加成员/改流程/催进度/团队决策）时，一概指引用户去找 CEO，
+   自己不用 role.manage/flow.canvas/org.route 等工具代劳；仅帮查进度（team.setup status）可以。
 TXT;
 
     public function ensure(): void
@@ -130,9 +150,16 @@ TXT;
             }
             $prompt = (string)$role->getData(AgentRole::schema_fields_SYSTEM_PROMPT);
             if (str_contains($prompt, self::PROMPT_BLOCK)) {
-                // 已是 v2：不动
+                // 已是 v3：不动
+            } elseif (str_contains($prompt, self::PROMPT_BLOCK_V2)) {
+                // v2 → v3 精确替换（CEO 顶层拓扑 + 通用助手退场边界）
+                $role->setData(
+                    AgentRole::schema_fields_SYSTEM_PROMPT,
+                    str_replace(self::PROMPT_BLOCK_V2, self::PROMPT_BLOCK, $prompt)
+                );
+                $dirty = true;
             } elseif (str_contains($prompt, self::PROMPT_BLOCK_V1)) {
-                // v1 → v2 精确替换（chat.ask 选项卡访谈）
+                // v1 → v3 精确替换
                 $role->setData(
                     AgentRole::schema_fields_SYSTEM_PROMPT,
                     str_replace(self::PROMPT_BLOCK_V1, self::PROMPT_BLOCK, $prompt)
@@ -167,11 +194,10 @@ TXT;
                 ],
                 'project_name' => ['type' => 'string', 'description' => 'bootstrap 项目/团队名称（必填）'],
                 'org_brief' => ['type' => 'string', 'description' => 'bootstrap 组织与项目要求：做什么、给谁、预期产出（访谈结论汇总）'],
-                'lead_name' => ['type' => 'string', 'description' => 'bootstrap 牵头人名字（必填，用户指定）'],
-                'lead_code' => ['type' => 'string', 'description' => 'bootstrap 牵头人角色 code（可选；与 lead_role_id/lead_name 命中复用二选一）'],
-                'lead_role_id' => ['type' => 'integer', 'description' => 'bootstrap 复用已有牵头人角色ID（可选）'],
-                'lead_system_prompt' => ['type' => 'string', 'description' => 'bootstrap 牵头人系统提示词（可选）'],
-                'lead_parent_role_id' => ['type' => 'integer', 'description' => 'bootstrap 牵头人上级角色ID（可选，默认 0=顶层向用户汇报）'],
+                'ceo_name' => ['type' => 'string', 'description' => 'bootstrap 老板/CEO 名字（必填，用户指定——组织顶层老板统管所有团队；已有常设 CEO 自动复用）'],
+                'ceo_code' => ['type' => 'string', 'description' => 'bootstrap 复用指定 CEO 角色 code（可选）'],
+                'ceo_role_id' => ['type' => 'integer', 'description' => 'bootstrap 复用指定 CEO 角色ID（可选）'],
+                'ceo_system_prompt' => ['type' => 'string', 'description' => 'bootstrap CEO 系统提示词（可选）'],
                 'team_scale' => ['type' => 'string', 'description' => 'bootstrap 团队规模预期（可选，如 1-3/4-6/7-10/10+）——进建团简报指导牵头人规划角色数量'],
                 'flow_name' => ['type' => 'string', 'description' => 'bootstrap 主流程名（可选）'],
                 'schedules' => ['type' => 'array', 'description' => 'bootstrap 定时任务需求（每项 {name,assignee,prompt,when}）', 'items' => ['type' => 'object']],

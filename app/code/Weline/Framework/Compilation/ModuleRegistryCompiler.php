@@ -65,6 +65,12 @@ final class ModuleRegistryCompiler
         $errors = [];
         foreach ($manifests as $moduleName => $manifest) {
             foreach ($manifest->provides as $contract => $implementation) {
+                // 可选集成：contract 归属的模块未安装时，其接口不存在，跳过校验
+                // （桌面 APP / 精简模块集场景；全集安装时行为不变）
+                $contractModule = $this->contractOwnerModule($contract, array_keys($manifests));
+                if ($contractModule !== null && $contractModule !== $moduleName && !isset($manifests[$contractModule])) {
+                    continue;
+                }
                 try {
                     if (!class_exists($implementation)) {
                         $errors[] = sprintf(
@@ -97,6 +103,29 @@ final class ModuleRegistryCompiler
         }
 
         return $errors;
+    }
+
+    /**
+     * 推断 contract 类名归属的模块名（Weline\\Cart\\Api\\X → Weline_Cart）。
+     * 仅对 Weline\\ 命名空间生效；无法判定时返回 null（保持严格校验）。
+     *
+     * @param list<string> $moduleNames
+     */
+    private function contractOwnerModule(string $contract, array $moduleNames): ?string
+    {
+        if (!str_starts_with($contract, 'Weline\\')) {
+            return null;
+        }
+        $parts = explode('\\', substr($contract, 7));
+        // 自长到短尝试 Weline_A_B_C 组合（最多取前 3 段）
+        for ($n = min(3, count($parts)); $n >= 1; $n--) {
+            $candidate = 'Weline_' . implode('_', array_slice($parts, 0, $n));
+            if (in_array($candidate, $moduleNames, true)) {
+                return $candidate;
+            }
+        }
+        // 都不在册：返回最可能的归属（第一段），由调用方判断是否缺席
+        return 'Weline_' . $parts[0];
     }
 
     /**

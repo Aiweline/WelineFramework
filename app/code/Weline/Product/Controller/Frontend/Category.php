@@ -83,13 +83,31 @@ final class Category extends FrontendController
         // 形状闸：爬虫式的超多/超长 facet 组合在**加载任何数据之前**直接 301。
         // 真实用户筛选都是短值少量维度；这类 URL 是「facet 无限空间」冷构建的主要来源
         // （CPU 饱和时正是 503 的来源）。纯字符串判断，零数据访问。
+        // D-FW-A（2026-11-28）：301 必须可缓存——此前所有重定向被 WLS 盖印 no-store，
+        // 爬虫每次重爬同一垃圾 URL 都回源付全价（实证同 URL 最高 171 次）。
         if ($bindListingQuery && $this->facetQueryLooksAbusive($listingQuery)) {
             $canonicalRedirectUrl = $this->canonicalRedirectUrl($categoryUrl);
             RequestContext::set(
                 'weline.frontend.redirect.canonical_host',
                 (string)(parse_url($canonicalRedirectUrl, PHP_URL_HOST) ?: '')
             );
-            $this->request->getResponse()->redirect($canonicalRedirectUrl, 301);
+            $this->request->getResponse()->redirect($canonicalRedirectUrl, 301, [
+                'Cache-Control' => 'public, max-age=86400',
+            ]);
+        }
+
+        // 语义中性坍缩：?page=1 / ?sort=default / ?sort=bogus(归一回默认) 等
+        // 渲染结果与纯路径逐字节一致，却会铸造独立 FPC leaf——爬虫可持续排列出
+        // 无限同义变体。零数据成本判定，301 可缓存 24h。
+        if ($bindListingQuery && $this->listingShell->queryIsSemanticallyNeutral($listingQuery)) {
+            $canonicalRedirectUrl = $this->canonicalRedirectUrl($categoryUrl);
+            RequestContext::set(
+                'weline.frontend.redirect.canonical_host',
+                (string)(parse_url($canonicalRedirectUrl, PHP_URL_HOST) ?: '')
+            );
+            $this->request->getResponse()->redirect($canonicalRedirectUrl, 301, [
+                'Cache-Control' => 'public, max-age=86400',
+            ]);
         }
 
         $offers = $productIds === []
@@ -100,30 +118,10 @@ final class Category extends FrontendController
         $offersTruncated = \count($productIds) > 120;
         StorefrontPageContext::setListingOffers($offers);
 
+        // D-FW-A（2026-11-28）：单次投影。空输入的水合/卡片渲染是零成本短路
+        // （hydrateListingCardPresentation/renderNormalizedProductsHtml 对 [] 直接返回），
+        // 独立的零命中探测只会让**所有命中页**白付一遍完整 filter+事件分发。
         if ($bindListingQuery) {
-            // 廉价预判定（不渲染 grid / 不补媒体）：零命中的 facet 组合直接 301，
-            // 不为垃圾 URL 付整页渲染成本（CPU 饱和时这正是 503 的来源）。
-            $zeroHitProbe = $this->listingShell->projectFiltered(
-                $offers,
-                $listingQuery,
-                $categoryUrl,
-                'category',
-                null,
-                false,
-                false,
-                false,
-            );
-            if ($offers !== []
-                && !$offersTruncated
-                && (int)($zeroHitProbe['count'] ?? 0) === 0
-            ) {
-                $canonicalRedirectUrl = $this->canonicalRedirectUrl($categoryUrl);
-                RequestContext::set(
-                    'weline.frontend.redirect.canonical_host',
-                    (string)(parse_url($canonicalRedirectUrl, PHP_URL_HOST) ?: '')
-                );
-                $this->request->getResponse()->redirect($canonicalRedirectUrl, 301);
-            }
             $projection = $this->listingShell->projectFiltered(
                 $offers,
                 $listingQuery,
@@ -146,12 +144,15 @@ final class Category extends FrontendController
             // 无命中的 facet 组合不再铸造可索引/可缓存变体：永久重定向回规范列表页，
             // 否则爬虫可用 af_* 组合产生无限 URL，每次都是一次冷构建。
             // 落点主机取站点主域，并打请求级 flag 让 ResponseRedirectBefore 本次不改写 host。
+            // TTL 取 1h（保守于形状闸的 24h）：库存上架变化时短窗内收敛。
             $canonicalRedirectUrl = $this->canonicalRedirectUrl($categoryUrl);
             RequestContext::set(
                 'weline.frontend.redirect.canonical_host',
                 (string)(parse_url($canonicalRedirectUrl, PHP_URL_HOST) ?: '')
             );
-            $this->request->getResponse()->redirect($canonicalRedirectUrl, 301);
+            $this->request->getResponse()->redirect($canonicalRedirectUrl, 301, [
+                'Cache-Control' => 'public, max-age=3600',
+            ]);
         }
 
         if ($bindListingQuery && (int)($projection['count'] ?? 0) === 0) {

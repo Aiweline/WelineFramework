@@ -222,7 +222,9 @@ class RoleConfigAssistant
             $systemPrompt = (string) $profileMeta['prompt'];
         }
 
-        $systemPrompt .= "\n\nProfile: " . (string) $profileMeta['name'] . '.';
+        // Profile 标签是写给 LLM 的 system prompt 语义锚点：与相邻英文指令行同语言，
+        // 必须用稳定英文技术名（prompt_label）而非随后台 locale 漂移的 UI 名（name）。
+        $systemPrompt .= "\n\nProfile: " . (string) $profileMeta['prompt_label'] . '.';
         if ($brief !== '') {
             $systemPrompt .= "\nBusiness context: {$brief}";
         }
@@ -552,19 +554,27 @@ class RoleConfigAssistant
      * @param array<string> $skills
      * @return array<string>
      */
+    /**
+     * 按技能推断权限（2026-12-01 基线换血）：旧推断 /app/*、/var/* 是上古路径，
+     * 数学上永不覆盖现代项目工作区 dev/agent-work/<project>——推断出的角色天生
+     * 必死（fs scope 级必拒）。@workspace 符号授权执行期解析为本项目工作区，
+     * 推断角色跨项目复用天然正确；shell.execute 裸授权与种子基线同口径
+     * （seatbelt OS 级写墙 + 危险确认卡已是纵深）。
+     */
     private function inferPermissionsBySkills(array $skills): array
     {
         $permissions = [];
 
         foreach ($skills as $skillCode) {
             if (str_starts_with($skillCode, 'filesystem.read')) {
-                $permissions[] = 'fs.read:/app/*';
+                $permissions[] = 'fs.read';
             }
             if (str_starts_with($skillCode, 'filesystem.write')) {
-                $permissions[] = 'fs.write:/var/*';
+                $permissions[] = 'fs.write:@workspace';
+                $permissions[] = 'fs.write:/tmp/*';
             }
             if (str_starts_with($skillCode, 'shell.execute')) {
-                $permissions[] = 'shell.execute:*';
+                $permissions[] = 'shell.execute';
             }
             if (str_starts_with($skillCode, 'http.request')) {
                 $permissions[] = 'http.request:*';
@@ -633,6 +643,7 @@ class RoleConfigAssistant
         return match ($profile) {
             'single_project' => [
                 'name' => '单项目',
+                'prompt_label' => 'Single Project',
                 'description' => '面向单项目的轻量协作助手。',
                 'description_suffix' => '针对单项目聚焦优化。',
                 'prompt' => 'Work on one project at a time and keep context concise.',
@@ -641,6 +652,7 @@ class RoleConfigAssistant
             ],
             'enterprise' => [
                 'name' => '企业治理',
+                'prompt_label' => 'Enterprise Governance',
                 'description' => '以治理为先、可审计可预期的执行助手。',
                 'description_suffix' => '针对治理与合规优化。',
                 'prompt' => 'Prioritize governance, approvals, and clear operational traceability.',
@@ -649,6 +661,7 @@ class RoleConfigAssistant
             ],
             default => [
                 'name' => '多项目',
+                'prompt_label' => 'Multi Project',
                 'description' => '面向多项目并行与优先级分发的协调助手。',
                 'description_suffix' => '针对多项目路由优化。',
                 'prompt' => 'Manage multiple projects with queue-based priorities and clear status updates.',

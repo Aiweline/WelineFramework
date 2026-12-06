@@ -791,15 +791,34 @@ class ObjectManager implements ManagerInterface
                 && isset(self::$compiledFactories[$new_class])
                 && self::compiledFactoryIsCurrent($new_class)
             ) {
-                $new_object = (self::$compiledFactories[$new_class])();
-                $new_object = self::initClassInstance($class, $new_object);
-                if ($shared) {
-                    self::setScopedInstance($class, $new_object);
+                try {
+                    $new_object = (self::$compiledFactories[$new_class])();
+                } catch (\ArgumentCountError $factoryError) {
+                    // Stara fabryka po zmianie konstruktora (ReleaseStamp ufa artefaktom,
+                    // walidacja sygnatur nie odpala w WLS) — 2026-11-29: AgentAdminService
+                    // dostał 8. parametr, framework:compile nie regeneruje factories,
+                    // efekt: „未注册的查询器: agent" dla CAŁEGO providera bez śladu w logach.
+                    // Fallback do refleksji jest zawsze poprawny dla aktualnego kodu.
+                    unset(self::$compiledFactories[$new_class], self::$compiledFactorySourceSignatures[$new_class]);
+                    if (function_exists('w_log_error')) {
+                        w_log_error(
+                            'Compiled factory stale (constructor arity mismatch), falling back to reflection: %{1}. Run: php bin/w reflection:compile',
+                            ['class' => $new_class, 'error' => $factoryError->getMessage()],
+                            'object_manager'
+                        );
+                    }
+                    $new_object = null;
                 }
-                if ($cache && !CLI && !in_array($class, self::unserializable_class, true)) {
-                    self::getCache()->set($class, $new_object);
+                if ($new_object !== null) {
+                    $new_object = self::initClassInstance($class, $new_object);
+                    if ($shared) {
+                        self::setScopedInstance($class, $new_object);
+                    }
+                    if ($cache && !CLI && !in_array($class, self::unserializable_class, true)) {
+                        self::getCache()->set($class, $new_object);
+                    }
+                    return $new_object;
                 }
-                return $new_object;
             }
         }
         

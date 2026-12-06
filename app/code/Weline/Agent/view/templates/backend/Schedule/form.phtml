@@ -18,8 +18,14 @@ if (is_string($contextRaw)) {
     $contextText = is_string($encoded) ? $encoded : '';
 }
 ?>
-<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)">
-<script defer src="@static(Weline_Theme::ui/pages/weline-agent-admin-api.js)"></script>
+<?php
+// BUG-64：@static 资产 immutable(max-age=1y) 而 URL 无版本指纹——文件修复后回访用户仍拿旧字节。
+$agentAssetBase = BP . DS . 'app' . DS . 'code' . DS . 'Weline' . DS . 'Theme' . DS . 'view' . DS . 'statics' . DS . 'ui' . DS . 'pages' . DS;
+$agentAdminCssV = (string)(@filemtime($agentAssetBase . 'weline-agent-admin.css') ?: '1');
+$agentAdminApiV = (string)(@filemtime($agentAssetBase . 'weline-agent-admin-api.js') ?: '1');
+?>
+<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)?v=<?= htmlspecialchars($agentAdminCssV, ENT_QUOTES, 'UTF-8') ?>">
+<script defer src="@static(Weline_Theme::ui/pages/weline-agent-admin-api.js)?v=<?= htmlspecialchars($agentAdminApiV, ENT_QUOTES, 'UTF-8') ?>"></script>
 
 <section class="w-agent-admin">
     <header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between">
@@ -41,7 +47,7 @@ if (is_string($contextRaw)) {
             <input type="hidden" name="id" value="<?= (int)$scheduleData['schedule_id'] ?>">
         <?php endif; ?>
         <div class="w-card__body w-stack" data-gap="md">
-            <div class="w-agent-filters">
+            <div class="w-agent-form-grid">
                 <div class="w-field">
                     <label class="w-field__label" for="agent-schedule-name"><?= $escape(__('任务名称')) ?> *</label>
                     <input id="agent-schedule-name" class="w-input" type="text" name="name" required
@@ -66,8 +72,9 @@ if (is_string($contextRaw)) {
                 <div class="w-field">
                     <label class="w-field__label" for="agent-schedule-cron"><?= $escape(__('何时执行（Cron）')) ?></label>
                     <input id="agent-schedule-cron" class="w-input" type="text" name="trigger_expr"
-                           value="<?= $escape((string)($scheduleData['trigger_expr'] ?? '0 * * * *')) ?>">
-                    <span class="w-text" data-tone="muted"><?= $escape(__('例：0 9 * * * 表示每天 9:00')) ?></span>
+                           value="<?= $escape((string)($scheduleData['trigger_expr'] ?? '0 * * * *')) ?>"
+                           placeholder="0 9 * * *" aria-describedby="agent-schedule-cron-hint">
+                    <span id="agent-schedule-cron-hint" class="w-text" data-tone="muted"><?= $escape(__('例：0 9 * * * 表示每天 9:00')) ?></span>
                 </div>
                 <div class="w-field">
                     <label class="w-field__label" for="agent-schedule-status"><?= $escape(__('状态')) ?></label>
@@ -109,13 +116,79 @@ if (is_string($contextRaw)) {
     var form = document.getElementById('agentScheduleForm');
     if (!form) return;
     var listingUrl = form.getAttribute('data-listing-url') || '';
-    var admin = window.WelineAgentAdmin || null;
+    // BUG-62：api.js 以 defer 加载——内联 IIFE 解析期执行时 window.WelineAgentAdmin
+    // 尚未定义，解析期捕获恒 null，保存全线静默哑弹。必须调用时惰性求值。
+    function getAdmin() { return window.WelineAgentAdmin || null; }
+
+    // BUG-273：cron 字段 blur 即时校验——此前非法值零反馈，用户提交后才吃
+    // 服务端拒绝 toast（写路径反馈延迟一整圈）。镜像服务端 validateCronExpr
+    // 五段语义（分0-59 时0-23 日1-31 月1-12 周0-7），blur 即时报错+正样本即清。
+    var cronInput = document.getElementById('agent-schedule-cron');
+    function cronFieldOk(expr, min, max) {
+        var parts = expr.split(',');
+        for (var k = 0; k < parts.length; k++) {
+            var p = parts[k].trim();
+            if (p === '') return false;
+            if (p === '*') continue;
+            var stepM = p.match(/^\*\/(\d+)$/);
+            if (stepM) { if (parseInt(stepM[1], 10) < 1) return false; continue; }
+            var m = p.match(/^(\d+)(?:-(\d+))?(?:\/(\d+))?$/);
+            if (!m) return false;
+            var from = parseInt(m[1], 10);
+            var to = m[2] !== undefined && m[2] !== '' ? parseInt(m[2], 10) : (m[3] !== undefined && m[3] !== '' ? max : from);
+            var step = m[3] !== undefined && m[3] !== '' ? parseInt(m[3], 10) : 1;
+            if (step < 1 || from < min || to > max || from > to) return false;
+        }
+        return true;
+    }
+    function cronExprOk(expr) {
+        var parts = expr.trim().split(/\s+/);
+        if (parts.length !== 5) return false;
+        var bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+        for (var i = 0; i < 5; i++) {
+            if (!cronFieldOk(parts[i], bounds[i][0], bounds[i][1])) return false;
+        }
+        return true;
+    }
+    function cronErrorEl(create) {
+        var field = cronInput && cronInput.closest('.w-field');
+        if (!field) return null;
+        var el = field.querySelector('.w-field__error');
+        if (!el && create) {
+            el = document.createElement('span');
+            el.className = 'w-field__error';
+            field.appendChild(el);
+        }
+        return el;
+    }
+    if (cronInput) {
+        cronInput.addEventListener('blur', function () {
+            var v = cronInput.value.trim();
+            var err = cronErrorEl(true);
+            if (v !== '' && !cronExprOk(v)) {
+                if (err) err.textContent = <?= json_encode((string)__('触发时间格式不正确：应为 5 段 Cron（分 时 日 月 周），如 0 9 * * * 表示每天 9 点'), JSON_UNESCAPED_UNICODE) ?>;
+                cronInput.setAttribute('aria-invalid', 'true');
+                var f = cronInput.closest('.w-field');
+                if (f) f.setAttribute('data-state', 'error');
+            } else {
+                if (err) err.textContent = '';
+                cronInput.removeAttribute('aria-invalid');
+                var f2 = cronInput.closest('.w-field');
+                if (f2) f2.removeAttribute('data-state');
+            }
+        });
+    }
 
     form.addEventListener('submit', function (event) {
         event.preventDefault();
+        var admin = getAdmin();
         if (!admin || typeof admin.call !== 'function') {
-            if (admin && admin.toast) {
-                admin.toast('error', <?= json_encode((string)__('Weline.Api 不可用，无法保存'), JSON_UNESCAPED_UNICODE) ?>);
+            // BUG-63：BackendToast 在 UI 2.0 后台永不定义——兜底必须首选原生 Weline.UI.toast
+            var uiToast = window.Weline && window.Weline.UI ? window.Weline.UI.toast : null;
+            if (uiToast && typeof uiToast.error === 'function') {
+                uiToast.error(<?= json_encode((string)__('Weline.Api 不可用，无法保存'), JSON_UNESCAPED_UNICODE) ?>);
+            } else if (window.BackendToast && typeof window.BackendToast.error === 'function') {
+                window.BackendToast.error(<?= json_encode((string)__('Weline.Api 不可用，无法保存'), JSON_UNESCAPED_UNICODE) ?>);
             }
             return false;
         }

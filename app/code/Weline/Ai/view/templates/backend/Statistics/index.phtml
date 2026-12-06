@@ -50,7 +50,8 @@ $period = $period ?? 'day';
     <div class="w-card">
         <div class="w-card__body">
             <div class="w-text" data-tone="muted" data-size="sm"><lang>约花费</lang></div>
-            <div class="w-text" data-size="lg" data-weight="strong">¥ <?= htmlspecialchars($summary['total_cost_formatted'] ?? '0.00') ?></div>
+            <?php // BUG-332（R208）：成本 canon USD——价格单全谱系 currency:USD，¥ 误导 100× 感知错误 ?>
+            <div class="w-text" data-size="lg" data-weight="strong">$<?= htmlspecialchars($summary['total_cost_formatted'] ?? '0.00') ?></div>
         </div>
     </div>
 </div>
@@ -83,7 +84,7 @@ $period = $period ?? 'day';
                         <td><?= $rank++ ?></td>
                         <td><code><?= htmlspecialchars($code) ?></code></td>
                         <td><?= number_format($tokens) ?></td>
-                        <td>¥ <?= htmlspecialchars($costFormatted) ?></td>
+                        <td>$<?= htmlspecialchars($costFormatted) ?></td>
                     </tr>
                     <?php endforeach; ?>
                     <?php if (empty($modelRanking)): ?>

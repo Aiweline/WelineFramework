@@ -70,7 +70,9 @@
     }
     var url = String(raw);
     try {
-      var parsed = new URL(url, global.location.href);
+      // 相对链接必须以 document.baseURI（含 <base href="/CNY/en_US/">）为基准解析，
+      // 否则会按 location 的当前目录拼出 /CNY/en_US/product/blog/... 的错误前缀。
+      var parsed = new URL(url, doc.baseURI || global.location.href);
       if (parsed.origin !== global.location.origin) {
         return raw;
       }

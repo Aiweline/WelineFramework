@@ -21,9 +21,10 @@ final class ParserHeavyLocaleLruTest extends TestCase
         Parser::clearWorkerCaches();
     }
 
-    public function testHeavyLocaleResidentCapKeepsOnlyOneLocaleBag(): void
+    public function testHeavyLocaleResidentCapEvictsBeyondResidentMax(): void
     {
-        self::assertSame(1, $this->invoke('heavyLocaleResidentMax'));
+        // BUG-204：默认上限 1→4（双语交替下 max=1 每请求互逐全量重载，CPU 绞肉机）。
+        self::assertSame(4, $this->invoke('heavyLocaleResidentMax'));
 
         $localeCache = new ReflectionProperty(Parser::class, 'workerLocaleWordsCache');
         $globalCache = new ReflectionProperty(Parser::class, 'workerGlobalDictionaryWordsCache');
@@ -42,17 +43,21 @@ final class ParserHeavyLocaleLruTest extends TestCase
             $this->invoke('touchHeavyLocaleResident', $locale);
         }
 
-        self::assertSame(['cc_CC'], $this->invoke('heavyLocaleResidents'));
-        self::assertArrayNotHasKey('fp|aa_AA|heavy', $localeCache->getValue());
-        self::assertArrayNotHasKey('fp|bb_BB|heavy', $localeCache->getValue());
+        // 上限 4：三个 locale 全部驻留，不驱逐。
+        self::assertSame(['aa_AA', 'bb_BB', 'cc_CC'], $this->invoke('heavyLocaleResidents'));
+        self::assertArrayHasKey('fp|aa_AA|heavy', $localeCache->getValue());
         self::assertArrayHasKey('fp|cc_CC|heavy', $localeCache->getValue());
-        self::assertArrayHasKey('fp|cc_CC|scope', $globalCache->getValue());
 
+        // 第 4 个仍驻留；第 5 个触发最冷驱逐。
         $seed('dd_DD');
         $this->invoke('touchHeavyLocaleResident', 'dd_DD');
-        self::assertSame(['dd_DD'], $this->invoke('heavyLocaleResidents'));
-        self::assertArrayNotHasKey('fp|cc_CC|heavy', $localeCache->getValue());
-        self::assertArrayHasKey('fp|dd_DD|heavy', $localeCache->getValue());
+        self::assertSame(['aa_AA', 'bb_BB', 'cc_CC', 'dd_DD'], $this->invoke('heavyLocaleResidents'));
+
+        $seed('ee_EE');
+        $this->invoke('touchHeavyLocaleResident', 'ee_EE');
+        self::assertSame(['bb_BB', 'cc_CC', 'dd_DD', 'ee_EE'], $this->invoke('heavyLocaleResidents'));
+        self::assertArrayNotHasKey('fp|aa_AA|heavy', $localeCache->getValue());
+        self::assertArrayHasKey('fp|ee_EE|heavy', $localeCache->getValue());
     }
 
     public function testClearWorkerCachesResetsHeavyLocaleLru(): void

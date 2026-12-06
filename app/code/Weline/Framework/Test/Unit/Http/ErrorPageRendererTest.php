@@ -159,12 +159,89 @@ final class ErrorPageRendererTest extends TestCase
         );
         $pos = \strpos($source, 'function includeTemplate');
         self::assertNotFalse($pos);
-        $chunk = \substr($source, (int)$pos, 1200);
+        $chunk = \substr($source, (int)$pos, 2200);
         self::assertStringContainsString('FiberOutputBuffer::beginCapture()', $chunk);
         self::assertStringContainsString('FiberOutputBuffer::endCapture()', $chunk);
         self::assertStringContainsString('FiberOutputBuffer::discardCapture()', $chunk);
         self::assertStringNotContainsString('ob_start()', $chunk);
         self::assertStringNotContainsString('ob_get_clean()', $chunk);
         self::assertStringNotContainsString('ob_end_clean()', $chunk);
+    }
+
+    /**
+     * D-FW-15b（2026-11-28 生产实证）：兜底壳是面向访客的最后防线，曾把
+     * `<html lang="zh-CN">` 与「返回首页/返回上一页」按钮硬编码中文——en_US
+     * 404 叶同页混语。契约覆盖两条壳路径（builtinHtml heredoc 与
+     * pub/errors/_shell.php 模板）：lang 走 resolveShellHtmlLang（override
+     * 感知、BCP-47），按钮走 translateCatalogCopy 并经 vars 下发给模板。
+     */
+    public function testBuiltinShellNeverHardcodesZhLocaleContract(): void
+    {
+        $source = (string)\file_get_contents(
+            \dirname(__DIR__, 3) . '/Http/ErrorPageRenderer.php'
+        );
+
+        // lang 必须经 resolveShellHtmlLang 解析，heredoc 里不得硬编码 zh-CN。
+        self::assertStringContainsString('function resolveShellHtmlLang(', $source);
+        self::assertStringContainsString('WelineEnv::getLang()', $source);
+        self::assertStringContainsString('<html lang="{$htmlLang}">', $source);
+
+        // 按钮文案必须走翻译通道，heredoc 里不得硬编码中文按钮。
+        self::assertStringContainsString("translateCatalogCopy('返回首页')", $source);
+        self::assertStringContainsString("translateCatalogCopy('返回上一页')", $source);
+        self::assertStringNotContainsString('>返回首页</a>', $source);
+        self::assertStringNotContainsString('>返回上一页</button>', $source);
+        // vars 必须把壳级本地化三件套下发给模板（_shell.php 消费的通道）。
+        self::assertStringContainsString("'htmlLang' => self::resolveShellHtmlLang()", $source);
+        self::assertStringContainsString("'backHomeLabel' => self::translateCatalogCopy('返回首页')", $source);
+        self::assertStringContainsString("'backPrevLabel' => self::translateCatalogCopy('返回上一页')", $source);
+        // includeTemplate 必须向 include 作用域暴露三件套变量。
+        self::assertStringContainsString('$htmlLang = (string)($vars[\'htmlLang\'] ?? \'zh-CN\');', $source);
+    }
+
+    /**
+     * D-FW-15b：pub/errors/_shell.php 是生产实际命中的壳（覆盖 builtinHtml）。
+     * 它曾硬编码 <html lang="zh-CN"> + 中文按钮——这正是生产 en_US 404 混语的
+     * 直接来源。契约：模板必须消费下发变量，不得出现硬编码形态。
+     */
+    public function testPubErrorsShellTemplateNeverHardcodesZhLocaleContract(): void
+    {
+        if (!\defined('BP')) {
+            self::markTestSkipped('BP not defined');
+        }
+        $shell = (string)\file_get_contents((string)\BP . 'pub/errors/_shell.php');
+        self::assertNotSame('', $shell);
+
+        self::assertStringNotContainsString('<html lang="zh-CN">', $shell);
+        self::assertStringContainsString('<html lang="<?= $h($htmlLang) ?>">', $shell);
+        self::assertStringNotContainsString('>返回首页</a>', $shell);
+        self::assertStringNotContainsString('>返回上一页</button>', $shell);
+        self::assertStringContainsString('<?= $h($backHomeLabel) ?>', $shell);
+        self::assertStringContainsString('<?= $h($backPrevLabel) ?>', $shell);
+    }
+
+    /**
+     * 行为验证：request language override 必须穿透到兜底壳的 html lang。
+     */
+    public function testBuiltinShellHtmlLangFollowsLanguageOverride(): void
+    {
+        if (!\class_exists(\Weline\Framework\App\State::class)
+            || !\method_exists(\Weline\Framework\App\State::class, 'setRequestLanguageOverride')) {
+            self::markTestSkipped('State override channel unavailable');
+        }
+        \Weline\Framework\App\State::setRequestLanguageOverride('en_US');
+        try {
+            $html = ErrorPageRenderer::render(404, 'missing', [
+                'prefer_json' => false,
+                'is_dev' => false,
+                'home_href' => '/',
+                'skip_static' => true,
+            ]);
+        } finally {
+            \Weline\Framework\App\State::setRequestLanguageOverride('');
+        }
+
+        self::assertMatchesRegularExpression('/<html lang="en-US">/', $html);
+        self::assertStringNotContainsString('<html lang="zh-CN">', $html);
     }
 }

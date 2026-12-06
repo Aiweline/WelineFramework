@@ -63,6 +63,11 @@ final class ErrorPageRenderer
             'pageTitle' => self::translateCatalogCopy((string)$catalog['title']),
             'pageLead' => self::translateCatalogCopy((string)$catalog['lead']),
             'pageHint' => self::translateCatalogCopy((string)$catalog['hint']),
+            // D-FW-15b：壳级本地化三件套一并下发——pub/errors/_shell.php 与
+            // builtinHtml 共用同一解析，模板缺失时回退中文源码（不劣于现状）。
+            'htmlLang' => self::resolveShellHtmlLang(),
+            'backHomeLabel' => self::translateCatalogCopy('返回首页'),
+            'backPrevLabel' => self::translateCatalogCopy('返回上一页'),
             'homeHref' => self::resolveHomeHref($context),
             'requestId' => self::resolveRequestId($context),
             'detail' => (string)($context['detail'] ?? ''),
@@ -242,6 +247,26 @@ final class ErrorPageRenderer
     }
 
     /**
+     * BCP-47 html lang for the fallback shell, resolved the same way the rest of
+     * the document is localized (override-aware via WelineEnv::getLang). Falls
+     * back to zh-CN only when even the env layer cannot answer (early-boot CLI).
+     */
+    private static function resolveShellHtmlLang(): string
+    {
+        try {
+            if (\class_exists(WelineEnv::class)) {
+                $lang = \trim((string)WelineEnv::getLang());
+                if ($lang !== '') {
+                    return \str_replace('_', '-', $lang);
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return 'zh-CN';
+    }
+
+    /**
      * @param array<string, mixed> $context
      */
     private static function wantsJson(array $context): bool
@@ -346,6 +371,10 @@ final class ErrorPageRenderer
             $detail = (string)$vars['detail'];
             $isDev = (bool)$vars['isDev'];
             $accent = (string)$vars['accent'];
+            // D-FW-15b 壳级本地化三件套（模板缺 key 时回退中文源码，不劣于现状）。
+            $htmlLang = (string)($vars['htmlLang'] ?? 'zh-CN');
+            $backHomeLabel = (string)($vars['backHomeLabel'] ?? '返回首页');
+            $backPrevLabel = (string)($vars['backPrevLabel'] ?? '返回上一页');
             include $file;
             return FiberOutputBuffer::endCapture();
         } catch (\Throwable) {
@@ -370,6 +399,14 @@ final class ErrorPageRenderer
         $detail = \htmlspecialchars((string)$vars['detail'], ENT_QUOTES, 'UTF-8');
         $showDetail = (bool)$vars['isDev'] && $detail !== '';
         $accent = (string)($vars['accent'] ?? 'neutral');
+        // D-FW-15b（2026-11-28 生产实证）：兜底壳曾把 lang/按钮文案硬编码中文——
+        // en_US 404 叶渲染出 <html lang="zh-CN">+「返回首页/返回上一页」中文按钮，
+        // 与已翻译的标题/导语同页混语。壳是**面向访客**的最后防线，必须与
+        // translateCatalogCopy 同通道本地化；lang 取当前解析 locale（override 感知），
+        // 连 WelineEnv 都不可用时才回退 zh-CN。
+        $htmlLang = self::resolveShellHtmlLang();
+        $backHomeLabel = \htmlspecialchars(self::translateCatalogCopy('返回首页'), ENT_QUOTES, 'UTF-8');
+        $backPrevLabel = \htmlspecialchars(self::translateCatalogCopy('返回上一页'), ENT_QUOTES, 'UTF-8');
         $codeClass = 'w-error-code' . match ($accent) {
             'danger' => ' is-danger',
             'warn' => ' is-warn',
@@ -389,7 +426,7 @@ final class ErrorPageRenderer
 
         return <<<HTML
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{$htmlLang}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -423,8 +460,8 @@ final class ErrorPageRenderer
         {$requestMeta}
         {$detailBlock}
         <div class="w-error-actions">
-            <a class="primary" href="{$homeHref}">返回首页</a>
-            <button type="button" data-w-error-back>返回上一页</button>
+            <a class="primary" href="{$homeHref}">{$backHomeLabel}</a>
+            <button type="button" data-w-error-back>{$backPrevLabel}</button>
         </div>
     </main>
     <script>

@@ -2877,7 +2877,10 @@
      * 否则 applySummary 的 childList 变更会再次触发 observer → 同步死循环卡死页面。
      */
     // 抽屉壳异步挂载：页面 HTML 只带空挂载点，壳由带版本号的端点取一次后存在浏览器本地。
-    var shellCachePrefix = 'weline.mini-cart.shell.v1:';
+    // v2→v3：v1 键无语言前缀污染（中文壳）；v2 键的 scope 又曾退化成空网站段 ':en_US'
+    // —— 与 v1 毒化键同形，同版本号下中文壳照样命中（实测线上复发）。v3 起 scope
+    // 兜底 host（同 host 即同站），形状必然分化；换前缀一次性失效两代毒键。
+    var shellCachePrefix = 'weline.mini-cart.shell.v3:';
     var shellCacheMaxBytes = 200 * 1024;
 
     function shellVersion(root) {
@@ -2890,11 +2893,27 @@
         return String(cfg.assetVersion || cfg.generationUid || cfg.deployVersion || 'dev');
     }
 
-    function shellCacheScope() {
+    function shellCacheScope(root) {
+        // SSR  authoritative：挂载点上服务端直写 website:lang（不受前台配置键形漂移影响）。
+        var host = root ? root.querySelector('[data-mini-cart-shell-host]') : null;
+        var ssrScope = host ? String(host.getAttribute('data-mini-cart-shell-scope') || '') : '';
+        if (ssrScope.replace(/:/g, '') !== '') {
+            return ssrScope;
+        }
         var cfg = window.__WelineThemeConfig || (window.Weline && window.Weline.config) || {};
         var site = window.site || {};
-        var website = String(cfg.websiteId || site.website_id || site.websiteId || '');
-        var locale = String(cfg.currentLang || site.currentLang || '');
+        var cfgSite = (cfg.site && typeof cfg.site === 'object') ? cfg.site : {};
+        // 前台实测：cfg.currentLang 存在；website id 三个层级都不下发（cfg.websiteId /
+        // site.website_id / cfg.site.website_id 全空）——曾退化成 ':en_US' 空网站段，
+        // 与 v1 时代毒化键同形跨站共享。host 恒定单值且同 host 即同站，作兜底安全。
+        var website = String(
+            cfg.websiteId || site.website_id || site.websiteId || cfgSite.website_id || cfgSite.websiteId
+            || site.host || cfgSite.host || (window.location && window.location.host) || ''
+        );
+        var locale = String(cfg.currentLang || site.currentLang || cfgSite.lang || site.lang || '');
+        if (!locale && document.documentElement) {
+            locale = String(document.documentElement.getAttribute('data-lang') || '');
+        }
         return website + ':' + locale;
     }
 
@@ -2947,18 +2966,42 @@
         }
     }
 
-    function shellEndpointUrl(version) {
+    /**
+     * 抽屉壳端点 URL：语言前缀必须来自服务端，不在浏览器里猜。
+     *
+     * 壳按「请求路径语言」渲染（Controller\Frontend\Widget\Shell 走同一份模板），
+     * 无语言前缀的请求一律按默认语言（中文）出壳。本函数曾经的实现依赖
+     * window.Weline.Url.resolve —— 该 API 在前台并不存在，于是恒回落裸路径
+     * /theme/frontend/widget/shell，/en_US/ 页面取回中文壳（实测）。
+     *
+     * 首选：SSR 在挂载点上写好的 data-mini-cart-shell-endpoint（w_url 生成，
+     * 与 FragmentRegionProvider::localizedEndpoint 同一条 URL 决策链，含语言前缀）。
+     * 兜底（旧缓存页没有该属性）：按 <html data-lang>（全形态 locale，如 en_US）
+     * 给路径补前缀；data-lang 缺省则仍回落裸路径。
+     */
+    function shellEndpointUrl(root, version) {
         var base = '/theme/frontend/widget/shell';
         var url = '';
-        try {
-            if (window.Weline && window.Weline.Url && typeof window.Weline.Url.resolve === 'function') {
-                url = String(window.Weline.Url.resolve(base, { type: 'frontend' }) || '');
+        var host = root ? root.querySelector('[data-mini-cart-shell-host]') : null;
+        if (host) {
+            var ssrEndpoint = String(host.getAttribute('data-mini-cart-shell-endpoint') || '');
+            if (ssrEndpoint.indexOf('/') === 0) {
+                url = ssrEndpoint;
             }
-        } catch (e) {
-            url = '';
         }
         if (!url) {
-            url = base;
+            var lang = '';
+            try {
+                lang = String((document.documentElement && document.documentElement.getAttribute('data-lang')) || '');
+            } catch (e) {
+                lang = '';
+            }
+            // 全形态 locale：en_US / zh_Hant_TW / zh_Hans_CN（多段变体也要带上）
+            if (/^[a-z]{2,3}(_[A-Za-z0-9]{2,})+$/.test(lang) && base.indexOf('/' + lang + '/') !== 0) {
+                url = '/' + lang + base;
+            } else {
+                url = base;
+            }
         }
         var sep = url.indexOf('?') >= 0 ? '&' : '?';
         return url + sep + 'code=mini-cart-icon&v=' + encodeURIComponent(version);
@@ -3004,13 +3047,13 @@
             return host.__welineShellPromise;
         }
         var version = shellVersion(root);
-        var scope = shellCacheScope();
+        var scope = shellCacheScope(root);
         var key = shellCacheKey(scope, version);
         var cached = readShellCache(key);
         if (cached && applyShellHtml(host, cached)) {
             return Promise.resolve();
         }
-        var promise = fetchShellHtml(shellEndpointUrl(version)).then(function (html) {
+        var promise = fetchShellHtml(shellEndpointUrl(root, version)).then(function (html) {
             if (html && applyShellHtml(host, html)) {
                 writeShellCache(key, html);
                 pruneShellCache(scope, key);

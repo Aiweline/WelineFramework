@@ -97,15 +97,15 @@ class EgoBrowserSkill implements SkillInterface
         if ($action === 'import_chrome') {
             $profile = array_key_exists('profile', $params) ? (string)$params['profile'] : 'Default';
             $profile = $profile === '' ? null : $profile;
-            $out = $svc->syncChrome($profile, $timeout);
+            $out = $svc->syncChromeWithReplacement($profile, $timeout);
             return $out['success']
-                ? SkillResult::success(['stdout' => $out['stdout'], 'stderr' => $out['stderr']])
+                ? SkillResult::success(['stdout' => $out['stdout'], 'stderr' => $out['stderr'], 'reap' => $out['reap'] ?? null])
                 : SkillResult::error('Chrome 导入失败：' . trim($out['stderr'] ?: $out['stdout']));
         }
 
         $js = $this->buildScript($action, $params);
         if ($js === null) {
-            return SkillResult::error('未知 action：' . $action);
+            return SkillResult::error('未知 action：' . $action . '（合法值：' . implode('、', $this->getParameters()['properties']['action']['enum'] ?? []) . '）');
         }
         $out = $svc->runScript($js, $timeout);
         if (!$out['success']) {
@@ -120,9 +120,27 @@ class EgoBrowserSkill implements SkillInterface
     /** 构造 ego-browser nodejs 脚本（TaskSpace/Page API） */
     private function buildScript(string $action, array $params): ?string
     {
+        // 任务空间恢复语义（2026-11-28 run#81 实证修复）：原实现每次裸
+        // taskSpace("agent-web-acceptance")——首轮 finish 后空间归 user 所有，
+        // 第二次调用必然撞「already exists and belongs to the user」整节点卡死。
+        // 按 ego skill 指南恢复链：不存在→新建；user 所有→claim 收回；
+        // agentDelegatedToUser→takeOver；agent 所有→按 id 续用。
+        // 页面对象同理：claim 后无 label，adopt 第一个 tab；都没有才 newPage。
         $js = <<<'JS'
-const task = await taskSpace("agent-web-acceptance");
-const page = task.page("p1");
+const __spaces = await listTaskSpaces();
+const __entry = __spaces.find((s) => s.name === "agent-web-acceptance");
+const task = !__entry
+  ? await taskSpace("agent-web-acceptance")
+  : __entry.ownership === "user"
+    ? await claimTaskSpace(__entry.id)
+    : __entry.ownership === "agentDelegatedToUser"
+      ? await takeOverTaskSpace(__entry.id)
+      : await taskSpace(__entry.id);
+let page = (await task.pages())[0];
+if (!page) {
+  const __tabs = await task.tabs();
+  page = __tabs.length ? await task.adopt(__tabs[0].page) : await task.newPage();
+}
 JS;
         $selector = isset($params['selector']) ? (string)$params['selector'] : '';
         $text = isset($params['text']) ? (string)$params['text'] : '';

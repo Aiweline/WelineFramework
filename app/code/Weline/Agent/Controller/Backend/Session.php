@@ -70,8 +70,23 @@ class Session extends BackendController
 
         $messages = $this->sessionManager->getMessageHistory($session, 100);
 
+        // 角色名解析（BUG-60）：模板显示 #id 裸数字对管理员无意义
+        $roleName = '';
+        $roleId = (int)$session->getData(AgentChatSession::schema_fields_ROLE_ID);
+        if ($roleId > 0) {
+            try {
+                $role = clone \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Agent\Model\AgentRole::class);
+                $role->load($roleId);
+                if ($role->getId()) {
+                    $roleName = (string)$role->getData(\Weline\Agent\Model\AgentRole::schema_fields_NAME);
+                }
+            } catch (\Throwable) {
+            }
+        }
+
         $this->assign('session', $session);
         $this->assign('messages', $messages);
+        $this->assign('role_name', $roleName);
         return $this->fetch('view');
     }
 

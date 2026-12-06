@@ -348,10 +348,15 @@ final class MaintenanceStaticGenerator
         $locales = [];
         foreach (\glob($dir . '*.php') ?: [] as $file) {
             $code = \basename((string)$file, '.php');
+            // BUG-253：union 退役后袋面只有 {locale}.{shared|frontend|backend}.php——
+            // 剥区后缀再匹配 locale 形态，否则 glob 回退分支永远归零。
+            $code = (string)\preg_replace('/\.(shared|frontend|backend)$/', '', $code);
             if ($code === 'words' || \preg_match('/^[a-z]{2}_[A-Za-z]{2,}(?:_[A-Z]{2})?$/', $code) !== 1) {
                 continue;
             }
-            $locales[] = $code;
+            if (!\in_array($code, $locales, true)) {
+                $locales[] = $code;
+            }
         }
 
         \sort($locales);
@@ -432,7 +437,10 @@ final class MaintenanceStaticGenerator
         $dependencies = [
             __FILE__,
             BP . 'app/code/Weline/Maintenance/Service/MaintenanceContactEmailResolver.php',
-            BP . 'generated/language/' . $lang . '.php',
+            // BUG-253：union 袋退役后鲜度依赖锚到三区袋（任一区袋更新都要触发重建）。
+            BP . 'generated/language/' . $lang . '.shared.php',
+            BP . 'generated/language/' . $lang . '.frontend.php',
+            BP . 'generated/language/' . $lang . '.backend.php',
             BP . 'app/code/Weline/Maintenance/i18n/' . $lang . '.csv',
             BP . 'app/code/Weline/Maintenance/i18n/' . self::DEFAULT_LANG . '.csv',
             BP . 'app/code/Weline/I18n/i18n/' . $lang . '.csv',
@@ -500,49 +508,15 @@ final class MaintenanceStaticGenerator
     }
 
     /**
+     * BUG-253：legacy union 袋已全退役——改经 LocaleAreaDictionaryLoader::loadAllAreas
+     * 三区合并装载（shared∪frontend∪backend 按序左优先，与旧 union 同序语义等价）。
+     * 区袋天然平铺（word=>string），旧「模块嵌套+平铺双兼容」merge 逻辑随之退役。
+     *
      * @return array<string, string>
      */
     private function loadGeneratedTranslations(string $lang): array
     {
-        $generatedFile = BP . 'generated/language/' . $lang . '.php';
-        if (!\is_file($generatedFile)) {
-            return [];
-        }
-
-        $allTranslations = @include $generatedFile;
-        if (!\is_array($allTranslations)) {
-            return [];
-        }
-
-        $flat = [];
-        if (isset($allTranslations['Weline_Maintenance']) && \is_array($allTranslations['Weline_Maintenance'])) {
-            foreach ($allTranslations['Weline_Maintenance'] as $word => $translation) {
-                if (\is_string($word) && \is_string($translation) && $translation !== '') {
-                    $flat[$word] = $translation;
-                }
-            }
-        }
-
-        foreach ($allTranslations as $key => $value) {
-            if (\is_array($value)) {
-                foreach ($value as $word => $translation) {
-                    if (!\is_string($word) || !\is_string($translation) || $translation === '') {
-                        continue;
-                    }
-                    if (!isset($flat[$word]) || $flat[$word] === $word) {
-                        $flat[$word] = $translation;
-                    }
-                }
-                continue;
-            }
-            if (\is_string($key) && \is_string($value) && $value !== '') {
-                if (!isset($flat[$key]) || $flat[$key] === $key) {
-                    $flat[$key] = $value;
-                }
-            }
-        }
-
-        return $flat;
+        return \Weline\I18n\Service\LocaleAreaDictionaryLoader::loadAllAreas($lang);
     }
 
     private function isUsableTranslation(string $source, string $translated, string $localeCode): bool

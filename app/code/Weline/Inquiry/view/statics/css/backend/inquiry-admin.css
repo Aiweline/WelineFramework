@@ -32,4 +32,44 @@
   }
 }
 
+/* ---- Submission list/detail (backend/Submission/index.phtml) ---- */
+.inquiry-submission__contact{display:flex;flex-direction:column;gap:2px;min-inline-size:0;}
+.inquiry-submission__name{font-weight:600;color:var(--weline-theme-text);}
+.inquiry-submission__sub{font-size:var(--weline-font-size-sm);color:var(--weline-theme-text-muted);overflow-wrap:anywhere;}
+.inquiry-submission__form{display:flex;flex-direction:column;gap:2px;min-inline-size:0;}
+.inquiry-submission__form-name{font-weight:600;}
+.inquiry-submission__reply{flex-wrap:wrap;}
+.inquiry-submission__mail-hint{flex-basis:100%;}
+
+.inquiry-submission__detail-row>td{padding:0;}
+.inquiry-detail{
+  display:flex;flex-direction:column;gap:var(--weline-space-3);
+  padding:var(--weline-space-4) var(--weline-space-5);
+  background:var(--weline-theme-surface-muted);
+  border-block-start:1px solid var(--weline-theme-border);
+}
+.inquiry-detail__meta{display:flex;flex-wrap:wrap;gap:var(--weline-space-2);align-items:center;}
+.inquiry-detail__fields{
+  display:grid;gap:var(--weline-space-3);
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr));
+}
+.inquiry-detail__field{
+  display:flex;flex-direction:column;gap:var(--weline-space-1);
+  min-inline-size:0;padding:var(--weline-space-3);
+  background:var(--weline-theme-surface);
+  border:1px solid var(--weline-theme-border);
+  border-radius:var(--weline-radius-md);
+}
+.inquiry-detail__field.is-wide{grid-column:1/-1;}
+.inquiry-detail__label{
+  font-size:var(--weline-font-size-xs);font-weight:700;
+  color:var(--weline-theme-text-muted);letter-spacing:.02em;
+}
+.inquiry-detail__label.is-key{font-family:var(--weline-font-mono);}
+.inquiry-detail__value{display:flex;flex-wrap:wrap;gap:var(--weline-space-1);align-items:flex-start;min-inline-size:0;}
+.inquiry-detail__text{overflow-wrap:anywhere;min-inline-size:0;}
+.inquiry-detail__text[data-pre="1"]{white-space:pre-wrap;}
+.inquiry-detail__line{overflow-wrap:anywhere;}
+.inquiry-detail__actions{padding-block-start:var(--weline-space-1);}
+
 }

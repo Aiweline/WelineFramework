@@ -99,6 +99,40 @@ final class SqliteCompiler extends AbstractCompiler
                 }
                 $sql .= ' ON CONFLICT (' . implode(', ', $conflictFields) . ') ' . $existUpdateSql;
             }
+        } elseif ($insertUpdateFields !== [] || $insertUpdateWhereFields !== []) {
+            // 与 MysqlCompiler 对齐：未显式设置 exist_update_sql 但给了更新字段/冲突字段时，自动生成 ON CONFLICT DO UPDATE
+            $conflictFields = [];
+            foreach ($insertUpdateWhereFields as $field) {
+                $field = trim((string)$field);
+                if ($field !== '' && in_array($field, $insertFields, true)) {
+                    $conflictFields[] = $this->dialect->quoteIdentifier($field);
+                }
+            }
+            if ($conflictFields !== []) {
+                if ($insertUpdateFields !== []) {
+                    $parts = [];
+                    foreach ($insertUpdateFields as $field) {
+                        $field = trim((string)$field);
+                        if ($field !== '' && in_array($field, $insertFields, true)) {
+                            $quotedField = $this->dialect->quoteIdentifier($field);
+                            $parts[] = "{$quotedField}=excluded.{$quotedField}";
+                        }
+                    }
+                    if ($parts !== []) {
+                        $sql .= ' ON CONFLICT (' . implode(', ', $conflictFields) . ') DO UPDATE SET ' . implode(', ', $parts);
+                    }
+                } else {
+                    $parts = [];
+                    foreach ($insertFields as $field) {
+                        if (in_array($field, $insertUpdateWhereFields, true) || ($identityField && $field === $identityField)) {
+                            continue;
+                        }
+                        $quotedField = $this->dialect->quoteIdentifier($field);
+                        $parts[] = "{$quotedField}=excluded.{$quotedField}";
+                    }
+                    $sql .= ' ON CONFLICT (' . implode(', ', $conflictFields) . ') ' . (empty($parts) ? 'DO NOTHING' : 'DO UPDATE SET ' . implode(', ', $parts));
+                }
+            }
         }
 
         if ($identityField) {

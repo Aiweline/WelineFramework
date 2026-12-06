@@ -29,7 +29,14 @@ $get = static function (mixed $item, string $key, mixed $default = ''): mixed {
     return $default;
 };
 ?>
-<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)">
+<?php
+// BUG-64：@static 资产 immutable(max-age=1y) 而 URL 无版本指纹——文件修复后回访用户仍拿旧字节。
+$agentAssetBase = BP . DS . 'app' . DS . 'code' . DS . 'Weline' . DS . 'Theme' . DS . 'view' . DS . 'statics' . DS . 'ui' . DS . 'pages' . DS;
+$agentAdminCssV = (string)(@filemtime($agentAssetBase . 'weline-agent-admin.css') ?: '1');
+$agentAdminApiV = (string)(@filemtime($agentAssetBase . 'weline-agent-admin-api.js') ?: '1');
+?>
+<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)?v=<?= htmlspecialchars($agentAdminCssV, ENT_QUOTES, 'UTF-8') ?>">
+<script defer src="@static(Weline_Theme::ui/pages/weline-agent-admin-api.js)?v=<?= htmlspecialchars($agentAdminApiV, ENT_QUOTES, 'UTF-8') ?>"></script>
 
 <section class="w-agent-admin">
     <header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between">
@@ -129,8 +136,19 @@ $get = static function (mixed $item, string $key, mixed $default = ''): mixed {
                             <td><?= $escape((string)($projectNames[$pid] ?? ('#' . $pid))) ?></td>
                             <td><?= $escape((string)$get($d, 'type')) ?></td>
                             <td>
-                                <span class="w-badge w-badge--<?= in_array($status, ['published', 'approved'], true) ? 'success' : ($status === 'archived' ? 'muted' : 'warning') ?>">
-                                    <?= $escape($status) ?>
+                                <?php
+                                // BUG-277：裸英文机器码直出是台账阅读断层——中文化状态徽标。
+                                $statusLabels = [
+                                    'draft' => __('草稿'),
+                                    'review' => __('待审核'),
+                                    'approved' => __('已批准'),
+                                    'published' => __('已发布'),
+                                    'archived' => __('已归档'),
+                                ];
+                                ?>
+                                <span class="w-badge w-badge--<?= in_array($status, ['published', 'approved'], true) ? 'success' : ($status === 'archived' ? 'muted' : 'warning') ?>"
+                                      title="<?= $escape($status) ?>">
+                                    <?= $escape((string)($statusLabels[$status] ?? $status)) ?>
                                 </span>
                             </td>
                             <td><?= $escape((string)$get($d, 'version', 'v1')) ?></td>
@@ -153,13 +171,58 @@ $get = static function (mixed $item, string $key, mixed $default = ''): mixed {
                             </td>
                             <td><small><?= $escape(date('m-d H:i', (int)$get($d, 'updated_time'))) ?></small></td>
                             <td>
-                                <form method="post" action="@backend-url{'*/backend/deliverable/post-delete'}" style="display:inline"
-                                      onsubmit="return confirm('<?= $escape(__('确认删除该交付物？不可恢复。')) ?>');">
-                                    <input type="hidden" name="id" value="<?= $did ?>">
-                                    <button type="submit" class="w-button" data-size="sm" data-variant="outline" data-tone="danger">
-                                        <?= $escape(__('删除')) ?>
-                                    </button>
-                                </form>
+                                <div class="w-cluster" data-gap="xs">
+                                    <?php /* BUG-277：审批闭环断头修复——状态流转按钮。
+                                             review 态可批准/退回草稿；draft 态可重新送审；
+                                             非归档态可归档。走 data-agent-op 通用链（BinQuery
+                                             setDeliverableStatus，api.js 转化确认弹层）。 */ ?>
+                                    <?php if ($status === 'review'): ?>
+                                        <button type="button" class="w-button" data-size="sm" data-tone="success"
+                                                data-agent-op="setDeliverableStatus" data-agent-id="<?= $did ?>" data-agent-status="approved"
+                                                data-agent-confirm="<?= $escape(__('确定批准该交付物吗？批准后进入已批准状态。')) ?>">
+                                            <?= $escape(__('批准')) ?>
+                                        </button>
+                                        <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                                                data-agent-op="setDeliverableStatus" data-agent-id="<?= $did ?>" data-agent-status="draft"
+                                                data-agent-confirm="<?= $escape(__('确定退回该交付物吗？退回后回到草稿状态。')) ?>">
+                                            <?= $escape(__('退回')) ?>
+                                        </button>
+                                    <?php elseif ($status === 'draft'): ?>
+                                        <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                                                data-agent-op="setDeliverableStatus" data-agent-id="<?= $did ?>" data-agent-status="review"
+                                                data-agent-confirm="<?= $escape(__('确定重新送审该交付物吗？')) ?>">
+                                            <?= $escape(__('送审')) ?>
+                                        </button>
+                                    <?php elseif ($status === 'approved'): ?>
+                                        <?php /* BUG-278：approved→published 断头修复——五态生命周期 published 永不
+                                                 可达，批准的正式产出无法进入终态归档前最后一站。 */ ?>
+                                        <button type="button" class="w-button" data-size="sm" data-tone="success"
+                                                data-agent-op="setDeliverableStatus" data-agent-id="<?= $did ?>" data-agent-status="published"
+                                                data-agent-confirm="<?= $escape(__('确定发布该交付物吗？发布是批准的正式产出终态。')) ?>">
+                                            <?= $escape(__('发布')) ?>
+                                        </button>
+                                    <?php endif; ?>
+                                    <?php if ($status !== 'archived'): ?>
+                                        <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                                                data-agent-op="setDeliverableStatus" data-agent-id="<?= $did ?>" data-agent-status="archived"
+                                                data-agent-confirm="<?= $escape(__('确定归档该交付物吗？归档后从默认列表淡出。')) ?>">
+                                            <?= $escape(__('归档')) ?>
+                                        </button>
+                                    <?php else: ?>
+                                        <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                                                data-agent-op="setDeliverableStatus" data-agent-id="<?= $did ?>" data-agent-status="draft"
+                                                data-agent-confirm="<?= $escape(__('确定恢复该交付物为草稿吗？')) ?>">
+                                            <?= $escape(__('恢复')) ?>
+                                        </button>
+                                    <?php endif; ?>
+                                    <form method="post" action="@backend-url{'*/backend/deliverable/post-delete'}" style="display:inline"
+                                          onsubmit="return confirm('<?= $escape(__('确认删除该交付物？不可恢复。')) ?>');">
+                                        <input type="hidden" name="id" value="<?= $did ?>">
+                                        <button type="submit" class="w-button" data-size="sm" data-variant="outline" data-tone="danger">
+                                            <?= $escape(__('删除')) ?>
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

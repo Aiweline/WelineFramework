@@ -93,6 +93,8 @@ class ProjectWorkspaceService
                     'workdir' => (string)($ws['workdir'] ?? ''),
                     'project_id' => (int)($ws['project_id'] ?? 0),
                     'source' => (string)($ws['source'] ?? 'context'),
+                    'allowed_read_paths' => is_array($ws['allowed_read_paths'] ?? null) ? array_values($ws['allowed_read_paths']) : [],
+                    'allowed_write_paths' => is_array($ws['allowed_write_paths'] ?? null) ? array_values($ws['allowed_write_paths']) : [],
                 ];
             }
         }
@@ -167,9 +169,15 @@ class ProjectWorkspaceService
     /**
      * shell cwd 解析：缺省回落 root；越界/非目录返回 error。
      *
+     * @param array $extraAllowedRoots 额外授权根（BUG-153：allowed_read/write_paths
+     *   白名单并入后的 cwd 放行清单）。cwd 是进程起点而非访问控制——读本无限制
+     *   （seatbelt 仅 deny 敏感 home 子目录）、写由 seatbelt deny 墙 OS 级兜底，
+     *   故 cwd 命中白名单即放行，与 FilesystemSkill 的白名单绕行同语义。
+     *   此前一刀切拒绝使站柜 cwd（websites/<site>）必撞
+     *   「cwd is outside the sandbox root」，21 例/周烧在注定失败的进程起点上。
      * @return array{cwd:?string,error:?string}
      */
-    public static function resolveCwd(string $root, ?string $cwd, bool $sandboxOn): array
+    public static function resolveCwd(string $root, ?string $cwd, bool $sandboxOn, array $extraAllowedRoots = []): array
     {
         $rootReal = realpath($root);
         if ($rootReal === false) {
@@ -185,11 +193,24 @@ class ProjectWorkspaceService
         }
 
         $resolved = self::resolvePath($rootReal, $cwd, $sandboxOn);
+        if ($resolved === null && $sandboxOn && $extraAllowedRoots !== []) {
+            // 沙盒内判定失败 → 白名单二次判定：命中则以 sandboxOff 语义规范化该路径
+            // （canonicalize 同源，符号链接逃逸仍被最近存在祖先 realpath 拆穿——
+            // isPathAllowedForRead 对 canonical 后的双方做前缀比较，伪路径无法命中）
+            if (self::isPathAllowedForRead($cwd, $extraAllowedRoots)) {
+                $resolved = self::resolvePath($rootReal, $cwd, false);
+            }
+        }
         if ($resolved === null) {
+            // 拒绝文案给纠偏指引：模型拿到 bare 拒绝只会换 cwd 重试（实证同 session
+            // 连试 home/框架根/站柜 5 连拒），指明「命令体内绝对路径不受 cwd 限制、
+            // 读操作 seatbelt 本就放行」引导其放弃 cwd 执念
             return [
                 'cwd' => null,
                 'error' => $sandboxOn
-                    ? "cwd is outside the sandbox root: {$rootReal}"
+                    ? "cwd 越出沙盒根 {$rootReal} 且不在白名单授权目录内。cwd 仅影响进程起点、不是访问控制——"
+                      . "请省略 cwd（回落工作区根），命令体内用绝对路径操作目标文件；读取本就沙盒外放行，"
+                      . "写入仅工作区与已授权目录可写。"
                     : "cwd cannot be resolved: {$cwd}",
             ];
         }
@@ -224,8 +245,13 @@ class ProjectWorkspaceService
     /**
      * macOS Seatbelt 包裹：工作目录外禁写 + 敏感目录禁读写。
      * 不可用（非 Darwin / 无 sandbox-exec / root 不可解析）返回 null，由调用方降级。
+     *
+     * @param array $extraWritePaths 额外授权写目录（BUG-153：allowed_write_paths
+     *   站柜等）。仅修 cwd 放行不扩写墙是半修复——cwd 进站柜后 shell 重定向/
+     *   ffmpeg 落盘仍被 OS 级 deny 哑拒，filesystem.write 能写而 shell 不能写
+     *   的同白名单语义断层换了个面继续存在。
      */
-    public static function wrapCommand(string $command, string $root): ?string
+    public static function wrapCommand(string $command, string $root, array $extraWritePaths = []): ?string
     {
         if (PHP_OS_FAMILY !== 'Darwin') {
             return null;
@@ -238,12 +264,18 @@ class ProjectWorkspaceService
         if ($rootReal === false) {
             return null;
         }
-        $profile = self::seatbeltProfile(rtrim($rootReal, '/'));
+        $profile = self::seatbeltProfile(rtrim($rootReal, '/'), $extraWritePaths);
         return $exe . ' -p ' . escapeshellarg($profile) . ' /bin/bash -c ' . escapeshellarg($command);
     }
 
-    /** 生成 Seatbelt profile（语义对齐 OPS _seatbelt_profile，敏感目录追加禁写） */
-    public static function seatbeltProfile(string $root): string
+    /**
+     * 生成 Seatbelt profile（语义对齐 OPS _seatbelt_profile，敏感目录追加禁写）
+     *
+     * @param array $extraWritePaths 额外授权写目录——canonicalize 后并入写白名单；
+     *   敏感 home 子目录（.ssh/.aws/Keychains 等）的独立 deny 墙与写白名单正交，
+     *   即使白名单误纳敏感路径仍被 deny 命中，纵深不削弱。
+     */
+    public static function seatbeltProfile(string $root, array $extraWritePaths = []): string
     {
         // 规范化根路径（/var → /private/var 等符号链接），保证 subpath 匹配真实路径
         $real = realpath($root);
@@ -256,8 +288,18 @@ class ProjectWorkspaceService
         $homeReal = $home !== '' ? realpath($home) : false;
         $homeReal = is_string($homeReal) && $homeReal !== '' ? rtrim($homeReal, '/') : '';
 
-        // 允许写：工作区 + 系统临时区（对齐 OPS allowed_w）
+        // 允许写：工作区 + 系统临时区 + 额外授权写目录（对齐 OPS allowed_w）
         $allowedWrite = [$root, '/tmp', '/private/tmp', '/private/var/folders', '/dev'];
+        foreach ($extraWritePaths as $extra) {
+            $extra = trim((string)$extra);
+            if ($extra === '') {
+                continue;
+            }
+            $canonical = self::canonicalize(self::expandHome($extra));
+            if ($canonical !== null && $canonical !== '/' && !in_array($canonical, $allowedWrite, true)) {
+                $allowedWrite[] = $canonical;
+            }
+        }
 
         $lines = [
             '(version 1)',
@@ -292,6 +334,37 @@ class ProjectWorkspaceService
         }
 
         return implode("\n", $lines);
+    }
+
+    /* ---------------- 资料外部只读白名单 ---------------- */
+
+    /** 判断路径是否位于显式资料只读白名单内。 */
+    public static function isPathAllowedForRead(string $path, array $allowedReadPaths): bool
+    {
+        $canonical = self::canonicalize(self::expandHome($path));
+        if ($canonical === null) {
+            return false;
+        }
+        foreach ($allowedReadPaths as $allowed) {
+            $allowed = trim((string)$allowed);
+            if ($allowed === '') {
+                continue;
+            }
+            $allowedCanonical = self::canonicalize(self::expandHome($allowed));
+            if ($allowedCanonical === null) {
+                continue;
+            }
+            if ($canonical === $allowedCanonical || self::isInsideRoot($allowedCanonical, $canonical)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 资料白名单只授权读类动作；写/删永远不得因资料引用而放行。 */
+    public static function isWriteActionAllowedByMaterialWhitelist(string $action): bool
+    {
+        return in_array($action, ['read', 'list', 'exists'], true);
     }
 
     /* ---------------- 内部工具 ---------------- */
@@ -392,10 +465,12 @@ class ProjectWorkspaceService
     }
 
     /**
-     * 规范化为真实绝对路径：先词法折叠 . / ..，再对最近存在祖先取 realpath
-     * （解析符号链接），尾部不存在段原样拼回。保证越界判定不受链接欺骗。
+     * 纯词法规范化：折叠 . / ..，不触文件系统、不解析符号链接。
+     * BUG-346（2026-12-03 R218）：exists/list 元数据探针需要词法层真相——
+     * 符号链接逃逸（如 .venv/bin/python→homebrew 解释器）在 realpath 层
+     * 被判越界，但「路径上的对象是否存在」的答案应为真。
      */
-    private static function canonicalize(string $path): ?string
+    public static function canonicalizeLexical(string $path): string
     {
         $path = str_replace('\\', '/', $path);
         $isUnc = str_starts_with($path, '//');
@@ -414,6 +489,59 @@ class ProjectWorkspaceService
         if ($isUnc && count($parts) > 0) {
             $abs = '//' . implode('/', $parts);
         }
+        return $abs;
+    }
+
+    /**
+     * 纯词法路径解析：与 resolvePath 同入参语义，但只折叠 .. / 相对锚定，
+     * 不做 realpath 符号链接解析。返回值词法位于 root 内，或 null
+     * （root 不可达/词法越界）。BUG-346：供 FilesystemSkill 区分
+     * 「词法越界」（真越界拒绝）与「符号链接逃逸」（词法在界内、
+     * realpath 在界外——exists/list 元数据探针应放行报真相）。
+     */
+    public static function resolveLexicalPath(string $root, string $path): ?string
+    {
+        $rootReal = realpath($root);
+        if ($rootReal === false) {
+            return null;
+        }
+        $rootReal = rtrim($rootReal, '/');
+        if ($rootReal === '') {
+            $rootReal = '/';
+        }
+
+        $path = trim($path);
+        if ($path === '') {
+            return null;
+        }
+        $path = self::expandHome($path);
+        if ($path === '/workspace') {
+            $path = '';
+        } elseif (str_starts_with($path, '/workspace/')) {
+            $path = substr($path, strlen('/workspace/'));
+        }
+        if ($path === '') {
+            return null;
+        }
+
+        $candidate = self::isAbsolutePath($path)
+            ? $path
+            : $rootReal . '/' . $path;
+
+        $lexical = self::canonicalizeLexical($candidate);
+        if (!self::isInsideRoot($rootReal, $lexical)) {
+            return null;
+        }
+        return $lexical;
+    }
+
+    /**
+     * 规范化为真实绝对路径：先词法折叠 . / ..，再对最近存在祖先取 realpath
+     * （解析符号链接），尾部不存在段原样拼回。保证越界判定不受链接欺骗。
+     */
+    private static function canonicalize(string $path): ?string
+    {
+        $abs = self::canonicalizeLexical($path);
 
         // 最近存在祖先 realpath + 尾部拼接
         $probe = $abs;

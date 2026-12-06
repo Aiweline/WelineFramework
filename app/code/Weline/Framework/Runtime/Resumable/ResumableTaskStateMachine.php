@@ -32,6 +32,10 @@ final class ResumableTaskStateMachine
                 ResumableTaskStatus::COMPLETED,
                 ResumableTaskStatus::FAILED,
                 ResumableTaskStatus::RECOVERING,
+                // BUG-83：业务 handler 可因自身语义直接终态 cancelled（子流程收割/
+                // resume 找回历史 cancelled 行等）——不要求先经 cancel_requested，
+                // 否则如实上报被改写为 invalid_task_result failed（取消混进失败）。
+                ResumableTaskStatus::CANCELLED,
                 ResumableTaskStatus::CANCEL_REQUESTED,
                 ResumableTaskStatus::RECOVERY_UNSAFE,
                 ResumableTaskStatus::EVENT_BACKLOG_LIMIT,
@@ -39,6 +43,10 @@ final class ResumableTaskStateMachine
             ResumableTaskStatus::RECOVERING => [
                 ResumableTaskStatus::RUNNING,
                 ResumableTaskStatus::FAILED,
+                // BUG-83：resume-in-place 找回历史 cancelled 终态行时如实回报
+                // cancelled——recovered-generation 的结算路径不再强制经
+                // cancel_requested 九曲桥。
+                ResumableTaskStatus::CANCELLED,
                 ResumableTaskStatus::CANCEL_REQUESTED,
                 ResumableTaskStatus::RECOVERY_UNSAFE,
                 ResumableTaskStatus::EVENT_BACKLOG_LIMIT,

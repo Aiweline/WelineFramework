@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Weline\Framework\Deploy;
 
+use Weline\Framework\Http\Fpc\FpcHtmlDiskStore;
+
 /**
  * 系统端发布（Task 0.1）：`s:up` / `healBuild` 之后推进部署号。
  *
@@ -105,6 +107,21 @@ final class SystemReleaseManager
         foreach (\array_keys($chains) as $key) {
             [$websiteId, $themeId, $area] = self::parseChainKey((string)$key);
             $chain = PublishStateStore::chain($websiteId, $themeId, $area);
+            // 自愈：target 的 page_token 可能已失效（页桶被 FPC 清理/世代轮换，
+            // active 里的旧 token 同样是死引用）。桶不存在时改用该链当前实际在服务的
+            // `pg/current` token 重 stage，避免 promote 必然失败的死循环。
+            $targetNow = \is_array($chain['target'] ?? null) ? $chain['target'] : null;
+            if ($targetNow !== null) {
+                $tHosts = \is_array($chain['hosts'] ?? null) ? $chain['hosts'] : [];
+                $tToken = \strtolower(\trim((string)($targetNow['page_token'] ?? '')));
+                if ($tToken === '' || !PublishStateStore::pageBucketPopulated($tToken, $tHosts)) {
+                    $liveTok = self::currentServedPageToken($tHosts);
+                    $tGen = \trim((string)($targetNow['theme_generation'] ?? ''));
+                    if ($liveTok !== '' && $tGen !== '' && PublishStateStore::pageBucketPopulated($liveTok, $tHosts)) {
+                        PublishStateStore::stageTarget($websiteId, $themeId, $area, $deployBuild, $tGen, $liveTok, 'system');
+                    }
+                }
+            }
             if (($chain['target'] ?? null) === null) {
                 // 未 stage 的链：按当前部署号补齐 target（主题代次沿用 active）
                 $active = $chain['active'];
@@ -126,7 +143,9 @@ final class SystemReleaseManager
 
     /**
      * 该链 hosts 当前 `pg/current` 符号链接实际指向的页桶 token（站点此刻真实在服务的代次）。
-     * 多 host 时取第一个有效指向；都取不到返回 ''。
+     * 多 host 时按"票数最多"取（同一 token 服务多个 host 说明它是主流代次）；
+     * hosts 未登记时回退扫描 liveRoot 全部 host（与 pageBucketExists 兜底口径一致）。
+     * 都取不到返回 ''。
      *
      * @param array<int,mixed> $hosts
      */
@@ -144,7 +163,6 @@ final class SystemReleaseManager
                 $candidates[] = $host;
             }
         }
-        // hosts 未登记时回退扫描 liveRoot 下全部 host（与 pageBucketExists 的兜底口径一致）
         if ($candidates === []) {
             foreach ((array)@\scandir($liveRoot) as $name) {
                 if ($name !== '.' && $name !== '..' && \is_string($name)
@@ -154,7 +172,32 @@ final class SystemReleaseManager
                 }
             }
         }
-        foreach ($candidates as $host) {
+        $votes = self::collectCurrentTokenVotes($liveRoot, $candidates);
+        // 登记 hosts 在本机没有任何 pg/current（如生产域名本地不建桶）：
+        // 与 pageBucketExists 的"任意 host 命中"兜底口径一致，再扫全部 host。
+        if ($votes === [] && $candidates !== []) {
+            $all = [];
+            foreach ((array)@\scandir($liveRoot) as $name) {
+                if ($name !== '.' && $name !== '..' && \is_string($name)
+                    && \preg_match('/^[a-z0-9._:-]+$/D', $name) === 1
+                    && \is_dir($liveRoot . \DIRECTORY_SEPARATOR . $name)) {
+                    $all[] = $name;
+                }
+            }
+            $votes = self::collectCurrentTokenVotes($liveRoot, $all);
+        }
+        if ($votes === []) {
+            return '';
+        }
+        \arsort($votes);
+        return (string)\array_key_first($votes);
+    }
+
+    /** @param list<string> $hosts @return array<string,int> token => 票数 */
+    private static function collectCurrentTokenVotes(string $liveRoot, array $hosts): array
+    {
+        $votes = [];
+        foreach ($hosts as $host) {
             $link = $liveRoot . \DIRECTORY_SEPARATOR . $host
                 . \DIRECTORY_SEPARATOR . FpcHtmlDiskStore::PAGE_GEN_DIR
                 . \DIRECTORY_SEPARATOR . FpcHtmlDiskStore::PAGE_GEN_CURRENT;
@@ -164,11 +207,13 @@ final class SystemReleaseManager
             }
             // readlink 可能是相对路径（如 ../d3f9…）或绝对路径
             $token = \basename(\rtrim($target, '/\\'));
-            if ($token !== '' && $token !== '.' && $token !== '..') {
-                return \strtolower($token);
+            if ($token === '' || $token === '.' || $token === '..') {
+                continue;
             }
+            $token = \strtolower($token);
+            $votes[$token] = ($votes[$token] ?? 0) + 1;
         }
-        return '';
+        return $votes;
     }
 
     /** @return array{0:int,1:int,2:string} */

@@ -5,10 +5,12 @@ namespace Weline\Agent\Service;
 
 use Weline\Agent\Model\AgentChatMessage;
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentDeliverable;
 use Weline\Agent\Model\AgentMention;
 use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentTask;
+use Weline\Agent\Model\AgentToolCall;
 use Weline\Agent\Model\AgentUsageRecord;
 use Weline\Ai\Api\AiRuntimeInterface;
 use Weline\Ai\Service\Agent\AgentCatalogService;
@@ -59,6 +61,16 @@ final class AgentRuntimeService
 
         $role = $this->resolveRole($turn);
         $project = $this->resolveProject($turn);
+        // BUG-14 身份错位立法（2026-11-27 实测）：项目私有角色在无项目上下文中
+        // 毫无意义——其 system_prompt/技能面/巡检全部假设项目边界，个人会话沿用
+        // 会出现主持人自报「我是汉服视频制作师」式身份漂移。个人会话必须落回
+        // 默认角色（通用助手）；想用项目角色请在对应项目会话里用。
+        if (!$project && (int)$role->getData(AgentRole::schema_fields_PROJECT_ID) > 0) {
+            $fallback = $this->findDefaultRole();
+            if ($fallback && (int)$fallback->getData(AgentRole::schema_fields_PROJECT_ID) <= 0) {
+                $role = $fallback;
+            }
+        }
         $session = $this->resolveSession($turn, $role, $project);
         $this->lastSessionId = (int)$session->getId();
         $projectId = $project ? (int)$project->getId() : 0;
@@ -82,6 +94,22 @@ final class AgentRuntimeService
         $sessionRole = $session->getRole();
         if ($sessionRole && $sessionRole->getId() && (int)$sessionRole->getId() !== (int)$role->getId()) {
             $role = $sessionRole;
+        }
+        // 既有会话的漂移绑定修复（BUG-14）：个人会话被钉在项目私有角色上时
+        // （历史会话创建时的前端漂移产物），回合角色回退默认角色并一次性
+        // 修账会话绑定，避免每条消息都重播身份错位。
+        $sessionProjectId = (int)$session->getData(AgentChatSession::schema_fields_PROJECT_ID);
+        if ($sessionProjectId <= 0 && (int)$role->getData(AgentRole::schema_fields_PROJECT_ID) > 0) {
+            $fallback = $this->findDefaultRole();
+            if ($fallback && (int)$fallback->getData(AgentRole::schema_fields_PROJECT_ID) <= 0) {
+                $role = $fallback;
+                try {
+                    $session->setData(AgentChatSession::schema_fields_ROLE_ID, (int)$fallback->getId());
+                    $session->setData(AgentChatSession::schema_fields_DEFAULT_ROLE_ID, (int)$fallback->getId());
+                    $session->save();
+                } catch (\Throwable) {
+                }
+            }
         }
 
         // 侧栏活动水位：回合开始 → running（结束处回写 done/failed/cancelled）
@@ -189,17 +217,55 @@ final class AgentRuntimeService
             $messageMeta['meta_json'] = $metaJson;
         }
 
+        // R273（2026-12-04 用户需求「反过来也一样：会话@未发布产物要能正确发布」）：
+        // 用户 @产出物 + 消息含发布意图 → 确定性短路派单（DeliverablePublishService
+        // 同一通道），不走 LLM 猜意图——产物面板按钮与会话@两条入口殊途同归，
+        // 发布状态机/平台标签回写完全一致。
+        $publishShortcut = $this->maybePublishDeliverableIntent($turn, $session, $role, $projectId, $messageMeta, $prompt);
+        if ($publishShortcut !== null) {
+            return $publishShortcut;
+        }
+
         $turnOpts = [
             'message_meta' => $messageMeta,
             'model_code' => $modelCode,
             'session_id' => (int)$session->getId(),
             'project_id' => $projectId,
             'exec_tier' => $execTier,
+            // 无人值守标记：CHANNEL_AGENT 回合（队列任务/巡检/转述/引导）无用户在场，
+            // 供 ContextBuilder 注入「禁止提问等待」硬纪律（2026-11-27 BUG-15 实测：
+            // CEO 建团队列任务输出「是否按这个思路开始执行？」无人确认，团队永远建不成）。
+            // 调用方也可显式 unattended=true 覆盖（巡检等不改 channel 的场景）
+            'unattended' => !empty($turn['unattended']) || ($turn['channel'] ?? '') === AgentChatSession::CHANNEL_AGENT,
         ];
         // 工具迭代上限透传：派单/巡检等异步工作回合可调高（默认引擎侧 5）
         $maxIterations = (int)($turn['max_iterations'] ?? 0);
         if ($maxIterations > 0) {
             $turnOpts['max_iterations'] = $maxIterations;
+        }
+        // 单次 LLM 调用超时透传（2026-11-27 BUG-15 复测立法）：executeTask 显式
+        // 传 llm_timeout=480 但此前 runTurn 不透传进 turnOpts，引擎层显式覆盖
+        // 静默落空，组织编排大 prompt 必被模型 config 的 180s 误杀。
+        $llmTimeout = (int)($turn['llm_timeout'] ?? 0);
+        if ($llmTimeout > 0) {
+            $turnOpts['llm_timeout'] = $llmTimeout;
+        }
+        // 无人值守免审批透传（2026-11-27 伪完成根因立法）：派单/flow 无人值守
+        // 回合声明 auto_approve_tools=true 时必须进入引擎 turnOpts，否则危险
+        // 工具审批永远 120s 超时、写操作全灭，执行者只能纸面完工。
+        if (!empty($turn['auto_approve_tools'])) {
+            $turnOpts['auto_approve_tools'] = true;
+        }
+        // BUG-100 运行层立法（2026-11-30）：无人值守回合审批墙语义无效——审批请求
+        // 的对端没有任何人，120s 必超时，工具全灭后执行者只能纸面完工（生产实证
+        // 57 timeout vs 2 approved：巡检 deepPatrol 报告三次 filesystem/shell 审批
+        // 超时不落盘、派单 relay 转述同病灶）。逐入口立法（派单✓ flow✓ 巡检✗
+        // 转述✗）已被实证会漏——收口为运行层单点：unattended 计算结果即自动获得
+        // auto_approve_tools，调用方无需也不应再逐个声明。安全边界不变：
+        // PermissionValidator 的角色授权 scope（fs.write:<项目工作目录> 等）始终
+        // 在执行层独立校验，审批墙从来不是无人值守场景的真实防线。
+        if (!empty($turnOpts['unattended'])) {
+            $turnOpts['auto_approve_tools'] = true;
         }
         if ($workModePrompt !== '') {
             $turnOpts['work_mode_prompt'] = $workModePrompt;
@@ -244,9 +310,21 @@ final class AgentRuntimeService
             if ($knowledgeContext !== '') {
                 $turnOpts['knowledge_context'] = $knowledgeContext;
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             if ($mentionNote !== '') {
                 $turnOpts['knowledge_context'] = $mentionNote;
+            }
+            // BUG-349（2026-12-03 R222）：检索异常此前空吞——知识库无声全灭形态
+            // （embedding 断链/chunk 表损坏等）在数据面零痕迹，注入静默归零无人知晓。
+            // 落事件总线（与 BUG-110 context.auto_compact 同 idiom），降级不中断回合。
+            try {
+                AgentEventBus::dispatch('knowledge.retrieval_failed', [
+                    'session_id' => (int)$session->getId(),
+                    'project_id' => (int)$projectId,
+                    'error' => AgentEventBus::clip($e->getMessage()),
+                    'summary' => '知识库检索异常降级：' . mb_substr($e->getMessage(), 0, 100),
+                ], ['session_id' => (int)$session->getId()]);
+            } catch (\Throwable) {
             }
         }
 
@@ -255,6 +333,8 @@ final class AgentRuntimeService
             $emit = static function (string $type, array $data = []) use ($onEvent): void {
                 try {
                     $onEvent($type, $data);
+                } catch (\Weline\Framework\Runtime\Resumable\TaskStopRequestedException|\Weline\Framework\Runtime\Resumable\Runner\RuntimeRunnerStopRequestedException $e) {
+                    throw $e; // BUG-71：停止异常必须穿透，事件静默只限业务回调爆炸
                 } catch (\Throwable) {
                 }
             };
@@ -289,6 +369,23 @@ final class AgentRuntimeService
         // 时先走 SessionOpsService::compact 摘要化，再进引擎；失败照常走原历史
         $this->maybeAutoCompact($turn, $session, $role, (string)$modelCode, $prompt);
 
+        // BUG-209 配套：解析后的有效档位写回 turn 副本——runTaskAgentTurn 的
+        // 透传白名单读的是 $turn，而 resolveExecTier 的回落链（会话绑定/角色默认）
+        // 结果只在 turnOpts；不回写则角色默认档对 task agent 永远丢失。
+        $turn['exec_tier'] = $execTier;
+        // BUG-210 配套：同理回写 system 注入链三大件——work_mode_prompt 是
+        // resolveWorkModePrompt 的回落链产物、knowledge_context 是知识库检索产物、
+        // flow_context 是画布节点上下文，原始 turn 里根本没有这些键。
+        if ($workModePrompt !== '') {
+            $turn['work_mode_prompt'] = $workModePrompt;
+        }
+        if (isset($turnOpts['knowledge_context']) && !isset($turn['knowledge_context'])) {
+            $turn['knowledge_context'] = (string)$turnOpts['knowledge_context'];
+        }
+        if ($flowContext !== '' && !isset($turn['flow_context'])) {
+            $turn['flow_context'] = $flowContext;
+        }
+
         // 目标循环（OPS goal_loop 对齐）：多轮「干活→反思→推进」直到「目标达成」/轮数上限
         $goalLoop = !empty($turn['goal_loop']);
         $goalMaxRounds = $goalLoop ? $this->goalMaxRounds($turn) : 0;
@@ -322,7 +419,25 @@ final class AgentRuntimeService
             ->latestMessageId($session);
         $executorKind = $this->resolveExecutorKind($turn, $agentCode);
         try {
-            if ($executorKind === 'task_agent') {
+            if ($executorKind === 'task_agent' && $goalLoop) {
+                // BUG-206（2026-12-01 立法）：执行器分派顺序曾是 task_agent 优先于
+                // goal_loop——用户芯片开着「目标循环」，选定任务型智能体后却被静默
+                // 单轮执行（芯片亮着行为死=谎言式 UX）。修复：goal loop 是第一执行
+                // 维度，task_agent 仅改变单轮执行器——多轮终止/聚合与引擎路径同口径。
+                $result = $this->runGoalLoopTaskAgent(
+                    $turn,
+                    $prompt,
+                    $role,
+                    $session,
+                    $streamCallback,
+                    $turnOpts,
+                    $goalMaxRounds,
+                    $projectId,
+                    $messageMeta,
+                    $agentCode,
+                    $modelCode
+                );
+            } elseif ($executorKind === 'task_agent') {
                 // 显式指定的 Weline_Ai 任务型 Agent：委托 AiRuntimeInterface::executeAgent，
                 // 会话/消息/工时仍走本运行时（与 engine 路径同一落库口径）
                 $result = $this->runTaskAgentTurn(
@@ -347,9 +462,11 @@ final class AgentRuntimeService
                 );
             }
         } catch (\Throwable $e) {
+            $isStop = $e instanceof \Weline\Framework\Runtime\Resumable\TaskStopRequestedException
+                || $e instanceof \Weline\Framework\Runtime\Resumable\Runner\RuntimeRunnerStopRequestedException;
             $this->markTurnActivity(
                 $session,
-                $e instanceof \Weline\Framework\Runtime\Resumable\TaskStopRequestedException ? 'cancelled' : 'failed'
+                $isStop ? 'cancelled' : 'failed'
             );
             $ledger->finishWork($worklogId, null, 'failed', '执行异常：' . $e->getMessage());
             $ledger->track('turn_failed', [
@@ -369,6 +486,9 @@ final class AgentRuntimeService
 
         $ok = (bool)($result->success ?? false);
 
+        // 角色自优化：工具受控失败也是运行时踩坑；按方法抽象沉淀，成功/失败回合都收割。
+        $this->harvestToolFailureLessons((int)$role->getId(), (int)$session->getId(), (int)floor($turnStarted));
+
         // P5 反思闭环：解析模型输出的 <!--SOP:key--> / <!--REFLECT:摘要--> 标记，
         // 沉淀为项目知识（SOP 去重复用）与轨迹事件
         if ($ok) {
@@ -384,18 +504,32 @@ final class AgentRuntimeService
         }
 
         $actualMinutes = max(1, (int)ceil((microtime(true) - $turnStarted) / 60));
-        $ledger->finishWork($worklogId, $actualMinutes, $ok ? 'done' : 'failed', $ok ? null : '回合未成功');
+        // BUG-213（2026-12-01 R101）：非异常失败路径（iteration-cap/幻觉/空成功
+        // 判死等 AgentResult::failure 返回）的 error 字段从未进账本——finishWork
+        // 恒写「回合未成功」、trajectory payload 零 error 键，7 天 222 例
+        // turn_failed 空错误串（占全聚类首位）= 失败原因完全不可挖矿不可问诊。
+        // 异常路径（catch 分支）本就带 error，这里补齐非异常路径同口径。
+        $resultError = $ok ? '' : trim((string)($result->error ?? ''));
+        $failureDetail = $ok ? null : ('回合未成功' . ($resultError !== '' ? '：' . mb_substr($resultError, 0, 200) : ''));
+        $ledger->finishWork($worklogId, $actualMinutes, $ok ? 'done' : 'failed', $failureDetail);
+        $payload = [
+            'session_id' => (int)$session->getId(),
+            'worklog_id' => $worklogId,
+            'actual_minutes' => $actualMinutes,
+        ];
+        if (!$ok && $resultError !== '') {
+            $payload['error'] = AgentEventBus::clip($resultError);
+        }
+        if (!$ok && (int)($result->iterations ?? 0) > 0) {
+            $payload['iterations'] = (int)$result->iterations;
+        }
         $ledger->track($ok ? 'turn_done' : 'turn_failed', [
             'project_id' => $projectId,
             'ref_type' => AgentLedgerService::REF_TURN,
             'actor_role_id' => (int)$role->getId(),
             'actor_agent_code' => $agentCode,
             'summary' => ($ok ? '会话回合完成：' : '会话回合失败：') . mb_substr($prompt, 0, 100),
-            'payload' => [
-                'session_id' => (int)$session->getId(),
-                'worklog_id' => $worklogId,
-                'actual_minutes' => $actualMinutes,
-            ],
+            'payload' => $payload,
         ]);
 
         // 侧栏活动水位：回合结束 → done/failed（供「工作完成/异常」色点判定）
@@ -407,6 +541,187 @@ final class AgentRuntimeService
         }
 
         return $result;
+    }
+
+    /**
+     * R273：@产出物+发布意图 确定性短路。
+     *
+     * 触发条件（全部满足，宁缺毋滥）：
+     *  1. 非派单内部回合（skip_mentions 空）——派单 worker 回合里的产物引用绝不能递归触发；
+     *  2. mentions 含 type=deliverable 条目；
+     *  3. 同一批 mentions 无 role/agent 条目——@角色 本身是显式派单语义，交给正常派单链；
+     *  4. 消息文本含发布意图词（发布/上架/上线/publish），且不是纯讨论语境（含「讨论/聊聊/分析/为什么/怎么样」时仅当无发布词命中才算非意图——有发布词即意图优先）。
+     *
+     * 行为：逐产物调用 DeliverablePublishService::publish（平台词从文本解析，如「发到小红书」），
+     * 用户消息+助手确认消息落库（与正常回合同口径），内容经 stream_callback/chunk 流给前端，
+     * 返回成功 AgentResult 短路 LLM 回合。未命中条件返回 null 走正常流程。
+     */
+    private function maybePublishDeliverableIntent(
+        array $turn,
+        AgentChatSession $session,
+        AgentRole $role,
+        int $projectId,
+        array $messageMeta,
+        string $prompt
+    ): ?\Weline\Ai\Agent\AgentResult {
+        if (!empty($turn['skip_mentions']) || !empty($turn['goal_loop'])) {
+            return null;
+        }
+        $mentions = $turn['mentions'] ?? null;
+        if (!is_array($mentions) || $mentions === []) {
+            return null;
+        }
+        $deliverableIds = [];
+        foreach ($mentions as $m) {
+            if (!is_array($m)) {
+                continue;
+            }
+            $type = strtolower(trim((string)($m['type'] ?? '')));
+            if ($type === 'role' || $type === 'agent') {
+                return null; // 显式派单语义优先，不截胡
+            }
+            if ($type === 'deliverable') {
+                $id = (int)($m['id'] ?? 0);
+                if ($id > 0) {
+                    $deliverableIds[$id] = $id;
+                }
+            }
+        }
+        if ($deliverableIds === []) {
+            return null;
+        }
+        // 发布意图判定：发布/上架/上线/publish 命中即意图（弱讨论词不否决——用户同时说
+        // 「分析下然后发布」仍是发布意图；纯讨论无发布词根本不命中）
+        $intentPattern = '/发布|上架|上线|publish/iu';
+        if (preg_match($intentPattern, $prompt) !== 1) {
+            return null;
+        }
+        // 平台词解析（可选）：发到/发布到/发在 + 平台名（2-12字符，中英文数字）
+        $platform = '';
+        if (preg_match('/(?:发布到|发到|发在|上架到|发布在)\s*([A-Za-z0-9一-龥]{1,12})/u', $prompt, $pm) === 1) {
+            $candidate = trim((string)$pm[1]);
+            // 截到「平台/上/吧/去」等语气尾巴之前的干净词
+            $candidate = (string)preg_replace('/(?:平台|上|吧|去|里|中)+$/u', '', $candidate);
+            if ($candidate !== '' && mb_strlen($candidate) <= 12) {
+                $platform = $candidate;
+            }
+        }
+
+        $sm = $this->sessionManager ?? ObjectManager::getInstance(ChatSessionManager::class);
+        $publishService = ObjectManager::getInstance(DeliverablePublishService::class);
+        $deliverableService = ObjectManager::getInstance(DeliverableService::class);
+
+        // 用户消息落库（与正常回合同一口径——历史完整性）
+        try {
+            $sm->addMessage($session, AgentChatMessage::ROLE_USER, $prompt, [], '', '', $messageMeta);
+        } catch (\Throwable) {
+        }
+
+        $lines = [];
+        $anyDispatched = false;
+        foreach ($deliverableIds as $dlvId) {
+            $item = null;
+            try {
+                $item = $deliverableService->getById($dlvId);
+            } catch (\Throwable) {
+            }
+            if ($item === null) {
+                $lines[] = '❌ 产物 #' . $dlvId . ' 不存在或已删除，无法发布';
+                continue;
+            }
+            $name = (string)($item['name'] ?? ('#' . $dlvId));
+            $status = (string)($item['status'] ?? '');
+            if ($status === AgentDeliverable::STATUS_PUBLISHED) {
+                $lines[] = 'ℹ️ 产物「' . $name . '」已是已发布状态，无需重复发布';
+                continue;
+            }
+            if ($status === AgentDeliverable::STATUS_ARCHIVED) {
+                $lines[] = '⚠️ 产物「' . $name . '」已归档，请先在产物面板取消归档再发布';
+                continue;
+            }
+            $instruction = $platform !== '' ? '把产物发布到「' . $platform . '」平台' : '';
+            try {
+                $res = $publishService->publish($dlvId, $projectId, $instruction, $platform);
+            } catch (\Throwable $e) {
+                $lines[] = '❌ 产物「' . $name . '」发布派单异常：' . mb_substr($e->getMessage(), 0, 120);
+                continue;
+            }
+            if (!($res['success'] ?? false)) {
+                $lines[] = '❌ 产物「' . $name . '」发布派单失败：' . (string)($res['msg'] ?? '未知原因');
+                continue;
+            }
+            $anyDispatched = true;
+            $lines[] = '🚀 已派单给「' . $this->publishRoleNameOf($res) . '」发布产物「' . $name . '」'
+                . ($platform !== '' ? '到平台「' . $platform . '」' : '')
+                . '（任务 #' . (int)($res['task_id'] ?? 0) . '）。'
+                . '发布进度可在产物面板实时查看：派单中→发布中→已发布/失败，完成后产物状态与平台标签自动更新。';
+        }
+        if ($lines === []) {
+            return null; // 理论上到不了——防御：无产物可处理时回退正常回合
+        }
+        $content = implode("\n", $lines);
+
+        // 助手确认消息落库 + 流式直出（短路与正常回合 UX 一致）
+        try {
+            $sm->addMessage(
+                $session,
+                AgentChatMessage::ROLE_ASSISTANT,
+                $content,
+                [],
+                '',
+                '',
+                array_merge($messageMeta, ['kind' => 'deliverable_publish_dispatch'])
+            );
+        } catch (\Throwable) {
+        }
+        $streamCallback = $turn['stream_callback'] ?? null;
+        if (is_callable($streamCallback)) {
+            try {
+                $streamCallback($content);
+            } catch (\Throwable) {
+            }
+        } else {
+            $onEvent = $turn['on_event'] ?? null;
+            if (is_callable($onEvent)) {
+                try {
+                    $onEvent('chunk', ['content' => $content]);
+                } catch (\Throwable) {
+                }
+            }
+        }
+        $this->markTurnActivity($session, 'done');
+
+        return new \Weline\Ai\Agent\AgentResult(
+            content: $content,
+            success: true,
+            agentCode: (string)($messageMeta['agent_code'] ?? ''),
+            modelCode: (string)($messageMeta['model_code'] ?? '')
+        );
+    }
+
+    /** @param array{role_code?:string} $res 派单结果（role_name 需按 code 另查，失败时回退 code/空） */
+    private function publishRoleNameOf(array $res): string
+    {
+        $code = trim((string)($res['role_code'] ?? ''));
+        if ($code === '') {
+            return '发布者';
+        }
+        try {
+            $row = (clone ObjectManager::getInstance(AgentRole::class))
+                ->reset()->clearQuery()
+                ->where(AgentRole::schema_fields_CODE, $code)
+                ->limit(1)
+                ->select()->fetchArray();
+            $first = is_array($row) ? ($row[0] ?? null) : null;
+            if (is_array($first)) {
+                $name = trim((string)($first[AgentRole::schema_fields_NAME] ?? ''));
+                if ($name !== '') {
+                    return $name;
+                }
+            }
+        } catch (\Throwable) {
+        }
+        return $code;
     }
 
     /** 会话当前最大 usage_id（回合前水位；无记录=0） */
@@ -549,6 +864,14 @@ final class AgentRuntimeService
             $history = [];
         }
 
+        // 幻觉仿写历史清洗（2026-11-27/28 BUG-15 run4/6 实测立法）：
+        // 实例会话跨任务共享，早期模型把工具调用写成 ```json 代码块文本的
+        // 幻觉产出（role_x2e_manage/"action":"ask" 等）持久化进历史后成为
+        // 回声范例——后续任务模型照抄格式，结构化 tool_calls 永不发出。
+        // 纪律 prompt 压不住范例权重，必须在进引擎前把幻觉伪影从 assistant
+        // 历史消息中剥除（DB 原文保留，仅净化喂给模型的副本）。
+        $history = $this->sanitizeHallucinatedToolText($history);
+
         $sm->addMessage(
             $session,
             AgentChatMessage::ROLE_USER,
@@ -570,8 +893,11 @@ final class AgentRuntimeService
             'history_messages' => $history,
         ];
         // 业务上下文透传白名单（建站智能体消费 website_id/mode/account_id 等）
+        // BUG-209 配套：exec_tier 必须透传——引擎路径 ask/plan 档滤工具面，
+        // task agent 路径此前零消费，档位语义对任务型智能体静默失效。
         foreach (['website_id', 'mode', 'account_id', 'demo_mode', 'max_iterations',
-                  'temperature', 'max_tokens', 'timeout', 'allow_zero_balance_provider'] as $key) {
+                  'temperature', 'max_tokens', 'timeout', 'allow_zero_balance_provider',
+                  'exec_tier'] as $key) {
             if (array_key_exists($key, $turn)) {
                 $params[$key] = $turn[$key];
             }
@@ -584,11 +910,28 @@ final class AgentRuntimeService
                 $params['website_id'] = $boundWebsite;
             }
         }
+        // BUG-210（2026-12-01 立法）：system 注入链必须在 task agent 路径重建——
+        // work_mode_prompt/knowledge_context/flow_context 此前只进引擎 ContextBuilder，
+        // 任务型智能体路径全部静默丢弃：用户选工作模式芯片（专家科学/创意写作等）、
+        // 绑定知识库、画布节点上下文，对 chat_agent/coding_agent 全是死开关。
+        // 合并语义与 CodingAgent::getSystemPrompt 对齐：override 为最高纪律在前，
+        // 工作模式与上下文块按序追加。
+        $systemParts = [];
         $systemOverride = trim((string)($turn['system_prompt_override'] ?? ''));
         if ($systemOverride !== '') {
-            $params['system_prompt_override'] = $systemOverride;
+            $systemParts[] = $systemOverride;
+        }
+        foreach (['work_mode_prompt', 'flow_context', 'knowledge_context'] as $ctxKey) {
+            $ctxVal = trim((string)($turn[$ctxKey] ?? ''));
+            if ($ctxVal !== '') {
+                $systemParts[] = $ctxVal;
+            }
+        }
+        if ($systemParts !== []) {
+            $mergedSystem = implode("\n\n", $systemParts);
+            $params['system_prompt_override'] = $mergedSystem;
             // Weline_Ai Agent 侧通用约定键（ChatAgent::getSystemPrompt 等消费 system_prompt）
-            $params['system_prompt'] = $systemOverride;
+            $params['system_prompt'] = $mergedSystem;
         }
 
         $onEvent = $turn['on_event'] ?? null;
@@ -693,15 +1036,56 @@ final class AgentRuntimeService
             (string)($apiResult->modelCode ?? $modelCode)
         );
 
-        $sm->addMessage(
-            $session,
-            AgentChatMessage::ROLE_ASSISTANT,
-            (string)$result->content,
-            $result->toolCalls,
-            '',
-            '',
-            $messageMeta
-        );
+        // BUG-206 配套（信标立法与 BUG-146 引擎路径同口径）：「目标达成」是 goal-loop
+        // 终止信标、机器内部协议——goalDoneMark 旗标在净化前取样（宽口径 str_contains），
+        // 落库/回放的 content 无条件剥除信标，用户可见面零机器协议外露。
+        if (trim((string)$result->content) !== '') {
+            $preStrip = (string)$result->content;
+            if (str_contains($preStrip, self::GOAL_DONE_MARK)) {
+                $result->goalDoneMark = true;
+            }
+            $result->content = $this->stripGoalDoneMarkText($preStrip);
+        }
+
+        // 落库语义（BUG-61）：
+        // - 失败回合：错误说明行（meta finish=error）——与 engine 路径同口径，
+        //   回合不蒸发、回放/详情页可读；部分产出的 content 附在说明后。
+        // - 成功但真空（零 content 零 toolCalls）：不落——幽灵账本行只会污染回放。
+        // - 工具载体行（content 空+toolCalls 非空）：照常落（OpenAI 回放必需结构）。
+        $taskContent = (string)$result->content;
+        $taskToolCalls = is_array($result->toolCalls) ? $result->toolCalls : [];
+        if (!$result->success) {
+            $note = '⚠ 回合失败：' . (string)($result->error ?: '未知错误');
+            if (trim($taskContent) !== '') {
+                $note .= "\n\n（失败前的部分输出）\n" . $taskContent;
+            }
+            $failMeta = is_array($messageMeta) ? $messageMeta : [];
+            $failMetaJson = is_array($failMeta['meta_json'] ?? null) ? $failMeta['meta_json'] : [];
+            $failMetaJson['finish'] = 'error';
+            $failMeta['meta_json'] = $failMetaJson;
+            try {
+                $sm->addMessage(
+                    $session,
+                    AgentChatMessage::ROLE_ASSISTANT,
+                    $note,
+                    $taskToolCalls,
+                    '',
+                    '',
+                    $failMeta
+                );
+            } catch (\Throwable) {
+            }
+        } elseif (trim($taskContent) !== '' || $taskToolCalls !== []) {
+            $sm->addMessage(
+                $session,
+                AgentChatMessage::ROLE_ASSISTANT,
+                $taskContent,
+                $taskToolCalls,
+                '',
+                '',
+                $messageMeta
+            );
+        }
 
         return $result;
     }
@@ -801,6 +1185,14 @@ final class AgentRuntimeService
             $requestProjectId = $project ? (int)$project->getId() : 0;
             if ($sessionProjectId > 0 && $requestProjectId > 0 && $sessionProjectId !== $requestProjectId) {
                 throw new \RuntimeException('Session belongs to a different project');
+            }
+            // BUG-290：前端归档行明示「发送消息将自动恢复」但后端从未实现——
+            // 归档会话继续发消息仍归档态，承诺是空头支票。用户主动发消息=明确的
+            // 继续使用意图，复活归档归位（语义对：归档是收纳不是冻结，冻结用删除）。
+            // 本方法覆盖全部用户驱动回合入口（postSend/postStream 均经 runTurn）；
+            // 机器路径（ScheduleRunner 回合结束后归档）不受影响——下一周期新建会话。
+            if ((string)$session->getData(AgentChatSession::schema_fields_STATUS) === AgentChatSession::STATUS_ARCHIVED) {
+                $sm->unarchiveSession($session);
             }
             return $session;
         }
@@ -1464,7 +1856,28 @@ final class AgentRuntimeService
             $tier = strtolower(trim((string)($sessionConfig['exec_tier'] ?? '')));
         }
         if (!in_array($tier, ['ask', 'plan', 'code'], true)) {
-            $tier = strtolower(trim((string)$role->getData(AgentRole::schema_fields_EXEC_TIER)));
+            // BUG-111（2026-11-30）：角色默认档是无人值守通道（巡检/派单/调度——
+            // turn/会话均无显式档位）的唯一决定因子，角色 exec_tier 被改成 plan/ask
+            // 即生产力静默腰斩（工具面被滤，模型幻觉干活——生产实测 10 角色被批
+            // 改 plan 档零告警）。落角色默认且非 code 时必须可观测：事件账本可反查
+            // 「哪个角色、哪条通道在吃角色默认档」。
+            $roleTier = strtolower(trim((string)$role->getData(AgentRole::schema_fields_EXEC_TIER)));
+            if (in_array($roleTier, ['ask', 'plan'], true)) {
+                try {
+                    AgentEventBus::dispatch('turn.tier_role_default', [
+                        'summary' => '无人值守/未显式档回合落角色默认档 ' . $roleTier,
+                        'tier' => $roleTier,
+                        'unattended' => !empty($turn['unattended']) || ($turn['channel'] ?? '') === AgentChatSession::CHANNEL_AGENT,
+                        'channel' => (string)($turn['channel'] ?? ''),
+                    ], [
+                        'session_id' => (int)$session->getId(),
+                        'role_code' => (string)$role->getData(AgentRole::schema_fields_CODE),
+                        'project_id' => (int)$session->getData(AgentChatSession::schema_fields_PROJECT_ID),
+                    ]);
+                } catch (\Throwable) {
+                }
+                $tier = $roleTier;
+            }
         }
         return in_array($tier, ['ask', 'plan', 'code'], true) ? $tier : 'code';
     }
@@ -1553,6 +1966,28 @@ final class AgentRuntimeService
                     continue;
                 }
             }
+            // REQ-076：@产出物——把产出物正文注入上下文（截断 1500 字符防爆上下文）
+            if ($type === 'deliverable' && $id > 0) {
+                try {
+                    $dlv = clone ObjectManager::getInstance(AgentDeliverable::class);
+                    $dlv->clearData()->load($id);
+                    if ($dlv->getId()) {
+                        $dName = (string)$dlv->getData(AgentDeliverable::schema_fields_NAME);
+                        $dType = (string)$dlv->getData(AgentDeliverable::schema_fields_TYPE);
+                        $dContent = trim((string)$dlv->getData(AgentDeliverable::schema_fields_CONTENT));
+                        $head = "- 产出物 @{$dName}" . ($dType !== '' ? "（{$dType}）" : '') . '：用户点名参考该产出物';
+                        if ($dContent !== '') {
+                            $truncated = mb_strlen($dContent) > 1500;
+                            $lines[] = $head . '，正文如下' . ($truncated ? '（截断1500字符）' : '') . "：\n"
+                                . mb_substr($dContent, 0, 1500);
+                        } else {
+                            $lines[] = $head . '（无正文内容，可按名称/类型理解用途）';
+                        }
+                        continue;
+                    }
+                } catch (\Throwable) {
+                }
+            }
             if ($label !== '') {
                 $lines[] = "- @{$type} {$label}";
             }
@@ -1601,15 +2036,20 @@ final class AgentRuntimeService
 
     private const GOAL_DEFAULT_ROUNDS = 8;
     private const GOAL_MAX_ROUNDS = 20;
-    private const GOAL_DONE_MARK = '目标达成';
+    // public：跨层协议信标——AgentEngine 净化前置检测（goalDoneMark 旗标）引用同一事实源
+    public const GOAL_DONE_MARK = '目标达成';
 
     private const GOAL_SYSTEM = "【目标循环模式】本条消息是一个需要多轮推进的目标。你每轮结束后，系统会自动\n"
         . "发来「目标循环 · 第 N 轮」继续指令。规则：\n"
         . "- 每轮聚焦一个可验证的小步，证据落盘（文件/命令输出/指标），不空转；\n"
         . "- 收到继续指令时先反思（上轮进展/证据/距离目标的差距），再谨慎推进下一步\n"
         . "（单变量、不跳关卡）；\n"
+        . "- 若目标其实一轮之内即可完成（琐碎问答/单步任务）：直接完成它，不要凑轮数，\n"
+        . "完成后在结尾单独一行写「" . self::GOAL_DONE_MARK . "」立即结题；\n"
         . "- 目标验收标准全部满足时：输出结题报告（结论/证据/复现/局限/遗留），\n"
         . "最后单独一行写「" . self::GOAL_DONE_MARK . "」——这是循环终止信号；\n"
+        . "- 目标已达成而循环仍在继续时：直接输出结题与「" . self::GOAL_DONE_MARK . "」，\n"
+        . "禁止表演式查知识库/列目录/翻组织等填充动作；\n"
         . "- 未达成前不要写「" . self::GOAL_DONE_MARK . "」；不要为凑轮数重复已完成的工作。";
 
     private function goalContinuePrompt(int $nextRound): string
@@ -1637,11 +2077,26 @@ final class AgentRuntimeService
         return self::GOAL_SYSTEM;
     }
 
+    /** 一轮即完成短路阈值（字符数）：首轮无工具且回答不长于此值即判琐碎完成 */
+    private const GOAL_TRIVIAL_CHARS = 400;
+
     /**
      * 目标循环执行器（OPS _goal_loop 对齐）：每轮 engine->execute 一次，
      * 轮间追加 [assistant 回复(已由引擎落库), 继续指令] 让模型带着自身进展迭代。
-     * 终止：内容含「目标达成」/ 空回复 / 轮数上限。
+     * 终止：内容含「目标达成」/ 空回复 / 轮数上限 / 一轮即完成短路。
      * 返回聚合 AgentResult（content 按轮拼接，goal 元信息挂 ->goal）。
+     *
+     * BUG-128（2026-11-30 立法）：goal_loop 终止语义三处缺陷——
+     * ① 琐碎任务（一字答案）首轮即已完成，但模型不输出「目标达成」则循环继续，
+     *    无活可干的模型开始幻觉性查知识库/列目录填充轮次，烧穿 prompt 预算；
+     *    对策：首轮零工具+短回答 → 判一轮即完成直接终止（terminate=trivial_done）。
+     * ③ 末轮失败时 return failure 直接丢弃前面所有成功轮的内容——用户看到
+     *    正确答案一闪而过，最终呈现却是失败。对策：末轮失败且已有成果时，
+     *    聚合保留已成功轮内容，失败信息降级为尾注/goal 元数据（terminate=tail_error）。
+     *
+     * （不设「连续零工具熔断」：长文生成类目标循环以纯文本逐轮推进是合法
+     * 用例——首轮起草/后续润色全程零工具，任何按轮数/连续性的硬熔断都会
+     * 误杀主干场景；纯文本漫游的上限成本由 max_rounds 天然封顶。）
      */
     private function runGoalLoop(
         AgentEngine $engine,
@@ -1657,6 +2112,8 @@ final class AgentRuntimeService
         $contents = [];
         $last = null;
         $done = false;
+        $terminate = '';
+        $tailError = '';
         for ($round = 1; $round <= $maxRounds; $round++) {
             if ($round > 1) {
                 $this->emitTurnEvent($turnOpts, 'goal_round', ['round' => $round, 'max' => $maxRounds]);
@@ -1678,13 +2135,37 @@ final class AgentRuntimeService
             }
             $result = $engine->execute($curPrompt, $role, $session, $roundCb, $turnOpts);
             if (!$result->success) {
+                // BUG-128③：末轮失败不吞前功——已有成功轮内容时聚合保留，
+                // 失败降级为尾注与 goal 元数据，回合整体仍按成功交付
+                if ($contents !== [] && $last !== null) {
+                    $tailError = (string)($result->error ?: '未知错误');
+                    $terminate = 'tail_error';
+                    break;
+                }
                 return $result;
             }
             $last = $result;
             $content = (string)$result->content;
             $contents[] = $content;
-            if (trim($content) === '' || str_contains($content, self::GOAL_DONE_MARK)) {
-                $done = trim($content) !== '';
+            $usedTools = (int)$result->iterations > 0;
+            // BUG-146 重裁（2026-11-30）：content 已无条件净化（机器协议不外露），
+            // 终止检测改读引擎净化前置样的 goalDoneMark 旗标（宽口径 str_contains）；
+            // done_mark 优先于 empty——纯信标轮净化后 content 为空但属达成而非空转
+            if (!empty($result->goalDoneMark)) {
+                $done = true;
+                $terminate = 'done_mark';
+                break;
+            }
+            if (trim($content) === '') {
+                $done = false;
+                $terminate = 'empty';
+                break;
+            }
+            // BUG-128①：首轮零工具+短回答 = 琐碎任务一轮即完成，
+            // 继续循环只会逼模型幻觉填充（实证：一字答案后 4 轮幻觉烧 240k prompt）
+            if ($round === 1 && !$usedTools && mb_strlen(trim($content)) <= self::GOAL_TRIVIAL_CHARS) {
+                $done = true;
+                $terminate = 'trivial_done';
                 break;
             }
         }
@@ -1701,11 +2182,136 @@ final class AgentRuntimeService
             $last->content = implode('', $parts);
         }
         if ($last !== null) {
+            if ($tailError !== '') {
+                $last->content .= "\n\n---\n\n⚠ 末轮执行失败：" . $tailError
+                    . "（以上为先前各轮已完成的成果）";
+            }
             $last->goal = [
                 'rounds' => count($contents),
                 'done' => $done,
                 'max' => $maxRounds,
+                'terminate' => $terminate !== '' ? $terminate : 'max_rounds',
             ];
+            if ($tailError !== '') {
+                $last->goal['tail_error'] = $tailError;
+            }
+        }
+        return $last ?? \Weline\Ai\Agent\AgentResult::failure('目标循环未产生结果');
+    }
+
+    /**
+     * 目标循环 × 任务型智能体执行器（BUG-206）：多轮编排与 runGoalLoop 同口径
+     * （终止检测/琐碎短路/末轮失败不吞前功/轮分隔流式前缀），单轮执行器换成
+     * runTaskAgentTurn。轮间上下文 = 会话落库历史（execute 内部重读），与引擎
+     * 路径同构；差异仅在 continue 指令作为真实 user 消息落库（引擎路径由引擎
+     * execute 落库，语义一致）。
+     *
+     * 系统提示注入：goal loop 系统块经 system_prompt_override 追加（执行器消费
+     * 链：runTaskAgentTurn → system_prompt/system_prompt_override 双键 → agent
+     * getSystemPrompt），与 ContextBuilder 引擎路径的「override 后追加」同序。
+     */
+    private function runGoalLoopTaskAgent(
+        array $turn,
+        string $prompt,
+        AgentRole $role,
+        AgentChatSession $session,
+        mixed $streamCallback,
+        array $turnOpts,
+        int $maxRounds,
+        int $projectId,
+        array $messageMeta,
+        string $agentCode,
+        string $modelCode
+    ): \Weline\Ai\Agent\AgentResult {
+        // goal 系统块注入（一次性并入本轮 turn 的 system_prompt_override 链）
+        $goalSystem = self::goalSystemBlock();
+        $override = trim((string)($turn['system_prompt_override'] ?? ''));
+        $turn['system_prompt_override'] = $override !== '' ? $override . "\n\n" . $goalSystem : $goalSystem;
+
+        $cb = is_callable($streamCallback) ? $streamCallback : null;
+        $curPrompt = $prompt;
+        $contents = [];
+        $last = null;
+        $done = false;
+        $terminate = '';
+        $tailError = '';
+        for ($round = 1; $round <= $maxRounds; $round++) {
+            if ($round > 1) {
+                $this->emitTurnEvent($turnOpts, 'goal_round', ['round' => $round, 'max' => $maxRounds]);
+                $curPrompt = $this->goalContinuePrompt($round);
+            }
+            // 与 runGoalLoop 同款轮分隔流式前缀：本轮首个 chunk 前置轮标
+            if ($cb !== null && $round > 1) {
+                $roundPrefixed = false;
+                $turn['stream_callback'] = static function (string $content) use ($cb, $round, &$roundPrefixed): void {
+                    if ($roundPrefixed) {
+                        $cb($content);
+                        return;
+                    }
+                    $roundPrefixed = true;
+                    $cb("\n\n---\n\n**▸ 目标循环 · 第 {$round} 轮**\n\n" . $content);
+                };
+            } elseif ($cb !== null) {
+                $turn['stream_callback'] = $cb;
+            }
+            $result = $this->runTaskAgentTurn(
+                $turn,
+                $curPrompt,
+                $role,
+                $session,
+                $projectId,
+                $messageMeta,
+                $agentCode,
+                $modelCode
+            );
+            if (!$result->success) {
+                // BUG-128③ 同口径：末轮失败不吞前功
+                if ($contents !== [] && $last !== null) {
+                    $tailError = (string)($result->error ?: '未知错误');
+                    $terminate = 'tail_error';
+                    break;
+                }
+                return $result;
+            }
+            $last = $result;
+            $content = (string)$result->content;
+            $contents[] = $content;
+            // 任务型智能体的 iterations 语义与引擎不同——ChatAgent 单调用也报 1，
+            // 「是否用过工具」必须看 toolCalls 实体而非 iterations。
+            $usedTools = is_array($result->toolCalls) && $result->toolCalls !== [];
+            if (!empty($result->goalDoneMark)) {
+                $done = true;
+                $terminate = 'done_mark';
+                break;
+            }
+            if (trim($content) === '') {
+                $done = false;
+                $terminate = 'empty';
+                break;
+            }
+            // BUG-128① 同口径：首轮零工具+短回答 = 琐碎任务一轮即完成
+            if ($round === 1 && !$usedTools && mb_strlen(trim($content)) <= self::GOAL_TRIVIAL_CHARS) {
+                $done = true;
+                $terminate = 'trivial_done';
+                break;
+            }
+        }
+        // 聚合（与 runGoalLoop 同形状：goal 元信息挂 ->goal；content 不重拼——
+        // task agent 路径各轮 assistant 已逐轮落库/流式，重拼会造成回放双份）
+        if ($last !== null) {
+            if ($tailError !== '') {
+                $last->content .= "\n\n---\n\n⚠ 末轮执行失败：" . $tailError
+                    . "（以上为先前各轮已完成的成果）";
+            }
+            $last->goal = [
+                'rounds' => count($contents),
+                'done' => $done,
+                'max' => $maxRounds,
+                'terminate' => $terminate !== '' ? $terminate : 'max_rounds',
+            ];
+            if ($tailError !== '') {
+                $last->goal['tail_error'] = $tailError;
+            }
         }
         return $last ?? \Weline\Ai\Agent\AgentResult::failure('目标循环未产生结果');
     }
@@ -1722,15 +2328,46 @@ final class AgentRuntimeService
     }
 
     /**
+     * 「目标达成」信标剥除（与 AgentEngine::stripGoalDoneMark 同文镜像——
+     * 跨模块私有方法不可互访，机器协议净化规则变更时两处必须同步）。
+     */
+    private function stripGoalDoneMarkText(string $content): string
+    {
+        $stripped = (string)preg_replace('/\n{1,2}[ \t]*目标达成[ \t]*$/u', '', $content);
+        if ($stripped === $content) {
+            $stripped = (string)preg_replace('/\n[ \t]*目标达成[ \t]*\n/u', "\n", $content);
+        }
+        if (trim($stripped) === '' || trim($stripped) === '目标达成') {
+            return trim($stripped) === '目标达成' ? '' : $stripped;
+        }
+        return $stripped;
+    }
+
+    /**
      * 模型感知自动压缩（OPS /api/chat 内联压缩对齐）：
      * 会话消息数 > AUTO_COMPACT_MIN_MESSAGES 且 估算 tokens（历史+本轮 prompt）
      * > ctx×AUTO_COMPACT_RATIO 时调用 SessionOpsService::compact 重写历史。
      * ctx 解析链：模型名标注 > 家族表 > 128k 兜底（ModelContextService）。
+     *
+     * BUG-107（2026-11-30 立法）：本路径的 compact 是**破坏性重写**——clearHistory
+     * 硬删除全部消息后只留摘要+最近 8 条。在场交互回合绝不允许自动执行：用户
+     * 滚屏历史无同意不可销毁，且在场会话的上下文瘦身已由 ContextBuilder 的
+     * 锚点压缩（context_summary 摘要注入+锚点过滤，非破坏）覆盖。仅 unattended
+     * 回合（无人看滚屏，上下文质量优先于滚屏保真）允许走本路径。
      */
     private function maybeAutoCompact(array $turn, AgentChatSession $session, AgentRole $role, string $turnModelCode, string $prompt): void
     {
+        // BUG-107：在场回合跳过破坏性自动重写（上下文质量走 ContextBuilder 锚点压缩）
+        if (empty($turn['unattended']) && ($turn['channel'] ?? '') !== AgentChatSession::CHANNEL_AGENT) {
+            return;
+        }
         try {
-            $history = $this->sessionManager->getMessageHistory($session, 500);
+            // BUG-171（2026-11-30 R83 实证）：$this->sessionManager 是可空构造注入
+            // （默认 null，靠各调用点 ?? ObjectManager 回退），本路径漏了回退——
+            // 生产实证 48h 全部 53 次自动压缩触发零成功全灭于
+            // 「getMessageHistory() on null」，压缩机制上线即全瘫零真实压缩。
+            $history = ($this->sessionManager ?? ObjectManager::getInstance(ChatSessionManager::class))
+                ->getMessageHistory($session, 500);
             if (count($history) <= ModelContextService::AUTO_COMPACT_MIN_MESSAGES) {
                 return;
             }
@@ -1738,7 +2375,10 @@ final class AgentRuntimeService
             [$modelCode, $modelName] = $this->resolveTurnModelIdentity($role, $turnModelCode);
             $ctx = $mc->contextTokens($modelCode, $modelName);
             $est = $mc->estHistoryTokens($history) + $mc->estTokens($prompt);
-            if ($est <= (int)($ctx * ModelContextService::AUTO_COMPACT_RATIO)) {
+            // BUG-131：触发线=比例线与绝对天花取紧——实例会话成本随年龄二次增长，
+            // 纯比例线对组模型（DEFAULT 128k）永不触发（实证 2192 零压缩烧 47k-100k/调用）
+            $line = min((int)($ctx * ModelContextService::AUTO_COMPACT_RATIO), ModelContextService::AUTO_COMPACT_TOKEN_CEILING);
+            if ($est <= $line) {
                 return;
             }
             // compact 内含一次 LLM 摘要调用，先续约 runner 租约并响应停止请求
@@ -1747,13 +2387,38 @@ final class AgentRuntimeService
                 $heartbeat();
             }
             // 压缩预算 = ctx×CTX_WORK_RESERVE（OPS 对齐：历史最多占一半上下文）
-            ObjectManager::getInstance(SessionOpsService::class)->compact(
+            $compactResult = ObjectManager::getInstance(SessionOpsService::class)->compact(
                 (int)$session->getId(),
                 8,
                 (int)($ctx * ModelContextService::CTX_WORK_RESERVE)
             );
-        } catch (\Throwable) {
-            // 压缩失败照常走原历史
+            // BUG-110（2026-11-30）：压缩结果必须可观测——此前静默成功/静默失败
+            // 均无账，机制死了无人知晓（生产实证 2332 越线数月零重写零痕迹）。
+            AgentEventBus::dispatch('context.auto_compact', [
+                'session_id' => (int)$session->getId(),
+                'est_tokens' => $est,
+                'ok' => (bool)($compactResult['ok'] ?? false),
+                'error' => (string)($compactResult['error'] ?? ''),
+                'model_code' => (string)($compactResult['model_code'] ?? ''),
+                'summary' => !empty($compactResult['ok'])
+                    ? '无人值守回合历史压缩：' . count($history) . ' 条重写'
+                    : '无人值守回合历史压缩失败：' . mb_substr((string)($compactResult['error'] ?? 'unknown'), 0, 120),
+            ], [
+                'session_id' => (int)$session->getId(),
+                'role_code' => (string)$role->getData(AgentRole::schema_fields_CODE),
+                'project_id' => (int)($turn['project_id'] ?? 0),
+            ]);
+        } catch (\Throwable $e) {
+            // 压缩失败照常走原历史；BUG-110：失败落事件总线不再静默
+            try {
+                AgentEventBus::dispatch('context.auto_compact', [
+                    'session_id' => (int)$session->getId(),
+                    'ok' => false,
+                    'error' => AgentEventBus::clip($e->getMessage()),
+                    'summary' => '无人值守回合历史压缩异常：' . mb_substr($e->getMessage(), 0, 100),
+                ], ['session_id' => (int)$session->getId()]);
+            } catch (\Throwable) {
+            }
         }
     }
 
@@ -1784,6 +2449,55 @@ final class AgentRuntimeService
         } catch (\Throwable) {
             return ['', ''];
         }
+    }
+
+    /**
+     * 净化 assistant 历史中的幻觉工具仿写文本：
+     * - ```json ...``` 包裹的伪工具调用块（含 tool/mcpServer/action 等键）整块剥除；
+     * - 行尾裸 JSON 伪调用（{"thinking"/"action" 开头）剥除；
+     * - 剥除后剩余文本为空或只剩标点的消息整体剔除。
+     * DB 原文不动，仅净化喂给模型的上下文副本。
+     *
+     * @param array<int,array{role:string,content:string}> $history
+     * @return array<int,array{role:string,content:string}>
+     */
+    private function sanitizeHallucinatedToolText(array $history): array
+    {
+        $out = [];
+        foreach ($history as $entry) {
+            if (($entry['role'] ?? '') !== 'assistant') {
+                $out[] = $entry;
+                continue;
+            }
+            $content = (string)($entry['content'] ?? '');
+            $cleaned = $content;
+            // 1) ```json 围栏块：内容是伪工具调用（含 "tool"/"mcpServer"/"action"）时整块剥除
+            $cleaned = (string)preg_replace_callback(
+                '/```json\s*(\{.*?\})\s*```/s',
+                static function (array $m): string {
+                    $body = $m[1];
+                    $decoded = json_decode($body, true);
+                    if (is_array($decoded)
+                        && (isset($decoded['tool']) || isset($decoded['mcpServer'])
+                            || isset($decoded['action']) || isset($decoded['args']))) {
+                        return '';
+                    }
+                    return $m[0];
+                },
+                $cleaned
+            );
+            // 2) 裸行级伪调用 JSON（无围栏）：{"thinking": 或 {"action": 开头的行
+            $cleaned = (string)preg_replace('/^\s*\{\s*"(?:thinking|action|tool)"\s*:[^\n]*$/m', '', $cleaned);
+            // 3) 收敛多余空行
+            $cleaned = (string)preg_replace("/\n{3,}/", "\n\n", (string)$cleaned);
+            $cleaned = trim($cleaned);
+            // 剥完只剩标点/空白的消息整体剔除（纯幻觉消息不该占历史位）
+            if ($cleaned === '' || preg_match('/^[\s\p{P}\p{S}]+$/u', $cleaned)) {
+                continue;
+            }
+            $out[] = ['role' => 'assistant', 'content' => $cleaned];
+        }
+        return $out;
     }
 
     private function loadRole(int $roleId): ?AgentRole
@@ -1840,6 +2554,39 @@ final class AgentRuntimeService
         }
     }
 
+    /** 收割本回合工具受控失败为角色方法级经验；未知/一次性错误不硬学。 */
+    private function harvestToolFailureLessons(int $roleId, int $sessionId, int $turnStartedTs): void
+    {
+        if ($roleId <= 0 || $sessionId <= 0) {
+            return;
+        }
+        try {
+            $rows = ObjectManager::getInstance(AgentToolCall::class)->reset()
+                ->where(AgentToolCall::schema_fields_SESSION_ID, $sessionId)
+                ->where(AgentToolCall::schema_fields_STATUS, AgentToolCall::STATUS_FAILED)
+                ->where(AgentToolCall::schema_fields_CREATED_AT, max(0, $turnStartedTs - 2), '>=')
+                ->order(AgentToolCall::schema_fields_CALL_ID, 'DESC')
+                ->limit(8)
+                ->select()->fetchArray();
+            $learning = ObjectManager::getInstance(RoleLearningService::class);
+            $seen = [];
+            foreach ((array)$rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $skill = (string)($row[AgentToolCall::schema_fields_SKILL_CODE] ?? '');
+                $error = (string)($row[AgentToolCall::schema_fields_ERROR] ?? '');
+                $lesson = RoleLearningService::lessonFromToolFailure($skill, $error);
+                if ($lesson === '' || isset($seen[$lesson])) {
+                    continue;
+                }
+                $seen[$lesson] = true;
+                $learning->learnFromToolFailure($roleId, $skill, $error, 'session/' . $sessionId);
+            }
+        } catch (\Throwable) {
+        }
+    }
+
     /**
      * P5 反思收割：从回合输出解析 <!--SOP:key-->…<!--/SOP--> 与
      * <!--REFLECT:摘要-->…<!--/REFLECT-->，写入项目知识库/轨迹。
@@ -1877,6 +2624,13 @@ final class AgentRuntimeService
                         'summary' => '沉淀 SOP：' . $sopKey,
                         'payload' => ['chunk_id' => $chunkId, 'sop_key' => $sopKey],
                     ]);
+                    // 角色自优化：仅沉淀可泛化的方法级经验；具体操作由 RoleLearningService 拒绝
+                    ObjectManager::getInstance(RoleLearningService::class)->learnFromReflection(
+                        (int)($meta['role_id'] ?? 0),
+                        'sop',
+                        $sopBody,
+                        'turn/' . ((int)($meta['session_id'] ?? 0))
+                    );
                 }
             }
 
@@ -1894,6 +2648,12 @@ final class AgentRuntimeService
                         'summary' => '任务反思：' . mb_substr($summary, 0, 200),
                         'payload' => ['session_id' => (int)($meta['session_id'] ?? 0)],
                     ]);
+                    ObjectManager::getInstance(RoleLearningService::class)->learnFromReflection(
+                        (int)($meta['role_id'] ?? 0),
+                        'reflection',
+                        $summary,
+                        'turn/' . ((int)($meta['session_id'] ?? 0))
+                    );
                 }
             }
         } catch (\Throwable) {

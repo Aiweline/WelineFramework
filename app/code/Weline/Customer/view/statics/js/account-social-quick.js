@@ -879,6 +879,10 @@
     try { probe.remove(); } catch (eRem) { /* ignore */ }
   }
 
+  function hostIsCollapsedMode(host) {
+    return !!(host && host.getAttribute && host.getAttribute('data-weline-mount-collapsed') === '1');
+  }
+
   function floatingSuppressedByMount() {
     var suppress = false;
     document.querySelectorAll('[data-weline-mount="' + MOUNT_SOCIAL_QUICK + '"]').forEach(function (host) {
@@ -891,7 +895,9 @@
       if (host.getAttribute('data-weline-mount-state') !== 'ready') {
         return;
       }
-      if (host.hidden) {
+      // Collapsed-mode hosts stay visually hidden until the user triggers them,
+      // but they still own the chooser — never let the floating bar stack.
+      if (host.hidden && !hostIsCollapsedMode(host)) {
         return;
       }
       var drawer = host.closest('[data-w-component="drawer"], [data-b2b-apply-drawer]');
@@ -1071,7 +1077,9 @@
       return false;
     }
     if (!force) {
-      if (host.hidden) {
+      // Collapsed-mode hosts mount while visually hidden — the panel is ready
+      // behind the scenes and revealed only when the user clicks the account icon.
+      if (host.hidden && !hostIsCollapsedMode(host)) {
         return false;
       }
       var drawer = host.closest('[data-w-component="drawer"], [data-b2b-apply-drawer]');
@@ -1135,6 +1143,118 @@
     __supportsVisibleFallback: true
   };
   window.WelineSocialQuick = api;
+
+  /**
+   * Collapsed-mode trigger wiring: the floating quick-login host starts hidden
+   * in SSR and is revealed only when the user clicks the header account icon.
+   * Handles: click toggle, click-outside dismiss, ESC dismiss, basic focus trap.
+   * Logged-in users never see the panel — mount logic empties the host for them.
+   */
+  var collapsedTriggerState = {
+    lastTrigger: null,
+    bound: false
+  };
+
+  function firstCollapsedHost() {
+    var hosts = document.querySelectorAll('[data-weline-mount="' + MOUNT_SOCIAL_QUICK + '"][data-weline-mount-collapsed="1"]');
+    return hosts.length ? hosts[0] : null;
+  }
+
+  function collapsedHostHasPanel(host) {
+    // Only reveal when the host actually carries provider buttons; logged-in
+    // users get an empty host and the click should fall through to /customer/account.
+    return !!(host && host.querySelector('[data-provider]'));
+  }
+
+  function revealCollapsedHost(host, trigger) {
+    if (!host) {
+      return;
+    }
+    host.hidden = false;
+    host.setAttribute('data-weline-collapsed-open', '1');
+    collapsedTriggerState.lastTrigger = trigger || null;
+    try {
+      var firstBtn = host.querySelector('button[data-provider], button');
+      if (firstBtn && typeof firstBtn.focus === 'function') {
+        firstBtn.focus({ preventScroll: true });
+      }
+    } catch (eFocus) { /* ignore */ }
+    try { syncFloatingVisibility(); } catch (eSync) { /* ignore */ }
+  }
+
+  function dismissCollapsedHost(host, opts) {
+    if (!host) {
+      return;
+    }
+    var options = opts || {};
+    host.hidden = true;
+    host.removeAttribute('data-weline-collapsed-open');
+    if (options.restoreFocus && collapsedTriggerState.lastTrigger
+      && typeof collapsedTriggerState.lastTrigger.focus === 'function') {
+      try {
+        collapsedTriggerState.lastTrigger.focus({ preventScroll: true });
+      } catch (eF) { /* ignore */ }
+    }
+    try { syncFloatingVisibility(); } catch (eSync2) { /* ignore */ }
+  }
+
+  function bindCollapsedTrigger() {
+    if (collapsedTriggerState.bound) {
+      return;
+    }
+    collapsedTriggerState.bound = true;
+
+    document.addEventListener('click', function (event) {
+      var host = firstCollapsedHost();
+      if (!host) {
+        return;
+      }
+      var target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      // Toggle: click on the header account icon
+      var triggerEl = target.closest('[data-w-header-account="1"]');
+      if (triggerEl) {
+        if (!collapsedHostHasPanel(host)) {
+          return; // fall through to /customer/account navigation
+        }
+        // Panel exists for guests — intercept so we toggle instead of navigating away.
+        event.preventDefault();
+        event.stopPropagation();
+        if (host.hidden) {
+          revealCollapsedHost(host, triggerEl);
+        } else {
+          dismissCollapsedHost(host, { restoreFocus: true });
+        }
+        return;
+      }
+      // Click-outside dismiss: only when open, and not clicking inside the panel
+      if (!host.hidden) {
+        if (host.contains(target)) {
+          return;
+        }
+        dismissCollapsedHost(host, { restoreFocus: false });
+      }
+    }, true);
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' && event.key !== 'Esc') {
+        return;
+      }
+      var host = firstCollapsedHost();
+      if (!host || host.hidden) {
+        return;
+      }
+      dismissCollapsedHost(host, { restoreFocus: true });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindCollapsedTrigger);
+  } else {
+    bindCollapsedTrigger();
+  }
 
   // Login-page widget may still embed a bootstrap root; skip auto-boot when
   // account JS owns the global guest prompt (header present).

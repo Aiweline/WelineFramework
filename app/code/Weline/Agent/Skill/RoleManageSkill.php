@@ -64,6 +64,7 @@ class RoleManageSkill implements SkillInterface
                 'parent_role_id' => ['type' => 'integer', 'description' => (string)__('直接上级角色ID（组织汇报链；0=顶层）')],
                 'agent_code' => ['type' => 'string', 'description' => (string)__('绑定任务型智能体代码（Weline_Ai 目录；空=跟随引擎）')],
                 'skills' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => (string)__('授予的技能代码列表（须为已存在的激活技能）')],
+                'permissions' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => (string)__('授权权限列表（技能=工具面，权限=放行闸，两者都要配）：格式 <type>.<action>[:<scope>]，如 http.request:* / fs.read:/path/* / fs.write:/path/* / shell.execute。执行岗无权限会连撞 Permission denied 无法实操')],
                 'exec_tier' => ['type' => 'string', 'enum' => ['ask', 'plan', 'code'], 'description' => (string)__('默认执行档位')],
                 'scope' => ['type' => 'string', 'enum' => ['project', 'global'], 'description' => (string)__('角色归属：project=当前流程项目（默认） global=全局复用')],
                 'project_id' => ['type' => 'integer', 'description' => (string)__('显式指定项目ID（覆盖 scope；0=全局）')],
@@ -100,7 +101,7 @@ class RoleManageSkill implements SkillInterface
             'list' => $this->actionList($context),
             'save' => $this->actionSave($params, $context),
             'toggle' => $this->actionToggle($params),
-            default => SkillResult::error('未知 action: ' . $action),
+            default => SkillResult::error('未知 action: ' . $action . '（合法值：' . implode('、', $this->getParameters()['properties']['action']['enum'] ?? []) . '）'),
         };
     }
 
@@ -167,8 +168,12 @@ class RoleManageSkill implements SkillInterface
             return SkillResult::error('code 非法：仅允许小写字母/数字/下划线且字母开头');
         }
 
-        // 归属裁决：显式 project_id > scope > 流程项目 > 全局
+        // 归属裁决：显式 project_id > scope > 流程项目 > 全局；-1=显式指定但项目不存在
         $projectId = $this->resolveProjectId($params, $context);
+        if ($projectId === -1) {
+            return SkillResult::error('project_id 指定的项目不存在: ' . (int)$params['project_id']
+                . '——修正 ID 或用 org.route action=projects 按名称查真实项目；明确要全局角色请传 project_id=0');
+        }
 
         // 上级角色校验（存在 + 非自己 + 不成环）
         $parentId = (int)($params['parent_role_id'] ?? 0);
@@ -228,6 +233,14 @@ class RoleManageSkill implements SkillInterface
             $execTier = '';
         }
 
+        // 权限列表规整：去空白/去重/只留 <type>.<action>[:<scope>] 形态
+        $permissions = $params['permissions'] ?? [];
+        $permissions = is_array($permissions) ? $permissions : [];
+        $permissions = array_values(array_unique(array_filter(array_map(
+            static fn($p) => trim((string)$p),
+            $permissions
+        ), static fn($p) => $p !== '' && preg_match('/^[a-z*][a-z0-9_*]*\\.[a-z*][a-z0-9_*]*(:.+)?$/i', $p))));
+
         $payload = [
             'id' => $roleId,
             'code' => $code,
@@ -239,6 +252,7 @@ class RoleManageSkill implements SkillInterface
             'parent_role_id' => $parentId,
             'project_id' => $projectId,
             'exec_tier' => $execTier !== '' ? $execTier : 'code',
+            'permissions' => $permissions,
         ];
         // 更新时未提供的字段不覆盖：saveRole 语义是全量写，
         // 故更新路径先读库合并缺省值
@@ -265,7 +279,10 @@ class RoleManageSkill implements SkillInterface
             'role_id' => $newId,
             'code' => $payload['code'],
             'name' => $payload['name'],
-            'project_id' => $projectId,
+            // BUG-91：回显必须如实反映实际落库归属——更新路径 mergeExisting 会回填
+            // 角色原归属，若回显用解析值 $projectId（画布会话流程项目），下游会误以为
+            // 归属被改写（假归属误导，与 BUG-90 同类病灶）。
+            'project_id' => (int)$payload['project_id'],
             'action' => $roleId > 0 ? 'updated' : 'created',
             'skipped_skills' => $skippedSkills,
         ], $roleId > 0 ? '角色已更新' : '角色已创建');
@@ -277,6 +294,43 @@ class RoleManageSkill implements SkillInterface
         if ($roleId <= 0) {
             return SkillResult::error('缺少 role_id');
         }
+
+        // enabled 参数兑现（BUG-91）：schema 早已声明但此前从未被读取——模型照文档
+        // 传 enabled=true 期望启用，实际却是盲翻转（已启用角色反被停用）。
+        $targetEnabled = null;
+        if (array_key_exists('enabled', $params)) {
+            $raw = $params['enabled'];
+            if (is_bool($raw)) {
+                $targetEnabled = $raw;
+            } elseif (is_string($raw)) {
+                $v = strtolower(trim($raw));
+                if (in_array($v, ['true', '1', 'yes'], true)) {
+                    $targetEnabled = true;
+                } elseif (in_array($v, ['false', '0', 'no'], true)) {
+                    $targetEnabled = false;
+                }
+            } elseif (is_int($raw)) {
+                $targetEnabled = $raw !== 0;
+            }
+        }
+        if ($targetEnabled !== null) {
+            try {
+                $role = ObjectManager::getInstance(AgentRole::class)->clearData()->load($roleId)->fetch();
+            } catch (\Throwable $e) {
+                return SkillResult::error('角色查询失败: ' . $e->getMessage());
+            }
+            if (!$role->getId()) {
+                return SkillResult::error('角色不存在: ' . $roleId);
+            }
+            $currentlyEnabled = (string)$role->getData(AgentRole::schema_fields_STATUS) === AgentRole::STATUS_ENABLED;
+            if ($currentlyEnabled === $targetEnabled) {
+                return SkillResult::success([
+                    'status' => $currentlyEnabled ? AgentRole::STATUS_ENABLED : AgentRole::STATUS_DISABLED,
+                    'unchanged' => true,
+                ], '角色已是目标状态，无需变更');
+            }
+        }
+
         try {
             $result = ObjectManager::getInstance(AgentAdminService::class)->toggleRole($roleId);
         } catch (\Throwable $e) {
@@ -310,6 +364,12 @@ class RoleManageSkill implements SkillInterface
         }
     }
 
+    /**
+     * 归属裁决：显式 project_id > scope > 流程项目 > 全局。
+     * BUG-91：显式传入不存在的 project_id 时此前静默返回 0（=全局），
+     * 角色被建成全局而回执印着「项目角色」——误导与事实完全脱钩。
+     * 返回 -1 表示显式指定但项目不存在，调用方必须报错拒绝。
+     */
     private function resolveProjectId(array $params, SkillContext $context): int
     {
         if (array_key_exists('project_id', $params)) {
@@ -317,12 +377,12 @@ class RoleManageSkill implements SkillInterface
             if ($pid > 0) {
                 try {
                     $p = ObjectManager::getInstance(AgentProject::class)->clearData()->load($pid)->fetch();
-                    return $p->getId() ? $pid : 0;
+                    return $p->getId() ? $pid : -1;
                 } catch (\Throwable) {
-                    return 0;
+                    return -1;
                 }
             }
-            return 0;
+            return 0; // 显式传 0 = 用户明确要全局角色
         }
         $scope = strtolower(trim((string)($params['scope'] ?? 'project')));
         if ($scope === 'global') {
@@ -399,6 +459,9 @@ class RoleManageSkill implements SkillInterface
         }
         if (!array_key_exists('exec_tier', $params)) {
             $payload['exec_tier'] = (string)($role->getData(AgentRole::schema_fields_EXEC_TIER) ?: 'code');
+        }
+        if (!array_key_exists('permissions', $params)) {
+            $payload['permissions'] = $role->getPermissions();
         }
         return $payload;
     }

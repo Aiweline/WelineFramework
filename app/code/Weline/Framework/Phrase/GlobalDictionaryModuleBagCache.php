@@ -12,7 +12,7 @@ use Weline\Framework\Manager\ObjectManager;
 /**
  * Phrase 模块/语种词典袋：Worker 进程内存态（非 Shared Memory）。
  *
- * 权威在本地文件（generated/language/{locale}.php、模块 i18n CSV）；
+ * 权威在本地文件（generated/language/{locale}.{shared|frontend|backend}.php 区袋、模块 i18n CSV）；
  * 读取顺序：进程袋 → 调用方加载文件/DB → put 回进程袋。
  * 禁止把整语种/整袋词典写入 phrase Shared Memory（会触发 frame_too_large）。
  * 波3（UC-W3-01）：MS 仅单词级/有界 chunk；整袋只留进程 L1，miss 走文件/DB。

@@ -222,38 +222,32 @@ class SecretStoreService implements SecretStoreInterface
     }
 
     /**
-     * 生成加盐哈希（用于密码存储）
+     * 生成密码哈希（新数据一律 password_hash；salt 已内嵌，不再外置）
      *
      * @param string $password
-     * @param string|null $salt
+     * @param string|null $salt 仅为兼容旧调用签名，新哈希忽略
      * @return array ['hash' => string, 'salt' => string]
      */
     public function generatePasswordHash(string $password, ?string $salt = null): array
     {
-        if ($salt === null) {
-            $salt = bin2hex(random_bytes(16));
-        }
-
-        $hash = Encrypt::md5_salt($password, $salt);
-
         return [
-            'hash' => $hash,
-            'salt' => $salt
+            'hash' => Encrypt::hash($password),
+            // 兼容旧字段：新哈希的 salt 已内嵌在 hash 中
+            'salt' => '',
         ];
     }
 
     /**
-     * 验证密码
+     * 验证密码（新哈希用 password_verify；旧 DES 哈希用 salt 回退）
      *
      * @param string $password
      * @param string $hash
      * @param string $salt
      * @return bool
      */
-    public function verifyPassword(string $password, string $hash, string $salt): bool
+    public function verifyPassword(string $password, string $hash, string $salt = ''): bool
     {
-        $computed = Encrypt::md5_salt($password, $salt);
-        return hash_equals($hash, $computed);
+        return Encrypt::verify($password, $hash, $salt);
     }
 
     /**

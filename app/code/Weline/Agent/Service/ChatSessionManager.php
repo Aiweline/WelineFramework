@@ -214,6 +214,30 @@ class ChatSessionManager
 
         // 更新会话统计
         $session->incrementMessageCount();
+        // 并发覆盖防御（2026-12-01 权限审批链验收实证）：metadata 是会话的外部可变面——
+        // 审批端点 mid-turn 写 granted_permissions、组织层写 activity_status 等。
+        // 而 DataObject._changed 脏跟踪终生不清：createSession 初始化写的 metadata 永久
+        // 挂在脏标记上，本对象之后每次 save() 都会用回合开始时的冻结内存值整列回写，
+        // 把 mid-turn 外部授权冲掉（实证：用户点完「本会话授权」，下一轮工具调用 metadata
+        // 已空，又被问一遍直至超时）。所有 metadata 写路径都是 write-through（写完即落库），
+        // DB 恒领先内存——落库前直读最新值覆盖内存，严格正确无损。
+        try {
+            $sid = (int)$session->getId();
+            if ($sid > 0) {
+                $pdo = $this->sessionModel->getConnection()->query('SELECT 1')->getLink();
+                if ($pdo instanceof \PDO) {
+                    $stmt = $pdo->query(
+                        'SELECT metadata FROM ' . $this->sessionModel->getTable() . ' WHERE session_id = ' . $sid
+                    );
+                    $freshMeta = $stmt !== false ? $stmt->fetchColumn() : false;
+                    if (is_string($freshMeta) && $freshMeta !== '') {
+                        $session->setData(AgentChatSession::schema_fields_METADATA, $freshMeta);
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // 直读失败不阻断消息落库——退化为内存快照写（旧行为）
+        }
         $session->save();
 
         return $message;
@@ -478,8 +502,8 @@ class ChatSessionManager
     }
 
     /**
-     * 会话级运行配置（metadata JSON）：work_mode / exec_tier / kb_ids / auto_approve_tools
-     * @return array{work_mode?:string,exec_tier?:string,kb_ids?:list<int>,auto_approve_tools?:list<string>}
+     * 会话级运行配置（metadata JSON）：work_mode / exec_tier / kb_ids / auto_approve_tools / granted_permissions
+     * @return array{work_mode?:string,exec_tier?:string,kb_ids?:list<int>,auto_approve_tools?:list<string>,granted_permissions?:list<string>}
      */
     public function getSessionConfig(AgentChatSession $session): array
     {
@@ -491,7 +515,10 @@ class ChatSessionManager
                 $config[$key] = $value;
             }
         }
-        foreach (['kb_ids', 'auto_approve_tools'] as $key) {
+        // granted_permissions（2026-12-01 权限审批链立法）：「本会话授权」决定由
+        // tool-approval 端点写会话 metadata，引擎按批现取合并进 validate/canEverUse
+        // ——会话级收窄（非角色级永久放权），永久修复走 role.manage/后台表单。
+        foreach (['kb_ids', 'auto_approve_tools', 'granted_permissions'] as $key) {
             $value = $meta[$key] ?? [];
             if (is_string($value)) {
                 $decoded = json_decode($value, true);
@@ -545,7 +572,23 @@ class ChatSessionManager
     {
         $meta = $session->getMetadata();
         $meta['activity_status'] = $status;
-        $meta['activity_at'] = time();
+        $now = time();
+        $meta['activity_at'] = $now;
+        // BUG-260（2026-12-02 R150 立法）：交互式 web 会话的终态自动确认——
+        // failed/cancelled/done 的成败信号当场以聊天气泡内联呈现（红错误泡/
+        // 停止态/正文），用户打开会话那一刻就已目击；侧栏色点是为「不在场
+        // 时的未读信号」设计的（agent 实例会话派单在后台跑，必须经上级点开
+        // 审阅才消点）。原实现对 web/agent 一视同仁：web 会话在窗口内目睹
+        // 失败仍必须多点一次会话才能消黄点——生产实测 103 个未确认 failed
+        // 会话堆成黄点海洋，告警疲劳后真异常也被淹没。确认语义边界：
+        // ①仅终态（failed/cancelled/done）写 confirmed_at，running 不写
+        // ——running 是进行态非目击对象，僵尸 running（300s 未续约）仍亮黄点；
+        // ②仅 web 渠道：agent/实例渠道回合在后台执行用户不在场，保持待确认。
+        if (in_array($status, ['failed', 'cancelled', 'done'], true)
+            && (string)$session->getData(AgentChatSession::schema_fields_CHANNEL) === AgentChatSession::CHANNEL_WEB
+        ) {
+            $meta['confirmed_at'] = $now;
+        }
         $session->setMetadata($meta);
         $session->save();
     }

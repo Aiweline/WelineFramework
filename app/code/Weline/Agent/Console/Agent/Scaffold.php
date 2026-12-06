@@ -96,12 +96,7 @@ MD);
 
 > 文档即流程：改这个文件就改了智能体的行为，再跑 `php bin/w agent:sync` 生效。
 MD);
-        file_put_contents($base . '/knowledge/README.md', <<<MD
-# 知识目录
 
-把领域知识文件（md/txt）放这里，sync 时自动索引进本智能体命名空间 RAG，
-对话中按相关性自动检索注入。删除此文件不影响功能。
-MD);
 
         echo "✓ " . sprintf((string)__('骨架已生成: %s'), $base) . "\n";
         echo "  " . (string)__('下一步: 编辑 agent.md / agent.json / extends/*.md，然后执行') . " php bin/w agent:sync\n";

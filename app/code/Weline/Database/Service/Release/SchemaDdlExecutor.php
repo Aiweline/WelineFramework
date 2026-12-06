@@ -80,12 +80,23 @@ final class SchemaDdlExecutor
      */
     public function tableSchemaPayload(TableSchema $schema): array
     {
+        // SQLite 上「列级 UNIQUE + 显式单列 UNIQUE 索引」会落成两份唯一性产物
+        // （约束伪索引 + 具名索引），diff 只消费其一，残余校验必报 drop_index。
+        // 被显式索引覆盖的列不再下发列级 UNIQUE，唯一性由具名索引承担。
+        $sqliteExplicitUniqueCols = $this->sqliteKeepsColumnUnique()
+            ? IndexDefinitionContract::explicitSingleUniqueColumnMap($schema->indexes)
+            : [];
+
         $columns = [];
         foreach ($schema->columns as $column) {
             if (!$column instanceof ColumnDefinition) {
                 throw new RuntimeException('table schema 包含非法列定义; table=' . $schema->tableName);
             }
-            $columns[] = $this->columnToArray($column, true);
+            $columnArray = $this->columnToArray($column, true);
+            if (isset($sqliteExplicitUniqueCols[$column->name])) {
+                $columnArray['unique'] = false;
+            }
+            $columns[] = $columnArray;
         }
 
         $indexes = [];
@@ -344,7 +355,7 @@ final class SchemaDdlExecutor
     private function columnToArray(ColumnDefinition $column, bool $declarative = false): array
     {
         $unique = $column->unique;
-        if ($declarative && !$column->primaryKey) {
+        if ($declarative && !$column->primaryKey && !$this->sqliteKeepsColumnUnique()) {
             $unique = false;
         }
 
@@ -359,6 +370,30 @@ final class SchemaDdlExecutor
             'comment' => $column->comment,
             'unique' => $unique,
         ];
+    }
+
+    /**
+     * SQLite 单文件库没有独立索引命名空间下的 UNIQUE 约束对账路径：
+     * 声明式建表若剥掉列级 UNIQUE，fresh install 将无任何唯一性产物，
+     * 残余校验只能靠 add_index 补齐。保留列级 UNIQUE 让 sqlite_autoindex
+     * + 列元数据 unique 标记与 diff 的 sqlite 分支对齐。
+     */
+    private ?bool $sqliteColumnUnique = null;
+
+    private function sqliteKeepsColumnUnique(): bool
+    {
+        if ($this->sqliteColumnUnique === null) {
+            try {
+                $type = strtolower((string)$this->connectionFactory
+                    ->getConnector()
+                    ->getConfigProvider()
+                    ->getDbType());
+                $this->sqliteColumnUnique = in_array($type, ['sqlite', 'sqlite3'], true);
+            } catch (\Throwable) {
+                $this->sqliteColumnUnique = false;
+            }
+        }
+        return $this->sqliteColumnUnique;
     }
 
     /** @return array{name: string, columns: list<string>, type: string, method: string, comment: string} */

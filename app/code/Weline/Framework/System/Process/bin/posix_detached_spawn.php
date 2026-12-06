@@ -230,6 +230,27 @@ foreach ($normalizedArgv as $argument) {
 // pcntl_exec keeps this PID as the queue worker. QueueDispatch records the
 // helper-child PID before launch; passthru would start a *new* PHP PID and
 // queue:run would refuse with "already running (pid=helper)".
+//
+// 继承 FD 清场（2026-11-27 socket-inheritance 事故立法）：本 helper 由 WLS
+// HTTP worker 经 proc_open 拉起，fork+exec 链会带着 worker 的全部打开描述符
+// ——包括 9981 监听 socket。master 死亡后监听 fd 被僵尸 runtime:task 进程
+// 持有，端口永不释放、实例再也起不来。PHP 下 pcntl_exec 无 close-on-exec
+// 语义、posix_close 不可用（实测 PHP 8.4.27 macOS），改经 bash shim：
+// 扫 /dev/fd 把 fd≥3 的继承描述符全部关闭后再 exec 目标进程。
+// stdio（0/1/2 = /dev/null 与日志文件）已在上文重开，不受影响。
+$bash = null;
+foreach (['/bin/bash', '/usr/bin/bash'] as $candidate) {
+    if (\is_file($candidate) && \is_executable($candidate)) {
+        $bash = $candidate;
+        break;
+    }
+}
+if ($bash !== null && \is_dir('/dev/fd')) {
+    $closeScript = 'for fd in /dev/fd/*; do n=${fd##*/}; case "$n" in 0|1|2|""|*[!0-9]*) continue;; esac; [ "$n" -ge 3 ] && eval "exec $n>&-" 2>/dev/null; done; exec "$@"';
+    // 注意 pcntl_exec 的 argv 数组没有 argv[0]（path 即 argv0，实测验证）：
+    // bash -c 的第一个参数是 script，第二个（此处的 'bash'）成为 $0，其后才是 $@。
+    @\pcntl_exec($bash, ['-c', $closeScript, 'bash', $php, ...$normalizedArgv]);
+}
 @\pcntl_exec($php, $normalizedArgv);
 $execError = \function_exists('pcntl_get_last_error') ? \pcntl_get_last_error() : 0;
 $execText = \function_exists('pcntl_strerror') ? \pcntl_strerror($execError) : 'unknown';

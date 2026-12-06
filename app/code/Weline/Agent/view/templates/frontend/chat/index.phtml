@@ -123,6 +123,11 @@ try {
     --ac-bg: #1c1b1a;
     --ac-bg-side: #171614;
     --ac-bg-panel: #262523;
+    /* BUG-338：ac-bg-1/ac-bg-2 使用七年从未定义——浮层背景 transparent 全透视，
+       产物/任务/协作三面板与输入井全员裸奔（实证面板 computed rgba(0,0,0,0)）。
+       1=浮层高位面（对齐 panel），2=凹陷井（对齐 input） */
+    --ac-bg-1: #262523;
+    --ac-bg-2: #232220;
     --ac-bg-hover: #2d2b28;
     --ac-bg-input: #232220;
     --ac-border: #3a3733;
@@ -202,6 +207,14 @@ button { font-family: inherit; }
 }
 .ac-arch-toggle:hover { color: var(--ac-text); border-color: var(--ac-border); }
 .ac-arch-toggle.on { color: var(--ac-accent, #d9a441); border-color: var(--ac-accent, #d9a441); }
+/* BUG-241②（2026-12-01 R133）：空态引导行——覆盖基类 nowrap/ellipsis，
+   多字文案必须在侧栏宽度内换行，溢出裁断会让指引丢失后半截 */
+.ac-session-empty,
+.ac-session.ac-session-empty {
+    white-space: normal; overflow: visible; text-overflow: clip;
+    cursor: default; line-height: 1.5; font-size: 12px; color: var(--ac-text-3);
+}
+.ac-session-empty:hover { background: transparent; }
 .ac-session.archived .ac-session-title { opacity: .55; }
 .ac-session-arch {
     flex: none; font-size: 9px; padding: 0 5px; border-radius: 6px;
@@ -291,7 +304,9 @@ button { font-family: inherit; }
     display: flex; flex-wrap: wrap; gap: 4px 10px;
     padding: 0 10px 6px; font-size: 10px; color: var(--ac-text-3);
 }
-.ac-session-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.ac-session-legend span { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 1px 5px; border-radius: 6px; border: 1px solid transparent; }
+.ac-session-legend span:hover { background: var(--ac-bg-hover, #2d2b28); }
+.ac-session-legend span.on { color: var(--ac-text, #ece9e4); border-color: var(--ac-border, #3a3733); background: var(--ac-bg-panel, #262523); }
 .ac-session-legend .ac-session-dot { width: 6px; height: 6px; }
 .ac-session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ac-session-sid {
@@ -303,10 +318,19 @@ button { font-family: inherit; }
     border: 1px solid var(--ac-border); border-radius: 4px; padding: 0 4px;
 }
 .ac-session-more {
-    padding: 4px 10px 4px 30px; font-size: 11.5px; color: var(--ac-text-3);
-    cursor: pointer; user-select: none;
+    padding: 10px 10px 10px 30px; font-size: 11.5px; color: var(--ac-text-3);
+    cursor: pointer; user-select: none; width: 100%; box-sizing: border-box;
 }
 .ac-session-more:hover { color: var(--ac-accent); }
+/* BUG-251：加载更多页脚按钮（服务端分页深挖入口） */
+.ac-loadmore {
+    display: block; width: calc(100% - 20px); margin: 8px 10px 10px;
+    padding: 7px 10px; font-size: 12px; color: var(--ac-text-3);
+    background: transparent; border: 1px dashed var(--ac-border); border-radius: 6px;
+    cursor: pointer; box-sizing: border-box; text-align: center;
+}
+.ac-loadmore:hover { color: var(--ac-accent); border-color: var(--ac-accent); }
+.ac-loadmore:disabled { opacity: .55; cursor: default; }
 .ac-side-foot { padding: 10px 14px; border-top: 1px solid var(--ac-border-soft); font-size: 11px; color: var(--ac-text-3); }
 .ac-foot-links { display: flex; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
 .ac-foot-links a { color: var(--ac-text-3); font-size: 11.5px; }
@@ -331,7 +355,9 @@ button { font-family: inherit; }
 }
 .ac-select:hover, .ac-select:focus { border-color: var(--ac-border); color: var(--ac-text); }
 .ac-topbar-spacer { flex: 1; }
-.ac-badge { font-size: 11.5px; color: var(--ac-text-3); font-family: var(--ac-mono); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.ac-badge { font-size: 11.5px; color: var(--ac-text-3); font-family: var(--ac-mono); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; cursor: copy; padding: 2px 6px; border-radius: 6px; transition: background .15s; }
+.ac-badge:hover { background: var(--ac-bg-panel); color: var(--ac-text-2); }
+.ac-badge.copied { color: var(--ac-accent); }
 .ac-tasks-btn {
     position: relative; border: 1px solid var(--ac-border); background: transparent;
     color: var(--ac-text-2); font-size: 12px; padding: 4px 10px; border-radius: 999px;
@@ -357,8 +383,25 @@ button { font-family: inherit; }
 .ac-tasks-list { overflow-y: auto; padding: 8px; }
 .ac-task {
     border: 1px solid var(--ac-border); border-radius: 10px; padding: 8px 10px;
-    margin-bottom: 8px; font-size: 12px;
+    margin-bottom: 8px; font-size: 12px; cursor: pointer;
 }
+.ac-task:hover { border-color: var(--ac-accent); }
+.ac-task-caret { flex: 0 0 auto; font-size: 10px; color: var(--ac-text-3); width: 12px; }
+.ac-task-error { font-size: 10.5px; color: #e08080; margin: 4px 0; }
+/* BUG-245：点击展开的详情区——全 prompt/终稿/错误/时间线 */
+.ac-task-detail {
+    margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--ac-border);
+}
+.ac-task-detail[hidden] { display: none; }
+.ac-task-detail-row { margin-bottom: 6px; }
+.ac-task-detail-label { font-size: 10.5px; color: var(--ac-text-3); margin-bottom: 2px; }
+.ac-task-detail-pre {
+    margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--ac-bg-2);
+    font-size: 11px; line-height: 1.5; color: var(--ac-text-2); font-family: inherit;
+    white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow-y: auto;
+}
+.ac-task-detail-pre.is-err { color: #e08080; }
+.ac-task-detail-times { font-size: 10.5px; color: var(--ac-text-3); }
 .ac-task-prompt { color: var(--ac-text); margin-bottom: 6px; word-break: break-all; }
 .ac-task-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ac-task-status {
@@ -378,6 +421,93 @@ button { font-family: inherit; }
 .ac-task-actions .ac-approve { border-color: var(--ac-accent); color: var(--ac-accent); }
 .ac-task-actions .ac-approve:hover { background: var(--ac-accent-soft); }
 .ac-tasks-empty { color: var(--ac-text-3); font-size: 12px; text-align: center; padding: 18px 0; }
+
+/* ---- 产物管理面板 ---- */
+.ac-dlv-panel { width: 420px; }
+.ac-dlv-bar { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--ac-border); }
+.ac-dlv-q {
+    flex: 1; min-width: 0; font-size: 12px; padding: 4px 9px; border-radius: 8px;
+    border: 1px solid var(--ac-border); background: var(--ac-bg-2); color: var(--ac-text);
+    font-family: inherit;
+}
+.ac-dlv-q:focus { outline: none; border-color: var(--ac-accent); }
+.ac-dlv-scope {
+    flex: none; font-size: 11px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-3);
+    font-family: inherit; white-space: nowrap;
+}
+.ac-dlv-scope.on { border-color: var(--ac-accent); color: var(--ac-accent); background: var(--ac-accent-soft); }
+.ac-dlv-list { padding: 8px; }
+.ac-dlv-item {
+    border: 1px solid var(--ac-border); border-radius: 10px; padding: 8px 10px;
+    margin-bottom: 8px; font-size: 12px; cursor: pointer;
+}
+.ac-dlv-item:hover { border-color: var(--ac-accent); }
+.ac-dlv-item-open { border-color: var(--ac-accent); }
+.ac-dlv-top { display: flex; align-items: center; gap: 7px; }
+.ac-dlv-name {
+    flex: 1; min-width: 0; font-weight: 600; color: var(--ac-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ac-dlv-caret { flex: none; font-size: 10px; color: var(--ac-text-3); transition: transform .15s; }
+.ac-dlv-item-open .ac-dlv-caret { transform: rotate(90deg); color: var(--ac-accent); }
+.ac-dlv-meta { font-size: 10.5px; color: var(--ac-text-3); margin-top: 4px; }
+.ac-dlv-expand { margin-top: 8px; border-top: 1px dashed var(--ac-border); padding-top: 8px; }
+.ac-dlv-pbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ac-dlv-pbar .dlv-session { margin-right: auto; }
+.ac-dlv-expand .dlv-prev { margin-top: 0; }
+.ac-dlv-expand .dlv-frame { height: 300px; }
+.ac-dlv-expand .dlv-video { max-height: 260px; }
+.ac-dlv-expand .dlv-img { max-height: 280px; }
+.ac-dlv-dl { font-size: 11px; color: var(--ac-info, #6aa9ff); text-decoration: none; }
+/* R271：发布状态机条（dispatched=蓝/running=蓝脉冲/published=绿/failed=红） */
+.ac-dlv-pstate { font-size: 11.5px; margin: 2px 0 8px; padding: 4px 10px; border-radius: 8px; line-height: 1.5; word-break: break-all; }
+.ac-dlv-pstate[data-state="dispatched"] { background: rgba(26,115,232,.1); color: #1a73e8; }
+.ac-dlv-pstate[data-state="running"] { background: rgba(26,115,232,.12); color: #1a73e8; animation: dlvTagPulse 1.6s ease-in-out infinite; }
+.ac-dlv-pstate[data-state="published"] { background: rgba(24,128,56,.12); color: #188038; }
+.ac-dlv-pstate[data-state="failed"] { background: rgba(217,48,37,.1); color: #d93025; }
+.ac-dlv-pstate-note { opacity: .85; font-size: 10.5px; }
+.ac-dlv-pstate-task { opacity: .6; font-size: 10px; }
+/* R275 发布核验徽标（探测四态） */
+.ac-dlv-pstate-verify { font-size: 10.5px; font-weight: 600; margin-left: 4px; padding: 0 5px; border-radius: 6px; }
+.ac-dlv-pstate-verify.vfy-confirmed { color: #188038; background: rgba(24,128,56,.14); }
+.ac-dlv-pstate-verify.vfy-blocked { color: #8a6d00; background: rgba(230,180,60,.16); }
+.ac-dlv-pstate-verify.vfy-failed { color: #d93025; background: rgba(217,48,37,.14); }
+.ac-dlv-pstate-verify.vfy-unverified { color: #5f6368; background: rgba(95,99,104,.14); }
+@keyframes dlvTagPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+/* BUG-277：审批流转按钮（产物面板 review 态批准/退回） */
+.ac-dlv-status-btn {
+    padding: 3px 12px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-2);
+    font-family: inherit; transition: all .15s;
+}
+.ac-dlv-status-btn:hover:not(:disabled) { border-color: var(--ac-accent); color: var(--ac-accent); }
+.ac-dlv-status-btn[data-tone=success] { border-color: var(--ac-ok); color: var(--ac-ok); }
+.ac-dlv-status-btn[data-tone=success]:hover:not(:disabled) { background: var(--ac-ok); color: #fff; }
+.ac-dlv-status-btn:disabled { opacity: .5; cursor: default; }
+@media (max-width: 640px) {
+    /* 触屏 tap target 下限（BUG-268 同族立法） */
+    .ac-dlv-status-btn { padding-top: 8px; padding-bottom: 8px; font-size: 12.5px; }
+    /* BUG-338：390 触屏产物面板系统性塌缩四联——
+       ①面板 width:420 硬编码超 390 视口右缘出屏 46px（x:-46）；
+       ②操作栏 flex 行压缩链：会话长标题 margin-right:auto 独占扩张，
+         送审/下载钮被挤成竖排单字（实证 39×72/11×54 像素）；
+       ③搜索框 12px 触发 iOS 聚焦缩放（BUG-270 立法漏网面）；
+       ④scope 切换钮 24px 破 36px tap 下限（BUG-269 立法漏网面）。 */
+    .ac-tasks-panel { left: 8px; right: 8px; width: auto; max-width: none; }
+    .ac-dlv-panel { width: auto; }
+    .ac-dlv-q { font-size: 16px; padding-top: 8px; padding-bottom: 8px; }
+    .ac-dlv-scope { padding-top: 7px; padding-bottom: 7px; font-size: 12px; }
+    .ac-dlv-pbar { flex-wrap: wrap; row-gap: 6px; }
+    .ac-dlv-pbar .dlv-session { flex: 1 1 100%; margin-right: 0; }
+    .ac-dlv-status-btn { white-space: nowrap; flex: none; }
+    .ac-dlv-dl { white-space: nowrap; flex: none; padding: 6px 4px; display: inline-block; }
+}
+.ac-dlv-content {
+    font-size: 11.5px; line-height: 1.6; color: var(--ac-text-2);
+    white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto;
+    background: var(--ac-bg-2); border-radius: 8px; padding: 8px 10px;
+}
 
 /* ---- 消息流：system/协作回流气泡 ---- */
 .ac-msg-system { margin: 10px 0; }
@@ -410,13 +540,45 @@ button { font-family: inherit; }
     border: 1px solid var(--ac-border);
 }
 .ac-collab-err { font-size: 10.5px; color: #e08080; }
+/* BUG-246：折叠态一行预览——「说了什么」是协作卡的核心信息，不能全藏起来 */
+.ac-collab-preview {
+    margin-top: 6px; color: var(--ac-text-2); font-size: 11.5px; word-break: break-all;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ac-collab-preview[hidden] { display: none; }
+.ac-collab-caret { flex: 0 0 auto; font-size: 10px; color: var(--ac-text-3); width: 12px; }
 .ac-collab-excerpt {
     margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--ac-border);
     color: var(--ac-text-2); font-size: 11.5px; word-break: break-all;
-    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: webkit-box; overflow: hidden;
+    white-space: pre-wrap;
 }
 .ac-collab-excerpt[hidden] { display: none; }
 
+/* 恢复进行中顶部 banner:z-index 高于消息流低于弹层,醒目但不阻塞输入 */
+.ac-resume-banner {
+    display: flex; align-items: center; gap: 10px; padding: 8px 18px;
+    background: var(--ac-bg-panel); border-bottom: 1px solid var(--ac-border);
+    font-size: 12.5px; color: var(--ac-text-2);
+}
+.ac-resume-banner[hidden] { display: none; }
+.ac-resume-spin {
+    width: 12px; height: 12px; border: 2px solid var(--ac-border);
+    border-top-color: var(--ac-accent); border-radius: 50%;
+    animation: ac-spin .8s linear infinite; flex: none;
+}
+.ac-resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-resume-abandon {
+    border: 1px solid var(--ac-border); background: transparent;
+    color: var(--ac-text-2); font-size: 11.5px; padding: 3px 10px; border-radius: 999px;
+    cursor: pointer; font-family: inherit; flex: none;
+}
+.ac-resume-abandon:hover { color: var(--ac-err); border-color: var(--ac-err); }
+/* 归档会话提示条(BUG-242)：贴 composer 顶部，弱化色不喧宾夺主但必达视野 */
+.ac-arch-hint {
+    padding: 6px 18px; font-size: 12px; color: var(--ac-text-3);
+    border-bottom: 1px dashed var(--ac-border); line-height: 1.5;
+}
+.ac-arch-hint[hidden] { display: none; }
 .ac-msgs { flex: 1; overflow-y: auto; }
 .ac-jump-wrap {
     position: sticky; bottom: 12px; height: 0; z-index: 6;
@@ -433,12 +595,22 @@ button { font-family: inherit; }
 /* 消息级操作（复制/回退） */
 .ac-msg-acts { display: flex; gap: 6px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
 .ac-msg:hover .ac-msg-acts, .ac-msg-acts:focus-within { opacity: 1; }
+@media (hover: none) { .ac-msg-acts { opacity: .85; } }
 .ac-act {
     background: none; border: 1px solid var(--ac-border-soft); border-radius: 7px;
     color: var(--ac-text-3); font-size: 11px; padding: 2px 8px; cursor: pointer;
 }
 .ac-act:hover { color: var(--ac-text); border-color: var(--ac-border); }
 .ac-act-danger:hover { color: #d97b6c; border-color: #d97b6c; }
+/* 职责边界拒绝 → 一键切换高级助手 */
+.ac-cap-switch { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--ac-border, #4a4a4a); border-radius: 9px; background: rgba(255,255,255,.02); }
+.ac-cap-tip { font-size: 12px; color: var(--ac-text-3, #999); margin-bottom: 8px; line-height: 1.5; }
+.ac-cap-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ac-cap-btn { background: none; border: 1px solid var(--ac-accent, #e08c5a); color: var(--ac-accent, #e08c5a); border-radius: 8px; font-size: 12.5px; padding: 6px 14px; cursor: pointer; }
+.ac-cap-btn:hover { background: rgba(224,140,90,.12); }
+.ac-cap-btn-primary { background: var(--ac-accent, #e08c5a); color: #fff; }
+.ac-cap-btn-primary:hover { filter: brightness(1.08); }
+.ac-cap-btn:disabled { opacity: .5; cursor: default; }
 .ac-col { max-width: 780px; margin: 0 auto; padding: 24px 24px 12px; }
 /* 空态欢迎页垂直居中：col 内仅有 welcome 时撑满可视高度并居中 */
 .ac-col:has(> .ac-welcome:only-child) { display: flex; flex-direction: column; min-height: 100%; }
@@ -468,13 +640,25 @@ button { font-family: inherit; }
     transition: border-color .15s, color .15s, background .15s;
 }
 .ac-chip:hover { border-color: var(--ac-accent); color: var(--ac-text); background: var(--ac-accent-soft); }
-/* 任务清单面板（OPS #todo-panel 对齐）：todo.write 工具驱动，输入框上方常驻 */
-.ac-todo-panel { margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--ac-border); border-radius: 10px; background: var(--ac-bg-panel); font-size: 12px; }
-.ac-todo-title { display: flex; justify-content: space-between; color: var(--ac-text-3); margin-bottom: 4px; }
-.ac-todo-item { display: flex; gap: 7px; padding: 1px 0; color: var(--ac-text-2); }
-.ac-todo-item .mk { flex-shrink: 0; width: 14px; text-align: center; }
-.ac-todo-item.done { color: var(--ac-text-3); text-decoration: line-through; }
-.ac-todo-item.doing { color: var(--ac-accent); font-weight: 600; }
+/* 任务清单面板（Claude Code 风格，2026-12-04 重设计）：
+   紧凑单行头（计数+进行中摘要），点击展开明细；完成项折叠分组 */
+.ac-todo-panel { margin: 8px 24px 4px; padding: 6px 12px; border: 1px solid var(--ac-border); border-radius: 10px; background: var(--ac-bg-panel); font-size: 12px; flex-shrink: 0; }
+.ac-todo-head { display: flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; min-height: 22px; }
+.ac-todo-head:hover .ac-todo-count { color: var(--ac-text); }
+.ac-todo-caret { color: var(--ac-text-3); font-size: 10px; width: 10px; flex-shrink: 0; }
+.ac-todo-count { color: var(--ac-text-2); font-weight: 600; flex-shrink: 0; transition: color .15s; }
+.ac-todo-cur { color: var(--ac-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ac-todo-cur.alldone, .ac-todo-cur.idle { color: var(--ac-text-3); }
+.ac-todo-list { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ac-border-soft); max-height: 200px; overflow-y: auto; }
+.ac-todo-item { display: flex; gap: 7px; padding: 2px 0; color: var(--ac-text-2); align-items: baseline; }
+.ac-todo-item .mk { flex-shrink: 0; width: 14px; text-align: center; font-size: 11px; }
+.ac-todo-item .tx { overflow-wrap: anywhere; }
+.ac-todo-item.done { color: var(--ac-text-3); }
+.ac-todo-item.done .tx { text-decoration: line-through; text-decoration-color: var(--ac-border); }
+.ac-todo-item.doing { color: var(--ac-text); }
+.ac-todo-item.doing .mk { color: var(--ac-accent); }
+.ac-todo-donehead { display: flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; color: var(--ac-text-3); padding: 4px 0 2px; margin-top: 2px; border-top: 1px dashed var(--ac-border-soft); }
+.ac-todo-donehead:hover { color: var(--ac-text-2); }
 .ac-hint {
     margin-top: 30px; font-size: 11.5px; color: var(--ac-text-3);
     font-family: var(--ac-mono);
@@ -543,6 +727,7 @@ button { font-family: inherit; }
     display: block; padding: 12px 14px; overflow-x: auto;
     font: 12.5px/1.6 var(--ac-mono); color: #d8d4cc; white-space: pre;
 }
+.ac-md { overflow-x: auto; }
 .ac-md table { border-collapse: collapse; margin: 0 0 14px; font-size: 13.5px; width: 100%; }
 .ac-md th, .ac-md td { border: 1px solid var(--ac-border-soft); padding: 7px 11px; text-align: left; }
 .ac-md th { background: var(--ac-bg-panel); font-weight: 600; }
@@ -635,6 +820,23 @@ button { font-family: inherit; }
 }
 
 /* ---------- 输入区 ---------- */
+/* 回合状态行(对标 Claude Code 的 * Thinking/Using X):常驻输入区上方,
+   让用户在等待期明确知道 agent 在干嘛,而不是面对空白 */
+.ac-status-line {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 6px 8px; font-size: 12px; color: var(--ac-text-3);
+    max-width: 780px; margin: 0 auto;
+}
+.ac-status-line[hidden] { display: none; }
+.ac-status-spin {
+    width: 10px; height: 10px; border: 1.5px solid var(--ac-border);
+    border-top-color: var(--ac-accent); border-radius: 50%;
+    animation: ac-spin .8s linear infinite; flex: none;
+}
+.ac-status-text {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--ac-mono); letter-spacing: .01em;
+}
 .ac-composer-wrap { padding: 8px 18px 16px; }
 .ac-composer {
     max-width: 780px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px;
@@ -688,6 +890,12 @@ button { font-family: inherit; }
     }
     .ac-side.open { transform: translateX(0); }
     .ac-topbar { padding-left: 52px; }
+    .ac-col { padding: 12px 12px 8px; }
+    .ac-bubble-user { max-width: 88%; }
+}
+@media (max-width: 640px) {
+    .ac-topbar { flex-wrap: wrap; row-gap: 6px; }
+    .ac-topbar .ac-spacer { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .ac-caret { animation: none; }
@@ -822,6 +1030,10 @@ button { font-family: inherit; }
     margin-bottom: 10px; white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow-y: auto;
 }
 .ac-approval-actions { display: flex; gap: 8px; }
+.ac-approval-cd {
+    margin-left: auto; flex: none; font-size: 11.5px; font-weight: 600;
+    color: var(--ac-accent); font-variant-numeric: tabular-nums;
+}
 .ac-approval-actions button {
     padding: 6px 14px; border-radius: 999px; font-size: 12.5px; cursor: pointer;
     border: 1px solid var(--ac-border); background: var(--ac-bg-panel); color: var(--ac-text-2);
@@ -836,6 +1048,36 @@ button { font-family: inherit; }
 .ac-approval-actions button:disabled { opacity: .4; cursor: not-allowed; }
 .ac-approval.done { border-color: var(--ac-border-soft); background: var(--ac-bg-panel); opacity: .75; }
 .ac-approval.done .ac-approval-actions { display: none; }
+/* 权限审批授权范围（kind=permission）：missing_grants 逐条可读——批准前看得见「放行的是什么」 */
+.ac-approval-grants { margin-bottom: 10px; font-size: 12.5px; color: var(--ac-text-2); }
+.ac-approval-grants-label { margin-bottom: 4px; }
+.ac-approval-grant {
+    display: inline-block; margin: 2px 6px 2px 0; padding: 2px 8px; border-radius: 6px;
+    font: 11.5px var(--ac-mono); background: var(--ac-code-bg);
+    border: 1px solid var(--ac-border-soft); color: var(--ac-accent);
+}
+
+/* 巡检汇报卡（2026-12-05 流程韧性）：牵头人/管理层汇报醒目呈现——
+   普通 system 气泡的失败死讯无任何视觉权重，混在协作回流里等于没报 */
+.ac-report {
+    margin: 10px 0; padding: 12px 14px; border-radius: var(--ac-radius-sm);
+    border: 1px solid #e8a33d; background: var(--ac-bg-panel);
+    border-left-width: 4px;
+    font-size: 13px; max-width: 640px;
+}
+.ac-report-head { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 8px; }
+.ac-report-icon { color: #e8a33d; }
+.ac-report-scope {
+    margin-left: auto; font-size: 11px; font-weight: 500; padding: 2px 10px; border-radius: 999px;
+    background: rgba(232, 163, 61, .12); color: #e8a33d; border: 1px solid rgba(232, 163, 61, .5);
+}
+.ac-report-body { white-space: pre-wrap; word-break: break-word; color: var(--ac-text); line-height: 1.55; }
+.ac-report-ops { margin-top: 9px; display: flex; gap: 8px; }
+.ac-report-link {
+    padding: 4px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; text-decoration: none;
+    border: 1px solid var(--ac-accent); background: transparent; color: var(--ac-accent);
+}
+.ac-report-link:hover { background: var(--ac-accent-soft); }
 
 /* 选择问题卡（chat.ask：智能体提问、用户点选/自定义回答） */
 .ac-choice {
@@ -845,6 +1087,16 @@ button { font-family: inherit; }
 }
 .ac-choice-head { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 10px; }
 .ac-choice-asker { color: var(--ac-accent); }
+.ac-choice-asker-link {
+    border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer;
+    text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+}
+.ac-choice-asker-link:hover { filter: brightness(1.18); }
+.ac-choice-dlv {
+    color: var(--ac-accent); text-decoration: none; font-weight: 600;
+    border-bottom: 1px dotted var(--ac-accent); cursor: pointer;
+}
+.ac-choice-dlv:hover { background: var(--ac-accent-soft); border-radius: 4px; }
 .ac-choice-state {
     margin-left: auto; font-size: 11px; font-weight: 500; padding: 2px 10px; border-radius: 999px;
     background: var(--ac-accent-soft); color: var(--ac-accent); border: 1px solid var(--ac-accent);
@@ -891,7 +1143,8 @@ button { font-family: inherit; }
 }
 .ac-kb-item:hover { background: var(--ac-bg-hover); }
 .ac-kb-item input { accent-color: var(--ac-accent); }
-.ac-kb-item .ac-popup-sub { margin-left: auto; }
+.ac-kb-item .ac-kb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-kb-item .ac-popup-sub { margin-left: auto; flex: none; }
 .ac-kb-foot { padding: 8px 12px; border-top: 1px solid var(--ac-border-soft); display: flex; justify-content: flex-end; gap: 8px; }
 .ac-kb-foot button {
     padding: 5px 14px; border-radius: 999px; font-size: 12px; cursor: pointer;
@@ -927,6 +1180,8 @@ button { font-family: inherit; }
     font-family: inherit; transition: all .15s;
 }
 .ac-tier-chip.on { border-color: var(--ac-accent); color: var(--ac-accent); background: var(--ac-accent-soft); }
+/* BUG-41：KB 绑定可视态——有绑定时图标按钮点亮 */
+.ac-icon-btn.on { border-color: var(--ac-accent); color: var(--ac-accent); background: var(--ac-accent-soft); }
 .ac-tier-chip.locked { cursor: default; opacity: .85; }
 .ac-tier-chip.locked:hover { border-color: var(--ac-accent); color: var(--ac-accent); }
 
@@ -1010,11 +1265,11 @@ button { font-family: inherit; }
         <div class="ac-session-filter-wrap">
             <input type="text" class="ac-session-filter" id="agentSessionFilter" placeholder="<?= $e(__('筛选会话…', 'Filter sessions…')) ?>" autocomplete="off">
         </div>
-        <div class="ac-session-legend">
-            <span><i class="ac-session-dot running"></i><?= $e('在工作', 'Working') ?></span>
-            <span><i class="ac-session-dot error"></i><?= $e('异常', 'Error') ?></span>
-            <span><i class="ac-session-dot done"></i><?= $e('待确认', 'Pending') ?></span>
-            <span><i class="ac-session-dot confirmed"></i><?= $e('已确认', 'Confirmed') ?></span>
+        <div class="ac-session-legend" id="agentSessionLegend">
+            <span data-dot="running" title="<?= $e('点击筛选在工作的会话', 'Click to filter working sessions') ?>"><i class="ac-session-dot running"></i><?= $e('在工作', 'Working') ?></span>
+            <span data-dot="error" title="<?= $e('点击筛选异常会话', 'Click to filter error sessions') ?>"><i class="ac-session-dot error"></i><?= $e('异常', 'Error') ?></span>
+            <span data-dot="done" title="<?= $e('点击筛选待确认会话', 'Click to filter pending sessions') ?>"><i class="ac-session-dot done"></i><?= $e('待确认', 'Pending') ?></span>
+            <span data-dot="confirmed" title="<?= $e('点击筛选已确认会话', 'Click to filter confirmed sessions') ?>"><i class="ac-session-dot confirmed"></i><?= $e('已确认', 'Confirmed') ?></span>
         </div>
         <div class="ac-sessions" id="agentSessionList"></div>
         <div class="ac-side-foot">
@@ -1073,6 +1328,10 @@ button { font-family: inherit; }
             <button type="button" class="ac-tasks-btn" id="agentCollabBtn" title="<?= $e(__('智能体协作动态：@派单/互相通知时间线', 'Agent collaboration feed')) ?>">
                 <?= $e(__('协作', 'Collab')) ?>
             </button>
+            <button type="button" class="ac-tasks-btn" id="agentDlvBtn" title="<?= $e(__('产物管理：本会话/全部产出的格式预览与搜索', 'Deliverables: preview & search outputs of this session or all')) ?>">
+                <?= $e(__('产物', 'Files')) ?>
+                <span class="ac-tasks-count" id="agentDlvCount" hidden>0</span>
+            </button>
         </div>
         <div class="ac-tasks-panel" id="agentTasksPanel" hidden>
             <div class="ac-tasks-head">
@@ -1088,7 +1347,25 @@ button { font-family: inherit; }
             </div>
             <div class="ac-tasks-list" id="agentCollabList"></div>
         </div>
+        <div class="ac-tasks-panel ac-dlv-panel" id="agentDlvPanel" hidden>
+            <div class="ac-tasks-head">
+                <span><?= $e(__('产物管理', 'Deliverables')) ?></span>
+                <button type="button" id="agentDlvRefresh">↻</button>
+            </div>
+            <div class="ac-dlv-bar">
+                <input type="search" class="ac-dlv-q" id="agentDlvQ" placeholder="<?= $e(__('搜索名称/路径/链接…', 'Search name/path/url…')) ?>" autocomplete="off">
+                <button type="button" class="ac-dlv-scope" id="agentDlvScope" title="<?= $e(__('切换本会话/全部产物', 'Toggle this-session / all deliverables')) ?>"><?= $e(__('本会话', 'This session')) ?></button>
+            </div>
+            <div class="ac-tasks-list ac-dlv-list" id="agentDlvList"></div>
+        </div>
 
+        <div class="ac-todo-panel" id="agentTodoPanel" hidden></div>
+        <!-- 恢复进行中提示 banner:独立于消息流,避免被 @ 弹层/消息气泡遮挡 -->
+        <div class="ac-resume-banner" id="agentResumeBanner" hidden>
+            <span class="ac-resume-spin"></span>
+            <span class="ac-resume-text" id="agentResumeText"><?= $e(__('恢复进行中的任务…', 'Resuming task…')) ?></span>
+            <button type="button" class="ac-resume-abandon" id="agentResumeAbandon" title="<?= $e(__('放弃恢复该回合,直接开始新对话', 'Abandon resume and start fresh')) ?>"><?= $e(__('放弃', 'Abandon')) ?></button>
+        </div>
         <div class="ac-msgs" id="agentMessages">
             <div class="ac-col" id="agentCol">
                 <div class="ac-welcome" id="agentWelcome">
@@ -1097,7 +1374,7 @@ button { font-family: inherit; }
                     <p><?= $e(__('选择角色与模型开始对话；项目会话内输入 @ 呼出团队树，可派单给角色/智能体（排队/打断/引导）。', 'Pick a role and model to start. In project sessions, type @ to open the team tree and dispatch to roles/agents (queue/interrupt/guide).')) ?></p>
                     <div class="ac-welcome-role" id="agentWelcomeRole"></div>
                     <div class="ac-chips" id="agentChips"></div>
-                    <div class="ac-hint"><code>@</code> <?= $e(__('呼出团队树派单', 'open team tree')) ?> · <?= $e(__('点击按钮发送', 'click button to send')) ?> · <code>Enter</code> <?= $e(__('换行', 'newline')) ?></div>
+                    <div class="ac-hint"><code>@</code> <?= $e(__('呼出团队树派单', 'open team tree')) ?> · <code>Enter</code> <?= $e(__('发送', 'send')) ?> · <code>Shift+Enter</code> <?= $e(__('换行', 'newline')) ?></div>
                 </div>
             </div>
             <div class="ac-jump-wrap" id="agentJumpWrap" hidden>
@@ -1106,7 +1383,15 @@ button { font-family: inherit; }
         </div>
 
         <div class="ac-composer-wrap">
-            <div class="ac-todo-panel" id="agentTodoPanel" hidden></div>
+            <!-- 归档会话提示条(BUG-242):归档≠只读,打开归档会话后主区此前零提示,
+                 用户不知发送消息会自动恢复——深链直达/刷新场景完全失明 -->
+            <div class="ac-arch-hint" id="agentArchHint" hidden>🗄 <?= $e(__('已归档会话 · 发送消息将自动恢复', 'Archived session — sending a message will restore it')) ?></div>
+            <!-- 回合状态行(2026-11-27 UX,对标 Claude Code):实时告知用户 agent 正在干嘛,
+                 避免推理模型长思考期间用户面对完全空白的输入区 -->
+            <div class="ac-status-line" id="agentStatusLine" hidden>
+                <span class="ac-status-spin"></span>
+                <span class="ac-status-text" id="agentStatusText"></span>
+            </div>
             <div class="ac-img-strip" id="agentImageStrip" hidden></div>
             <div class="ac-mstrip" id="agentMentionStrip" hidden></div>
             <div class="ac-composer">
@@ -1117,7 +1402,7 @@ button { font-family: inherit; }
                 <button type="button" class="ac-icon-btn" id="agentMicBtn" title="<?= $e(__('语音输入（浏览器端侧识别）', 'Voice input (browser speech recognition)')) ?>" style="width:34px;height:34px;" hidden>
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 009 0M8 12v2.5"/></svg>
                 </button>
-                <textarea id="agentInput" rows="1" placeholder="<?= $e(__('输入消息，/ 命令 · @ 提及 · 点击发送', 'Message — / commands · @ mentions · click to send')) ?>"></textarea>
+                <textarea id="agentInput" rows="1" placeholder="<?= $e(__('输入消息，Enter 发送 · Shift+Enter 换行 · / 命令 · @ 提及', 'Message — Enter to send · Shift+Enter for newline · / commands · @ mentions')) ?>"></textarea>
                 <button type="button" class="ac-stop" id="agentStop" title="<?= $e(__('停止生成', 'Stop')) ?>" aria-label="stop">
                     <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.5" fill="currentColor"/></svg>
                 </button>
@@ -1231,5 +1516,10 @@ echo json_encode([
     });
 })();
 </script>
+<!-- PM 体验优化覆盖层（2026-11-27）：顶栏视觉分组 / 欢迎卡压缩 / 协作会话降噪 / 巡检任务降噪。详见 doc/pm-polish/README.md -->
+<link rel="stylesheet" href="/static/Weline/Agent/css/agent-chat-pm-polish.css?v=20261202-pm-polish-1">
+<script defer src="/static/Weline/Agent/js/agent-chat-pm-polish.js"></script>
+<!-- chat.ask v2 Claude 风格选择问题卡（2026-11-27）：Tab+Radio 大卡+描述+推荐+附件+聊聊 新版式。仅在 v2 schema 时启用，向后兼容 ac-choice 旧卡 -->
+<link rel="stylesheet" href="/static/Weline/Agent/css/agent-chat-ask-v2.css">
 </body>
 </html>

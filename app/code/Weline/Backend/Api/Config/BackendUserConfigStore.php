@@ -154,14 +154,20 @@ final class BackendUserConfigStore
             return false;
         }
 
+        $row = [
+            BackendUserConfig::schema_fields_user_id => \max(0, $userId),
+            BackendUserConfig::schema_fields_key => $key,
+            BackendUserConfig::schema_fields_value => $value,
+            BackendUserConfig::schema_fields_module => $module,
+            BackendUserConfig::schema_fields_name => $name,
+        ];
+        // SQLite 无法表达非主键 AUTO_INCREMENT：id 为 NOT NULL 无默认值，须显式携带
+        $surrogateId = $this->model->nextSqliteSurrogateId();
+        if ($surrogateId !== null) {
+            $row[BackendUserConfig::schema_fields_ID] = $surrogateId;
+        }
         $result = (clone $this->model)->clearData()->clearQuery()
-            ->insert([
-                BackendUserConfig::schema_fields_user_id => \max(0, $userId),
-                BackendUserConfig::schema_fields_key => $key,
-                BackendUserConfig::schema_fields_value => $value,
-                BackendUserConfig::schema_fields_module => $module,
-                BackendUserConfig::schema_fields_name => $name,
-            ], [
+            ->insert($row, [
                 BackendUserConfig::schema_fields_user_id,
                 BackendUserConfig::schema_fields_key,
             ])

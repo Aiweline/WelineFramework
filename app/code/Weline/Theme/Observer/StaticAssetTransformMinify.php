@@ -53,7 +53,10 @@ class StaticAssetTransformMinify implements ObserverInterface
     }
 
     /**
-     * DEV 预算断言：仅 css/js/mjs（且非 `.min.*`）、内容 ≥ 1KB 时检查，超 100KB 记 error。
+     * DEV 预算断言：仅 css/js/mjs（且非 `.min.*`）、内容 ≥ 1KB 时检查，超 100KB 记 warning。
+     *
+     * 同一进程内同一路径只告警一次：静态资源在每次 deploy transform 都会重新过观察者，
+     * 不去重会在日志里堆成数万条同文（2026-12-03 实测 var/log/error.log 有 28057 条）。
      */
     private function assertDevBudget(string $path, string $content): void
     {
@@ -66,11 +69,18 @@ class StaticAssetTransformMinify implements ObserverInterface
             return;
         }
 
-        if (!function_exists('w_log_error')) {
+        if (!function_exists('w_log_warning')) {
             return;
         }
 
-        w_log_error(sprintf(
+        static $warned = [];
+        $key = $path . ':' . $size;
+        if (isset($warned[$key])) {
+            return;
+        }
+        $warned[$key] = true;
+
+        w_log_warning(sprintf(
             '[Theme Minify] %s is %d bytes in DEV (budget %d); minify or split before deploy.',
             $path,
             $size,

@@ -64,7 +64,33 @@ class Skill extends BackendController
             return $this->redirect('*/backend/skill/listing');
         }
 
+        // BUG-305（2026-12-03）：详情页必须展示运行时有效口径——DB 种子
+        // 参数/描述是安装时化石快照（实测 23 启用技能 21 个 schema 漂移），
+        // 直渲化石等于教运营按不存在的能力边界配置角色。
+        $effectiveParams = [];
+        $effectiveDesc = '';
+        $paramsDrift = false;
+        $descDrift = false;
+        try {
+            $effectiveParams = $this->skillManager->effectiveParameters($skill);
+            $effectiveDesc = $this->skillManager->effectiveDescription($skill);
+            $dbParams = $skill->getData(AgentSkill::schema_fields_PARAMETERS);
+            if (is_string($dbParams)) {
+                $dbParams = json_decode($dbParams, true);
+            }
+            $paramsDrift = is_array($dbParams) && $effectiveParams !== []
+                && json_encode($dbParams) !== json_encode($effectiveParams);
+            $dbDesc = trim((string)($skill->getData(AgentSkill::schema_fields_DESCRIPTION) ?? ''));
+            $descDrift = $dbDesc !== '' && $effectiveDesc !== '' && $dbDesc !== $effectiveDesc;
+        } catch (\Throwable) {
+            // 解析失败保守回落：模板自然展示 DB 快照（无有效口径标记）
+        }
+
         $this->assign('skill', $skill);
+        $this->assign('effective_params', $effectiveParams);
+        $this->assign('effective_desc', $effectiveDesc);
+        $this->assign('params_drift', $paramsDrift);
+        $this->assign('desc_drift', $descDrift);
         return $this->fetch('view');
     }
 

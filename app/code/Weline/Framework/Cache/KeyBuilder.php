@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Weline\Framework\Cache;
 
 use Weline\Framework\App\State;
+use Weline\Framework\Env\WelineEnv;
 
 class KeyBuilder
 {

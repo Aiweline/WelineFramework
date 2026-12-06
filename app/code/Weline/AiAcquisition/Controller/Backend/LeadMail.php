@@ -11,6 +11,7 @@ use Weline\Framework\App\Controller\BackendController;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Mail\Api\MailCompositionInterface;
 use Weline\Mail\Api\MailMessageLookupInterface;
+use Weline\SystemConfig\Api\ConfigReader;
 
 /**
  * 线索邮件沟通：弹窗内容 + AJAX 发送。
@@ -22,7 +23,7 @@ use Weline\Mail\Api\MailMessageLookupInterface;
  */
 final class LeadMail extends BackendController
 {
-    private const DEFAULT_ACCOUNT_EMAIL = 'contact@changanhanfu.com';
+    private const CONFIG_MODULE = 'Weline_AiAcquisition';
 
     /** 弹窗/AJAX 只回片段，禁后台壳布局，避免把整页导航嵌进 modal。 */
     protected ?string $layoutType = null;
@@ -168,9 +169,12 @@ final class LeadMail extends BackendController
      */
     private function defaultAccountId(array $accounts): int
     {
-        foreach ($accounts as $accountId => $config) {
-            if (strcasecmp((string)($config['email'] ?? ''), self::DEFAULT_ACCOUNT_EMAIL) === 0) {
-                return (int)$accountId;
+        $defaultEmail = $this->defaultAccountEmail();
+        if ($defaultEmail !== '') {
+            foreach ($accounts as $accountId => $config) {
+                if (strcasecmp((string)($config['email'] ?? ''), $defaultEmail) === 0) {
+                    return (int)$accountId;
+                }
             }
         }
         if ($accounts !== []) {
@@ -178,6 +182,24 @@ final class LeadMail extends BackendController
         }
 
         return 0;
+    }
+
+    /**
+     * 默认发件账户邮箱：SystemConfig ai_acquisition/outreach/default_account_email。
+     * 不在代码里写死站点邮箱；未配置时由「第一个启用账户」兜底。
+     */
+    private function defaultAccountEmail(): string
+    {
+        try {
+            return trim((string)ObjectManager::getInstance(ConfigReader::class)->get(
+                'ai_acquisition/outreach/default_account_email',
+                self::CONFIG_MODULE,
+                ConfigReader::area_BACKEND,
+                ''
+            ));
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     /**

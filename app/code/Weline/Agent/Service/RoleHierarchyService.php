@@ -29,7 +29,10 @@ class RoleHierarchyService
                 return null;
             }
             $parentId = (int)$role->getData(AgentRole::schema_fields_PARENT_ROLE_ID);
-            if ($parentId <= 0) {
+            // 自指归一化（BUG-98）：parent_role_id == role_id 是历史数据损坏形态
+            // （写路径早已拒收，但 2026-11-24 前的存量行存在）——语义上当顶层处理，
+            // 否则「上级是自己」会让 escalate/report/巡检汇报自派单闭环空转烧 token。
+            if ($parentId <= 0 || $parentId === $roleId) {
                 return null;
             }
             $parent = clone $prototype;
@@ -65,7 +68,9 @@ class RoleHierarchyService
                     continue;
                 }
                 $rid = (int)($row[AgentRole::schema_fields_ROLE_ID] ?? $row['role_id'] ?? 0);
-                if ($rid <= 0) {
+                // 自指行（parent_role_id == role_id）不是自己的下属（BUG-98）——
+                // 不排除会导致「向自己派单」闭环：巡检汇报自派单、dispatch 打自己。
+                if ($rid <= 0 || $rid === $roleId) {
                     continue;
                 }
                 $out[] = [

@@ -19,6 +19,43 @@ final class StorefrontFpcPrewarmer
     public const DEFAULT_PRODUCT_LIMIT = 6;
 
     /**
+     * FD 清场后台派生（2026-11-30 orphan-prewarm 9981 端口事故立法）：
+     * 本方法可能从 WLS worker 进程内调用——\exec('cmd &') 派生的 shell
+     * 及其子进程默认继承 worker 全部 FD（含 master 共享监听 socket）。
+     * 孤儿 prewarm 进程持有 listen FD 时，master 死后端口永不释放、
+     * 重启绑定失败整站起不来（SO_REUSEADDR 不允许覆盖监听中的 socket）。
+     * 与 resumable spawn.php 同型：bash shim 先扫 /dev/fd 关闭 fd≥3 再执行命令。
+     * $cmd 本身是 shell 管道串（含重定向），必须在 fd 清场后交给 bash -c 求值。
+     *
+     * @return bool 派生是否成功交给操作系统（不代表目标命令执行结果）
+     */
+    public static function execBackgroundFdClean(string $cmd): bool
+    {
+        $bash = null;
+        foreach (['/bin/bash', '/usr/bin/bash'] as $candidate) {
+            if (\is_file($candidate) && \is_executable($candidate)) {
+                $bash = $candidate;
+                break;
+            }
+        }
+        if ($bash !== null && \is_dir('/dev/fd')) {
+            $closeScript = 'for fd in /dev/fd/*; do n=${fd##*/}; case "$n" in 0|1|2|""|*[!0-9]*) continue;; esac; [ "$n" -ge 3 ] && eval "exec $n>&-" 2>/dev/null; done; exec "$@"';
+            // argv 布局：bash -c <closeScript> bash($0) bash($1) -c($2) <cmd>($3)
+            // → closeScript 尾部 exec "$@" 展开为 exec bash -c '<cmd>'——
+            // 目标命令是 shell 管道串（含 sleep && 与重定向）必须经 bash -c 求值。
+            \exec(
+                \escapeshellarg($bash) . ' -c ' . \escapeshellarg($closeScript)
+                . ' bash bash -c ' . \escapeshellarg($cmd) . ' > /dev/null 2>&1 &'
+            );
+            return true;
+        }
+        // 退化路径（非 Unix/无 bash）：保持旧行为——宁可继承 FD 可用，
+        // 不可静默不预热（预热是本功能的存在意义）。
+        \exec($cmd . ' > /dev/null 2>&1 &');
+        return true;
+    }
+
+    /**
      * 自动生成预热路径：首页 + 商品列表 + Top N 一级分类 + Top M 热度 PDP，
      * 并按需铺到站点已启用的语种。
      *
@@ -286,6 +323,16 @@ final class StorefrontFpcPrewarmer
 
             return $result;
         }
+        // host_guard 拒止的 Host 不是「预热失败」，是这个实例根本不该预热它（生产域名/
+        // 非本机托管 demo 站）：2026-11-26 实测 www.daocharms.com/amayum.com/theme-default
+        // 三个死 Host 每轮预热把全部路径×全部语种跑成 403 风暴（27h/14k+ 条 deny 日志）。
+        // 与维护模式同 idiom：探一次 `/` 整站退避，不再逐路径空转。
+        if ($this->isHostGuardDenied($host, $port, $scheme)) {
+            $result['host_guard_denied'] = true;
+            $result['failed'] = ['host_guard_denied'];
+
+            return $result;
+        }
         if ($waitReadySeconds > 0) {
             $this->waitUntilReady($host, $port, $scheme, $waitReadySeconds);
         }
@@ -421,6 +468,41 @@ final class StorefrontFpcPrewarmer
         \curl_close($handle);
 
         return \preg_match('/^x-weline-maintenance:\s*1/mi', $raw) === 1;
+    }
+
+    /**
+     * Host Guard 拒止预检：403 + X-WLS-Deny-Reason 含 host_guard 即本实例不托管该 Host。
+     * 头缺失（旧版本/关闭暴露）时按 403 + 非本机回环语义兜底——只要根路径都 403，
+     * 后续全部路径必然同命，预热没有意义。
+     */
+    private function isHostGuardDenied(string $host, int $port, string $scheme): bool
+    {
+        $handle = \curl_init($scheme . '://127.0.0.1:' . $port . '/');
+        if ($handle === false) {
+            return false;
+        }
+        \curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_HTTPHEADER => ['Host: ' . $host],
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => 0,
+        ]);
+        $raw = (string)\curl_exec($handle);
+        $status = (int)\curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        \curl_close($handle);
+        if ($status !== 403) {
+            return false;
+        }
+        if (\preg_match('/^x-wls-deny-reason:\s*[^\r\n]*host_guard/mi', $raw) === 1) {
+            return true;
+        }
+
+        // 无 deny-reason 头时的兜底：只有 host_guard 会在「根路径 + 合法 Host 头」上给 403；
+        // 攻击/限流类拒绝与路径无关但通常带 429/其他头，此处宁严勿滥——不视为 guard 拒止。
+        return false;
     }
 
     /**

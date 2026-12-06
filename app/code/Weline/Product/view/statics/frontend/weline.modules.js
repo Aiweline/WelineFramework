@@ -36,7 +36,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     productStickyPurchase: {
         paths: [
-            "Weline_Product::js/widgets/product-sticky-purchase.js?v=20260913-sticky-atc4"
+            "Weline_Product::js/widgets/product-sticky-purchase.js?v=20261127-sticky-mirror-live-label"
         ],
         globalVar: null,
         description: "PDP 主加购滚出视野后的悬浮代理加购条"

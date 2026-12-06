@@ -275,7 +275,8 @@ PROMPT;
     private function generateSummaryFromContent(string $content): string
     {
         $text = strip_tags($content);
-        $text = preg_replace('/\s+/', ' ', $text);
+        // BUG-308 同族：摘要作用于 UTF-8 正文，无 /u 的 \s 在 UTF-8 locale 下吃 a0 尾字节
+        $text = preg_replace('/\s+/u', ' ', $text);
         $text = trim($text);
 
         if (mb_strlen($text) > 200) {

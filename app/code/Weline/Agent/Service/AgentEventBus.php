@@ -64,6 +64,35 @@ class AgentEventBus
     }
 
     /**
+     * BUG-333（2026-12-03 R209）诊断错误截断立法：头尾双保替代纯头截断。
+     *
+     * 病灶：纯头 mb_substr($error, 0, N) 把「Grok Build couldn't renew the sign-in
+     * (grok models ran and left the same to」这类可执行根因拦腰斩断在单词中间——
+     * 诊断载荷看似完整句实则残尸，挖矿时误判上游文案原貌。而错误串结构是
+     * 「供应商/模型/包装头（可归因上下文）+ 根因尾（可执行情报）」两端各有价值，
+     * 纯头截断在必保包装头的情况下把根因整段丢弃。
+     *
+     * 立法：超长时保留头部 1/3（包装/归因）+ 尾部 2/3（根因），中缝显式 …[截断 N 字]…
+     * 标记——读者一眼知悉是截断件而非完整句。短于预算原样返回零开销。
+     *
+     * @param string $text 原始错误串
+     * @param int    $budget 总字符预算（默认 400）
+     */
+    public static function clip(string $text, int $budget = 400): string
+    {
+        $len = mb_strlen($text);
+        if ($len <= $budget) {
+            return $text;
+        }
+        $head = (int)floor($budget / 3);
+        $tail = $budget - $head;
+        $omitted = $len - $head - $tail;
+        return mb_substr($text, 0, $head)
+            . ' …[截断 ' . $omitted . ' 字]… '
+            . mb_substr($text, $len - $tail);
+    }
+
+    /**
      * 派发事件。
      *
      * @param string $type    事件类型
@@ -96,15 +125,39 @@ class AgentEventBus
                 // 订阅者异常吞掉
             }
         }
-        // DB 持久（best-effort，不阻断）：before 干预结果不落，仅事实类事件落轨迹
-        if (!str_ends_with($type, '.before')) {
+        // DB 持久（best-effort，不阻断）：before 干预结果不落，仅事实类事件落轨迹。
+        // BUG-221（2026-12-01 R110）：ENV_TEST 门禁——PHPUnit 进程与生产同库，
+        // 单测触发的引擎事件此前直落轨迹表（role-code/session 11 假数据 71 行
+        // 实证：demo.skill/teleport_xyz「Skill not found」测试噪声污染 observability
+        // 挖矿面，tool_error 聚类 14% 是测试自产假信号）。测试事件一律不入持久层；
+        // 进程内订阅与 SSE 桥不受门禁影响（测试契约所需的 before 干预语义完整保留）。
+        // BUG-240（2026-12-01 R129 立法）：内容形状闸——session_id=0 且 role_code='' 的事件
+        // 在语义上不可归因（持久化后无任何维度可反查归属），实证全库 342 行此签名 100% 是
+        // 测试合成载荷（event_turn_start/llm_retry/tool_after/turn_end 四类），且 12-01 17:58
+        // 仍在新增——BUG-221 的 ENV_TEST 门禁依赖测试进程 bootstrap 正确（毒 bootstrap/生成器
+        // 残留/异径 runner 任一失守即穿透，BUG-227 修过一轮仍有漏网路径）。形状闸不依赖
+        // ENV_TEST 可靠性，是环境无关的第二层纵深；合法事件 ctx 恒携 session_id>0
+        // （引擎派发点一律 (int)$session->getId()）或 role_code 非空，形状闸对其零扰动。
+        $unattributable = (int)($ctx['session_id'] ?? 0) === 0 && (string)($ctx['role_code'] ?? '') === '';
+        if (!str_ends_with($type, '.before') && !(defined('ENV_TEST') && ENV_TEST) && !$unattributable) {
             try {
+                // 归因扩展键（node_key/node_run_id/flow_run_id 等标量）随 ctx 透进 payload——
+                // FlowRunner 经 bus_ctx_extra 注入，节点级事件时间线因此可按 node_key 反查
+                $ctxExtra = [];
+                foreach ($ctx as $ck => $cv) {
+                    if (in_array($ck, ['session_id', 'role_code', 'project_id', 'sse_bridge'], true)) {
+                        continue;
+                    }
+                    if (is_scalar($cv)) {
+                        $ctxExtra[$ck] = $cv;
+                    }
+                }
                 ObjectManager::getInstance(AgentLedgerService::class)->track('event_' . str_replace('.', '_', $type), [
                     'project_id' => (int)($ctx['project_id'] ?? 0),
                     'ref_type' => 'session',
                     'ref_id' => (int)($ctx['session_id'] ?? 0),
                     'summary' => mb_substr((string)($ctx['role_code'] ?? '') . ' ' . (string)($payload['summary'] ?? $payload['error'] ?? $type), 0, 200),
-                    'payload' => array_merge($payload, ['session_id' => (int)($ctx['session_id'] ?? 0), 'role_code' => (string)($ctx['role_code'] ?? '')]),
+                    'payload' => array_merge($payload, $ctxExtra, ['session_id' => (int)($ctx['session_id'] ?? 0), 'role_code' => (string)($ctx['role_code'] ?? '')]),
                 ]);
             } catch (\Throwable) {
             }

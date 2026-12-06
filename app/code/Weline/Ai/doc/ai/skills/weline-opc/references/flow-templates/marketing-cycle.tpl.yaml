@@ -1,0 +1,102 @@
+# 系统流程模板：营销计划闭环（marketing-cycle）
+# 继承 _base.tpl.yaml；对应工作流 marketing-plan-build.yaml + marketing-cycle.yaml。
+# 适用：任何需要「画像+需求→计划→定期检查→真落地→调计划」的增长型站点/组织。
+tpl_schema: 1
+tpl_id: marketing-cycle
+title: 营销计划闭环（建计划→定期检查→派工落地→回流调计划）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: marketing-plan-build
+    path: references/workflows/marketing-plan-build.yaml
+    mode: simulate
+    note: 建计划：画像+需求心理+增长词+变现 → marketing/plan.yaml → 周任务槽 → gaps
+  - id: marketing-cycle
+    path: references/workflows/marketing-cycle.yaml
+    mode: formal
+    note: 定期执行：检查钱效→keep/scale/fix/kill→派 ACTOR 真落地→回流→调计划
+
+roles:
+  - id: R_growth_planner
+    inherits_role: R_growth_planner
+    enabled: true
+    notes: 计划编排主责（plan-orchestrator 内核）
+  - id: R_data
+    inherits_role: R_data
+    notes: 采集真实钱效指标
+  - id: R6_seo
+    inherits_role: R6_seo
+    notes: traffic 槽执行
+  - id: R7_content
+    inherits_role: R7_content
+    notes: 内容写作落地
+  - id: R8_growth
+    inherits_role: R8_growth
+    notes: capture 槽执行
+  - id: R5_site
+    inherits_role: R5_site
+    notes: convert 槽 CRO
+  - id: R7_ugc
+    inherits_role: R7_ugc
+    notes: prove 槽 E-E-A-T
+  - id: R_social_publish
+    inherits_role: R_social_publish
+    notes: amplify 槽分发（须授权）
+  - id: R_obc_pm
+    inherits_role: R_obc_pm
+    notes: 改码/结账交接工程
+  - id: R_supervisor
+    inherits_role: R_supervisor
+    notes: 5min 监督 + 抽核
+
+params:
+  mode: {type: enum, values: [simulate, formal], default: simulate}
+  cycle_cron: {type: string, default: "0 16 * * 5", note: "默认周五 16:00 检查"}
+  north_star: {type: string, default: "月询盘数", note: 必须是钱效指标，禁发文数}
+  horizon_days: {type: int, default: 90}
+  slot_set: {type: list, default: [traffic, capture, convert], note: 可加 retain/prove/amplify}
+  target_posts_per_cycle: {type: int, default: 5}
+  kill_grace_cycles: {type: int, default: 2, note: 连续 N 期未达 kill 线强制 fix/kill}
+
+vars:
+  domain: "{domain}"
+  local_path: "{local_path}"
+  ledger_root: "~/.weline-ops/sites/{domain}/marketing/"
+
+produces:
+  - {path: "{ledger_root}plan.yaml", kind: file, required: true}
+  - {path: "{ledger_root}plan.md", kind: file, required: true}
+  - {path: "{ledger_root}inputs/persona-ref.md", kind: file, required: true}
+  - {path: "{ledger_root}inputs/psych-profile.json", kind: file, required: true}
+  - {path: "{ledger_root}inputs/keywords-ref.json", kind: file, required: true}
+  - {path: "{ledger_root}inputs/gaps.md", kind: file, required: true}
+  - {path: "{ledger_root}weeks/", kind: dir, required: true}
+  - {path: "{ledger_root}runs/", kind: dir, required: true}
+  - {path: "{ledger_root}ledger.jsonl", kind: file, required: false}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer, content-publisher, saas, other]
+  money_model: [seo-content-ecommerce, social-seeding-conversion]
+  has_authorization: [daily_blog_publish]     # 落地写页需要发布授权；缺则只产草稿+提案
+  requires_data: [gsc]                         # 测点击最好有 GSC；缺则代理指标+gap
+  intent: [营销计划, 增长计划, 跑营销计划, 营销周期, 增长复盘, 计划落地, marketing plan, growth plan]
+
+override_points:
+  - param: north_star
+  - param: slot_set
+  - param: cycle_cron
+  - param: target_posts_per_cycle
+  - role: R_growth_planner        # 换成集成方自己的「增长参谋」
+  - add_step: {title: 客户专属合规审核, role: R_obc_pm, after: "MC_C3_CONTENT", note: 受监管行业加一道人工/合规闸}
+
+requires_gaps: [gsc-auth, esp-register, inquiry-endpoint-unverified]
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true
+  plan_truth: plan.yaml(机器真身) 缺失=计划未落地；仅 plan.md 不算
+  loop_guard: 连续 kill_grace_cycles 期未达 kill 线 → 强制 fix/kill

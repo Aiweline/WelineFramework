@@ -48,6 +48,13 @@ class Chat extends FrontendController
                 'msg' => __('消息不能为空'),
             ]);
         }
+        // BUG-198：message 无上限=内存/烧费杠杆面（flow postRun 已有 32KB 钳制，聊天同口径补齐）
+        if (strlen((string) $message) > 32768) {
+            return $this->fetchJson([
+                'success' => false,
+                'msg' => __('消息过长（32KB 内），请拆分发送'),
+            ]);
+        }
 
         // 统一运行时：角色缺省回落默认角色（general），模型/项目可覆盖
         try {
@@ -120,7 +127,7 @@ class Chat extends FrontendController
         } catch (\Throwable $e) {
             $payload = [
                 'success' => false,
-                'msg' => $e->getMessage(),
+                'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('发送消息')),
             ];
         }
 
@@ -161,6 +168,10 @@ class Chat extends FrontendController
         if (($qMeta['status'] ?? 'pending') === 'answered') {
             return $this->fetchJson(['success' => true, 'msg' => __('已回答过'), 'data' => ['already' => true]]);
         }
+        // R274：非 pending（expired/timeout_resolved）已终结，拒绝再答
+        if (($qMeta['status'] ?? 'pending') !== 'pending') {
+            return $this->fetchJson(['success' => false, 'msg' => __('该问题已过答复时限，系统已按最优解自动处理')]);
+        }
 
         $session = $this->sessionManager->getSession($sessionId);
         if (!$session) {
@@ -189,12 +200,13 @@ class Chat extends FrontendController
                     ['meta_json' => $answerMeta]
                 );
             } catch (\Throwable $e) {
-                return $this->fetchJson(['success' => false, 'msg' => __('答案写入失败: ') . $e->getMessage()]);
+                return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('答案写入'))]);
             }
             // 问题卡转已答态
             try {
                 $choiceService->markAnswered($qMsg, $answers, $displayText);
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'choice_mark_answered');
             }
             $askerName = (string)($qMeta['asker']['role_name'] ?? $replyTo['role_code']);
             $brief = "【用户回答了你的提问】{$askerName} 你此前通过 chat.ask 向用户提问（question_id={$questionId}），用户已回答：\n\n"
@@ -242,38 +254,78 @@ class Chat extends FrontendController
             ]);
         }
 
-        // 4) 交互路径：答案驱动会话正常回合（同 postSend 口径）。
-        // 用户消息由引擎统一落库——answer meta 经 meta_json_extra 并入，避免双重写入；
-        // 问题卡先转已答态：即使回合失败，用户的选择也已成立不丢
+        // R274「答案即操作」：问题卡挂 operation 时，答案由服务端确定性执行
+        // （合并/拆解流程等），不烧 LLM 回合——用户点选即所见即所得，与超时
+        // 最优解路径共用同一执行器（ChoiceTimeoutService::executeOperation）。
+        $timeoutSvc = ObjectManager::getInstance(\Weline\Agent\Service\ChoiceTimeoutService::class);
+        $opResult = $timeoutSvc->executeFromAnswers($qMsg, $qMeta, $answers);
+        if (is_array($opResult) && !empty($opResult['handled'])) {
+            // 用户答案落库 + 已答态（与交互路径同口径）
+            try {
+                $this->sessionManager->addMessage(
+                    $session,
+                    \Weline\Agent\Model\AgentChatMessage::ROLE_USER,
+                    $displayText,
+                    [],
+                    '',
+                    '',
+                    ['meta_json' => $answerMeta]
+                );
+            } catch (\Throwable) {
+            }
+            try {
+                $choiceService->markAnswered($qMsg, $answers, $displayText);
+            } catch (\Throwable) {
+            }
+            $result = is_array($opResult['result'] ?? null) ? $opResult['result'] : [];
+            $ok = !empty($result['success']);
+            $replyText = $opResult['reply'] ?? ($ok
+                ? '已按你的选择执行完毕' . $timeoutSvc->resultLine($result)
+                : '执行失败：' . (string)($result['error'] ?? '未知错误'));
+            try {
+                $this->sessionManager->addMessage(
+                    $session,
+                    \Weline\Agent\Model\AgentChatMessage::ROLE_SYSTEM,
+                    $replyText,
+                    [],
+                    '',
+                    '',
+                    ['meta_json' => ['kind' => 'choice_operation_result', 'answer_ref' => $questionId, 'success' => $ok]]
+                );
+            } catch (\Throwable) {
+            }
+            return $this->fetchJson([
+                'success' => true,
+                'msg' => $ok ? __('已按你的选择执行') : __('执行失败'),
+                'data' => [
+                    'routed' => 'operation',
+                    'operation_success' => $ok,
+                    'operation_result' => $result,
+                    'session_id' => $sessionId,
+                ],
+            ]);
+        }
+
+        // 4) 交互路径（BUG-284 流式化）：本端点只做验证+已答态标记+answer_meta 下发，
+        // 回合改由前端 runtime_task（agent.chat_turn）流式驱动——修复前此处同步 runTurn
+        // 全程阻塞 4-9s+（工具循环更久），卡片「提交中…」冻结零渐进反馈，与普通发送的
+        // SSE 流式架构体验断层。验证前置语义不变：问题归属/幂等/会话存在已在本端点核验，
+        // meta_json_extra 再经 AgentChatTurnTaskHandler 白名单形状校验双保险。
+        // 问题卡先转已答态：即使回合启动失败，用户的选择也已成立不丢（幂等分支
+        // 已答直接返回 success，前端可安全重试）。
         try {
             $choiceService->markAnswered($qMsg, $answers, $displayText);
         } catch (\Throwable) {
         }
-        // fetchJson 内部 throw ResponseTerminateException 结束响应——必须在 try 外调用，
-        // 否则成功路径被自己的 catch 吞成「Response terminate with status 200」假失败（postSend 同构）
-        try {
-            $turn = [
-                'prompt' => $displayText,
+        return $this->fetchJson([
+            'success' => true,
+            'msg' => __('答案已受理'),
+            'data' => [
+                'routed' => 'turn',
                 'session_id' => $sessionId,
-                'channel' => $session->getData(AgentChatSession::schema_fields_CHANNEL) ?: AgentChatSession::CHANNEL_WEB,
-                'context_id' => $session->getData(AgentChatSession::schema_fields_CONTEXT_ID) ?: '',
-                'guard_concurrent' => true,
-                'meta_json_extra' => $answerMeta,
-            ];
-            $result = $this->runtimeService->runTurn($turn);
-            $payload = [
-                'success' => (bool)$result->success,
-                'msg' => $result->success ? __('成功') : (string)$result->error,
-                'data' => [
-                    'routed' => 'turn',
-                    'session_id' => $sessionId,
-                    'content' => $result->content,
-                ],
-            ];
-        } catch (\Throwable $e) {
-            $payload = ['success' => false, 'msg' => $e->getMessage()];
-        }
-        return $this->fetchJson($payload);
+                'answer_meta' => $answerMeta,
+            ],
+        ]);
     }
 
     /**
@@ -296,6 +348,13 @@ class Chat extends FrontendController
             return $this->fetchJson([
                 'success' => false,
                 'msg' => __('消息不能为空'),
+            ]);
+        }
+        // BUG-198：message 无上限=内存/烧费杠杆面（flow postRun 已有 32KB 钳制，聊天同口径补齐）
+        if (strlen((string) $message) > 32768) {
+            return $this->fetchJson([
+                'success' => false,
+                'msg' => __('消息过长（32KB 内），请拆分发送'),
             ]);
         }
 
@@ -360,7 +419,7 @@ class Chat extends FrontendController
         } catch (\Throwable $e) {
             return $this->fetchJson([
                 'success' => false,
-                'msg' => $e->getMessage(),
+                'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('流式接收消息')),
             ]);
         }
         // 预解析会话回填，保证 runTurn 复用同一会话
@@ -390,12 +449,18 @@ class Chat extends FrontendController
             $result = $this->runtimeService->runTurn($turn);
         } catch (\Throwable $e) {
             $result = null;
-            $failureMsg = $e->getMessage();
+            // BUG-196：异常不再直通 content 流冒充正文——人化收口+留证
+            $failureMsg = \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('生成回复'));
         }
 
         if ($result === null || !$result->success) {
-            $err = $result === null ? $failureMsg : ($result->error ?: 'Unknown error');
-            echo "data: " . json_encode(['type' => 'content', 'content' => '[ERROR] ' . $err], JSON_UNESCAPED_UNICODE) . "\n\n";
+            $err = $result === null ? $failureMsg : ($result->error ?: (string)__('未知错误'));
+            // BUG-196：result->error 同样可能裸机器串——人话判定再走一道
+            if ($result !== null && $result->error && preg_match('/[\x{4e00}-\x{9fff}]/u', (string)$result->error) !== 1) {
+                error_log('[weline-agent-api] stream turn error passthrough: ' . mb_substr((string)$result->error, 0, 300));
+                $err = (string)__('回复生成失败，请稍后重试');
+            }
+            echo "data: " . json_encode(['type' => 'content', 'content' => '⚠ ' . $err], JSON_UNESCAPED_UNICODE) . "\n\n";
             flush();
         }
 
@@ -411,7 +476,8 @@ class Chat extends FrontendController
     public function getHistory()
     {
         $sessionId = (int) $this->request->getParam('session_id', 0);
-        $limit = (int) $this->request->getParam('limit', 50);
+        // BUG-78：limit 直通 SQL 无钳制——limit=100000 是内存/DoS 杠杆。钳 200（与 Task.php 同范式）
+        $limit = max(1, min(200, (int) $this->request->getParam('limit', 50)));
         $afterId = (int) $this->request->getParam('after_id', 0);
 
         if ($sessionId <= 0) {
@@ -439,13 +505,20 @@ class Chat extends FrontendController
             try {
                 ObjectManager::getInstance(\Weline\Agent\Service\SessionOpsService::class)
                     ->markSessionViewedCascade($session);
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'session_viewed_cascade');
             }
         }
 
         // 待审批工具调用：审批请求 SSE 只在回合可见时渲染卡片——用户切走会话
         // 或刷新页面时卡片丢失，但引擎仍在等审批（最长 120s）。随历史下发
         // pending 列表，前端重开会话即可补回审批卡，避免审批无声超时。
+        //
+        // BUG-99 懒收割：pending 行的真实等待方是引擎轮询循环，120s 超时后
+        // 引擎已按 timeout 继续（行状态由引擎侧翻，但 worker 死亡/reload 时
+        // 行永远留在 pending——生产实证 4 行横跨 4 天）。陈旧 pending 补回
+        // 前端是「活卡死引擎」：用户点了审批无人消费，行永远挂着。此处按
+        // 审批超时时限（120s+30s 余量）甄别：超龄行就地翻 timeout 并剔除。
         $pendingApprovals = [];
         try {
             $apRows = (clone ObjectManager::getInstance(AgentToolApproval::class))
@@ -454,12 +527,45 @@ class Chat extends FrontendController
                 ->where(AgentToolApproval::schema_fields_STATUS, AgentToolApproval::STATUS_PENDING)
                 ->select()
                 ->fetch()->toModels();
+            $approvalTtl = 150; // APPROVAL_TIMEOUT_SECONDS(120) + 30s 轮询余量
             foreach ($apRows as $apRow) {
+                // 判龄用 created_at(int unix，时区无关)：datetime 自动列(create_time)
+                // 由 DB 按本地时区写、PHP 按 UTC 解析——跨时区部署下年龄计算全线
+                // 失真（实测 PHP=UTC DB=Asia/Shanghai 时差 8h，年龄为负）。
+                // created_at 由引擎创建时显式写 unix 时间戳（BUG-99 修复同步立法）；
+                // NULL 行全是修复前遗留（最早 11-26，必然超龄）——视同超龄收割。
+                $createdAt = (int)$apRow->getData(AgentToolApproval::schema_fields_CREATED_AT);
+                $age = $createdAt > 0 ? (time() - $createdAt) : PHP_INT_MAX;
+                if ($age > $approvalTtl) {
+                    // 超龄 = 引擎侧必已按 timeout 走完（或引擎已死无人消费）——
+                    // 懒收割为 timeout 终态，不补回前端死卡
+                    try {
+                        $fresh = clone ObjectManager::getInstance(AgentToolApproval::class);
+                        $fresh->clearData()->load((int)$apRow->getData(AgentToolApproval::schema_fields_APPROVAL_ID));
+                        if ($fresh->getId() && $fresh->isPending()) {
+                            $fresh->setData(AgentToolApproval::schema_fields_STATUS, AgentToolApproval::STATUS_TIMEOUT);
+                            $fresh->setData(AgentToolApproval::schema_fields_RESOLVED_AT, time());
+                            $fresh->save();
+                        }
+                    } catch (\Throwable $e) {
+                        \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'approval_timeout_save');
+                    }
+                    continue;
+                }
+                // 剩余审批时限下发（BUG-100 倒计时 UX 立法）：与 approval_request SSE
+                // 同构的 timeout 字段——补回卡与实时卡前端共用同一渲染路径，缺该字段
+                // 补回卡倒计时不成立。引擎死亡窗口 = created_at + 120s（不含收割余量）。
+                $approvalWindow = 120;
+                $remaining = $createdAt > 0 ? max(0, $approvalWindow - (time() - $createdAt)) : $approvalWindow;
                 $pendingApprovals[] = [
                     'req_id' => (string)$apRow->getData(AgentToolApproval::schema_fields_REQ_ID),
                     'skill_code' => (string)$apRow->getData(AgentToolApproval::schema_fields_SKILL_CODE),
                     // 与 approval_request SSE 同构：解码为数组，前端统一走 JSON.stringify 美化
                     'arguments' => json_decode((string)$apRow->getData(AgentToolApproval::schema_fields_ARGUMENTS), true) ?: [],
+                    // 审批种类分流（权限审批链 2026-12-01）：缺省 'tool' 兼容修复前旧行
+                    'kind' => (string)$apRow->getData(AgentToolApproval::schema_fields_KIND) ?: 'tool',
+                    'missing_grants' => json_decode((string)$apRow->getData(AgentToolApproval::schema_fields_MISSING_GRANTS), true) ?: [],
+                    'timeout' => $remaining,
                 ];
             }
         } catch (\Throwable) {
@@ -469,10 +575,38 @@ class Chat extends FrontendController
             'success' => true,
             'data' => [
                 'session' => $session->getData(),
-                'messages' => array_map(fn($m) => $m->getData(), $messages),
+                'messages' => array_map(function ($m) {
+                    $data = $m->getData();
+                    // 反思标记剥除（2026-11-28 BUG-16 立法）：<!--SOP:/-->
+                    // <!--REFLECT:--> 是机器可读反思通道——收割沉淀进知识库/轨迹后，
+                    // 原文不应渲染给用户（模型把它们写成 HTML 注释形态，markdown
+                    // 安全渲染按文本原样展示 → 用户看到一整块机器废料）。
+                    // 收割在入库前已完成（harvestReflection），此处仅影响展示层，
+                    // DB 原文不动。
+                    if (isset($data['content']) && is_string($data['content'])) {
+                        $data['content'] = self::stripReflectionMarkup($data['content']);
+                    }
+                    return $data;
+                }, $messages),
                 'pending_approvals' => $pendingApprovals,
             ],
         ]);
+    }
+
+    /**
+     * 剥除反思标记块：<!--SOP:key-->…<!--/SOP--> 与 <!--REFLECT:摘要-->…<!--/REFLECT-->，
+     * 含未闭合尾部（流式截断/模型忘记收尾的场景）。
+     */
+    private static function stripReflectionMarkup(string $content): string {
+        if (!str_contains($content, '<!--SOP:') && !str_contains($content, '<!--REFLECT:')) {
+            return $content;
+        }
+        // 闭合块整块剥除
+        $content = (string)preg_replace('/<!--(?:SOP|REFLECT):[^>]*-->.*?<!--\/(?:SOP|REFLECT)-->/su', '', $content);
+        // 未闭合尾部剥除（从标记起始到文末）
+        $content = (string)preg_replace('/<!--(?:SOP|REFLECT):[^>]*-->.*$/su', '', $content);
+        // 收敛多余空行
+        return trim((string)preg_replace("/\n{3,}/", "\n\n", $content));
     }
 
     /**
@@ -514,9 +648,15 @@ class Chat extends FrontendController
     {
         $channel = (string) $this->request->getParam('channel', AgentChatSession::CHANNEL_WEB);
         $contextId = (string) $this->request->getParam('context_id', '');
-        $limit = (int) $this->request->getParam('limit', 50);
+        // BUG-78：limit 直通 SQL 无钳制，钳 100（会话列表是轻量摘要，超出分页无实际场景）
+        $limit = max(1, min(100, (int) $this->request->getParam('limit', 50)));
         // status=archived：查看已归档会话（归档前 UI 不可达，需可恢复入口）
         $wantArchived = strtolower((string) $this->request->getParam('status', 'active')) === 'archived';
+        // BUG-251：服务端检索/分页——2600+ 活跃会话装船 limit=100 意味着 96% 会话
+        // 不可见不可检索（客户端过滤只对已加载 100 条生效）。q 走 SQL concat_like
+        // （标题/agent_code/session_id 单关键词），offset 支持「加载更多」深挖。
+        $q = trim((string) $this->request->getParam('q', ''));
+        $offset = max(0, (int) $this->request->getParam('offset', 0));
 
         if (empty($contextId)) {
             $contextId = $this->generateContextId();
@@ -524,42 +664,64 @@ class Chat extends FrontendController
 
         $statusWanted = $wantArchived ? AgentChatSession::STATUS_ARCHIVED : AgentChatSession::STATUS_ACTIVE;
         $sessions = [];
+        $sessionWarnings = [];
+        // BUG-251：检索/分页时 SQL 层拉深——q 过滤后命中稀疏于全表（前 100 可能零命中
+        // 但深处有货），offset 分页同理需要越过头部。无检索无分页时保持原 limit 语义。
+        // 深挖上限 2000 行/通道：会话摘要是轻量行，2000×2 通道内存无虞，更深无实际场景。
+        $deepFetch = ($q !== '' || $offset > 0);
+        $sqlFetchLimit = $deepFetch ? 2000 : min($limit, 100);
+        $applyQ = static function ($query) use ($q) {
+            if ($q !== '') {
+                // concat_like 单关键词 OR 语义（title/session_id 任一命中），
+                // 且整体是一个 AND 项——避免扁平 OR 逻辑冲垮 channel/status 约束（优先级陷阱）。
+                // 注意：会话表无 agent_code 列（实例身份在 role_id/metadata），
+                // 引用不存在的列/常量会让整个查询进 catch 归零（验收实证）。
+                $query->concat_like(
+                    AgentChatSession::schema_fields_TITLE . ',' . AgentChatSession::schema_fields_SESSION_ID,
+                    '%' . $q . '%'
+                );
+            }
+            return $query;
+        };
         if ($channel === 'all' || $channel === AgentChatSession::CHANNEL_WEB) {
-            if ($wantArchived) {
-                // 归档会话无 getActiveSessions 等价物，直接按 status 查
-                try {
-                    $archivedWeb = (clone ObjectManager::getInstance(AgentChatSession::class))
-                        ->reset()->clearQuery()
-                        ->where(AgentChatSession::schema_fields_CHANNEL, AgentChatSession::CHANNEL_WEB)
-                        ->where(AgentChatSession::schema_fields_CONTEXT_ID, $contextId)
-                        ->where(AgentChatSession::schema_fields_STATUS, AgentChatSession::STATUS_ARCHIVED)
-                        ->order(AgentChatSession::schema_fields_UPDATED_AT, 'DESC')
-                        ->limit(min($limit, 100))
-                        ->select()->fetch()->toModels();
-                    foreach ($archivedWeb as $s) {
-                        $sessions[] = $s;
-                    }
-                } catch (\Throwable) {
-                }
-            } else {
-                foreach ($this->sessionManager->getActiveSessions(AgentChatSession::CHANNEL_WEB, $contextId, $limit) as $s) {
+            try {
+                $webQuery = (clone ObjectManager::getInstance(AgentChatSession::class))
+                    ->reset()->clearQuery()
+                    ->where(AgentChatSession::schema_fields_CHANNEL, AgentChatSession::CHANNEL_WEB)
+                    ->where(AgentChatSession::schema_fields_CONTEXT_ID, $contextId)
+                    ->where(AgentChatSession::schema_fields_STATUS, $statusWanted);
+                $applyQ($webQuery);
+                $webRows = $webQuery
+                    ->order(AgentChatSession::schema_fields_UPDATED_AT, 'DESC')
+                    ->limit($sqlFetchLimit)
+                    ->select()->fetch()->toModels();
+                foreach ($webRows as $s) {
                     $sessions[] = $s;
                 }
+            } catch (\Throwable $e) {
+                // BUG-197：web 会话合并失败原空吞=列表半边静默缺失，降级 warnings 可辨
+                \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'web_sessions_merge');
+                $sessionWarnings[] = $wantArchived ? __('部分已归档会话加载失败，列表可能不完整') : __('部分会话加载失败，列表可能不完整');
             }
         }
         if ($channel === 'all') {
             try {
-                $agentSessions = (clone ObjectManager::getInstance(AgentChatSession::class))
+                $agentQuery = (clone ObjectManager::getInstance(AgentChatSession::class))
                     ->reset()->clearQuery()
                     ->where(AgentChatSession::schema_fields_CHANNEL, AgentChatSession::CHANNEL_AGENT)
-                    ->where(AgentChatSession::schema_fields_STATUS, $statusWanted)
+                    ->where(AgentChatSession::schema_fields_STATUS, $statusWanted);
+                $applyQ($agentQuery);
+                $agentSessions = $agentQuery
                     ->order(AgentChatSession::schema_fields_UPDATED_AT, 'DESC')
-                    ->limit(min($limit, 100))
+                    ->limit($sqlFetchLimit)
                     ->select()->fetch()->toModels();
                 foreach ($agentSessions as $s) {
                     $sessions[] = $s;
                 }
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                // BUG-197：实例会话合并失败原空吞=列表半边静默缺失，降级 warnings 可辨
+                \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'agent_sessions_merge');
+                $sessionWarnings[] = __('部分协作会话加载失败，列表可能不完整');
             }
         }
 
@@ -582,10 +744,25 @@ class Chat extends FrontendController
         $out = array_map(fn($s) => $ops->sessionDigest($s, $runningIds, $reportTimes), $sessions);
         usort($out, fn($a, $b) => $b['updated_at'] <=> $a['updated_at']);
 
+        // BUG-251：合并排序后的分页窗口——offset 切片+has_more 供前端「加载更多」；
+        // 无分页参数时行为与历史一致（limit 截断在 SQL 已生效，这里切片是幂等对齐）
+        $totalMerged = count($out);
+        if ($deepFetch) {
+            $out = array_slice($out, $offset, $limit);
+        } else {
+            $out = array_slice($out, 0, $limit);
+        }
+        $hasMore = $deepFetch
+            ? ($offset + count($out)) < $totalMerged
+            : $totalMerged > count($out);
+
         return $this->fetchJson([
             'success' => true,
             'data' => [
                 'sessions' => $out,
+                'warnings' => $sessionWarnings,
+                'has_more' => $hasMore,
+                'total' => $totalMerged,
             ],
         ]);
     }
@@ -632,7 +809,8 @@ class Chat extends FrontendController
             ];
             $mode = $wm->resolveMode($refs, $projectId);
             $config['resolved_work_mode'] = $mode ? $wm->toArray($mode) : null;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'workmode_resolve');
         }
         // 沙盒生效值：项目会话跟随项目配置（锁定），个人会话读会话 metadata
         try {
@@ -965,13 +1143,14 @@ class Chat extends FrontendController
             $discovery = ObjectManager::getInstance(\Weline\Ai\Service\Provider\LocalProviderDiscoveryService::class);
             $scan = $discovery->scan(['timeout' => 3, 'max_models' => 50]);
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('扫描供应商'))]);
         }
         $models = [];
         $modelCtx = null;
         try {
             $modelCtx = ObjectManager::getInstance(\Weline\Agent\Service\ModelContextService::class);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'model_context_service');
         }
         try {
             $rows = (clone ObjectManager::getInstance(\Weline\Ai\Model\AiModel::class))
@@ -1017,13 +1196,20 @@ class Chat extends FrontendController
                 ->order(\Weline\Ai\Model\AiModel::schema_fields_ID, 'ASC')
                 ->limit(1000)
                 ->select()->fetchArray();
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            // BUG-197：模型目录查询失败原空吞=空列表与「未配置模型」不可区分
+            \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'model_catalog_query');
+            $catalogBroken = true;
         }
         $modelCtx = null;
         try {
             $modelCtx = ObjectManager::getInstance(\Weline\Agent\Service\ModelContextService::class);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'model_context_service');
         }
+        // BUG-351 策展①：面向用户的选择器不应暴露内部/测试供应商行——
+        // fake/ollama_webui_test 是纯测试残留，污染目录且可选中必败。
+        $hiddenSuppliers = ['fake' => true, 'ollama_webui_test' => true];
         $models = [];
         foreach (is_array($rows) ? $rows : [] as $m) {
             if (!is_array($m)) {
@@ -1033,19 +1219,70 @@ class Chat extends FrontendController
             if ($mCode === '') {
                 continue;
             }
+            $supplier = (string)($m['supplier'] ?? '');
+            if (isset($hiddenSuppliers[$supplier])) {
+                continue;
+            }
             $mName = (string)($m['model_name'] ?? $m['name'] ?? $mCode);
             $ctxTokens = $modelCtx ? $modelCtx->contextTokens($mCode, $mName) : 0;
             $models[] = [
                 'id' => (int)($m['id'] ?? 0),
                 'code' => $mCode,
                 'name' => $mName,
-                'supplier' => (string)($m['supplier'] ?? ''),
+                'supplier' => $supplier,
                 'is_default' => (int)($m['is_default'] ?? 0),
                 'ctx' => $ctxTokens,
                 'ctx_label' => $ctxTokens > 0 && $modelCtx ? $modelCtx->fmtCtx($ctxTokens) : '',
             ];
         }
-        return $this->fetchJson(['success' => true, 'data' => ['models' => $models]]);
+        // BUG-351 策展②：同名归并——同一显示名多源行（auto/x 路由行 vs infistar/github-copilot
+        // 直连行）在选择器里是 N 个无法区分的重复项。归并规则：保留 ctx 大者（信息更全），
+        // ctx 并列时优先非 auto/ 前缀行（直连行语义更确定），其余行并入 alternatives 供 debug。
+        // is_default 行恒胜（用户显式钉选不可被归并挤掉）。
+        $byName = [];
+        foreach ($models as $row) {
+            $key = mb_strtolower(trim((string)$row['name']));
+            if ($key === '') {
+                $key = mb_strtolower($row['code']);
+            }
+            if (!isset($byName[$key])) {
+                $byName[$key] = $row;
+                continue;
+            }
+            $cur = $byName[$key];
+            $win = $cur;
+            if (($row['is_default'] ?? 0) > ($cur['is_default'] ?? 0)) {
+                $win = $row;
+            } elseif (($row['is_default'] ?? 0) === ($cur['is_default'] ?? 0)) {
+                if (($row['ctx'] ?? 0) > ($cur['ctx'] ?? 0)) {
+                    $win = $row;
+                } elseif (($row['ctx'] ?? 0) === ($cur['ctx'] ?? 0)
+                    && strpos((string)$cur['code'], 'auto/') === 0
+                    && strpos((string)$row['code'], 'auto/') !== 0) {
+                    $win = $row;
+                }
+            }
+            if ($win !== $cur) {
+                $win['alternatives'] = array_merge((array)($win['alternatives'] ?? []), [$cur['code']]);
+                $byName[$key] = $win;
+            } else {
+                $cur['alternatives'] = array_merge((array)($cur['alternatives'] ?? []), [$row['code']]);
+                $byName[$key] = $cur;
+            }
+        }
+        $models = array_values($byName);
+        // 策展③排序：默认钉选最前，其后按 ctx 降序（大窗模型通常是旗舰），同名升序稳定
+        usort($models, function ($a, $b) {
+            $d = ($b['is_default'] ?? 0) <=> ($a['is_default'] ?? 0);
+            if ($d !== 0) return $d;
+            $c = ($b['ctx'] ?? 0) <=> ($a['ctx'] ?? 0);
+            if ($c !== 0) return $c;
+            return strcasecmp((string)$a['name'], (string)$b['name']);
+        });
+        return $this->fetchJson(['success' => true, 'data' => [
+            'models' => $models,
+            'catalog_error' => !empty($catalogBroken) ? (string)__('模型目录加载失败，列表可能不完整') : '',
+        ]]);
     }
 
     /** GET model-context?model_code=&model_name= —— 单模型上下文窗口 tokens（OPS /api/modelctx 对齐） */
@@ -1059,7 +1296,7 @@ class Chat extends FrontendController
             $ctx = $mc->contextTokens($code, $name);
             $payload = ['ctx' => $ctx, 'ctx_label' => $mc->fmtCtx($ctx)];
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('读取会话上下文'))]);
         }
         return $this->fetchJson(['success' => true, 'data' => $payload]);
     }
@@ -1101,7 +1338,7 @@ class Chat extends FrontendController
                 'ctx_label' => $mc->fmtCtx($ctx),
             ];
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('读取会话上下文'))]);
         }
         // fetchJson 内部 throw ResponseTerminateException：必须在 try 外调用，否则被自己的 catch 吞掉
         return $this->fetchJson(['success' => true, 'data' => $payload]);
@@ -1127,10 +1364,66 @@ class Chat extends FrontendController
             $row->setData(\Weline\Agent\Model\AgentToolApproval::schema_fields_STATUS, $decision);
             $row->setData(\Weline\Agent\Model\AgentToolApproval::schema_fields_RESOLVED_AT, time());
             $row->save();
+            // 权限审批「本会话授权」（2026-12-01 立法）：missing_grants 授权串服务端
+            // 写会话 config granted_permissions——引擎 120s 超时后批准仍生效（用户
+            // 重发消息即经 extraGrants 合并转正），引擎侧不写避免「超时后批准丢授权」。
+            // 会话级收窄（非角色级永久放权）是有意设计：永久修复走 role.manage/后台表单。
+            // tool 类审批的「始终允许」走引擎 auto_approve_tools 原通道，不变。
+            if ($decision === 'always'
+                && (string)$row->getData(\Weline\Agent\Model\AgentToolApproval::schema_fields_KIND) === 'permission') {
+                try {
+                    $missing = json_decode((string)$row->getData(\Weline\Agent\Model\AgentToolApproval::schema_fields_MISSING_GRANTS), true);
+                    if (is_array($missing) && $missing !== []) {
+                        $approvalSession = $this->sessionManager->getSession((int)$row->getData(\Weline\Agent\Model\AgentToolApproval::schema_fields_SESSION_ID));
+                        if ($approvalSession) {
+                            $config = $this->sessionManager->getSessionConfig($approvalSession);
+                            $granted = array_map('strval', (array)($config['granted_permissions'] ?? []));
+                            foreach ($missing as $grant) {
+                                $grant = trim((string)$grant);
+                                if ($grant !== '' && !in_array($grant, $granted, true)) {
+                                    $granted[] = $grant;
+                                }
+                            }
+                            $this->sessionManager->setSessionConfig($approvalSession, ['granted_permissions' => array_values($granted)]);
+                        }
+                    }
+                } catch (\Throwable) {
+                    // 授权落地失败不阻断决定回写——本次 approved/always 决定引擎照常吃
+                }
+            }
+        } catch (\Weline\Framework\Http\ResponseTerminateException $e) {
+            // fetchJson 终止控制流原样穿透（ResponseTerminateException extends Error，catch(\Throwable) 会误吞）
+            throw $e;
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('记录审批'))]);
         }
         return $this->fetchJson(['success' => true, 'msg' => __('已记录')]);
+    }
+
+    /**
+     * 语音转写兜底：浏览器 Web Speech API 不可达时，前端 MediaRecorder
+     * 录音上传 base64 音频 → 网关 input_audio 多模态转写。
+     * POST /agent/api/v1/chat/transcribe  {audio_base64, format?}
+     */
+    public function postTranscribe()
+    {
+        $data = $this->bodyParams();
+        $audio = (string)($data['audio_base64'] ?? '');
+        $format = (string)($data['format'] ?? 'webm');
+        if (trim($audio) === '') {
+            return $this->fetchJson(['success' => false, 'msg' => __('音频数据为空')]);
+        }
+        // BUG-198：audio_base64 无上限=内存炸弹面（解码前 strlen 即成本），钳 14MB ≈ 原始 10MB
+        if (strlen($audio) > 14680064) {
+            return $this->fetchJson(['success' => false, 'msg' => __('音频过大（10 分钟内/10MB 内），请分段录制')]);
+        }
+        try {
+            $service = ObjectManager::getInstance(\Weline\Agent\Service\AgentTranscribeService::class);
+            $text = $service->transcribe($audio, $format);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('语音转写'))]);
+        }
+        return $this->fetchJson(['success' => true, 'data' => ['text' => $text]]);
     }
 
     /** 解析 JSON body（postSend/postStream 同款容错） */

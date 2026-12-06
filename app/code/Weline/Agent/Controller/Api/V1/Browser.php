@@ -36,10 +36,10 @@ class Browser extends FrontendController
         $data = is_string($body) ? json_decode($body, true) : $body;
         $profile = is_array($data) ? trim((string)($data['profile'] ?? 'Default')) : 'Default';
         $profile = $profile === '' ? null : $profile;
-        $out = $svc->syncChrome($profile, 300);
+        $out = $svc->syncChromeWithReplacement($profile, 300);
         if (!$out['success']) {
             return $this->fetchJson(['success' => false, 'msg' => '导入失败：' . trim($out['stderr'] ?: $out['stdout'])]);
         }
-        return $this->fetchJson(['success' => true, 'data' => ['stdout' => $out['stdout']]]);
+        return $this->fetchJson(['success' => true, 'data' => ['stdout' => $out['stdout'], 'reap' => $out['reap'] ?? null]]);
     }
 }

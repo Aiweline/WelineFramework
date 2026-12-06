@@ -25,6 +25,7 @@ final class FakeProvider implements ProviderInterface
 
     public function generate(AiModel $model, string $prompt, array $params = []): array
     {
+        $prompt = $this->resolvePrompt($prompt, $params);
         $content = $this->fakeContent($prompt, $params);
 
         return [
@@ -41,6 +42,7 @@ final class FakeProvider implements ProviderInterface
 
     public function generateStream(AiModel $model, string $prompt, callable $callback, array $params = []): array
     {
+        $prompt = $this->resolvePrompt($prompt, $params);
         $content = $this->fakeContent($prompt, $params);
         $callback($content);
 
@@ -54,6 +56,32 @@ final class FakeProvider implements ProviderInterface
             'model' => (string)$model->getModelCode(),
             'finish_reason' => 'stop',
         ];
+    }
+
+    /**
+     * AgentModelExecutor 等通道以 $params['messages'] 传对话（$prompt 为空串），
+     * 此时把消息体拼成可回显文本，否则 fake 输出恒为 '[fake] ' 空壳。
+     */
+    private function resolvePrompt(string $prompt, array $params): string
+    {
+        if (trim($prompt) !== '') {
+            return $prompt;
+        }
+        $messages = $params['messages'] ?? null;
+        if (!is_array($messages)) {
+            return $prompt;
+        }
+        $parts = [];
+        foreach ($messages as $m) {
+            if (!is_array($m)) {
+                continue;
+            }
+            $c = trim((string)($m['content'] ?? ''));
+            if ($c !== '') {
+                $parts[] = $c;
+            }
+        }
+        return implode("\n", $parts);
     }
 
     private function fakeContent(string $prompt, array $params): string

@@ -87,6 +87,15 @@ class AgentRole extends Model
     #[Col('int', default: 0, comment: '所属项目ID（0=全局角色，各项目/流程复用；>0=项目私有角色）')]
     public const schema_fields_PROJECT_ID = 'project_id';
 
+    #[Col('tinyint', nullable: false, default: 0, comment: '系统角色：1=框架种子交付的系统控制平面角色，禁止用户/智能体修改删除停用（仅种子可维护）')]
+    public const schema_fields_IS_SYSTEM = 'is_system';
+
+    #[Col('tinyint', nullable: false, default: 1, comment: '自优化学习开关：1=运行踩坑抽象为方法经验追加到角色')]
+    public const schema_fields_SELF_OPTIMIZE_ENABLED = 'self_optimize_enabled';
+
+    #[Col('mediumtext', comment: '方法级经验教训 JSON：[{lesson,source,at}]')]
+    public const schema_fields_LEARNING_NOTES = 'learning_notes';
+
     #[Col('int', comment: '创建时间')]
     public const schema_fields_CREATED_AT = 'created_at';
 
@@ -265,6 +274,14 @@ class AgentRole extends Model
     public function isDefault(): bool
     {
         return (bool) $this->getData(self::schema_fields_IS_DEFAULT);
+    }
+
+    /**
+     * 是否系统角色（框架种子交付的控制平面角色，禁止用户/智能体修改删除停用）
+     */
+    public function isSystem(): bool
+    {
+        return (int) $this->getData(self::schema_fields_IS_SYSTEM) === 1;
     }
 
     /**

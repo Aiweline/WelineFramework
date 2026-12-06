@@ -1,0 +1,431 @@
+/**
+ * Weline Agent Chat · PM 体验优化覆盖层
+ *
+ * 不动原有 index.phtml / agent-chat.js 任何代码。
+ * 纯 CSS 覆盖：靠更具体的选择器 + 顺序在后战胜默认样式。
+ *
+ * 解决的问题（详见 PM 体验报告）：
+ *   P0-1 顶栏按钮汤 → 视觉分组、弱化次级
+ *   P0-2 欢迎卡片在发消息后仍占视觉中心 → 消息出现时强力压缩欢迎卡
+ *   P1-4 模式档位 chip 英文 → 加中文 tooltip 强调
+ *   P1-5 系统/协作会话降噪（左侧列表弱化汇报型会话）
+ *   P1-7 会话 sid badge 含义不清 → 加 title 提示样式
+ *   P1-9 @ 提及弹层加表格化视觉
+ *   P2-12 模式 chip 加大可读性
+ */
+
+/* ==================== P0-1 顶栏视觉分组 ==================== */
+/* 思路：把顶栏 14 个控件按职责分为 [上下文选择器组] [执行参数组] [面板开关组]，
+   用 margin 制造呼吸空隙；次级控件降噪（透明背景+浅边框）。 */
+.ac-topbar {
+    gap: 6px !important;
+    padding: 10px 18px !important;
+}
+
+/* 第一个分组：项目/智能体/角色/模型（上下文四选）——保持原有强调外观 */
+.ac-topbar select.ac-select:nth-of-type(1),
+.ac-topbar select.ac-select:nth-of-type(2),
+.ac-topbar select.ac-select:nth-of-type(3),
+.ac-topbar select.ac-select:nth-of-type(4) {
+    font-weight: 550;
+    color: var(--ac-text) !important;
+}
+
+/* 上下文选择器之后插入分组空隙（模式 chip 之前） */
+.ac-topbar #agentWorkModeChip {
+    margin-left: 12px;
+}
+
+/* 模式 chip：降噪——透明背景，仅 hover 时显形 */
+.ac-topbar .ac-mode-chip {
+    background: transparent !important;
+    border-color: transparent !important;
+    color: var(--ac-text-3) !important;
+}
+.ac-topbar .ac-mode-chip:hover {
+    background: var(--ac-bg-panel) !important;
+    border-color: var(--ac-border) !important;
+    color: var(--ac-text) !important;
+}
+
+/* 执行参数组（ask/plan/code, 沙盒, 目标）：缩进 + 降噪 */
+.ac-topbar .ac-tier-group {
+    margin-left: 8px;
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    background: var(--ac-bg-input);
+    border-radius: 999px;
+    border: 1px solid var(--ac-border-soft);
+}
+.ac-topbar .ac-tier-group .ac-tier-chip {
+    border-color: transparent !important;
+    background: transparent !important;
+    padding: 4px 10px !important;
+    font-size: 11.5px !important;
+    color: var(--ac-text-3) !important;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 600;
+}
+.ac-topbar .ac-tier-group .ac-tier-chip.on {
+    background: var(--ac-accent) !important;
+    border-color: var(--ac-accent) !important;
+    color: #fff !important;
+}
+
+/* 沙盒 / 目标 chip：次级降噪 */
+.ac-topbar #agentSandboxChip,
+.ac-topbar #agentGoalChip {
+    border-color: transparent !important;
+    background: transparent !important;
+    color: var(--ac-text-3) !important;
+    font-size: 11.5px !important;
+}
+.ac-topbar #agentSandboxChip.on,
+.ac-topbar #agentGoalChip.on {
+    color: var(--ac-accent) !important;
+    border-color: var(--ac-border-soft) !important;
+    background: var(--ac-bg-panel) !important;
+}
+
+/* KB 按钮 / 项目按钮：降噪到底 */
+.ac-topbar #agentKbBtn,
+.ac-topbar #agentProjectBtn {
+    border-color: transparent !important;
+    background: transparent !important;
+    color: var(--ac-text-3) !important;
+    font-size: 11.5px !important;
+}
+.ac-topbar #agentKbBtn:hover,
+.ac-topbar #agentProjectBtn:hover {
+    color: var(--ac-text) !important;
+    background: var(--ac-bg-hover) !important;
+}
+
+/* 任务/协作/产物按钮：降噪 + hover 强调 */
+.ac-topbar .ac-tasks-btn {
+    border-color: transparent !important;
+    background: transparent !important;
+    color: var(--ac-text-3) !important;
+    font-size: 12px !important;
+}
+.ac-topbar .ac-tasks-btn:hover {
+    color: var(--ac-text) !important;
+    background: var(--ac-bg-hover) !important;
+    border-color: transparent !important;
+}
+
+/* 会话 badge（"ping · #2266"）：缩字+灰化+mono，并标记可复制 */
+.ac-topbar .ac-badge {
+    font-size: 10.5px !important;
+    color: var(--ac-text-3) !important;
+    opacity: 0.75;
+    font-family: var(--ac-mono) !important;
+}
+.ac-topbar .ac-badge:hover {
+    opacity: 1;
+}
+
+/* ==================== P0-2 欢迎卡片在首条消息后压缩 ==================== */
+/* 思路：当 .ac-col 中除 welcome 外还有任何兄弟节点（即用户/AI 消息）时，
+   欢迎卡立刻压缩为顶部 24px 高度的迷你条，释放视觉中心给对话。*/
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome,
+.ac-welcome.ac-welcome-mini {
+    padding: 12px 24px !important;
+    text-align: left !important;
+    opacity: 0.55;
+    transition: opacity .2s;
+}
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome:hover,
+.ac-welcome.ac-welcome-mini:hover {
+    opacity: 0.95;
+}
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome .ac-welcome-mark,
+.ac-welcome.ac-welcome-mini .ac-welcome-mark {
+    width: 28px !important;
+    height: 28px !important;
+    margin: 0 10px 0 0 !important;
+    display: inline-flex !important;
+    vertical-align: middle;
+    font-size: 14px !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+}
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome h1,
+.ac-welcome.ac-welcome-mini h1 {
+    display: inline-block !important;
+    font-size: 14px !important;
+    font-weight: 550 !important;
+    vertical-align: middle;
+    margin: 0 !important;
+}
+/* 消息出现后，欢迎卡中的副标题/角色卡/chips/hint 全部折叠 */
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome p,
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome .ac-welcome-role,
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome .ac-chips,
+.ac-col:has(> .ac-welcome:not(:only-child)) > .ac-welcome .ac-hint,
+.ac-welcome.ac-welcome-mini p,
+.ac-welcome.ac-welcome-mini .ac-welcome-role,
+.ac-welcome.ac-welcome-mini .ac-chips,
+.ac-welcome.ac-welcome-mini .ac-hint {
+    display: none !important;
+}
+/* 移除 only-child 时的垂直居中，避免影响布局 */
+.ac-col:has(> .ac-welcome:not(:only-child)) {
+    display: block !important;
+    min-height: 0 !important;
+}
+
+/* ==================== P1-5 系统/协作会话降噪 ==================== */
+/* 思路：汇报型会话（来自下级 X 汇报、巡检）降低不透明度，hover 时恢复。
+   靠 title 文本模式匹配是 JS 的事，CSS 这里给 hook 类。 */
+.ac-session.ac-session-collab {
+    opacity: 0.55;
+}
+.ac-session.ac-session-collab:hover {
+    opacity: 1;
+}
+.ac-session.ac-session-collab .ac-session-title {
+    font-style: italic;
+    color: var(--ac-text-3);
+}
+
+/* ==================== P1-9 @ 提及弹层视觉分组强化 ==================== */
+/* 组头（组织/项目/角色...）加大对比，附底部分隔线 */
+.ac-popup .ac-mgroup {
+    padding: 8px 12px 4px !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    color: var(--ac-text-3) !important;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--ac-border-soft);
+    margin-bottom: 2px;
+}
+/* 叶子节点行距更宽，便于扫描 */
+.ac-popup .ac-mleaf, .ac-popup .ac-mnode {
+    padding: 7px 12px !important;
+    font-size: 12.5px !important;
+}
+
+/* ==================== P1-4 模式档位中文化视觉提示 ==================== */
+/* 给 ask/plan/code 三档加中文角标（CSS content 注入，无需改 JS） */
+.ac-topbar .ac-tier-group .ac-tier-chip[data-tier="ask"]::after {
+    content: "·问";
+    margin-left: 2px;
+    font-size: 10px;
+    opacity: 0.65;
+}
+.ac-topbar .ac-tier-group .ac-tier-chip[data-tier="plan"]::after {
+    content: "·划";
+    margin-left: 2px;
+    font-size: 10px;
+    opacity: 0.65;
+}
+.ac-topbar .ac-tier-group .ac-tier-chip[data-tier="code"]::after {
+    content: "·码";
+    margin-left: 2px;
+    font-size: 10px;
+    opacity: 0.65;
+}
+.ac-topbar .ac-tier-group .ac-tier-chip.on::after {
+    opacity: 0.95;
+}
+
+/* ==================== P2 模式 chip 降噪但内容可读 ==================== */
+/* 「自动·专家科学模式」标签长，截断防止挤压其他控件 */
+.ac-topbar #agentWorkModeLabel {
+    display: inline-block;
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+/* ==================== 顶栏 wrap 时的行距修复 ==================== */
+/* 第二行控件不应与第一行拥挤 */
+.ac-topbar {
+    row-gap: 6px !important;
+}
+
+/* ==================== BUG-264 移动端 ≤640px 顶栏压缩 ==================== */
+/* 实证（2026-12-02 R152）：390×844 下顶栏 200px 高占屏 24%——14 个桌面密度控件
+   flex-wrap 摊成 5 行，任务/协作/产物钮 tap target 低于移动端可达性下限，
+   且协作/产物两钮被挤到单独成行。移动端的正确形态：单行横滑+次级桌面控件隐藏。
+   - nowrap+overflow-x:auto：一行滑完，不挤占会话区
+   - 隐藏项保留桌面端一切：沙盒/目标是低频策略开关，KB 钮与项目钮功能在「项目」
+     select 与任务面板可达，模型刷新是运维动作——移动端全免
+   - 触屏 tap target 补偿：chip 行高抬到 30px（原来 22-24px 指尖难命中）
+   - 滚动条隐藏但保留滑动语义：移动用户惯性即发现 */
+@media (max-width: 640px) {
+    .ac-topbar {
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding: 8px 10px !important;
+        padding-left: 52px !important;
+        align-items: center;
+    }
+    .ac-topbar::-webkit-scrollbar { display: none; }
+    /* 控件不缩水：flex 项默认 shrink 会把 select 压成牙签 */
+    .ac-topbar > * { flex: 0 0 auto !important; }
+    /* 桌面密度次级件移动端全免 */
+    .ac-topbar #agentSandboxChip,
+    .ac-topbar #agentGoalChip,
+    .ac-topbar #agentKbBtn,
+    .ac-topbar #agentProjectBtn,
+    .ac-topbar #agentModelRefresh {
+        display: none !important;
+    }
+    /* tap target 补偿：档片与按钮行高抬到指尖可命中区间 */
+    .ac-topbar .ac-tier-chip,
+    .ac-topbar .ac-tasks-btn,
+    .ac-topbar .ac-mode-chip {
+        padding-top: 5px !important;
+        padding-bottom: 5px !important;
+        font-size: 12px !important;
+    }
+    .ac-topbar .ac-select {
+        font-size: 12px !important;
+        max-width: 150px;
+    }
+    /* 会话 badge 在窄屏是噪音（sid 对移动用户零意义） */
+    .ac-topbar .ac-badge { display: none !important; }
+    /* 模式 label 在窄屏再收紧（「自动·专家科学模式」130px 仍太宽） */
+    .ac-topbar #agentWorkModeLabel { max-width: 84px; }
+}
+
+/* ==================== 输入区 placeholder 强化 ==================== */
+.ac-composer textarea::placeholder {
+    color: var(--ac-text-3);
+    opacity: 0.7;
+}
+
+/* ==================== BUG-270 触屏输入缩放陷阱补偿（chat 侧）====================
+   实证（2026-12-02 R157）：composer textarea 14.5px、ac-select 12px、
+   ac-session-filter 12px——iOS Safari/WebKit 聚焦 <16px 输入自动缩放页面
+   且失焦不回缩，聊天 composer 是全域最高频输入。粗指针闸内抬 16px，
+   桌面零影响；与 foundation.css 全域层同法但覆盖 chat 自有类（.w-input 不涉及）。 */
+@media (pointer: coarse) {
+    .ac-composer textarea,
+    .ac-topbar .ac-select,
+    .ac-session-filter,
+    .ac-side input,
+    .ac-side select {
+        font-size: 16px !important;
+    }
+}
+
+/* ==================== 任务面板分组标题（如果 JS 注入分组容器）==================== */
+.ac-tasks-group-label {
+    padding: 6px 8px 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--ac-text-3);
+    text-transform: uppercase;
+}
+.ac-task.ac-task-patrol {
+    opacity: 0.55;
+}
+.ac-task.ac-task-patrol:hover {
+    opacity: 1;
+}
+
+/* ==================== BUG-268 移动端 tap target 补偿 ==================== */
+/* 实证（2026-12-02 R155）：390 实测发送钮 34×34、上传/语音钮 30×30、审批卡
+   三钮高 32px——均低于移动端 44px（Apple HIG）/48px（Material）指尖可达性
+   下限，触屏误触率结构性偏高。补偿策略：
+   - 发送/停止钮 34→40px：composer 底部有 padding 余量，40px 不挤压布局；
+     不到 44 是全宽输入区的空间折衷（44 会撑高 composer 整体 8px+）
+   - icon-btn 30→36px：上传/语音低频但误触成本高（语音误触进入录音态）
+   - 审批卡三钮 padding 6px→9px 纵向：审批是高危决策点，误批/误拒代价
+     远高于装饰密度损失；桌面端零影响（media 闸内） */
+@media (max-width: 640px) {
+    .ac-composer .ac-send,
+    .ac-composer .ac-stop {
+        width: 40px !important;
+        height: 40px !important;
+    }
+    .ac-composer .ac-icon-btn {
+        width: 36px !important;
+        height: 36px !important;
+    }
+    .ac-approval-actions button {
+        padding-top: 9px !important;
+        padding-bottom: 9px !important;
+        font-size: 13px !important;
+    }
+    /* BUG-276：选择卡触屏残余面（R162 实测 390 选项钮 32px 破 36px 指尖下限）。
+       - .ac-choice-opt padding 6→9px 纵向：点选是高频交互，误触即误答（单题卡
+         点即提交，误触代价高于审批卡）；
+       - .ac-choice-submit 同步补偿保持视觉对齐；
+       - .ac-choice-custom 字号 12.5→16px：BUG-270 iOS 缩放陷阱残余面——卡片内
+         输入是唯一逃过 composer/ac-select 闸的文本输入，聚焦触发整页缩放。 */
+    .ac-choice-opt {
+        padding-top: 9px !important;
+        padding-bottom: 9px !important;
+        font-size: 13.5px !important;
+    }
+    .ac-choice-submit {
+        padding-top: 9px !important;
+        padding-bottom: 9px !important;
+    }
+    .ac-choice-custom {
+        font-size: 16px !important;
+        padding-top: 9px !important;
+        padding-bottom: 9px !important;
+    }
+}
+
+/* ==================== BUG-298 机器工件折叠块（R179） ==================== */
+/* 【交接背景】【节点阻塞】契约工件收进 details——降噪为次级信息：
+   浅底细边框+小一号 summary，展开后正文仍保真排版但不与人工正文抢视觉。
+   用户深链 flow 会话时默认只见一行标签，点按才展开机器内部措辞。 */
+.ac-artifact {
+    border: 1px dashed var(--ac-border-soft);
+    border-radius: 8px;
+    background: var(--ac-bg-input);
+    margin: 6px 0;
+    overflow: hidden;
+}
+.ac-artifact > summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--ac-text-3);
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.ac-artifact > summary::-webkit-details-marker {
+    display: none;
+}
+.ac-artifact > summary::before {
+    content: '▸';
+    display: inline-block;
+    transition: transform 0.15s ease;
+    font-size: 10px;
+}
+.ac-artifact[open] > summary::before {
+    transform: rotate(90deg);
+}
+.ac-artifact > summary:hover {
+    color: var(--ac-text-2);
+    background: var(--ac-bg-hover);
+}
+.ac-artifact .ac-artifact-body {
+    padding: 4px 12px 10px;
+    border-top: 1px dashed var(--ac-border-soft);
+    font-size: 12.5px;
+    color: var(--ac-text-2);
+}
+.ac-artifact .ac-artifact-body > *:first-child {
+    margin-top: 4px;
+}

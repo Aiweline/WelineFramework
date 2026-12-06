@@ -324,9 +324,9 @@ $modelPresetsJson = $this->getData('modelPresetsJson') ?: '[]';
                             <div class="w-field__control">
                                 <span class="w-field__addon">$</span>
                                 <input type="number" class="w-input" id="token_price_input" name="token_price_input" value="<?= $isEdit ? $model->getTokenPriceInput() : '0.000000' ?>" step="0.000001" min="0" placeholder="0.000000">
-                                <span class="w-field__addon">/1K tokens</span>
+                                <span class="w-field__addon">/1M tokens</span>
                             </div>
-                            <small class="w-field__hint w-text" data-tone="muted"><?= __('每1000个输入token的价格') ?></small>
+                            <small class="w-field__hint w-text" data-tone="muted"><?= __('每百万个输入token的价格') ?></small>
                         </div>
                     </div>
                     
@@ -338,9 +338,9 @@ $modelPresetsJson = $this->getData('modelPresetsJson') ?: '[]';
                             <div class="w-field__control">
                                 <span class="w-field__addon">$</span>
                                 <input type="number" class="w-input" id="token_price_output" name="token_price_output" value="<?= $isEdit ? $model->getTokenPriceOutput() : '0.000000' ?>" step="0.000001" min="0" placeholder="0.000000">
-                                <span class="w-field__addon">/1K tokens</span>
+                                <span class="w-field__addon">/1M tokens</span>
                             </div>
-                            <small class="w-field__hint w-text" data-tone="muted"><?= __('每1000个输出token的价格') ?></small>
+                            <small class="w-field__hint w-text" data-tone="muted"><?= __('每百万个输出token的价格') ?></small>
                         </div>
                     </div>
                 </div>

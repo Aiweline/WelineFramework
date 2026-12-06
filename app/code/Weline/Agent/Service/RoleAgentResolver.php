@@ -38,7 +38,13 @@ final class RoleAgentResolver
         // 1) leader（显式 agent_code > 约定 role_{code}）
         $leaderCode = $this->leaderAgentCode($role);
         if ($leaderCode !== '') {
-            $agents[] = $this->makeItem($leaderCode, $roleId, self::SOURCE_LEADER, true);
+            $leaderItem = $this->makeItem($leaderCode, $roleId, self::SOURCE_LEADER, true);
+            // catalog 未命中时 label 退回机器码（role_xinglan_tester），@树叶子上用户看到的是
+            // 电线而非人话——牵头实例用「角色名·牵头」展示（2026-11-26 PM 验收实例名粘连项）
+            if (empty($leaderItem['catalog_hit'])) {
+                $leaderItem['label'] = (string)$role->getData(AgentRole::schema_fields_NAME) . '·牵头';
+            }
+            $agents[] = $leaderItem;
             $seen[$leaderCode] = true;
         }
 

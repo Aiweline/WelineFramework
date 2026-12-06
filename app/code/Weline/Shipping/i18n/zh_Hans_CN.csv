@@ -203,6 +203,8 @@ grid,网格
 取件,取件
 到达,到达
 派送,派送
+收货地址,收货地址
+发货地址,发货地址
 发货地址加载失败，请稍后重试,发货地址加载失败，请稍后重试
 收货地址加载失败，请稍后重试,收货地址加载失败，请稍后重试
 中国,中国
@@ -216,9 +218,7 @@ grid,网格
 请输入联系人,请输入联系人
 请输入联系电话,请输入联系电话
 收货人,收货人
-收货地址,收货地址
 联系人,联系人
-发货地址,发货地址
 选择收货地址,选择收货地址
 名,名
 姓,姓
@@ -774,13 +774,97 @@ API配置信息，JSON格式,API配置信息，JSON格式
 "Shipping 孤儿运单取消重试","Shipping 孤儿运单取消重试"
 "履约账本失败后的 cancelShipment 孤儿补偿队列","履约账本失败后的 cancelShipment 孤儿补偿队列"
 "孤儿运单处理：done=%{1} dead=%{2} processed=%{3}","孤儿运单处理：done=%{1} dead=%{2} processed=%{3}"
-收起悬浮,收起悬浮
-展开悬浮,展开悬浮
-七、汉服尺码与试穿建议,七、汉服尺码与试穿建议
-运费,运费
+问答,问答
+尺码,尺码
+US,US
+EU,EU
+胸围,胸围
+腰围,腰围
+臀围,臀围
+身高,身高
+下摆,下摆
+"胸围 Bust","胸围 Bust"
+在胸部最丰满处水平围一圈，软尺贴身不勒。,在胸部最丰满处水平围一圈，软尺贴身不勒。
+"腰围 Waist","腰围 Waist"
+在自然腰线（通常在髋骨上方最细处）水平围一圈。,在自然腰线（通常在髋骨上方最细处）水平围一圈。
+"臀围 Hip","臀围 Hip"
+在臀部与胯部最丰满处水平围一圈。,在臀部与胯部最丰满处水平围一圈。
+"身高 Height","身高 Height"
+赤脚靠墙直立测量；有助于选择袖长与裙长。,赤脚靠墙直立测量；有助于选择袖长与裙长。
+"襦裙 Ruqun","襦裙 Ruqun"
+"魏晋 Wei Jin","魏晋 Wei Jin"
+"唐制 Tang","唐制 Tang"
+"明制 Ming","明制 Ming"
+"马面 Mamian","马面 Mamian"
+"大码 Plus","大码 Plus"
+"贴合 Close","贴合 Close"
+领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,领口干净、垂感柔和而无余布。适合宋花克制与明制领型。
+"从容 Relaxed","从容 Relaxed"
+魏晋层叠与园中缓步建议大一码。首次穿着推荐。,魏晋层叠与园中缓步建议大一码。首次穿着推荐。
+"包容 Inclusive","包容 Inclusive"
+大码区间沿用同一形制语法——比例，而非强行拉伸。,大码区间沿用同一形制语法——比例，而非强行拉伸。
+"Fit · 尺码","Fit · 尺码"
+"Size Guide","Size Guide"
+"量体 · 形制 · 从容入袖","量体 · 形制 · 从容入袖"
+量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。
+"How to measure","How to measure"
+"Ruqun & Sets · CM","Ruqun & Sets · CM"
+形制尺码表,形制尺码表
+襦裙厘米尺码表,襦裙厘米尺码表
+"Ruqun & Sets · Inches","Ruqun & Sets · Inches"
+襦裙英寸尺码表,襦裙英寸尺码表
+Size,Size
+"Bust (in)","Bust (in)"
+"Waist (in)","Waist (in)"
+"Hip (in)","Hip (in)"
+"Height (in)","Height (in)"
+"Hem (in)","Hem (in)"
+"Tip ·","Tip ·"
+介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。
+"Fit by form","Fit by form"
+形制选码表,形制选码表
+Form,Form
+"Size by","Size by"
+"Between sizes","Between sizes"
+"Note ·","Note ·"
+"Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22.","Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22."
+"Fit Philosophy","Fit Philosophy"
+"Still unsure?","Still unsure?"
+留言身高、胸围、腰围——下单前我们会帮你建议尺码。,留言身高、胸围、腰围——下单前我们会帮你建议尺码。
+"Or browse hanfu by form →","Or browse hanfu by form →"
+"Ask Fit Advice →","Ask Fit Advice →"
+"How to measure for a hanfu size","How to measure for a hanfu size"
+推荐产品,推荐产品
+"Search results","Search results"
+"Search · 检索","Search · 检索"
+寻衣,寻衣
+Search…,Search…
+搜索筛选,搜索筛选
+迷你购物车,迷你购物车
+注册,注册
+登录页工具,登录页工具
+登录,登录
+"Ships in 7–12 days worldwide · estimated arrival shown at checkout","Ships in 7–12 days worldwide · estimated arrival shown at checkout"
+"Size Education","Size Education"
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"30-day easy returns","30-day easy returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
 尺码指南,尺码指南
 旅行攻略,旅行攻略
 指南,指南
+七、汉服尺码与试穿建议,七、汉服尺码与试穿建议
+7×24,7×24
+个人中心,个人中心
+全部商品,全部商品
+浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
+收起悬浮,收起悬浮
+展开悬浮,展开悬浮
+运费,运费
 China,China
 搜索商品、分类与关键词...,搜索商品、分类与关键词...
 发货记录,发货记录

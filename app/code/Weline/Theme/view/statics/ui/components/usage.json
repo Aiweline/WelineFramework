@@ -17,15 +17,15 @@
             "surface"
         ]
     },
-    "files": 1179,
+    "files": 1183,
     "components": {
-        "button": 4795,
-        "field": 13011,
+        "button": 5362,
+        "field": 13714,
         "selection": 4800,
         "navigation": 4129,
         "surface": 4785,
         "feedback": 2914
     },
-    "components_total_bytes": 34434,
-    "generated_at": "2026-11-23T16:46:52+00:00"
+    "components_total_bytes": 35704,
+    "generated_at": "2026-12-05T02:34:53+08:00"
 }

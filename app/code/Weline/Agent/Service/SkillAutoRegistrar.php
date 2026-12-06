@@ -95,7 +95,26 @@ class SkillAutoRegistrar
             $skill->setData(AgentSkill::schema_fields_MODULE, $module);
         }
         $skill->setData(AgentSkill::schema_fields_IS_ACTIVE, 1);
-        $skill->setData(AgentSkill::schema_fields_PERMISSION_REQUIRED, $attr->permissionRequired ? 1 : 0);
+        // 权限需求写实数组（2026-12-01 安全洞修复）：属性 permissionRequired 是布尔
+        // 标记，旧实现把 1/0 直接写进 permission_required JSON 列——json_decode('1')=1
+        // 非数组 → AgentSkill::getPermissionRequired() 恒空 → 属性注册的技能权限校验
+        // 恒放行（零 enforcement）。真值来源是类实例的 getPermissionRequired()——
+        // 与 validate/canEverUse 消费端同口径。无法实例化时按属性布尔降级：
+        // true 给 [<code>] 占位（fail-closed 宁可误判也不放行），false 给空数组。
+        $permissionRequired = [];
+        try {
+            $ctor = (new \ReflectionClass($class))->getConstructor();
+            if ($ctor === null || $ctor->getNumberOfRequiredParameters() === 0) {
+                /** @var SkillInterface $instance */
+                $instance = new $class();
+                $permissionRequired = array_values(array_filter(array_map('strval', $instance->getPermissionRequired())));
+            } else {
+                $permissionRequired = $attr->permissionRequired ? [$attr->code] : [];
+            }
+        } catch (\Throwable) {
+            $permissionRequired = $attr->permissionRequired ? [$attr->code] : [];
+        }
+        $skill->setData(AgentSkill::schema_fields_PERMISSION_REQUIRED, json_encode($permissionRequired, JSON_UNESCAPED_UNICODE));
         $skill->setData(AgentSkill::schema_fields_IS_DANGEROUS, $attr->isDangerous ? 1 : 0);
         $skill->setData(AgentSkill::schema_fields_REQUIRES_CONFIRMATION, $attr->requiresConfirmation ? 1 : 0);
         $skill->setData('updated_at', $now);

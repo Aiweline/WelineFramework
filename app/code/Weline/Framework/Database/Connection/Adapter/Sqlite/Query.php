@@ -66,8 +66,14 @@ abstract class Query extends \Weline\Framework\Database\Connection\Api\Sql\Query
         // 使用正则表达式拆分SQL语句
         $statements = preg_split($pattern, $sql);
 
+        // 超大语句（如含 MB 级 JSON 字段的 INSERT）会触发 PCRE JIT 栈溢出，
+        // preg_split 返回 false；此时按单条语句处理，交给 PDO/驱动判定合法性
+        if ($statements === false) {
+            return [$sql];
+        }
+
         // 去除每个语句的前后空格
-        $statements = $statements ? array_map('trim', $statements) : [];
+        $statements = array_map('trim', $statements);
 
         // 过滤掉空语句
         return array_filter($statements);
@@ -273,7 +279,14 @@ abstract class Query extends \Weline\Framework\Database\Connection\Api\Sql\Query
                 break;
             case 'delete':
             case 'update':
-                $result = (bool)$data;
+                // UPDATE/DELETE 无 RETURNING 时 fetchAll 为空数组，(bool)[] 恒为 false；
+                // 与 QueryAst 一致改用 PDOStatement::rowCount() 判断受影响行数
+                if (is_array($data) && $data === []) {
+                    $rowCount = $this->PDOStatement ? $this->PDOStatement->rowCount() : 0;
+                    $result = $rowCount > 0;
+                } else {
+                    $result = (bool)$data;
+                }
                 break;
             default:
                 // fetch_type 仍为空时返回安全值，避免链式 insert()->fetch() 在部分环境下中断升级

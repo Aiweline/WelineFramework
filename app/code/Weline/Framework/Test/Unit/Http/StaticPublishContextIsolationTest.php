@@ -95,4 +95,39 @@ final class StaticPublishContextIsolationTest extends TestCore
             MaintenanceStaticPage::resolveLang('/product/huazhaoji-52a94d59-teaab-s7ca5')
         );
     }
+
+    /**
+     * D-FW-15（2026-11-28）：WelineEnv::getLangLocal() 必须与 getLang() 同口径
+     * 优先消费 request language override。
+     *
+     * 缺陷实证：404 静态渲染链在隔离 Context 里 setRequestLanguageOverride 后
+     * resetWelineVars 把 route.language 重置为 zh，getLangLocal 读 route.language
+     * → Parser 词典区键与 Template data-local 是中文，而 getLang（认覆盖）驱动的
+     * data-lang/WidgetI18n 是目标语言——同一份文档两个 locale。
+     */
+    public function testLangLocalHonorsRequestLanguageOverrideOverRouteLanguage(): void
+    {
+        $context = Context::current();
+        $context->set('route.language', 'zh_Hans_CN');
+        State::resetLangLocalCache();
+
+        State::setRequestLanguageOverride('fr_FR');
+        try {
+            self::assertSame(
+                'fr_FR',
+                \Weline\Framework\Env\WelineEnv::getLangLocal(),
+                'override must win over route.language for the display locale'
+            );
+        } finally {
+            State::setRequestLanguageOverride('');
+            State::resetLangLocalCache();
+        }
+
+        // 无覆盖时 route.language 仍然是权威（防过度修正回归）。
+        $context->set('route.language', 'zh_Hans_CN');
+        State::resetLangLocalCache();
+        self::assertSame('zh_Hans_CN', \Weline\Framework\Env\WelineEnv::getLangLocal());
+        $context->remove('route.language');
+        State::resetLangLocalCache();
+    }
 }

@@ -16,7 +16,7 @@ id属性不能为空,"The id attribute cannot be empty"
 点击选择货币（可多选）,"Click to select currencies (multiple selection allowed)"
 点击选择货币,"Click to select a currency"
 搜索货币代码、名称或符号,"Search currency code, name or symbol"
-拖动排序,拖动排序
+拖动排序,"Drag to reorder"
 清空选择,"Clear selection"
 "Currency ResourceChange Observer 只接受 v1 契约","Currency ResourceChange Observer only accepts v1 contracts"
 自动汇率,"Automatic rates"
@@ -251,31 +251,31 @@ API返回数据格式错误,"API return data format error"
 "API返回错误状态码: %{1}","API returned error status code: %{1}"
 "API返回数据解析失败: %{1}","API response data parsing failed: %{1}"
 "API请求失败，已重试 %{1} 次: %{2}","API request failed, retried %{1} times: %{2}"
-搜索货币,搜索货币
 "货币 %{1} 的 API 汇率无效: %{2}","Invalid API exchange rate for currency %{1}: %{2}"
 "新汇率 = 旧汇率 ÷ 新基准币在旧基准下的汇率","New rate = old rate ÷ rate of the new base currency under the old base"
 "新基准货币的 API 汇率无效","API rate for the new base currency is invalid"
 "无法获取新基准货币的汇率: %{1}","Unable to get exchange rate for new base currency: %{1}"
 新基准货币的汇率无效，无法重新计算,"New base currency exchange rate is invalid, cannot recalculate"
 货币汇率无效,"Currency exchange rate is invalid"
+搜索货币,"Search Currency"
 "当前基准货币为 %{1}。","The current base currency is %{1}."
 汇率来源模式：%{1}。,"Exchange-rate mode: %{1}."
 符号：%{1},"Symbol: %{1}"
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
-确认,确认
-"缺少 data-provider / data-operation","缺少 data-provider / data-operation"
-删除成功,删除成功
-删除失败,删除失败
-删除请求失败,删除请求失败
-确认删除吗？,确认删除吗？
-迷你购物车,迷你购物车
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
-小计,小计
+确认,Confirm
+"缺少 data-provider / data-operation","missing data-provider/data-operation"
+删除成功,"Deletion successful"
+删除失败,"Deletion failed"
+删除请求失败,"Delete request failed"
+确认删除吗？,"Confirm deletion?"
+迷你购物车,"Mini cart"
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
+小计,Subtotal
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
-去结算,去结算
-查看购物车,查看购物车
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
+去结算,"Proceed to Checkout"
+查看购物车,"View cart"
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
 查看本站支持的结算货币、基准币与汇率政策说明。,"View supported storefront currencies, the base currency, and exchange-rate policy."
 "共 %{1} 个货币，其中 %{2} 个将纠正写入。确认前不会修改数据库。","%{1} currencies in total, %{2} will be corrected and written. The database is not modified before confirmation."
 配置保存失败,"Configuration save failed"

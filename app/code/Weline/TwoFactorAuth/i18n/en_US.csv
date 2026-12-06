@@ -155,17 +155,17 @@ URI:,URI:
 选择导出格式,"Select export format"
 错误,Error
 验证码尚未生成，请稍候...,"Verification code not yet generated, please wait..."
-验证器应用未部署,验证器应用未部署
-请运行部署命令：,请运行部署命令：
+验证器应用未部署,"Validator app not deployed"
+请运行部署命令：,"Please run the deploy command:"
 总账户数,"Total Accounts"
 TOTP账户,"TOTP Accounts"
 活跃用户,"Active Users"
 安全状态,"Security Status"
-正常,正常
+正常,Normal
 验证器账户列表,"Authenticator Account List"
 打开前端管理,"Open Frontend Management"
 暂无账户数据,"No account data"
-"用户启用 TOTP 验证器后，账户会显示在这里。","用户启用 TOTP 验证器后，账户会显示在这里。"
+"用户启用 TOTP 验证器后，账户会显示在这里。","After a user enables a TOTP authenticator, the account will appear here."
 密钥,"Secret Key"
 创建时间,"creation time"
 算法,Algorithm

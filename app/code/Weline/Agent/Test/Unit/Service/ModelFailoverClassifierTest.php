@@ -70,6 +70,44 @@ final class ModelFailoverClassifierTest extends TestCase
         }
     }
 
+    /**
+     * BUG-211（2026-12-01 R97）：中文界面下 provider 超时错误本地化，
+     * 英文 'timeout' 词表失配致 failover 级联从未生效——72h 失败聚类
+     * 4/10 完工汇报 480s 超时直接判死实证。词表必须与真实产出对齐。
+     */
+    public function testChineseTimeoutErrorsEligible(): void
+    {
+        foreach ([
+            'AI请求超时（已设置超时时间为 480 秒）。这可能是因为：1) 网络连接较慢；2) AI服务响应较慢；3) 请求内容较复杂。建议：1) 检查网络连接；2) 尝试增加超时时间设置；3) 简化请求内容；4) 稍后重试。',
+            'AI请求超时。这可能是因为：1) 网络连接较慢',
+            'API调用失败（已重试3次，URL: http://127.0.0.1:3425/v1/chat/completions）: AI请求超时（已设置超时时间为 480 秒）',
+            '连接失败: curl 7',
+            '无法连接本机服务',
+        ] as $msg) {
+            $this->assertTrue(
+                ModelFailoverClassifier::isFailoverEligible(new \RuntimeException($msg)),
+                "中文超时/连接错误应判定可降级: " . mb_substr($msg, 0, 40)
+            );
+        }
+    }
+
+    /**
+     * 反向护栏：参数/模型错不 failover（中文错误泛化不得误吞）。
+     */
+    public function testChineseNonConnErrorsNotEligible(): void
+    {
+        foreach ([
+            '模型不存在',
+            '请求参数错误',
+            '上下文长度超出限制',
+        ] as $msg) {
+            $this->assertFalse(
+                ModelFailoverClassifier::isFailoverEligible(new \RuntimeException($msg)),
+                "不应判定可降级: {$msg}"
+            );
+        }
+    }
+
     public function testParamErrorsNotEligible(): void
     {
         foreach ([
@@ -112,6 +150,40 @@ final class ModelFailoverClassifierTest extends TestCase
             $this->assertFalse(
                 ModelFailoverClassifier::isCtxOverflow(new \RuntimeException($msg)),
                 "不应判定上下文超限: {$msg}"
+            );
+        }
+    }
+
+    /**
+     * BUG-234（2026-12-01 R124）：empty_budget 必须保有 failover 资格——
+     * 本模型推理烧干 max_tokens 无救，但换模型（尤其链上非推理模型）正是出路。
+     */
+    public function testEmptyBudgetIsFailoverEligible(): void
+    {
+        $msg = 'empty_budget: provider returned HTTP success with empty content and zero tool calls'
+            . ' (model: cline/nvidia/nemotron-3-ultra-550b-a55b:free, finish=length, reasoning_len=4102, max_tokens=4096)';
+        $this->assertTrue(
+            ModelFailoverClassifier::isFailoverEligible(new \RuntimeException($msg)),
+            '预算烧干型必须保有 failover 资格（换模型是唯一出路）'
+        );
+    }
+
+    /**
+     * BUG-300（2026-12-02 R181）：上游会话续签/拒签族（sign-in）必须可降级——
+     * 单上游粘性故障不传染链上其他上游。sess2714 实证：glm 烧穿 failover 到
+     * grok 撞 sign-in 后 hop=1 即弃，链上四个健康位置从未被走过（6 例生产死亡）。
+     * 注意 grok 变体无 401 字样，workbuddy 变体 "(401)" 括号紧贴不匹配 ' 401 '，
+     * 必须靠 sign-in/signin 词命中。
+     */
+    public function testSignInErrorsEligible(): void
+    {
+        foreach ([
+            'AI生成失败（供应商：magpie，模型：Grok 4.7 (grok/grok-4.7)）：API调用失败（已重试3次，URL: http://127.0.0.1:3425/v1/chat/completions）: API返回错误: Grok: Grok Build couldn\'t renew the sign-in (grok models ran and left the same to',
+            'API返回错误: WorkBuddy: WorkBuddy refused this account\'s sign-in (401); it refused the refresh',
+        ] as $msg) {
+            $this->assertTrue(
+                ModelFailoverClassifier::isFailoverEligible(new \RuntimeException($msg)),
+                'sign-in 族应判定可降级: ' . mb_substr($msg, 0, 60)
             );
         }
     }

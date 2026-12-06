@@ -40,7 +40,7 @@ class Team extends FrontendController
                 ->limit(500)
                 ->select()->fetchArray();
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询角色清单'))]);
         }
 
         $roles = [];
@@ -57,7 +57,9 @@ class Team extends FrontendController
                 'icon' => (string)($row[AgentRole::schema_fields_ICON] ?? ''),
                 'status' => (string)($row[AgentRole::schema_fields_STATUS] ?? ''),
                 'is_default' => (int)($row[AgentRole::schema_fields_IS_DEFAULT] ?? 0),
+                'is_system' => (int)($row[AgentRole::schema_fields_IS_SYSTEM] ?? 0),
                 'parent_role_id' => (int)($row[AgentRole::schema_fields_PARENT_ROLE_ID] ?? 0),
+                'project_id' => (int)($row[AgentRole::schema_fields_PROJECT_ID] ?? 0),
                 'work_mode' => (string)($row[AgentRole::schema_fields_WORK_MODE] ?? ''),
                 'exec_tier' => (string)($row[AgentRole::schema_fields_EXEC_TIER] ?? ''),
                 'updated_at' => (int)($row[AgentRole::schema_fields_UPDATED_AT] ?? 0),
@@ -76,10 +78,11 @@ class Team extends FrontendController
                 ->limit(200)
                 ->select()->fetchArray();
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询项目清单'))]);
         }
 
-        $stats = $this->collectStats();
+        $statsWarnings = [];
+        $stats = $this->collectStats($statsWarnings);
 
         $projects = [];
         foreach ((array)$projectRows as $row) {
@@ -110,7 +113,7 @@ class Team extends FrontendController
             ];
         }
 
-        return $this->fetchJson(['success' => true, 'data' => ['projects' => $projects]]);
+        return $this->fetchJson(['success' => true, 'data' => ['projects' => $projects, 'warnings' => $statsWarnings]]);
     }
 
     /** 项目明细：项目信息 + 会话/任务/流程列表 */
@@ -118,16 +121,16 @@ class Team extends FrontendController
     {
         $id = (int)$this->request->getParam('id', 0);
         if ($id <= 0) {
-            return $this->fetchJson(['success' => false, 'msg' => 'id required']);
+            return $this->fetchJson(['success' => false, 'msg' => __('项目 ID 无效')]);
         }
 
         try {
             $project = ObjectManager::getInstance(AgentProject::class)->clearData()->load($id);
         } catch (\Throwable $e) {
-            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('查询项目明细'))]);
         }
         if (!$project->getId()) {
-            return $this->fetchJson(['success' => false, 'msg' => 'project not found']);
+            return $this->fetchJson(['success' => false, 'msg' => __('项目不存在')]);
         }
 
         $info = [
@@ -145,6 +148,8 @@ class Team extends FrontendController
             'updated_time' => (int)$project->getData(AgentProject::schema_fields_UPDATED_TIME),
         ];
 
+        // BUG-76：静默空 catch 让「子表死掉」与「项目确实没数据」不可区分，降级为 warnings
+        $warnings = [];
         $sessions = [];
         try {
             $rows = ObjectManager::getInstance(AgentChatSession::class)->reset()
@@ -166,7 +171,10 @@ class Team extends FrontendController
                     'updated_at' => (int)($row[AgentChatSession::schema_fields_UPDATED_AT] ?? 0),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = ($_detail = \Weline\Agent\Service\ExceptionHumanizer::detail($e)) !== ''
+                ? __('会话清单加载失败：') . $_detail
+                : __('会话清单加载失败，请稍后重试');
         }
 
         $tasks = [];
@@ -182,7 +190,10 @@ class Team extends FrontendController
                 }
                 $tasks[] = $this->taskRow($row);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = ($_detail = \Weline\Agent\Service\ExceptionHumanizer::detail($e)) !== ''
+                ? __('任务清单加载失败：') . $_detail
+                : __('任务清单加载失败，请稍后重试');
         }
 
         $flows = [];
@@ -204,7 +215,10 @@ class Team extends FrontendController
                     'updated_time' => (int)($row[AgentFlow::schema_fields_UPDATED_TIME] ?? 0),
                 ];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = ($_detail = \Weline\Agent\Service\ExceptionHumanizer::detail($e)) !== ''
+                ? __('流程清单加载失败：') . $_detail
+                : __('流程清单加载失败，请稍后重试');
         }
 
         return $this->fetchJson([
@@ -214,6 +228,7 @@ class Team extends FrontendController
                 'sessions' => $sessions,
                 'tasks' => $tasks,
                 'flows' => $flows,
+                'warnings' => $warnings,
             ],
         ]);
     }
@@ -221,10 +236,12 @@ class Team extends FrontendController
     /**
      * 按项目分桶统计：会话数 / 任务状态分布 / 流程数 / 最近活跃时间
      *
+     * @param-out array<int,string> $warnings BUG-76：子表查询失败不再空吞
      * @return array<int,array{sessions:int,tasks_total:int,tasks:array<string,int>,flows:int,last_activity:int}>
      */
-    private function collectStats(): array
+    private function collectStats(array &$warnings = []): array
     {
+        $warnings = [];
         $stats = [];
         $bucket = static function &(int $pid) use (&$stats): array {
             if (!isset($stats[$pid])) {
@@ -253,7 +270,10 @@ class Team extends FrontendController
                     $stats[$pid]['last_activity'] = $t;
                 }
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = ($_detail = \Weline\Agent\Service\ExceptionHumanizer::detail($e)) !== ''
+                ? __('会话统计加载失败：') . $_detail
+                : __('会话统计加载失败，请稍后重试');
         }
 
         try {
@@ -277,7 +297,10 @@ class Team extends FrontendController
                     $stats[$pid]['last_activity'] = $t;
                 }
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = ($_detail = \Weline\Agent\Service\ExceptionHumanizer::detail($e)) !== ''
+                ? __('任务统计加载失败：') . $_detail
+                : __('任务统计加载失败，请稍后重试');
         }
 
         try {
@@ -294,7 +317,10 @@ class Team extends FrontendController
                 }
                 $bucket($pid)['flows']++;
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $warnings[] = ($_detail = \Weline\Agent\Service\ExceptionHumanizer::detail($e)) !== ''
+                ? __('流程统计加载失败：') . $_detail
+                : __('流程统计加载失败，请稍后重试');
         }
 
         return $stats;

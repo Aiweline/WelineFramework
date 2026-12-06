@@ -71,6 +71,13 @@
               icon="mdi mdi-brain"
               order="50"/>
 
+        <menu source="Weline_Agent::knowledge"
+              name="knowledge"
+              title="知识库管理"
+              action="*/backend/knowledge/listing"
+              icon="mdi mdi-book-open-variant"
+              order="55"/>
+
         <menu source="Weline_Agent::console"
               name="console"
               title="聊天控制台"

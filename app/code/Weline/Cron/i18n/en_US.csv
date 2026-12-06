@@ -68,7 +68,7 @@ settings,settings
 "查看计划任务 CPU 预算等系统配置","View scheduled task CPU budget and other system configuration"
 "本页嵌入计划任务模块在统一配置中心声明的调度配置（CPU 预算与负载闸门）。任务行自身声明了非 0 的 CPU 个数或百分比时，以任务行为准；本页只是未声明任务的默认值。负载闸门超上限时只跳过自动调度整轮，显式运行不受影响。切换作用范围后按新范围加载。","This page embeds the scheduling configuration (CPU budget and load gate) that the scheduled task module declares in the unified configuration center. When a task row itself declares a non-zero CPU count or percentage, the task row wins; this page only holds the default for tasks that declare nothing. When the load gate is exceeded, only the automatic dispatch round is skipped; explicit runs are unaffected. Switching the scope reloads the values for that scope."
 返回任务列表,"Back to task list"
-在统一配置中心打开,Open in unified config center
+在统一配置中心打开,"Open in unified config center"
 作用范围,Scope
 全部,All
 待执行,"To execute"
@@ -180,14 +180,14 @@ ID,ID
 计划任务子进程无法发布数据库共享锁就绪标记。,"The scheduled-task child could not publish its shared database-lock readiness marker."
 计划任务子进程的本次启动已被调度父进程取消。,"This scheduled-task child launch was cancelled by its dispatcher parent."
 "计划任务子进程未在 %{1} 毫秒内收到调度决定。","The scheduled-task child did not receive a dispatch decision within %{1} milliseconds."
-主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），本轮仅执行豁免白名单（证书/健康/攻击/扫描/GC），其余任务 shed。,"Host load %{1}% exceeds the scheduled task auto-run limit %{2}% (load1=%{3} / %{4} cores); this round only exemption allowlist tasks (certificate/health/attack/scan/GC) will run, and all other tasks are shed."
+"主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），本轮仅执行豁免白名单（证书/健康/攻击/扫描/GC），其余任务 shed。","Host load %{1}% exceeds the scheduled task auto-run limit %{2}% (load1=%{3} / %{4} cores); this round only exemption allowlist tasks (certificate/health/attack/scan/GC) will run, and all other tasks are shed."
 指执行的任务不存在！,"The specified task does not exist!"
 计划任务子进程对应的调度记录不存在。,"The dispatch record for the scheduled-task child does not exist."
 计划任务子进程的任务身份与调度记录不匹配。,"The scheduled-task child identity does not match its dispatch record."
 "【后台手动运行】%{1} 开始执行…","[Manual operation in the background] %{1} starts execution..."
 "【摘要】任务未返回简短摘要（若上方无其它行，可能本轮无待处理项；详情见 var/log）","[Abstract] The task did not return a short summary (if there are no other lines above, there may be no pending items this round; see var/log for details)"
 计划任务子进程执行异常：%{1},"Scheduled-task child execution failed: %{1}"
-负载 shed 模式下本轮无豁免任务需要执行。,"In load shed mode, no exempt tasks need to run this round."
+"负载 shed 模式下本轮无豁免任务需要执行。","In load shed mode, no exempt tasks need to run this round."
 "没有要执行的任务：%{1} , 参数：","No tasks to execute: %{1} , parameters:"
 任务进度：页(%{1}=>%{2})/目(%{3}/%{4}),"Task progress: page(%{1}=>%{2})/target(%{3}/%{4})"
 "计划任务正处于 READY 启动窗口，本次强制执行未抢占当前代次。","The scheduled task is in its READY launch window; this forced run did not take over the active generation."

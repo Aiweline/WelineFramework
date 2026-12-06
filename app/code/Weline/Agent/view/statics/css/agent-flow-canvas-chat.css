@@ -1,0 +1,1178 @@
+/* =========================================================================
+   流程画布页 · 可视化工作台样式（v3.0 · CSS 合一）
+   -------------------------------------------------------------------------
+   范围：节点卡视觉 / 流向分层 / 右侧常驻聊天面板 / 节点观察抽屉。
+   节点卡样式已全部合流到本文件（phtml 只留世界/连线层布局骨架）——
+   历史上 phtml 内联 + 本文件双层定义互相覆盖，是「节点上比较乱」的样式根源。
+   零新色，全部沿用 var(--af-*) token。
+   ========================================================================= */
+
+/* ---------- 通用工具 ---------- */
+[hidden] { display: none !important; }
+
+/* =========================================================================
+   支柱 1 · 节点卡视觉（合一后唯一权威）
+   收起态 = 卡头一行 + 至多一行 live/警示；配置细节归展开态（四组 legend 分隔），
+   执行细节归观察抽屉。已删 DOM：序号浮块/▶■起止角标/旧 status/⚠独立徽标/模型 pill。
+   ========================================================================= */
+
+/* 卡片基座（自 phtml 迁入，唯一权威） */
+.af-nodebox {
+    position: absolute; width: 216px; z-index: 2;
+    background: var(--af-bg-panel); border: 1px solid var(--af-border);
+    border-radius: var(--af-radius); padding: 12px 14px;
+    cursor: grab; user-select: none;
+    box-shadow: 0 2px 10px rgba(0,0,0,.28);
+    transition: border-color .15s, box-shadow .15s;
+}
+.af-nodebox:hover { border-color: #4a4641; }
+.af-nodebox.is-chatbound {
+    border-color: var(--af-accent);
+    box-shadow: 0 0 0 1px var(--af-accent), 0 4px 18px rgba(217,119,87,.25);
+}
+.af-nodebox.is-dragging { cursor: grabbing; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.af-nodebox.is-open { width: 300px; cursor: default; }
+.af-nodebox-head { display: flex; align-items: center; gap: 9px; position: relative; }
+
+/* 标题：flex 行内含 #n 序号灰字前缀 + 正文 */
+.af-nodebox-title {
+    flex: 1; font-size: 13px; font-weight: 600; color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.af-nodebox-idx-inline {
+    color: var(--af-text-3); font-weight: 400; font-size: 11px;
+}
+.af-nodebox .af-nodebox-title {
+    font-size: 13px; font-weight: 600; color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: block;
+    line-height: 1.3;
+}
+
+/* 头像：40×40 圆角方形（emoji 居中） */
+.af-nodebox-avatar {
+    width: 40px; height: 40px; border-radius: 9px;
+    flex: none;
+    background: linear-gradient(135deg, var(--af-accent), #b85c3e);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; line-height: 1;
+    color: #fff; font-weight: 600;
+    overflow: hidden;
+    user-select: none;
+}
+.af-nodebox-avatar-img {
+    width: 100%; height: 100%; object-fit: cover; border-radius: 9px;
+    display: block;
+}
+.af-nodebox-avatar.af-avatar-fallback {
+    font-size: 17px; font-weight: 700;
+}
+
+/* 中央列（标题 + 副标题 + 模型徽章） */
+.af-nodebox-head-main {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: 2px;
+}
+/* 中央触发区（点击开观察抽屉） */
+.af-nodebox-head-trigger {
+    cursor: pointer;
+    border-radius: 6px;
+    margin: -4px -6px; padding: 4px 6px;
+    transition: background .15s;
+    min-width: 0;
+}
+.af-nodebox-head-trigger:hover { background: var(--af-bg-hover); }
+
+/* 标题（沿用既有，但移除 flex 依赖） */
+.af-nodebox .af-nodebox-title {
+    font-size: 13px; font-weight: 600; color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: block;
+    line-height: 1.3;
+}
+/* 副标题（角色名；执行模型已移出卡头 → 副标题 title 悬浮透出） */
+.af-nodebox-subtitle {
+    font-size: 11px; color: var(--af-text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    line-height: 1.3;
+}
+
+/* 卡片操作组（▶运行/💬对话）：hover 显现，focus-visible 兜底——
+   常态不占视觉，需要时触手可及 */
+.af-nodebox-hovops {
+    display: inline-flex; align-items: center; gap: 2px; flex: none;
+    opacity: 0; transition: opacity .15s;
+}
+.af-nodebox:hover .af-nodebox-hovops,
+.af-nodebox-hovops:focus-within { opacity: 1; }
+.af-nodebox-hovops button {
+    border: none; background: transparent; cursor: pointer;
+    font-size: 12px; line-height: 1; padding: 2px 3px; border-radius: 4px;
+    transition: background .15s;
+}
+.af-nodebox-hovops button:hover { background: rgba(217,119,87,.18); }
+.af-nodebox-chatbtn { color: inherit; }
+.af-nodebox-runbtn { color: var(--af-ok); }
+
+/* 卡尾 caret */
+.af-nodebox-caret { color: var(--af-text-3); font-size: 11px; flex: none; }
+
+/* 状态徽章（新） · 卡片右上角浮层：不占卡头行宽，避免与头像/标题/💬/▸ 挤位 */
+.af-nodebox-badge {
+    position: absolute; top: -9px; right: -6px; z-index: 4;
+    font-size: 9.5px; font-weight: 700;
+    padding: 1px 7px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 4px;
+    flex: none; white-space: nowrap;
+    background: var(--af-bg-panel);
+    box-shadow: 0 1px 4px rgba(0,0,0,.35);
+    line-height: 1.5;
+}
+.af-nodebox-badge::before {
+    content: ''; width: 4px; height: 4px; border-radius: 50%;
+    background: currentColor;
+}
+.af-nodebox-badge.st-running {
+    background: rgba(217,178,95,.18); color: var(--af-warn);
+    border: 1px solid rgba(217,178,95,.45);
+    animation: afBadgePulse 1.8s ease-in-out infinite;
+}
+.af-nodebox-badge.st-done {
+    background: rgba(127,185,138,.15); color: var(--af-ok);
+    border: 1px solid rgba(127,185,138,.4);
+}
+.af-nodebox-badge.st-failed {
+    background: rgba(229,115,115,.15); color: var(--af-err);
+    border: 1px solid rgba(229,115,115,.4);
+}
+.af-nodebox-badge.st-blocked {
+    background: rgba(217,119,87,.15); color: var(--af-accent);
+    border: 1px solid rgba(217,119,87,.4);
+}
+.af-nodebox-badge.st-queued {
+    background: rgba(138,132,123,.12); color: var(--af-text-3);
+    border: 1px solid var(--af-border-soft);
+}
+/* fail-fast 未执行：上游失败导致本节点从未创建 node_run——灰斜纹语义区别于空闲/排队 */
+.af-nodebox-badge.st-skipped {
+    background: rgba(138,132,123,.14); color: var(--af-text-3);
+    border: 1px dashed var(--af-border-soft);
+}
+.af-nodebox-badge.st-zz {
+    background: rgba(138,132,123,.1); color: var(--af-text-3);
+    border: 1px dashed var(--af-border-soft);
+}
+.af-nodebox-badge.st-idle {
+    background: rgba(127,185,138,.08); color: var(--af-ok);
+    border: 1px solid rgba(127,185,138,.25);
+    opacity: .8;
+}
+@keyframes afBadgePulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .6; }
+}
+
+/* 卡头与卡身分隔线：仅展开态显示（收起态卡身分已只有一行 live/preview，双线反而割裂） */
+.af-nodebox-head-sep {
+    display: none;
+    margin-top: 8px; padding-top: 8px;
+    border-top: 1px dashed var(--af-border-soft);
+}
+.af-nodebox.is-open .af-nodebox-head-sep { display: block; }
+
+/* 运行直播行（收起态唯一正文行）：单行截断、弱化字号；
+   failed 错误行红色、done ↻n 重试前缀由 JS 文案承担 */
+.af-nodebox-live {
+    margin-top: 5px;
+    font-size: 10px; line-height: 1.4;
+    color: var(--af-text-3);
+    display: block;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    opacity: .85;
+}
+.af-nodebox-live.st-running { color: var(--af-warn); }
+.af-nodebox-live.st-done { color: var(--af-ok); }
+.af-nodebox-live.st-failed { color: var(--af-err); opacity: 1; }
+
+/* 警示行（需输入/未配置子流程/未绑定角色）：warning 语义橙黄 */
+.af-nodebox-preview {
+    margin-top: 6px;
+    font-size: 11px; color: var(--af-warn); line-height: 1.45;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* live 行存在时隐藏警示 preview：运行时状态优先，避免双行噪音 */
+.af-nodebox.has-live .af-nodebox-preview { display: none; }
+
+/* is-live-running：保留边框高亮，去除脉动动画（动画转移到 badge） */
+.af-nodebox.is-live-running {
+    border-color: var(--af-warn);
+    box-shadow: 0 0 0 1px var(--af-warn), 0 2px 14px rgba(0,0,0,.32);
+    animation: none;
+}
+
+/* =========================================================================
+   展开态表单（自 phtml 迁入，唯一权威） + 四组 legend 分隔标题
+   ========================================================================= */
+.af-nodebox-legend {
+    margin: 12px 0 2px; padding-top: 8px;
+    border-top: 1px dashed var(--af-border-soft);
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    color: var(--af-text-3);
+}
+.af-nodebox .af-field { margin: 10px 0 0; text-align: left; cursor: auto; }
+.af-nodebox .af-field label {
+    display: block; font-size: 11px; color: var(--af-text-3); margin-bottom: 5px;
+}
+.af-nodebox select, .af-nodebox textarea, .af-nodebox input[type=text], .af-nodebox input[type=number] {
+    width: 100%; background: var(--af-bg-input); border: 1px solid var(--af-border-soft);
+    border-radius: var(--af-radius-sm); color: var(--af-text);
+    font: 12.5px var(--af-font); padding: 8px 10px; outline: none;
+}
+.af-nodebox select:focus, .af-nodebox textarea:focus,
+.af-nodebox input[type=text]:focus, .af-nodebox input[type=number]:focus { border-color: var(--af-border); }
+.af-nodebox input[type=number] { width: 110px; }
+.af-nodebox textarea { min-height: 56px; resize: vertical; font-size: 12px; line-height: 1.6; }
+.af-node-sub { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.af-import-btn {
+    font-size: 11px; padding: 3px 9px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--af-border-soft); background: transparent; color: var(--af-text-2);
+}
+.af-import-btn:hover { border-color: var(--af-border); color: var(--af-text); }
+.af-node-hint { font-size: 10.5px; color: var(--af-text-3); }
+.af-node-ops { display: flex; gap: 6px; margin-top: 10px; }
+.af-node-ops button {
+    flex: 1; font-size: 11px; padding: 5px 0; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--af-border-soft); background: transparent; color: var(--af-text-2);
+}
+.af-node-ops button:hover:not(:disabled) { border-color: var(--af-border); color: var(--af-text); }
+.af-node-ops button:disabled { opacity: .3; cursor: default; }
+.af-node-del { color: var(--af-err) !important; }
+
+/* 画布添加节点 FAB + 工具栏按钮（自 phtml 迁入） */
+.af-add-fab {
+    position: absolute; z-index: 3; width: 34px; height: 34px; border-radius: 50%;
+    border: 1.5px dashed var(--af-border); background: var(--af-bg-panel);
+    color: var(--af-text-2); font-size: 17px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color .15s, color .15s, background .15s;
+}
+.af-add-fab:hover { border-color: var(--af-accent); color: var(--af-accent); background: var(--af-accent-soft); }
+.af-arrange-btn {
+    font-size: 11.5px; padding: 5px 11px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--af-border-soft); background: transparent; color: var(--af-text-2);
+    white-space: nowrap;
+}
+.af-arrange-btn:hover { border-color: var(--af-border); color: var(--af-text); }
+
+/* =========================================================================
+   观察抽屉 · 执行 tab 分组 + 异常 tab 时间线（v3.0 新增）
+   ========================================================================= */
+.af-exec-group {
+    margin-bottom: 10px;
+    border: 1px solid var(--af-border-soft); border-radius: 10px;
+    overflow: hidden;
+}
+.af-exec-group-head {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 10px;
+    background: var(--af-bg-hover);
+    border-bottom: 1px solid var(--af-border-soft);
+    font-size: 11.5px;
+}
+.af-exec-group-icon { flex: none; font-size: 11px; }
+.af-exec-group-icon.st-done { color: var(--af-ok); }
+.af-exec-group-icon.st-failed { color: var(--af-err); }
+.af-exec-group-icon.st-running { color: var(--af-warn); }
+.af-exec-group-title {
+    color: var(--af-text-2); font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.af-exec-sessions-head {
+    margin: 12px 0 6px;
+    border: none; border-bottom: 1px dashed var(--af-border-soft);
+    background: transparent; padding: 2px 2px 6px;
+}
+.af-exec-row {
+    padding: 7px 10px;
+    border-bottom: 1px dashed var(--af-border-soft);
+    font-size: 12px; cursor: pointer;
+    transition: background .12s;
+}
+.af-exec-row:last-child { border-bottom: none; }
+.af-exec-row:hover { background: var(--af-bg-hover); }
+.af-exec-row-text {
+    color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: block;
+}
+.af-exec-row.st-failed .af-exec-row-text { color: var(--af-err); }
+.af-exec-row .af-inspect-item-meta { margin-top: 2px; }
+.af-inspect-transcript.is-error { color: var(--af-err); white-space: pre-wrap; }
+
+/* 异常 tab 条目 */
+.af-err-row .af-exec-row-text { white-space: normal; word-break: break-word; }
+.af-err-row.k-node_failed .af-exec-row-text,
+.af-err-row.k-llm_failover .af-exec-row-text { color: var(--af-err); }
+.af-err-row.k-node_retry .af-exec-row-text,
+.af-err-row.k-llm_retry .af-exec-row-text { color: var(--af-warn); }
+.af-err-detail {
+    margin-top: 7px; padding-top: 7px;
+    border-top: 1px dashed var(--af-border-soft);
+    font-size: 11.5px;
+}
+.af-err-detail-lines {
+    color: var(--af-text-2);
+    white-space: pre-wrap; word-break: break-word;
+    line-height: 1.55; max-height: 180px; overflow-y: auto;
+    user-select: text; cursor: text;
+}
+.af-err-chain { margin-top: 8px; }
+.af-err-chain-title {
+    font-size: 10.5px; font-weight: 700; color: var(--af-text-3); margin-bottom: 3px;
+}
+.af-err-chain-row {
+    font-size: 11px; color: var(--af-text-3); line-height: 1.6;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* =========================================================================
+   支柱 2 · 流向分层升级
+   ========================================================================= */
+
+/* 布局模式切换器 */
+.af-layout-mode {
+    display: inline-flex; gap: 2px;
+    border: 1px solid var(--af-border); border-radius: 999px;
+    padding: 2px; background: var(--af-bg-input);
+}
+.af-layout-mode-btn {
+    font-size: 11.5px; padding: 4px 12px; border: none;
+    border-radius: 999px; background: transparent;
+    color: var(--af-text-3); cursor: pointer;
+    transition: background .15s, color .15s;
+    white-space: nowrap;
+    font-family: inherit;
+}
+.af-layout-mode-btn:hover { color: var(--af-text); }
+.af-layout-mode-btn.active {
+    background: var(--af-accent-soft); color: var(--af-accent);
+    font-weight: 600;
+}
+
+/* 连线（注意：颜色最终通过 inline stroke 写，类作 modifier 备选） */
+.af-edge { fill: none; }
+.af-edge.active   { }
+.af-edge.done     { }
+.af-edge.failed   { }
+.af-edge.blocked  { }
+
+/* =========================================================================
+   支柱 3 · 右侧常驻聊天面板
+   ========================================================================= */
+
+/* .af-app 改 row flex 布局（覆盖原有 column 流向） */
+.af-app {
+    display: flex;
+    height: 100vh;
+}
+
+/* 桌面端：面板为 flex 子项（覆盖原 fixed/transform） */
+.af-chat {
+    /* 原 fixed 属性在桌面断点下注销 */
+    width: var(--af-chat-w, 380px);
+    flex: none;
+    display: flex; flex-direction: column;
+    background: var(--af-bg-side);
+    border-left: 1px solid var(--af-border);
+    box-shadow: -12px 0 40px rgba(0,0,0,.45);
+    position: relative;
+    transform: none;
+    transition: width .2s ease;
+    z-index: auto;
+    max-width: none;
+    height: 100vh;
+}
+/* 桌面端展开态：data-state=expanded，无 transform */
+.af-chat[data-state="expanded"] {
+    width: var(--af-chat-w, 380px);
+}
+/* 折叠态：32px 窄条 */
+.af-chat[data-state="collapsed"] {
+    width: 32px;
+    overflow: hidden;
+}
+/* 隐藏态（移动） */
+.af-chat[data-state="hidden"] {
+    display: none;
+}
+
+/* 设置 --af-chat-w 在 .af-app 根 */
+.af-app {
+    --af-chat-w: 380px;
+}
+
+/* 拖拽中禁 transition */
+.af-app.af-resizing,
+.af-app.af-resizing * {
+    transition: none !important;
+    user-select: none !important;
+}
+
+/* 拖拽手柄 */
+.af-chat-resizer {
+    width: 8px; flex: none;
+    cursor: col-resize;
+    position: relative;
+    background: transparent;
+}
+.af-chat-resizer::before {
+    content: ''; position: absolute;
+    left: 3px; right: 3px; top: 0; bottom: 0;
+    background: transparent;
+    transition: background .15s;
+}
+.af-chat-resizer:hover::before,
+.af-chat-resizer.dragging::before {
+    background: var(--af-accent);
+}
+
+/* 折叠窄条内部 */
+.af-chat-collapsed-bar {
+    display: none;
+    flex-direction: column; align-items: center;
+    padding: 8px 0; gap: 12px; height: 100%;
+    cursor: pointer;
+}
+.af-chat[data-state="collapsed"] .af-chat-collapsed-bar {
+    display: flex;
+}
+.af-chat[data-state="collapsed"] .af-chat-head,
+.af-chat[data-state="collapsed"] .af-chat-tabs,
+.af-chat[data-state="collapsed"] .af-chat-context,
+.af-chat[data-state="collapsed"] .af-chat-once,
+.af-chat[data-state="collapsed"] .af-chat-msgs,
+.af-chat[data-state="collapsed"] .af-chat-hint,
+.af-chat[data-state="collapsed"] .af-chat-modelbar,
+.af-chat[data-state="collapsed"] .af-chat-input-row {
+    display: none !important;
+}
+.af-chat-expand-btn {
+    width: 32px; height: 32px;
+    background: transparent; border: none;
+    color: var(--af-text-2); cursor: pointer;
+    font-size: 14px; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 6px;
+    transition: background .15s, color .15s;
+}
+.af-chat-expand-btn:hover { background: var(--af-bg-hover); color: var(--af-accent); }
+.af-chat-mode-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--af-accent);
+    flex: none;
+}
+.af-chat-mode-dot[data-mode="build"]   { background: var(--af-accent); }
+.af-chat-mode-dot[data-mode="assist"]  { background: var(--af-info); }
+.af-chat-mode-dot[data-mode="task"]    { background: var(--af-ok); }
+.af-chat-mode-dot[data-mode="dispatch"]  { background: var(--af-warn); }
+.af-chat-mode-dot[data-mode="optimize"]  { background: var(--af-accent-hover); }
+.af-chat-collapsed-icon {
+    font-size: 12px; opacity: .55;
+    margin-top: auto;
+}
+
+/* mode Tab 行 */
+.af-chat-tabs {
+    display: flex; gap: 2px; padding: 0 12px;
+    border-bottom: 1px solid var(--af-border-soft);
+    flex: none;
+}
+.af-chat-tab {
+    flex: 1; padding: 9px 4px 8px;
+    font-size: 12.5px; color: var(--af-text-3); font-weight: 500;
+    background: transparent; border: none; cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color .15s, background .15s, border-color .15s;
+    white-space: nowrap; user-select: none;
+    font-family: inherit;
+}
+.af-chat-tab:hover:not(:disabled) { color: var(--af-text); background: var(--af-bg-hover); }
+.af-chat-tab.active {
+    color: var(--af-accent); font-weight: 600;
+    background: var(--af-accent-soft);
+    border-bottom-color: var(--af-accent);
+}
+.af-chat-tab:disabled { opacity: .4; cursor: not-allowed; }
+.af-chat-tab:focus-visible { outline: 1px solid var(--af-accent); outline-offset: -2px; }
+
+/* context 行（仅 assist/task 显示） */
+.af-chat-context {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 14px; font-size: 11.5px; color: var(--af-text-2);
+    border-bottom: 1px dashed var(--af-border-soft);
+    flex: none;
+}
+.af-chat-context::before { content: '▸'; color: var(--af-accent); font-size: 10px; }
+.af-chat-context-name {
+    flex: 1; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+    color: var(--af-text); font-weight: 500;
+    cursor: pointer;
+}
+.af-chat-context-name:hover { color: var(--af-accent); }
+.af-chat-context-clear {
+    flex: none; width: 18px; height: 18px;
+    border: none; border-radius: 5px;
+    background: transparent; color: var(--af-text-3);
+    cursor: pointer; font-size: 12px; line-height: 1;
+}
+.af-chat-context-clear:hover { background: var(--af-bg-hover); color: var(--af-text); }
+
+/* 一次性 alert（dispatch/optimize） */
+.af-chat-once {
+    margin: 6px 12px 0; padding: 5px 10px;
+    font-size: 11.5px; color: var(--af-warn);
+    background: rgba(217, 178, 95, .12);
+    border: 1px dashed rgba(217, 178, 95, .4);
+    border-radius: 6px;
+    flex: none;
+    display: flex; align-items: center; gap: 6px;
+}
+.af-chat-once::before { content: '⚡'; font-size: 11px; }
+.af-chat-once[data-m="optimize"]::before { content: '✨'; }
+
+/* 「💬 助手」召出按钮（移动） */
+.af-chat-invoke {
+    display: none;
+}
+
+/* =========================================================================
+   支柱 4 · 节点观察抽屉
+   ========================================================================= */
+
+.af-node-inspect {
+    position: fixed;
+    top: 0; right: 0; bottom: 0;
+    width: 420px; max-width: 94vw;
+    z-index: 85;
+    background: var(--af-bg-side);
+    border-left: 1px solid var(--af-border);
+    box-shadow: -12px 0 40px rgba(0,0,0,.45);
+    transform: translateX(102%);
+    transition: transform .22s ease;
+    display: flex; flex-direction: column;
+}
+.af-node-inspect.open { transform: translateX(0); }
+
+.af-inspect-backdrop {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.5);
+    z-index: 55;
+}
+.af-inspect-backdrop.show { display: block; }
+
+.af-inspect-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--af-border-soft);
+    flex: none;
+}
+.af-inspect-avatar {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--af-accent), #b85c3e);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; color: #fff; flex: none;
+    overflow: hidden;
+}
+.af-inspect-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.af-inspect-head-text {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: 2px;
+}
+.af-inspect-title {
+    font-size: 14px; font-weight: 600; color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.af-inspect-subtitle {
+    font-size: 11.5px; color: var(--af-text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; gap: 5px;
+}
+.af-inspect-close {
+    width: 26px; height: 26px;
+    border-radius: 7px; border: 1px solid var(--af-border-soft);
+    background: transparent; color: var(--af-text-2); cursor: pointer; font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+.af-inspect-close:hover { border-color: var(--af-border); color: var(--af-text); }
+
+.af-inspect-tabs {
+    display: flex; gap: 2px; padding: 0 12px;
+    border-bottom: 1px solid var(--af-border-soft);
+    flex: none;
+}
+.af-inspect-tab {
+    flex: 1; padding: 9px 4px 8px;
+    font-size: 12.5px; color: var(--af-text-3); font-weight: 500;
+    background: transparent; border: none; cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color .15s, background .15s, border-color .15s;
+    white-space: nowrap; user-select: none;
+    font-family: inherit;
+}
+.af-inspect-tab:hover:not(:disabled) { color: var(--af-text); background: var(--af-bg-hover); }
+.af-inspect-tab.active {
+    color: var(--af-accent); font-weight: 600;
+    background: var(--af-accent-soft);
+    border-bottom-color: var(--af-accent);
+}
+.af-inspect-tab-count {
+    color: var(--af-text-3); font-weight: 400; font-size: 11px; margin-left: 2px;
+}
+
+.af-inspect-body {
+    flex: 1; overflow-y: auto;
+    padding: 12px 14px;
+}
+.af-inspect-body::-webkit-scrollbar { width: 8px; }
+.af-inspect-body::-webkit-scrollbar-thumb { background: #3d3a36; border-radius: 4px; }
+
+.af-inspect-list { display: flex; flex-direction: column; }
+.af-inspect-item {
+    padding: 9px 11px; margin-bottom: 8px;
+    border: 1px solid var(--af-border-soft); border-radius: 10px;
+    background: var(--af-bg-panel);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: border-color .15s;
+}
+.af-inspect-item:hover { border-color: var(--af-accent); }
+.af-inspect-item-title {
+    font-weight: 600; color: var(--af-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12.5px;
+}
+.af-inspect-item-meta {
+    font-size: 11px; color: var(--af-text-3);
+    margin-top: 3px; font-family: var(--af-mono);
+}
+.af-inspect-item-summary {
+    margin-top: 6px; padding-top: 6px;
+    border-top: 1px dashed var(--af-border-soft);
+    font-size: 11.5px; color: var(--af-text-2);
+    line-height: 1.55; max-height: 100px; overflow-y: auto;
+    white-space: pre-wrap; word-break: break-word;
+}
+.af-inspect-empty {
+    color: var(--af-text-3); font-size: 12px; text-align: center;
+    padding: 36px 12px;
+}
+
+.af-inspect-actions {
+    display: flex; gap: 8px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--af-border-soft);
+    flex: none;
+}
+.af-inspect-action-btn {
+    flex: 1; height: 36px;
+    border: 1px solid var(--af-border); border-radius: var(--af-radius-sm);
+    background: var(--af-bg-panel); color: var(--af-text);
+    font-size: 13px; font-weight: 550;
+    cursor: pointer; font-family: inherit;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background .15s, border-color .15s;
+}
+.af-inspect-action-btn:hover {
+    background: var(--af-bg-hover);
+    border-color: var(--af-accent); color: var(--af-accent);
+}
+
+/* afBindPop：节点刚被绑定到会话时 scale 1→1.04→1 */
+.af-nodebox.just-bound {
+    animation: afBindPop .2s ease-out;
+}
+@keyframes afBindPop {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.04); }
+    100% { transform: scale(1); }
+}
+
+/* 节点 flash：点 context 行节点名时给节点边框闪橙 */
+.af-nodebox.af-node-flash {
+    animation: afNodeFlash 1.2s ease-out;
+}
+@keyframes afNodeFlash {
+    0%   { box-shadow: 0 0 0 3px var(--af-accent); }
+    100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+/* =========================================================================
+   响应式断点适配
+   ========================================================================= */
+
+/* ≥1280px 桌面（默认，已在上面写） */
+
+/* 1024-1279px：默认 340px，可拖 320-480 */
+@media (min-width: 1024px) and (max-width: 1279px) {
+    .af-app { --af-chat-w: 340px; }
+}
+
+/* 768-1023px：默认折叠 32px；展开 fixed 320px */
+@media (min-width: 768px) and (max-width: 1023px) {
+    .af-chat {
+        /* 折叠态：flex 32px */
+        width: 32px;
+    }
+    .af-chat[data-state="collapsed"] {
+        width: 32px;
+    }
+    /* 展开态：fixed 抽屉 */
+    .af-chat[data-state="expanded"] {
+        position: fixed;
+        top: 0; right: 0; bottom: 0;
+        width: 320px;
+        max-width: 94vw;
+        z-index: 80;
+        transform: none;
+    }
+    .af-chat-resizer { display: none; }
+    /* 观察抽屉全屏 */
+    .af-node-inspect {
+        width: 100%; max-width: 100vw;
+    }
+    .af-inspect-backdrop.show { display: block; }
+}
+
+/* <768px 移动：默认隐藏；召出全屏 fixed */
+@media (max-width: 767px) {
+    .af-chat {
+        display: none;
+    }
+    .af-chat[data-state="expanded"] {
+        display: flex;
+        position: fixed;
+        top: 0; right: 0; bottom: 0; left: 0;
+        width: 100%;
+        max-width: 100vw;
+        z-index: 80;
+        transform: none;
+    }
+    .af-chat-resizer { display: none; }
+    .af-chat-invoke {
+        display: inline-flex;
+    }
+    /* 观察抽屉全屏 */
+    .af-node-inspect {
+        width: 100%; max-width: 100vw;
+    }
+    .af-inspect-backdrop.show { display: block; }
+    /* 卡片操作组移动态常显（无 hover 概念） */
+    .af-nodebox-hovops { opacity: 1; }
+}
+
+/* reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    .af-nodebox-badge,
+    .af-nodebox,
+    .af-node-inspect,
+    .af-chat,
+    .af-nodebox.just-bound,
+    .af-nodebox.af-node-flash,
+    * {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* =========================================================================
+   支柱 5 · 画布缩放控制条（absolute 于 stage 左上）
+   ========================================================================= */
+.af-zoombar {
+    position: absolute; top: 10px; left: 10px; z-index: 30;
+    display: inline-flex; align-items: center; gap: 2px;
+    background: var(--af-bg-panel);
+    border: 1px solid var(--af-border);
+    border-radius: 999px; padding: 3px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.3);
+}
+.af-zoom-btn {
+    width: 26px; height: 26px; border-radius: 999px;
+    border: none; background: transparent;
+    color: var(--af-text-2); font-size: 13px; font-weight: 600;
+    cursor: pointer; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background .12s, color .12s;
+    font-family: inherit;
+}
+.af-zoom-btn:hover { background: var(--af-bg-hover); color: var(--af-text); }
+.af-zoom-btn.af-zoom-reset {
+    width: auto; min-width: 44px; padding: 0 8px;
+    font-size: 11px; font-family: var(--af-mono);
+    color: var(--af-text-3);
+}
+.af-zoom-btn.af-zoom-reset:hover { color: var(--af-accent); }
+.af-zoom-btn:disabled { opacity: .35; cursor: default; }
+.af-zoom-btn:disabled:hover { background: transparent; color: var(--af-text-2); }
+.af-zoom-sep { width: 1px; height: 14px; background: var(--af-border); margin: 0 3px; }
+
+/* =========================================================================
+   支柱 6 · 全屏编排模式 v2：.af-app.af-focus 时隐藏左栏/管理列表/工具栏，
+   画布吃满全部纵向空间（实测 v1 画布只有 418px 高——工具栏+运行区吃掉 300px）。
+   运行区折叠为右下浮动面板（#afRunDock 胶囊召出/收回），
+   右侧智能体面板保留——右智能体、左节点的专注布局。
+   ========================================================================= */
+.af-app.af-focus .af-side,
+.af-app.af-focus .af-manage,
+.af-app.af-focus .af-menu-btn {
+    display: none !important;
+}
+.af-app.af-focus .af-detail {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex; flex-direction: column;
+    position: relative;
+}
+/* 全屏下工具栏隐藏（画布最大化；编排操作退出全屏后可用） */
+.af-app.af-focus .af-toolbar {
+    display: none !important;
+}
+.af-app.af-focus .af-detail .af-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+/* 运行区：浮动面板，默认收起为胶囊，展开时覆盖画布右下角 */
+.af-app.af-focus .af-run {
+    position: absolute;
+    right: 14px; bottom: 14px;
+    width: 420px; max-width: calc(100% - 28px);
+    max-height: 62%;
+    overflow-y: auto;
+    z-index: 40;
+    padding: 10px 12px;
+    border: 1px solid var(--af-border, #3a3733);
+    border-radius: 12px;
+    background: var(--af-bg-panel, #262523);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .42);
+    display: none;
+}
+.af-app.af-focus .af-run.af-run-open {
+    display: block;
+}
+.af-app.af-focus .af-run textarea {
+    min-height: 44px; max-height: 96px;
+}
+/* 运行面板内的关闭钮 */
+.af-run-fold {
+    position: absolute; top: 6px; right: 8px;
+    width: 22px; height: 22px; border-radius: 6px;
+    border: none; background: transparent; color: var(--af-text-3, #8a847b);
+    font-size: 13px; cursor: pointer; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 2;
+}
+.af-run-fold:hover { color: var(--af-text, #ece9e4); background: var(--af-bg-hover, #2d2b28); }
+/* 召出胶囊：detail 内右下（运行面板收起时可见）——非全屏也常显，
+   运行面板默认折叠为 dock 不占画布底部 ~120px */
+.af-run-dock {
+    position: absolute; right: 14px; bottom: 14px; z-index: 41;
+    display: inline-flex;
+    align-items: center; gap: 6px;
+    padding: 7px 14px;
+    border: 1px solid var(--af-border, #3a3733); border-radius: 999px;
+    background: var(--af-bg-panel, #262523);
+    color: var(--af-text-2, #a8a29a);
+    font-size: 12.5px; font-family: inherit; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+    transition: border-color .12s, color .12s;
+}
+.af-run-dock:hover { border-color: var(--af-accent, #d97757); color: var(--af-accent, #d97757); }
+.af-run-dock .af-run-dock-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--af-text-3, #8a847b);
+}
+.af-run-dock.running .af-run-dock-dot { background: var(--af-ok, #7fb98a); animation: afDockPulse 1.4s ease-in-out infinite; }
+@keyframes afDockPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.af-app.af-focus .af-run-dock { display: inline-flex; }
+.af-run-dock.af-hidden { display: none !important; }
+/* 非全屏下运行面板默认折叠：dock 胶囊常驻右下，点击展开浮动面板 */
+.af-app:not(.af-focus) .af-run {
+    position: absolute;
+    right: 14px; bottom: 14px;
+    width: 420px; max-width: calc(100% - 28px);
+    max-height: 62%;
+    overflow-y: auto;
+    z-index: 40;
+    padding: 10px 12px;
+    border: 1px solid var(--af-border, #3a3733);
+    border-radius: 12px;
+    background: var(--af-bg-panel, #262523);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .42);
+    display: none;
+}
+.af-app:not(.af-focus) .af-run.af-run-open {
+    display: block;
+}
+/* 全屏下细节头（标题+全屏/收起钮）收窄，把纵向空间让给画布 */
+.af-app.af-focus .af-detail-head {
+    padding-top: 4px; padding-bottom: 4px;
+}
+/* 全屏下的行内寄生属性已移除（JS 负责），双保险：去掉行内高度限制 */
+.af-app.af-focus .af-detail-inline {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+/* =========================================================================
+   支柱 7 · 通用分页条（管理列表 / 手风琴运行 / runs chips / 产物抽屉）
+   ========================================================================= */
+.af-pager {
+    display: flex; align-items: center; gap: 3px;
+    margin: 8px 0 2px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.af-pager:empty { display: none; margin: 0; }
+.af-pager-btn {
+    min-width: 26px; height: 24px; padding: 0 7px;
+    border: 1px solid var(--af-border-soft); border-radius: 6px;
+    background: transparent; color: var(--af-text-3);
+    font-size: 11.5px; font-family: inherit;
+    cursor: pointer; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: border-color .12s, color .12s, background .12s;
+}
+.af-pager-btn:hover:not(:disabled) {
+    border-color: var(--af-accent); color: var(--af-accent);
+}
+.af-pager-btn.active {
+    background: var(--af-accent-soft); border-color: var(--af-accent);
+    color: var(--af-accent); font-weight: 700;
+    cursor: default;
+}
+.af-pager-btn:disabled { opacity: .35; cursor: default; }
+.af-pager-ellipsis {
+    color: var(--af-text-3); font-size: 11px; padding: 0 2px;
+}
+/* runs chips 区内的分页条：与 chips 同排风格 */
+.af-runs .af-pager { width: 100%; margin: 4px 0 0; }
+
+/* =========================================================================
+   支柱 8 · 拖拽可达性：可拖面 grab 光标 / 拖拽中 grabbing
+   （trigger/控件/徽章保持 pointer，不参与拖拽——见 bindNodeDrag 排除清单）
+   ========================================================================= */
+.af-nodebox { cursor: grab; }
+.af-nodebox.is-dragging { cursor: grabbing; }
+.af-nodebox-head-trigger,
+.af-nodebox-caret,
+.af-nodebox-badge,
+.af-nodebox-chatbtn,
+.af-nodebox-runbtn,
+.af-nodebox select,
+.af-nodebox textarea,
+.af-nodebox input,
+.af-nodebox button { cursor: pointer; }
+
+/* =========================================================================
+   智能体选择小菜单 + 管理列表错误态（自 phtml 迁入）
+   ========================================================================= */
+.af-agent-picker {
+    position: fixed; z-index: 130; width: 230px; padding: 8px;
+    background: var(--af-panel, #1e1f24); border: 1px solid rgba(217,119,87,.35);
+    border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.45);
+    display: flex; flex-direction: column; gap: 2px;
+}
+.af-agent-picker-title {
+    font-size: 11px; color: var(--af-text-3, #8b8d94); padding: 2px 6px 6px;
+}
+.af-agent-picker-item {
+    display: block; width: 100%; text-align: left; border: none; cursor: pointer;
+    background: transparent; color: inherit; font-size: 12.5px; padding: 7px 8px;
+    border-radius: 6px;
+}
+.af-agent-picker-item:hover { background: rgba(217,119,87,.16); }
+.af-agent-picker-item.is-sel { background: rgba(217,119,87,.22); }
+.af-mg-error { padding: 18px 12px; text-align: center; }
+.af-mg-error-text { color: var(--af-err); font-size: 12.5px; margin-bottom: 10px; }
+.af-mg-retry {
+    border: 1px solid rgba(217,119,87,.45); background: transparent; color: inherit;
+    border-radius: 6px; padding: 5px 14px; font-size: 12px; cursor: pointer;
+}
+.af-mg-retry:hover { background: rgba(217,119,87,.16); }
+
+/* =========================================================================
+   支柱 9 · 节点会话观察：内联对话 transcript（智能体接替工作明细）
+   ========================================================================= */
+.af-inspect-transcript {
+    margin-top: 8px;
+    border-top: 1px dashed var(--af-border-soft, #2e2c29);
+    padding-top: 8px;
+    max-height: 340px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 8px;
+    font-size: 12px;
+}
+.af-tx-row {
+    border-left: 2px solid var(--af-border-soft, #2e2c29);
+    padding-left: 8px;
+}
+.af-tx-row.af-tx-user { border-left-color: var(--af-info, #7fa8c9); }
+.af-tx-row.af-tx-assistant { border-left-color: var(--af-accent, #d97757); }
+.af-tx-row.af-tx-tool { border-left-color: var(--af-text-3, #8a847b); opacity: .85; }
+.af-tx-who {
+    font-size: 10.5px; color: var(--af-text-3, #8a847b);
+    margin-bottom: 2px; user-select: none;
+}
+.af-tx-body {
+    color: var(--af-text-2, #a8a29a);
+    white-space: pre-wrap; word-break: break-word;
+    line-height: 1.55;
+    user-select: text; cursor: text;
+}
+
+/* =========================================================================
+   支柱 10 · 启动智能化：缺参收集表单（运行面板内联）+ 节点输入需求编辑
+   ========================================================================= */
+.af-ask {
+    margin: 0 0 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--af-accent-soft, #3d3329);
+    border-left: 3px solid var(--af-accent, #d97757);
+    border-radius: 8px;
+    background: var(--af-bg-soft, #1c1a17);
+    display: flex; flex-direction: column; gap: 8px;
+}
+.af-ask-head {
+    display: flex; align-items: center; gap: 6px;
+    font-weight: 700; font-size: 13px;
+    color: var(--af-text-1, #e8e2d9);
+}
+.af-ask-icon { font-size: 15px; }
+.af-ask-question {
+    font-size: 12px; line-height: 1.6;
+    color: var(--af-text-2, #a8a29a);
+    white-space: pre-wrap; word-break: break-word;
+    user-select: text;
+}
+.af-ask-node { display: flex; flex-direction: column; gap: 4px; }
+.af-ask-node-label {
+    font-size: 11.5px; font-weight: 600;
+    color: var(--af-accent, #d97757);
+}
+.af-ask-input {
+    width: 100%; min-height: 44px; max-height: 120px;
+    padding: 6px 8px;
+    font-size: 12px; line-height: 1.5;
+    color: var(--af-text-1, #e8e2d9);
+    background: var(--af-bg, #141210);
+    border: 1px solid var(--af-border-soft, #2e2c29);
+    border-radius: 6px;
+    resize: vertical;
+    box-sizing: border-box;
+}
+.af-ask-input:focus {
+    outline: none;
+    border-color: var(--af-accent, #d97757);
+}
+.af-ask-free { min-height: 34px; }
+.af-ask-ops {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    margin-top: 2px;
+}
+.af-ask-ops button {
+    padding: 5px 12px;
+    font-size: 12px; font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid var(--af-border-soft, #2e2c29);
+    background: var(--af-bg, #141210);
+    color: var(--af-text-2, #a8a29a);
+    cursor: pointer;
+}
+.af-ask-ops button:hover:not(:disabled) {
+    border-color: var(--af-accent, #d97757);
+    color: var(--af-accent, #d97757);
+}
+.af-ask-ops button:disabled { opacity: .5; cursor: default; }
+.af-ask-go {
+    background: var(--af-accent, #d97757) !important;
+    border-color: var(--af-accent, #d97757) !important;
+    color: #fff !important;
+}
+.af-ask-go:hover:not(:disabled) { color: #fff !important; filter: brightness(1.1); }
+
+/* 节点编辑卡：输入需求勾选 + 引导语 */
+.af-req-check {
+    display: flex; align-items: center; gap: 4px;
+    font-size: 12px; font-weight: 600;
+    color: var(--af-text-1, #e8e2d9);
+    cursor: pointer; user-select: none;
+}
+.af-req-check input[type="checkbox"] {
+    accent-color: var(--af-accent, #d97757);
+    cursor: pointer;
+}
+.af-req-prompt {
+    width: 100%; min-height: 40px; max-height: 100px;
+    margin-top: 4px;
+    padding: 6px 8px;
+    font-size: 12px; line-height: 1.5;
+    color: var(--af-text-1, #e8e2d9);
+    background: var(--af-bg, #141210);
+    border: 1px solid var(--af-border-soft, #2e2c29);
+    border-radius: 6px;
+    resize: vertical;
+    box-sizing: border-box;
+}
+.af-req-prompt:focus {
+    outline: none;
+    border-color: var(--af-accent, #d97757);
+}
+
+/* =========================================================================
+   BUG-309（2026-12-03 R187 立法·外部基线宿主版）：触屏 tap target 36px 下限。
+   这些类基线定义在本文件且 <link> 晚于模板内联 <style>——内联同源序平级必输，
+   故 coarse 覆盖必须立法在文件末尾（同源序最末=最高优先）。
+   实证（ch162）：zoom 五钮 26px/hovops 16px/FAB 34px 全部不达指尖下限。
+   ========================================================================= */
+@media (pointer: coarse) {
+    .af-zoom-btn { width: 36px; height: 36px; font-size: 16px; }
+    .af-zoom-btn.af-zoom-reset { min-width: 52px; }
+    .af-zoombar { padding: 4px; gap: 4px; }
+    .af-add-fab { width: 40px; height: 40px; font-size: 20px; }
+    .af-arrange-btn { padding: 9px 12px; font-size: 12.5px; min-height: 36px; }
+    /* hovops 触屏常显+放大——hover 在触屏不存在，▶/💬/🔍 是节点唯一直达操作 */
+    .af-nodebox-hovops { opacity: 1; gap: 5px; }
+    .af-nodebox-hovops button { font-size: 15px; padding: 7px 8px; min-width: 36px; min-height: 36px; }
+    .af-run-dock { padding: 9px 16px; font-size: 13px; }
+    .af-run-fold { width: 30px; height: 30px; }
+    .af-run-chip { padding: 7px 12px; font-size: 12px; }
+}
+
+/* =========================================================================
+   BUG-310（2026-12-03 R188 立法）：画布会话面板触屏残余面。
+   ①iOS 输入缩放陷阱（BUG-270 前台 .af-* 空白区）——输入字号 <16px 聚焦触发
+     iOS 自动缩放位移：chat composer 13px/模型栏 select 12px/节点编辑卡输入
+     12.5px/textarea 12px/req-prompt 12px 全谱系 <16px。coarse 下统一抬 16px。
+   ②tap target 残余：iconbtn(—/↗) 26px/af-chat-send/node-ops 按钮不达 36px。
+   ========================================================================= */
+@media (pointer: coarse) {
+    /* ① iOS 缩放陷阱歼灭——chat composer/模型栏/节点卡输入/调度输入全谱系 16px */
+    .af-chat-input-row textarea { font-size: 16px; }
+    .af-chat-modelbar select { font-size: 16px; }
+    .af-nodebox select, .af-nodebox textarea,
+    .af-nodebox input[type=text], .af-nodebox input[type=number] { font-size: 16px; }
+    .af-req-prompt { font-size: 16px; }
+    .af-sched-cron, .af-sched-timeinput, .af-sched-ivinput { font-size: 16px; }
+    /* ② tap target 残余面 */
+    .af-chat-iconbtn { width: 36px; height: 36px; font-size: 15px; }
+    .af-chat-send { min-height: 38px; padding: 0 18px; }
+    .af-chat-tab { min-height: 36px; }
+    .af-node-ops button { min-height: 36px; font-size: 13px; }
+    .af-import-btn { min-height: 32px; font-size: 12.5px; }
+}

@@ -40,9 +40,12 @@ class SessionGcRunner implements CronTaskInterface
 
     public function execute(): string
     {
+        // BUG-289：清扫先行——机器会话 idle 归档入管道，物理清理才有源头活水
+        $swept = $this->lifecycle->sweepIdleMachineSessions();
         $r = $this->lifecycle->purgeExpiredSessions();
         return sprintf(
-            'deleted会话清%d archived清%d 消息清%d 孤儿消息清%d',
+            '机器会话归档%d deleted会话清%d archived清%d 消息清%d 孤儿消息清%d',
+            $swept,
             $r['purged_deleted'],
             $r['purged_archived'],
             $r['purged_messages'],

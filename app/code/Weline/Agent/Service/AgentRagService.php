@@ -70,7 +70,48 @@ class AgentRagService
     /** 检索并拼注入文本；无命中返回空串 */
     public function buildContext(string $query, int $limit = 5): string
     {
-        return $this->knowledge->buildContext(0, $query, $limit, [], $this->ref(), '【本智能体规范/流程/知识——其中标注必须遵守的条目具有强制约束力】');
+        return $this->knowledge->buildContext(0, $query, $limit, [], $this->ref(), '以下是本智能体的专有知识文档节选：');
+    }
+
+    /**
+     * 双路检索合并（用户意图主导）：raw query 与 persona 增强 query 各跑一遍混合检索，
+     * raw 命中排前（用户意图优先），增强路补漏召回（领域规范类文档与用户口语 zero-overlap 时
+     * 靠人设词面进候选），按 chunk_id 去重截 limit。解决单路增强 query 人设噪声稀释用户信号、
+     * 事实类知识被流程/规范文档压排名的问题。
+     */
+    public function buildContextMerged(string $userQuery, string $personaHint = '', int $limit = 4): string
+    {
+        $userQuery = trim($userQuery);
+        if ($userQuery === '') {
+            return '';
+        }
+        $rawHits = $this->search($userQuery, $limit);
+        $enrichedHits = $personaHint !== ''
+            ? $this->search($userQuery . "\n" . $personaHint, $limit)
+            : [];
+        $seen = [];
+        $merged = [];
+        foreach (array_merge($rawHits, $enrichedHits) as $hit) {
+            $id = (int)($hit['chunk_id'] ?? 0);
+            if ($id > 0 && isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $merged[] = $hit;
+            if (count($merged) >= $limit) {
+                break;
+            }
+        }
+        if ($merged === []) {
+            return '';
+        }
+        $lines = ['以下是本智能体的专有知识文档节选：'];
+        foreach ($merged as $i => $hit) {
+            $tag = strtoupper((string)($hit['kind'] ?? 'note'));
+            $lines[] = ($i + 1) . ". [{$tag}] " . (string)($hit['title'] ?? '');
+            $lines[] = '   ' . mb_substr(trim((string)($hit['content'] ?? '')), 0, 800);
+        }
+        return implode("\n", $lines);
     }
 }
 

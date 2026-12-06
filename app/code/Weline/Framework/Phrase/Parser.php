@@ -43,8 +43,12 @@ class Parser
     private const WORKER_TRANSLATED_WORD_CACHE_MAX_ITEMS = 1024;
     private const WORKER_MODULE_WORDS_CACHE_MAX_ITEMS = 16;
     private const WORKER_GLOBAL_DICTIONARY_WORD_CACHE_MAX_ITEMS = 1024;
-    /** Process bag: few full module/locale maps — authority lives in Memory Service. */
-    private const WORKER_GLOBAL_DICTIONARY_WORDS_CACHE_MAX_ITEMS = 2;
+    /** Process bag: full module/locale maps — 容量防线是 locale 桶 LRU 压力回收
+     * （evictLocaleBucket/shedColdLocalesForHeadroom），不是条目计数。
+     * 2026-10-01 内存收紧把此处压到 2：单请求 2 locale × 2 module 就要 4 条原子，
+     * trimBag FIFO 互逐致 prefetch 暖袋原地蒸发、模块词典层永远 peek 为空——
+     * 模块词典单词静默不译的持久 worker 回归。与逐词袋同量级计数上限仅作防撞挡板。 */
+    private const WORKER_GLOBAL_DICTIONARY_WORDS_CACHE_MAX_ITEMS = 1024;
     private const WORKER_LAYERED_WORDS_CACHE_MAX_ITEMS = 8;
     private const WORKER_WORDS_CACHE_MAX_ITEMS = 4;
     /** 进程袋身份：与 bindDictionaryProcessBags() 共用，禁止匿名登记。 */
@@ -56,21 +60,14 @@ class Parser
     private const BAG_WORKER_GLOBAL_DICTIONARY_LOADED_MODULES = 'workerGlobalDictionaryLoadedModules';
     private const BAG_WORKER_GLOBAL_DICTIONARY_ALL_LOCALES = 'workerGlobalDictionaryAllLocales';
     private const BAG_WORKER_GLOBAL_DICTIONARY_WORD = 'workerGlobalDictionaryWord';
-    private const BAG_WORKER_LAYERED_WORDS = 'workerLayeredWords';
     /**
      * One bag, many regions. The dictionary is a process-global fact (files on
      * disk + the worker's resident layers); regions inside
      * {@see BAG_WORKER_LAYERED_WORDS} are addressed by cache_key, and the only
      * two boundaries are the locale chain and the frontend/backend area
      * (shared∪area bags). There is deliberately NO request-level dictionary.
-     *
-     * Resolving that region address costs a namespace-generation fingerprint
-     * (sha256 per namespace), so the address itself is memoised per
-     * (lang, area, modules, chain): the hot path becomes one array read.
-     *
-     * @var array<string, string>
      */
-    private static array $layeredWordsCacheKeyMemo = [];
+    private const BAG_WORKER_LAYERED_WORDS = 'workerLayeredWords';
     private const BAG_WORKER_TRANSLATED_WORDS = 'workerTranslatedWords';
     /** Skip heavy locale dictionary load when used headroom is below this (was 96MiB — too late on 256M). */
     private const WLS_HEAVY_LOCALE_HEADROOM_BYTES = 128 * 1024 * 1024;
@@ -117,6 +114,9 @@ class Parser
         
         StateManager::registerResetCallback('Parser::reset', static function () {
             self::$translationResolutionDepth = 0;
+            // BUG-291：先 unpin 本请求渲染期 pin 住的 locale 桶，再清请求态——
+            // 顺序反了 pinnedRegions 随状态一起丢，pin 永远无法归零，冷 locale 驱逐机制全灭。
+            self::unpinRequestRegions();
             self::resetRequestStateBag();
         });
     }
@@ -153,8 +153,48 @@ class Parser
     }
 
     /**
+     * BUG-291：pin 本请求渲染用区的 locale 桶（每请求每区一次，热路径成本 = 一次 isset）。
+     *
+     * 词袋/区词典是纯值数组：pin 只影响驱逐决策，不影响读路径语义。
+     * 未初始化 RequestContext 的 CLI/进程级路径不 pin——那种路径没有请求边界，
+     * pin 了就没有 unpin 时机，会把桶焊死成永久驻留。
+     */
+    private static function pinRequestRegion(ParserRequestState $requestState, string $region): void
+    {
+        if (isset($requestState->pinnedRegions[$region]) || !RequestContext::isInitialized()) {
+            return;
+        }
+        $requestState->pinnedRegions[$region] = true;
+        [$lang] = \explode('|', $region, 2);
+        try {
+            DictionaryCacheNamespace::pinLocaleBucket($lang);
+        } catch (\Throwable) {
+        }
+    }
+
+    /** 请求收尾：归还本请求 pin 住的全部 locale 桶引用计数。 */
+    private static function unpinRequestRegions(): void
+    {
+        if (!RequestContext::isInitialized()) {
+            return;
+        }
+        $state = RequestContext::get(self::REQUEST_STATE_CONTEXT_KEY);
+        if (!$state instanceof ParserRequestState || $state->pinnedRegions === []) {
+            return;
+        }
+        foreach (\array_keys($state->pinnedRegions) as $region) {
+            [$lang] = \explode('|', (string)$region, 2);
+            try {
+                DictionaryCacheNamespace::unpinLocaleBucket($lang);
+            } catch (\Throwable) {
+            }
+        }
+        $state->pinnedRegions = [];
+    }
+
+    /**
      * @DESC         # 翻译解析函数
-     * 运行时词典来自 generated/language/{locale}.php 与区袋；无 words.php 回退。
+     * 运行时词典来自 generated/language/{locale}.{shared|frontend|backend}.php 区袋；无 words.php/union 回退。
      * @AUTH    秋枫雁飞
      * @EMAIL aiweline@qq.com
      * @DateTime: 2021/8/16 22:50
@@ -235,6 +275,9 @@ class Parser
             // failed/ empty region is never retried for the life of the worker.
             $dictionary = self::lazyLoadRegion($region);
         }
+        // BUG-291：区在使用即 pin——不只加载时。袋早已驻留而本次请求首个 __() 命中
+        // 热路径时 lazyLoadRegion 根本不会跑，pin 必须在这条每请求必经路径上。
+        self::pinRequestRegion($requestState, $region);
 
         $translated = $dictionary[$words] ?? null;
         if (\is_string($translated) && $translated !== '') {
@@ -252,9 +295,30 @@ class Parser
      * frontend/backend area) — nothing else. This is the only dictionary store the
      * __() hot path touches: one static read, then one array lookup.
      *
+     * BUG-204：这个袋必须可逐出。每个 (lang,area) 区的 immutable 副本实测 ~6-12MB
+     * （en_US.shared 5.7MB + frontend 0.4MB + 拷贝放大），43 locale × 2 area 全驻留
+     * 即 ~500MB 必爆。历史上它不在 DictionaryCacheNamespace 绑定袋里，shed/compact
+     * 全链扫不到，是 worker 基线棘轮冲顶、准入 50MB 线拒绝一切请求（间歇 503）的主根。
+     *
      * @var array<string, array<string, string>>
      */
     private static array $regionWords = [];
+
+    /**
+     * 驻留区 LRU（插入序，队首最冷）。逐出只发生在新区加载之后，
+     * 因此当前正在渲染的区永远在队尾、不会被自己的加载逐出。
+     *
+     * @var list<string>
+     */
+    private static array $regionLru = [];
+
+    /** @var array<string, int> 每区加载时估算字节（entries × 均值系数） */
+    private static array $regionBytes = [];
+
+    /** 驻留区总字节预算：超过则逐出最冷区（env `phrase_region_resident_max_bytes` 可调）。 */
+    private const REGION_RESIDENT_MAX_BYTES = 48 * 1024 * 1024;
+    /** 驻留区数量上限：预算之外的独立护栏（防小字典多区堆积）。 */
+    private const REGION_RESIDENT_MAX_COUNT = 6;
 
     /**
      * Regions whose dictionary was already loaded (or failed to load). Latched so a
@@ -288,21 +352,212 @@ class Parser
     private static function lazyLoadRegion(string $region): array
     {
         if (isset(self::$regionLoadAttempted[$region])) {
-            return self::$regionWords[$region] ??= [];
+            // BUG-204：袋可能被 locale 驱逐/压扫清空而闩锁仍在——驱逐后若按闩锁短路
+            // 返回空数组，该 lang+area 的翻译终身全灭（worker 生命周期内永不重载）。
+            // 闩锁语义只对「驻留中的失败/空区」有效；袋不在了必须重载。
+            if (isset(self::$regionWords[$region])) {
+                self::touchRegionLru($region);
+                return self::$regionWords[$region];
+            }
+            unset(self::$regionLoadAttempted[$region]);
         }
         self::$regionLoadAttempted[$region] = true;
 
         [$lang, $area] = \explode('|', $region, 2);
         $words = [];
+        // BUG-208：字节账改用 memory_get_usage() 真实增量记账——采样估算器把
+        // en_US 31k 词区算成 ~5.7MB 而实测驻留 ~10MB（哈希桶/zval 开销被腰斩），
+        // 48MB 预算名义下真实驻留可翻近一倍，直接喂大 worker 棘轮。测量窗覆盖
+        // 整个 loadMerged：瞬时合并副本在返回前释放、不计入净差值，留下的就是
+        // 该区词典的净驻留成本；采样估算降级为地板兜底（GC 负噪声时取大者）。
+        $usageBeforeLoad = \memory_get_usage();
         try {
             $words = \Weline\Framework\Manager\ObjectManager::getInstance(
                 \Weline\Framework\Phrase\DictionaryLoaderInterface::class
-            )->loadMerged($lang, $area, false);
+            )->loadMerged($lang, $area);
         } catch (\Throwable) {
             $words = [];
         }
+        $words = \is_array($words) ? $words : [];
 
-        return self::$regionWords[$region] = \is_array($words) ? $words : [];
+        self::$regionWords[$region] = $words;
+        $measured = \memory_get_usage() - $usageBeforeLoad;
+        self::$regionBytes[$region] = \max($measured, self::estimateRegionBytes($words), 4096);
+        self::touchRegionLru($region);
+        // BUG-350：先 pin 再执法。并发 fiber 场景下，其余区可能全部被其他请求 pin 住，
+        // 执法循环跳过 pin 区后唯一能选中的「未 pin 最冷区」就是刚加载的本区——
+        // 逐出后 return self::$regionWords[$region] 读到 null，lazyLoadRegion() 违反
+        // array 返回类型直接 TypeError，整个 __() 热路径全灭（用户发消息即崩）。
+        // pin 必须在执法之前建立，本区才有资格被跳过；pin 不了（CLI/无 RequestContext）
+        // 也不执法——宁超预算等自然归还，不可自残。
+        try {
+            self::pinRequestRegion(self::requestState(), $region);
+        } catch (\Throwable) {
+        }
+        $canSelfEvictProtect = DictionaryCacheNamespace::isLocaleBucketPinned($lang);
+        // 驻留预算执法：插入后再逐出，当前区必在队尾受保护。
+        // 同步触碰 locale 桶，让 DictionaryCacheNamespace 的 LRU/重袋驱逐知道此语种活跃。
+        self::enforceRegionResidency($canSelfEvictProtect ? $region : null);
+        try {
+            DictionaryCacheNamespace::touchLocaleBucket($lang);
+        } catch (\Throwable) {
+        }
+
+        // 双保险：极端路径（pin 失败/CLI 无 pin 能力）下区仍可能被逐出，
+        // 返回前校验——缺失时直接返回本地副本，宁可让 GC 回收也不返回 null。
+        $resident = self::$regionWords[$region] ?? null;
+        if (!\is_array($resident)) {
+            return $words;
+        }
+
+        return $resident;
+    }
+
+    /**
+     * 估算一个区词典的进程内字节。实测 en_US.shared(29k 词) 5.7MB ⇒ ~200B/词含键；
+     * 键长在 PHP 数组里是驻留成本的大头，这里按键值串长 + zval/桶固定开销计。
+     *
+     * @param array<string, string> $words
+     */
+    private static function estimateRegionBytes(array $words): int
+    {
+        // 采样最多 256 个键值对估算均值，全量遍历 29k 词每次加载要花 ~3ms，不值得。
+        $sum = 0;
+        $n = 0;
+        foreach ($words as $k => $v) {
+            $sum += \strlen((string)$k) + \strlen((string)$v) + 96;
+            $n++;
+            if ($n >= 256) {
+                break;
+            }
+        }
+        if ($n === 0) {
+            return 4096;
+        }
+        $avg = $sum / $n;
+
+        return (int)($avg * \count($words)) + 4096;
+    }
+
+    private static function touchRegionLru(string $region): void
+    {
+        self::$regionLru = \array_values(\array_filter(
+            self::$regionLru,
+            static fn(string $r): bool => $r !== $region,
+        ));
+        self::$regionLru[] = $region;
+    }
+
+    /**
+     * 驻留预算执法：总字节/区数超限时逐出最冷区（队首）。
+     * 只在加载后调用——最后一个入队的（刚加载的）区不被逐出，零自残窗口。
+     *
+     * BUG-291：跳过 locale 被 pin 的区——活跃 Fiber 正在渲染它，逐出后下次 __() miss
+     * 必然重载一个全新驻留副本，而旧副本在 Fiber 存活期内 GC 不可达，等于把
+     * 「超预算」直接兑现成「双倍驻留」。pin 区让位给未 pin 区承担驱逐。
+     */
+    private static function enforceRegionResidency(?string $protectedRegion = null): void
+    {
+        $maxBytes = self::regionResidentMaxBytes();
+        $total = \array_sum(self::$regionBytes);
+        while (\count(self::$regionLru) > 1
+            && ($total > $maxBytes || \count(self::$regionLru) > self::REGION_RESIDENT_MAX_COUNT)
+        ) {
+            $coldest = null;
+            foreach (self::$regionLru as $candidate) {
+                // BUG-350：刚加载完尚未返回的区永不自残——它是调用方即将 return 的对象。
+                if ($protectedRegion !== null && $candidate === $protectedRegion) {
+                    continue;
+                }
+                [$candidateLang] = \explode('|', (string)$candidate, 2);
+                try {
+                    if (DictionaryCacheNamespace::isLocaleBucketPinned($candidateLang)) {
+                        continue;
+                    }
+                } catch (\Throwable) {
+                }
+                $coldest = $candidate;
+                break;
+            }
+            if ($coldest === null) {
+                // 全是 pin 区：驱逐只会让驻留更糟，超预算也认——pin 随请求结束自然归还。
+                break;
+            }
+            self::evictRegion($coldest, 'lru_budget');
+            $total = \array_sum(self::$regionBytes);
+        }
+    }
+
+    private static function regionResidentMaxBytes(): int
+    {
+        try {
+            $configured = Env::get('phrase_region_resident_max_bytes', self::REGION_RESIDENT_MAX_BYTES);
+            if (\is_numeric($configured) && (int)$configured > 0) {
+                return (int)$configured;
+            }
+        } catch (\Throwable) {
+        }
+
+        return self::REGION_RESIDENT_MAX_BYTES;
+    }
+
+    /**
+     * 逐出一个区：词典 + 闩锁 + LRU + 字节账。
+     * 重载成本 = 下次 __() miss 时一次 include（opcache SHM 内 ~13ms 冷 / ~1ms 热），
+     * 这是「慢一次」换「不 OOM」的设计交易。
+     */
+    private static function evictRegion(string $region, string $reason): void
+    {
+        $freed = self::$regionBytes[$region] ?? 0;
+        unset(
+            self::$regionWords[$region],
+            self::$regionLoadAttempted[$region],
+            self::$regionBytes[$region]
+        );
+        self::$regionLru = \array_values(\array_filter(
+            self::$regionLru,
+            static fn(string $r): bool => $r !== $region,
+        ));
+        if (\class_exists(MemDiag::class, false) || \class_exists(MemDiag::class)) {
+            MemDiag::event('phrase_region_evict', [
+                'region' => $region,
+                'reason' => $reason,
+                'freed_bytes' => $freed,
+                'resident_regions' => \count(self::$regionLru),
+                'resident_bytes' => \array_sum(self::$regionBytes),
+            ]);
+        }
+    }
+
+    /**
+     * 供 DictionaryCacheNamespace 的 locale 桶驱逐调用：该 lang 的所有 area 区全部逐出。
+     * 袋被 purge 但闩锁留存的「翻译全灭」缺陷由本函数闭环——驱逐必连闩锁一起清。
+     *
+     * @return list<string> 被逐出的区
+     */
+    public static function evictRegionsForLocale(string $locale): array
+    {
+        $locale = \trim($locale);
+        if ($locale === '') {
+            return [];
+        }
+        $evicted = [];
+        foreach (\array_keys(self::$regionWords) as $region) {
+            [$lang] = \explode('|', (string)$region, 2);
+            if ($lang === $locale) {
+                self::evictRegion((string)$region, 'locale_bucket_evict');
+                $evicted[] = (string)$region;
+            }
+        }
+        // 闩锁孤儿同理：袋已空（可能先被 purgeBoundBagsForLocale 扫掉）但闩锁还在的区也清闩。
+        foreach (\array_keys(self::$regionLoadAttempted) as $region) {
+            [$lang] = \explode('|', (string)$region, 2);
+            if ($lang === $locale && !isset(self::$regionWords[$region])) {
+                unset(self::$regionLoadAttempted[$region]);
+            }
+        }
+
+        return $evicted;
     }
 
     /**
@@ -564,7 +819,17 @@ class Parser
         // runtime that list merges every generated locale, which is the RSS
         // blow-up the route-scoped rule above exists to prevent.
         if (Runtime::isPersistent()) {
-            foreach (self::discoverWorkerGlobalDictionaryLocales() as $lang) {
+            $warmLocales = self::discoverWorkerGlobalDictionaryLocales();
+            // BUG-252：词袋 SHM 优先权抢占必须在任何运行时袋编译之前——SHM 先入
+            // 终身占（opcache 无驱逐），boot 期段全空，热袋先编译者永久享受
+            // 「include 零堆成本」；冷 locale 后到受余量地板拦截。预热只编译不驻留，
+            // 区词典运行时驻留仍由 lazyLoadRegion LRU/字节账治理，语义不重叠。
+            try {
+                \Weline\I18n\Service\LocaleAreaDictionaryLoader::prewarmHotLocaleBags($warmLocales);
+            } catch (\Throwable) {
+                // 预热失败不阻断 boot——shmCanAdmit 运行时防线仍在兜底。
+            }
+            foreach ($warmLocales as $lang) {
                 self::getLayeredWords($lang, [], null);
             }
 
@@ -615,6 +880,8 @@ class Parser
         self::$workerLayeredWordsCache = [];
         self::$regionWords = [];
         self::$regionLoadAttempted = [];
+        self::$regionLru = [];
+        self::$regionBytes = [];
         self::$workerTranslatedWordsCache = [];
         GlobalDictionaryModuleBagCache::resetProcessPoolHandle();
         self::$globalDictionaryProviderInstance = null;
@@ -741,33 +1008,15 @@ class Parser
         // storefront bag to the next admin request for the same locale.
         $area ??= self::dictionaryArea();
 
-        // A dictionary scope is a global fact: the same (lang, area, modules,
-        // locale chain) addresses the same words for the whole worker lifetime.
-        // Resolving that address costs a namespace-generation fingerprint (sha256
-        // per namespace) on every call, so remember it per scope in the process.
-        // There is no request-level dictionary — only locale and area boundaries.
-        $memoKey = $lang . "\0" . $area . "\0" . \implode(',', $modules) . "\0" . \implode(',', $locales);
-        $memoized = self::$layeredWordsCacheKeyMemo[$memoKey] ?? null;
-        if (\is_string($memoized) && $memoized !== '') {
-            return $memoized;
-        }
-
+        // 词典作用域地址必须携带命名空间代次指纹：指纹即失效判据，进程级 memo
+        // 化会把旧代次永久烘焙进键（memoKey 无代次维度），词典发布后持久 worker
+        // 永不失效。旧 memo 省下的开销正是失效检测本身，逻辑上不可救，已删除。
         if (Runtime::isPersistent()) {
-            // A running Worker owns this immutable scope until cache epoch
-            // invalidation. Keep the first lookup entirely in process memory;
-            // file versions are only needed when the module L1 itself misses.
-            $key = DictionaryCacheNamespace::cacheKey('phrase_worker_scope|' . $lang . '|' . $area . '|' . \implode(',', $modules)
+            return DictionaryCacheNamespace::cacheKey('phrase_worker_scope|' . $lang . '|' . $area . '|' . \implode(',', $modules)
                 . '|chain:' . \implode(',', $locales) . '|file', $locales);
-        } else {
-            $key = self::buildWordsCacheKey($lang, $modules) . '|area:' . $area . '|chain:' . \implode(',', $locales) . '|file';
         }
 
-        if (\count(self::$layeredWordsCacheKeyMemo) >= 256) {
-            self::$layeredWordsCacheKeyMemo = [];
-        }
-        self::$layeredWordsCacheKeyMemo[$memoKey] = $key;
-
-        return $key;
+        return self::buildWordsCacheKey($lang, $modules) . '|area:' . $area . '|chain:' . \implode(',', $locales) . '|file';
     }
 
     /**
@@ -959,6 +1208,9 @@ class Parser
     /** Read only already materialized translation layers; never query a provider. */
     private static function translationFromLoadedLayers(string $word, array $layers): ?string
     {
+        // zh 恒等防线（契约哨兵）：中文区域下模块 CSV 的 untranslated placeholder
+        // （identity 译文 == 原文）必须就地收口返回原文，绝不穿透到 en_US 兜底层
+        // 捡回英文翻译——zh 读者看到英文比看到原文（通常本就是中文源词）更糟。
         $lang = (string)($layers['lang'] ?? '');
         $modules = (array)($layers['modules'] ?? []);
         $moduleWords = (array)($layers['module_words'] ?? []);
@@ -1178,7 +1430,9 @@ class Parser
     {
         $parts = [];
         foreach (LocaleFallbackChain::candidates($lang, self::websiteDefaultLocale()) as $candidateLocale) {
-            $languageFile = Env::path_TRANSLATE_FILES_PATH . $candidateLocale . '.php';
+            // BUG-253：union 袋退役后版本指纹锚定 shared 袋——原子发布下同次写出、
+            // mtime 秒级一致，指纹语义不变；shared 是运行时必载袋，锚它反而更贴近真相。
+            $languageFile = Env::path_TRANSLATE_FILES_PATH . $candidateLocale . '.shared.php';
             $parts[] = $languageFile . ':' . self::getFileVersion($languageFile);
 
             foreach ($modules as $moduleName) {
@@ -1213,6 +1467,9 @@ class Parser
             if ($lang === 'words') {
                 continue;
             }
+            // BUG-253：union 退役后袋面只有 {locale}.{shared|frontend|backend}.php——
+            // 剥区后缀归一到 locale（此前这些文件产生 en_US.shared 等伪 locale 噪声）。
+            $lang = (string)\preg_replace('/\.(shared|frontend|backend)$/', '', $lang);
             $languages[] = $lang;
         }
         $languages[] = Env::default_LANGUAGE_CODE;
@@ -1255,6 +1512,11 @@ class Parser
      * runtime, which is correct for the FPM-style full warm but wrong for a
      * per-Worker global-layer warm.
      *
+     * BUG-252：热度序扩展为「显式配置 → 框架默认 → en_US 最终回退 → 启用 locale」。
+     * 容量安全由 SHM 准入防线承担（预热走 shmCanAdmit，热集超容量时尾部自动跳过），
+     * 这里的职责只是按热度排出优先权顺序——en_US 是一切 locale chain 的最终回退，
+     * 缺席热集等于默认+启用locale全warm而回退链全冷，是本扩展的核心动因。
+     *
      * @return list<string>
      */
     private static function discoverWorkerGlobalDictionaryLocales(): array
@@ -1266,14 +1528,17 @@ class Parser
         if ($configured === []) {
             $configured = self::normalizeLanguageList(Env::get('locale', ''));
         }
-        if ($configured === []) {
-            return [Env::default_LANGUAGE_CODE];
-        }
         if (\in_array('all', $configured, true)) {
             return self::discoverGeneratedLanguages();
         }
 
-        return $configured;
+        return \array_values(\array_unique(\array_filter(\array_merge(
+            $configured,
+            [Env::default_LANGUAGE_CODE],
+            ['en_US'],
+            self::normalizeLanguageList(Env::get('i18n.locales', '')),
+            self::normalizeLanguageList(\Weline\Framework\Env\WelineEnv::getLang()),
+        ))));
     }
 
     private static function normalizeLanguageList(mixed $value): array
@@ -1532,7 +1797,7 @@ class Parser
         try {
             return \Weline\Framework\Manager\ObjectManager::getInstance(
                 \Weline\Framework\Phrase\DictionaryLoaderInterface::class
-            )->loadMerged($lang, null, false);
+            )->loadMerged($lang);
         } catch (\Throwable) {
             return [];
         }
@@ -1655,11 +1920,9 @@ class Parser
             return DictionaryCacheNamespace::processBag(self::BAG_WORKER_LOCALE_WORDS, self::$workerLocaleWordsCache, 1024, [$lang])[$cache_key] = [];
         }
 
-        $words_file = Env::path_TRANSLATE_FILES_PATH . $lang . '.php';
-        // 优先区袋 shared∪requestArea；无区袋时回退整袋（I18n 模块词典加载器契约）。
-        // I18n 未安装时回退直读 legacy words.php。
+        // BUG-253：legacy union 整袋全退役——{locale}.php 不再生成，
+        // 唯一的词典来源是 DictionaryLoaderInterface 区袋装载（shared∪requestArea）。
         if (class_exists(\Weline\Framework\Phrase\DictionaryLoaderInterface::class)
-            || is_file($words_file)
             || is_file(Env::path_TRANSLATE_FILES_PATH . $lang . '.shared.php')
         ) {
             try {
@@ -1668,22 +1931,15 @@ class Parser
                 try {
                     $lang_words = (array)\Weline\Framework\Manager\ObjectManager::getInstance(
                         \Weline\Framework\Phrase\DictionaryLoaderInterface::class
-                    )->loadMerged($lang, null, true);
+                    )->loadMerged($lang);
                 } catch (\Throwable) {
-                    // 无 I18n 模块提供词典时回退 legacy words.php 直读。
+                    // 无 I18n 模块提供词典时返回空词典。
                     $lang_words = [];
-                }
-                if ($lang_words === [] && is_file($words_file)) {
-                    if (\function_exists('opcache_invalidate')) {
-                        @opcache_invalidate($words_file, true);
-                    }
-                    $lang_words = (array)include $words_file;
                 }
                 if (\class_exists(MemDiag::class, false) || \class_exists(MemDiag::class)) {
                     MemDiag::event('phrase_include_locale_php', [
                         'locale' => $lang,
-                        'file' => $words_file,
-                        'file_bytes' => @\filesize($words_file) ?: 0,
+                        'file' => 'area_bags',
                         'entries' => \count($lang_words),
                         'delta_used' => \memory_get_usage(false) - $beforeUsed,
                         'persistent' => Runtime::isPersistent(),
@@ -2186,8 +2442,8 @@ class Parser
     private static function withNullSourceGlobalModule(array $modules): array
     {
         // Persistent Workers must not request NULL-source whole bags (I18n would
-        // otherwise include generated/language/{locale}.php). Word-level exactWords
-        // + com prefetchTemplateWords cover storefront globals.
+        // otherwise include generated/language/{locale}.{shared|frontend|backend}.php
+        // area bags). Word-level exactWords + com prefetchTemplateWords cover storefront globals.
         if (!Runtime::isPersistent()) {
             $modules[] = ModuleGlobalDictionaryProviderInterface::NULL_SOURCE_MODULE_KEY;
         }
@@ -2196,8 +2452,13 @@ class Parser
     }
 
     /**
-     * 原子词表：Worker 进程袋 → Provider（文件/DB）→ 写回进程袋。
+     * 原子词表：Worker 进程袋（代次指纹键，唯一权威）→ Provider（文件/DB）→ 写回进程袋。
      * 整袋不再读写 Shared Memory。
+     *
+     * BUG-257：GlobalDictionaryModuleBagCache 进程袋键不带命名空间代次——词典发布 bump 后
+     * L1 指纹键失配落回该袋命中陈旧数据，并以新指纹重存回 L1，持久 Worker 永久返回旧译文。
+     * UC-W3-01 后两层同为进程内存，该袋与 L1 纯重复（同数据双份驻留），已从加载链摘除；
+     * 类本体仅保留 null-source 词袋（非持久模式）与 word 级共享池入口角色。
      */
     private static function loadGlobalDictionaryModuleMaps(
         ModuleGlobalDictionaryProviderInterface $provider,
@@ -2213,11 +2474,6 @@ class Parser
                 $maps[$module] = $workerHit;
                 continue;
             }
-            $processHit = GlobalDictionaryModuleBagCache::get($lang, $module);
-            if (\is_array($processHit)) {
-                $maps[$module] = $processHit;
-                continue;
-            }
             $missing[] = $module;
         }
         if ($missing !== []) {
@@ -2228,7 +2484,6 @@ class Parser
             }
             foreach ($missing as $module) {
                 $maps[$module] = $loaded[$module] ?? [];
-                GlobalDictionaryModuleBagCache::put($lang, $module, $maps[$module]);
             }
         }
         foreach ($maps as $module => $words) {

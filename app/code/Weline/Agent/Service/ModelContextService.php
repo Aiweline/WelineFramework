@@ -26,6 +26,19 @@ class ModelContextService
     public const CTX_WORK_RESERVE = 0.5;
     /** 自动压缩触发阈值（会话估算 tokens 超过 ctx×该值就先摘要化） */
     public const AUTO_COMPACT_RATIO = 0.6;
+    /**
+     * 自动压缩绝对天花（est tokens）——触发线 = min(ctx×RATIO, 本值）。
+     *
+     * BUG-131（2026-11-30 立法）：纯比例线对实例会话是永不触发的废纸——
+     * group/never-stuck 等组模型无家族命中拿 DEFAULT 128k×0.6=76.8k 线，
+     * 实例会话 2192 实测 28 次调用 47k-100k prompt tokens 零压缩零事件
+     * （est 口径 28k 永远贴线下方漫游）。单回合成本随会话年龄二次增长
+     * 与任务轻重完全脱钩（76k 换「收到」两字），是经济学缺陷不是上下文
+     * 窗口防御。压缩语义本身就是「摘要换体积」，成本视角的绝对天花与
+     * 窗口视角的比例线取更紧者：24k 之上继续携带原文历史没有经济理由
+     * （摘要完整保留决策/事实/未完成事项，KEEP_RECENT 12 条原文保工作面）。
+     */
+    public const AUTO_COMPACT_TOKEN_CEILING = 24_000;
     /** 无任何信息时的兜底上下文（多数现代模型 ≥128k；宁可少报不可误报过大） */
     public const DEFAULT_CTX_TOKENS = 128_000;
     /** 会话消息数低于该值不做自动压缩（与 OPS len(engine_msgs)>12 对齐） */
@@ -99,6 +112,11 @@ class ModelContextService
     /**
      * OpenAI 格式消息列表 → 估算 tokens（content 为 string 或 multimodal parts 时只数文本段；
      * 图片等附件不计）。
+     *
+     * BUG-104（2026-11-30）：assistant 消息的 tool_calls arguments 必须计入——
+     * filesystem.write 整文/大脚本动辄数万字符全在 arguments 里（上游按全长计费），
+     * 漏算导致压缩触发系统性迟到：生产实证 node_run 上下文 usage 口径涨到 118K
+     * 才靠节点重试「意外」重置，0.6×128K=76.8K 压缩线从未真正生效。
      */
     public function estMessagesTokens(array $messages): int
     {
@@ -114,14 +132,37 @@ class ModelContextService
                         $total += $this->estTokens((string)($part['text'] ?? ''));
                     }
                 }
-                continue;
+            } else {
+                $total += $this->estTokens((string)$content);
             }
-            $total += $this->estTokens((string)$content);
+            $toolCalls = $m['tool_calls'] ?? null;
+            if (is_array($toolCalls)) {
+                foreach ($toolCalls as $tc) {
+                    if (!is_array($tc)) {
+                        continue;
+                    }
+                    $args = $tc['arguments'] ?? ($tc['function']['arguments'] ?? '');
+                    if (is_string($args) && $args !== '') {
+                        $total += $this->estTokens($args);
+                    } elseif (is_array($args)) {
+                        $total += $this->estTokens((string)json_encode($args, JSON_UNESCAPED_UNICODE));
+                    }
+                }
+            }
         }
         return $total;
     }
 
-    /** 历史消息行（AgentChatMessage）→ 估算 tokens */
+    /**
+     * 历史消息行（AgentChatMessage）→ 估算 tokens
+     *
+     * BUG-108（2026-11-30）：assistant 行的 tool_calls 列（arguments 序列化文本）
+     * 必须计入——DB 行 2781/3390 的 tool_calls 行 content 为空、质量全在
+     * tool_calls 列（生产画像 args 列总量 2.9M 字符），只数 content 系统性低估
+     * 10-20%，压缩触发（estHistoryTokens 驱动的 maybeAutoCompact 判定）与前端
+     * est_tokens 展示（Chat.php:1145）双双失真。BUG-104 修了内存口径
+     * （estMessagesTokens），本行是 DB 行口径的同族残余。
+     */
     public function estHistoryTokens(array $messages): int
     {
         $total = 0;
@@ -130,6 +171,7 @@ class ModelContextService
                 continue;
             }
             $total += $this->estTokens((string)$m->getData(\Weline\Agent\Model\AgentChatMessage::schema_fields_CONTENT));
+            $total += $this->estTokens((string)$m->getData(\Weline\Agent\Model\AgentChatMessage::schema_fields_TOOL_CALLS));
         }
         return $total;
     }

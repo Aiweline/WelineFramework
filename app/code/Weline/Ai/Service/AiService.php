@@ -408,6 +408,7 @@ class AiService
         }
 
         $isBackend = (bool)($params['is_backend'] ?? true);
+        $raw = null;
         try {
             $content = $this->generate(
                 $text,
@@ -416,7 +417,8 @@ class AiService
                 null,
                 $params,
                 null,
-                $isBackend
+                $isBackend,
+                $raw
             );
         } catch (Exception $exception) {
             // Agent roles default scenario "agent" is applied inside AgentEngine already.
@@ -429,7 +431,8 @@ class AiService
                     null,
                     $params,
                     null,
-                    $isBackend
+                    $isBackend,
+                    $raw
                 );
             } else {
                 throw $exception;
@@ -438,19 +441,26 @@ class AiService
 
         return [
             'content' => $content,
-            'tool_calls' => [],
-            'model' => (string)($modelCode ?? ''),
+            'reasoning_content' => (string)($raw['reasoning_content'] ?? ''),
+            'tool_calls' => is_array($raw['tool_calls'] ?? null) ? $raw['tool_calls'] : [],
+            'assistant_message' => is_array($raw['assistant_message'] ?? null) ? $raw['assistant_message'] : null,
+            'assistant_content' => $raw['assistant_content'] ?? null,
+            'model' => (string)($raw['model'] ?? $modelCode ?? ''),
+            // 上游真实 usage 透传（BUG-145）：含 prompt_tokens_details.cached_tokens
+            // 缓存命中量——记账层据此告别纯估算，成本经济学/缓存命中率可观测
+            'usage' => is_array($raw['usage'] ?? null) ? $raw['usage'] : [],
         ];
     }
 
     public function generate(
-        string $prompt, 
-        ?string $modelCode = null, 
-        ?string $scenarioCode = null, 
+        string $prompt,
+        ?string $modelCode = null,
+        ?string $scenarioCode = null,
         ?string $locale = null,
         array $params = [],
         ?int $userId = null,
-        bool $isBackend = false
+        bool $isBackend = false,
+        ?array &$rawResult = null
     ): string {
         // 1. 模型选择
         $model = $this->selectModel($modelCode, $scenarioCode);
@@ -513,7 +523,7 @@ class AiService
         if (isset($params['timeout_seconds']) && (int)$params['timeout_seconds'] > 0 && !\array_key_exists('timeout', $params)) {
             $params['timeout'] = (int)$params['timeout_seconds'];
         }
-        $response = $this->callModelApi($model, $adaptedPrompt, $params);
+        $response = $this->callModelApi($model, $adaptedPrompt, $params, $rawResult);
 
         // 7. 场景适配器后处理
         $processedResponse = $this->processScenarioResponse($response, $scenarioCode, $params);
@@ -1813,7 +1823,7 @@ class AiService
      * @param array $params 参数
      * @return string 响应内容
      */
-    private function callModelApi(AiModel $model, string $prompt, array $params): string
+    private function callModelApi(AiModel $model, string $prompt, array $params, ?array &$rawResult = null): string
     {
         $startTime = microtime(true);
         $params['request_id'] = $this->resolveUsageRequestId($params);
@@ -1889,7 +1899,33 @@ class AiService
                 }
 
                 try {
-                    $result = $provider->generate($model, $prompt, $params);
+                    // 结构化流式（opt-in）：调用方经 $params['stream_events'] 提供
+                    // callable(type,data) 出口时，provider 支持 generateStreamFull
+                    // 则逐 token 产出 thinking/chunk/heartbeat；不支持的 provider
+                    // 回退原 generate 阻塞调用，行为与之前完全一致
+                    $streamEvents = $params['stream_events'] ?? null;
+                    if (is_callable($streamEvents) && method_exists($provider, 'generateStreamFull')) {
+                        $streamParams = $params;
+                        $streamParams['on_reasoning'] = static function (string $chunk) use ($streamEvents): bool {
+                            $streamEvents('thinking', ['content' => $chunk, 'streaming' => true]);
+                            return true;
+                        };
+                        $streamParams['on_content'] = static function (string $chunk) use ($streamEvents): bool {
+                            $streamEvents('chunk', ['content' => $chunk, 'streaming' => true]);
+                            return true;
+                        };
+                        $streamParams['on_heartbeat'] = static function () use ($streamEvents): bool {
+                            $streamEvents('heartbeat', []);
+                            return true;
+                        };
+                        $streamParams['on_waiting'] = static function (int $elapsed) use ($streamEvents): bool {
+                            $streamEvents('heartbeat', ['waiting' => $elapsed]);
+                            return true;
+                        };
+                        $result = $provider->generateStreamFull($model, $prompt, $streamParams);
+                    } else {
+                        $result = $provider->generate($model, $prompt, $params);
+                    }
                     $usage = $result['usage'] ?? [];
 
                     // 记录使用量（兼容旧系统）
@@ -1918,6 +1954,9 @@ class AiService
                     $line = '[' . date('Y-m-d H:i:s') . '][generate] model=' . $modelCode . ' content=' . (mb_strlen($content) > 800 ? mb_substr($content, 0, 800) . '...' : $content);
                     Env::log('ai_activity.log', mb_strlen($line) > 2000 ? mb_substr($line, 0, 2000) . '...' : $line, 'INFO', true, true, 0);
 
+                    // 透传 provider 原始结构化结果（tool_calls/assistant_message），供智能体工具循环使用
+                    $rawResult = $result;
+
                     return $result['content'];
                 } catch (\Exception $eTry) {
                     $lastError = $eTry;
@@ -1940,6 +1979,17 @@ class AiService
             }
             throw new Exception('未能使用任何账户完成请求');
             
+        } catch (\Weline\Framework\Runtime\Resumable\TaskStopRequestedException|\Weline\Framework\Runtime\Resumable\Runner\RuntimeRunnerStopRequestedException $stopEx) {
+            // BUG-215（2026-12-01 R106）：协作停止是控制流不是 AI 调用失败。
+            // 此前被下方万能 catch 吞进 formatAiCallFailureMessage 包装成普通
+            // Exception（「AI生成失败（供应商：…）：The Runtime Runner received
+            // a cooperative stop request.」）——PHP catch 子句不走 previous 链，
+            // 类型身份永久丢失：AgentEngine 的 stop-first catch 判不出 →
+            // 吞成 AgentResult::failure → FlowRunner 对「失败」节点白烧两轮
+            // 重试+整 run 计 failed（72h 实证 21 次 cooperative stop 重试，
+            // 取消后仍多烧数万 tokens/案）。原样穿透，用量审计让位——
+            // 中断请求的 usage 本就不可知，失败记账写入与取消语义同样混账。
+            throw $stopEx;
         } catch (\Exception $e) {
             // 记录错误到供应商使用记录
             if ($account) {
@@ -1954,7 +2004,7 @@ class AiService
                     'error_message' => $e->getMessage()
                 ]);
             }
-            
+
             // 记录错误（运输层失败走指纹限流，避免 Ollama 宕机时刷屏）
             if ($e instanceof AiTransportException
                 || $e instanceof TranslationBusyException
@@ -2060,6 +2110,10 @@ class AiService
                 'status' => 'success'
             ]);
             
+        } catch (\Weline\Framework\Runtime\Resumable\TaskStopRequestedException|\Weline\Framework\Runtime\Resumable\Runner\RuntimeRunnerStopRequestedException $stopEx) {
+            // BUG-215 同族（2026-12-01 R106）：流式路径同样——协作停止原样穿透，
+            // 不进「AI流式API调用失败」错误日志与 formatAiCallFailureMessage 包装
+            throw $stopEx;
         } catch (\Exception $e) {
             // 记录错误到供应商使用记录
             if ($account) {
@@ -2206,8 +2260,10 @@ class AiService
             $promptTokens = (int)($usage['prompt_tokens'] ?? 0);
             $completionTokens = (int)($usage['completion_tokens'] ?? 0);
             $totalTokens = (int)($usage['total_tokens'] ?? ($promptTokens + $completionTokens));
-            $inputCost = $promptTokens * (float)$model->getData('token_price_input') / 1000;
-            $outputCost = $completionTokens * (float)$model->getData('token_price_output') / 1000;
+            // BUG-328：单价 canon 每 1M tokens（DB/种子即厂商官网 per-M 原值），
+            // 此前 ÷1000 按 per-1K 误读——通胀 1000×
+            $inputCost = $promptTokens * (float)$model->getData('token_price_input') / 1000000;
+            $outputCost = $completionTokens * (float)$model->getData('token_price_output') / 1000000;
 
             $this->usageLog->reset();
             $this->usageLog->setData([
@@ -2309,6 +2365,8 @@ class AiService
             $model = $this->aiModel->reset()
                 ->where(AiModel::schema_fields_MODEL_CODE, $params['model_code'])
                 ->where(AiModel::schema_fields_STATUS, 'active')
+                // BUG-329（2026-12-03）：合取 is_active——停用语义在 is_active
+                ->where(AiModel::schema_fields_IS_ACTIVE, 1)
                 ->find()
                 ->fetch();
             
@@ -2345,6 +2403,8 @@ class AiService
         $modelStats = [];
         $models = $this->aiModel->reset()
             ->where(AiModel::schema_fields_STATUS, 'active')
+            // BUG-329（2026-12-03）：合取 is_active——停用语义在 is_active
+            ->where(AiModel::schema_fields_IS_ACTIVE, 1)
             ->select()
             ->fetch();
 
@@ -2380,7 +2440,7 @@ class AiService
         // 简单的token估算：中文字符按2个token计算，英文按1个token计算
         $chineseChars = preg_match_all('/[\x{4e00}-\x{9fa5}]/u', $text);
         $englishChars = preg_match_all('/[a-zA-Z]/', $text);
-        $otherChars = strlen($text) - $chineseChars - $englishChars;
+        $otherChars = max(0, mb_strlen($text, 'UTF-8') - $chineseChars - $englishChars);
         
         return $chineseChars * 2 + $englishChars + $otherChars;
     }
@@ -2414,13 +2474,17 @@ class AiService
     
     /**
      * 计算费用
+     *
+     * 单价 canon：每 1M tokens（BUG-328 立法，2026-12-03）——DB/种子现存行
+     * 恰是厂商官网 per-M 价原值；此函数此前完全不做单位换算，记出的 cost
+     * 比真实高 1,000,000×（logSystemUsage 与下游计费面）。
      */
     private function calculateCost(AiModel $model, int $inputTokens, int $outputTokens): float
     {
         $inputPrice = $model->getTokenPriceInput() ?: 0;
         $outputPrice = $model->getTokenPriceOutput() ?: 0;
-        
-        return ($inputTokens * $inputPrice) + ($outputTokens * $outputPrice);
+
+        return ($inputTokens * $inputPrice + $outputTokens * $outputPrice) / 1000000;
     }
     
     /**
@@ -2529,6 +2593,10 @@ class AiService
         $providerRuntime = new ProviderRuntime($this->providerFactory, $this->aiModel);
         $params['provider_runtime'] = $providerRuntime;
         $params['model_executor'] = new AgentModelExecutor($providerRuntime);
+        // 注意：不要注入 params['provider_factory'] 原始工厂——agent 拿到的是
+        // Api\AiModel 快照而非实体，直连 factory 会 TypeError；正确通道是
+        // provider_runtime（桥内水合实体）。曾因缺注入导致 agent 报「工厂未注入」，
+        // 根修在 agent 侧优先走 provider_runtime。
 
         // 5.1 包装 streamCallback：所有智能体事件流式写入 ai_activity.log
         $wrappedCallback = null;

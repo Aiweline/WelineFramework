@@ -68,6 +68,15 @@ class AgentFlowNodeRun extends Model
     #[Col('int', comment: '耗时毫秒')]
     public const schema_fields_DURATION_MS = 'duration_ms';
 
+    #[Col('mediumtext', comment: '失败错误详情（截 2000 字）')]
+    public const schema_fields_ERROR = 'error';
+
+    #[Col('int', default: 0, comment: '节点级重试次数（成功/失败最终值 = attempt-1）')]
+    public const schema_fields_RETRY_COUNT = 'retry_count';
+
+    #[Col('int', default: 0, comment: '迭代耗尽自动续跑次数（2026-12-05 流程韧性：同会话断点续跑，等效预算×3）')]
+    public const schema_fields_CONTINUE_COUNT = 'continue_count';
+
     #[Col('int', comment: '创建时间')]
     public const schema_fields_CREATED_TIME = 'created_time';
 
@@ -76,6 +85,8 @@ class AgentFlowNodeRun extends Model
     public const STATUS_DONE = 'done';
     public const STATUS_FAILED = 'failed';
     public const STATUS_SKIPPED = 'skipped';
+    // 协作停止专用终态（BUG-71）：用户取消/runner 收割≠失败，监控失败率语义需分清
+    public const STATUS_CANCELLED = 'cancelled';
 
     public function _init(): void
     {

@@ -73,6 +73,12 @@ class AgentUsageRecord extends Model
     #[Col('int', nullable: false, default: 0, comment: '总tokens（估算）')]
     public const schema_fields_TOTAL_TOKENS = 'total_tokens';
 
+    #[Col('int', nullable: false, default: 0, comment: '上游 prefix-cache 命中 tokens（真实 usage 明细；0=未命中或上游未回报）')]
+    public const schema_fields_CACHED_TOKENS = 'cached_tokens';
+
+    #[Col('varchar', 8, nullable: false, default: 'est', comment: '记账口径：real=上游真实 usage / est=启发式估算（失败或无回报时）')]
+    public const schema_fields_USAGE_SOURCE = 'usage_source';
+
     #[Col('decimal', '12,6', nullable: false, default: 0, comment: '成本（按模型单价；未配价=0）')]
     public const schema_fields_COST = 'cost';
 

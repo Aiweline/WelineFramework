@@ -133,7 +133,9 @@ PROMPT;
             ['role' => 'user', 'content' => $prompt],
         ];
 
-        $providerRuntime = $params['provider_factory'] ?? ObjectManager::getInstance(RuntimeProviderResolver::class)
+        // provider_runtime 必须优先：原始 factory 只收实体模型，
+        // 对 Api\AiModel 快照会 TypeError（executeAgent 两种键都可能注入）
+        $providerRuntime = $params['provider_runtime'] ?? ObjectManager::getInstance(RuntimeProviderResolver::class)
             ->resolve(ProviderRuntimeInterface::class);
         if (!is_object($providerRuntime) || !method_exists($providerRuntime, 'getProvider')) {
             throw new \RuntimeException((string)__('AI 查询入口不可用。'));

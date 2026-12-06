@@ -116,7 +116,7 @@ abstract class FrameworkKnowledgeSkill implements SkillInterface
             $snippet = mb_substr($content, $start, 240);
             $results[] = [
                 'path' => str_replace($root . '/', '', $path),
-                'snippet' => trim(preg_replace('/\s+/', ' ', $snippet) ?? $snippet),
+                'snippet' => trim(preg_replace('/\s+/u', ' ', $snippet) ?? $snippet),
             ];
         }
         return $results;

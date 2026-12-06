@@ -1,0 +1,76 @@
+# 工作流：不知道做什么 → 领域探索 → 短名单 → 决策/产品分析
+id: domain-explore
+title: 互联网赚钱领域探索
+version: 1
+trigger:
+  - 不知道做什么
+  - 赚钱路子
+  - 领域探索
+  - domain explore
+  - what business online
+mode_default: simulate
+# 注意：即使 simulate，若声称 live_web，探索节点也必须真跑 search/scrape（禁伪造结果）
+
+tree:
+  id: DE_ROOT
+  title: 开域赚钱探索
+  kind: workflow_root
+  children:
+    - id: DE_CONTEXT
+      title: 装载约束
+      kind: step
+      role: R0_context
+      skills: [solopreneur-context]
+      produce: [company_context]
+
+    - id: DE_EXPLORE
+      title: 真上网探索路子
+      kind: step
+      role: R_domain_explore
+      skills: [internet-money-domain-explore, firecrawl-search, firecrawl-scrape]
+      consume: [company_context]
+      produce: [domain_paths, evidence_index]
+      policy_doc: evidence-real-web.md
+      must: live_web_search_and_scrape
+      on_tool_fail: blocked_fail_closed
+
+    - id: DE_VERIFY
+      title: 核验/降级营销话术
+      kind: step
+      role: R2_verify
+      skills: [verifying]
+      consume: [domain_paths]
+      produce: [domain_paths_verified, unverified_list]
+
+    - id: DE_SHORTLIST
+      title: 短名单交决策
+      kind: decision_gate
+      role: R_decision
+      bias: proven_peer_monetization_first
+      skills_pipeline: [monetization-strategy, before-you-build, decision-playbook]
+      consume: [domain_paths_verified]
+      produce: [explore_shortlist, decision_record]
+      outcomes:
+        approve_with_conditions:
+          next: DE_HANDOFF_PA
+        need_more_data:
+          next: DE_EXPLORE
+          loop_max: 2
+        need_user_pick:
+          next: DE_ARCHIVE
+        reject:
+          next: DE_ARCHIVE
+
+    - id: DE_HANDOFF_PA
+      title: 选中路子 → 产品分析闭环
+      kind: handoff_to_opc
+      spawn_workflow: product-analysis
+      spawn_with:
+        from_explore: explore_shortlist
+
+    - id: DE_ARCHIVE
+      title: 归档
+      kind: step
+      role: R12_archive
+      skills: [archive]
+      produce: [archive_receipt]

@@ -1,0 +1,55 @@
+# 系统流程模板：产品分析（product-analysis）
+tpl_schema: 1
+tpl_id: product-analysis
+title: 产品分析（情报→核数→选项→决策闸门→回交执行）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: product-analysis
+    path: references/workflows/product-analysis.yaml
+    mode: simulate
+    note: ①②③重，④⑤轻；判决产套路候选
+
+roles:
+  - {id: R0_context, inherits_role: R0_context}
+  - {id: R1_research, inherits_role: R1_research, notes: 上网研报}
+  - {id: R3_demand, inherits_role: R3_demand, notes: 需求信号}
+  - {id: R2_verify, inherits_role: R2_verify, notes: 核数}
+  - {id: R4_product, inherits_role: R4_product, notes: 选项}
+  - {id: R_decision, inherits_role: R_decision, notes: 决策闸门}
+  - {id: R12_archive, inherits_role: R12_archive}
+
+params:
+  mode: {type: enum, values: [simulate, formal], default: simulate}
+  loop_max: {type: int, default: 2}
+  red_team: {type: bool, default: true, note: ≥3天投入强制}
+
+vars:
+  domain: "{domain}"
+  opc_root: "{local_path}/opc"
+
+produces:
+  - {path: "{opc_root}/dispatch/{run_id}/decision_record.json", kind: file, required: true}
+  - {path: "{opc_root}/dispatch/{run_id}/evidence_pack/", kind: dir, required: true}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer, content-publisher, saas, other]
+  money_model: []
+  has_authorization: []
+  requires_data: []
+  intent: [产品分析, 分析这个品类, 卖什么, 产品可行性, product analysis]
+
+override_points:
+  - param: loop_max
+  - param: red_team
+  - add_step: {title: 组织产品评审, role: R_growth_planner, after: "PA_DECISION"}
+
+requires_gaps: []
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true

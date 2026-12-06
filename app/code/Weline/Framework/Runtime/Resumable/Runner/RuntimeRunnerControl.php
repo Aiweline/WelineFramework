@@ -32,7 +32,10 @@ final class RuntimeRunnerControl
     public function throwIfStopRequested(): void
     {
         if ($this->isStopRequested()) {
-            throw new RuntimeRunnerStopRequestedException('The Runtime Runner received a cooperative stop request.');
+            throw new RuntimeRunnerStopRequestedException(
+                'The Runtime Runner received a cooperative stop request.',
+                $this->store->stopRequestKind($this->claim),
+            );
         }
     }
 }

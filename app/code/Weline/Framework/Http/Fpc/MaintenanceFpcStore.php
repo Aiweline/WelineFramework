@@ -52,29 +52,36 @@ final class MaintenanceFpcStore
     }
 
     /**
+     * Read the cached maintenance page for a website×locale — exact locale only.
+     *
+     * D-FW-15 同族（2026-11-28）：不得跨语言回落。命中 zh/en 邻叶会直接呈递错语言
+     * 正文，且**阻断正确 locale 的按需构建**——调用方（MaintenanceInterceptor/
+     * MaintenanceStaticGenerator）在 miss 时本就按请求 locale 一次渲染回填，
+     * miss 的正确语义是「触发构建」而非「借邻页」。维护期渲染链是 DB-lite
+     * （loadTranslations 走词典缓存+CSV），不构成「借邻页好过没有」的例外。
+     *
      * @return array{body: string, path: string, lang: string}|null
      */
     public static function read(string $websiteCode, string $lang, bool $isJson = false): ?array
     {
-        foreach (StorefrontLocale::langFallbackChain($lang) as $candidate) {
-            $path = self::filePath($websiteCode, $candidate, $isJson);
-            if (!\is_file($path) || !\is_readable($path)) {
-                continue;
-            }
-            $body = @\file_get_contents($path);
-            if (!\is_string($body) || $body === '') {
-                continue;
-            }
-            if (!self::verifyOk($path, $body)) {
-                @\unlink($path);
-                @\unlink($path . '.ok');
-                continue;
-            }
+        $candidate = StorefrontLocale::normalizeLangCode($lang) ?: StorefrontLocale::DEFAULT_LANG;
+        $path = self::filePath($websiteCode, $candidate, $isJson);
+        if (!\is_file($path) || !\is_readable($path)) {
+            return null;
+        }
+        $body = @\file_get_contents($path);
+        if (!\is_string($body) || $body === '') {
+            return null;
+        }
+        if (!self::verifyOk($path, $body)) {
+            // Incomplete / corrupted leaf: self-heal instead of serving partial content.
+            @\unlink($path);
+            @\unlink($path . '.ok');
 
-            return ['body' => $body, 'path' => $path, 'lang' => $candidate];
+            return null;
         }
 
-        return null;
+        return ['body' => $body, 'path' => $path, 'lang' => $candidate];
     }
 
     public static function publish(string $websiteCode, string $lang, string $content, bool $isJson = false): bool

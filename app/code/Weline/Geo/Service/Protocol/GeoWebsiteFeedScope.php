@@ -28,6 +28,11 @@ final class GeoWebsiteFeedScope
             ? $registered
             : ['website_id' => $websiteId, 'url' => $publicBaseUrl];
         foreach ($this->websiteDirectory->listPublicOrigins($website) as $origin) {
+            if (is_array($origin)) {
+                $origin = (string)($origin['base_url'] ?? '');
+            } elseif (!is_scalar($origin)) {
+                continue;
+            }
             $host = $this->hostOf((string)$origin);
             if ($host !== '') {
                 $hosts[$host] = true;

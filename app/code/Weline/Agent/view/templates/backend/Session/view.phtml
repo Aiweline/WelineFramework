@@ -51,8 +51,129 @@ $roleTone = static function (string $role): string {
         default => '',
     };
 };
+
+// created_at/updated_at 是 unix int（DB integer 列）——裸渲染管理员看到的是
+// 1795970691 而不是时间（BUG-60，BUG-45 修 listing 漏了本页）。与列表页同口径。
+$fmtTime = static function (mixed $value): string {
+    $raw = trim((string)$value);
+    if ($raw === '') {
+        return '—';
+    }
+    if (ctype_digit($raw)) {
+        return date('Y-m-d H:i', (int)$raw);
+    }
+    $ts = strtotime($raw);
+    return $ts !== false ? date('Y-m-d H:i', $ts) : $raw;
+};
+
+// 反思标记剥除（BUG-16 前端立法，后台同口径）：<!--SOP:/--> <!--REFLECT:-->
+// 是机器可读反思通道，原文不应渲染给管理员（markdown 安全渲染按文本原样展示）。
+$stripReflection = static function (string $content): string {
+    if (!str_contains($content, '<!--SOP:') && !str_contains($content, '<!--REFLECT:')) {
+        return $content;
+    }
+    $content = (string)preg_replace('/<!--(?:SOP|REFLECT):[^>]*-->.*?<!--\/(?:SOP|REFLECT)-->/su', '', $content);
+    $content = (string)preg_replace('/<!--(?:SOP|REFLECT):[^>]*-->.*$/su', '', $content);
+    return trim((string)preg_replace("/\n{3,}/", "\n\n", $content));
+};
+
+// tool 角色消息是 JSON 载荷（{"command":..,"stdout":..}）——裸糊脸管理员读不动；
+// 美化缩进+超长截断（全文保留在 title 悬停）。
+$fmtToolContent = static function (string $content) use ($escape): array {
+    $decoded = json_decode($content, true);
+    if (!is_array($decoded)) {
+        return [false, $content];
+    }
+    $pretty = (string)json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $truncated = mb_strlen($pretty) > 800;
+    if ($truncated) {
+        $pretty = mb_substr($pretty, 0, 800) . "\n…";
+    }
+    return [true, $pretty];
+};
+
+// 轻量 markdown 渲染（BUG-60 续）：assistant 答案是 markdown——nl2br 裸渲会把
+// **粗体**/`代码` 字面糊给管理员。先全量 escape 再按 token 回插格式标签，
+// 模型内容永远不经过未转义 HTML。覆盖：粗体/行内代码/无序与有序列表/链接/标题/分隔线。
+$renderMarkdown = static function (string $content) use ($escape): string {
+    if (trim($content) === '') {
+        return '';
+    }
+    $lines = explode("\n", str_replace("\r\n", "\n", $content));
+    $out = [];
+    $inList = false;
+    $listType = '';
+    $closeList = static function () use (&$inList, &$listType, &$out): void {
+        if ($inList) {
+            $out[] = $listType === 'ol' ? '</ol>' : '</ul>';
+            $inList = false;
+            $listType = '';
+        }
+    };
+    $inline = static function (string $text) use ($escape): string {
+        $t = $escape($text);
+        // 行内代码先保护（内容不再受粗体规则影响——code 内按字面）
+        $codeSpans = [];
+        $t = (string)preg_replace_callback('/`([^`]+)`/', static function (array $m) use (&$codeSpans): string {
+            $key = "\x02CS" . count($codeSpans) . "\x03";
+            $codeSpans[$key] = '<code>' . $m[1] . '</code>';
+            return $key;
+        }, $t);
+        $t = (string)preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $t);
+        $t = (string)preg_replace('/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/', '<a href="$2" target="_blank" rel="noopener">$1</a>', $t);
+        if ($codeSpans !== []) {
+            $t = strtr($t, $codeSpans);
+        }
+        return $t;
+    };
+    foreach ($lines as $line) {
+        $trim = trim($line);
+        if ($trim === '') {
+            $closeList();
+            continue;
+        }
+        if (preg_match('/^#{1,4}\s+(.+)$/', $trim, $m)) {
+            $closeList();
+            $out[] = '<strong>' . $inline($m[1]) . '</strong>';
+            continue;
+        }
+        if (preg_match('/^(-{3,}|\*{3,})$/', $trim)) {
+            $closeList();
+            $out[] = '<hr style="border:none;border-top:1px solid var(--weline-theme-border,#e5e7eb);margin:0.5rem 0">';
+            continue;
+        }
+        if (preg_match('/^[-*]\s+(.+)$/', $trim, $m)) {
+            if (!$inList || $listType !== 'ul') {
+                $closeList();
+                $out[] = '<ul style="margin:0.25rem 0;padding-inline-start:1.25rem">';
+                $inList = true;
+                $listType = 'ul';
+            }
+            $out[] = '<li>' . $inline($m[1]) . '</li>';
+            continue;
+        }
+        if (preg_match('/^\d+[.)]\s+(.+)$/', $trim, $m)) {
+            if (!$inList || $listType !== 'ol') {
+                $closeList();
+                $out[] = '<ol style="margin:0.25rem 0;padding-inline-start:1.25rem">';
+                $inList = true;
+                $listType = 'ol';
+            }
+            $out[] = '<li>' . $inline($m[1]) . '</li>';
+            continue;
+        }
+        $closeList();
+        $out[] = $inline($trim);
+    }
+    $closeList();
+    return implode('<br>', array_filter($out, static fn(string $row): bool => $row !== ''));
+};
 ?>
-<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)">
+<?php
+// BUG-64：@static 资产 immutable(max-age=1y) 而 URL 无版本指纹——文件修复后回访用户仍拿旧字节。
+$agentAdminCssV = (string)(@filemtime(BP . DS . 'app' . DS . 'code' . DS . 'Weline' . DS . 'Theme' . DS . 'view' . DS . 'statics' . DS . 'ui' . DS . 'pages' . DS . 'weline-agent-admin.css') ?: '1');
+?>
+<link rel="stylesheet" href="@static(Weline_Theme::ui/pages/weline-agent-admin.css)?v=<?= htmlspecialchars($agentAdminCssV, ENT_QUOTES, 'UTF-8') ?>">
 
 <section class="w-agent-admin">
     <header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between">
@@ -80,7 +201,12 @@ $roleTone = static function (string $role): string {
 
                 <div class="w-field">
                     <span class="w-field__label"><?= $escape(__('角色')) ?></span>
-                    <span class="w-text">#<?= $roleId ?></span>
+                    <?php $roleName = trim((string)($role_name ?? '')); ?>
+                    <?php if ($roleName !== ''): ?>
+                        <span class="w-text"><?= $escape($roleName) ?> <small class="w-text" data-tone="muted">#<?= $roleId ?></small></span>
+                    <?php else: ?>
+                        <span class="w-text">#<?= $roleId ?></span>
+                    <?php endif; ?>
                 </div>
                 <div class="w-field">
                     <span class="w-field__label"><?= $escape(__('渠道')) ?></span>
@@ -108,7 +234,7 @@ $roleTone = static function (string $role): string {
                 </div>
                 <div class="w-field">
                     <span class="w-field__label"><?= $escape(__('更新时间')) ?></span>
-                    <span class="w-text"><?= $escape($updatedAt !== '' ? $updatedAt : '—') ?></span>
+                    <span class="w-text"><?= $escape($fmtTime($updatedAt)) ?></span>
                 </div>
             </div>
         </article>
@@ -123,9 +249,13 @@ $roleTone = static function (string $role): string {
                         <?php foreach ($messages as $message): ?>
                             <?php
                             $role = (string)$get($message, 'role', 'assistant');
-                            $content = (string)$get($message, 'content', '');
+                            $content = $stripReflection((string)$get($message, 'content', ''));
                             $createdAt = (string)$get($message, 'created_at', '');
                             $tone = $roleTone($role);
+                            $isToolJson = false;
+                            if ($role === 'tool' && $content !== '') {
+                                [$isToolJson, $content] = $fmtToolContent($content);
+                            }
                             ?>
                             <div class="w-agent-list-dense__row">
                                 <div class="w-stack" data-gap="xs">
@@ -136,10 +266,35 @@ $roleTone = static function (string $role): string {
                                             <span class="w-agent-chip"><?= $roleLabel($role) ?></span>
                                         <?php endif; ?>
                                         <?php if ($createdAt !== ''): ?>
-                                            <small class="w-text" data-tone="muted"><?= $escape($createdAt) ?></small>
+                                            <small class="w-text" data-tone="muted"><?= $escape($fmtTime($createdAt)) ?></small>
                                         <?php endif; ?>
                                     </div>
-                                    <div class="w-text"><?= nl2br($escape($content)) ?></div>
+                                    <?php if ($isToolJson): ?>
+                                        <pre class="w-agent-code" style="white-space:pre-wrap;margin:0"><?= $escape($content) ?></pre>
+                                    <?php elseif ($content === '' && $role === 'assistant'): ?>
+                                        <?php
+                                        // BUG-61：空 assistant 行分两类——
+                                        // ①带 tool_calls 的是「工具载体行」（模型发起工具调用的正常记账，
+                                        //   回合在工具阶段继续）；②无 tool_calls 的是真空行（回合中断/
+                                        //   失败遗迹，BUG-61 后新回合不再产生此类行）。
+                                        $tcRaw = $get($message, 'tool_calls', '');
+                                        $hasToolCalls = false;
+                                        if (is_string($tcRaw) && trim($tcRaw) !== '' && trim($tcRaw) !== '[]') {
+                                            $hasToolCalls = true;
+                                        } elseif (is_array($tcRaw) && $tcRaw !== []) {
+                                            $hasToolCalls = true;
+                                        }
+                                        ?>
+                                        <?php if ($hasToolCalls): ?>
+                                            <div class="w-text" data-tone="muted"><?= $escape(__('（发起工具调用——结果见下方工具消息；若无后续，回合在工具阶段中断）')) ?></div>
+                                        <?php else: ?>
+                                            <div class="w-text" data-tone="muted"><?= $escape(__('（空回复——回合中断或失败的历史遗迹）')) ?></div>
+                                        <?php endif; ?>
+                                    <?php elseif ($role === 'assistant'): ?>
+                                        <div class="w-text"><?= $renderMarkdown($content) ?></div>
+                                    <?php else: ?>
+                                        <div class="w-text"><?= nl2br($escape($content)) ?></div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         <?php endforeach; ?>

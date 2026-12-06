@@ -345,6 +345,8 @@ class Role extends BackendController
         try {
             $items = ObjectManager::getInstance(\Weline\Ai\Model\AiModel::class)->reset()
                 ->where(\Weline\Ai\Model\AiModel::schema_fields_STATUS, \Weline\Ai\Model\AiModel::STATUS_ACTIVE)
+                // BUG-329（2026-12-03）：合取 is_active——停用语义在 is_active
+                ->where(\Weline\Ai\Model\AiModel::schema_fields_IS_ACTIVE, 1)
                 ->order(\Weline\Ai\Model\AiModel::schema_fields_SUPPLIER, 'ASC')
                 ->order(\Weline\Ai\Model\AiModel::schema_fields_NAME, 'ASC')
                 ->select()

@@ -63,7 +63,7 @@ $shown = array_slice($groups, 0, $maxGroups);
         <p class="shipping-coverage__note"><?= $esc(WidgetI18n::label('配送覆盖数据尚未配置，请联系客服确认可配送范围。', 'Delivery coverage is not configured yet.')) ?></p>
     <?php else: ?>
         <p class="shipping-coverage__summary">
-            <?= $esc(WidgetI18n::label(sprintf('覆盖 %d 个国家和地区', $countryTotal), sprintf('Ships to %d countries and regions', $countryTotal))) ?>
+            <?= $esc(WidgetI18n::label('覆盖 %{1} 个国家和地区', 'Ships to %{1} countries and regions', [$countryTotal])) ?>
         </p>
         <dl class="shipping-coverage__list">
             <?php foreach ($shown as $group): ?>
@@ -81,8 +81,8 @@ $shown = array_slice($groups, 0, $maxGroups);
                         <span class="shipping-coverage__count"><?= $esc(sprintf('×%d', $group['country_count'])) ?></span>
                     </dt>
                     <dd class="shipping-coverage__meta">
-                        <span class="shipping-coverage__days"><?= $esc(WidgetI18n::label('预计送达（天）', 'Delivery (days)')) ?>：<?= $esc($daysText) ?></span>
-                        <span class="shipping-coverage__cost"><?= $esc(WidgetI18n::label('起运费', 'From')) ?>：<?= $esc($costText) ?></span>
+                        <span class="shipping-coverage__days"><?= $esc(WidgetI18n::label('预计送达（天）：%{1}', 'Delivery (days): %{1}', [$daysText])) ?></span>
+                        <span class="shipping-coverage__cost"><?= $esc(WidgetI18n::label('起运费：%{1}', 'From %{1}', [$costText])) ?></span>
                     </dd>
                 </div>
             <?php endforeach; ?>

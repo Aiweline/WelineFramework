@@ -18,8 +18,8 @@
 订单状态删除后触发，可用于处理状态删除后的相关操作。,"Triggered after deleting the order status, can be used to handle post-deletion operations."
 订单支付后,"After order payment"
 订单支付后触发，可用于处理支付后的相关操作。,"Triggered after order payment, can be used to handle related operations after payment."
-订单邮件变量组装后,订单邮件变量组装后
-"OrderMailNotifier 发信前触发；观察者可增补 vars（如数字履约深链）。禁止改写网关/支付事实。","OrderMailNotifier 发信前触发；观察者可增补 vars（如数字履约深链）。禁止改写网关/支付事实。"
+订单邮件变量组装后,"After order email variables are assembled"
+"OrderMailNotifier 发信前触发；观察者可增补 vars（如数字履约深链）。禁止改写网关/支付事实。","Triggered before OrderMailNotifier sends; observers may add vars (such as digital fulfillment deep links). Rewriting gateway/payment facts is forbidden."
 订单发货后,"After order shipment"
 订单发货后触发，可用于处理发货后的相关操作。,"Triggered after order shipment, can be used to handle related operations after shipment."
 订单完成后,"After order completion"
@@ -40,20 +40,20 @@
 获取发货状态标签，允许其他模块扩展发货状态标签。,"Shipping status label retrieved, allowing other modules to extend shipping status labels."
 解析完整状态信息,"Parse full status information"
 解析完整状态信息，允许其他模块扩展状态信息解析。,"Parse full status information, allowing other modules to extend status information parsing."
-买家售后已提交,买家售后已提交
-"买家售后单提交后由服务派发。不复用 order_refunded。","买家售后单提交后由服务派发。不复用 order_refunded。"
-买家售后已通过,买家售后已通过
-退货或换货审核通过后由服务派发。仅退款不走本事件。,退货或换货审核通过后由服务派发。仅退款不走本事件。
-收集商品退货地址,收集商品退货地址
-批准退货或换货前，由商品模块把商品自己的退货地址写回。,批准退货或换货前，由商品模块把商品自己的退货地址写回。
-买家售后已拒绝,买家售后已拒绝
-买家售后单被拒绝后由服务派发，可供其他模块监听。,买家售后单被拒绝后由服务派发，可供其他模块监听。
-买家售后已取消,买家售后已取消
-买家售后单取消后由服务派发，可供其他模块监听。,买家售后单取消后由服务派发，可供其他模块监听。
-买家售后退货已收,买家售后退货已收
-买家售后退货收货后由服务派发，可供其他模块监听。,买家售后退货收货后由服务派发，可供其他模块监听。
-买家售后关联支付,买家售后关联支付
-"两闸都开启，且仅退款已通过或退货已收货时派发。换货不派发。不复用 order_refunded。","两闸都开启，且仅退款已通过或退货已收货时派发。换货不派发。不复用 order_refunded。"
+买家售后已提交,"Buyer after-sales submitted"
+"买家售后单提交后由服务派发。不复用 order_refunded。","Dispatched by the service after the buyer submits an after-sales request. Does not reuse order_refunded."
+买家售后已通过,"Buyer after-sales approved"
+退货或换货审核通过后由服务派发。仅退款不走本事件。,"Dispatched by the service after the return or exchange request is approved. Refund-only requests do not trigger this event."
+收集商品退货地址,"Collect product return address"
+批准退货或换货前，由商品模块把商品自己的退货地址写回。,"Before approving a return or exchange, the product module writes back the product's own return address."
+买家售后已拒绝,"Buyer after-sales rejected"
+买家售后单被拒绝后由服务派发，可供其他模块监听。,"Dispatched by the service after a buyer after-sales order is rejected; available for other modules to listen to."
+买家售后已取消,"Buyer after-sales canceled"
+买家售后单取消后由服务派发，可供其他模块监听。,"Dispatched by the service after a buyer after-sales order is canceled; available for other modules to listen to."
+买家售后退货已收,"Buyer after-sales return received"
+买家售后退货收货后由服务派发，可供其他模块监听。,"Dispatched by the service after the buyer after-sales return is received; available for other modules to listen to."
+买家售后关联支付,"Buyer after-sales associated payment"
+"两闸都开启，且仅退款已通过或退货已收货时派发。换货不派发。不复用 order_refunded。","Dispatched when both gates are enabled and the refund-only request is approved or the returned item is received. Exchanges are not dispatched. Does not reuse order_refunded."
 "订单 ID","Order ID"
 "订单 UUID","Order UUID"
 订单号,"Order Number"
@@ -79,7 +79,7 @@
 订单服务暂时不可用，请稍后再试。,"The order service is temporarily unavailable. Please try again later."
 订单前台,"Order frontend"
 订单留言等前台会话能力。,"Order message and other frontend conversation capabilities"
-售后接口不支持该操作：%{1},售后接口不支持该操作：%{1}
+售后接口不支持该操作：%{1},"After-sales API does not support this operation: %{1}"
 "Weline_Order typed admin operations","Weline_Order typed admin operations"
 "按类型与 Scope 查询订单对象展示号","Query order object display number by type and scope"
 订单状态后台类型化操作,"Order status background typed operation"
@@ -126,10 +126,10 @@
 订单,Order
 账户首页订单分区,"Account Homepage Orders Section"
 在顾客账户首页「我的订单」分区注入订单列表、订单状态与售后入口等内容。,"Inject order lists, order states, and after-sales entries into the My Orders section on the customer account homepage."
-账户订单详情支付记录槽,账户订单详情支付记录槽
-"账户「订单详情」支付历史空槽；由万能支付注入 Attempt/Transaction 行与 payment_entry 来源徽章，禁止 Order 直读 Payment 表。","账户「订单详情」支付历史空槽；由万能支付注入 Attempt/Transaction 行与 payment_entry 来源徽章，禁止 Order 直读 Payment 表。"
-账户订单详情发货记录槽,账户订单详情发货记录槽
-"账户「订单详情」发货/物流空槽；由配送模块注入只读发货行与运单追踪，禁止 Order 直读 OrderShipment 表。","账户「订单详情」发货/物流空槽；由配送模块注入只读发货行与运单追踪，禁止 Order 直读 OrderShipment 表。"
+账户订单详情支付记录槽,"Account Order Details Payment Record Slot"
+"账户「订单详情」支付历史空槽；由万能支付注入 Attempt/Transaction 行与 payment_entry 来源徽章，禁止 Order 直读 Payment 表。","Account “Order Details” payment history empty slot; Attempt/Transaction rows and the payment_entry source badge are injected by Universal Payment; Order must not read the Payment table directly."
+账户订单详情发货记录槽,"Account Order Details Shipment Record Slot"
+"账户「订单详情」发货/物流空槽；由配送模块注入只读发货行与运单追踪，禁止 Order 直读 OrderShipment 表。","The ""Order Details"" shipping/logistics slot for accounts; the delivery module injects read-only shipment rows and tracking, and Order must not read the OrderShipment table directly."
 订单详情页之前,"Before Order Details Page"
 在订单详情页内容之前注入内容，允许其他模块在订单详情页顶部添加自定义内容。,"Inject content before the order details page content, allowing other modules to add custom content at the top of the order details page."
 订单详情页之后,"After Order Details Page"
@@ -227,8 +227,8 @@ cart,cart
 eye,eye
 编辑订单,"Edit Order"
 edit,edit
-调整订单金额,调整订单金额
-为批发等订单添加优惠小计项调整应付,为批发等订单添加优惠小计项调整应付
+调整订单金额,"Adjust Order Amount"
+为批发等订单添加优惠小计项调整应付,"Add a discount subtotal line for wholesale and other orders to adjust the amount payable."
 保存订单,"Save order"
 save,save
 更新订单状态,"Update order status"
@@ -286,10 +286,10 @@ trash,trash
 切换订单状态,"Switch order status"
 switch,switch
 切换订单状态启用状态,"Toggle order status enabled"
-买家退换货,买家退换货
+买家退换货,"Buyer returns and exchanges"
 undo,undo
-查看买家退换货申请,查看买家退换货申请
-查看并处理买家退换货申请,查看并处理买家退换货申请
+查看买家退换货申请,"View buyer return/exchange requests"
+查看并处理买家退换货申请,"View and handle buyer return and exchange requests"
 获取订单列表成功,"Successfully fetched order list"
 订单ID不能为空,"Order ID cannot be empty"
 获取订单详情成功,"Order details retrieved successfully"
@@ -335,23 +335,23 @@ SKU,SKU
 订单总额,"Grand Total"
 支付历史,"Payment history"
 返回订单列表,"Return to order list"
-未找到订单,未找到订单
-请选择处理方式,请选择处理方式
-请选择原因,请选择原因
-售后服务暂时不可用，请稍后再试。,售后服务暂时不可用，请稍后再试。
-申请已提交,申请已提交
-提交失败，请稍后重试,提交失败，请稍后重试
-申请售后,申请售后
-处理方式,处理方式
+未找到订单,"Order not found"
+请选择处理方式,"Please select a handling method"
+请选择原因,"Please select a reason"
+售后服务暂时不可用，请稍后再试。,"After-sales service is temporarily unavailable. Please try again later."
+申请已提交,"Request submitted"
+提交失败，请稍后重试,"Submission failed. Please try again later."
+申请售后,"Request after-sales service"
+处理方式,"Handling method"
 退货,Return
-仅退款,仅退款
-换货,换货
+仅退款,"Refund only"
+换货,Exchange
 原因,Reason
-请选择,请选择
-质量问题,质量问题
-错发漏发,错发漏发
-运输损坏,运输损坏
-说明（可选）,说明（可选）
+请选择,"Please select..."
+质量问题,"Quality issue"
+错发漏发,"Wrong or missing items"
+运输损坏,"Shipping damage"
+说明（可选）,"Description (optional)"
 提交,Submit
 暂无订单,"No orders yet"
 继续支付,"Continue payment"
@@ -600,37 +600,37 @@ SKU,SKU
 仓维发货进度账本,"Warehouse delivery progress ledger"
 幂等键,"idempotent keys"
 暂无进度记录,"No progress record yet"
-待审核,待审核
-已通过,已通过
-已拒绝,已拒绝
-已收货,已收货
-待重发,待重发
-买家自助退换货尚未开通。开通前这里只展示已有申请，不能通过、拒绝或确认收货。,买家自助退换货尚未开通。开通前这里只展示已有申请，不能通过、拒绝或确认收货。
-单号,单号
-申请号或订单号,申请号或订单号
-批量通过,批量通过
-批量拒绝,批量拒绝
-全选待审核,全选待审核
-申请,申请
-方式,方式
-运单,运单
-暂无退换货申请,暂无退换货申请
-选择申请,选择申请
-通过,通过
-拒绝,拒绝
-确认收货,确认收货
-登记重发,登记重发
-登记重发运单,登记重发运单
-关闭,关闭
-重发运单号,重发运单号
-请先选择申请,请先选择申请
-确定处理所选申请吗？,确定处理所选申请吗？
-确定拒绝所选申请吗？,确定拒绝所选申请吗？
-确定确认收货吗？,确定确认收货吗？
-确定通过所选申请吗？,确定通过所选申请吗？
-操作失败，请稍后重试,操作失败，请稍后重试
-确认,确认
-确定,确定
+待审核,"Pending review"
+已通过,Approved
+已拒绝,Rejected
+已收货,Received
+待重发,"Pending resend"
+买家自助退换货尚未开通。开通前这里只展示已有申请，不能通过、拒绝或确认收货。,"Buyer self-service returns and exchanges are not yet enabled. Until enabled, this page only shows existing requests; you cannot approve, reject, or confirm receipt."
+单号,"Order number"
+申请号或订单号,"Application or order number"
+批量通过,"Approve in bulk"
+批量拒绝,"Reject in bulk"
+全选待审核,"Select All Pending Review"
+申请,Apply
+方式,Method
+运单,Waybill
+暂无退换货申请,"No return or exchange requests"
+选择申请,"Select application"
+通过,Passed
+拒绝,Reject
+确认收货,"Confirm receipt"
+登记重发,"Register for resend"
+登记重发运单,"Register reshipment waybill"
+关闭,Close
+重发运单号,"Resend tracking number"
+请先选择申请,"Please select an application first"
+确定处理所选申请吗？,"Are you sure you want to process the selected applications?"
+确定拒绝所选申请吗？,"Are you sure you want to reject the selected applications?"
+确定确认收货吗？,"Are you sure you want to confirm receipt?"
+确定通过所选申请吗？,"Are you sure you want to approve the selected applications?"
+操作失败，请稍后重试,"Operation failed, please try again later"
+确认,Confirm
+确定,Confirm
 订单退款管理,"Order refund management"
 "退款金额由服务端按冻结订单项重算；提交会在同一事务内占用可退数量与金额，并生成 PaymentRefund 和确定性 outbox。","The refund amount is recalculated by the server based on frozen order items; submission will occupy the refundable quantity and amount in the same transaction, and generate PaymentRefund and deterministic outbox."
 可退款订单项,"Refundable line items"
@@ -688,15 +688,15 @@ Outbox,Outbox
 "none Tax 快照必须为零税且不得包含引擎行","A none Tax snapshot must be zero and contain no engine lines"
 "订单行与 Tax 快照行无法一一对应","Order lines and Tax snapshot lines do not match one-to-one"
 "Tax 快照包含订单中不存在的行","The Tax snapshot contains a line not present in the order"
-订单级税额无法分配到空拆单,订单级税额无法分配到空拆单
+订单级税额无法分配到空拆单,"Order-level tax amount cannot be allocated to an empty split order."
 "Order Tax 分配与 Group 税额不守恒","Allocated Order Tax does not conserve the Checkout Group total"
 订单金额乘法溢出,"Order amount multiplication overflow"
 订单金额加法溢出,"Order amount addition overflows"
 金额调整行无效,"Invalid amount adjustment line"
 "Order Tax 快照与已分配税额不一致","The Order Tax snapshot does not match its allocated Tax amount"
 "非零税额必须提供完整 Tax 快照","A non-zero Tax amount requires a complete Tax snapshot"
-"金额调整策略 order_type 不能为空","金额调整策略 order_type 不能为空"
-重复的金额调整策略：%{1},重复的金额调整策略：%{1}
+"金额调整策略 order_type 不能为空","Amount adjustment policy order_type cannot be empty."
+重复的金额调整策略：%{1},"Duplicate amount adjustment policy: %{1}"
 该订单类型不支持后台金额调整,"This order type does not support admin amount adjustment"
 订单冻结快照不可修改,"Order frozen snapshot cannot be modified"
 新订单拓扑的冻结字段不可修改,"The frozen fields of the new order topology cannot be modified."

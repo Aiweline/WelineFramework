@@ -601,7 +601,18 @@ class Run implements \Weline\Framework\Console\CommandInterface
         } elseif ($moduleName) {
             # 模块模式：运行指定模块的测试
             $this->printing->note(__('正在运行模块测试: %{1}', [$moduleName]));
-            $command = $this->system->exec($phpunitCommand . " --testsuite $moduleName", true);
+            // 生成的 phpunit 配置里 testsuite 名是解析后的规范模块名（如 Framework -> Weline_Framework），
+            // 直接传 --testsuite $moduleName 会匹配不到套件而报 "No tests executed!"。
+            $suiteName = $moduleName;
+            try {
+                $resolvedSuite = $this->getTestCollectionService()->resolveModuleName($moduleName);
+                if (\is_string($resolvedSuite) && $resolvedSuite !== '') {
+                    $suiteName = $resolvedSuite;
+                }
+            } catch (\Throwable) {
+                // 解析服务不可用时退回原始模块名，保持旧行为
+            }
+            $command = $this->system->exec($phpunitCommand . " --testsuite $suiteName", true);
         } else {
             # 套件模式：运行套件测试
             $filteredArgs = [];
@@ -1634,12 +1645,15 @@ class Run implements \Weline\Framework\Console\CommandInterface
         $defaultSuite = $this->escapeXml($defaultSuite);
         $reportPath = rtrim($this->escapeXml($reportPath), '/');
 
+        // bootstrap 必须是 bootstrap_phpunit.php（ENV_TEST=true/PROD=false 成对固定）——
+        // BUG-227：此前误用生产 bootstrap.php，ENV_TEST=false 致 AgentEventBus 测试门禁
+        // 失效，且生成的 config.xml 被共享覆写后连 -c 直跑路径一并污染（测试事件直落生产轨迹表）。
         return '<?xml version=\'1.0\' encoding=\'UTF-8\'?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="http://schema.phpunit.de/6.2/phpunit.xsd"
          backupGlobals="false"
          backupStaticAttributes="false"
-         bootstrap="../../app/bootstrap.php"
+         bootstrap="../../app/bootstrap_phpunit.php"
          colors="true"
          convertErrorsToExceptions="true"
          convertNoticesToExceptions="true"
@@ -1702,7 +1716,7 @@ class Run implements \Weline\Framework\Console\CommandInterface
          xsi:noNamespaceSchemaLocation="http://schema.phpunit.de/6.2/phpunit.xsd"
          backupGlobals="false"
          backupStaticAttributes="false"
-         bootstrap="../../app/bootstrap.php"
+         bootstrap="../../app/bootstrap_phpunit.php"
          colors="true"
          convertErrorsToExceptions="true"
          convertNoticesToExceptions="true"
@@ -1924,7 +1938,7 @@ class Run implements \Weline\Framework\Console\CommandInterface
          xsi:noNamespaceSchemaLocation="http://schema.phpunit.de/6.2/phpunit.xsd"
          backupGlobals="false"
          backupStaticAttributes="false"
-         bootstrap="../../app/bootstrap.php"
+         bootstrap="../../app/bootstrap_phpunit.php"
          colors="true"
          convertErrorsToExceptions="true"
          convertNoticesToExceptions="true"
@@ -2049,7 +2063,7 @@ class Run implements \Weline\Framework\Console\CommandInterface
          xsi:noNamespaceSchemaLocation="http://schema.phpunit.de/6.2/phpunit.xsd"
          backupGlobals="false"
          backupStaticAttributes="false"
-         bootstrap="../../app/bootstrap.php"
+         bootstrap="../../app/bootstrap_phpunit.php"
          colors="true"
          convertErrorsToExceptions="true"
          convertNoticesToExceptions="true"

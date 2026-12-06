@@ -83,4 +83,52 @@ class GlobalRegionImpactResolverTest extends TestCase
         self::assertTrue($r['shared']);
         self::assertSame([], $r['exact']);
     }
+
+    /**
+     * D-FW-12（2026-11-28 生产实证）：静态 URL 不携带内容指纹（2026-11-01 用户指令移除 ?v=）
+     * 却挂 immutable 一年缓存——静态改动必须产出精确 URL purge 目标，否则边缘永久陈旧。
+     */
+    public function testModuleStaticProducesExactUrlPurgeTargets(): void
+    {
+        $r = $this->resolver->resolve(['app/code/Weline/Customer/view/statics/js/account-social-quick.js']);
+
+        self::assertTrue($r['static']);
+        self::assertContains('/static/Weline/Customer/js/account-social-quick.js', $r['static_urls']);
+        self::assertContains('/static/Weline/Customer/js/account-social-quick.min.js', $r['static_urls']);
+    }
+
+    public function testDesignThemeAssetProducesExactUrlPurgeTargets(): void
+    {
+        $r = $this->resolver->resolve(['app/design/Weline/hanfu/frontend/assets/js/hanfu-float-anchors.js']);
+
+        self::assertTrue($r['static']);
+        self::assertContains('/static/Weline/hanfu/frontend/assets/js/hanfu-float-anchors.js', $r['static_urls']);
+        self::assertContains('/static/Weline/hanfu/frontend/assets/js/hanfu-float-anchors.min.js', $r['static_urls']);
+    }
+
+    public function testNonJsStaticHasNoMinCompanionTarget(): void
+    {
+        $r = $this->resolver->resolve(['app/design/Weline/hanfu/frontend/assets/css/changan.css']);
+
+        self::assertTrue($r['static']);
+        self::assertContains('/static/Weline/hanfu/frontend/assets/css/changan.css', $r['static_urls']);
+        foreach ($r['static_urls'] as $url) {
+            self::assertStringNotContainsString('.min.', (string)$url);
+        }
+    }
+
+    public function testStaticUrlsSurviveSharedCollapse(): void
+    {
+        $r = $this->resolver->resolve([
+            'app/code/Weline/Consent/view/theme/base/body_end/consent/01-banner.phtml',
+            'app/code/Weline/Customer/view/statics/js/account-social-quick.js',
+        ]);
+
+        self::assertTrue($r['shared'], '混合影响面仍折叠为共享');
+        self::assertContains(
+            '/static/Weline/Customer/js/account-social-quick.js',
+            $r['static_urls'],
+            '共享失效的前缀 purge 不覆盖按 URL 键控的长缓存静态对象，静态目标必须独立保留'
+        );
+    }
 }

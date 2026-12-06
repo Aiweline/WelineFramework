@@ -426,7 +426,63 @@ class AnthropicProvider implements ProviderInterface, ModelListingProviderInterf
             ];
         }
 
-        return $result;
+        // BUG-238（2026-12-01 R127 立法）：连续同角色合并——Anthropic API 要求
+        // user/assistant 严格交替，而上游两条路径都会制造连续同角色：
+        // ①并行工具调用：多个 tool 消息转换后是连续 user(tool_result)×N（先于 BUG-238 存在）；
+        // ②BUG-236/237 volatile 参考块（user）紧邻当前问题（user）。
+        // 不合并则 API 400 级拒绝，整条 Anthropic 链对这两类形态不可用。
+        return self::mergeConsecutiveSameRole($result);
+    }
+
+    /**
+     * 合并相邻同角色消息为单条（Anthropic 交替角色契约适配）。
+     *
+     * content 归一为 block 数组形态拼接：字符串转 [{type:text,text}]，
+     * 块数组原样展开——tool_result/text/tool_use 顺序保留。
+     * 纯字符串对纯字符串时直接 "\n\n" 拼接（最常见的 volatile+question 形态），
+     * 避免无谓的块包装改变上游缓存指纹。
+     *
+     * @param list<array{role:string,content:mixed}> $messages
+     * @return list<array{role:string,content:mixed}>
+     */
+    private static function mergeConsecutiveSameRole(array $messages): array
+    {
+        $merged = [];
+        foreach ($messages as $msg) {
+            $last = end($merged);
+            if ($last !== false && ($last['role'] ?? '') === ($msg['role'] ?? '')) {
+                $idx = count($merged) - 1;
+                $prevContent = $merged[$idx]['content'] ?? '';
+                $curContent = $msg['content'] ?? '';
+                if (is_string($prevContent) && is_string($curContent)) {
+                    $merged[$idx]['content'] = $prevContent . "\n\n" . $curContent;
+                } else {
+                    $merged[$idx]['content'] = array_merge(
+                        self::contentToBlocks($prevContent),
+                        self::contentToBlocks($curContent)
+                    );
+                }
+                continue;
+            }
+            $merged[] = $msg;
+        }
+        return $merged;
+    }
+
+    /**
+     * content 归一为 Anthropic block 数组（字符串→text 块）。
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function contentToBlocks(mixed $content): array
+    {
+        if (is_string($content)) {
+            return [['type' => 'text', 'text' => $content]];
+        }
+        if (is_array($content)) {
+            return array_values(array_filter($content, 'is_array'));
+        }
+        return [['type' => 'text', 'text' => (string)$content]];
     }
 
     /**
@@ -635,7 +691,7 @@ class AnthropicProvider implements ProviderInterface, ModelListingProviderInterf
     {
         $pump = \Weline\Framework\Php\FiberTaskRunner::currentPump();
         if ($pump !== null) {
-            $handleId = $pump->register($ch);
+            $handleId = $pump->register($ch, null, 45.0, 45.0); // BUG-359 字节静默死刑阈值
             $body = '';
             $curlResult = ['ok' => false, 'errno' => 0, 'error' => ''];
 
@@ -811,7 +867,7 @@ class AnthropicProvider implements ProviderInterface, ModelListingProviderInterf
     {
         $pump = \Weline\Framework\Php\FiberTaskRunner::currentPump();
         if ($pump !== null) {
-            $handleId = $pump->register($ch);
+            $handleId = $pump->register($ch, null, 45.0, 45.0); // BUG-359 字节静默死刑阈值
             $curlResult = ['ok' => false, 'errno' => 0, 'error' => ''];
 
             try {
@@ -1004,8 +1060,11 @@ class AnthropicProvider implements ProviderInterface, ModelListingProviderInterf
         
         $message = strip_tags($message);
         $message = html_entity_decode($message, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $message = trim(preg_replace('/\s+/', ' ', $message));
-        
+        // BUG-308：/u 必带——无 u 时 \s 走 locale ctype 表，UTF-8 locale 下 0xa0
+        // 被判空白吃掉三字节 CJK 尾字节（因/加等），残骸入库成 ? 乱码（同构
+        // 复制于 OpenAiProvider，修复必须同步，见该文件 BUG-308 详注）。
+        $message = trim(preg_replace('/\s+/u', ' ', (string)$message) ?? $message);
+
         return $message;
     }
 

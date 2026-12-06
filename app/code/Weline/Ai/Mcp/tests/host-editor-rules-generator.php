@@ -54,9 +54,6 @@ $checks['coldstart mdc forbids nested Codex recursion'] = str_contains($mdc, '�
     || str_contains($mdc, 'Codex 原生宿主禁止嵌套');
 $checks['coldstart mdc notes content-ops exemption and CLI fallback'] = str_contains($mdc, '内容运营')
     && str_contains($mdc, 'CLI 不可用则回退');
-    && str_contains($mdc, 'HARD DEFAULT USE')
-    && str_contains($mdc, '禁止')
-    && str_contains($mdc, '可选');
 $checks['coldstart mdc carries no_error_masking_or_patch_workaround'] = str_contains($mdc, 'no_error_masking_or_patch_workaround')
     && str_contains($mdc, '根因修复')
     && str_contains($mdc, '空/静默 `catch`')

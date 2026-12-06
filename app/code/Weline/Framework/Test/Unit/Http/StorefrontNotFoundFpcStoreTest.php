@@ -32,6 +32,30 @@ final class StorefrontNotFoundFpcStoreTest extends TestCase
         self::assertNull(StorefrontNotFoundFpcStore::read('__no_such_site_' . \bin2hex(\random_bytes(4)), 'en_US'));
     }
 
+    /**
+     * D-FW-15（2026-11-28）：read() 精确 locale 直读，无跨语言回落。
+     *
+     * 缺陷实证：zh 叶子存在时 /fr_FR/、/en_US/ 的 404 请求直接服务中文整页，
+     * 且命中阻断正确的按需构建，错误状态无限驻留。整页 HTML 不是字符串词典，
+     * fallback chain 跨语言服务即递错语言正文。
+     */
+    public function testReadNeverServesForeignLocaleLeaf(): void
+    {
+        $code = '__test_nf_' . \bin2hex(\random_bytes(4));
+        try {
+            self::assertTrue(StorefrontNotFoundFpcStore::publish($code, 'zh_Hans_CN', self::fixtureHtml('')));
+            // 精确命中照常服务。
+            $hit = StorefrontNotFoundFpcStore::read($code, 'zh_Hans_CN');
+            self::assertNotNull($hit);
+            self::assertSame('zh_Hans_CN', $hit['lang']);
+            // 其它 locale 一律 miss——即使 DEFAULT_LANG 与 en_US 叶子存在性无关。
+            self::assertNull(StorefrontNotFoundFpcStore::read($code, 'fr_FR'));
+            self::assertNull(StorefrontNotFoundFpcStore::read($code, 'en_US'));
+        } finally {
+            StorefrontNotFoundFpcStore::purge($code);
+        }
+    }
+
     public function testPublishRejectsEmptyHtml(): void
     {
         self::assertFalse(StorefrontNotFoundFpcStore::publish('default', 'en_US', '   '));

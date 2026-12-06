@@ -77,6 +77,12 @@
     }
     .w-button[data-icon-only="true"] { border-radius: var(--weline-radius-round); }
     .w-button[data-icon-only="true"]:hover { box-shadow: var(--weline-theme-shadow-sm); }
+    /* BUG-203：icon-only 无文本，水平 padding 是纯浪费且会吃光固定 inline-size 的内容盒
+       （32px 按钮 padding 28+border 2 后内容盒 2px，svg 被 max-width:100% 钳成 2px 空框）。
+       foundation.css 的 padding-inline:0 与本文件 [data-size] 规则同层同特异度（0,2,0），
+       合并序不可控时源序后者反杀——此处用高一档特异度（0,3,0）免疫源序，
+       独立 bundle（weline-ui-button.css）同步自洽。 */
+    .w-button[data-icon-only="true"][data-size] { padding-inline: 0; }
     .w-button:disabled,
     .w-button[aria-disabled="true"] {
         opacity: 0.55;

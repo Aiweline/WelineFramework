@@ -101,6 +101,10 @@ $overlayAbsorbed = $headPack instanceof \Weline\Theme\Service\ThemeHeadChromeCss
 <?php if ($overlayPackHtml !== null): ?>
 <?= $overlayPackHtml ?>
 <?php endif; ?>
+<?php /* D-FW-06b（2026-11-28）：本片段被缓存进路由不变共享袋，但 overlay 是 layout
+   作用域——烘焙态链接只是占位候选，serve 时由 RebaseOverlayPackLink 按当前请求
+   layoutType 原位重写（无占位符的旧袋走烘焙链接对锚点，本注释是新袋的精确锚点）。 */ ?>
+<!--weline:head-overlay-pack-->
 <?php // Layout widget CSS/JS slot — WidgetAssetHtmlPlacement replaces this marker first. ?>
 <!--weline:head-layout-assets-->
 <?php // no Theme scripts here — weline.js from Frontend header/base only ?>

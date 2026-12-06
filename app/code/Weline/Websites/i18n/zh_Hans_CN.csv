@@ -942,6 +942,7 @@ trash,trash
 访问前端,访问前端
 管理后端,管理后端
 删除,删除
+智能体模块（Weline_Agent）未启用,智能体模块（Weline_Agent）未启用
 "网站目录行缺少 website_id","网站目录行缺少 website_id"
 网站ID必须是非负规范整数,网站ID必须是非负规范整数
 添加网站,添加网站
@@ -983,6 +984,9 @@ trash,trash
 直进子站后台,直进子站后台
 login,登录
 主站直进已授权子站后台,主站直进已授权子站后台
+在智能体中打开,在智能体中打开
+robot,机器人
+绑定网站并跳转通用智能体聊天,绑定网站并跳转通用智能体聊天
 edit,编辑
 快速创建站点,快速创建站点
 删除网站,删除网站
@@ -1168,7 +1172,6 @@ Cookie政策,Cookie政策
 博客文章,博客文章
 自定义页面,自定义页面
 "AI Site Workbench",AI站点工作台
-robot,机器人
 "Coordinate domain, website, and workspace site building",协调域、网站和工作区网站建设
 "AI site workbench hub","AI 站点工作台中心"
 "AI Site Workspace",AI站点工作区
@@ -2650,6 +2653,7 @@ download,下载
 消息参数无效,消息参数无效
 虚拟主题已生成,虚拟主题已生成
 虚拟主题生成失败,虚拟主题生成失败
+保存模型选择失败,保存模型选择失败
 "provider_code 不能为空","provider_code 不能为空"
 "admin_user_id 必须大于 0","admin_user_id 必须大于 0"
 无效的请求主机。,无效的请求主机。

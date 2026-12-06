@@ -1,5 +1,5 @@
-﻿评论已写入,评论已写入
-"评论落库成功后派发。商品评论的 product_id 是店面商品 ID（由 global uuid 映射）；映射不到时为 0，禁止把身份注册表 ID 当作商品 ID。","评论落库成功后派发。商品评论的 product_id 是店面商品 ID（由 global uuid 映射）；映射不到时为 0，禁止把身份注册表 ID 当作商品 ID。"
+﻿评论已写入,"Review submitted"
+"评论落库成功后派发。商品评论的 product_id 是店面商品 ID（由 global uuid 映射）；映射不到时为 0，禁止把身份注册表 ID 当作商品 ID。","Dispatched after the review is persisted. The product_id of a product review is the storefront product ID (mapped from the global UUID); if no mapping exists it is 0, and registry identity IDs must never be used as product IDs."
 评论接口不支持操作：%{1},"The comment interface does not support the operation: %{1}"
 评论服务暂时不可用，请稍后再试。,"The comment service is temporarily unavailable, please try again later."
 通用评论,"Universal reviews"
@@ -73,7 +73,7 @@
 提交时间,"Submitted at"
 操作,Actions
 暂无评论,"No reviews"
-买家秀,买家秀
+买家秀,"Buyer looks"
 查看商品,"View product"
 总体评分,"Overall rating"
 质量评分,"Quality rating"

@@ -50,6 +50,15 @@ if (!\defined('WELINE_BUILD_ID') && !$isCliSapi) {
     exit(1);
 }
 
+// BUG-361：进程时区统一——php.ini 未配 date.timezone 时 PHP 默认 UTC，
+// cron 表达式求值/落账与用户当地时间错位 8h。在一切 date()/cron 求值之前钉死：
+// env.php timezone 显式配置 > php.ini > 操作系统时区 > UTC 兜底。
+try {
+    \Weline\Framework\DateTime\Timezone::applyProcessTimezone();
+} catch (Throwable) {
+    // 时区解析失败绝不阻断启动——保持 PHP 默认时区继续。
+}
+
 // 初始化统一的异常处理系统
 ExceptionBootstrap::init($isCliSapi ? 'CLI' : 'FPM');
 

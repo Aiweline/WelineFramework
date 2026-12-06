@@ -338,6 +338,8 @@ class AiQueryProvider implements QueryProviderInterface
     {
         $rows = ObjectManager::getInstance(AiModel::class)->reset()
             ->where(AiModel::schema_fields_STATUS, AiModel::STATUS_ACTIVE)
+            // BUG-329（2026-12-03）：合取 is_active——停用语义在 is_active
+            ->where(AiModel::schema_fields_IS_ACTIVE, 1)
             ->order(AiModel::schema_fields_SUPPLIER, 'ASC')
             ->order(AiModel::schema_fields_NAME, 'ASC')
             ->select()

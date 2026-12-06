@@ -580,7 +580,9 @@ class Update extends AbstractConsole
                     . ' --all-locales=' . ($allLocales ? '1' : '0')
                     // 只靠 sleep 会与重载赛跑：再等 Worker 真就绪（x-wls-warmup-status: ready）才开跑。
                     . ' --wait-ready=' . (string)(int)($options['prewarm-wait-ready'] ?? 90);
-                \exec($cmd . ' > /dev/null 2>&1 &');
+                // FD 清场后台派生：theme:update 可能被 worker 内流程/事件链
+                // 间接触发——孤儿 prewarm 继承监听 socket 即 9981 端口事故同型。
+                \Weline\Theme\Service\Warmup\StorefrontFpcPrewarmer::execBackgroundFdClean($cmd);
                 $this->printing->note(__('已排队预热店面 FPC（%{1}s 后执行，避开代码重载）：', [(string)$delay]) . $host);
 
                 return;

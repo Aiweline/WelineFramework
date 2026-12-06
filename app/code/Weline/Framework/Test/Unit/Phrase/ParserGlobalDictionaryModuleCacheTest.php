@@ -103,8 +103,9 @@ final class ParserGlobalDictionaryModuleCacheTest extends TestCase
         // Subset after union: locale snapshot already holds A+B; must not refetch provider.
         self::assertSame(['A word' => 'A translation', 'B word' => 'B translation'], $this->load(['Weline_A']));
         self::assertSame(['A word' => 'A translation', 'B word' => 'B translation'], $this->load(['Weline_A', 'Weline_B']));
-        $null = ModuleGlobalDictionaryProviderInterface::NULL_SOURCE_MODULE_KEY;
-        self::assertSame([['en_US', ['Weline_A', 'Weline_B', $null]]], $provider->batchCalls);
+        // WLS 持久 Worker 不拉取整语种 NULL_SOURCE 袋（8-11MiB OOM 悬崖，1ac89003b3）；
+        // 全局填充走 exactWords/模板 prefetch 逐词路径。
+        self::assertSame([['en_US', ['Weline_A', 'Weline_B']]], $provider->batchCalls);
         self::assertSame([], $provider->legacyCalls);
         // Whole bags must not land in phrase Shared Memory mock storage.
         self::assertSame([], $this->storage);
@@ -114,13 +115,13 @@ final class ParserGlobalDictionaryModuleCacheTest extends TestCase
     {
         $provider = new ModuleDictionaryProviderFixture();
         $this->startWorker($provider);
-        $null = ModuleGlobalDictionaryProviderInterface::NULL_SOURCE_MODULE_KEY;
+        // WLS 持久 Worker 不拉取 NULL_SOURCE 袋（见上）；批次只含请求模块。
         self::assertSame([], $this->load(['Weline_Empty']));
         self::assertSame([], $this->load(['Weline_Empty']));
         self::assertCount(1, $provider->batchCalls);
         self::assertSame(['A word' => 'FR A'], $this->load(['Weline_A'], 'fr_FR'));
         self::assertSame(
-            [['en_US', ['Weline_Empty', $null]], ['fr_FR', ['Weline_A', $null]]],
+            [['en_US', ['Weline_Empty']], ['fr_FR', ['Weline_A']]],
             $provider->batchCalls,
         );
         self::assertSame([], $this->storage);
@@ -183,27 +184,21 @@ final class ParserGlobalDictionaryModuleCacheTest extends TestCase
         }
     }
 
-    public function testProcessBagHitSkipsProviderAfterWarmLoad(): void
+    public function testBagClassProcessBagsDoNotFeedModuleLoader(): void
     {
+        // BUG-257：GlobalDictionaryModuleBagCache 进程袋键无代次指纹，词典发布 bump 后
+        // 反向重存陈旧数据进 L1——已从 loadGlobalDictionaryModuleMaps 加载链摘除。
+        // 该袋仅存 null-source 词袋（非持久模式）角色；手工 put 的袋内容不得喂给模块加载。
         $provider = new ModuleDictionaryProviderFixture();
         $this->startWorker($provider);
-        self::assertSame(['A word' => 'A translation', 'B word' => 'B translation'], $this->load(['Weline_A', 'Weline_B']));
-        self::assertCount(1, $provider->batchCalls);
-        // clearWorkerCaches drops process bags; without that, warm bags skip provider.
         Parser::clearWorkerCaches();
         \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::setPoolOverrideForTests($this->pool);
         (new ReflectionProperty(Parser::class, 'globalDictionaryProviderInstance'))->setValue(null, $provider);
         $provider->batchCalls = [];
-        // Re-seed process bags without going through shared pool.
-        \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::put('en_US', 'Weline_A', ['A word' => 'A translation']);
-        \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::put('en_US', 'Weline_B', ['B word' => 'B translation']);
-        \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::put(
-            'en_US',
-            ModuleGlobalDictionaryProviderInterface::NULL_SOURCE_MODULE_KEY,
-            [],
-        );
+        \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::put('en_US', 'Weline_A', ['A word' => 'Stale planted translation']);
+        \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::put('en_US', 'Weline_B', ['B word' => 'Stale planted translation']);
         self::assertSame(['A word' => 'A translation', 'B word' => 'B translation'], $this->load(['Weline_A', 'Weline_B']));
-        self::assertSame([], $provider->batchCalls);
+        self::assertCount(1, $provider->batchCalls);
         self::assertSame([], $this->storage);
     }
 

@@ -203,6 +203,8 @@ grid,grid
 取件,Pickup
 到达,Arrival
 派送,Delivery
+收货地址,"Delivery Address"
+发货地址,"Shipping Address"
 发货地址加载失败，请稍后重试,"Failed to load shipping addresses. Please try again later."
 收货地址加载失败，请稍后重试,"Failed to load delivery addresses. Please try again later."
 中国,China
@@ -216,12 +218,10 @@ grid,grid
 请输入联系人,"Please enter the contact person"
 请输入联系电话,"Please enter contact phone"
 收货人,Recipient
-收货地址,"Delivery Address"
 联系人,Contact
-发货地址,"Shipping Address"
 选择收货地址,"Select a shipping address"
-名,名
-姓,姓
+名,"Given name"
+姓,Surname
 编辑,Edit
 使用新地址,"Use a new address"
 取消,Cancel
@@ -774,16 +774,100 @@ API配置信息，JSON格式,"API configuration information, JSON format"
 "Shipping 孤儿运单取消重试","Shipping orphan waybill cancel retry"
 "履约账本失败后的 cancelShipment 孤儿补偿队列","cancelShipment orphan compensation queue after fulfillment ledger failure"
 "孤儿运单处理：done=%{1} dead=%{2} processed=%{3}","Orphan waybill handling: done=%{1} dead=%{2} processed=%{3}"
+问答,FAQ
+尺码,Size
+US,US
+EU,EU
+胸围,Bust
+腰围,Waist
+臀围,Hip
+身高,Height
+下摆,Hem
+"胸围 Bust",Bust
+在胸部最丰满处水平围一圈，软尺贴身不勒。,"Measure horizontally around the fullest part of the bust; keep the tape snug, not tight."
+"腰围 Waist",Waist
+在自然腰线（通常在髋骨上方最细处）水平围一圈。,"Measure horizontally around your natural waistline (usually the narrowest point above the hip bones)."
+"臀围 Hip",Hip
+在臀部与胯部最丰满处水平围一圈。,"Measure horizontally around the fullest part of the hips and seat."
+"身高 Height",Height
+赤脚靠墙直立测量；有助于选择袖长与裙长。,"Stand barefoot against a wall; this helps choose sleeve and skirt length."
+"襦裙 Ruqun",Ruqun
+"魏晋 Wei Jin",Wei-Jin
+"唐制 Tang",Tang
+"明制 Ming",Ming
+"马面 Mamian",Mamian
+"大码 Plus",Plus
+"贴合 Close",Close
+领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,"A clean neckline with soft drape and little excess fabric. Suited to restrained Song-style florals and Ming collars."
+"从容 Relaxed",Relaxed
+魏晋层叠与园中缓步建议大一码。首次穿着推荐。,"For layered Wei-Jin looks and easy garden walks, size up. Recommended for first wear."
+"包容 Inclusive",Inclusive
+大码区间沿用同一形制语法——比例，而非强行拉伸。,"Plus sizes keep the same silhouette grammar—proportion, not forced stretch."
+"Fit · 尺码","Fit · Size"
+"Size Guide","Size Guide"
+"量体 · 形制 · 从容入袖","Measure · Silhouette · Ease into the sleeve"
+量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,"Measure once, wear with ease. Use centimeters. For layered Tang ruqun and flowing Wei-Jin sets, size up when between sizes."
+"How to measure","How to measure"
+"Ruqun & Sets · CM","Ruqun & Sets · CM"
+形制尺码表,"Silhouette size chart"
+襦裙厘米尺码表,"Ruqun size chart (cm)"
+"Ruqun & Sets · Inches","Ruqun & Sets · Inches"
+襦裙英寸尺码表,"Ruqun inch size chart"
+Size,Size
+"Bust (in)","Bust (in)"
+"Waist (in)","Waist (in)"
+"Hip (in)","Hip (in)"
+"Height (in)","Height (in)"
+"Hem (in)","Hem (in)"
+"Tip ·","Tip ·"
+介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,"Between sizes? For high-waist Tang sets and layered ruqun, size up. Mamian skirts are often sized by waist alone."
+"Fit by form","Fit by form"
+形制选码表,"Pattern code table"
+Form,Form
+"Size by","Size by"
+"Between sizes","Between sizes"
+"Note ·","Note ·"
+"Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22.","Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22."
+"Fit Philosophy","Fit Philosophy"
+"Still unsure?","Still unsure?"
+留言身高、胸围、腰围——下单前我们会帮你建议尺码。,"Leave your height, bust, and waist—we'll suggest a size before you order."
+"Or browse hanfu by form →","Or browse hanfu by form →"
+"Ask Fit Advice →","Ask Fit Advice →"
+"How to measure for a hanfu size","How to measure for a hanfu size"
+推荐产品,"Recommended Products"
+"Search results","Search results"
+"Search · 检索",Search
+寻衣,"Find attire"
+Search…,Search…
+搜索筛选,"Search Filters"
+迷你购物车,"Mini cart"
+注册,Register
+登录页工具,"Login page tools"
+登录,"Log in"
+"Ships in 7–12 days worldwide · estimated arrival shown at checkout","Ships in 7–12 days worldwide · estimated arrival shown at checkout"
+"Size Education","Size Education"
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"30-day easy returns","30-day easy returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
+尺码指南,"Size Guide"
+旅行攻略,"Travel Guide"
+指南,Guidelines
+七、汉服尺码与试穿建议,"7. Sizing and trying on Hanfu"
+7×24,7×24
+个人中心,"User Center"
+全部商品,"Shop All"
+浏览当前网站已发布的商品，可按分类与价格筛选。,"You can browse the products currently listed on the website and filter them by category and price."
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
-七、汉服尺码与试穿建议,"7. Sizing and trying on Hanfu"
 运费,"Shipping charges"
-尺码指南,尺码指南
-旅行攻略,旅行攻略
-指南,指南
 China,China
-搜索商品、分类与关键词...,搜索商品、分类与关键词...
-发货记录,发货记录
+搜索商品、分类与关键词...,"Search products, categories, and keywords..."
+发货记录,"Shipping history"
 暂无发货记录,"No Shipment Records"
 快速添加地址,"Quick add address"
 保存并使用,"Save and use"

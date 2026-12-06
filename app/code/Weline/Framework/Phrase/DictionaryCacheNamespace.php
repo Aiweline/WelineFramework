@@ -26,8 +26,14 @@ final class DictionaryCacheNamespace
     private const PROCESS_FINGERPRINT_PREFIX = 'process';
     /** Store 内 locale 驻留标记键前缀；压力淘汰后据此回扫袋。 */
     private const LOCALE_MARKER_PREFIX = 'phrase.locale|';
-    /** Process holds at most one heavy locale bag; other locales resolve via Shared Memory. */
-    private const DEFAULT_HEAVY_LOCALE_RESIDENT_MAX = 1;
+    /**
+     * Process holds at most N heavy locale bags; other locales resolve via Shared Memory.
+     * BUG-204：默认 1 在双语站点（zh_CN/en_US 交替）下每请求互逐全量重载——
+     * 实测 zh_CN 30 分钟被逐 131 次，重袋驱逐形同虚设的 CPU 绞肉机。
+     * 内存上限已由 Parser 区词典字节预算（phrase_region_resident_max_bytes 默认 48MB）独立兜底，
+     * 这里按工作集常理放宽到 4，env `phrase_heavy_locale_resident_max` 可调。
+     */
+    private const DEFAULT_HEAVY_LOCALE_RESIDENT_MAX = 4;
     private const PROCESS_STORE_MAX_ITEMS = 8192;
 
     /**
@@ -548,6 +554,14 @@ final class DictionaryCacheNamespace
             self::$store->clear($locale);
         }
         self::purgeBoundBagsForLocale($locale);
+        // BUG-204：__() 热路径的 regionWords 区词典（最大单头，~6-12MB/区）必须随 locale 桶
+        // 一起逐出，且闩锁同步清——否则驱逐后闩锁短路返回空词典，该语种翻译终身全灭。
+        if (\class_exists(Parser::class, false)) {
+            try {
+                Parser::evictRegionsForLocale($locale);
+            } catch (\Throwable) {
+            }
+        }
         // File-backed whole-locale bags live outside Store keys; drop explicitly.
         if (\class_exists(GlobalDictionaryModuleBagCache::class, false)
             || \class_exists(GlobalDictionaryModuleBagCache::class)
@@ -675,15 +689,18 @@ final class DictionaryCacheNamespace
      */
     private static function extractLocalesFromCacheKey(string $key): array
     {
+        // 只认完整形态 xx_YY：裸 2-3 字母段在逐词键里几乎总是嵌入的英文词
+        // （to/in/and/or…）。误当成 locale 会造出幻影候选桶——内存压力下
+        // evictLocaleBucket(幻影) 经 reconcile 连坐清洗一切含该段的键，
+        // 包括 pin 桶内键（pin 保护泄漏）。链上真实语种恒为完整形态。
         $out = [];
         foreach (\explode('|', $key) as $part) {
             $part = \trim($part);
             if ($part === '') {
                 continue;
             }
-            $normalized = LocaleFallbackChain::normalize($part);
-            if (self::isLocaleCode($normalized)) {
-                $out[$normalized] = true;
+            if (self::isFullLocaleCode($part)) {
+                $out[LocaleFallbackChain::normalize($part)] = true;
                 continue;
             }
             $marker = 'phrase_locale_words_';
@@ -691,17 +708,20 @@ final class DictionaryCacheNamespace
             if ($pos === false) {
                 continue;
             }
-            $rest = \substr($part, $pos + \strlen($marker));
-            if (\preg_match('/^([a-z]{2,3}(?:_[A-Z][a-z]{3})?(?:_(?:[A-Z]{2}|[0-9]{3}))?)(?=_|$)/', $rest, $match) !== 1) {
+            $rest = \substr($part, $pos + strlen($marker));
+            if (\preg_match('/^([a-z]{2,3}(?:_[A-Z][a-z]{3})?_(?:[A-Z]{2}|[0-9]{3}))(?=_|$)/', $rest, $match) !== 1) {
                 continue;
             }
-            $locale = LocaleFallbackChain::normalize($match[1]);
-            if (self::isLocaleCode($locale)) {
-                $out[$locale] = true;
-            }
+            $out[LocaleFallbackChain::normalize($match[1])] = true;
         }
 
         return \array_keys($out);
+    }
+
+    /** 完整语种形态 xx_YY（可含文字子标签），拒绝裸 2-3 字母词段。 */
+    private static function isFullLocaleCode(string $locale): bool
+    {
+        return \preg_match('/^[a-z]{2,3}(?:_[A-Z][a-z]{3})?_(?:[A-Z]{2}|[0-9]{3})$/D', $locale) === 1;
     }
 
     private static function isLocaleCode(string $locale): bool

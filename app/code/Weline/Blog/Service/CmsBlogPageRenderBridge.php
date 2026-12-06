@@ -25,7 +25,11 @@ final class CmsBlogPageRenderBridge
         $pageId = (int)($article->sourceRef['cms_page_id'] ?? 0);
         $payload = $this->cmsAdapter->renderPagePayload($article->websiteId, $article->slug, $pageId);
         if ($payload === null) {
-            $controller->noRouter();
+            // noRouter/getRequest 是控制器 protected 内部 API（2026-11-28 实证：
+            // 桥内跨域调用炸 'Call to protected method' 500——CMS 博客页缺失时
+            // 直接 500 而非 404）。桥是独立服务对象，请求对象从容器取同一单例。
+            \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Framework\Http\Request::class)
+                ->getResponse()->noRouter();
 
             return '';
         }
@@ -45,7 +49,7 @@ final class CmsBlogPageRenderBridge
             (string)($page['locale_code'] ?? $article->locale),
         ));
 
-        $request = $controller->getRequest();
+        $request = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Framework\Http\Request::class);
         $request->setGet('page_type', self::CMS_LAYOUT_TYPE);
         $request->setGet('layout_type', self::CMS_LAYOUT_TYPE);
         $request->setGet('layout_option', $layoutOption);

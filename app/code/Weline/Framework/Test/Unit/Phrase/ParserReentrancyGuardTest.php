@@ -56,8 +56,9 @@ final class ParserReentrancyGuardTest extends TestCase
     {
         $source = file_get_contents((new \ReflectionClass(Parser::class))->getFileName());
         self::assertIsString($source);
-        $methodStart = strpos($source, 'public static function getWords()');
-        $loaderStart = strpos($source, 'private static function loadWords()', $methodStart ?: 0);
+        // 松散针头：BUG-252/253 后签名带 (?string $lang, ?string $area) 参数。
+        $methodStart = strpos($source, 'public static function getWords(');
+        $loaderStart = strpos($source, 'private static function loadWords(', $methodStart ?: 0);
         self::assertIsInt($methodStart);
         self::assertIsInt($loaderStart);
 
@@ -67,19 +68,23 @@ final class ParserReentrancyGuardTest extends TestCase
         self::assertStringNotContainsString('self::resolveRequestModules()', $entry);
     }
 
-    public function testProcessWordsChecksTheReentrancyFenceBeforePersistentLookup(): void
+    public function testProcessWordsGuardsReentrantDictionaryLoading(): void
     {
-        $source = file_get_contents((new \ReflectionClass(Parser::class))->getFileName());
-        self::assertIsString($source);
-        $methodStart = strpos($source, 'protected static function processWords(string $words): string');
-        $nextMethod = strpos($source, 'public static function getUsedWords(): array', $methodStart ?: 0);
-        self::assertIsInt($methodStart);
-        self::assertIsInt($nextMethod);
+        // a102cc6546 区域热路径设计：processWords 不再进出 enter/leaveTranslationResolution
+        // ——深度栅栏保留在 getWords/prefetchWords 等冷路径调用方；热路径重入防护是
+        // isLoadingWords 短路（词典加载自身调 __() 永不重入）+ lazyLoadRegion 加载闩锁。
+        $reflection = new \ReflectionMethod(Parser::class, 'processWords');
+        $file = (string) $reflection->getFileName();
+        $lines = file($file);
+        self::assertIsArray($lines);
+        $body = implode('', array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1));
+        self::assertStringContainsString('isLoadingWords', $body);
+        self::assertStringContainsString('lazyLoadRegion', $body);
 
-        $entry = substr($source, $methodStart, $nextMethod - $methodStart);
-        self::assertStringContainsString('self::translationResolutionDepth() > 0', $entry);
-        self::assertStringContainsString('self::enterTranslationResolution()', $entry);
-        self::assertStringContainsString('self::leaveTranslationResolution()', $entry);
+        // 加载闩锁：region 每进程只尝试一次，失败/空区不重试（反射懒加载体取证）。
+        $lazy = new \ReflectionMethod(Parser::class, 'lazyLoadRegion');
+        $lazyBody = implode('', array_slice($lines, $lazy->getStartLine() - 1, $lazy->getEndLine() - $lazy->getStartLine() + 1));
+        self::assertStringContainsString('regionLoadAttempted', $lazyBody);
     }
 
     private function setCliGuardDepth(int $depth): void

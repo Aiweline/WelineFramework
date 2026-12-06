@@ -363,4 +363,246 @@ final class PermissionValidatorTest extends TestCase
             "granted={$granted} required={$required} params=" . json_encode($params)
         );
     }
+
+    /* ---------- canEverUse：工具广告过滤的静态可用性判定（BUG-124） ---------- */
+
+    private function canEverUseWith(array $requiredPermissions, array $grantedPermissions): bool
+    {
+        $skillManager = $this->getMockBuilder(SkillPackageManager::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getSkill'])
+            ->getMock();
+
+        $skill = $this->createMock(AgentSkill::class);
+        $skill->method('getPermissionRequired')->willReturn($requiredPermissions);
+        $skillManager->method('getSkill')->willReturn($skill);
+
+        $role = $this->createMock(AgentRole::class);
+        $role->method('getPermissions')->willReturn($grantedPermissions);
+
+        return (new PermissionValidator($skillManager))->canEverUse(self::SKILL_CODE, $role);
+    }
+
+    public function testCanEverUseRejectsZeroGrantMismatch(): void
+    {
+        // BUG-124 核心场景：general 角色 skills 广告 shell.execute 但 permissions 无任何 shell 授权
+        $this->assertFalse($this->canEverUseWith(
+            ['shell.execute'],
+            ['fs.read:/app/*', 'fs.write:/var/*', 'http.request:*']
+        ));
+    }
+
+    public function testCanEverUseAllowsScopedGrant(): void
+    {
+        // 授权带 scope（窄授权）时保守判定可用——存在参数使命中，执行期 validate 精确裁决
+        $this->assertTrue($this->canEverUseWith(
+            ['shell.execute'],
+            ['shell.execute:ls*']
+        ));
+        $this->assertTrue($this->canEverUseWith(
+            ['fs.write'],
+            ['fs.write:/var/*']
+        ));
+    }
+
+    public function testCanEverUseWildcardAndExactForms(): void
+    {
+        $this->assertTrue($this->canEverUseWith(['shell.execute'], ['*']));
+        $this->assertTrue($this->canEverUseWith(['shell.execute'], ['shell.execute']));
+        $this->assertTrue($this->canEverUseWith(['shell.execute'], ['shell.*']));
+        $this->assertTrue($this->canEverUseWith(['shell.execute'], ['shell.execute:*']));
+        // 类型不匹配不命中
+        $this->assertFalse($this->canEverUseWith(['shell.execute'], ['fs.*']));
+        // action 不匹配不命中
+        $this->assertFalse($this->canEverUseWith(['shell.execute'], ['shell.read']));
+    }
+
+    public function testCanEverUseEmptyRequiredAlwaysUsable(): void
+    {
+        $this->assertTrue($this->canEverUseWith([], []));
+        $this->assertTrue($this->canEverUseWith([], ['fs.read']));
+    }
+
+    public function testCanEverUseMultiRequiredAllMustPass(): void
+    {
+        $this->assertFalse($this->canEverUseWith(
+            ['fs.read', 'db.read'],
+            ['fs.read:/var/*']
+        ));
+        $this->assertTrue($this->canEverUseWith(
+            ['fs.read', 'db.read'],
+            ['fs.read:/var/*', 'db.read:*']
+        ));
+    }
+
+    /* ---------- extraGrants：会话级授权合并（审批「本会话授权」落地通道） ---------- */
+
+    private function validateWithExtra(array $requiredPermissions, array $grantedPermissions, array $params, array $extraGrants, string $workspaceRoot = ''): bool
+    {
+        $skillManager = $this->getMockBuilder(SkillPackageManager::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getSkill'])
+            ->getMock();
+        $skill = $this->createMock(AgentSkill::class);
+        $skill->method('getPermissionRequired')->willReturn($requiredPermissions);
+        $skillManager->method('getSkill')->willReturn($skill);
+        $role = $this->createMock(AgentRole::class);
+        $role->method('getPermissions')->willReturn($grantedPermissions);
+        return (new PermissionValidator($skillManager))->validate(self::SKILL_CODE, $params, $role, $workspaceRoot, $extraGrants);
+    }
+
+    public function testExtraGrantsMergeIntoValidate(): void
+    {
+        // 角色本身无授权，会话级 extraGrants 放行
+        $this->assertTrue($this->validateWithExtra(
+            ['fs.read'],
+            [],
+            ['path' => '/any/file.txt'],
+            ['fs.read']
+        ));
+        // 角色无授权、extraGrants 也没有 → 仍拒绝
+        $this->assertFalse($this->validateWithExtra(
+            ['fs.read'],
+            [],
+            ['path' => '/any/file.txt'],
+            []
+        ));
+        // scope 级：extraGrants 带 scope 精确裁决
+        $this->assertTrue($this->validateWithExtra(
+            ['fs.write'],
+            [],
+            ['path' => '/ws/out/a.md'],
+            ['fs.write:/ws/*'],
+            '/ws'
+        ));
+        $this->assertFalse($this->validateWithExtra(
+            ['fs.write'],
+            [],
+            ['path' => '/other/a.md'],
+            ['fs.write:/ws/*'],
+            '/ws'
+        ));
+    }
+
+    public function testCanEverUseMergesExtraGrants(): void
+    {
+        $skillManager = $this->getMockBuilder(SkillPackageManager::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getSkill'])
+            ->getMock();
+        $skill = $this->createMock(AgentSkill::class);
+        $skill->method('getPermissionRequired')->willReturn(['shell.execute']);
+        $skillManager->method('getSkill')->willReturn($skill);
+        $role = $this->createMock(AgentRole::class);
+        $role->method('getPermissions')->willReturn([]);
+        $validator = new PermissionValidator($skillManager);
+        // 角色零授权 → false；合并会话授权 → true
+        $this->assertFalse($validator->canEverUse(self::SKILL_CODE, $role));
+        $this->assertTrue($validator->canEverUse(self::SKILL_CODE, $role, ['shell.execute:php*']));
+    }
+
+    /* ---------- @workspace 符号 scope：可移植工作区授权 ---------- */
+
+    public function testWorkspaceSymbolicScopeMatchesInsideRoot(): void
+    {
+        // fs.write:@workspace 命中工作区根内文件
+        $this->assertTrue($this->validateWithExtra(
+            ['fs.write'],
+            [],
+            ['path' => 'records/out.md'],
+            ['fs.write:@workspace'],
+            '/ws'
+        ));
+        // 命中根本身（list 根目录场景）
+        $this->assertTrue($this->validateWithExtra(
+            ['fs.read'],
+            [],
+            ['path' => '/ws'],
+            ['fs.read:@workspace'],
+            '/ws'
+        ));
+        // 根外路径不命中（fail-closed）
+        $this->assertFalse($this->validateWithExtra(
+            ['fs.write'],
+            [],
+            ['path' => '/etc/passwd'],
+            ['fs.write:@workspace'],
+            '/ws'
+        ));
+    }
+
+    public function testWorkspaceSymbolicScopeFailsClosedWithoutRoot(): void
+    {
+        // 无 workspaceRoot 时 @workspace 永不命中
+        $this->assertFalse($this->validateWithExtra(
+            ['fs.write'],
+            [],
+            ['path' => '/ws/records/out.md'],
+            ['fs.write:@workspace'],
+            ''
+        ));
+    }
+
+    /* ---------- suggestGrant：最小授权串计算 ---------- */
+
+    public function testSuggestGrantFsInsideWorkspaceUsesSymbolicScope(): void
+    {
+        // 工作区内路径 → 可移植符号授权
+        $this->assertSame(
+            'fs.write:@workspace',
+            PermissionValidator::suggestGrant('fs.write', ['path' => 'records/out.md'], '/ws')
+        );
+        $this->assertSame(
+            'fs.read:@workspace',
+            PermissionValidator::suggestGrant('fs.read', ['path' => '/ws/data/x.json'], '/ws')
+        );
+        // 根本身也在工作区内
+        $this->assertSame(
+            'fs.read:@workspace',
+            PermissionValidator::suggestGrant('fs.read', ['path' => '/ws'], '/ws')
+        );
+    }
+
+    public function testSuggestGrantFsOutsideWorkspaceUsesDirScope(): void
+    {
+        // 工作区外文件 → 父目录授权（写场景目标可能尚不存在，按父目录最实用）
+        $this->assertSame(
+            'fs.write:/var/tmp/*',
+            PermissionValidator::suggestGrant('fs.write', ['path' => '/var/tmp/out.md'], '/ws')
+        );
+        // 目录路径 → 自身前缀授权
+        $this->assertSame(
+            'fs.read:/var/data/*',
+            PermissionValidator::suggestGrant('fs.read', ['path' => '/var/data'], '/ws')
+        );
+    }
+
+    public function testSuggestGrantShellHttpDb(): void
+    {
+        $this->assertSame(
+            'shell.execute:ls',
+            PermissionValidator::suggestGrant('shell.execute', ['command' => 'ls -la /tmp'], '/ws')
+        );
+        $this->assertSame(
+            'shell.execute:php',
+            PermissionValidator::suggestGrant('shell.execute', ['command' => '/usr/bin/php bin/w'], '/ws')
+        );
+        $this->assertSame(
+            'http.request:api.example.com',
+            PermissionValidator::suggestGrant('http.request', ['url' => 'https://api.example.com/v1/x'], '/ws')
+        );
+        $this->assertSame(
+            'db.read:users',
+            PermissionValidator::suggestGrant('db.read', ['sql' => 'SELECT * FROM users'], '/ws')
+        );
+    }
+
+    public function testSuggestGrantUnknownTypeReturnsBare(): void
+    {
+        // 未知类型无法计算 scope → 裸授权串（最小可用形态）
+        $this->assertSame(
+            'custom.action',
+            PermissionValidator::suggestGrant('custom.action', [], '/ws')
+        );
+    }
 }

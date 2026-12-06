@@ -1,69 +1,69 @@
-﻿"一键编译 App：按站点配置打包 Flutter 客户端，提供下载部件与多语言多货币版本 API","一键编译 App：按站点配置打包 Flutter 客户端，提供下载部件与多语言多货币版本 API"
+﻿"一键编译 App：按站点配置打包 Flutter 客户端，提供下载部件与多语言多货币版本 API","One-click App build: packages the Flutter client per site configuration, providing download widgets and a multi-language, multi-currency version API"
 "App 打包配置","App Build Configuration"
 网站ID无效,"Invalid website ID"
 请至少选择一个目标平台,"Select at least one target platform"
 "App 打包配置已保存","App build configuration saved"
-"App 打包配置保存失败：%{1}","App 打包配置保存失败：%{1}"
+"App 打包配置保存失败：%{1}","Failed to save app build configuration: %{1}"
 circle,circle
-"App 打包配置管理","App 打包配置管理"
+"App 打包配置管理","App Build Configuration Management"
 查看App打包配置,"View App Build Configuration"
 保存App打包配置,"Save App Build Configuration"
 edit,edit
-App打包日志流,App打包日志流
-实时查看打包日志,实时查看打包日志
-"按站点渲染配置并执行 flutter build（android→APK / ios→未签名 IPA / web→在线商店入口），产物登记 AppArtifact","按站点渲染配置并执行 flutter build（android→APK / ios→未签名 IPA / web→在线商店入口），产物登记 AppArtifact"
+App打包日志流,"App build log stream"
+实时查看打包日志,"View packaging logs in real time"
+"按站点渲染配置并执行 flutter build（android→APK / ios→未签名 IPA / web→在线商店入口），产物登记 AppArtifact","Render configuration per site and run flutter build (android→APK / ios→unsigned IPA / web→online store entry), then register the artifacts as AppArtifact"
 非法平台,"Invalid platform"
 暂无产物,"No artifact available"
-产物未盖章（artifact_corrupt）,产物未盖章（artifact_corrupt）
-产物文件缺失,产物文件缺失
-获取下载失败：%{1},获取下载失败：%{1}
+产物未盖章（artifact_corrupt）,"Artifact not stamped (artifact_corrupt)"
+产物文件缺失,"Deliverable file missing"
+获取下载失败：%{1},"Failed to fetch download: %{1}"
 获取配置成功,"Get config successfully"
-获取配置失败：%{1},获取配置失败：%{1}
+获取配置失败：%{1},"Failed to fetch configuration: %{1}"
 获取版本成功,"Version retrieved"
-获取版本失败：%{1},获取版本失败：%{1}
-缺少令牌,缺少令牌
-注册成功,注册成功
-注册失败：%{1},注册失败：%{1}
-已注销,已注销
-注销失败：%{1},注销失败：%{1}
+获取版本失败：%{1},"Failed to fetch version: %{1}"
+缺少令牌,"Missing token"
+注册成功,"Registration successful"
+注册失败：%{1},"Registration failed: %{1}"
+已注销,"Signed out"
+注销失败：%{1},"Deregistration failed: %{1}"
 在线商店,"Online Store"
 精选优质商品与可靠服务。,"Curated products and reliable service."
-"安装缺失依赖：%{1} → %{2}","安装缺失依赖：%{1} → %{2}"
-"检测系统/模块版本漂移，自动投递 Weline App 打包任务（闲时窗口）","检测系统/模块版本漂移，自动投递 Weline App 打包任务（闲时窗口）"
-"没有可打包的平台：站点 %{1} 的「App 打包配置」未启用任何平台","没有可打包的平台：站点 %{1} 的「App 打包配置」未启用任何平台"
-"平台 %{1}（%{2}/%{3}）","平台 %{1}（%{2}/%{3}）"
-环境未就绪平台：%{1},环境未就绪平台：%{1}
-打包失败平台：%{1},打包失败平台：%{1}
-"非法平台：%{1}（允许 android|ios|web|all）","非法平台：%{1}（允许 android|ios|web|all）"
-"环境检测：缺少 %{1}","环境检测：缺少 %{1}"
-"安装 %{1} 失败（exit %{2}）：%{3}","安装 %{1} 失败（exit %{2}）：%{3}"
-环境检测通过：%{1},环境检测通过：%{1}
-站点地址：%{1},站点地址：%{1}
-"已投递打包任务 queue_id=%{1}","已投递打包任务 queue_id=%{1}"
-打包失败：%{1},打包失败：%{1}
-"按站点渲染并打包 App：--base-url=https://线上域名 指定站点地址（本机构建必须显式给线上域名）；--website 选站点，--platform 省略/取 all 时按站点打包配置的全部可用平台（android/ios/web）逐个出包，也可用 android,web 指定子集；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装","按站点渲染并打包 App：--base-url=https://线上域名 指定站点地址（本机构建必须显式给线上域名）；--website 选站点，--platform 省略/取 all 时按站点打包配置的全部可用平台（android/ios/web）逐个出包，也可用 android,web 指定子集；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装"
-"Flutter：已安装 %{1}","Flutter：已安装 %{1}"
-Flutter：未安装,Flutter：未安装
-Java：已安装,Java：已安装
-"Java：未安装（Android 构建必需）","Java：未安装（Android 构建必需）"
+"安装缺失依赖：%{1} → %{2}","Installing missing dependencies: %{1} → %{2}"
+"检测系统/模块版本漂移，自动投递 Weline App 打包任务（闲时窗口）","Detect system/module version drift and automatically dispatch Weline App packaging tasks (during idle windows)"
+"没有可打包的平台：站点 %{1} 的「App 打包配置」未启用任何平台","No platforms to package: the ""App Packaging Configuration"" for site %{1} has no platforms enabled"
+"平台 %{1}（%{2}/%{3}）","Platform %{1} (%{2}/%{3})"
+环境未就绪平台：%{1},"Environment not ready, platform: %{1}"
+打包失败平台：%{1},"Packaging failed platforms: %{1}"
+"非法平台：%{1}（允许 android|ios|web|all）","Invalid platform: %{1} (allowed: android|ios|web|all)"
+"环境检测：缺少 %{1}","Environment check: missing %{1}"
+"安装 %{1} 失败（exit %{2}）：%{3}","Install %{1} failed (exit %{2}): %{3}"
+环境检测通过：%{1},"Environment check passed: %{1}"
+站点地址：%{1},"Site URL: %{1}"
+"已投递打包任务 queue_id=%{1}","Packaging task delivered, queue_id=%{1}"
+打包失败：%{1},"Packaging failed: %{1}"
+"按站点渲染并打包 App：--base-url=https://线上域名 指定站点地址（本机构建必须显式给线上域名）；--website 选站点，--platform 省略/取 all 时按站点打包配置的全部可用平台（android/ios/web）逐个出包，也可用 android,web 指定子集；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装","Render and package App per site: --base-url=https://production-domain specifies the site URL (local builds must explicitly provide the production domain); --website selects the site, --platform omitted or all builds each available platform (android/ios/web) from the site's package config, or use android,web for a subset; --dry-run prints config only, --check-only detects environment only, --async dispatches only, --no-install disables auto-install"
+"Flutter：已安装 %{1}","Flutter: installed %{1}"
+Flutter：未安装,"Flutter: not installed"
+Java：已安装,"Java: installed"
+"Java：未安装（Android 构建必需）","Java: not installed (required for Android builds)"
 "Android SDK：%{1}","Android SDK：%{1}"
-"Android SDK：未安装","Android SDK：未安装"
-Xcode：完整,Xcode：完整
-Xcode：不完整,Xcode：不完整
-"签名：平台统一签名（本机无需 keystore）","签名：平台统一签名（本机无需 keystore）"
-网络镜像：%{1},网络镜像：%{1}
+"Android SDK：未安装","Android SDK: not installed"
+Xcode：完整,"Xcode: complete"
+Xcode：不完整,"Xcode: incomplete"
+"签名：平台统一签名（本机无需 keystore）","Signature: unified platform signing (no keystore needed on this machine)"
+网络镜像：%{1},"Network mirror: %{1}"
 ready_for=%{1},ready_for=%{1}
 "探测本机 App 编译环境（Flutter/JDK/Android SDK/Xcode/网络镜像）","Probe local build toolchain (Flutter/JDK/Android SDK/Xcode/network mirror)"
-"登记本机编译后上传的 App 产物：--path=static/weline-app/<build_id>（整目录含 build.json）；校验 sha256/字节数后按 build_ts 发布；--dry-run 只校验不登记","登记本机编译后上传的 App 产物：--path=static/weline-app/<build_id>（整目录含 build.json）；校验 sha256/字节数后按 build_ts 发布；--dry-run 只校验不登记"
-依赖均已安装,依赖均已安装
+"登记本机编译后上传的 App 产物：--path=static/weline-app/<build_id>（整目录含 build.json）；校验 sha256/字节数后按 build_ts 发布；--dry-run 只校验不登记","Register locally compiled App artifact for upload: --path=static/weline-app/<build_id> (entire directory including build.json); verifies sha256/byte count then publishes by build_ts; --dry-run validates only without registering"
+依赖均已安装,"All dependencies are installed"
 "[plan] %{1} → %{2}","[plan] %{1} → %{2}"
 "[fail] %{1}（exit %{2}）：%{3}","[fail] %{1}（exit %{2}）：%{3}"
 "[done] %{1}","[done] %{1}"
-安装后仍缺：%{1},安装后仍缺：%{1}
+安装后仍缺：%{1},"Still missing after installation: %{1}"
 "按环境自动安装 App 编译依赖（Flutter/JDK/Android SDK）；默认 dry-run，--yes 实装","Install build dependencies per environment (Flutter/JDK/Android SDK); dry-run by default, --yes to install"
-"按站点渲染并打包 App：--base-url=https://线上域名 指定站点地址（本机构建必须显式给线上域名），--website/--platform 选站点与平台；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装","按站点渲染并打包 App：--base-url=https://线上域名 指定站点地址（本机构建必须显式给线上域名），--website/--platform 选站点与平台；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装"
-"打包失败（queue exit %{1}）","打包失败（queue exit %{1}）"
-"按站点渲染并打包 App：先做环境检测（缺 JDK/Android SDK 自动安装），再投递队列并同步出包；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装","按站点渲染并打包 App：先做环境检测（缺 JDK/Android SDK 自动安装），再投递队列并同步出包；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装"
+"按站点渲染并打包 App：--base-url=https://线上域名 指定站点地址（本机构建必须显式给线上域名），--website/--platform 选站点与平台；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装","Render and package App per site: --base-url=https://production-domain specifies the site URL (local builds must explicitly provide the production domain), --website/--platform select site and platform; --dry-run prints config only, --check-only detects environment only, --async dispatches only, --no-install disables auto-install"
+"打包失败（queue exit %{1}）","Packaging failed (queue exit %{1})"
+"按站点渲染并打包 App：先做环境检测（缺 JDK/Android SDK 自动安装），再投递队列并同步出包；--dry-run 只打印配置，--check-only 只检测环境，--async 只投递，--no-install 禁止自动安装","Render and package App per site: first runs environment detection (auto-installs missing JDK/Android SDK), then dispatches to queue and syncs the build; --dry-run prints config only, --check-only detects environment only, --async dispatches only, --no-install disables auto-install"
 "下载 App","Download App"
 "扫码下载 App","Scan to download the app"
 手机相机扫一扫,"Scan with your phone camera"
@@ -75,7 +75,7 @@ ready_for=%{1},ready_for=%{1}
 桌面端扫码即可；手机端可直接安装。,"Scan on desktop; install directly on mobile."
 下载安装包,"Download APK"
 立即打开,Open
-首页,首页
+首页,Home
 返回商店,"Back to store"
 手机扫码打开本页；已构建的版本会直接出现在下方，安装后下次启动自动检查更新。,"Scan with your phone to open this page. Released builds show below; installed clients check for updates on launch."
 扫码下载,"Scan to download"
@@ -87,29 +87,29 @@ ready_for=%{1},ready_for=%{1}
 "iPhone：Safari 分享 → 添加到主屏幕；Android/桌面 Chrome：菜单 → 安装应用。","iPhone: Safari → Share → Add to Home Screen; Android/Chrome: menu → Install app."
 本页只列已发布产物：每次构建发布后自动更新版本、体积与下载入口；客户端启动时通过版本接口自动检查更新。,"This page lists released builds only: version, size and download links refresh on every release; clients check for updates through the version API on launch."
 "App Store","App Store"
-"未签名 IPA：用自己的 Apple ID 自签安装（无需上架）","未签名 IPA：用自己的 Apple ID 自签安装（无需上架）"
+"未签名 IPA：用自己的 Apple ID 自签安装（无需上架）","Unsigned IPA: install by self-signing with your own Apple ID (no App Store listing required)"
 "下载未签名 IPA","Download unsigned IPA"
 "经 App Store 安装","Install from the App Store"
 "App Store 安装","Install from the App Store"
 "App Store 上架后自动出现安装入口","The App Store entry appears automatically once the app is listed"
-"按站点渲染配置并执行 flutter build（android→APK / web→在线商店入口），产物登记 AppArtifact","按站点渲染配置并执行 flutter build（android→APK / web→在线商店入口），产物登记 AppArtifact"
+"按站点渲染配置并执行 flutter build（android→APK / web→在线商店入口），产物登记 AppArtifact","Render configuration per site and run flutter build (android→APK / web→online store entry), then register the artifacts as AppArtifact"
 "按站点渲染并打包 App（--dry-run 查看渲染配置；实跑经队列）","Render and build app per site (--dry-run to preview; real runs go through queue)"
 "[plan] %{1}","[plan] %{1}"
 "[fail] %{1}","[fail] %{1}"
-待上架,待上架
-可用,可用
-构建中,构建中
-"按站点渲染配置并执行 flutter build web，产物登记 AppArtifact","按站点渲染配置并执行 flutter build web，产物登记 AppArtifact"
-"APK 安装包，下载后直接安装","APK 安装包，下载后直接安装"
-"App Store 上架后自动开放","App Store 上架后自动开放"
-免安装，浏览器即开即用,免安装，浏览器即开即用
-"手机扫码打开本页，或按平台按钮取包；Web 版免安装，浏览器即开即用。","手机扫码打开本页，或按平台按钮取包；Web 版免安装，浏览器即开即用。"
-用手机相机扫一扫即可打开本页；已经在手机上时，直接点下面的按钮。,用手机相机扫一扫即可打开本页；已经在手机上时，直接点下面的按钮。
-"打开 Web 版","打开 Web 版"
-"Web 版构建中","Web 版构建中"
-各平台下载,各平台下载
-暂无安装包,暂无安装包
-安装包与版本信息随构建自动更新；未发布的平台会写明原因，不留死链。,安装包与版本信息随构建自动更新；未发布的平台会写明原因，不留死链。
+待上架,"Pending listing"
+可用,Available
+构建中,Building
+"按站点渲染配置并执行 flutter build web，产物登记 AppArtifact","Render configuration per site and run flutter build web, then register the artifacts as AppArtifact"
+"APK 安装包，下载后直接安装","APK package, install directly after download"
+"App Store 上架后自动开放","Opens automatically after App Store listing"
+免安装，浏览器即开即用,"No installation needed — works right in your browser"
+"手机扫码打开本页，或按平台按钮取包；Web 版免安装，浏览器即开即用。","Scan the QR code to open this page on your phone, or use the platform buttons to get the package; the web version requires no installation and works right in your browser."
+用手机相机扫一扫即可打开本页；已经在手机上时，直接点下面的按钮。,"Scan with your phone camera to open this page; if you are already on your phone, tap the button below."
+"打开 Web 版","Open web version"
+"Web 版构建中","Building web version"
+各平台下载,"Downloads by platform"
+暂无安装包,"No installation packages yet"
+安装包与版本信息随构建自动更新；未发布的平台会写明原因，不留死链。,"Installation package and version info update automatically with builds. Unreleased platforms state the reason and leave no dead links."
 下载成功,"Download ok"
 平台未启用,"Platform not enabled"
 该站点自动打包已关闭,"Auto build disabled for this site"

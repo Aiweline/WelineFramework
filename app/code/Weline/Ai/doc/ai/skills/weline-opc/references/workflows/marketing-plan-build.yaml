@@ -1,0 +1,180 @@
+# 工作流树：营销计划制定（画像+需求 → plan.yaml → 周任务分解 → 派发）
+# 顶层编排：plan-orchestrator 内核。底层技能只作为输入材料/动作执行者/可选咨询（见 capabilities/marketing/plan-orchestrator/references/skill-consumption.md）。
+# 这是 methodology 五段式里「DECIDE 之后、EXECUTE 之前」的「计划桥」——把套路+画像+需求编译成可执行可检查的计划。
+id: marketing-plan-build
+title: 营销计划制定（画像+需求心理+增长词+变现 → 结构化计划 → 周任务槽 → 派发）
+version: 1
+trigger: [营销计划, 增长计划, 给站定制营销, 分析画像后做营销计划, 营销方案, 增长方案, marketing plan, build marketing plan]
+mode_default: simulate
+owner: OPC
+entrypoint_skill: plan-orchestrator
+# opc_root = {local_path}/opc（站）或 {framework_repo}/dev/opc（框架仓级）；台账 = ~/.weline-ops/sites/<domain>/marketing/
+notes: |
+  产出 = ~/.weline-ops/sites/<domain>/marketing/plan.yaml（机器真身）+ plan.md（人读）+ weeks/<W>.yaml（本周任务）+ inputs/gaps.md（缺什么找用户要）。
+  禁止只交 markdown 计划就收口：无 plan.yaml + weeks/ + gaps.md = 未落地，作废。
+  mode=simulate：出完整 plan.yaml + 周任务 + would_do，不发布/不改站。
+  mode=formal：计划批准后由 marketing-cycle 派工真落地；本树只建计划不执行。
+
+preflight:
+  - id: deps
+    action: check_dependencies
+    args: {workflow: marketing-plan-build, out: "{run_dir}/missing_dependencies.json"}
+    strict: true
+    on_missing_core: blocked_tickets_and_stop
+  - id: intake
+    action: opc_task_intake
+    args:
+      ticket_id: T-marketing-plan
+      supervise: true
+      interval_minutes: 5
+      objective: "为站点制定可落地的营销计划：画像+需求心理+增长词+变现 → plan.yaml → 周任务槽 → 缺口清单"
+      close_when: "plan.yaml + plan.md + weeks/<W>.yaml + inputs/gaps.md 齐，且每 slot 有 kpi+actions+verify+kill"
+
+tree:
+  id: MP_ROOT
+  title: 营销计划制定
+  kind: workflow_root
+  children:
+    # ---------------- B0 前置：套路 + 画像 + 需求就绪判定 ----------------
+    - id: MP_B0_CONTEXT
+      title: 装入上下文（套路 / 画像 / 需求心理 / 词库 / 站缺陷）
+      kind: stage
+      children:
+        - id: MP_B0_MONEYMODEL
+          role: OPC
+          action: load_money_model
+          read: ["~/.weline-ops/sites/{domain}/money-model.yaml"]
+          when_exists: "引 model_id 决定增长槽主次配比（seo 型→traffic 主；social 型→amplify 主）"
+          when_missing: "money-model 缺失 → 先走 playbooks/site-operations.md 第 0/3 拍选套路，回本树"
+          produce: [slot_priority_matrix]
+
+        - id: MP_B0_PERSONA
+          role: R2_verify
+          skills: [firecrawl-map, firecrawl-scrape]
+          action: load_or_seed_persona
+          read: ["{local_path}/opc/site-persona.md"]
+          when_missing: "画像缺失/过期>30天 → 先跑 site-daily-ops P0b 或本节点补采，禁凭记忆做计划"
+          produce: ["{domain}/marketing/inputs/persona-ref.md"]
+          hard: persona-ref 只引用不复制；记 as_of + run_id；§2 人群/§5 变现/§7 锚点各摘一句
+
+        - id: MP_B0_PSYCH
+          role: R1_research
+          skills: [reddit, firecrawl-scrape, last30days]
+          action: load_or_build_psych_profile
+          read: ["{run_dir}/research/psych-profile.json", "{domain}/marketing/inputs/psych-profile.json"]
+          when_missing: "需求心理缺失 → 按 references/deep-research.md §3 补采 JTBD+痛点阶梯+objection（带原话 URL）"
+          produce: ["{domain}/marketing/inputs/psych-profile.json"]
+          hard: 痛点阶梯每层须有真实用户原话+URL；禁营销腔编痛点；无数据层标 L4-unknown 并进 gaps
+
+        - id: MP_B0_KEYWORDS
+          role: R6_seo
+          skills: [seo-keyword-miner]
+          action: load_keyword_slice
+          read: ["{domain}/keywords/keywords.json"]
+          when_missing_or_stale: "词库缺失/>7天 → 先跑 keyword-miner 重建（probe→suggest→metrics→brief）"
+          produce: ["{domain}/marketing/inputs/keywords-ref.json"]
+          hard: 只取 TOP 增长词切片（quick-win→growth band）；volume 无源写 null；禁编数
+
+        - id: MP_B0_AUDIT
+          role: R6_seo
+          skills: [seo-technical-doctor, seo-onpage-doctor, website-audit]
+          action: load_site_audit
+          when_missing: "无近期审计 → 跑一次技术/onpage 审计，供 convert/prove 槽缺陷输入"
+          produce: [audit_ref]
+          optional_if_blocked: true
+
+    # ---------------- B1 增长槽设计 ----------------
+    - id: MP_B1_SLOTS
+      title: 设计增长槽配比 + 钱效指标 + kill 线
+      kind: stage
+      children:
+        - id: MP_B1_DESIGN
+          role: R_growth_planner
+          skills: [gtm-saas, marketing-plan, aarrr-website-metrics]
+          action: design_growth_slots
+          depends_on: [MP_B0_CONTEXT]
+          input: [slot_priority_matrix, persona-ref, psych-profile, keywords-ref, audit_ref]
+          produce: ["{domain}/marketing/plan.draft.yaml"]
+          hard: >
+            按 plan-schema.md 产出 slots[]：每槽 slot/priority/money_loop_stage/owner_role/objective/
+            kpi(leading+lagging, 每个带 Measured|Estimated|Unknown)/actions(可派工)/cadence/verify_after_days/kill_if。
+            north_star 必须是钱效指标（询盘/订单/营收），禁用发文数。
+            priority 配比遵守 money-model：traffic 或 amplify 主 + convert 必 secondary（有流量没转化=死法）。
+            marketing-plan / gtm-saas 只产战略叙事段（灌 plan.md 叙述层），不改 plan.yaml 结构。
+          not: [action_count_as_kpi, slot_without_kpi, fabricate_baseline]
+
+        - id: MP_B1_GAPS
+          role: R_growth_planner
+          action: identify_input_gaps
+          depends_on: [MP_B1_DESIGN]
+          produce: ["{domain}/marketing/inputs/gaps.md"]
+          hard: >
+            凡用户本人才能补的（GSC 授权/ESP 注册/支付/预算/品牌素材/账号）进 gaps，每条挂影响槽+耗时+为什么只有用户能做；
+            agent 能做的（挖词/写页/捕获面 mailto+UTM/UGC 聚合）不得进 gaps——出现即偷懒。
+
+    # ---------------- B2 决策闸门（大投入/换套路/不可逆才开 red-team）----------------
+    - id: MP_B2_DECIDE
+      title: 计划决策闸门（新槽/大预算/换套路 → R_decision；否则 OPC 自审放行）
+      kind: decision_gate
+      role: R_decision
+      skills: [decision-playbook, monetization-strategy, red-team]
+      depends_on: [MP_B1_SLOTS]
+      consume: [plan.draft.yaml, gaps.md]
+      when: "计划含新增长槽 / 预算>0 / 换套路 / 不可逆动作"
+      else: "例行动作（decisions.md 已授权）→ OPC 自审技术调整=none 放行"
+      produce: [plan_decision_record]
+      outcomes:
+        approve: { next: MP_B3_FINALIZE }
+        approve_with_conditions: { next: MP_B3_FINALIZE, attach: conditions }
+        need_more_data: { next: MP_B0_CONTEXT, loop_max: 2 }
+        reject: { next: MP_B6_ARCHIVE }
+
+    # ---------------- B3 定稿 + 拆周 + 派发 ----------------
+    - id: MP_B3_FINALIZE
+      title: 定稿 plan.yaml + 渲染 plan.md + 拆本周 weeks/<W>.yaml
+      kind: stage
+      children:
+        - id: MP_B3_WRITE
+          role: R_growth_planner
+          action: finalize_plan
+          depends_on: [MP_B2_DECIDE]
+          input: [plan.draft.yaml, plan_decision_record]
+          produce:
+            - "{domain}/marketing/plan.yaml"
+            - "{domain}/marketing/plan.md"
+          hard: plan.yaml 经 plan-schema.md 校验（每 slot 完整）；plan.md 由 yaml 渲染 + 可选 marketing-plan 战略段；north_star 钱效
+
+        - id: MP_B3_WEEKS
+          role: OPC
+          action: decompose_to_weeks
+          depends_on: [MP_B3_WRITE]
+          input: [plan.yaml]
+          produce: ["{domain}/marketing/weeks/{yyyy}-W{nn}.yaml"]
+          hard: >
+            把 90 天里程碑拆到本周：slots_due(行动作+spec+owner+deliverable+check_next_cycle)+user_actions(从 gaps 拉)；
+            本周任务必须可派工（每 action 对应 skill-consumption.md 里的 ACTOR 技能）。
+
+        - id: MP_B3_DISPATCH
+          role: OPC
+          action: dispatch_first_cycle_or_handoff
+          depends_on: [MP_B3_WEEKS]
+          mode_formal: "派 marketing-cycle（formal）跑本周任务"
+          mode_simulate: "出 would_do + 任务单，停"
+          produce: [dispatch_board]
+
+    # ---------------- B6 归档 ----------------
+    - id: MP_B6_ARCHIVE
+      role: R12_archive
+      skills: [archive]
+      action: archive_plan_run
+      depends_on: [MP_B3_FINALIZE]
+      consume: [plan.yaml, plan.md, gaps.md, plan_decision_record]
+      produce: [opc/reports/archive-index append]
+      note: 计划/画像引用/需求心理/缺口归档到站点台账 marketing/，供 marketing-cycle 与下轮检索
+
+report_contract:
+  sections: [Money_north_star, Slots, KPI, Weekly_tasks, User_actions, Decision, Blocked]
+  money_front: true
+  no_fabricated_metrics: true
+  plan_truth: "{domain}/marketing/plan.yaml 存在即计划成立；仅 plan.md = 未落地"
+  user_actions_mandatory: "§User actions 从 gaps.md 未解决阻塞级拉取，并在对话显式提示"

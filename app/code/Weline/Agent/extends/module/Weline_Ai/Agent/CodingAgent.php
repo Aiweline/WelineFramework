@@ -72,6 +72,17 @@ class CodingAgent implements AgentInterface
 
     public function getSystemPrompt(array $context = []): string
     {
+        // BUG-207 配套（2026-12-01）：system_prompt/system_prompt_override 注入通道
+        // 与 ChatAgent 对齐——goal loop 系统块与 FlowRunner 节点纪律经此进入。
+        // 合并语义为「基础提示词 + 注入块」而非整体替换：编码工具说明是本智能体
+        // 的能力根基，整体替换会让模型失去工具使用纪律。
+        $injected = trim((string)($context['system_prompt'] ?? $context['system_prompt_override'] ?? ''));
+        $base = $this->baseSystemPrompt();
+        return $injected !== '' ? $base . "\n\n" . $injected : $base;
+    }
+
+    private function baseSystemPrompt(): string
+    {
         return <<<'PROMPT'
 You are an expert coding assistant. You can read files, search and replace text, grep for patterns, list directories, find files by glob, and run terminal commands.
 
@@ -103,6 +114,22 @@ PROMPT;
         $tools = $this->getTools();
         $enabledTools = array_filter($tools, fn(ToolInterface $t) => $t->isEnabled());
 
+        // BUG-209（2026-12-01 立法）：执行档位工具面必须穿透到任务型智能体——
+        // 引擎路径 ask=零工具/plan=禁写禁执行，此路径此前零消费，用户切「问答」
+        // 档芯片选 coding_agent 照样被改文件跑命令（芯片亮行为悖=BUG-206 同族
+        // 谎言式 UX）。口径镜像引擎：ask 全灭；plan 只留只读（read/grep/search/
+        // list/glob），写操作（search_replace）与任意执行（run_terminal_cmd）剔除。
+        $execTier = strtolower(trim((string)($params['exec_tier'] ?? 'code')));
+        if ($execTier === 'ask') {
+            $enabledTools = [];
+        } elseif ($execTier === 'plan') {
+            $planAllowed = ['read_file', 'grep', 'codebase_search', 'list_dir', 'glob_file_search'];
+            $enabledTools = array_filter(
+                $enabledTools,
+                fn(ToolInterface $t) => \in_array($t->getName(), $planAllowed, true)
+            );
+        }
+
         $toolDefs = array_map(fn(ToolInterface $t) => [
             'name' => $t->getName(),
             'description' => $t->getDescription(),
@@ -114,14 +141,52 @@ PROMPT;
             $toolMap[$t->getName()] = $t;
         }
 
-        $messages = [
-            ['role' => 'system', 'content' => $this->getSystemPrompt($params)],
-            ['role' => 'user', 'content' => $prompt],
-        ];
+        // BUG-207（2026-12-01 立法）：此前 messages 只含 system+当前 prompt，
+        // history_messages 参数被完全无视——多轮对话每轮零记忆，模型对「接着改」
+        // 「刚才那个文件」类指代全灭，goal loop 轮间反思也无素材。与 ChatAgent
+        // 同口径消费 runTaskAgentTurn 传入的会话历史。
+        $systemPrompt = $this->getSystemPrompt($params);
+        // BUG-209 配套：工具面被档位裁剪后，基础提示词里的工具广告必须同步修正，
+        // 否则模型照广告幻觉调用不存在的工具（ask 档全灭时尤甚）。
+        if ($execTier === 'ask') {
+            $systemPrompt .= "\n\n【当前执行档位：问答】本轮不附带任何工具。不要尝试调用工具或输出工具调用格式，直接用已有知识回答；需要读文件/执行命令才能确认的内容，明说无法在当前档位验证。";
+        } elseif ($execTier === 'plan') {
+            $systemPrompt .= "\n\n【当前执行档位：计划】本轮只有只读工具（read_file/grep/codebase_search/list_dir/glob_file_search）。禁止尝试 search_replace/run_terminal_cmd——它们本轮不存在；产出分析或计划，不要修改任何文件。";
+        }
 
-        /** @var \Weline\Ai\Service\Provider\ProviderFactory $providerFactory */
-        $providerFactory = $params['provider_factory'] ?? ObjectManager::getInstance(\Weline\Ai\Service\Provider\ProviderFactory::class);
-        $provider = $providerFactory->getProvider($model);
+        $messages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+        ];
+        $history = $params['history_messages'] ?? [];
+        if (is_array($history)) {
+            foreach ($history as $msg) {
+                if (!is_array($msg)) {
+                    continue;
+                }
+                $role = (string)($msg['role'] ?? '');
+                $content = (string)($msg['content'] ?? '');
+                if (!in_array($role, ['user', 'assistant'], true) || $content === '') {
+                    continue;
+                }
+                $messages[] = ['role' => $role, 'content' => $content];
+            }
+        }
+        $messages[] = ['role' => 'user', 'content' => $prompt];
+
+        // 优先 ProviderRuntime 桥（接受 Api\AiModel 快照、内部水合实体）；
+        // 直连原始 factory 只收实体模型，对快照会 TypeError
+        $provider = null;
+        $providerRuntime = $params['provider_runtime'] ?? null;
+        if (\is_object($providerRuntime) && \method_exists($providerRuntime, 'getProvider')) {
+            try {
+                $provider = $providerRuntime->getProvider($model);
+            } catch (\Throwable) {
+                $provider = null;
+            }
+        }
+        if ($provider === null) {
+            $provider = ObjectManager::getInstance(\Weline\Ai\Service\Provider\ProviderRuntime::class)->getProvider($model);
+        }
 
         $iteration = 0;
         $allToolCalls = [];

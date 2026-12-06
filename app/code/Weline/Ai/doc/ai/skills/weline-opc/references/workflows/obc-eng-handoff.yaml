@@ -1,0 +1,54 @@
+# 工作流：OBC 项目经理 → 工程项目经理（双层验收）
+id: obc-eng-handoff
+title: OBC 业务需求整理并交接工程 PM
+version: 1
+trigger:
+  - OBC经理
+  - OBC项目经理
+  - 交给工程
+  - 整理需求给项目经理
+  - 双层验收
+  - 跟进网站开发
+mode_default: simulate
+requires_optional: [decision_record_or_week_decision]
+
+tree:
+  id: EH_ROOT
+  title: OBC→Eng 交接
+  kind: workflow_root
+  children:
+    - id: EH_CONTEXT
+      title: 装载站项目 + 上位决策/数据
+      kind: step
+      role: R_obc_pm
+      skills: [obc-project-manager]
+      consume: [decision_record, week_decision, aarrr_scorecard, verified_facts]
+      produce: [project_snapshot]
+
+    - id: EH_PACK
+      title: 业务需求包 + 工程交接 JSON
+      kind: step
+      role: R_obc_pm
+      skills: [obc-project-manager]
+      produce: [obc_requirement_pack, obc_eng_handoff, obc_acceptance_checklist]
+      rule: must_not_spawn_eng_if_decision_reject_or_deliberate_only
+
+    - id: EH_HANDOFF
+      title: "交接工程 Team:项目经理:"
+      kind: handoff
+      role: R_obc_pm
+      to: "Team:项目经理:"
+      produce: [eng_handoff_receipt]
+      notes: |
+        formal：宿主转述交接包并触发 engineering_team（prepare_project → Team:项目经理:）。
+        simulate：只写交接包草稿，不拉工程席。
+
+    - id: EH_WAIT_DUAL
+      title: 双层验收等待
+      kind: gate
+      role: R_obc_pm
+      produce: [dual_acceptance_status]
+      fields:
+        eng_acceptance: pending|pass|fail
+        obc_acceptance: pending|pass|fail
+      done_when: eng_acceptance=pass AND obc_acceptance=pass

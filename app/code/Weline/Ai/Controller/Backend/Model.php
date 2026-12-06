@@ -259,13 +259,20 @@ class Model extends BackendController
         return false;
     }
 
-    private function normalizePricePerThousand(float $price, string $priceUnit): float
+    /**
+     * 归一化供应商声明价格到 per-M（每百万 tokens）存储 canon（BUG-328 立法，2026-12-03）。
+     * 存证：DB/种子全部现存行恰是厂商官网 per-M 原值（claude-3-5-sonnet 3/15、
+     * deepseek-chat 0.14/0.28），numeric(10,6) 列精度也放不下 per-1K 低价梯队；
+     * ModelSyncService/AccountService 两条写入链均原样直存 per-M，唯此链曾反向
+     * ÷1000 转 per-1K——供应商声明 per_1m 时（kimi）写出的行比真实小 1000×。
+     */
+    private function normalizePricePerMillion(float $price, string $priceUnit): float
     {
         if ($price <= 0) {
             return 0.0;
         }
-        if ($priceUnit === 'per_1m_tokens') {
-            return round($price / 1000, 6);
+        if ($priceUnit === 'per_1k_tokens') {
+            return round($price * 1000, 6);
         }
         return round($price, 6);
     }
@@ -1522,7 +1529,10 @@ class Model extends BackendController
                 $providerName = (string)($providerConfig['name'] ?? $providerCode);
                 $baseUrl = (string)($providerConfig['base_url'] ?? '');
                 $modelField = (string)($providerConfig['model_field'] ?? 'model');
-                $priceUnit = (string)($providerConfig['price_unit'] ?? 'per_1k_tokens');
+                // BUG-328 canon：供应商价格表未声明单位时按 per-M 解读——现存 vendor
+                // 元数据全部是厂商官网 per-M 原值（deepseek 0.14/0.28、anthropic 10/4 等），
+                // 只有显式声明 per_1k_tokens 才需要换算。
+                $priceUnit = (string)($providerConfig['price_unit'] ?? 'per_1m_tokens');
                 $priceCurrency = (string)($providerConfig['price_currency'] ?? 'USD');
 
                 foreach ($models as $modelMeta) {
@@ -1560,8 +1570,8 @@ class Model extends BackendController
                     ];
                     $providerRuntimeConfig[$modelField] = $modelCode;
 
-                    $inputPrice = $this->normalizePricePerThousand((float)($modelMeta['input_price'] ?? 0), $priceUnit);
-                    $outputPrice = $this->normalizePricePerThousand((float)($modelMeta['output_price'] ?? 0), $priceUnit);
+                    $inputPrice = $this->normalizePricePerMillion((float)($modelMeta['input_price'] ?? 0), $priceUnit);
+                    $outputPrice = $this->normalizePricePerMillion((float)($modelMeta['output_price'] ?? 0), $priceUnit);
                     $presets[] = [
                         'key' => $providerCode . ':' . $modelCode,
                         'provider' => $providerCode,

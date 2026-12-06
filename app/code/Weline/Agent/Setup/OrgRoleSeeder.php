@@ -82,8 +82,20 @@ final class OrgRoleSeeder
         }
 
         // 一线角色：parent 为空时挂到主管（general/seo_assistant 等存量角色）
+        // 范围收窄（BUG-98 复盘）：仅回填全局角色（project_id=0）。项目私有角色
+        // 有自己的汇报体系（team.setup 的 牵头人→org_ceo 链），把项目 lead 挂到
+        // 全局 manager 会出现「中层主管管 CEO」的倒挂，且项目团队层级被压平。
         $managerId = $idByCode['manager'] ?? 0;
         if ($managerId > 0) {
+            // 启用行 id 集：parent 指向已删除/不存在角色（悬空上级）视同「无上级」回填——
+            // 悬空链在组织树被提升为根，执行序列角色漂出系统管控链（general_assistant parent=5 实证）。
+            $existingIds = [];
+            foreach ($workerRows as $row) {
+                $rid = (int)($row[AgentRole::schema_fields_ROLE_ID] ?? $row['role_id'] ?? 0);
+                if ($rid > 0) {
+                    $existingIds[$rid] = true;
+                }
+            }
             try {
                 foreach ($workerRows as $row) {
                     $id = (int)($row[AgentRole::schema_fields_ROLE_ID] ?? $row['role_id'] ?? 0);
@@ -91,9 +103,13 @@ final class OrgRoleSeeder
                     if ($id <= 0 || isset(self::ROLES[$code]) || isset($idByCode[$code])) {
                         continue;
                     }
+                    $projectId = (int)($row[AgentRole::schema_fields_PROJECT_ID] ?? $row['project_id'] ?? 0);
+                    if ($projectId > 0) {
+                        continue; // 项目私有角色不属于全局执行序列，不挂 manager
+                    }
                     $parent = (int)($row[AgentRole::schema_fields_PARENT_ROLE_ID] ?? $row['parent_role_id'] ?? 0);
-                    if ($parent > 0) {
-                        continue; // 已有上级，不覆盖
+                    if ($parent > 0 && isset($existingIds[$parent]) && $parent !== $id) {
+                        continue; // 已有有效上级，不覆盖
                     }
                     $role = clone $prototype;
                     $role->load($id);
@@ -129,6 +145,7 @@ final class OrgRoleSeeder
             $role->setData(AgentRole::schema_fields_DESCRIPTION, $def['desc']);
             $role->setData(AgentRole::schema_fields_STATUS, AgentRole::STATUS_ENABLED);
             $role->setData(AgentRole::schema_fields_IS_DEFAULT, 0);
+            $role->setData(AgentRole::schema_fields_IS_SYSTEM, 1);
             $role->setData(AgentRole::schema_fields_ICON, 'mdi-account-tie');
             $role->setData('created_at', $now);
             $role->setData('updated_at', $now);
@@ -151,8 +168,16 @@ final class OrgRoleSeeder
         }
 
         $dirty = false;
-        // 上级为空才回填，尊重用户手工调整
-        if ($parentId > 0 && (int)$role->getData(AgentRole::schema_fields_PARENT_ROLE_ID) <= 0) {
+        // 系统角色标记回填（2026-12-04 用户立法：系统层通用角色=平台控制平面固定件，
+        // 不允许用户修改）——种子角色一律 is_system=1，存量行幂等补齐。
+        if ((int)$role->getData(AgentRole::schema_fields_IS_SYSTEM) !== 1) {
+            $role->setData(AgentRole::schema_fields_IS_SYSTEM, 1);
+            $dirty = true;
+        }
+        // 上级为空才回填，尊重用户手工调整；自指（parent==role，BUG-98 数据损坏形态）
+        // 视同「无上级」——自指不是用户有意的上级设置，回填正确层级即是修复。
+        $existingParent = (int)$role->getData(AgentRole::schema_fields_PARENT_ROLE_ID);
+        if ($parentId > 0 && ($existingParent <= 0 || $existingParent === $id)) {
             $role->setData(AgentRole::schema_fields_PARENT_ROLE_ID, $parentId);
             $dirty = true;
         }

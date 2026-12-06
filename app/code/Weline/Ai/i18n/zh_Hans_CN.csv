@@ -125,6 +125,7 @@ FAQ,常问问题
 "FAQ 生成","FAQ 生成"
 生成常见问题解答,生成常见问题解答
 主题：电商退换货政策,主题：电商退换货政策
+安装包不存在,安装包不存在
 AI助手工具,AI助手工具
 多种AI模型,多种AI模型
 "支持OpenAI GPT、Claude等多种主流AI模型，满足不同场景需求","支持OpenAI GPT、Claude等多种主流AI模型，满足不同场景需求"
@@ -492,63 +493,92 @@ play,玩
 获取受保护的模型列表,获取受保护的模型列表
 lock,锁
 批量设置默认模型,批量设置默认模型
-智能体架构,智能体架构
-面向开发与运营的只读说明：智能体如何被发现、调用、治理，以及新智能体如何对接。实时目录见页底。,面向开发与运营的只读说明：智能体如何被发现、调用、治理，以及新智能体如何对接。实时目录见页底。
-一、架构总览,一、架构总览
-"智能体不是写死在 AI 模块里的功能，而是「业务模块按扩展约定贡献 Agent 类，Weline_Ai 负责发现、注册、治理与调用」。","智能体不是写死在 AI 模块里的功能，而是「业务模块按扩展约定贡献 Agent 类，Weline_Ai 负责发现、注册、治理与调用」。"
-"L1 · 业务模块（贡献方）","L1 · 业务模块（贡献方）"
-"例：Weline_Websites 的 WebsiteBuilderAgent（AI 建站工作台）。","例：Weline_Websites 的 WebsiteBuilderAgent（AI 建站工作台）。"
-"L2 · Weline_Ai 框架（治理与调度）","L2 · Weline_Ai 框架（治理与调度）"
-"按场景/代码解析出 Agent 实例，注入模型与 provider","按场景/代码解析出 Agent 实例，注入模型与 provider"
-"L3 · 模型 Provider（LLM）","L3 · 模型 Provider（LLM）"
-"支持 tools function calling 与流式（generate / generateStreamFull）。","支持 tools function calling 与流式（generate / generateStreamFull）。"
-工具调用结果回填，循环直到收敛,工具调用结果回填，循环直到收敛
-"L4 · 结果与事件","L4 · 结果与事件"
-二、一次调用的生命周期,二、一次调用的生命周期
-入口,入口
-解析,解析
-"按 agent code 从 <code>ai_agent</code> 表取 class/file，实例化 <code>AgentInterface</code>；按 scenario 可用 <code>getAgentsForScenario()</code> 选。","按 agent code 从 <code>ai_agent</code> 表取 class/file，实例化 <code>AgentInterface</code>；按 scenario 可用 <code>getAgentsForScenario()</code> 选。"
-治理,治理
-"<code>AgentGovernance</code> 按后台配置过滤禁用工具、套用描述覆盖——只对 executeAgent 路径生效。","<code>AgentGovernance</code> 按后台配置过滤禁用工具、套用描述覆盖——只对 executeAgent 路径生效。"
-循环,循环
-收敛,收敛
-"返回 <code>AgentResult</code>；streamCallback 事件驱动前端进度展示。轮次受 <code>getMaxIterations()</code> 约束（默认 12，硬顶 30）。","返回 <code>AgentResult</code>；streamCallback 事件驱动前端进度展示。轮次受 <code>getMaxIterations()</code> 约束（默认 12，硬顶 30）。"
-三、开发如何对接新智能体,三、开发如何对接新智能体
-放代码,放代码
-"在贡献模块建 <code>extends/module/Weline_Ai/Agent/{YourModule}/{Name}Agent.php</code>，实现 <code>Weline\Ai\Api\AgentInterface</code>（getCode/getName/getScenarios/getTools/getSystemPrompt/execute/supportsModel/getMaxIterations）。","在贡献模块建 <code>extends/module/Weline_Ai/Agent/{YourModule}/{Name}Agent.php</code>，实现 <code>Weline\Ai\Api\AgentInterface</code>（getCode/getName/getScenarios/getTools/getSystemPrompt/execute/supportsModel/getMaxIterations）。"
-写工具,写工具
-"工具实现 <code>Weline\Ai\Api\ToolInterface</code>（getName/getDescription/getParameters/execute/isEnabled），getParameters 返回 JSON Schema。","工具实现 <code>Weline\Ai\Api\ToolInterface</code>（getName/getDescription/getParameters/execute/isEnabled），getParameters 返回 JSON Schema。"
-写循环,写循环
-"框架不提供通用 runner——execute() 里自己实现「调模型→执行工具→回填」循环，可参考 WebsiteBuilderAgent。","框架不提供通用 runner——execute() 里自己实现「调模型→执行工具→回填」循环，可参考 WebsiteBuilderAgent。"
-注册,注册
-场景（可选）,场景（可选）
-"需要按场景路由时，在模块 <code>extends/module/Weline_Ai/Adapter/</code> 加 ScenarioAdapter；getScenarios() 声明场景码。","需要按场景路由时，在模块 <code>extends/module/Weline_Ai/Adapter/</code> 加 ScenarioAdapter；getScenarios() 声明场景码。"
-最小骨架,最小骨架
-四、治理边界（开发必读）,四、治理边界（开发必读）
-"后台只能做「目录治理」：名称/描述覆盖、启停、工具启停、扫描——不能新建自定义智能体、不能改 system prompt / 工具 JSON Schema / max_iterations。","后台只能做「目录治理」：名称/描述覆盖、启停、工具启停、扫描——不能新建自定义智能体、不能改 system prompt / 工具 JSON Schema / max_iterations。"
-"智能体类文件放 extends/module/Weline_Ai/Agent/，由 AgentScanner 按 extends.php 注册表发现；改完必须重新扫描才会刷新 ai_agent 表。","智能体类文件放 extends/module/Weline_Ai/Agent/，由 AgentScanner 按 extends.php 注册表发现；改完必须重新扫描才会刷新 ai_agent 表。"
-"场景适配器（ScenarioAdapter）只做 prompt/参数改写与默认模型绑定，不承载业务逻辑。","场景适配器（ScenarioAdapter）只做 prompt/参数改写与默认模型绑定，不承载业务逻辑。"
-"权威文档：app/code/Weline/Ai/doc/智能体(Agent)增强计划.md、app/code/Weline/Ai/doc/开发/后台智能体管理.md；建站智能体实例见 app/code/Weline/Websites/doc/AI建站工作台架构.md。","权威文档：app/code/Weline/Ai/doc/智能体(Agent)增强计划.md、app/code/Weline/Ai/doc/开发/后台智能体管理.md；建站智能体实例见 app/code/Weline/Websites/doc/AI建站工作台架构.md。"
-五、当前已注册智能体（实时）,五、当前已注册智能体（实时）
-"共 %{count} 个","共 %{count} 个"
-编码,编码
-名称,名称
-模块,模块
-场景,场景
-工具数,工具数
-最大轮次,最大轮次
-状态,状态
-启用,启用
-缺失,缺失
-暂无已注册智能体，请先运行扫描。,暂无已注册智能体，请先运行扫描。
 "AI 管理","AI 管理"
 模型,模型
 适配器,适配器
 智能体,智能体
+智能体架构,智能体架构
 技能,技能
 风格,风格
 本地供应商,本地供应商
 供应商账户,供应商账户
+面包屑,面包屑
+"AI 中心","AI 中心"
+AI模型,AI模型
+模型名称或代码,模型名称或代码
+未命名账户,未命名账户
+供应商连通性未通过,供应商连通性未通过
+自配置连通性未通过,自配置连通性未通过
+停用,停用
+无法激活,无法激活
+自定义模型,自定义模型
+本地/自定义供应商,本地/自定义供应商
+已配置自配置密钥,已配置自配置密钥
+未配置自配置密钥,未配置自配置密钥
+自配置连通性测试通过,自配置连通性测试通过
+自配置连通性测试失败,自配置连通性测试失败
+自配置连通性待测试,自配置连通性待测试
+无自配置,无自配置
+供应商连通性测试通过,供应商连通性测试通过
+供应商连通性测试失败,供应商连通性测试失败
+供应商连通性待测试,供应商连通性待测试
+模型操作,模型操作
+连通测试,连通测试
+自配置连通测试,自配置连通测试
+删除,删除
+受保护模型不能删除,受保护模型不能删除
+提示,提示
+请先选择要激活的模型,请先选择要激活的模型
+确定,确定
+确定要激活选中的模型吗？,确定要激活选中的模型吗？
+成功,成功
+操作失败,操作失败
+请先选择要禁用的模型,请先选择要禁用的模型
+确定要禁用选中的模型吗？,确定要禁用选中的模型吗？
+请先选择要删除的模型,请先选择要删除的模型
+选中的模型均受保护；只有复制模型或自定义模型可以删除,选中的模型均受保护；只有复制模型或自定义模型可以删除
+确定要删除选中的可删除模型吗？此操作不可恢复。,确定要删除选中的可删除模型吗？此操作不可恢复。
+已跳过,已跳过
+个受保护模型,个受保护模型
+删除失败,删除失败
+删除失败，请重试,删除失败，请重试
+请先选择要测试的模型,请先选择要测试的模型
+测试失败,测试失败
+请求失败,请求失败
+加载中...,加载中...
+受保护模型不能删除，只能删除复制模型或自定义模型,受保护模型不能删除，只能删除复制模型或自定义模型
+确定要删除模型,确定要删除模型
+吗？,吗？
+删除失败:,删除失败:
+错误,错误
+操作失败，请重试,操作失败，请重试
+连通测试成功,连通测试成功
+连通测试失败,连通测试失败
+自配置结果,自配置结果
+失败,失败
+未配置，未执行,未配置，未执行
+消息,消息
+耗时,耗时
+响应,响应
+说明,说明
+供应商账户结果,供应商账户结果
+未测,未测
+账户,账户
+连通测试结果,连通测试结果
+正在测试连通性...,正在测试连通性...
+"请稍候，正在连接 AI 服务","请稍候，正在连接 AI 服务"
+测试失败，请重试,测试失败，请重试
+正在测试自配置连通性...,正在测试自配置连通性...
+请稍候，正在验证模型自配置,请稍候，正在验证模型自配置
+自配置连通测试成功,自配置连通测试成功
+响应时间,响应时间
+响应内容,响应内容
+自配置连通测试失败,自配置连通测试失败
+测试图片,测试图片
+返回的测试图片,返回的测试图片
+重试,重试
+关闭,关闭
+条件不足,条件不足
 "AI 使用统计","AI 使用统计"
 今日,今日
 总令牌,总令牌
@@ -600,14 +630,12 @@ API密钥,API密钥
 排名,排名
 暂无数据,暂无数据
 统计面板,统计面板
-"AI 中心","AI 中心"
 "前端 API 不可用，请刷新页面后重试。","前端 API 不可用，请刷新页面后重试。"
 适配器上下文不可用。,适配器上下文不可用。
 锁定,锁定
 手动,手动
 临时,临时
 个技能,个技能
-加载中...,加载中...
 技能目录加载失败,技能目录加载失败
 没有技能符合当前筛选。,没有技能符合当前筛选。
 新建自定义技能,新建自定义技能
@@ -642,6 +670,7 @@ API密钥,API密钥
 导入失败,导入失败
 代码,代码
 来源,来源
+状态,状态
 绑定,绑定
 操作,操作
 "AI 技能","AI 技能"
@@ -651,7 +680,9 @@ API密钥,API密钥
 搜索,搜索
 "代码 / 名称 / 标签","代码 / 名称 / 标签"
 全部,全部
+启用,启用
 待审核,待审核
+缺失,缺失
 "模块 / 系统","模块 / 系统"
 自定义,自定义
 "导入 / 平台","导入 / 平台"
@@ -659,6 +690,7 @@ API密钥,API密钥
 正在加载技能目录...,正在加载技能目录...
 从目录选择一个技能，或新建自定义技能。,从目录选择一个技能，或新建自定义技能。
 技能代码,技能代码
+名称,名称
 可读的技能名称,可读的技能名称
 版本,版本
 描述,描述
@@ -678,10 +710,8 @@ API密钥,API密钥
 "供应商账户用于集中管理各 AI 供应商（如 OpenAI、阿里云等）的 API 密钥。添加账户后需进行「连通性测试」，测试通过才能激活账户。","供应商账户用于集中管理各 AI 供应商（如 OpenAI、阿里云等）的 API 密钥。添加账户后需进行「连通性测试」，测试通过才能激活账户。"
 "模型在调用时可选择使用「供应商账户」或「自配置」：使用供应商账户时，模型会从已激活的该供应商账户中获取 API 密钥，无需在每个模型中单独填写。","模型在调用时可选择使用「供应商账户」或「自配置」：使用供应商账户时，模型会从已激活的该供应商账户中获取 API 密钥，无需在每个模型中单独填写。"
 "使用流程：先在本页添加账户 → 填写 API 密钥并保存 → 点击「连通性测试」→ 测试通过后激活账户 → 在「模型」Tab 中选择使用该供应商账户的模型进行配置和启用。","使用流程：先在本页添加账户 → 填写 API 密钥并保存 → 点击「连通性测试」→ 测试通过后激活账户 → 在「模型」Tab 中选择使用该供应商账户的模型进行配置和启用。"
-账户,账户
 密钥与费用,密钥与费用
 未知错误,未知错误
-测试失败,测试失败
 尝试使用的模型,尝试使用的模型
 模态,模态
 供应商,供应商
@@ -700,27 +730,17 @@ API密钥,API密钥
 激活状态,激活状态
 测试连接,测试连接
 编辑,编辑
-删除,删除
-提示,提示
 请先选择供应商,请先选择供应商
-确定,确定
 请先填写API密钥,请先填写API密钥
 连接测试失败，无法激活账户,连接测试失败，无法激活账户
 网络错误，请检查网络连接后重试,网络错误，请检查网络连接后重试
-成功,成功
 正在测试连接,正在测试连接
 请稍候，正在验证API连接...,请稍候，正在验证API连接...
 使用的测试模型,使用的测试模型
-耗时,耗时
-响应,响应
 连接测试成功,连接测试成功
 正在准备连通测试...,正在准备连通测试...
 请稍候，正在使用最新可测模型,请稍候，正在使用最新可测模型
-测试失败，请重试,测试失败，请重试
-关闭,关闭
-操作失败,操作失败
 确定要删除此账户吗？此操作不可恢复！,确定要删除此账户吗？此操作不可恢复！
-删除失败,删除失败
 网络错误,网络错误
 返回列表,返回列表
 成功率,成功率
@@ -736,7 +756,6 @@ API密钥,API密钥
 花费,花费
 使用详情,使用详情
 加载失败，请重试,加载失败，请重试
-失败,失败
 上一页,上一页
 下一页,下一页
 请求ID,请求ID
@@ -778,7 +797,6 @@ API密钥将被加密存储,API密钥将被加密存储
 已连接,已连接
 最后测试,最后测试
 已设置,已设置
-返回的测试图片,返回的测试图片
 测试中...,测试中...
 行业标签,行业标签
 匹配关键词,匹配关键词
@@ -848,11 +866,13 @@ API密钥将被加密存储,API密钥将被加密存储
 管理已注册智能体、描述覆盖与工具启停。不能在后台新建智能体。,管理已注册智能体、描述覆盖与工具启停。不能在后台新建智能体。
 智能体目录,智能体目录
 "代码 / 名称 / 模块 / 场景","代码 / 名称 / 模块 / 场景"
+模块,模块
 工具,工具
 源名称（只读）,源名称（只读）
 名称覆盖,名称覆盖
 留空则回退为源名称,留空则回退为源名称
 描述覆盖,描述覆盖
+场景,场景
 从目录选择一个智能体查看详情。,从目录选择一个智能体查看详情。
 一张图看懂：智能体如何被发现、调用、治理；新智能体怎么接入。,一张图看懂：智能体如何被发现、调用、治理；新智能体怎么接入。
 架构总览,架构总览
@@ -875,6 +895,11 @@ API密钥将被加密存储,API密钥将被加密存储
 "改完 Agent/Tool 代码必须重跑 ai:agent:scan，ai_agent 表才刷新。","改完 Agent/Tool 代码必须重跑 ai:agent:scan，ai_agent 表才刷新。"
 权威文档：app/code/Weline/Ai/doc/智能体(Agent)增强计划.md、doc/开发/后台智能体管理.md；建站实例：app/code/Weline/Websites/doc/AI建站工作台架构.md。,权威文档：app/code/Weline/Ai/doc/智能体(Agent)增强计划.md、doc/开发/后台智能体管理.md；建站实例：app/code/Weline/Websites/doc/AI建站工作台架构.md。
 当前已注册智能体（实时）,当前已注册智能体（实时）
+"共 %{count} 个","共 %{count} 个"
+编码,编码
+工具数,工具数
+最大轮次,最大轮次
+暂无已注册智能体，请先运行扫描。,暂无已注册智能体，请先运行扫描。
 适配器说明,适配器说明
 "用于不同业务场景调用 AI（如翻译、摘要、文章生成等）。每个适配器可设置默认模型，调用时会优先使用该模型；若未设置，则使用系统默认模型。","用于不同业务场景调用 AI（如翻译、摘要、文章生成等）。每个适配器可设置默认模型，调用时会优先使用该模型；若未设置，则使用系统默认模型。"
 "使用流程：先在「模型」Tab 配置并启用模型，在「供应商账户」Tab 添加并激活账户；再在本页为各适配器设置默认模型，并激活需要使用的适配器。","使用流程：先在「模型」Tab 配置并启用模型，在「供应商账户」Tab 添加并激活账户；再在本页为各适配器设置默认模型，并激活需要使用的适配器。"
@@ -974,7 +999,6 @@ API密钥将被加密存储,API密钥将被加密存储
 保存全部,保存全部
 受保护的模型,受保护的模型
 正在作为默认值使用的模型不可删除。,正在作为默认值使用的模型不可删除。
-面包屑,面包屑
 模型启用指南,模型启用指南
 先添加供应商账户,先添加供应商账户
 添加账户,添加账户
@@ -988,6 +1012,7 @@ API密钥将被加密存储,API密钥将被加密存储
 "暂无已选择模型，请点击“选择模型”，选择供应商和模型后填写 API Key 保存。","暂无已选择模型，请点击“选择模型”，选择供应商和模型后填写 API Key 保存。"
 复制,复制
 原始,原始
+价格未知,价格未知
 输入,输入
 输出,输出
 已自配置,已自配置
@@ -999,66 +1024,6 @@ API密钥将被加密存储,API密钥将被加密存储
 第,第
 "页 / 共","页 / 共"
 页,页
-AI模型,AI模型
-模型名称或代码,模型名称或代码
-未命名账户,未命名账户
-供应商连通性未通过,供应商连通性未通过
-自配置连通性未通过,自配置连通性未通过
-停用,停用
-无法激活,无法激活
-自定义模型,自定义模型
-本地/自定义供应商,本地/自定义供应商
-已配置自配置密钥,已配置自配置密钥
-未配置自配置密钥,未配置自配置密钥
-自配置连通性测试通过,自配置连通性测试通过
-自配置连通性测试失败,自配置连通性测试失败
-自配置连通性待测试,自配置连通性待测试
-无自配置,无自配置
-供应商连通性测试通过,供应商连通性测试通过
-供应商连通性测试失败,供应商连通性测试失败
-供应商连通性待测试,供应商连通性待测试
-模型操作,模型操作
-连通测试,连通测试
-自配置连通测试,自配置连通测试
-受保护模型不能删除,受保护模型不能删除
-请先选择要激活的模型,请先选择要激活的模型
-确定要激活选中的模型吗？,确定要激活选中的模型吗？
-请先选择要禁用的模型,请先选择要禁用的模型
-确定要禁用选中的模型吗？,确定要禁用选中的模型吗？
-请先选择要删除的模型,请先选择要删除的模型
-选中的模型均受保护；只有复制模型或自定义模型可以删除,选中的模型均受保护；只有复制模型或自定义模型可以删除
-确定要删除选中的可删除模型吗？此操作不可恢复。,确定要删除选中的可删除模型吗？此操作不可恢复。
-已跳过,已跳过
-个受保护模型,个受保护模型
-删除失败，请重试,删除失败，请重试
-请先选择要测试的模型,请先选择要测试的模型
-请求失败,请求失败
-受保护模型不能删除，只能删除复制模型或自定义模型,受保护模型不能删除，只能删除复制模型或自定义模型
-确定要删除模型,确定要删除模型
-吗？,吗？
-删除失败:,删除失败:
-错误,错误
-操作失败，请重试,操作失败，请重试
-连通测试成功,连通测试成功
-连通测试失败,连通测试失败
-自配置结果,自配置结果
-未配置，未执行,未配置，未执行
-消息,消息
-说明,说明
-供应商账户结果,供应商账户结果
-未测,未测
-连通测试结果,连通测试结果
-正在测试连通性...,正在测试连通性...
-"请稍候，正在连接 AI 服务","请稍候，正在连接 AI 服务"
-正在测试自配置连通性...,正在测试自配置连通性...
-请稍候，正在验证模型自配置,请稍候，正在验证模型自配置
-自配置连通测试成功,自配置连通测试成功
-响应时间,响应时间
-响应内容,响应内容
-自配置连通测试失败,自配置连通测试失败
-测试图片,测试图片
-重试,重试
-条件不足,条件不足
 复制模型,复制模型
 "您正在复制模型: <strong>%{1}</strong>","您正在复制模型: <strong>%{1}</strong>"
 复制的模型将继承原始模型的所有配置，您可以在复制后修改其配置。,复制的模型将继承原始模型的所有配置，您可以在复制后修改其配置。
@@ -1429,8 +1394,29 @@ AI模型同步失败：%{1},AI模型同步失败：%{1}
 AI用量审计恢复,AI用量审计恢复
 恢复因数据库繁忙而延迟的AI供应商用量审计,恢复因数据库繁忙而延迟的AI供应商用量审计
 "AI用量审计恢复完成：成功 %{1}，失败 %{2}，隔离 %{3}，跳过 %{4}","AI用量审计恢复完成：成功 %{1}，失败 %{2}，隔离 %{3}，跳过 %{4}"
-"ai:agent:scan 扫描并注册智能体","ai:agent:scan 扫描并注册智能体"
+"ai:app:build 打包 AI Agent 桌面 APP（mac/win/linux）","ai:app:build 打包 AI Agent 桌面 APP（mac/win/linux）"
+"目标平台，默认 all","目标平台，默认 all"
+"版本号，默认取 Weline_Ai 模块版本","版本号，默认取 Weline_Ai 模块版本"
+"输出目录，默认 var/app_dist","输出目录，默认 var/app_dist"
+"更新清单绝对 URL，写入包内启动器","更新清单绝对 URL，写入包内启动器"
+桌面端默认服务端口,桌面端默认服务端口
+"macOS PHP runtime 目录（含 bin/php）","macOS PHP runtime 目录（含 bin/php）"
+"Windows PHP runtime 目录（含 php.exe）","Windows PHP runtime 目录（含 php.exe）"
+"Linux PHP runtime 目录","Linux PHP runtime 目录"
+"runtime 缺失时从 dl.static-php.dev 下载","runtime 缺失时从 dl.static-php.dev 下载"
+"目标架构，默认 auto","目标架构，默认 auto"
+"写入 latest.json 的更新说明","写入 latest.json 的更新说明"
 显示帮助信息,显示帮助信息
+三端全量打包,三端全量打包
+"仅 macOS，自动下载 PHP runtime","仅 macOS，自动下载 PHP runtime"
+"产物输出到 var/app_dist/，更新清单同步到 pub/downloads/agent-app/latest.json","产物输出到 var/app_dist/，更新清单同步到 pub/downloads/agent-app/latest.json"
+"桌面端数据库使用 SQLite（var/agent_app.sqlite），免外部 DB","桌面端数据库使用 SQLite（var/agent_app.sqlite），免外部 DB"
+"开始打包 AI Agent 桌面 APP …","开始打包 AI Agent 桌面 APP …"
+自动,自动
+打包失败,打包失败
+更新清单:,更新清单:
+前端下载目录:,前端下载目录:
+"ai:agent:scan 扫描并注册智能体","ai:agent:scan 扫描并注册智能体"
 显示详细信息,显示详细信息
 扫描并注册所有智能体,扫描并注册所有智能体
 显示详细的扫描过程,显示详细的扫描过程
@@ -1446,6 +1432,44 @@ AI用量审计恢复,AI用量审计恢复
 "%{1} 同步失败：%{2}","%{1} 同步失败：%{2}"
 "模型收集完成，共 %{1} 个模型","模型收集完成，共 %{1} 个模型"
 已跳过模型收集,已跳过模型收集
+"开始扫描本地/内网 AI 供应商...","开始扫描本地/内网 AI 供应商..."
+面向开发与运营的只读说明：智能体如何被发现、调用、治理，以及新智能体如何对接。实时目录见页底。,面向开发与运营的只读说明：智能体如何被发现、调用、治理，以及新智能体如何对接。实时目录见页底。
+一、架构总览,一、架构总览
+"智能体不是写死在 AI 模块里的功能，而是「业务模块按扩展约定贡献 Agent 类，Weline_Ai 负责发现、注册、治理与调用」。","智能体不是写死在 AI 模块里的功能，而是「业务模块按扩展约定贡献 Agent 类，Weline_Ai 负责发现、注册、治理与调用」。"
+"L1 · 业务模块（贡献方）","L1 · 业务模块（贡献方）"
+"例：Weline_Websites 的 WebsiteBuilderAgent（AI 建站工作台）。","例：Weline_Websites 的 WebsiteBuilderAgent（AI 建站工作台）。"
+"L2 · Weline_Ai 框架（治理与调度）","L2 · Weline_Ai 框架（治理与调度）"
+"按场景/代码解析出 Agent 实例，注入模型与 provider","按场景/代码解析出 Agent 实例，注入模型与 provider"
+"L3 · 模型 Provider（LLM）","L3 · 模型 Provider（LLM）"
+"支持 tools function calling 与流式（generate / generateStreamFull）。","支持 tools function calling 与流式（generate / generateStreamFull）。"
+工具调用结果回填，循环直到收敛,工具调用结果回填，循环直到收敛
+"L4 · 结果与事件","L4 · 结果与事件"
+二、一次调用的生命周期,二、一次调用的生命周期
+入口,入口
+解析,解析
+"按 agent code 从 <code>ai_agent</code> 表取 class/file，实例化 <code>AgentInterface</code>；按 scenario 可用 <code>getAgentsForScenario()</code> 选。","按 agent code 从 <code>ai_agent</code> 表取 class/file，实例化 <code>AgentInterface</code>；按 scenario 可用 <code>getAgentsForScenario()</code> 选。"
+治理,治理
+"<code>AgentGovernance</code> 按后台配置过滤禁用工具、套用描述覆盖——只对 executeAgent 路径生效。","<code>AgentGovernance</code> 按后台配置过滤禁用工具、套用描述覆盖——只对 executeAgent 路径生效。"
+循环,循环
+收敛,收敛
+"返回 <code>AgentResult</code>；streamCallback 事件驱动前端进度展示。轮次受 <code>getMaxIterations()</code> 约束（默认 12，硬顶 30）。","返回 <code>AgentResult</code>；streamCallback 事件驱动前端进度展示。轮次受 <code>getMaxIterations()</code> 约束（默认 12，硬顶 30）。"
+三、开发如何对接新智能体,三、开发如何对接新智能体
+放代码,放代码
+"在贡献模块建 <code>extends/module/Weline_Ai/Agent/{YourModule}/{Name}Agent.php</code>，实现 <code>Weline\Ai\Api\AgentInterface</code>（getCode/getName/getScenarios/getTools/getSystemPrompt/execute/supportsModel/getMaxIterations）。","在贡献模块建 <code>extends/module/Weline_Ai/Agent/{YourModule}/{Name}Agent.php</code>，实现 <code>Weline\Ai\Api\AgentInterface</code>（getCode/getName/getScenarios/getTools/getSystemPrompt/execute/supportsModel/getMaxIterations）。"
+写工具,写工具
+"工具实现 <code>Weline\Ai\Api\ToolInterface</code>（getName/getDescription/getParameters/execute/isEnabled），getParameters 返回 JSON Schema。","工具实现 <code>Weline\Ai\Api\ToolInterface</code>（getName/getDescription/getParameters/execute/isEnabled），getParameters 返回 JSON Schema。"
+写循环,写循环
+"框架不提供通用 runner——execute() 里自己实现「调模型→执行工具→回填」循环，可参考 WebsiteBuilderAgent。","框架不提供通用 runner——execute() 里自己实现「调模型→执行工具→回填」循环，可参考 WebsiteBuilderAgent。"
+注册,注册
+场景（可选）,场景（可选）
+"需要按场景路由时，在模块 <code>extends/module/Weline_Ai/Adapter/</code> 加 ScenarioAdapter；getScenarios() 声明场景码。","需要按场景路由时，在模块 <code>extends/module/Weline_Ai/Adapter/</code> 加 ScenarioAdapter；getScenarios() 声明场景码。"
+最小骨架,最小骨架
+四、治理边界（开发必读）,四、治理边界（开发必读）
+"后台只能做「目录治理」：名称/描述覆盖、启停、工具启停、扫描——不能新建自定义智能体、不能改 system prompt / 工具 JSON Schema / max_iterations。","后台只能做「目录治理」：名称/描述覆盖、启停、工具启停、扫描——不能新建自定义智能体、不能改 system prompt / 工具 JSON Schema / max_iterations。"
+"智能体类文件放 extends/module/Weline_Ai/Agent/，由 AgentScanner 按 extends.php 注册表发现；改完必须重新扫描才会刷新 ai_agent 表。","智能体类文件放 extends/module/Weline_Ai/Agent/，由 AgentScanner 按 extends.php 注册表发现；改完必须重新扫描才会刷新 ai_agent 表。"
+"场景适配器（ScenarioAdapter）只做 prompt/参数改写与默认模型绑定，不承载业务逻辑。","场景适配器（ScenarioAdapter）只做 prompt/参数改写与默认模型绑定，不承载业务逻辑。"
+"权威文档：app/code/Weline/Ai/doc/智能体(Agent)增强计划.md、app/code/Weline/Ai/doc/开发/后台智能体管理.md；建站智能体实例见 app/code/Weline/Websites/doc/AI建站工作台架构.md。","权威文档：app/code/Weline/Ai/doc/智能体(Agent)增强计划.md、app/code/Weline/Ai/doc/开发/后台智能体管理.md；建站智能体实例见 app/code/Weline/Websites/doc/AI建站工作台架构.md。"
+五、当前已注册智能体（实时）,五、当前已注册智能体（实时）
 授权一次,授权一次
 将以下一次性授权码粘贴到浏览器扩展中完成设备授权。仅在没有有效授权设备时生成。,将以下一次性授权码粘贴到浏览器扩展中完成设备授权。仅在没有有效授权设备时生成。
 复制授权码,复制授权码

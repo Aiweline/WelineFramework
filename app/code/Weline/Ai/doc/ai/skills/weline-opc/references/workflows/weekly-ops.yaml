@@ -1,0 +1,122 @@
+# 工作流树：周运营（可被 automation 定时触发）
+# 站点 = 项目；OPC 技能负责「怎么运营」：指标→情报→决策→轻执行计划→归档
+id: weekly-ops
+title: 站点周运营轮转
+version: 2
+trigger: [OPC周运转, weekly ops, 周运营]
+mode_default: simulate
+tree:
+  id: WO_ROOT
+  title: 周运营
+  kind: workflow_root
+  children:
+    - id: WO_LOAD
+      title: 读 registry 与公司上下文
+      kind: step
+      role: OPC
+      action: load_registry_sites
+      produce: [active_sites]
+
+    - id: WO_PER_SITE
+      title: 每站子树（站=项目）
+      kind: for_each
+      each: active_sites
+      children:
+        - id: WO_BASELINE
+          title: 只读探活
+          kind: step
+          role: OPC
+          action: readonly_probe
+          produce: [site_baseline]
+
+        - id: WO_METRICS
+          title: AARRR 台账 + 本周实验槽
+          kind: step
+          role: R8_growth
+          skills: [aarrr-website-metrics]
+          consume: [site_baseline]
+          produce: [aarrr_scorecard, experiment_log]
+          notes: 无分析后台则 n/a；禁造数
+
+        - id: WO_INTEL
+          title: 增量情报
+          kind: parallel_group
+          children:
+            - id: WO_RESEARCH
+              role: R1_research
+              skills: [firecrawl-search, analyst-research]
+              produce: [week_evidence]
+              optional_if_blocked: firecrawl
+              policy_doc: evidence-real-web.md
+            - id: WO_DEMAND
+              role: R3_demand
+              skills: [reddit]
+              produce: [week_demand]
+              optional: true
+
+        - id: WO_VERIFY
+          role: R2_verify
+          skills: [verifying]
+          consume: [week_evidence]
+          produce: [week_facts]
+
+        - id: WO_DECISION
+          title: 本周是否调整重点 + 是否技术调整（看 AARRR + 事实）
+          kind: decision_gate
+          role: R_decision
+          consume: [week_facts, week_demand, aarrr_scorecard, experiment_log, site_baseline]
+          produce: [week_decision, tech_adjustment]
+          notes: >
+            必裁 tech_adjustment（none|theme_only|eng_handoff|blocked_need_data）；
+            无技术工作必须 tech_adjustment=none，报告写「技术调整：无」。
+            见 references/tech-adjustment-gate.md。eng_handoff → 另 spawn obc-eng-handoff。
+          outcomes:
+            hold: { next: WO_LIGHT_EXEC }
+            change_priority: { next: WO_LIGHT_EXEC }
+            escalate_product: { spawn_workflow: product-analysis }
+
+        - id: WO_LIGHT_EXEC
+          title: 轻执行计划（测试=草稿；正式=批准项）
+          kind: parallel_group
+          children:
+            - { id: WO_SITE, role: R5_site, skills: [website-audit] }
+            - { id: WO_SEO, role: R6_seo, skills: [seo-site-profiler, seo-keyword-miner] }
+            - { id: WO_CONTENT, role: R7_content, skills: [content-strategist, social-domain] }
+            - { id: WO_SALES, role: R9_sales, skills: [sales-enablement, revops] }
+
+        - id: WO_FORMAL_APPLY
+          title: （formal）打开 site-execute 真正落地，禁止只交计划
+          kind: conditional_step
+          when: mode == formal and week_decision.verdict in [hold, change_priority]
+          role: OPC
+          action: spawn_workflow
+          spawn_workflow: site-execute
+          spawn_with:
+            mode: formal
+            from_decision: week_decision
+          produce: [formal_changes_log]
+          notes: 用户若本回合是跑通意图，应改走 project-run-through，勿在本节点用 simulate 收口
+
+        - id: WO_CADENCE_CLOSE
+          title: 复盘槽：指标→实验→学到什么
+          kind: step
+          role: R8_growth
+          skills: [aarrr-website-metrics]
+          consume: [aarrr_scorecard, experiment_log, week_decision]
+          produce: [week_learn]
+
+        - id: WO_SITE_REPORT
+          title: 写入站点 opc/reports（须 §Money + §Tech adjustment + §Metrics + §Dataflow + §User actions）
+          kind: step
+          role: OPC
+          action: write_site_report
+          notes: >
+            formal 须写 executed_site_changes；simulate 才允许「上述步骤全部未做」。
+            §Tech adjustment 必有；无技术工作写「技术调整：无」。
+            §User actions 必有：流程/审计检出的工程域·账号域·生意决策类事项
+            （支付网关、GSC 授权、埋点、定价调整、外发批准等）逐条列出，
+            收口时在对话里向用户显式提示；无项写「本轮无需用户动作」。
+
+    - id: WO_ARCHIVE
+      role: R12_archive
+      skills: [archive]

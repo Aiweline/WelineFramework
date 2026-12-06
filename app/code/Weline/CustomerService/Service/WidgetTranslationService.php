@@ -311,31 +311,17 @@ class WidgetTranslationService
     }
 
     /**
-     * UT / 无 ObjectManager 时：直接读 collect 产出的 generated/language/{locale}.php。
+     * UT / 无 ObjectManager 时：直接读 collect 产出的区袋。
+     *
+     * BUG-253：legacy union 袋（generated/language/{locale}.php）已全退役——改经
+     * LocaleAreaDictionaryLoader::loadAllAreas 三区合并装载，与旧 union 同序语义等价。
      *
      * @return array<string, string>
      */
     private function loadSystemDictionaryFromGeneratedPack(string $localeCode): array
     {
-        $roots = [];
-        if (\defined('BP') && \is_string(BP) && BP !== '') {
-            $roots[] = rtrim(BP, "/\\");
-        }
-        $roots[] = dirname(__DIR__, 5);
-
-        $pack = null;
-        foreach (array_unique($roots) as $root) {
-            $file = $root . '/generated/language/' . $localeCode . '.php';
-            if (!is_file($file)) {
-                continue;
-            }
-            $loaded = include $file;
-            if (\is_array($loaded)) {
-                $pack = $loaded;
-                break;
-            }
-        }
-        if (!\is_array($pack)) {
+        $pack = \Weline\I18n\Service\LocaleAreaDictionaryLoader::loadAllAreas($localeCode);
+        if ($pack === []) {
             return [];
         }
 

@@ -11,6 +11,7 @@ use Weline\Framework\Http\Sse\SseWriter;
 use Weline\Framework\Http\Url;
 use Weline\Websites\Model\AiSiteBuilderEvent;
 use Weline\Websites\Model\AiSitePlanDraft;
+use Weline\Websites\Service\AiWorkbench\AiModelOptionService;
 use Weline\Websites\Service\AiWorkbench\DomainPurchaseWorkbenchService;
 use Weline\Websites\Service\AiWorkbench\EventStreamService;
 use Weline\Websites\Service\AiWorkbench\MessageService;
@@ -33,6 +34,7 @@ class SiteBuilderPlan extends BackendController
         private readonly MessageService $messageService,
         private readonly DomainPurchaseWorkbenchService $domainPurchaseWorkbenchService,
         private readonly Url $url,
+        private readonly AiModelOptionService $aiModelOptions,
     ) {
     }
 
@@ -95,6 +97,10 @@ class SiteBuilderPlan extends BackendController
         if ($languageCodes !== []) {
             $payload['language_codes'] = $languageCodes;
         }
+        $payload = $this->aiModelOptions->applyToScope(
+            $payload,
+            (string)$this->getRequestBodyValue('ai_model_code', '')
+        );
         $payload['chat_messages'] = $this->appendDraftMessage($payload['chat_messages'] ?? [], 'user', $description);
         $this->planDraftService->savePayload($draft->getId(), $adminId, $payload);
 
@@ -122,6 +128,7 @@ class SiteBuilderPlan extends BackendController
         ));
         $planLocale = \trim((string)$this->getRequestBodyValue('plan_locale', ''));
         $languageCodes = $this->normalizeLocaleList($this->getRequestBodyValue('language_codes', []));
+        $modelCode = $this->aiModelOptions->normalizeCode($this->getRequestBodyValue('ai_model_code', ''));
 
         return $this->fetchJson(
             $this->planGenerationService->polishDescription(
@@ -129,7 +136,8 @@ class SiteBuilderPlan extends BackendController
                 $this->isFakeModeRequested(),
                 $contentLocale,
                 $planLocale,
-                $languageCodes
+                $languageCodes,
+                $modelCode !== '' ? $modelCode : null
             )
         );
     }
@@ -172,6 +180,10 @@ class SiteBuilderPlan extends BackendController
         if ($languageCodes !== []) {
             $payload['language_codes'] = $languageCodes;
         }
+        $payload = $this->aiModelOptions->applyToScope(
+            $payload,
+            (string)$this->getRequestBodyValue('ai_model_code', '')
+        );
         $payload['pending_plan_message'] = $message;
         $payload['pending_plan_action'] = 'revise';
         $payload['chat_messages'] = $this->appendDraftMessage($payload['chat_messages'] ?? [], 'user', $message);
@@ -586,7 +598,7 @@ class SiteBuilderPlan extends BackendController
             'language_codes' => $this->normalizeLocaleList($payload['language_codes'] ?? []),
         ];
 
-        return $scope;
+        return $this->aiModelOptions->applyToScope($scope, (string)($payload[AiModelOptionService::SCOPE_KEY] ?? ''));
     }
 
     /**

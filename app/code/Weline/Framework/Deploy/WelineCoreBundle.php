@@ -144,7 +144,17 @@ final class WelineCoreBundle
             return null;
         }
 
-        \fwrite($pipes[0], $js);
+        // fwrite 对管道可部分写（返回 < strlen）——单次写 71KB+ 载荷时残留字节
+        // 静默丢失，terser 收到截断输入必失败。循环补写至穷尽，写不动即弃。
+        $jsLen = \strlen($js);
+        $written = 0;
+        while ($written < $jsLen) {
+            $chunk = @\fwrite($pipes[0], \substr($js, $written));
+            if ($chunk === false || $chunk === 0) {
+                break;
+            }
+            $written += $chunk;
+        }
         \fclose($pipes[0]);
         $stdout = (string)\stream_get_contents($pipes[1]);
         \fclose($pipes[1]);

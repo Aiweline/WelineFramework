@@ -169,11 +169,11 @@ class AgentSchedule extends Model
             return time() + 3600;
         }
 
-        $minute = $this->cronField($parts[0], 0, 59);
-        $hour = $this->cronField($parts[1], 0, 23);
-        $dom = $this->cronField($parts[2], 1, 31);
-        $month = $this->cronField($parts[3], 1, 12);
-        $dow = $this->cronField($parts[4], 0, 7);
+        $minute = self::cronField($parts[0], 0, 59);
+        $hour = self::cronField($parts[1], 0, 23);
+        $dom = self::cronField($parts[2], 1, 31);
+        $month = self::cronField($parts[3], 1, 12);
+        $dow = self::cronField($parts[4], 0, 7);
         if ($minute === null || $hour === null || $dom === null || $month === null || $dow === null) {
             return time() + 3600;
         }
@@ -220,10 +220,28 @@ class AgentSchedule extends Model
     }
 
     /**
+     * 校验标准 5 段 cron 表达式（分 时 日 月 周），全部字段合法才返回 true。
+     */
+    public static function validateCronExpr(string $cronExpr): bool
+    {
+        $parts = preg_split('/\s+/', trim($cronExpr)) ?: [];
+        if (count($parts) !== 5) {
+            return false;
+        }
+        $bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+        foreach ($parts as $i => $part) {
+            if (self::cronField($part, $bounds[$i][0], $bounds[$i][1]) === null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * 解析单个 cron 字段为允许值集合；非法返回 null
      * @return array<int,int>|null
      */
-    private function cronField(string $expr, int $min, int $max): ?array
+    private static function cronField(string $expr, int $min, int $max): ?array
     {
         $expr = trim($expr);
         if ($expr === '') {

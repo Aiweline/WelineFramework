@@ -83,6 +83,29 @@ if ($pid < 1 || @file_put_contents($readyFile, (string)$pid, LOCK_EX) === false)
     exit(127);
 }
 
-@pcntl_exec($phpBinary, array_values($argv));
+// 继承 FD 清场（2026-11-27 socket-inheritance 事故立法）：本 helper 可能从
+// WLS HTTP worker 拉起，fork+exec 链带着 worker 的监听 socket 等描述符——
+// master 死后端口被僵尸 runtime:task 持有永不释放。pcntl_exec 无 close-on-exec
+// 语义且 posix_close 不可用（PHP 8.4.27 macOS 实测），改经 bash shim 扫
+// /dev/fd 关闭 fd≥3 后 exec 目标。argv 无 argv0（pcntl_exec path 即 argv0，
+// 实测）；bash -c 的 script 后第一个参数是 $0，其后才是 $@。
+$execArgv = array_values($argv);
+$bash = null;
+foreach (['/bin/bash', '/usr/bin/bash'] as $candidate) {
+    if (is_file($candidate) && is_executable($candidate)) {
+        $bash = $candidate;
+        break;
+    }
+}
+$shimmed = false;
+if ($bash !== null && is_dir('/dev/fd')) {
+    $closeScript = 'for fd in /dev/fd/*; do n=${fd##*/}; case "$n" in 0|1|2|""|*[!0-9]*) continue;; esac; [ "$n" -ge 3 ] && eval "exec $n>&-" 2>/dev/null; done; exec "$@"';
+    if (@pcntl_exec($bash, ['-c', $closeScript, 'bash', $phpBinary, ...$execArgv])) {
+        $shimmed = true; // 不可达：exec 成功即替换进程映像
+    }
+}
+if (!$shimmed) {
+    @pcntl_exec($phpBinary, $execArgv);
+}
 fwrite(STDERR, "pcntl_exec failed\n");
 exit(127);

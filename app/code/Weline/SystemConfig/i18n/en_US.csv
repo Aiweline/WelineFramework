@@ -40,7 +40,7 @@
 backend|frontend,backend|frontend
 "完整三段 scope；写操作与 target_scope 二选一","Complete three-segment scope; choose one between write operation and target_scope"
 "显式写目标；禁止依赖 Session","Explicitly write target; disable reliance on Session"
-"店铺作用域模式（normal|dev|test）；由 config-embed 提交，用于保留 store/channel 作用域的权威 identity","店铺作用域模式（normal|dev|test）；由 config-embed 提交，用于保留 store/channel 作用域的权威 identity"
+"店铺作用域模式（normal|dev|test）；由 config-embed 提交，用于保留 store/channel 作用域的权威 identity","Store scope mode (normal|dev|test); submitted by config-embed to preserve the authoritative identity of store/channel scope"
 "Optional value type for serialization (e.g. bool, int, string).","Optional value type for serialization (e.g. bool, int, string)."
 预览/读取时返回的对象授权版本；提交前必须保持一致,"The authorized version of the object returned when previewing/reading; must be consistent before submission"
 配置项,"Config items"

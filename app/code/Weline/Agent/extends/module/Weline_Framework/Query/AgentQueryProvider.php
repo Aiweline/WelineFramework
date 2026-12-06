@@ -72,6 +72,12 @@ class AgentQueryProvider implements QueryProviderInterface
             'toggleSkill' => $this->adminService->toggleSkill((int)($params['id'] ?? 0)),
             'archiveSession' => $this->adminService->archiveSession((int)($params['id'] ?? 0)),
             'deleteSession' => $this->adminService->deleteSession((int)($params['id'] ?? 0)),
+            'toggleMemoryNode' => $this->adminService->toggleMemoryNode((int)($params['id'] ?? 0)),
+            'toggleKnowledgeChunk' => $this->adminService->toggleKnowledgeChunk((int)($params['id'] ?? 0)),
+            'setDeliverableStatus' => $this->adminService->setDeliverableStatus(
+                (int)($params['id'] ?? 0),
+                (string)($params['status'] ?? '')
+            ),
             'sendMessage' => $this->adminService->sendMessage($this->payload($params)),
             'getChatHistory' => $this->adminService->getChatHistory(
                 (int)($params['session_id'] ?? 0),
@@ -206,6 +212,16 @@ class AgentQueryProvider implements QueryProviderInterface
                 $this->op('archiveSession', 'write', 'Weline_Agent::session_archive', [
                     'id' => ['type' => 'int', 'required' => true, 'min' => 1],
                 ]),
+                $this->op('toggleMemoryNode', 'write', 'Weline_Agent::memory', [
+                    'id' => ['type' => 'int', 'required' => true, 'min' => 1],
+                ]),
+                $this->op('toggleKnowledgeChunk', 'write', 'Weline_Agent::knowledge', [
+                    'id' => ['type' => 'int', 'required' => true, 'min' => 1],
+                ]),
+                $this->op('setDeliverableStatus', 'write', 'Weline_Agent::deliverable', [
+                    'id' => ['type' => 'int', 'required' => true, 'min' => 1],
+                    'status' => ['type' => 'string', 'required' => true, 'max_length' => 32],
+                ]),
                 $this->op('deleteSession', 'write', 'Weline_Agent::session_delete', [
                     'id' => ['type' => 'int', 'required' => true, 'min' => 1],
                 ]),
@@ -322,7 +338,7 @@ class AgentQueryProvider implements QueryProviderInterface
             'saveRole', 'suggestRole', 'deleteRole', 'toggleRole',
             'saveSchedule', 'deleteSchedule', 'toggleSchedule', 'runSchedule',
             'toggleSkill', 'archiveSession', 'deleteSession', 'sendMessage', 'createProject', 'updateProject', 'saveFlow',
-            'dispatchTask', 'approveTask',
+            'dispatchTask', 'approveTask', 'toggleMemoryNode', 'toggleKnowledgeChunk', 'setDeliverableStatus',
         ];
         if (!in_array($operation, $writes, true)) {
             return;
@@ -711,23 +727,21 @@ class AgentQueryProvider implements QueryProviderInterface
         if (is_string($status) && $status !== '') {
             $schedules->where(AgentSchedule::schema_fields_STATUS, $status);
         }
-        $schedules->order(AgentSchedule::schema_fields_SCHEDULE_ID, 'DESC')
+        return $schedules->order(AgentSchedule::schema_fields_SCHEDULE_ID, 'DESC')
             ->limit(100)
             ->select()
             ->fetchArray();
-        return $schedules;
     }
 
     private function getDueSchedules(array $params): array
     {
         $limit = max(1, (int)($params['limit'] ?? 10));
         $now = time();
-        $schedules = $this->scheduleModel->reset()
+        return $this->scheduleModel->reset()
             ->where(AgentSchedule::schema_fields_STATUS, AgentSchedule::STATUS_ENABLED)
             ->where(AgentSchedule::schema_fields_NEXT_RUN_AT, $now, '<=')
             ->limit($limit)
             ->select()
             ->fetchArray();
-        return $schedules;
     }
 }

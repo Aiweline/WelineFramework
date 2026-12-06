@@ -120,33 +120,40 @@ final class ParserModulePrefetchTest extends TestCase
         self::assertCount(2, $this->provider->batches);
     }
 
-    public function testPeerReusesAtomicMapsFromWlsAndOnlyChangedLocaleReloads(): void
+    public function testPeerWorkerReprimesOwnBagsAndOnlyChangedLocaleReloads(): void
     {
+        // UC-W3-01 后模块原子图只驻留在各 Worker 自己的进程 L1 袋（代次指纹键），
+        // 跨 Worker/跨进程无共享层：peer Worker 必须独立重 prime 全套链语种。
         Parser::prefetchGlobalDictionaryModules(['Weline_A', 'Weline_B']);
         Parser::clearWorkerCaches();
         $this->installParser();
         $this->nextRequest('peer');
         Parser::prefetchGlobalDictionaryModules(['Weline_B', 'Weline_A']);
-        self::assertCount(2, $this->provider->batches);
+        self::assertCount(4, $this->provider->batches);
+        // 模块图全程不进共享池（UC-W3-01：池只服务 word 级精确键）。
+        self::assertSame(0, $this->poolReads);
+        self::assertSame(0, $this->poolWrites);
+        // 链外语种 bump 不失效本链任何 L1 键：零新增批次。
         $this->authority->bump('global/i18n/fr_FR');
         $this->nextRequest('unrelated');
-        $io = [$this->poolReads, $this->poolWrites];
         Parser::prefetchGlobalDictionaryModules(['Weline_A', 'Weline_B']);
-        self::assertSame($io, [$this->poolReads, $this->poolWrites]);
+        self::assertCount(4, $this->provider->batches);
+        // 链内单语种 bump：只有该语种的指纹键失配，只重取该语种。
         $this->authority->bump('global/i18n/en_US');
         $this->nextRequest('target');
         Parser::prefetchGlobalDictionaryModules(['Weline_A', 'Weline_B']);
-        self::assertCount(3, $this->provider->batches);
-        self::assertSame('en_US', $this->provider->batches[2][0]);
+        self::assertCount(5, $this->provider->batches);
+        self::assertSame('en_US', $this->provider->batches[4][0]);
         $this->authority->bump('global/i18n/zh_Hans_CN');
         $this->nextRequest('fallback');
         Parser::prefetchGlobalDictionaryModules(['Weline_A', 'Weline_B']);
-        self::assertCount(4, $this->provider->batches);
-        self::assertSame('zh_Hans_CN', $this->provider->batches[3][0]);
+        self::assertCount(6, $this->provider->batches);
+        self::assertSame('zh_Hans_CN', $this->provider->batches[5][0]);
+        // 根命名空间 bump 失效全链：两个链语种各自重取。
         $this->authority->bump('global/i18n');
         $this->nextRequest('root');
         Parser::prefetchGlobalDictionaryModules(['Weline_A', 'Weline_B']);
-        self::assertCount(6, $this->provider->batches);
+        self::assertCount(8, $this->provider->batches);
     }
 
     public function testFrozenLanguageChainIsUsedWithoutCreatingOrChangingContext(): void
@@ -182,19 +189,25 @@ final class ParserModulePrefetchTest extends TestCase
         self::assertSame([], $this->provider->legacyCalls);
     }
 
-    public function testSuccessfulPrefetchIsNotRepeatedWithinRequestAfterWorkerBagEviction(): void
+    public function testSuccessfulPrefetchIsNotRepeatedWithinRequestAndReprimesAcrossRequestsAfterEviction(): void
     {
+        // UC-W3-01 后模块图只驻留进程 L1（代次指纹键），共享池只服务 word 级精确键：
+        // 模块 prefetch 全程 pool IO 恒零。请求内完成标记去重——即使 locale 桶被压力淘汰，
+        // 同请求重 prefetch 也零新增批次；跨请求则按 L1 实况重 prime。
         Parser::prefetchGlobalDictionaryModules(['Weline_A']);
-        $readsAfterFirst = $this->poolReads;
+        self::assertCount(2, $this->provider->batches);
         DictionaryCacheNamespace::evictLocaleBucket('en_US', true);
         DictionaryCacheNamespace::evictLocaleBucket('zh_Hans_CN', true);
 
         Parser::prefetchGlobalDictionaryModules(['Weline_A']);
-        self::assertSame($readsAfterFirst, $this->poolReads);
+        self::assertCount(2, $this->provider->batches);
+        self::assertSame(0, $this->poolReads);
 
         $this->nextRequest('next-request');
         Parser::prefetchGlobalDictionaryModules(['Weline_A']);
-        self::assertGreaterThan($readsAfterFirst, $this->poolReads);
+        self::assertCount(4, $this->provider->batches);
+        self::assertSame(0, $this->poolReads);
+        self::assertSame(0, $this->poolWrites);
     }
 
     public function testPrefetchedAtomicMapsAndProgressiveLayersShareWordStorage(): void

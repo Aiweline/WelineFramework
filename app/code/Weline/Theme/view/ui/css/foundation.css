@@ -883,6 +883,19 @@
         padding-inline-end: calc(var(--weline-space-3) + 1.15rem);
     }
     :where(.w-input, .w-select)[data-size="sm"] { min-height: var(--weline-control-height-sm); padding-block: var(--weline-space-1); font-size: var(--weline-font-size-sm); }
+    /* BUG-270 iOS/touch 输入缩放陷阱全域立法
+       实证（2026-12-02 R157）：后台表单输入 computed 14px（本基类未设 font-size 继承
+       14px）、前台聊天 composer 14.5px——iOS Safari/WebKit 聚焦 font-size<16px 的输入
+       控件自动缩放页面且失焦不回缩，用户输入体验是眩晕位移；聊天 composer 是全域
+       最高频输入。粗指针设备输入控件一律抬 16px（Apple HIG 触屏输入字号基线），
+       桌面细指针零影响（pointer:coarse 闸）；data-size 变体同被本规则覆盖（粗指针下
+       可读性优先于桌面密度语义）。 */
+    @media (pointer: coarse) {
+        .w-input, .w-select, .w-textarea,
+        :where(.w-input, .w-select)[data-size="sm"] {
+            font-size: 1rem;
+        }
+    }
     .w-textarea { min-height: 7rem; resize: vertical; }
     .w-input::placeholder, .w-textarea::placeholder {
         color: var(--weline-theme-text-subtle);

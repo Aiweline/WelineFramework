@@ -103,7 +103,7 @@ class ScheduleManageSkill implements SkillInterface
             'list' => $this->actionList($params),
             'save' => $this->actionSave($params, $context),
             'delete' => $this->actionDelete($params),
-            default => SkillResult::error('未知 action: ' . $action),
+            default => SkillResult::error('未知 action: ' . $action . '（合法值：' . implode('、', $this->getParameters()['properties']['action']['enum'] ?? []) . '）'),
         };
     }
 
@@ -130,6 +130,22 @@ class ScheduleManageSkill implements SkillInterface
                 continue;
             }
             $rid = (int)($row[AgentSchedule::schema_fields_ROLE_ID] ?? 0);
+            // BUG-90：project 归属如实解析自 context JSON——此前直接回显入参 project_id
+            // 到每一行，模型读列表会误以为所有调度都属于该项目（假归属误导）。
+            // 未传 project_id 时更糟：每行都印着 0（全局），与事实完全脱钩。
+            $rowProjectId = 0;
+            $ctxRaw = $row[AgentSchedule::schema_fields_CONTEXT] ?? '';
+            if (is_string($ctxRaw) && $ctxRaw !== '') {
+                $ctxArr = json_decode($ctxRaw, true);
+                if (is_array($ctxArr)) {
+                    $rowProjectId = (int)($ctxArr['project_id'] ?? 0);
+                }
+            } elseif (is_array($ctxRaw)) {
+                $rowProjectId = (int)($ctxRaw['project_id'] ?? 0);
+            }
+            if ($projectId > 0 && $rowProjectId !== $projectId) {
+                continue; // 显式按项目过滤时如实过滤（此前忽略 project_id 参数）
+            }
             $items[] = [
                 'id' => (int)($row[AgentSchedule::schema_fields_SCHEDULE_ID] ?? 0),
                 'role_id' => $rid,
@@ -139,7 +155,7 @@ class ScheduleManageSkill implements SkillInterface
                 'prompt' => mb_substr((string)($row[AgentSchedule::schema_fields_PROMPT] ?? ''), 0, 200),
                 'status' => (string)($row[AgentSchedule::schema_fields_STATUS] ?? ''),
                 'next_run_at' => (int)($row[AgentSchedule::schema_fields_NEXT_RUN_AT] ?? 0),
-                'project_id' => $projectId,
+                'project_id' => $rowProjectId,
             ];
         }
         return SkillResult::success(['schedules' => $items, 'count' => count($items)]);

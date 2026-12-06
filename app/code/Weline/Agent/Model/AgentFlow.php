@@ -59,9 +59,13 @@ class AgentFlow extends Model
     #[Col('varchar', 64, nullable: true, comment: '分享令牌（空=未开启分享）')]
     public const schema_fields_SHARE_TOKEN = 'share_token';
 
+    #[Col('int', nullable: true, comment: '牵头角色ID（流程领导/归属，合并时确定）')]
+    public const schema_fields_LEAD_ROLE_ID = 'lead_role_id';
+
     public const STATUS_DRAFT = 'draft';
     public const STATUS_ACTIVE = 'active';
     public const STATUS_DISABLED = 'disabled';
+    public const STATUS_PAUSED = 'paused';
 
     public const MAX_NODES = 20;
 

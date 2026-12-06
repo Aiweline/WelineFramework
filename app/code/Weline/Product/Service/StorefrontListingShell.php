@@ -324,4 +324,43 @@ final class StorefrontListingShell
 
         return false;
     }
+
+    /**
+     * True when every allowlisted key normalizes to the neutral default:
+     * page 1, sort default (incl. unknown values falling back), no valid price
+     * bucket, no af_*. Such URLs render byte-identical content to the path-only
+     * page yet mint their own FPC leaf — an unbounded duplicate-build vector
+     * (D-FW-A 2026-11-28). Callers collapse them with a cacheable 301.
+     *
+     * @param array<string, mixed> $query raw request bag (pre-normalization)
+     */
+    public function queryIsSemanticallyNeutral(array $query): bool
+    {
+        foreach ($this->normalizeQuery($query) as $key => $value) {
+            $key = \strtolower((string)$key);
+            if (\str_starts_with($key, 'af_')) {
+                return false;
+            }
+            if ($key === 'price') {
+                if ($this->listingFilter->normalizePriceBucket((string)$value) !== '') {
+                    return false;
+                }
+                continue;
+            }
+            if ($key === 'sort') {
+                if ($this->listingFilter->normalizeSort((string)$value) !== StorefrontCategoryListingFilter::SORT_DEFAULT) {
+                    return false;
+                }
+                continue;
+            }
+            if ($key === 'page') {
+                if ($this->listingFilter->normalizePage($value) !== 1) {
+                    return false;
+                }
+                continue;
+            }
+        }
+
+        return true;
+    }
 }

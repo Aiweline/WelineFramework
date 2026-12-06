@@ -197,6 +197,19 @@
 "参数 %{1} 须为规范整数","参数 %{1} 须为规范整数"
 "参数 %{1} 须为布尔值","参数 %{1} 须为布尔值"
 "参数 %{1} 须为数组","参数 %{1} 须为数组"
+"商品主图 AI 优化","商品主图 AI 优化"
+"商品 AI 优化任务的主图生成场景：白底影棚级单品图，保持商品既有纹样与细节，禁文字水印。","商品 AI 优化任务的主图生成场景：白底影棚级单品图，保持商品既有纹样与细节，禁文字水印。"
+"候选序号必须大于等于 1","候选序号必须大于等于 1"
+商品主图生成,商品主图生成
+生成白底影棚级单品主图候选。,生成白底影棚级单品主图候选。
+为该商品生成主图,为该商品生成主图
+"1024x1280 单张产品图","1024x1280 单张产品图"
+"商品文案 AI 优化","商品文案 AI 优化"
+"商品 AI 优化任务的文案改写场景：基于商品快照事实重写标题/摘要/详情/SEO 元信息，输出白名单 JSON。","商品 AI 优化任务的文案改写场景：基于商品快照事实重写标题/摘要/详情/SEO 元信息，输出白名单 JSON。"
+商品文案重写,商品文案重写
+"基于商品快照事实重写文案并输出白名单 JSON。","基于商品快照事实重写文案并输出白名单 JSON。"
+优化该商品的标题与详情,优化该商品的标题与详情
+"单个 JSON 对象，键为 name/short_description/description/meta_*","单个 JSON 对象，键为 name/short_description/description/meta_*"
 "新品 RSS","新品 RSS"
 首页,首页
 商品分类,商品分类
@@ -363,19 +376,6 @@ check,check
 未找到属性集目录，请重新选择属性集。,未找到属性集目录，请重新选择属性集。
 "多选规格值后将按笛卡尔积生成子 SKU。","多选规格值后将按笛卡尔积生成子 SKU。"
 当前属性集没有可填写的商品属性（非规格组）。,当前属性集没有可填写的商品属性（非规格组）。
-全部商品,全部商品
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
-"第 %{1}–%{2} 件，共 %{3} 件商品","第 %{1}–%{2} 件，共 %{3} 件商品"
-默认排序,默认排序
-价格从低到高,价格从低到高
-价格从高到低,价格从高到低
-"名称 A-Z","名称 A-Z"
-加载中…,加载中…
-面包屑,面包屑
-"第 %{1}–%{2} 件，共 %{3} 件结果","第 %{1}–%{2} 件，共 %{3} 件结果"
-"0 件结果","0 件结果"
-排序,排序
-该分类下暂无已发布商品。,该分类下暂无已发布商品。
 商品类型,商品类型
 属性集,属性集
 品牌,品牌
@@ -442,7 +442,6 @@ DPI,DPI
 当前规格暂不可售,当前规格暂不可售
 请填写邮箱或手机号,请填写邮箱或手机号
 提交成功，我们会尽快联系您。,提交成功，我们会尽快联系您。
-"Page %{1} of %{2}","Page %{1} of %{2}"
 抱歉，找不到您要的页面,抱歉，找不到您要的页面
 您访问的链接可能已失效，或该页面已被移除。,您访问的链接可能已失效，或该页面已被移除。
 请检查网址是否输入正确，或返回首页继续购物。,请检查网址是否输入正确，或返回首页继续购物。
@@ -450,11 +449,12 @@ SORRY,SORRY
 前往首页继续购物,前往首页继续购物
 返回上一页,返回上一页
 推荐产品,推荐产品
-登录,登录
+"Page %{1} of %{2}","Page %{1} of %{2}"
 迷你购物车,迷你购物车
+全部商品,全部商品
+浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
+登录,登录
 注册,注册
-排名,排名
-"已售 %{1}","已售 %{1}"
 "筛选器区域 - 由 Filters 部件默认注入","筛选器区域 - 由 Filters 部件默认注入"
 筛选,筛选
 当前网站暂无已发布商品,当前网站暂无已发布商品
@@ -477,7 +477,6 @@ Product,Product
 "侧边栏区域 - 拖拽推荐部件到此处","侧边栏区域 - 拖拽推荐部件到此处"
 "产品详情标签区域 - 拖拽详情/评价/问答部件到此处","产品详情标签区域 - 拖拽详情/评价/问答部件到此处"
 "Scheduled product layout","Scheduled product layout"
-热销榜内容由控制器渲染,热销榜内容由控制器渲染
 我的询价,我的询价
 查看询价进度与回复,查看询价进度与回复
 退货地址,退货地址
@@ -496,6 +495,15 @@ SKU,存货单位
 沟通,沟通
 查看沟通,查看沟通
 "询价沟通 #%{1}","询价沟通 #%{1}"
+加载中…,加载中…
+"0 件结果","0 件结果"
+排序,排序
+该分类下暂无已发布商品。,该分类下暂无已发布商品。
+面包屑,面包屑
+默认排序,默认排序
+价格从低到高,价格从低到高
+价格从高到低,价格从高到低
+"名称 A-Z","名称 A-Z"
 浏览全部商品,浏览全部商品
 暂无可用分类，请先从全部商品浏览。,暂无可用分类，请先从全部商品浏览。
 热门部门,热门部门
@@ -513,6 +521,7 @@ SKU,存货单位
 甄选近期上架的商品与配饰，按上新时间发现新品。,甄选近期上架的商品与配饰，按上新时间发现新品。
 当前网站暂无已发布的热销商品。,当前网站暂无已发布的热销商品。
 热销商品,热销商品
+排名,排名
 联系询价,联系询价
 查看详情,查看详情
 暂无热销商品,暂无热销商品
@@ -1391,6 +1400,98 @@ SKU（每次新建使用唯一值）,SKU（每次新建使用唯一值）
 "必须与当前 env 配置一致的 mig_clone_* 数据库","必须与当前 env 配置一致的 mig_clone_* 数据库"
 "cutover/rollback 必填的切换状态版本","cutover/rollback 必填的切换状态版本"
 "rollback 目标：dual_read（默认）或 legacy","rollback 目标：dual_read（默认）或 legacy"
+"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
+"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
+订单确认,订单确认
+订单提交成功！,订单提交成功！
+订单号：,订单号：
+查看订单,查看订单
+继续购物,继续购物
+搜索筛选,搜索筛选
+问答,问答
+"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
+"Size Guide","Size Guide"
+"Size Education","Size Education"
+"How to measure","How to measure"
+Size,Size
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"30-day easy returns","30-day easy returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
+US,US
+EU,EU
+胸围,胸围
+腰围,腰围
+臀围,臀围
+身高,身高
+下摆,下摆
+"胸围 Bust","胸围 Bust"
+在胸部最丰满处水平围一圈，软尺贴身不勒。,在胸部最丰满处水平围一圈，软尺贴身不勒。
+"腰围 Waist","腰围 Waist"
+在自然腰线（通常在髋骨上方最细处）水平围一圈。,在自然腰线（通常在髋骨上方最细处）水平围一圈。
+"臀围 Hip","臀围 Hip"
+在臀部与胯部最丰满处水平围一圈。,在臀部与胯部最丰满处水平围一圈。
+"身高 Height","身高 Height"
+赤脚靠墙直立测量；有助于选择袖长与裙长。,赤脚靠墙直立测量；有助于选择袖长与裙长。
+"襦裙 Ruqun","襦裙 Ruqun"
+"魏晋 Wei Jin","魏晋 Wei Jin"
+"唐制 Tang","唐制 Tang"
+"明制 Ming","明制 Ming"
+"马面 Mamian","马面 Mamian"
+"大码 Plus","大码 Plus"
+"贴合 Close","贴合 Close"
+领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,领口干净、垂感柔和而无余布。适合宋花克制与明制领型。
+"从容 Relaxed","从容 Relaxed"
+魏晋层叠与园中缓步建议大一码。首次穿着推荐。,魏晋层叠与园中缓步建议大一码。首次穿着推荐。
+"包容 Inclusive","包容 Inclusive"
+大码区间沿用同一形制语法——比例，而非强行拉伸。,大码区间沿用同一形制语法——比例，而非强行拉伸。
+"Fit · 尺码","Fit · 尺码"
+"量体 · 形制 · 从容入袖","量体 · 形制 · 从容入袖"
+量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。
+"Ruqun & Sets · CM","Ruqun & Sets · CM"
+形制尺码表,形制尺码表
+襦裙厘米尺码表,襦裙厘米尺码表
+"Ruqun & Sets · Inches","Ruqun & Sets · Inches"
+襦裙英寸尺码表,襦裙英寸尺码表
+"Bust (in)","Bust (in)"
+"Waist (in)","Waist (in)"
+"Hip (in)","Hip (in)"
+"Height (in)","Height (in)"
+"Hem (in)","Hem (in)"
+"Tip ·","Tip ·"
+介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。
+"Fit by form","Fit by form"
+形制选码表,形制选码表
+Form,Form
+"Size by","Size by"
+"Between sizes","Between sizes"
+"Note ·","Note ·"
+"Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22.","Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22."
+"Fit Philosophy","Fit Philosophy"
+"Still unsure?","Still unsure?"
+留言身高、胸围、腰围——下单前我们会帮你建议尺码。,留言身高、胸围、腰围——下单前我们会帮你建议尺码。
+"Or browse hanfu by form →","Or browse hanfu by form →"
+"Ask Fit Advice →","Ask Fit Advice →"
+"How to measure for a hanfu size","How to measure for a hanfu size"
+"Search results","Search results"
+"Search · 检索","Search · 检索"
+寻衣,寻衣
+Search…,Search…
+登录页工具,登录页工具
+"第 %{1}–%{2} 件，共 %{3} 件商品","第 %{1}–%{2} 件，共 %{3} 件商品"
+尺码指南,尺码指南
+旅行攻略,旅行攻略
+指南,指南
+"第 %{1}–%{2} 件，共 %{3} 件结果","第 %{1}–%{2} 件，共 %{3} 件结果"
+7×24,7×24
+个人中心,个人中心
+"Ships in 7–12 days worldwide · estimated arrival shown at checkout","Ships in 7–12 days worldwide · estimated arrival shown at checkout"
+"已售 %{1}","已售 %{1}"
+热销榜内容由控制器渲染,热销榜内容由控制器渲染
 收起悬浮,收起悬浮
 展开悬浮,展开悬浮
 "共 %{1} 件新品","共 %{1} 件新品"

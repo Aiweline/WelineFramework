@@ -106,8 +106,14 @@ class ChatAskSkill implements SkillInterface
                 $questions = $decoded;
             }
         }
+        // BUG-164 配套：单题裸对象形态宽容包装——模型把单题直接放 questions 位
+        // （{"prompt":"..."} 顶层单对象，生产实证 sess=2427），数组包一层即可合法
+        if (is_array($questions) && !array_is_list($questions)
+            && (isset($questions['question']) || isset($questions['prompt']) || isset($questions['text']))) {
+            $questions = [$questions];
+        }
         if (!is_array($questions) || $questions === []) {
-            return SkillResult::error('questions 必填且为非空数组（每项至少含 question 文本）');
+            return SkillResult::error('questions 必填且为非空数组。合法形态：{"questions":[{"question":"问题正文","options":[{"value":"a","label":"选项A"}],"allow_custom":true}]}——单题也必须数组包一层');
         }
 
         $session = $context->getSession();
@@ -123,7 +129,14 @@ class ChatAskSkill implements SkillInterface
         if ($target === 'report') {
             $reportSessionId = $this->resolveReportSessionId($session);
             if ($reportSessionId <= 0) {
-                return SkillResult::error('target=report 但项目未配置汇报会话（config.team.report_session_id）——本项目可能非 team.setup 创建');
+                // BUG-164：判决级文案——分层病因（无项目绑定 vs 项目缺配置）+合法出路。
+                // 生产实证 sess=2523 裸文案下模型下一步转头撞 question 键名幻觉——
+                // 错误链连环因为第一层病因根本没被消化（无项目会话 target=report 注定无解）。
+                $boundProject = (int)$session->getData(AgentChatSession::schema_fields_PROJECT_ID);
+                if ($boundProject <= 0) {
+                    return SkillResult::error('target=report 不可用：当前会话未绑定项目，汇报会话依附项目存在（终局性拒绝，同参数重试必然同结果）。出路：改用默认 target=current 投当前会话提问');
+                }
+                return SkillResult::error('target=report 不可用：绑定项目（#' . $boundProject . '）未配置汇报会话，且当前会话 channel 非 web 无法自动绑定。出路：①改用默认 target=current 投当前会话提问；②用户在 web 会话首次调用 target=report 会自动绑定该会话为汇报会话（无需重跑 team.setup——它对已存在项目是破坏性操作：整组覆盖 config.team、重复创建流程草稿并重派 CEO 简报）');
             }
             $targetSessionId = $reportSessionId;
         }
@@ -164,13 +177,25 @@ class ChatAskSkill implements SkillInterface
             'target_session_id' => $result['target_session_id'],
             'asker' => $asker,
             'reply_back' => $replyBack,
+            // BUG-164：宽容归一笔记透传——键名幻觉被吸收的实证回执，
+            // 模型下次应按真 schema 书写（question/key/value/multi，非 prompt/id/allow_multiple）
+            'normalized_notes' => $result['normalized_notes'] ?? null,
             'next' => $replyBack
                 ? '问题已投到用户会话；用户回答后答案会作为新任务派单给你，无需等待，继续其他工作'
                 : '问题已投递；用户点选/填写提交后答案会出现在会话中，到时按答案继续',
         ], '选择问题已投递（' . count((array)$result['questions']) . ' 题）');
     }
 
-    /** 项目 config.team.report_session_id（会话 project_id → 项目 config） */
+    /**
+     * 项目 config.team.report_session_id（会话 project_id → 项目 config）
+     *
+     * BUG-274 懒绑定：项目手工/种子创建时无 config.team 键，report 通道注定无解。
+     * 满足懒绑定条件（channel=web 的交互会话+project_id>0+report_session_id 未配置）
+     * 时把当前会话 id 合并写入项目 config——web 会话即用户在场会话，语义与
+     * team.setup 的 report_session_id=发起会话 完全一致。合并而非覆盖：
+     * 只补 team.report_session_id 单键，绝不整组重建 config.team（重跑
+     * team.setup 对有组织项目是破坏性操作，这是「无配置→无路」死路的根源教训）。
+     */
     private function resolveReportSessionId(AgentChatSession $session): int
     {
         $projectId = (int)$session->getData(AgentChatSession::schema_fields_PROJECT_ID);
@@ -186,7 +211,23 @@ class ChatAskSkill implements SkillInterface
                 return 0;
             }
             $cfg = $project->getConfig();
-            return (int)($cfg['team']['report_session_id'] ?? 0);
+            $configured = (int)($cfg['team']['report_session_id'] ?? 0);
+            if ($configured > 0) {
+                return $configured;
+            }
+            // 懒绑定：交互 web 会话 + 项目未配置 → 本会话即用户会话，可直接当汇报会话
+            if ((string)$session->getData(AgentChatSession::schema_fields_CHANNEL) !== AgentChatSession::CHANNEL_WEB) {
+                return 0;
+            }
+            $sessionId = (int)($session->getData(AgentChatSession::schema_fields_SESSION_ID) ?: $session->getId());
+            if ($sessionId <= 0) {
+                return 0;
+            }
+            $cfg['team'] = is_array($cfg['team'] ?? null) ? $cfg['team'] : [];
+            $cfg['team']['report_session_id'] = $sessionId;
+            $project->setData(AgentProject::schema_fields_CONFIG_JSON, $cfg);
+            $project->save();
+            return $sessionId;
         } catch (\Throwable) {
             return 0;
         }

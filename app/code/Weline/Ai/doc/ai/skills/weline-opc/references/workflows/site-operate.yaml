@@ -1,0 +1,69 @@
+# 工作流树：接管/运营某站（测试或正式）
+id: site-operate
+title: 站点接管与运营总树
+version: 1
+trigger: [交给OPC, 接管站点, OPC运转, 模拟运转, 正式运转]
+mode_default: simulate
+tree:
+  id: SO_ROOT
+  title: 站点运营
+  kind: workflow_root
+  children:
+    - id: SO_REGISTER
+      title: 登记站点（local_path / 约束）
+      kind: step
+      role: OPC
+      action: upsert_registry
+      # 框架怎么改：交给 Weline MCP；此处只记 theme-only 等约束
+      produce: [site_record]
+
+    - id: SO_CONTEXT
+      role: R0_context
+      skills: [solopreneur-context]
+
+    - id: SO_BASELINE
+      title: 只读基线（探活+柜内知识轻提）
+      kind: step
+      role: OPC
+      action: readonly_probe
+      produce: [site_baseline]
+      notes: 站务细节不写进 OPC；需要时 Agent 调 Weline MCP
+
+    - id: SO_PRODUCT_OR_WEEKLY
+      title: 分支：跑通 / 首轮产品分析 / 周运营
+      kind: switch
+      on: run_intent
+      cases:
+        # 用户要干活/跑通 → 禁止停在汇报树
+        run_through: { spawn_workflow: project-run-through, mode: formal }
+        formal_operate: { spawn_workflow: project-run-through, mode: formal }
+        first_takeover: { spawn_workflow: product-analysis }
+        weekly: { spawn_workflow: weekly-ops }
+        default: { spawn_workflow: product-analysis }
+
+    - id: SO_AFTER_DECISION_EXEC
+      title: （formal）决策批准后必须打开执行，禁止只写报告
+      kind: conditional_step
+      when: mode == formal and decision_record.verdict in [approve, approve_with_conditions]
+      role: OPC
+      action: spawn_workflow
+      spawn_workflow: site-execute
+      spawn_with:
+        mode: formal
+        from_decision: decision_record
+      produce: [formal_changes_log]
+
+    - id: SO_DISPATCH_BOARD
+      title: 展开能力树生成全量任务单（simulate 必做；formal 只展开已批项）
+      kind: step
+      role: OPC
+      action: expand_role_tree_tickets
+      from: role-tree.yaml
+      produce: [dispatch_board]
+
+    - id: SO_REPORT
+      title: 写 opc/reports + dispatch/
+      kind: step
+      role: OPC
+      action: write_ops_report
+      notes: formal 报告必须含 executed_site_changes；simulate 才允许 executed=false

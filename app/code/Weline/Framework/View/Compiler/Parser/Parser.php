@@ -121,6 +121,15 @@ final class Parser
                     break;
                 }
 
+                // HTML 注释整段不透明：与旧编译器同契约（Taglib 把 <!-- ... --> 发射为
+                // 单个 TEXT 记号，内容从不进标签扫描）。注释散文里写的 <w:slot>、@lang 等
+                // 均为文档用法，不得当活标签编译——只推进搜索位置，字节仍属外层文本节点。
+                if ($lt !== false && \substr($text, $lt, 4) === '<!--') {
+                    $commentEnd = \strpos($text, '-->', $lt + 4);
+                    $search = $commentEnd === false ? \strlen($text) : $commentEnd + 3;
+                    continue;
+                }
+
                 // 内联标签先到就先处理：`@lang{...}` / `@url(...)` 是自包含的，
                 // 与元素标签不同，它不进配对栈。
                 if ($at !== false && ($lt === false || $at < $lt)) {

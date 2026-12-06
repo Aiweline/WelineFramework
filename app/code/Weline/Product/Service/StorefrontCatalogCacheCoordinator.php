@@ -46,6 +46,35 @@ final class StorefrontCatalogCacheCoordinator
         );
     }
 
+    /**
+     * Locale universe for lang-varying catalog key invalidation (D-FW-10).
+     *
+     * The `product.category_presentation.*` logical keys hash the locale, so a
+     * prefix scan cannot find them; invalidation must enumerate. The base list
+     * is the canonical storefront translation locale set; the current request
+     * language is merged in for sites running additional locales.
+     */
+    public static function catalogPresentationLocales(): array
+    {
+        $locales = ['zh_Hans_CN', 'en_US', 'ar_SA', 'bn_BD', 'es_ES', 'fr_FR', 'hi_IN', 'id_ID', 'pt_BR', 'ur_PK'];
+        try {
+            $stateLocale = trim((string)\Weline\Framework\Env\WelineEnv::getLangLocal());
+            if ($stateLocale !== '' && !in_array($stateLocale, $locales, true)) {
+                $locales[] = $stateLocale;
+            }
+        } catch (\Throwable) {
+            // CLI boot without locale state: base list still applies.
+        }
+
+        return $locales;
+    }
+
+    /** Logical key of the localized presentation bag for one locale (matches StorefrontCategoryTreeIndex::forWebsite). */
+    public static function categoryPresentationLogicalKey(int $websiteId, string $locale): string
+    {
+        return 'product.category_presentation.' . max(0, $websiteId) . '.' . hash('sha256', trim($locale));
+    }
+
     /** The cached index contains all store rows; filtering happens after retrieval. */
     public static function categoryLinksPolicy(): CachePolicy
     {

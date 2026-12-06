@@ -230,10 +230,19 @@ class ThemeEditor extends BackendController
                 }
             }
             if ($context instanceof ThemeEditorContext) {
-                $scopeContext = ObjectManager::getInstance(
+                // BUG-169：fromStorageScope 返回 ?ScopeIdentity 非 ScopeContext——
+                // 直喂 clearScopedCaches(ScopeContext) 必 TypeError；须 contextFromIdentity 包装。
+                $scopeHierarchy = ObjectManager::getInstance(
                     \Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface::class
-                )->fromStorageScope($context->scope->storageScope, true);
-                $cleaner->clearScopedCaches($scopeContext, $resolvedThemeId, 'theme_editor_publish');
+                );
+                $scopeIdentity = $scopeHierarchy->fromStorageScope($context->scope->storageScope, true);
+                if ($scopeIdentity instanceof \Weline\Framework\Runtime\ScopeIdentity) {
+                    $cleaner->clearScopedCaches(
+                        $scopeHierarchy->contextFromIdentity($scopeIdentity),
+                        $resolvedThemeId,
+                        'theme_editor_publish'
+                    );
+                }
             }
         } catch (\Throwable $e) {
             // A successful publish must not be rolled back only because a
@@ -7237,13 +7246,33 @@ HTML;
                 }
             }
 
-            if ($context instanceof ThemeEditorContext && $context->scope instanceof ScopeContext) {
-                $result = $cleaner->clearScopedCaches(
-                    $context->scope,
-                    $themeId > 0 ? $themeId : null,
-                    'theme_editor_manual_clear',
-                );
-            } else {
+            // BUG-181（2026-12-01）：原判据 $context->scope instanceof ScopeContext 恒假——
+            // ThemeEditorContext::scope 是 final readonly ThemeContentScope（语义体系不同，
+            // 永不可能是 SystemConfig ScopeContext），scoped 精确清除分支自类型换代以来
+            // 从未执行过一次，手动清缓存永远落入 clearNonGlobalCaches 全站屠杀
+            // （framework_non_global_pools CacheManager::clearAll 全场失效放大器）。
+            // 修复与 publish 路径（上文 BUG-169 判例）同构：ThemeContentScope.storageScope
+            // → ScopeIdentity → ScopeContext 转换链，转不出来才回退全站清。
+            $scopedCleared = false;
+            if ($context instanceof ThemeEditorContext) {
+                try {
+                    $scopeHierarchy = ObjectManager::getInstance(
+                        \Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface::class
+                    );
+                    $scopeIdentity = $scopeHierarchy->fromStorageScope($context->scope->storageScope, true);
+                    if ($scopeIdentity instanceof \Weline\Framework\Runtime\ScopeIdentity) {
+                        $result = $cleaner->clearScopedCaches(
+                            $scopeHierarchy->contextFromIdentity($scopeIdentity),
+                            $themeId > 0 ? $themeId : null,
+                            'theme_editor_manual_clear',
+                        );
+                        $scopedCleared = true;
+                    }
+                } catch (\Throwable) {
+                    $scopedCleared = false;
+                }
+            }
+            if (!$scopedCleared) {
                 $result = $cleaner->clearNonGlobalCaches(
                     $themeId > 0 ? $themeId : null,
                     'theme_editor_manual_clear',

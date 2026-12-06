@@ -15,6 +15,7 @@ use Weline\Framework\Cache\Console\Cache\Clear;
 use Weline\Framework\Compilation\ServiceProviderRegistry;
 use Weline\Framework\Console\CommandAbstract;
 use Weline\Framework\Console\CommandHelper;
+use Weline\Framework\Http\Fpc\FpcStaticDiskStore;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Output\Cli\Printing;
 use Weline\Framework\Resource\CompilerInterface;
@@ -65,7 +66,12 @@ class Compile extends CommandAbstract
         }
         
         $this->printing->note(__('开始编译静态资源...'));
-        
+
+        // BUG-307（2026-12-03 R185）：编译前快照模块 statics——完成后差分定向失效
+        // nginx FPC 静态镜像叶（write-once try_files 命中永不回源），否则重编译产物
+        // 被旧叶 immutable 永生，浏览器/CDN 永远吃旧字节。
+        $staticsBefore = $this->snapshotModuleStatics();
+
         try {
             if (empty($source_types)) {
                 // 如果没有指定类型，编译所有类型
@@ -84,12 +90,127 @@ class Compile extends CommandAbstract
             $this->printing->error(__('静态资源编译失败：%{1}', [$exception->getMessage()]));
             return 1;
         }
-        
+
         $this->printing->success(__('静态资源编译完成！'));
-        
+
+        $this->purgeChangedStaticMirrorLeaves($staticsBefore);
+
         // 清理缓存
         ObjectManager::getInstance(Clear::class)->execute();
         return 0;
+    }
+
+    /**
+     * 快照 app/code 全模块 view/statics 文件指纹（mtime+size）。
+     * 成本量级 ~数百文件 stat，相对编译本身可忽略。
+     *
+     * @return array<string,array{mtime:int,size:int}>
+     */
+    private function snapshotModuleStatics(): array
+    {
+        $snapshot = [];
+        $base = BP . 'app' . DIRECTORY_SEPARATOR . 'code';
+        if (!is_dir($base)) {
+            return $snapshot;
+        }
+        try {
+            $iterator = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::FOLLOW_SYMLINKS),
+                \RecursiveIteratorIterator::LEAVES_ONLY
+            );
+            /** @var \SplFileInfo $file */
+            foreach ($iterator as $file) {
+                $path = str_replace('\\', '/', $file->getPathname());
+                if (!str_contains($path, '/view/statics/')) {
+                    continue;
+                }
+                if (!$file->isFile()) {
+                    continue;
+                }
+                $snapshot[$path] = [
+                    'mtime' => (int)$file->getMTime(),
+                    'size' => (int)$file->getSize(),
+                ];
+            }
+        } catch (\Throwable) {
+            // 快照失败宁可不失效（保守：不阻断编译）
+        }
+        return $snapshot;
+    }
+
+    /**
+     * BUG-307：差分快照 → 新增/变更/删除的静态文件逐个失效 nginx FPC 镜像叶。
+     * 镜像是 cold-fill（purge 后下一命中回源重镜像），失效代价一轮冷填充，正确性优先。
+     *
+     * @param array<string,array{mtime:int,size:int}> $before
+     */
+    private function purgeChangedStaticMirrorLeaves(array $before): void
+    {
+        try {
+            $after = $this->snapshotModuleStatics();
+            $changed = [];
+            foreach ($after as $path => $meta) {
+                $prior = $before[$path] ?? null;
+                if ($prior === null || $prior['mtime'] !== $meta['mtime'] || $prior['size'] !== $meta['size']) {
+                    $changed[] = $path;
+                }
+            }
+            foreach ($before as $path => $_meta) {
+                if (!isset($after[$path])) {
+                    // 已删除的文件磁盘上不存在，uriFromAppCodeAbsolute 的 is_file 会跳过——手工拼 URI
+                    $uri = $this->uriFromAppCodePath($path);
+                    if ($uri !== '') {
+                        FpcStaticDiskStore::purgeUriOnAllHosts([$uri]);
+                    }
+                }
+            }
+            if ($changed !== []) {
+                $uris = [];
+                foreach ($changed as $path) {
+                    $uri = FpcStaticDiskStore::uriFromAppCodeAbsolute($path);
+                    if ($uri !== '') {
+                        $uris[] = $uri;
+                    }
+                }
+                if ($uris !== []) {
+                    $purged = FpcStaticDiskStore::purgeUriOnAllHosts($uris);
+                    if ($purged > 0) {
+                        $this->printing->note(__('已失效 %{1} 个静态 FPC 镜像叶（变更 %{2} 个文件）', [$purged, count($uris)]));
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // 失效失败不阻断编译结果
+        }
+    }
+
+    /**
+     * uriFromAppCodeAbsolute 的存在性无关变体（用于已删除文件的路径推导）。
+     */
+    private function uriFromAppCodePath(string $absolutePath): string
+    {
+        $path = str_replace('\\', '/', $absolutePath);
+        $base = rtrim(str_replace('\\', '/', (string)BP), '/');
+        $prefix = $base . '/app/code/';
+        if (!str_starts_with($path, $prefix)) {
+            return '';
+        }
+        $rel = substr($path, strlen($prefix));
+        if ($rel === '' || str_contains($rel, '..')) {
+            return '';
+        }
+        $segments = explode('/', $rel);
+        $safe = [];
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..' || preg_match('/^[A-Za-z0-9._~%-]+$/D', $segment) !== 1) {
+                return '';
+            }
+            $safe[] = $segment;
+        }
+        if (count($safe) < 4) {
+            return '';
+        }
+        return '/' . implode('/', $safe);
     }
 
     /**

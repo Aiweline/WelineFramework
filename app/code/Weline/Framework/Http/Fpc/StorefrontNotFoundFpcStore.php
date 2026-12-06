@@ -53,32 +53,35 @@ final class StorefrontNotFoundFpcStore
     }
 
     /**
-     * Read the cached 404 page for a website×locale, walking the language fallback chain.
+     * Read the cached 404 page for a website×locale — exact locale only.
+     *
+     * D-FW-15（2026-11-28）：不得跨语言回落。页面是整份 HTML 文档，把 zh 叶子
+     * 服务给 fr/en 访客就是直接呈递错语言正文（且命中即阻断了正确的按需构建）。
+     * 字符串词典可以做 fallback chain，整页文档不可以：本店叶子本来就是按请求
+     * locale 一次渲染回填的，miss 的正确语义是「触发构建」而非「借邻页」。
      *
      * @return array{body: string, path: string, lang: string}|null
      */
     public static function read(string $websiteCode, string $lang): ?array
     {
-        foreach (StorefrontLocale::langFallbackChain($lang) as $candidate) {
-            $path = self::filePath($websiteCode, $candidate);
-            if (!\is_file($path) || !\is_readable($path)) {
-                continue;
-            }
-            $body = @\file_get_contents($path);
-            if (!\is_string($body) || $body === '') {
-                continue;
-            }
-            if (!self::verifyOk($path, $body)) {
-                // Incomplete / corrupted leaf: self-heal instead of serving partial HTML.
-                @\unlink($path);
-                @\unlink($path . '.ok');
-                continue;
-            }
+        $candidate = StorefrontLocale::normalizeLangCode($lang) ?: StorefrontLocale::DEFAULT_LANG;
+        $path = self::filePath($websiteCode, $candidate);
+        if (!\is_file($path) || !\is_readable($path)) {
+            return null;
+        }
+        $body = @\file_get_contents($path);
+        if (!\is_string($body) || $body === '') {
+            return null;
+        }
+        if (!self::verifyOk($path, $body)) {
+            // Incomplete / corrupted leaf: self-heal instead of serving partial HTML.
+            @\unlink($path);
+            @\unlink($path . '.ok');
 
-            return ['body' => self::scrubVolatileGenerationClaims($body), 'path' => $path, 'lang' => $candidate];
+            return null;
         }
 
-        return null;
+        return ['body' => self::scrubVolatileGenerationClaims($body), 'path' => $path, 'lang' => $candidate];
     }
 
     public static function publish(string $websiteCode, string $lang, string $html): bool

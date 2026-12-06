@@ -25,6 +25,15 @@ final class ProcesserLeaseIndexPathDriftTest extends TestCase
         $releasePath = \sys_get_temp_dir() . DIRECTORY_SEPARATOR
             . 'weline-test-lease-drift-release-' . \bin2hex(\random_bytes(4));
         $pid = 0;
+        $pidIndexFile = (new \ReflectionMethod(Processer::class, 'getPidIndexFile'))
+            ->invoke(null);
+
+        // BUG-375（2026-12-04 R267）：本测试需伪造 index drift，但 pid_index.json
+        // 是生产运行态文件——原实现直接 file_put_contents 覆盖后 finally 不还原，
+        // 每跑一次测试就毒一次生产索引（信封态 + 测试进程残留 → updateIndexes
+        // 校验失败 → 所有共享子进程租约发布全灭 → server:start 连环 self_fence）。
+        // 硬纪律：改动生产索引前后必须快照还原，测试对运行态零残留。
+        $originalIndexBytes = \is_file($pidIndexFile) ? @\file_get_contents($pidIndexFile) : null;
 
         try {
             $pid = Processer::createDetachedPhpArgv([
@@ -42,8 +51,6 @@ final class ProcesserLeaseIndexPathDriftTest extends TestCase
             self::assertNotSame([], $lease, 'baseline exact lease must resolve');
 
             $jsonPath = Processer::getPidFile($identity, $pid);
-            $pidIndexFile = (new \ReflectionMethod(Processer::class, 'getPidIndexFile'))
-                ->invoke(null);
             $indexStateValid = (new \ReflectionClassConstant(Processer::class, 'INDEX_STATE_VALID'))
                 ->getValue();
 
@@ -78,6 +85,12 @@ final class ProcesserLeaseIndexPathDriftTest extends TestCase
                 Processer::removeManagedProcessLeaseRecord($pid, $name, $launchId);
             }
             @\unlink($releasePath);
+            // BUG-375：生产索引快照还原——无论断言成败，绝不在运行态留下测试伪迹。
+            if (\is_string($originalIndexBytes)) {
+                @\file_put_contents($pidIndexFile, $originalIndexBytes);
+            } else {
+                @\unlink($pidIndexFile);
+            }
         }
     }
 }

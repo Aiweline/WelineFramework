@@ -59,6 +59,24 @@ class AgentResult
      */
     public string $modelCode = '';
 
+    /**
+     * 待用户审批的工具调用（AgentToolApproval 行）
+     * 非空表示本回合因审批门中断，等待用户决策
+     */
+    public array $pendingApprovals = [];
+
+    /**
+     * 目标循环元信息（Weline_Agent goal_loop）：rounds/done/max
+     */
+    public array $goal = [];
+
+    /**
+     * 本轮原始输出是否含「目标达成」终止信标（Weline_Agent goal_loop）。
+     * 信标对展示/落库无条件净化（机器协议不外露），循环控制读此旗标而非
+     * 净化后文本——展示净化与循环终止解耦（BUG-146 重裁，2026-11-30）。
+     */
+    public bool $goalDoneMark = false;
+
     public function __construct(
         string $content = '',
         array $toolCalls = [],

@@ -1,0 +1,197 @@
+# 工作流树：站点每日社媒发布（定时 · 默认 formal · 未授权/预检 FAIL 一律 fail-closed）
+id: site-daily-social
+title: 站点每日社媒发布（当日选题→文案/配图→按渠道发布→公开页核验→监督→收口）
+version: 1
+trigger: [每天发社媒, 每日社媒, 社媒发布, 多渠道发布, daily social publish]
+mode_default: formal
+owner: OPC
+entrypoint_skill: opc-site-autopilot
+site_playbook: "{local_path}/opc/playbooks/daily-social-publish.md"
+config: "{local_path}/opc/daily-social/config.json"
+run_dir: "{local_path}/opc/dispatch/daily-social-{yyyymmdd}/"
+report: "{local_path}/opc/reports/{yyyy-mm-dd}-daily-social.md"
+schedule_registry: "~/OPC/sites/daily-social-schedules.json"
+notes: |
+  与 site-daily-ops 同日由 OPC 各自调度：站内博客走 site-daily-ops，外部社媒走本工作流，社媒不并入博客阶段。
+  **历史目录名兼容**：若 `{local_path}/opc/dispatch/` 下已存在 `hanfu-daily-social-<yyyymmdd>`（如
+  `hanfu-daily-social-20261102`），本工作流直接复用该目录，不另开 `daily-social-<yyyymmdd>`；
+  该目录只有 legacy `run-status.json`（无 `status.json`）时，按其 `run_complete` 判幂等，不重复发。
+  节点约定同 site-daily-ops：kind=workflow_root 根；kind=step 单角色步骤；preflight 为开跑前置。
+  **发布通道（2026-11-02 用户指定）**：一律 `ego-browser` 直接操作官方渠道（`ego_doctor` → `ego_recall`
+    → `ego_run` → 收口 `completeTaskSpace(name, { keep: false })` / CLI `task.finish({ keep: [] })`）。
+    `config.publish.adapter` 只允许 `ego_browser`（默认）或 `site_playbook`（站级 playbook 提供**内容规范与渠道清单**，
+    执行动作仍由 ego 完成）。**Postiz 通道已停用**：`postiz` 值出现即判 `blocked(adapter_deprecated)`，
+    只列缺失项、不发布、不改回旧通道。
+  adapter 缺失 / 预检 FAIL / 渠道不可达 → **只产缺失项清单，不发布**，`status.json` 的 `blocked[]` 写原因。
+  mode=simulate 或 authorization.daily_social_publish !== true：只产文案与素材草稿 + 缺失项清单，
+  `status.simulated=true`、`published=0`；不得写「已发布」。
+  **铁律**：外部社媒发布只在「用户已授权的站级官方账号 + 定时任务」下发生；未授权 → fail-closed；
+  禁读 Cookie/凭据原文；禁抢焦点；同一目标只用一个 taskSpace，用毕 `keep:false` 收口（不收 = 标签页泄漏）。
+
+preflight:
+  - id: config_present
+    action: read_site_social_config
+    path: "{config}"
+    on_missing: blocked_tickets_and_stop   # 缺 config 只出「需建 config」清单，不代造、不发布
+  - id: authorization
+    action: check_authorization
+    args: {field: "authorization.daily_social_publish", expect: true}
+    on_not_true: blocked_tickets_and_stop  # fail-closed：未授权只产缺失项清单
+  - id: deps
+    action: check_dependencies
+    args: {workflow: site-daily-social, out: "{run_dir}/missing_dependencies.json"}
+    strict: true
+    on_missing_core: blocked_tickets_and_stop
+  - id: idempotency
+    action: check_status_json
+    path: "{run_dir}/status.json"
+    skip_when: "run_complete == true and force != true"
+  - id: intake
+    action: opc_task_intake
+    args:
+      ticket_id: T-daily-social
+      supervise: true
+      interval_minutes: 5
+      optimize_scope: content
+      objective: "每日社媒发布：当日选题 → 文案/配图/封面 → 按渠道发布或排期 → 逐渠道公开页核验 → 监督 → 收口"
+      close_when: "status.json run_complete=true 且 99_daily-social-report.md 存在（含逐渠道 status/url 或 blocked 明因）"
+      pause_during_runner: true   # runner/票据交接期间 watch.paused=true，避免第二执行体并发
+
+tree:
+  id: SD_SOCIAL_ROOT
+  title: 每日社媒发布
+  kind: workflow_root
+  children:
+    - id: SD_S0_PREFLIGHT
+      title: 配置与预检（授权 / 适配器 / 渠道可达 / 凭证缺失清单）
+      kind: step
+      role: OPC
+      skills: [opc-site-autopilot, ego-browser]
+      action: social_preflight
+      read:
+        - "{config}"
+        - "{site_playbook}"
+        - "~/OPC/sites/daily-social-schedules.json"
+        - "~/OPC/sites/registry.md"
+        - "skills/my-opc-os/references/supervisor-5min.md"
+        - "~/.agents/skills/ego-browser/SKILL.md"   # 浏览器唯一通道（ego_doctor → ego_run → 收口 keep:false）
+      steps:
+        - 读 config：slug / site / url / platforms / mode / schedule / publish.adapter / authorization / runner / credentials_ref；缺字段写 missing，禁猜值
+        - 发布通道预检：`ego_doctor` 探代次 → 跑 `python3 ~/OPC/scripts/lib/ego_probe.py`（返回 `PAGES=<n>` 才算通道可用）；
+          `adapter=postiz` → 直接 `blocked(adapter_deprecated)`，只列迁移提示（改 `ego_browser`），不发布
+        - 渠道可达性：逐 platform 一条 {reachable, logged_in, reason}；用 ego 打开该渠道后台判断登录态（只读，不发）
+        - 凭证缺项逐条进 `missing_credentials[]`，只写缺失项名与申请入口，不输出任何密钥值 / Cookie
+        - authorization.daily_social_publish !== true → blocked_tickets_and_stop
+      produce: [status_json_skeleton, artifacts/preflight.json]
+      hard: authorization.daily_social_publish 不为 true 即 blocked_tickets_and_stop（只产缺失项清单，禁外发）；预检只判「配没配」，禁输出密钥 / Cookie / 登录态原文。
+
+    - id: SD_S1_CONTENT
+      title: 当日选题与文案 / 配图 / 封面
+      kind: step
+      role: R7_content
+      skills: [social-domain, copywriter]
+      depends_on: [SD_S0_PREFLIGHT]
+      action: compose_daily_social_content
+      read:
+        - "{site_playbook}"
+        - "{local_path}/opc/playbooks/brand-visual-apple.md"   # 站级 brand-visual playbook（存在才读，缺失记 missing）
+        - "{local_path}/opc/site-persona.md"
+      steps:
+        - 当日主线选题 1 条（跨渠道复用，按平台改长度/形态/话题标签，禁同题拆多条灌量）
+        - 文案按平台约束；配图/封面按站级 brand-visual playbook（汉服为 brand-visual-apple.md）
+        - 生图/素材通道不可用 → 写 blocked + reason，不用抠图拼贴或未换人素材凑数
+      produce: [artifacts/daily-content.json, artifacts/media/]
+      hard: 每条内容带选题依据与素材来源；生图或素材通道不可用时写 blocked 明因，禁用劣质替代素材凑数。
+
+    - id: SD_S2_PUBLISH
+      title: 按渠道发布（ego 直接操作官方渠道）
+      kind: step
+      role: R_social_publish
+      skills: [ego-browser]
+      depends_on: [SD_S1_CONTENT]
+      action: publish_per_channel_via_ego
+      adapter: from_config_publish_adapter
+      branch:
+        ego_browser: ego_official_channels       # ego 打开该渠道后台/上传页，逐个发布或排期
+        site_playbook: ego_with_site_channel_spec # 站级 playbook 只定内容规范/渠道清单，动作仍由 ego 做
+      steps:
+        - 一个目标一个 taskSpace：`ego_doctor` → `ego_recall`（已知渠道站点）→ `ego_run`（一段脚本完成「打开→上传→填文案→提交」）
+        - 同站复用页（`openOrReuseTab`），禁循环 `newPage()`；单任务并发页 ≤3
+        - 逐渠道尝试发布，每渠道一条 {platform, identity, attempt, status, reason}
+        - 站级 playbook 有状态字面时以其为准（汉服 §2.4：已公开 / 已提交审核 / 未发布+原因 / 待开通 / 待用户操作）
+        - 一渠道失败不停其他渠道（故障隔离）；需 CAPTCHA / 条款 / 付费 → 该渠道记「待用户操作」，不代登录、不填密码
+        - '收尾必须 `await completeTaskSpace(<space>, { keep: false })`（CLI 路径 `task.finish({ keep: [] })`）后才算本步结束'
+      produce: [artifacts/publish-attempts.json]
+      hard: 失败渠道逐条写 reason，禁把草稿、排期、待审核写成「已发布」；禁用未授权账号或其他品牌身份发布；标签页不收口 = 本步未完成。
+
+    - id: SD_S3_VERIFY
+      title: 逐渠道公开页核验
+      kind: step
+      role: R2_verify
+      skills: [verifying]
+      depends_on: [SD_S2_PUBLISH]
+      action: verify_public_channels
+      steps:
+        - 逐渠道打开公开页：HTTP 200 + 内容可见 + 账号归属为本站官方身份
+        - 未发布/待用户操作的渠道不伪造 URL，写 url="" + reason
+        - 落盘 `channel-status.json`（运行级汇总：run_complete / channels / blocked 见 `status.json`）
+      produce: [channel-status.json]
+      hard: 每条 `channel-status` 必须带 url + checked_at + status；URL 打不开或账号归属不符即判该渠道未通过，禁以「应该发了」代替核验。
+
+    - id: SD_S4_SUPERVISE
+      title: 5min 监督与证据门禁
+      kind: step
+      role: R_supervisor
+      depends_on: [SD_S3_VERIFY]
+      action: supervise_social_run
+      cadence_minutes: 5
+      policy: supervisor-5min.md
+      probe:
+        - 每条「已公开」渠道复开公开页（抽 ≥1 条）
+        - 有据改站/改文案才允许动站，且必须引用本轮 evidence
+      produce: [supervise/*.md, evidence/evidence_gate.json]
+      gate_values: [pass, fail]
+      hard: 无证据不得 sign pass；禁无依据改站，改站动作只走 R_obc_pm 交接。
+
+    - id: SD_S5_CLOSE
+      title: 收口（trace / 报告 / OBC 验收）
+      kind: stage
+      children:
+        - id: SD_S5_TRACE
+          role: OPC
+          action: write_invocation_trace
+          produce: [02_invocation_trace.json]
+          hard: 每个角色必须有真实 subagent_id；缺失本轮作废
+
+        - id: SD_S5_REPORT
+          role: OPC
+          action: write_social_report
+          policy: [report-money-front.md, dataflow-contract.md]
+          input: [channel-status.json, artifacts/publish-attempts.json, artifacts/preflight.json]
+          produce: [99_daily-social-report.md, status.json(run_complete=true)]
+          copy_to: "{report}"
+          hard: 报告必含逐渠道发布结果与核验结果、缺凭证清单、blocked 原因；禁编造发布与链接
+
+        - id: SD_S5_ACCEPT
+          role: R_obc_pm
+          skills: [obc-project-manager]
+          action: obc_accept
+          depends_on: [SD_S5_REPORT]
+          accept_when: "每条目标渠道都有 已公开+URL / 或 blocked 明因；channel-status.json 与 status.json 一致"
+          produce: [obc_accept]
+          pass_status: closed
+          fail_status: open
+
+report_contract:
+  sections: [Money, Channels_published, Channel_verify, Missing_credentials, Blocked]
+  money_front: true
+  no_fabricated_publish: true
+  authorization_gate: "只有 config.authorization.daily_social_publish === true 才外发；否则只产缺失项清单"
+  run_status: "{run_dir}/status.json（run_complete / channels / blocked）"
+  channel_status: "{run_dir}/channel-status.json（逐渠道 status/url/reason/checked_at）"
+  legacy_dir_compat: "存在 hanfu-daily-social-<yyyymmdd> 则复用该目录，不另开 daily-social-<yyyymmdd>"
+  publish_adapter: "config.publish.adapter ∈ [ego_browser, site_playbook]；postiz 判 deprecated；缺失或预检 FAIL → 只产缺失项清单"
+  invocation_trace: "{run_dir}/02_invocation_trace.json 每角色必须有 subagent_id"
+  browser_channel: "ego lite 唯一：ego_doctor → ego_recall → ego_run → completeTaskSpace(keep:false)；禁 puppeteer/Playwright/headless、禁抢焦点、禁读 Cookie/凭据"
+  tab_closeout: "每个 ego taskSpace 用毕必须 keep:false 收口（CLI task.finish({ keep: [] })）；不收 = 标签页泄漏，本步未完成"
+  stop_the_line: "生图通道或平台凭证缺失 → 该渠道 blocked，禁发替代劣质内容"

@@ -1151,8 +1151,8 @@ private function assert_Cache_testMultiLevelCacheHitL0(): void
     $path = '/test/template.phtml';
     $content = 'template content';
     $compiled = 'compiled content';
-    // 预填充 L0
-    $hash = hash('xxh3', $content);
+    // 预填充 L0（键必须与 MultiLevelCache::contentHash() 一致）
+    $hash = hash('xxh3', \Weline\Framework\View\Taglib::COMPILER_GENERATION . "\0" . $path . "\0" . $content);
     $l0->set($path, $hash, $compiled);
     // 应该命中 L0
     $result = $cache->getByPath($path, $content);

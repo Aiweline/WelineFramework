@@ -727,6 +727,11 @@ class ProductStorefrontQueryProvider implements QueryProviderInterface
             $slim[] = [
                 'product_id' => (int)($offer['product_id'] ?? 0),
                 'offer_id' => (int)($offer['offer_id'] ?? 0),
+                // 加购契约必需：卡片 ATC 按钮以 global_offer_uuid 定位 offer，
+                // 缺了它 projectFromOffers 只渲染「查看详情」，软列表永远无法加购。
+                'global_offer_uuid' => trim((string)($offer['global_offer_uuid'] ?? '')),
+                'provider_code' => trim((string)($offer['provider_code'] ?? 'product')) ?: 'product',
+                'needs_selection' => !empty($offer['needs_selection']),
                 'name' => (string)($offer['name'] ?? ''),
                 'sku' => (string)($offer['sku'] ?? ''),
                 'slug' => (string)($offer['slug'] ?? ''),

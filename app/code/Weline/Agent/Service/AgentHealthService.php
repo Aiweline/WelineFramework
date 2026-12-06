@@ -105,6 +105,13 @@ class AgentHealthService
                 $task->setData(AgentTask::schema_fields_ERROR, 'stale queued task reaped: queue consumer lost');
                 $task->setData(AgentTask::schema_fields_FINISHED_TIME, time());
                 $task->save();
+                // BUG-130：收割旁路 finishTask，mention 账/系统回流须显式同步——
+                // 否则任务终态而 mention 永驻 queued 假活（mention#71 实测）。
+                try {
+                    ObjectManager::getInstance(TeamDispatchService::class)
+                        ->writebackTerminal($task, $taskId, AgentTask::STATUS_FAILED, 'stale queued task reaped: queue consumer lost');
+                } catch (\Throwable) {
+                }
                 $reaped++;
             } catch (\Throwable) {
             }
@@ -225,7 +232,17 @@ class AgentHealthService
                     ], true)) {
                     continue;
                 }
-                $nodeRun->setData(AgentFlowNodeRun::schema_fields_STATUS, AgentFlowNodeRun::STATUS_FAILED);
+                // BUG-71：run 以 cancelled 收尾的悬空节点记 CANCELLED 而非 FAILED；
+                // 收割结算必须写 error 说明——30 行裸空 error 的「幽灵失败」就是这么来的
+                $cancelledRun = $runStatus === AgentFlowRun::STATUS_CANCELLED;
+                $nodeRun->setData(
+                    AgentFlowNodeRun::schema_fields_STATUS,
+                    $cancelledRun ? AgentFlowNodeRun::STATUS_CANCELLED : AgentFlowNodeRun::STATUS_FAILED
+                );
+                $nodeRun->setData(
+                    AgentFlowNodeRun::schema_fields_ERROR,
+                    $cancelledRun ? '协作停止（运行被取消），节点悬空收割' : '执行进程终止（收割器结算），节点未完成'
+                );
                 $nodeRun->setData(AgentFlowNodeRun::schema_fields_FINISHED_TIME, time());
                 $nodeRun->save();
                 $reaped++;
@@ -312,16 +329,18 @@ class AgentHealthService
     {
         $disabled = 0;
         try {
+            // scope=node（ref_id '{flow_id}:{node_key}'）与 scope=flow（ref_id 裸 flow_id，
+            // 2026-12-05 流程韧性新增）共用同一回收链——非 active 流程的巡检全部休眠
             $patrolRows = (clone ObjectManager::getInstance(AgentPatrol::class))
                 ->reset()->clearQuery()
-                ->where(AgentPatrol::schema_fields_SCOPE, AgentPatrol::SCOPE_NODE)
+                ->where(AgentPatrol::schema_fields_SCOPE, [AgentPatrol::SCOPE_NODE, AgentPatrol::SCOPE_FLOW], 'IN')
                 ->where(AgentPatrol::schema_fields_ENABLED, 'enabled')
                 ->limit(1000)
                 ->select()->fetchArray();
         } catch (\Throwable) {
             return 0;
         }
-        // ref_id '{flow_id}:{node_key}' → 收集涉及的 flow_id，批量取状态
+        // ref_id '{flow_id}:{node_key}' 或裸 '{flow_id}' → 收集涉及的 flow_id，批量取状态
         $flowIds = [];
         $pairs = [];
         foreach ((array)$patrolRows as $row) {
@@ -462,6 +481,15 @@ class AgentHealthService
                 continue;
             }
             if (!$this->hasHealthAlertToday('flow_token_spike', $fid)) {
+                // BUG-316（2026-12-03 R194）：慢性高耗流程的告警噪声抑制——
+                // 生产型流程（flow #49/#69 每日定时跑，1h 消耗稳定在 50-60 万）天天撞
+                // 50 万静态阈值，8 天 6 警/5 天 4 警全零行动纯噪声，告警疲劳训练脱敏。
+                // 判定升维：该流程近 7 天已告警 ≥3 个自然日（=体量慢性常态）且本次消耗
+                // 未超历史告警最大值的 2 倍（=无真实尖峰升级），则静默跳过；
+                // 2 倍升级线保证真尖峰（失控循环/异常放大）仍可穿透告警。
+                if ($this->isChronicFlowBurn($fid, $tokens)) {
+                    continue;
+                }
                 $projectId = $this->projectIdOfFlow($fid);
                 $ledger->track('monitor_alert', [
                     'project_id' => $projectId,
@@ -639,6 +667,12 @@ class AgentHealthService
                         $task->setData(AgentTask::schema_fields_STATUS, AgentTask::STATUS_CANCELLED);
                         $task->setData(AgentTask::schema_fields_FINISHED_TIME, time());
                         $task->save();
+                        // BUG-130：级联取消旁路 finishTask，mention/回流同步
+                        try {
+                            ObjectManager::getInstance(TeamDispatchService::class)
+                                ->writebackTerminal($task, $tid, AgentTask::STATUS_CANCELLED, 'flow run terminated: queued task cascade cancelled');
+                        } catch (\Throwable) {
+                        }
                     }
                 } catch (\Throwable) {
                 }
@@ -665,6 +699,58 @@ class AgentHealthService
                 $data = is_string($payload) ? (json_decode($payload, true) ?: []) : (array)$payload;
                 if (($data['alert_type'] ?? '') === $alertType
                     && (int)($data['flow_id'] ?? 0) === $flowId) {
+                    return true;
+                }
+            }
+        } catch (\Throwable) {
+        }
+        return false;
+    }
+
+    /**
+     * 慢性高耗流程判定（BUG-316）：近 7 天 flow_token_spike 告警 ≥3 个自然日
+     * 且本次 1h 消耗未超「最近 3 次告警 tokens_1h 中位数」的 2 倍 → 视为常态体量噪声，抑制告警。
+     * 基线设计两易其稿的实证教训（flow #49 历史双峰：早期 2.1-2.5M 大烧日 vs 近期 500-590k 常态）：
+     * ①max 基线被大烧日绑架永久钝化；②全窗中位数在偶数双峰样本下落到上半区（2138k）同样钝化。
+     * 「最近 3 次」让基线跟随时代演进（旧大烧日自动滑出窗口），中位耐单点尖峰污染，
+     * 真尖峰（≥2 倍近期常态）仍可穿透。
+     */
+    private function isChronicFlowBurn(int $flowId, int $tokens): bool
+    {
+        try {
+            $rows = (clone ObjectManager::getInstance(AgentTrajectory::class))
+                ->reset()->clearQuery()
+                ->where(AgentTrajectory::schema_fields_KIND, 'monitor_alert')
+                ->where(AgentTrajectory::schema_fields_CREATED_TIME, time() - 7 * 86400, '>=')
+                ->limit(500)
+                ->select()->fetchArray();
+            $days = [];
+            $samples = []; // [created_time, tokens_1h]
+            foreach ((array)$rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $payload = $row[AgentTrajectory::schema_fields_PAYLOAD_JSON] ?? '';
+                $data = is_string($payload) ? (json_decode($payload, true) ?: []) : (array)$payload;
+                if (($data['alert_type'] ?? '') !== 'flow_token_spike'
+                    || (int)($data['flow_id'] ?? 0) !== $flowId) {
+                    continue;
+                }
+                $ts = (int)($row[AgentTrajectory::schema_fields_CREATED_TIME] ?? 0);
+                $sample = (int)($data['tokens_1h'] ?? 0);
+                if ($sample <= 0) {
+                    continue;
+                }
+                $days[date('Y-m-d', $ts)] = true;
+                $samples[] = [$ts, $sample];
+            }
+            if (count($days) >= 3 && count($samples) >= 3) {
+                // 最近 3 次告警（时间倒序）取 tokens 中位
+                usort($samples, static fn($a, $b) => $b[0] <=> $a[0]);
+                $recent = array_slice(array_column($samples, 1), 0, 3);
+                sort($recent);
+                $median = $recent[1];
+                if ($median > 0 && $tokens < $median * 2) {
                     return true;
                 }
             }

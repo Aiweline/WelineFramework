@@ -1,6 +1,6 @@
 ﻿"Weline Social 查询器不支持的操作：%{1}","Unsupported Weline Social queryer operation: %{1}"
 融媒体管理查询,"Social media management query"
-"提供 Weline_Social 平台、账户、AI 创意、发布批次与日更自动运营操作。","提供 Weline_Social 平台、账户、AI 创意、发布批次与日更自动运营操作。"
+"提供 Weline_Social 平台、账户、AI 创意、发布批次与日更自动运营操作。","Provides operations for the Weline_Social platform, accounts, AI creative content, publishing batches, and daily auto-operations."
 列出平台注册表。,"List platform registry."
 获取单个平台定义。,"Get one platform definition."
 列出已连接账户。,"List connected accounts."
@@ -23,41 +23,34 @@
 生成融媒体创意。,"Generate social creative."
 创建一键多平台发布批次。,"Create one-click multi-platform publish batch."
 获取发布批次状态。,"Get publish batch status."
-"读取站点日更自动运营计划（缺省 enabled=0）。","读取站点日更自动运营计划（缺省 enabled=0）。"
-保存站点日更自动运营计划（只写计划表，不触发外发）。,保存站点日更自动运营计划（只写计划表，不触发外发）。
-列出可用于图片/视频生成的有效模型与默认文字模型。,列出可用于图片/视频生成的有效模型与默认文字模型。
-列出浏览器扩展待发任务。,列出浏览器扩展待发任务。
-列出待人工审片的草稿。,列出待人工审片的草稿。
-"读取日更运行状态与 needs_user 阻塞项。","读取日更运行状态与 needs_user 阻塞项。"
-审片通过并按通道路由发布草稿。,审片通过并按通道路由发布草稿。
-驳回审片并记录重生成次数。,驳回审片并记录重生成次数。
-"生成浏览器扩展一次性授权码（5 分钟有效）。","生成浏览器扩展一次性授权码（5 分钟有效）。"
+"读取站点日更自动运营计划（缺省 enabled=0）。","Read the site's daily auto-operations plan (enabled=0 by default)."
+保存站点日更自动运营计划（只写计划表，不触发外发）。,"Save the site's daily auto-operations plan (writes to the plan table only, no outbound sending)."
+列出可用于图片/视频生成的有效模型与默认文字模型。,"List available models for image/video generation and the default text model."
+列出浏览器扩展待发任务。,"List pending tasks for the browser extension."
+列出待人工审片的草稿。,"List drafts pending manual review."
+"读取日更运行状态与 needs_user 阻塞项。","Read daily update run status and needs_user blocking items."
+审片通过并按通道路由发布草稿。,"After review approval, publish the draft routed by channel."
+驳回审片并记录重生成次数。,"Reject the review and record the regeneration count."
+"生成浏览器扩展一次性授权码（5 分钟有效）。","Generate a one-time authorization code for the browser extension (valid for 5 minutes)."
 获取当前网站范围的社媒注册专用邮箱状态。,"Get social registration mailbox status for the current website scope."
 一键开通当前网站范围的社媒注册专用邮箱。,"One-click provision a social registration mailbox for the current website scope."
 重置当前网站范围社媒专用邮箱密码并返回一次明文。,"Reset the social mailbox password for the current website scope and return the plaintext once."
-"开通（若缺）社媒邮箱并向本站 contact 发探测信，确认能收到后再允许注册平台。","开通（若缺）社媒邮箱并向本站 contact 发探测信，确认能收到后再允许注册平台。"
-获取当前站点范围的社媒专用手机号。,获取当前站点范围的社媒专用手机号。
-保存当前站点范围的社媒专用手机号（一站一号，换号须全站社媒同步）。,保存当前站点范围的社媒专用手机号（一站一号，换号须全站社媒同步）。
+"开通（若缺）社媒邮箱并向本站 contact 发探测信，确认能收到后再允许注册平台。","Enable (if missing) the social media email and send a test email to this site's contact. Allow platform registration only after confirming receipt."
+获取当前站点范围的社媒专用手机号。,"Get the social-media-specific phone number for the current site scope."
+保存当前站点范围的社媒专用手机号（一站一号，换号须全站社媒同步）。,"Save the site-wide phone number dedicated to social media (one number per site; changing it requires syncing across all site social media)."
 未知社媒平台：%{1},"Unknown social platform: %{1}"
-缺少网站编号，不能猜测融媒体平台。,缺少网站编号，不能猜测融媒体平台。
-读取该站融媒体账户失败。,读取该站融媒体账户失败。
-该站融媒体还没有绑定默认社媒账户。,该站融媒体还没有绑定默认社媒账户。
-已读取该站融媒体默认账户。,已读取该站融媒体默认账户。
-社媒运营智能体,社媒运营智能体
-"根据 Ops 会话创建社媒创意草稿；公开外发须 Ops 审批。","根据 Ops 会话创建社媒创意草稿；公开外发须 Ops 审批。"
-运营社媒草稿,运营社媒草稿
-该站融媒体还没有可发布的社媒账户。,该站融媒体还没有可发布的社媒账户。
-社媒草稿已创建,社媒草稿已创建
-没有可对接的融媒体平台。,没有可对接的融媒体平台。
+缺少网站编号，不能猜测融媒体平台。,"Missing website number; cannot infer the media platform."
+读取该站融媒体账户失败。,"Failed to read the site's media account."
+该站融媒体还没有绑定默认社媒账户。,"The site's media hub has no default social media account bound yet."
+已读取该站融媒体默认账户。,"Read this site's fusion media default account."
+社媒运营智能体,"Social media operations agent"
+"根据 Ops 会话创建社媒创意草稿；公开外发须 Ops 审批。","Create a social media creative draft from the Ops session; public outbound sending requires Ops approval."
+运营社媒草稿,"Social media operations draft"
+该站融媒体还没有可发布的社媒账户。,"No publishable social media accounts in this site's converged media yet."
+社媒草稿已创建,"Social media draft created"
+没有可对接的融媒体平台。,"No converged media platforms available to connect."
 可发布,Publishable
-未开放发布,未开放发布
-社媒连接,社媒连接
-社媒账户,"Social Accounts"
-连接社媒账号,连接社媒账号
-尚未检测到已绑定社媒账户,尚未检测到已绑定社媒账户
-已有站点社媒绑定,已有站点社媒绑定
-请到社媒模块完成账户绑定,请到社媒模块完成账户绑定
-无法读取社媒绑定状态,无法读取社媒绑定状态
+未开放发布,"Publishing not available"
 社媒平台,"Social platform"
 "已检测到社媒平台运营 App 凭据。","Social platform ops App credentials detected."
 "发帖/授权用的各平台 App 凭据，与顾客登录凭据分开。","Per-platform App credentials for posting/auth, separate from customer login credentials."
@@ -155,7 +148,7 @@
 "缺少 WhatsApp 发布凭据或收件人。","Missing WhatsApp publishing credentials or recipients."
 "WhatsApp 发送失败。","WhatsApp sending failed."
 "WhatsApp 消息已发送。","WhatsApp message sent."
-浏览器扩展,浏览器扩展
+浏览器扩展,"Browser extension"
 "浏览器 fake 模式一键发布验证","Browser fake mode one-click publish verification"
 暂无站点，无法验证站点社媒账户关系。,"No website is available, so the website-social account relation cannot be verified."
 "Fake 浏览器发布草稿","Fake browser publish draft"
@@ -176,6 +169,7 @@ share,share
 查看融媒体管理,"View integrated media management"
 grid,grid
 查看融媒体管理页面,"View Fusion Media Management Page"
+社媒账户,"Social Accounts"
 暂无社媒账户,"No social media accounts available."
 请先保存网站，再管理本站社媒账户与发布。,"Save the website first, then manage this site's social accounts and publishing."
 "Weline_Social Fake 模式","Weline_Social Fake Mode"
@@ -212,34 +206,34 @@ grid,grid
 未选择范围,"No range selected"
 社媒邮箱,"Social mailbox"
 选择站点范围后显示,"Shown after selecting a website scope"
-社媒手机号,社媒手机号
+社媒手机号,"Social media phone number"
 配置社媒手机号,"Configure social media phone"
-关闭,关闭
+关闭,Close
 手机号,"Phone number"
 运营商,Carrier
 备注,Note
-保存,保存
-取消,取消
+保存,Save
+取消,Cancel
 暂无可配置范围，无法按范围配置社媒账户。,"There is currently no configuration range, and social media accounts cannot be configured by range."
 范围已由网站编辑锁定，如需切换站点请返回网站列表另开编辑。,"Scope is locked by website editor. Open another website from the list to switch sites."
 平台库,"Platform Library"
 账户管理,"Account Management"
 范围社媒,"Scope social media"
 "AI 创意","AI Creative"
-审片,审片
+审片,Review
 一键发布,"One-click Publish"
 发布记录,"Publish Records"
-日更计划,日更计划
-扩展发布,扩展发布
+日更计划,"Daily update plan"
+扩展发布,"Publish extension"
 "内置平台与扩展平台统一进入 Provider 注册表，图标由平台 code 自动解析为 SVG。","Built-in and extension platforms are unified in the Provider registry. Icons resolve automatically from platform code as SVG."
 搜索平台,"Search platforms"
 搜索平台名称、编码、状态或授权方式,"Search by name, code, status, or auth mode"
 "运行 fake 浏览器验证","Run fake browser smoke"
-用社媒邮箱注册,用社媒邮箱注册
+用社媒邮箱注册,"Register with a social media email"
 添加到当前范围,"Add to current scope"
 未找到匹配平台，请调整关键词。,"No matching platforms. Try another keyword."
 账户列表,"Account List"
-新增账户,新增账户
+新增账户,"Add account"
 展示,Display
 发布,Publish
 检测,Test
@@ -283,13 +277,13 @@ grid,grid
 生成创意草稿,"Generate Creative Draft"
 最近草稿,"Recent Drafts"
 暂无创意草稿。,"No creative drafts."
-"视频默认人工审片：通过后才生成发布任务，驳回会重新生成（最多 2 次）；人审同时确认配乐许可三件套。","视频默认人工审片：通过后才生成发布任务，驳回会重新生成（最多 2 次）；人审同时确认配乐许可三件套。"
-不审不发,不审不发
-暂无待审视频。,暂无待审视频。
-配乐许可：%{1},配乐许可：%{1}
-配乐许可：未确认（不可发布）,配乐许可：未确认（不可发布）
-通过,通过
-驳回,驳回
+"视频默认人工审片：通过后才生成发布任务，驳回会重新生成（最多 2 次）；人审同时确认配乐许可三件套。","Videos default to manual review: publishing tasks are generated only after approval; rejections trigger regeneration (up to 2 times). Manual review also confirms the three soundtrack licensing documents."
+不审不发,"No review, no publish"
+暂无待审视频。,"No videos pending review."
+配乐许可：%{1},"Soundtrack license: %{1}"
+配乐许可：未确认（不可发布）,"Music license: unconfirmed (cannot publish)"
+通过,Passed
+驳回,Reject
 "草稿 ID","Draft ID"
 发布范围,"Release scope"
 全部站发布,"Publish all websites"
@@ -298,63 +292,63 @@ grid,grid
 创建发布批次,"Create Publish Batch"
 默认按当前范围配置的社媒账户发布内容。,"By default, content is published according to the social media account configured in the current scope."
 暂无发布批次。,"No publish batches."
-批次,批次
-状态,状态
-成功/总数,成功/总数
-内容类型,内容类型
-通道,通道
-远端链接,远端链接
-每站一份计划，默认关闭；开启后按站点时段自动取题与生成内容，未勾选的平台只出草稿。,每站一份计划，默认关闭；开启后按站点时段自动取题与生成内容，未勾选的平台只出草稿。
-默认关闭,默认关闭
-默认关闭：必须手动勾选「开启日更自动运营」并保存，系统才会在计划时段工作。,默认关闭：必须手动勾选「开启日更自动运营」并保存，系统才会在计划时段工作。
-开启日更自动运营（默认关闭）,开启日更自动运营（默认关闭）
-每日时段,每日时段
-逗号或空格分隔，按站点时区执行。,逗号或空格分隔，按站点时区执行。
-站内选题条数,站内选题条数
-站外选题条数,站外选题条数
-每天生成数量,每天生成数量
-"1-20 条，按当日剩余额度分摊到各时段。","1-20 条，按当日剩余额度分摊到各时段。"
-媒体类型（至少选一种）,媒体类型（至少选一种）
-文字,文字
-图片,图片
-视频,视频
-文字使用系统默认模型,文字使用系统默认模型
-图片模型,图片模型
-搜索图片模型...,搜索图片模型...
-可用图片模型：加载中…,可用图片模型：加载中…
-视频模型,视频模型
-搜索视频模型...,搜索视频模型...
-可用视频模型：加载中…,可用视频模型：加载中…
-视频来源,视频来源
-"图片序列（ffmpeg 合成）","图片序列（ffmpeg 合成）"
-"AI 视频模型","AI 视频模型"
-无视频模型时只能使用图片序列。,无视频模型时只能使用图片序列。
-自动发布平台（未勾选只出草稿）,自动发布平台（未勾选只出草稿）
-视频先审片再发布（不审不发）,视频先审片再发布（不审不发）
-发布模式,发布模式
-自动发布,自动发布
-只出草稿,只出草稿
-保存日更计划,保存日更计划
-"扩展运行在您自己的浏览器里，用您自己的登录态发布；Weline 只下发内容与配方，不接收、不存储密码或 Cookie。","扩展运行在您自己的浏览器里，用您自己的登录态发布；Weline 只下发内容与配方，不接收、不存储密码或 Cookie。"
-不存凭据,不存凭据
-扩展包,扩展包
-"下载扩展 ZIP","下载扩展 ZIP"
-待发数量,待发数量
-设备在线状态,设备在线状态
-等待扩展上报（占位）,等待扩展上报（占位）
-未命名设备,未命名设备
-在线,在线
-离线,离线
-"一次性授权码（5 分钟）","一次性授权码（5 分钟）"
-"点击「生成授权码」后显示，5 分钟内有效","点击「生成授权码」后显示，5 分钟内有效"
-"生成授权码（5 分钟）","生成授权码（5 分钟）"
-复制,复制
-"授权码只显示一次；生成后 5 分钟内到扩展选项页粘贴。","授权码只显示一次；生成后 5 分钟内到扩展选项页粘贴。"
-"用户打开页面或扩展在线后会自动排空待发队列；不在线只累计，不判失败，超过 24 小时转为 stale 并计入运行状态。","用户打开页面或扩展在线后会自动排空待发队列；不在线只累计，不判失败，超过 24 小时转为 stale 并计入运行状态。"
-驳回审片,驳回审片
-驳回原因,驳回原因
-说明需要重生成的原因,说明需要重生成的原因
-确认驳回,确认驳回
+批次,Batch
+状态,Status
+成功/总数,Successes/total
+内容类型,"Content Type"
+通道,Channel
+远端链接,"Remote link"
+每站一份计划，默认关闭；开启后按站点时段自动取题与生成内容，未勾选的平台只出草稿。,"One plan per site, off by default; when enabled, topics are fetched and content generated automatically per site schedule. Unchecked platforms produce drafts only."
+默认关闭,"Off by default"
+默认关闭：必须手动勾选「开启日更自动运营」并保存，系统才会在计划时段工作。,"Disabled by default: you must check ""Enable daily auto-operations"" and save before the system works during scheduled periods."
+开启日更自动运营（默认关闭）,"Enable daily auto-operations (disabled by default)"
+每日时段,"Daily time slots"
+逗号或空格分隔，按站点时区执行。,"Comma- or space-separated; runs according to the site timezone."
+站内选题条数,"Number of On-site Topics"
+站外选题条数,"Number of Off-site Topics"
+每天生成数量,"Daily generation count"
+"1-20 条，按当日剩余额度分摊到各时段。","1–20 entries, allocated across time slots based on the day's remaining quota."
+媒体类型（至少选一种）,"Media type (select at least one)"
+文字,Text
+图片,Image
+视频,Video
+文字使用系统默认模型,"Text uses the system default model"
+图片模型,"Image Model"
+搜索图片模型...,"Searching for image models..."
+可用图片模型：加载中…,"Available image models: loading…"
+视频模型,"Video model"
+搜索视频模型...,"Search video model..."
+可用视频模型：加载中…,"Available video models: loading…"
+视频来源,"Video source"
+"图片序列（ffmpeg 合成）","Image sequence (ffmpeg composition)"
+"AI 视频模型","AI video model"
+无视频模型时只能使用图片序列。,"When no video model is available, only image sequences can be used."
+自动发布平台（未勾选只出草稿）,"Auto-publish platform (unchecked publishes drafts only)"
+视频先审片再发布（不审不发）,"Videos require review before publishing (no publish without review)"
+发布模式,"Publish mode"
+自动发布,"Auto publish"
+只出草稿,"Draft output only"
+保存日更计划,"Save daily update plan"
+"扩展运行在您自己的浏览器里，用您自己的登录态发布；Weline 只下发内容与配方，不接收、不存储密码或 Cookie。","The extension runs in your own browser and publishes with your own login session; Weline only delivers content and recipes, and never receives or stores passwords or cookies."
+不存凭据,"No credentials stored"
+扩展包,"Extension package"
+"下载扩展 ZIP","Download extension ZIP"
+待发数量,"Pending shipment quantity"
+设备在线状态,"Device online status"
+等待扩展上报（占位）,"Waiting for extension to report (placeholder)"
+未命名设备,"Unnamed device"
+在线,Online
+离线,Offline
+"一次性授权码（5 分钟）","One-time authorization code (5 minutes)"
+"点击「生成授权码」后显示，5 分钟内有效","Displayed after clicking ""Generate Authorization Code"", valid for 5 minutes"
+"生成授权码（5 分钟）","Generate Authorization Code (5 minutes)"
+复制,Copy
+"授权码只显示一次；生成后 5 分钟内到扩展选项页粘贴。","The authorization code is shown only once; paste it on the extension options page within 5 minutes of generating it."
+"用户打开页面或扩展在线后会自动排空待发队列；不在线只累计，不判失败，超过 24 小时转为 stale 并计入运行状态。","The pending queue drains automatically once the user opens the page or the extension comes online; while offline, tasks only accumulate and are not marked failed; after 24 hours they become stale and count toward runtime status."
+驳回审片,"Reject review"
+驳回原因,"Rejection reason"
+说明需要重生成的原因,"Explain why regeneration is needed"
+确认驳回,"Confirm rejection"
 扩展与平台族,"Extensions and Platform Families"
 编辑账户,"Edit account"
 后台查询接口尚未就绪。,"Backend query API is not ready."
@@ -391,8 +385,8 @@ grid,grid
 本站企业邮箱未就绪,"Site enterprise mail not ready"
 企业邮箱模块未启用,"Enterprise mail module disabled"
 注册平台时可用此邮箱，方便统一管理。,"Use this mailbox when registering on platforms for easier management."
-已复制社媒邮箱并打开注册页。若页面没有自动填入，请粘贴。,已复制社媒邮箱并打开注册页。若页面没有自动填入，请粘贴。
-已复制社媒邮箱。该平台没有公开注册页，请自行注册并粘贴。,已复制社媒邮箱。该平台没有公开注册页，请自行注册并粘贴。
+已复制社媒邮箱并打开注册页。若页面没有自动填入，请粘贴。,"Social media email copied and registration page opened. If the page was not filled in automatically, please paste it."
+已复制社媒邮箱。该平台没有公开注册页，请自行注册并粘贴。,"Social media email copied. This platform has no public registration page; please sign up separately and paste it."
 官方凭据指南,"Official credentials guide"
 通用步骤,"General steps"
 顶部选好范围类型、站点范围、二级范围。,"Select scope type, website scope, and secondary scope at the top."
@@ -408,39 +402,39 @@ grid,grid
 账户凭据字段,"Account credential fields"
 发布能力,"Publishing capability"
 官方文档,"Official documentation"
-已开启,已开启
-暂无支持视频生成的模型,暂无支持视频生成的模型
-暂无支持图片生成的模型,暂无支持图片生成的模型
-请选择受支持的模型,请选择受支持的模型
-使用默认模型,使用默认模型
-可用图片模型：,可用图片模型：
-个,个
-可用视频模型：,可用视频模型：
-"，ai_video 不可用","，ai_video 不可用"
-文字使用系统默认模型：,文字使用系统默认模型：
-暂无运行记录。,暂无运行记录。
-运行状态：需要人工处理,运行状态：需要人工处理
-运行状态：正常,运行状态：正常
-至少选择一种媒体类型。,至少选择一种媒体类型。
-勾选图片时请先选择图片模型。,勾选图片时请先选择图片模型。
-正在保存日更计划...,正在保存日更计划...
-保存失败,保存失败
-日更计划已保存。,日更计划已保存。
-勾选图片时必须选择可用的图片模型。,勾选图片时必须选择可用的图片模型。
-"使用 AI 视频时必须选择可用的视频模型。","使用 AI 视频时必须选择可用的视频模型。"
-正在处理审片...,正在处理审片...
-审片操作失败,审片操作失败
-审片通过，发布任务已创建。,审片通过，发布任务已创建。
-已驳回，等待重生成。,已驳回，等待重生成。
-驳回原因不能为空。,驳回原因不能为空。
-授权码已过期，请重新生成。,授权码已过期，请重新生成。
-授权码剩余,授权码剩余
-"，生成后 5 分钟内有效。","，生成后 5 分钟内有效。"
-正在生成授权码...,正在生成授权码...
-"未配置 wls.social_extension_secret，无法生成授权码。","未配置 wls.social_extension_secret，无法生成授权码。"
-请先生成授权码。,请先生成授权码。
-授权码已复制，请粘贴到扩展选项页。,授权码已复制，请粘贴到扩展选项页。
-复制失败，请手动选择输入框内容复制。,复制失败，请手动选择输入框内容复制。
+已开启,Enabled
+暂无支持视频生成的模型,"No models that support video generation"
+暂无支持图片生成的模型,"No models that support image generation"
+请选择受支持的模型,"Please select a supported model"
+使用默认模型,"Using the default model"
+可用图片模型：,"Available image models:"
+个,items
+可用视频模型：,"Available video models:"
+"，ai_video 不可用",", ai_video is unavailable"
+文字使用系统默认模型：,"Text uses the system default model:"
+暂无运行记录。,"No run records yet"
+运行状态：需要人工处理,"Running status: Manual attention required"
+运行状态：正常,"Running status: Normal"
+至少选择一种媒体类型。,"Select at least one media type."
+勾选图片时请先选择图片模型。,"Please select an image model before checking images."
+正在保存日更计划...,"Saving daily update plan..."
+保存失败,"Save failed"
+日更计划已保存。,"Daily update plan saved."
+勾选图片时必须选择可用的图片模型。,"A valid image model must be selected when checking images."
+"使用 AI 视频时必须选择可用的视频模型。","A available video model must be selected when using AI video."
+正在处理审片...,"Processing video review..."
+审片操作失败,"Review operation failed"
+审片通过，发布任务已创建。,"Review approved. Publish task created."
+已驳回，等待重生成。,"Rejected, waiting for regeneration."
+驳回原因不能为空。,"Rejection reason is required."
+授权码已过期，请重新生成。,"Authorization code has expired. Please generate a new one."
+授权码剩余,"Authorization code remaining"
+"，生成后 5 分钟内有效。",", valid for 5 minutes after generation."
+正在生成授权码...,"Generating authorization code..."
+"未配置 wls.social_extension_secret，无法生成授权码。","wls.social_extension_secret is not configured; unable to generate the authorization code."
+请先生成授权码。,"Please generate an authorization code first."
+授权码已复制，请粘贴到扩展选项页。,"Authorization code copied. Please paste it into the extension options page."
+复制失败，请手动选择输入框内容复制。,"Copy failed. Please manually select the text in the input box to copy."
 仅展示,"Display only"
 必填,Required
 可选,Optional
@@ -448,35 +442,35 @@ grid,grid
 请选择二级范围,"Select secondary scope"
 请选择平台,"Select a platform"
 请选择授权方式,"Select an auth mode"
-未配置,未配置
+未配置,"Not configured"
 配置,Configure
 正在保存…,Saving...
 社媒手机号已保存。,"Social media phone saved."
-正在检查…,正在检查…
+正在检查…,Checking…
 确认重置社媒邮箱密码？旧密码将立即失效。,"Reset the social mailbox password? The old password will stop working immediately."
 暂时无法加载融媒体管理嵌入页，请稍后重试或打开完整融媒体管理。,"Unable to load the embedded Social admin. Retry later or open full Social Media Management."
 账户添加、范围社媒与一键发布均绑定当前网站范围。,"Account add, scope social, and one-click publish are bound to the current website scope."
 打开完整融媒体管理,"Open full Social Media Management"
 本站融媒体管理,"Site Social Media Management"
-社媒视频合成队列,社媒视频合成队列
-"按 images + audio_path 调用 ffmpeg 合成 9:16 竖版视频，结果写回队列结果。","按 images + audio_path 调用 ffmpeg 合成 9:16 竖版视频，结果写回队列结果。"
-"缺少 job_id。","缺少 job_id。"
-"缺少 images。","缺少 images。"
-"缺少 audio_path。","缺少 audio_path。"
-社媒视频合成完成,社媒视频合成完成
+社媒视频合成队列,"Social media video synthesis queue"
+"按 images + audio_path 调用 ffmpeg 合成 9:16 竖版视频，结果写回队列结果。","Call ffmpeg with images + audio_path to compose a 9:16 vertical video, then write the result back to the queue result."
+"缺少 job_id。","Missing job_id."
+"缺少 images。","Missing images."
+"缺少 audio_path。","Missing audio_path."
+社媒视频合成完成,"Social media video synthesis complete"
 社媒发布队列,"Social publish queue"
 "按 SocialPublishTarget 执行单个平台发布。","Executes one platform publish by SocialPublishTarget."
 "缺少 target_id。","target_id is required."
 社媒发布完成,"Social publish completed"
-社媒日更,社媒日更
-"扩展离线超过 24 小时，待发任务已转为积压。","扩展离线超过 24 小时，待发任务已转为积压。"
-"审片队列积压：%{1} 条待审。","审片队列积压：%{1} 条待审。"
-站点日更,站点日更
+社媒日更,"Social media daily updates"
+"扩展离线超过 24 小时，待发任务已转为积压。","The extension has been offline for over 24 hours; pending tasks have become backlogged."
+"审片队列积压：%{1} 条待审。","Review queue backlog: %{1} items pending review."
+站点日更,"Daily Site Updates"
 "Social platform provider with empty code was skipped: %{1}","Social platform provider with empty code was skipped: %{1}"
 "Duplicate social platform provider code: %{1}","Duplicate social platform provider code: %{1}"
 "Social platform provider load failed: %{1} - %{2}","Social platform provider load failed: %{1} - %{2}"
 "Social platform definition missing %{1}: %{2}","Social platform definition missing %{1}: %{2}"
-站点日更内容,站点日更内容
+站点日更内容,"Daily site content updates"
 创意草稿不存在。,"Creative draft does not exist."
 请选择发布账户，或先为当前范围配置默认社媒账户。,"Please select a publishing account, or configure a default social media account for the current scope first."
 没有可用的发布账户。,"No usable publish accounts."
@@ -511,17 +505,17 @@ grid,grid
 社媒专用邮箱已存在。,"Social mailbox already exists."
 无法解析本站邮局域名。,"Cannot resolve a mail domain for this site."
 社媒注册专用邮箱,"Social registration mailbox"
-开通社媒专用邮箱失败,开通社媒专用邮箱失败
+开通社媒专用邮箱失败,"Failed to enable social media dedicated email"
 社媒专用邮箱已开通。,"Social mailbox provisioned."
 请先开通社媒专用邮箱。,"Provision the social mailbox first."
 "密码至少 8 位。","Password must be at least 8 characters."
-重置密码失败,重置密码失败
+重置密码失败,"Failed to reset password"
 社媒邮箱密码已更新，请立即复制保存。,"Social mailbox password updated. Copy and store it now."
-"本站邮局还没有 contact 邮箱，无法确认社媒邮箱能发信。","本站邮局还没有 contact 邮箱，无法确认社媒邮箱能发信。"
-邮箱读写不可用，无法探测社媒邮箱。,邮箱读写不可用，无法探测社媒邮箱。
-社媒邮箱发信失败,社媒邮箱发信失败
-"社媒邮箱已能发给本站 contact，可以拿去注册平台。","社媒邮箱已能发给本站 contact，可以拿去注册平台。"
-"探测信已发出，但 contact 收件箱里还没有。先不要去平台注册。","探测信已发出，但 contact 收件箱里还没有。先不要去平台注册。"
+"本站邮局还没有 contact 邮箱，无法确认社媒邮箱能发信。","This site's mail server does not yet have a contact mailbox, so it cannot confirm that the social media email can send mail."
+邮箱读写不可用，无法探测社媒邮箱。,"Email read/write unavailable; unable to detect social media email."
+社媒邮箱发信失败,"Social media email sending failed"
+"社媒邮箱已能发给本站 contact，可以拿去注册平台。","The social media email can now send to this site's contact; it can be used to register on the platform."
+"探测信已发出，但 contact 收件箱里还没有。先不要去平台注册。","The test email has been sent, but the contact inbox has not received it yet. Do not register on the platform for now."
 账户名称不能为空。,"Account name is required."
 "启用社媒账户部件时必须填写公开主页 URL。","Public profile URL is required when enabling the social account widget."
 账户不存在或已删除。,"Account does not exist or has been deleted."
@@ -634,10 +628,16 @@ Snapchat,Snapchat
 "仅用于本地 smoke；不访问外部平台","Only for local smoke; does not access external platforms"
 "填任意 Fake Token，或运行 fake 浏览器验证自动创建","Fill in any Fake Token, or run fake browser to verify automatic creation"
 "本地 fake 发布验证","Local fake release verification"
-社媒日更自动运营,社媒日更自动运营
-按站点计划时段执行日更：取题、生成内容、按通道排队；视频按审片开关停在待审。,按站点计划时段执行日更：取题、生成内容、按通道排队；视频按审片开关停在待审。
-未配置（用命令行录入）,未配置（用命令行录入）
-用命令行或后续编辑弹窗录入,用命令行或后续编辑弹窗录入
+社媒日更自动运营,"Social media daily update auto-operations"
+按站点计划时段执行日更：取题、生成内容、按通道排队；视频按审片开关停在待审。,"Daily updates run on each site's scheduled time slots: pick topics, generate content, and queue by channel; videos stay pending review according to the review toggle."
+社媒连接,"Social media connection"
+连接社媒账号,"Connect social media account"
+尚未检测到已绑定社媒账户,"No linked social media accounts detected yet"
+已有站点社媒绑定,"Existing site social media bindings"
+请到社媒模块完成账户绑定,"Please complete account linking in the Social Media module."
+无法读取社媒绑定状态,"Unable to read social media binding status"
+未配置（用命令行录入）,"Not configured (enter via command line)"
+用命令行或后续编辑弹窗录入,"Enter via command line or the subsequent edit dialog"
 "提供 Weline_Social 平台、账户、AI 创意和发布批次操作。","Provides Weline_Social platform, account, AI creative, and publish batch operations."
 搜索范围类型,"Search scope type"
 未找到匹配范围类型,"No matching scope types found"

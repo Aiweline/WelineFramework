@@ -338,13 +338,16 @@ class QueryProviderRegistry implements ProcessSharedInterface
 
     private function logLoadFailure(string $className, string $sourceFile, \Throwable $e): void
     {
-        if (!function_exists('w_log_warning')) {
+        if (!function_exists('w_log_error')) {
             return;
         }
 
-        w_log_warning(
+        // error poziom celowo: warning z kanałem query_provider nie trafia do żadnego
+        // pliku (2026-11-29: ArgumentCountError w compiled_factories po zmianie
+        // konstruktora był niewidoczny, objaw = „未注册的查询器” dla całego providera).
+        w_log_error(
             (string)__('QueryProvider load failed and was skipped: %{1} - %{2}', [$className, $e->getMessage()]),
-            ['class' => $className, 'file' => $sourceFile],
+            ['class' => $className, 'file' => $sourceFile, 'exception' => get_class($e)],
             'query_provider'
         );
     }

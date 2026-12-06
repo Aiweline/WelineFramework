@@ -44,6 +44,18 @@ class Compiler implements \Weline\Framework\Event\ObserverInterface
                     // 清空文件后重新写入，确保没有旧内容残留
                     file_put_contents($path, '', LOCK_EX);
                     file_put_contents($path, $content, LOCK_EX);
+                    // BUG-166（2026-11-30 R79）：编译产出必须即刷 FPC 静态镜像——
+                    // nginx try_files 按路径匹配（query 不参与），镜像不刷新则任何
+                    // ?v= 新 URL 首次取到的仍是旧内容并被 immutable 浏览器缓存永生。
+                    // 实证：agent-team v=-40 编译完成后镜像仍 -38，浏览器全链毒叶。
+                    try {
+                        \Weline\Framework\Http\Fpc\FpcStaticDiskStore::republishFromFileOnAllHosts(
+                            '/Weline/Frontend/view/statics/base/weline.modules.js',
+                            $path
+                        );
+                    } catch (\Throwable) {
+                        // 镜像刷新 best-effort：失败不阻断编译主流程（下次 origin 命中自愈）
+                    }
                     break;
                 default:
             endswitch;

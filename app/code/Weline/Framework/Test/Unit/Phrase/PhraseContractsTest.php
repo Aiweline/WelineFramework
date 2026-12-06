@@ -299,7 +299,8 @@ private function assert_AccW3L1Shed_testWorkerL1BoundsRemainTight(): void
     $parser = (string) \file_get_contents((string) (new \ReflectionClass(Parser::class))->getFileName());
     self::assertMatchesRegularExpression('/WORKER_TRANSLATED_WORD_CACHE_MAX_ITEMS\s*=\s*1024/', $parser);
     self::assertStringContainsString("return \\max(64, \\min(2048, (int)\$configured))", $parser);
-    self::assertSame(1, DictionaryCacheNamespace::heavyLocaleResidentMax());
+    // BUG-204：默认上限 4 是刻意设计——双语站点交替访问下 max=1 每请求互逐全量重载。
+    self::assertSame(4, DictionaryCacheNamespace::heavyLocaleResidentMax());
     self::assertSame(200, MsWriteBudget::WORD_BATCH_MAX_ITEMS);
 }
 
@@ -331,12 +332,9 @@ private function assert_AccW3L1Shed_testPersistentWorkerMissPathForbidsWholeLoca
     $src = (string) \file_get_contents((string) (new \ReflectionClass(Parser::class))->getFileName());
     self::assertStringContainsString('persistent_worker_no_whole_locale_include', $src);
     self::assertStringContainsString('loadLocaleAreaBagsForWorker', $src);
-    self::assertStringContainsString('loadMerged($lang, null, false)', $src);
-    $gatePos = \strpos($src, 'persistent_worker_no_whole_locale_include');
-    $includePos = \strpos($src, '(array)include $words_file');
-    self::assertNotFalse($gatePos);
-    self::assertNotFalse($includePos);
-    self::assertLessThan($includePos, $gatePos);
+    // BUG-253：union 全退役——legacy 整袋直读块必须不存在；loadMerged 不再带三参。
+    self::assertStringNotContainsString('(array)include $words_file', $src);
+    self::assertStringContainsString('loadMerged($lang)', $src);
 }
 
 private function assert_AccW3MsChunk_testMsWriteBudgetFrameMatchesSessionProtocol(): void
@@ -609,16 +607,18 @@ private function assert_DictionaryCollectGate_testAcquireFailsWhenExternalHolder
     $external = fopen($path, 'c+');
     self::assertNotFalse($external);
     self::assertTrue(flock($external, LOCK_EX | LOCK_NB));
+    // pid=1（launchd 恒活）+ 新鲜时间戳：活持有者不得被 stale 回收误杀。
     fwrite($external, json_encode(['pid' => 1, 'scope' => 'external-holder', 'acquired_at' => date('c')]) ?: '{}');
     fflush($external);
     try {
+        $thrown = null;
         try {
-        $this->expectExceptionMessage(DictionaryCollectBusyException::BUSY_MARKER);
-        self::fail('Expected exception was not thrown');
-        } catch (DictionaryCollectBusyException $__e) {
-        self::assertInstanceOf(DictionaryCollectBusyException::class, $__e);
+            DictionaryCollectGate::acquire('Weline_Cart', 0);
+        } catch (DictionaryCollectBusyException $busy) {
+            $thrown = $busy;
         }
-        DictionaryCollectGate::acquire('Weline_Cart', 0);
+        self::assertInstanceOf(DictionaryCollectBusyException::class, $thrown);
+        self::assertStringContainsString(DictionaryCollectBusyException::BUSY_MARKER, (string) $thrown->getMessage());
     } finally {
         @flock($external, LOCK_UN);
         @fclose($external);
@@ -717,8 +717,12 @@ private function assert_GlobalDictionaryModuleBagCache_testSharedKeyStableAndMat
     self::assertSame(3600, GlobalDictionaryModuleBagCache::SHARED_TTL_SECONDS);
     $parserSource = \file_get_contents((string) (new \ReflectionClass(Parser::class))->getFileName());
     self::assertIsString($parserSource);
-    self::assertStringContainsString('GlobalDictionaryModuleBagCache::get', $parserSource);
-    self::assertStringContainsString('GlobalDictionaryModuleBagCache::put', $parserSource);
+    // BUG-257：进程袋键无代次指纹，词典发布 bump 后 L1 失配落回袋命中陈旧数据
+    // 并重存回新指纹键——已从 loadGlobalDictionaryModuleMaps 加载链整体摘除。
+    // 因此 Parser 模块加载链不得再引用袋的 get/put（反向重存路径根绝）；
+    // ::pool 保留因 getSharedPhraseCachePool 的 word 级共享池入口仍使用它。
+    self::assertStringNotContainsString('GlobalDictionaryModuleBagCache::get', $parserSource);
+    self::assertStringNotContainsString('GlobalDictionaryModuleBagCache::put', $parserSource);
     self::assertStringContainsString('GlobalDictionaryModuleBagCache::pool', $parserSource);
     self::assertStringContainsString('整袋不再读写 Shared Memory', $parserSource);
     self::assertStringNotContainsString("'global_dictionary_module_words|' . \$lang . '|v1|' . \\sha1(\$module)", $parserSource);
@@ -846,9 +850,11 @@ private function assert_ParserNonPersistentHotPath_testProcessWordsSourceDoesNot
     $lines = \file($file);
     self::assertIsArray($lines);
     $body = \implode('', \array_slice($lines, $start - 1, $end - $start + 1));
-    self::assertStringNotContainsString('self::getWords()', $body, 'processWords hot path must resolve via layered lookup, not materialize the whole bag.');
-    self::assertStringContainsString('translateWordFromLayers', $body);
-    self::assertStringContainsString('getCurrentLayeredWords', $body);
+    self::assertStringNotContainsString('self::getWords()', $body, 'processWords hot path must resolve via the resident region dictionary, not materialize the whole bag.');
+    // BUG-252/253 region-dictionary 热路径：__() 直接命中 (lang,area) 常驻区，
+    // 不走分层链；缺失时懒加载一次并闩锁。
+    self::assertStringContainsString('lazyLoadRegion', $body);
+    self::assertStringContainsString('hotRegionKey', $body);
 }
 
 private function assert_ParserTranslateReadOnly_testDoTranslateWordFromLayersDoesNotCallGlobalDictionaryWord(): void
@@ -867,26 +873,29 @@ private function assert_ParserTranslateReadOnly_testDoTranslateWordFromLayersDoe
 
 private function assert_ParserTranslateReadOnly_testProcessWordsDoesNotWriteMissIntoDictionary(): void
 {
-    $source = (string) file_get_contents((new \ReflectionClass(Parser::class))->getFileName());
-    $start = strpos($source, 'protected static function processWords(string $words): string');
-    $end = strpos($source, 'public static function getUsedWords(): array', $start === false ? 0 : $start);
-    self::assertNotFalse($start);
-    self::assertNotFalse($end);
-    $method = substr($source, (int) $start, (int) $end - (int) $start);
+    // BUG-252/253 region-dictionary 热路径：缺词原样返回，不写词典、不上报 missing。
+    $reflection = new \ReflectionMethod(Parser::class, 'processWords');
+    $file = (string) $reflection->getFileName();
+    $start = (int) $reflection->getStartLine();
+    $end = (int) $reflection->getEndLine();
+    $lines = \file($file);
+    self::assertIsArray($lines);
+    $method = \implode('', \array_slice($lines, $start - 1, $end - $start + 1));
     self::assertStringNotContainsString('self::$words[$words] = $words', $method);
     self::assertStringNotContainsString('reportMissing(', $method);
-    self::assertStringContainsString('禁止写回词典', $method);
+    self::assertStringNotContainsString('->word(', $method);
 }
 
 private function assert_ParserTranslateReadOnly_testGetCurrentLayeredWordsUsesFileOnlyLayers(): void
 {
     $source = (string) file_get_contents((new \ReflectionClass(Parser::class))->getFileName());
-    $start = strpos($source, 'private static function getCurrentLayeredWords(): array');
+    // BUG-252/253：签名已带 ?string $area 参数（区地址冷路径）；脆断言用松散针头。
+    $start = strpos($source, 'private static function getCurrentLayeredWords(');
     $end = strpos($source, 'private static function buildLayeredWordsCacheKey(', $start === false ? 0 : $start);
     self::assertNotFalse($start);
     self::assertNotFalse($end);
     $method = substr($source, (int) $start, (int) $end - (int) $start);
-    self::assertStringContainsString('getLayeredWords($lang, $modules, $locales)', $method);
+    self::assertStringContainsString('getLayeredWords($lang, $modules, $locales', $method);
     self::assertStringNotContainsString('includeGlobalDictionary', $method);
 }
 

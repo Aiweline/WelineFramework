@@ -11724,6 +11724,28 @@ POWERSHELL;
      *
      * @return array{state:string,data:array<string|int,mixed>,sha256:string}
      */
+    /**
+     * 索引信封解包（BUG-375 自愈）：索引文件合法形态是裸条目表；
+     * {"state":..., "data":{...}} 是历史/测试伪迹，解包后返回 data。
+     */
+    private static function unwrapIndexEnvelope(array $decoded): array
+    {
+        if (\array_key_exists('state', $decoded)
+            && \array_key_exists('data', $decoded)
+            && \count($decoded) === 2
+            && \is_array($decoded['data'])
+            && \in_array($decoded['state'], [
+                self::INDEX_STATE_VALID,
+                self::INDEX_STATE_ABSENT,
+                self::INDEX_STATE_UNREADABLE,
+                self::INDEX_STATE_CORRUPT,
+            ], true)
+        ) {
+            return $decoded['data'];
+        }
+        return $decoded;
+    }
+
     private static function readJsonIndexSnapshot(string $path): array
     {
         if (!\is_file($path)) {
@@ -11758,6 +11780,13 @@ POWERSHELL;
             ];
         }
 
+        // BUG-375（2026-12-04 R267）：信封态自愈——历史/测试伪迹可能把索引写成
+        // {"state":"valid","data":{...}}。原实现把信封当条目表，键 "state" 非数字
+        // pid 直接毒化 updateIndexes 校验（return null → setPid 抛错 → 共享子进程
+        // 租约发布全灭）。索引文件的合法形态恒为裸条目表，信封是外来污染：
+        // 仅当顶层恰好是 state+data 两键且 state 为已知状态时解包，其余原样返回。
+        $decoded = self::unwrapIndexEnvelope($decoded);
+
         return [
             'state' => self::INDEX_STATE_VALID,
             'data' => $decoded,
@@ -11786,7 +11815,7 @@ POWERSHELL;
             $data = \json_decode($content ?: '', true) ?: [];
         }
         \fclose($fp);
-        return $data;
+        return self::unwrapIndexEnvelope($data);
     }
     
     /**
@@ -11872,7 +11901,7 @@ POWERSHELL;
             $data = \json_decode($content ?: '', true) ?: [];
         }
         \fclose($fp);
-        return $data;
+        return self::unwrapIndexEnvelope($data);
     }
     
     /**
@@ -11909,7 +11938,7 @@ POWERSHELL;
             $data = \json_decode($content ?: '', true) ?: [];
         }
         \fclose($fp);
-        return $data;
+        return self::unwrapIndexEnvelope($data);
     }
     
     /**

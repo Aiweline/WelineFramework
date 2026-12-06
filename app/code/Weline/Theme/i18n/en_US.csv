@@ -1,13 +1,13 @@
 ﻿主题通知事件,"Theme Notification Events"
-"主题发布、预览等操作时触发通知；payload 含 type/data/timestamp。","主题发布、预览等操作时触发通知；payload 含 type/data/timestamp。"
+"主题发布、预览等操作时触发通知；payload 含 type/data/timestamp。","Triggers notifications for theme publish, preview, and other actions; payload contains type/data/timestamp."
 "构建预览 URL 事件","Build preview URL event"
-"构建前端预览 URL 时触发，可改 base_url；另含 theme_id/page_type。","构建前端预览 URL 时触发，可改 base_url；另含 theme_id/page_type。"
+"构建前端预览 URL 时触发，可改 base_url；另含 theme_id/page_type。","Triggered when building the frontend preview URL; base_url can be changed; also includes theme_id/page_type."
 "Theme editor result after","Theme editor result after"
 "Triggered after ThemeEditor produces a string response. Payload includes action, result, controller, and request. Observers may replace result.","Triggered after ThemeEditor produces a string response. Payload includes action, result, controller, and request. Observers may replace result."
 "Layout path resolve","Layout path resolve"
 "Modules claim layout_path / entity_slug from the request path during FetchFileBefore when layoutType is empty.","Modules claim layout_path / entity_slug from the request path during FetchFileBefore when layoutType is empty."
 字体子集预热收集,"Font subset warm-up collection"
-"系统升级预热前触发。默认已自动扫描各模块 view/fonts，语言列表为 charset 文件 ∪ 网站已启用语种；可向 fonts / languages 追加额外路径或语言。已有语言子集会跳过重建。","系统升级预热前触发。默认已自动扫描各模块 view/fonts，语言列表为 charset 文件 ∪ 网站已启用语种；可向 fonts / languages 追加额外路径或语言。已有语言子集会跳过重建。"
+"系统升级预热前触发。默认已自动扫描各模块 view/fonts，语言列表为 charset 文件 ∪ 网站已启用语种；可向 fonts / languages 追加额外路径或语言。已有语言子集会跳过重建。","Triggered before system upgrade preheating. By default, each module's view/fonts is scanned automatically; the language list is the union of charset files and site-enabled languages, and extra paths or languages can be appended to fonts / languages. Existing language subsets are skipped during rebuild."
 "Theme 资源变更缓存刷新未全部成功","Theme resource change cache refresh was not successful"
 主题激活已退役。请在网站信息配置店面主题，或在系统配置中配置后台皮肤。,"Theme activation has been retired. Bind the storefront theme in Website Info, or configure the backend skin in System Config."
 "Theme 查询器不支持的操作：%{1}","Operations not supported by Theme queryer: %{1}"
@@ -143,24 +143,24 @@
 标签太长,"Tag too long"
 展开,Expand
 折叠,Collapse
-id属性不能为空,id属性不能为空
+id属性不能为空,"The id attribute cannot be empty"
 不修改（保持当前）,"Do not change (keep current)"
-搜索或选择已发布版本,搜索或选择已发布版本
+搜索或选择已发布版本,"Search or select a published version"
 "w:slot wrapper=""section"" 必须配置 weline-code 属性（用于事件溯源）","w:slot wrapper=""section"" must be configured with the weline-code attribute (for event sourcing)"
 "w:slot wrapper=""section"" 的 weline-code 不能为空","The weline-code of w:slot wrapper=""section"" cannot be empty"
 "w:slot 标签缺少必填属性 id","w:slot tag missing required attribute id"
-"w:slot 标签 id 格式无效，只允许字母开头，包含字母、数字、下划线、连字符","w:slot 标签 id 格式无效，只允许字母开头，包含字母、数字、下划线、连字符"
+"w:slot 标签 id 格式无效，只允许字母开头，包含字母、数字、下划线、连字符","Invalid w:slot tag id format; must start with a letter and contain only letters, numbers, underscores, and hyphens"
 "w:slot 标签 id 重复: ""%{id}""","w:slot tag id duplicate: ""%{id}"""
 "已存在于: %{location}","Already exists at: %{location}"
 "当前位置: %{location}","Current location: %{location}"
-"w:slot 标签 position 属性值无效","w:slot 标签 position 属性值无效"
+"w:slot 标签 position 属性值无效","Invalid w:slot tag position attribute value"
 "允许的值: %{values}","Allowed values: %{values}"
 "w:slot 标签属性冲突 - exclusive 和 multiple 不能同时为 true","w:slot tag attribute conflict - exclusive and multiple cannot both be true"
 "w:slot 标签属性冲突 - append 和 prepend 不能同时为 true","w:slot tag attribute conflict - append and prepend cannot both be true"
 "w:slot 标签属性冲突 - exclusive 模式下不能使用 append 或 prepend","w:slot tag attribute conflict - cannot use append or prepend in exclusive mode"
 "w:slot id=""%{id}"" accept 和 reject 包含相同的部件类型: %{types}","w:slot id=""%{id}"" accept and reject contain same widget types: %{types}"
-"w:slot 标签 max 属性必须是 >= -1 的整数","w:slot 标签 max 属性必须是 >= -1 的整数"
-"w:slot 标签 min 属性必须是 >= 0 的整数","w:slot 标签 min 属性必须是 >= 0 的整数"
+"w:slot 标签 max 属性必须是 >= -1 的整数","The max attribute of the w:slot tag must be an integer >= -1"
+"w:slot 标签 min 属性必须是 >= 0 的整数","The min attribute of the w:slot tag must be an integer >= 0"
 "w:slot 标签 min (%{min}) 不能大于 max (%{max})","w:slot tag min (%{min}) cannot be greater than max (%{max})"
 致命错误,"Fatal Error"
 "文件: %{file}","File: %{file}"
@@ -171,7 +171,7 @@ id属性不能为空,id属性不能为空
 搜索图标,"search icon"
 可用图标,"Available icons"
 没有匹配的图标,"No matching icon"
-搜索或选择前台主题,搜索或选择前台主题
+搜索或选择前台主题,"Search or select storefront theme"
 预设颜色,"Preset Colors"
 请选择或搜索...,"Select or search..."
 搜索中...,Searching...
@@ -181,7 +181,7 @@ id属性不能为空,id属性不能为空
 复制失败,"Copy failed"
 关闭,Close
 页脚上方扩展,"Above-footer extension"
-"footer-above 槽默认内容；默认空（避免与首页信任条叠双），供其它模块覆盖或追加。","footer-above 槽默认内容；默认空（避免与首页信任条叠双），供其它模块覆盖或追加。"
+"footer-above 槽默认内容；默认空（避免与首页信任条叠双），供其它模块覆盖或追加。","Default content of the footer-above slot; empty by default (to avoid duplication with the homepage trust bar), for other modules to override or append."
 页脚之前,"Before Footer"
 在渲染页脚组件之前触发，允许其他模块在页脚开始处注入内容。,"Triggered before rendering the footer component, allowing other modules to inject content at the beginning of the footer."
 页脚内容之前,"Before Footer Content"
@@ -273,18 +273,18 @@ id属性不能为空,id属性不能为空
 "基础布局 Body 开始","Base Layout Body Start"
 "在渲染基础布局的 <body> 标签开始处触发，允许其他模块在 body 开始处注入内容。此 hook 适用于所有使用基础布局的页面。","Triggered at the start of the <body> tag when rendering the base layout, allowing other modules to inject content at the beginning of the body. This hook applies to all pages using the base layout."
 "基础布局 Body 结束","Base Layout Body End"
-"空壳兼容点；游客中性尾 chrome 已迁 storefront-tail-chrome；浮层在 footer partial。","空壳兼容点；游客中性尾 chrome 已迁 storefront-tail-chrome；浮层在 footer partial。"
-"基础布局 Body 结束（动态）","基础布局 Body 结束（动态）"
-"会话/路径敏感注入（I18n / Visitor）；禁止进入游客静态 chrome 袋。","会话/路径敏感注入（I18n / Visitor）；禁止进入游客静态 chrome 袋。"
+"空壳兼容点；游客中性尾 chrome 已迁 storefront-tail-chrome；浮层在 footer partial。","Shell compatibility point; guest-neutral tail chrome has moved to storefront-tail-chrome; overlays are in the footer partial."
+"基础布局 Body 结束（动态）","Base layout Body end (dynamic)"
+"会话/路径敏感注入（I18n / Visitor）；禁止进入游客静态 chrome 袋。","Session/path-sensitive injection (I18n / Visitor); must not enter the guest static chrome bag."
 "后台基础布局 Body 结束","Backend base layout body end"
-"在后台通用壳布局 </body> 前触发，允许其他模块注入全局悬浮层或脚本。适用于 default / dashboard / fullscreen 等引用该 hook 的后台布局；主题编辑器壳 theme-editor 不引用本 hook。","在后台通用壳布局 </body> 前触发，允许其他模块注入全局悬浮层或脚本。适用于 default / dashboard / fullscreen 等引用该 hook 的后台布局；主题编辑器壳 theme-editor 不引用本 hook。"
-主题编辑器壳头部之前,主题编辑器壳头部之前
-"主题编辑器专用布局 <head> 起始；仅编辑器壳资源，禁止挂后台通用悬浮层。","主题编辑器专用布局 <head> 起始；仅编辑器壳资源，禁止挂后台通用悬浮层。"
-主题编辑器壳头部之后,主题编辑器壳头部之后
-"主题编辑器专用布局 </head> 前；仅编辑器壳资源。","主题编辑器专用布局 </head> 前；仅编辑器壳资源。"
-"主题编辑器壳 Body 开始","主题编辑器壳 Body 开始"
-"主题编辑器专用布局 <body> 起始；无后台 topbar/侧栏。","主题编辑器专用布局 <body> 起始；无后台 topbar/侧栏。"
-"主题编辑器壳 Body 结束","主题编辑器壳 Body 结束"
+"在后台通用壳布局 </body> 前触发，允许其他模块注入全局悬浮层或脚本。适用于 default / dashboard / fullscreen 等引用该 hook 的后台布局；主题编辑器壳 theme-editor 不引用本 hook。","Triggered before </body> in the admin common shell layout, allowing other modules to inject global floating layers or scripts. Applies to admin layouts that reference this hook, such as default / dashboard / fullscreen; the theme editor shell theme-editor does not reference this hook."
+主题编辑器壳头部之前,"Before theme editor shell header"
+"主题编辑器专用布局 <head> 起始；仅编辑器壳资源，禁止挂后台通用悬浮层。","Start of <head> for the theme editor-specific layout; editor shell resources only, admin global floating layer must not be attached."
+主题编辑器壳头部之后,"After the theme editor shell header"
+"主题编辑器专用布局 </head> 前；仅编辑器壳资源。","Before </head> in the theme editor dedicated layout; editor shell assets only."
+"主题编辑器壳 Body 开始","Theme editor shell Body start"
+"主题编辑器专用布局 <body> 起始；无后台 topbar/侧栏。","Start of <body> for the theme editor-specific layout; no admin topbar/sidebar."
+"主题编辑器壳 Body 结束","Theme editor shell Body end"
 基础布局页头之前,"Before Base Layout Page Header"
 "在渲染基础布局的页头之前触发，允许其他模块在页头开始处注入内容。此 hook 适用于所有使用基础布局的页面。","Triggered before the header of the base layout, allowing other modules to inject content at the beginning of the header. This hook applies to all pages using the base layout."
 基础布局页头之后,"After Base Layout Page Header"
@@ -600,18 +600,18 @@ id属性不能为空,id属性不能为空
 站点,site
 "theme_scope_workspace.binding_identity_key 回填失败：%{1}","theme_scope_workspace.binding_identity_key backfill failed: %{1}"
 "Weline UI 2.0 语义图标迁移失败：%{1}","Weline UI 2.0 semantic icon migration failed: %{1}"
-"主题异常：Theme 注册默认主题不可用","主题异常：Theme 注册默认主题不可用"
-"系统更新带了 skip_invalidation：世代版本号已按要求跳过推进","系统更新带了 skip_invalidation：世代版本号已按要求跳过推进"
-系统更新完成，但世代版本号推进失败（站点继续服务旧版）：%{1},系统更新完成，但世代版本号推进失败（站点继续服务旧版）：%{1}
-世代版本号已推进：deploy_build=%{1}，链=%{2},世代版本号已推进：deploy_build=%{1}，链=%{2}
-世代版本号推进异常（站点继续服务旧版）：%{1},世代版本号推进异常（站点继续服务旧版）：%{1}
-静态发布已跳过（%{reason}）,静态发布已跳过（%{reason}）
-静态发布已关闭（setup.static_publish=never）,静态发布已关闭（setup.static_publish=never）
-静态源未变化，跳过生产静态发布,静态源未变化，跳过生产静态发布
+"主题异常：Theme 注册默认主题不可用","Theme error: Theme's registered default theme is unavailable"
+"系统更新带了 skip_invalidation：世代版本号已按要求跳过推进","The system update included skip_invalidation: the generation version was not advanced as requested"
+系统更新完成，但世代版本号推进失败（站点继续服务旧版）：%{1},"System update completed, but failed to advance the generation version (site continues serving the old version): %{1}"
+世代版本号已推进：deploy_build=%{1}，链=%{2},"Generation version advanced: deploy_build=%{1}, chain=%{2}"
+世代版本号推进异常（站点继续服务旧版）：%{1},"Generation version bump error (site still serving old version): %{1}"
+静态发布已跳过（%{reason}）,"Static publish skipped (%{reason})"
+静态发布已关闭（setup.static_publish=never）,"Static publishing is disabled (setup.static_publish=never)"
+静态源未变化，跳过生产静态发布,"Static source unchanged, skipping static publish"
 生产静态资源发布（含压缩）开始…,"Production static resource publishing (including compression) begins..."
 生产静态资源发布异常：%{msg},"Production static resource publishing exception: %{msg}"
-"website_id 必须是非负整数","website_id 必须是非负整数"
-"website_id 不能为负数","website_id 不能为负数"
+"website_id 必须是非负整数","website_id must be a non-negative integer"
+"website_id 不能为负数","website_id cannot be negative"
 主题整盘合编开始…,"Thematic compilation begins..."
 "主题整盘合编失败：theme=%{id} area=%{area} — %{msg}","Theme disk compile failed: theme=%{id} area=%{area} — %{msg}"
 "主题整盘合编完成：成功 %{ok}，跳过 %{skip}，失败 %{fail}","Compilation of the whole theme is completed: success %{ok}, skip %{skip}, failure %{fail}"
@@ -688,11 +688,11 @@ id属性不能为空,id属性不能为空
 主题预览需要有效的后台登录状态。,"Theme preview requires an authenticated backend session."
 "Failed to exit preview","Failed to exit preview"
 "Preview exited","Preview exited"
-"仅支持 POST 发布","仅支持 POST 发布"
+"仅支持 POST 发布","Only POST publishing is supported"
 "Missing preview token","Missing preview token"
 "Preview token is invalid or expired","Preview token is invalid or expired"
 "Theme published","Theme published"
-全局区,全局区
+全局区,"Global zone"
 主题管理,"Theme management"
 请选择主题,"Please select a theme"
 主题不存在,"Theme does not exist"
@@ -810,7 +810,7 @@ CSS变量配置无效,"Invalid CSS variable configuration"
 "AI 重新生成 block 图片资源后生成虚拟主题草稿","AI regenerates block image resources and generates a virtual theme draft"
 "AI 生成虚拟主题草稿","AI generates virtual topic drafts"
 "website_id is required","website_id is required"
-预览图就绪,预览图就绪
+预览图就绪,"Preview image ready"
 "缺少 draft_version_id","Missing draft_version_id"
 草稿已发布,"Draft published"
 "缺少 published_version_id 或 component_id","Missing published_version_id or component_id"
@@ -884,16 +884,15 @@ FAQ/常见问题,FAQ
 参数保存成功,"Parameters saved successfully"
 参数保存失败,"Failed to save parameters"
 面包屑,"bread crumbs"
-查看更多,"View more"
-展开社交媒体,"Expand social media"
-收起社交媒体,"Collapse social media"
-官方社交媒体,"Official social media"
 分类,Classification
 分类展示图,"Category showcase image"
 查看全部,"View all"
 回到顶部,"Back to top"
 站点偏好,"Site preferences"
 法律与政策,"Law and Policy"
+展开社交媒体,"Expand social media"
+收起社交媒体,"Collapse social media"
+官方社交媒体,"Official social media"
 商品,Products
 查看商品图,"View product image"
 查看规格图,"View spec images"
@@ -908,8 +907,8 @@ FAQ/常见问题,FAQ
 查看购物车,"View cart"
 购物车是空的,"Shopping cart is empty"
 "浏览%1 %2件商品","Browse %1 · %2 items"
-零售车,零售车
-批发车,批发车
+零售车,"Retail cart"
+批发车,"Wholesale cart"
 继续购物,"Continue shopping"
 正在前往结算...,"Proceeding to checkout..."
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
@@ -927,31 +926,7 @@ FAQ/常见问题,FAQ
 展开明细,"Expand details"
 零售,Retail
 关闭通知,"Close notification"
-视频,Video
-您的浏览器不支持视频标签。,"Your browser does not support the video tag."
-件商品,"items of goods"
-合作品牌,"Partner brands"
-"品牌 %{1}","品牌 %{1}"
-上一组,"Previous group"
-下一组,"Next group"
-距离结束,"Ends in"
-时,Hour
-分,Minute
-秒,Second
-2026春季新品上市,"2026 spring new product launch"
-探索最新时尚潮流,"Explore the latest fashion trends"
-立即选购,"Buy Now"
-限时特惠,"Limited-Time Offer"
-全场满300减50,"Spend 300, Save 50 Storewide"
-查看详情,"View details"
-品质生活,"Quality living"
-精选优质好物,"Curated quality products"
-开始探索,"Start exploring"
-上一张,"Previous picture"
-下一张,Next
-第%d张,"Slide %d"
-剩余,Remaining
-天,Day(s)
+查看更多,"View more"
 "Page %{1} of %{2}","Page %{1} of %{2}"
 卡片内容,"Card content"
 拖入表单、表格、文本或按钮,"Drag in a form, table, text or button"
@@ -1029,7 +1004,7 @@ ERROR,ERROR
 无法连接到服务器，请检查网络连接。,"Unable to connect to the server, please check your network connection."
 分页导航,"Pagination navigation"
 缺货,"Out of Stock"
-联系询价,联系询价
+联系询价,"Contact for quote"
 跳转到主要内容,"Skip to main content"
 我的,mine
 账户及心愿单,"Accounts and Wishlists"
@@ -1082,6 +1057,8 @@ Weline,Weline
 第一页,"First Page"
 最后一页,"Last page"
 支付方式,"Payment methods"
+视频,Video
+您的浏览器不支持视频标签。,"Your browser does not support the video tag."
 请填写视频地址,"Please enter a video URL"
 请粘贴嵌入代码（iframe）或视频链接,"Please paste embed code (iframe) or a video link"
 "请填写自托管视频地址（mp4 等）","Please enter a self-hosted video URL (mp4, etc.)"
@@ -1106,23 +1083,24 @@ Weline,Weline
 女装,"Women's Clothing"
 上装,Tops
 下装,Bottoms
-套装,套装
+套装,Sets
 男装,"Men's clothing"
 外套,coat
-内搭,内搭
-长袍,长袍
+内搭,"Inner Wear"
+长袍,Robes
 童装,"Children's Clothing"
-女童,女童
-男童,男童
+女童,Girls
+男童,Boys
 亲子系列,"Family Matching"
 配饰,Accessories
-头饰,头饰
-腰带,腰带
-鞋履,鞋履
+头饰,Headwear
+腰带,Belt
+鞋履,Footwear
 按场景选购,"Shop by Occasion"
 婚礼与礼服,"Wedding & Ceremonial"
-节庆活动,节庆活动
+节庆活动,"Holiday campaigns"
 日常通勤,"Everyday commute"
+件商品,"items of goods"
 暂无匹配的问题,"No matching questions"
 搜索问题,"Search questions"
 今日特价,"Today's Deals"
@@ -1133,11 +1111,19 @@ Weline,Weline
 请在部件配置中添加真实内容,"Add your verified content in the block settings"
 限时活动,"Limited-Time Event"
 活动已结束,"Event Ended"
+天,Day(s)
+时,Hour
+分,Minute
+秒,Second
 内容标题,"Section title"
 请选择真实图片,"Choose an authentic image"
 图文标题,"Image and text"
 在这里介绍内容、服务或品牌故事。,"Introduce your content, services or brand story here."
 查看地图,"View map"
+合作品牌,"Partner brands"
+"品牌 %{1}","Brand %{1}"
+上一组,"Previous group"
+下一组,"Next group"
 您可能还喜欢,"You may also like"
 更大容量,"Larger capacity"
 更多功能,"More features"
@@ -1146,7 +1132,9 @@ Weline,Weline
 全部加入购物车,"Add All to Cart"
 请至少选择一个商品,"Please select at least one product"
 已添加,Added
+距离结束,"Ends in"
 精选轮播,"Featured Carousel"
+在线留言,"Leave a message"
 "Hero 轮播区域","Hero Carousel Area"
 拖放轮播图或促销横幅到此处,"Drag and drop carousel or promotion banner here"
 推荐区域,"Recommended Area"
@@ -1174,12 +1162,25 @@ Logo,Logo
 热门分类,"Popular Categories"
 热卖精选,"Bestsellers picks"
 特色推荐,"Featured Recommendations"
+限时特惠,"Limited-Time Offer"
 博客,Blog
 热卖,"Hot selling."
 新品,"New Product"
 促销活动,Promotions
 暂停轮播,"Pause slideshow"
 播放轮播,"Play slideshow"
+2026春季新品上市,"2026 spring new product launch"
+探索最新时尚潮流,"Explore the latest fashion trends"
+立即选购,"Buy Now"
+全场满300减50,"Spend 300, Save 50 Storewide"
+查看详情,"View details"
+品质生活,"Quality living"
+精选优质好物,"Curated quality products"
+开始探索,"Start exploring"
+上一张,"Previous picture"
+下一张,Next
+第%d张,"Slide %d"
+剩余,Remaining
 打印,Print
 仪表盘部件区域,"Dashboard widget area"
 指标区,"indicator area"
@@ -1216,20 +1217,20 @@ Logo,Logo
 "您好, 登录","Hello, login"
 "登录 / 注册",Login/Register
 请先保存网站后，再为本站选择店面主题。,"Save the website first, then choose a storefront theme for this site."
-"本站店面主题写入网站应用引用；未配置时回落 Theme 注册的 Default 默认主题。","本站店面主题写入网站应用引用；未配置时回落 Theme 注册的 Default 默认主题。"
-"当前显示为继承上级或 Theme 默认；保存时选择主题将写入本站专属应用引用。","当前显示为继承上级或 Theme 默认；保存时选择主题将写入本站专属应用引用。"
-本站已配置专属主题应用引用。,本站已配置专属主题应用引用。
+"本站店面主题写入网站应用引用；未配置时回落 Theme 注册的 Default 默认主题。","The storefront theme for this site is written to the website app reference; when unset, falls back to the Default theme registered by Theme."
+"当前显示为继承上级或 Theme 默认；保存时选择主题将写入本站专属应用引用。","Currently shown as inherited from parent or Theme default; selecting a theme on save writes a site-specific app reference."
+本站已配置专属主题应用引用。,"This site has configured a dedicated theme app reference."
 本站范围尚无已发布主题版本；可在主题编辑器发布后再选。,"No published theme version for this website scope yet. Publish in the theme editor first."
-请先保存渠道后，再为本渠选择店面主题。,请先保存渠道后，再为本渠选择店面主题。
-"本渠店面主题写入渠道范围应用引用；未配置时继承商店/网站或 Theme 默认。","本渠店面主题写入渠道范围应用引用；未配置时继承商店/网站或 Theme 默认。"
-"当前显示为继承上级或 Theme 默认；保存时选择主题将写入本渠专属应用引用。","当前显示为继承上级或 Theme 默认；保存时选择主题将写入本渠专属应用引用。"
-本渠已配置专属主题应用引用。,本渠已配置专属主题应用引用。
-本渠范围尚无已发布主题版本；可在主题编辑器发布后再选。,本渠范围尚无已发布主题版本；可在主题编辑器发布后再选。
-请先保存商店后，再为本店选择店面主题。,请先保存商店后，再为本店选择店面主题。
-"本店店面主题写入商店范围应用引用；未配置时继承网站或 Theme 默认。","本店店面主题写入商店范围应用引用；未配置时继承网站或 Theme 默认。"
-"当前显示为继承上级或 Theme 默认；保存时选择主题将写入本店专属应用引用。","当前显示为继承上级或 Theme 默认；保存时选择主题将写入本店专属应用引用。"
-本店已配置专属主题应用引用。,本店已配置专属主题应用引用。
-本店范围尚无已发布主题版本；可在主题编辑器发布后再选。,本店范围尚无已发布主题版本；可在主题编辑器发布后再选。
+请先保存渠道后，再为本渠选择店面主题。,"Please save the channel first, then select a storefront theme for this channel."
+"本渠店面主题写入渠道范围应用引用；未配置时继承商店/网站或 Theme 默认。","Storefront theme for this channel writes app references at channel scope; if not configured, it inherits from the store/website or the Theme default."
+"当前显示为继承上级或 Theme 默认；保存时选择主题将写入本渠专属应用引用。","Currently shown as inherited from parent or Theme default; selecting a theme on save writes a channel-specific app reference."
+本渠已配置专属主题应用引用。,"This channel has a dedicated theme app reference configured."
+本渠范围尚无已发布主题版本；可在主题编辑器发布后再选。,"No published theme versions in this channel scope; publish in the theme editor before selecting."
+请先保存商店后，再为本店选择店面主题。,"Please save the store first, then select a storefront theme for this store."
+"本店店面主题写入商店范围应用引用；未配置时继承网站或 Theme 默认。","This store's storefront theme writes a store-scoped app reference; if unconfigured, it inherits the website or Theme default."
+"当前显示为继承上级或 Theme 默认；保存时选择主题将写入本店专属应用引用。","Currently shown as inherited from parent or Theme default; selecting a theme on save writes a store-specific app reference."
+本店已配置专属主题应用引用。,"This store has a dedicated theme app reference configured."
+本店范围尚无已发布主题版本；可在主题编辑器发布后再选。,"No published theme versions exist for this store yet; publish one in the theme editor before selecting."
 目录路径,"Directory path"
 当前配置的目录路径,"Directory path of the current configuration"
 选择布局,"Select Layout"
@@ -1263,7 +1264,7 @@ Logo,Logo
 输入目录描述信息（可选）,"Enter directory description (optional)"
 扫描变量文件,"Scan variable files"
 暂无可用变量文件,"No variable files available"
-"还有 %{1} 个变量使用默认值","还有 %{1} 个变量使用默认值"
+"还有 %{1} 个变量使用默认值","%{1} variables still use default values"
 已配置：,Configured:
 变量数量：,"Number of Variables:"
 确定要扫描变量文件吗？这将更新Meta数据库中的变量信息。,"Are you sure you want to scan variable files? This will update the variable information in the Meta database."
@@ -1275,7 +1276,7 @@ Logo,Logo
 变量,Variable
 组件,Component
 "主题 Meta 配置","Theme Meta configuration"
-"主题 Meta 分类","主题 Meta 分类"
+"主题 Meta 分类","Theme Meta category"
 刷新,refresh
 "主题 Partials 配置","Theme Partials configuration"
 主题：%{name},"Theme: %{name}"
@@ -1476,7 +1477,7 @@ Favicon,Favicon
 保存当前我的盘,"Save current my disk"
 点击配置此部件,"Click to configure this widget"
 无模板,"No template"
-"店面主题在「网站 / 店铺 / 渠道信息 → 店面主题」配置；未配置时回落 Theme 注册的 Default。后台皮肤由系统配置决定。","店面主题在「网站 / 店铺 / 渠道信息 → 店面主题」配置；未配置时回落 Theme 注册的 Default。后台皮肤由系统配置决定。"
+"店面主题在「网站 / 店铺 / 渠道信息 → 店面主题」配置；未配置时回落 Theme 注册的 Default。后台皮肤由系统配置决定。","Storefront theme is configured under ""Website / Store / Channel Info → Storefront Theme""; if not configured, it falls back to the Default registered by Theme. The admin skin is determined by system configuration."
 前台主题,"Frontend Theme"
 后台主题,"Backend Theme"
 "前端 %{1} 个，后端 %{2} 个","Frontend: %{1}, Backend: %{2}"
@@ -1492,10 +1493,10 @@ AI创建虚拟主题,"AI creates virtual themes"
 编辑主题,"Edit theme"
 暂无预览图,"No preview image"
 当前后台,"Current backend"
-上一个绑定网站,上一个绑定网站
-下一个绑定网站,下一个绑定网站
+上一个绑定网站,"Previous linked site"
+下一个绑定网站,"Next bound website"
 继承自,"Inherited from"
-网站,网站
+网站,Website
 网站：%{1},"Website: %{1}"
 "未绑定网站（回落 Default）","No website bound (falls back to Default)"
 系统默认后台皮肤,"System default backend skin"
@@ -1503,7 +1504,7 @@ AI创建虚拟主题,"AI creates virtual themes"
 在系统配置中切换后台皮肤,"Switch backend skin in System Config"
 预览主题,"Preview theme"
 可视化编辑,"Visual Editor"
-各网站/店铺/渠道店面主题在对应范围信息中配置；此处仅展示安装主题与绑定关系。,各网站/店铺/渠道店面主题在对应范围信息中配置；此处仅展示安装主题与绑定关系。
+各网站/店铺/渠道店面主题在对应范围信息中配置；此处仅展示安装主题与绑定关系。,"Themes for each website/store/channel storefront are configured in their respective scope settings; this page only shows installed themes and bindings."
 后台皮肤由系统配置决定；此处仅展示安装主题与当前选用状态。,"Backend skin is set in System Config; this list only shows installed themes and the current selection."
 参照主题,"Reference topic"
 "固定调用 Theme AI 适配器","Always use the Theme AI adapter"
@@ -1563,21 +1564,21 @@ AI目录加载失败,"AI directory loading failed"
 预览图,"Preview image"
 中...,middle...
 刷新失败,"Refresh Failed"
-该区暂无片段,该区暂无片段
-片段,片段
-组,组
+该区暂无片段,"No segments in this area yet"
+片段,Fragment
+组,Group
 加载,Loading
 来源,Source
-开关,开关
-内联（eager）,内联（eager）
-异步水合,异步水合
+开关,Switch
+内联（eager）,"Inline (eager)"
+异步水合,"Async hydration"
 店面主题,"Storefront theme"
 已发布版本,"Published version"
 当前生效,"Currently active"
 范围,Scope
-打开主题编辑器,打开主题编辑器
-在主题编辑器中打开当前店面主题,在主题编辑器中打开当前店面主题
-请先选择前台主题后再打开编辑器,请先选择前台主题后再打开编辑器
+打开主题编辑器,"Open theme editor"
+在主题编辑器中打开当前店面主题,"Open the current storefront theme in the theme editor"
+请先选择前台主题后再打开编辑器,"Please select a frontend theme before opening the editor."
 "Theme 布局身份无效。","The Theme layout identity is invalid."
 布局语言代码无效：%{1},"Invalid layout language code: %{1}"
 "Theme 布局读取失败。","The Theme layout could not be read."
@@ -1644,8 +1645,8 @@ AI目录加载失败,"AI directory loading failed"
 "可选：切到项目壳 /~site/{站点} 预览。","Optional: switch to the project shell /~site/{site} for preview."
 网站主题绑定参数无效,"Invalid website theme binding parameters"
 网站代码无效,"Invalid website code"
-主题绑定参数无效,主题绑定参数无效
-所选主题版本不属于当前范围,所选主题版本不属于当前范围
+主题绑定参数无效,"Invalid theme binding parameter"
+所选主题版本不属于当前范围,"The selected theme version does not belong to the current scope"
 主题不可用于前台,"Theme is not available for the frontend"
 定时计划参数不完整,"Incomplete schedule parameters"
 仅支持产品或分类默认产品布局定时,"Only product or category default product-layout schedules are supported"
@@ -1660,7 +1661,7 @@ AI目录加载失败,"AI directory loading failed"
 "Theme 预览页面类型无效。","The Theme preview page type is invalid."
 "Theme 预览版本标识无效。","The Theme preview revision identifier is invalid."
 "Theme 预览 Token 无法写入共享缓存。","The Theme preview token could not be written to shared cache."
-"真实预览 Token 缺少网站代码，无法去掉 /~site 挂载","真实预览 Token 缺少网站代码，无法去掉 /~site 挂载"
+"真实预览 Token 缺少网站代码，无法去掉 /~site 挂载","Real preview Token is missing the website code; cannot remove the /~site mount"
 "Theme 预览上下文超过上限。","The Theme preview context exceeds the limit."
 "Theme 预览上下文字段无效。","A Theme preview context field is invalid."
 "Theme 预览上下文值无效。","A Theme preview context value is invalid."
@@ -1677,7 +1678,7 @@ AI目录加载失败,"AI directory loading failed"
 同槽重复部件,"Same-slot duplicate widget"
 "请卸载其中一处（layout 内嵌与 default_injections 二选一，或在主题编辑器删一份）","Remove one copy (layout vs default_injections XOR"
 槽,Slot
-未知,未知
+未知,Unknown
 "类型化布局值解析缺少冻结的 locale_code。","Typed layout value resolution requires a frozen locale_code."
 "类型化布局值解析缺少冻结的 ScopeIdentity。","Typed layout value resolution requires a frozen ScopeIdentity."
 "Theme 布局渲染缺少冻结的 ScopeIdentity。","Theme layout rendering requires a frozen ScopeIdentity."
@@ -1738,52 +1739,52 @@ AI目录加载失败,"AI directory loading failed"
 编辑锁缺少明确操作人,"The edit lock requires an explicit actor."
 "Theme 预览布局选项无效。","The Theme preview layout option is invalid."
 "未找到范围已绑定主题，请用 -t/--theme 指定主题名。","No scope-bound theme found; use -t/--theme to name one."
-"开始 purge 旧布局固化物并重固（generated/theme-layout-entities）…","开始 purge 旧布局固化物并重固（generated/theme-layout-entities）…"
+"开始 purge 旧布局固化物并重固（generated/theme-layout-entities）…","Starting to purge old layout artifacts and rebuild them (generated/theme-layout-entities)..."
 版本范围：全部历史版本（--all）,"Version set: all historical versions (--all)"
 "版本范围：当前正式版 + 当前草稿","Version set: current published + current draft"
 范围过滤：,"Scope filter:"
-布局过滤：,布局过滤：
-（该布局下全部选项）,（该布局下全部选项）
-"布局模板切流：purge %{purged}，legacy %{legacy}，固化 %{count}","布局模板切流：purge %{purged}，legacy %{legacy}，固化 %{count}"
-"主题 #%{id} 无可解析前端布局，跳过 scoped FPC/CDN 清理。","主题 #%{id} 无可解析前端布局，跳过 scoped FPC/CDN 清理。"
-"主题 #%{id} 无前端站点绑定，跳过 scoped FPC/CDN 清理。","主题 #%{id} 无前端站点绑定，跳过 scoped FPC/CDN 清理。"
-"主题 #%{id} scoped FPC/CDN 清理失败：%{error}","主题 #%{id} scoped FPC/CDN 清理失败：%{error}"
-"主题 #%{id} scoped FPC/CDN 清理跳过：%{reason}","主题 #%{id} scoped FPC/CDN 清理跳过：%{reason}"
-"主题 %{ids} 的店面 FPC/CDN 清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。","主题 %{ids} 的店面 FPC/CDN 清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。"
-"按布局清理店面 FPC/CDN URL 完成：%{count} 个 scope。","按布局清理店面 FPC/CDN URL 完成：%{count} 个 scope。"
-"强制清理店面 FPC / Shared FPC / CDN 全页缓存（-f）…","强制清理店面 FPC / Shared FPC / CDN 全页缓存（-f）…"
-"主题 ID：","主题 ID："
-"范围：全部主题命名空间（未指定 -t）","范围：全部主题命名空间（未指定 -t）"
-步骤失败：,步骤失败：
-"店面缓存刷新完成（构建号换代 + 预热队列）：成功 %{ok}，失败 %{fail}","店面缓存刷新完成（构建号换代 + 预热队列）：成功 %{ok}，失败 %{fail}"
-主题不存在：,主题不存在：
+布局过滤：,"Layout filter:"
+（该布局下全部选项）,"(All options in this layout)"
+"布局模板切流：purge %{purged}，legacy %{legacy}，固化 %{count}","Layout template stream: purged %{purged}, legacy %{legacy}, finalized %{count}."
+"主题 #%{id} 无可解析前端布局，跳过 scoped FPC/CDN 清理。","Theme #%{id} has no parsable frontend layout, skipping scoped FPC/CDN purge."
+"主题 #%{id} 无前端站点绑定，跳过 scoped FPC/CDN 清理。","Theme #%{id} has no frontend site binding, skipping scoped FPC/CDN purge."
+"主题 #%{id} scoped FPC/CDN 清理失败：%{error}","Scoped FPC/CDN purge failed for theme #%{id}: %{error}"
+"主题 #%{id} scoped FPC/CDN 清理跳过：%{reason}","Scoped FPC/CDN purge skipped for theme #%{id}: %{reason}"
+"主题 %{ids} 的店面 FPC/CDN 清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。","Storefront FPC/CDN purge failed for themes %{ids}; old pages may still be cached. Fix the issue above and rerun."
+"按布局清理店面 FPC/CDN URL 完成：%{count} 个 scope。","Cleared storefront FPC/CDN URLs by layout: %{count} scopes."
+"强制清理店面 FPC / Shared FPC / CDN 全页缓存（-f）…","Force purge storefront FPC / Shared FPC / CDN full-page cache (-f)…"
+"主题 ID：","Theme ID:"
+"范围：全部主题命名空间（未指定 -t）","Scope: all theme namespaces (-t not specified)"
+步骤失败：,"Step failed:"
+"店面缓存刷新完成（构建号换代 + 预热队列）：成功 %{ok}，失败 %{fail}","Storefront cache refresh completed (build number rollover + warm-up queue): %{ok} succeeded, %{fail} failed"
+主题不存在：,"Theme not found:"
 无法解析主题静态资源命名空间。,"Unable to resolve theme static resource namespace."
 收集,Collect
 主题文件...,"Theme files..."
-静态命名空间：,静态命名空间：
-开始搬迁设计主题覆盖文件...,开始搬迁设计主题覆盖文件...
-设计主题覆盖：,设计主题覆盖：
-个文件,个文件
-"开始发布模块 view/theme 资源到主题命名空间（含继承回退）...","开始发布模块 view/theme 资源到主题命名空间（含继承回退）..."
-模块主题资源：,模块主题资源：
-"个文件已发布到 /static/","个文件已发布到 /static/"
-"开始将设计主题 area 非图片资源双写到 Weline/Theme/view/theme URL 路径...","开始将设计主题 area 非图片资源双写到 Weline/Theme/view/theme URL 路径..."
-"设计 area→Theme 模块路径（跳过图片）：","设计 area→Theme 模块路径（跳过图片）："
+静态命名空间：,"Static namespace:"
+开始搬迁设计主题覆盖文件...,"Starting to migrate design theme coverage files..."
+设计主题覆盖：,"Design theme coverage:"
+个文件,files
+"开始发布模块 view/theme 资源到主题命名空间（含继承回退）...","Starting to publish module view/theme resources to the theme namespace (including inheritance and fallback)..."
+模块主题资源：,"Module theme resources:"
+"个文件已发布到 /static/","%{number} files published to /static/"
+"开始将设计主题 area 非图片资源双写到 Weline/Theme/view/theme URL 路径...","Starting dual-write of design theme area non-image resources to the Weline/Theme/view/theme URL path..."
+"设计 area→Theme 模块路径（跳过图片）：","Design area→Theme module path (skip images):"
 "设置了 -t 参数，但却没有-t参数值！","The -t parameter was set, but no -t parameter value was provided!"
 "设置了 -s/--scope 参数，但却没有范围值！","-s/--scope was set but no scope value was provided!"
-"设置了 -l/--layout 参数，但却没有布局类型值！","设置了 -l/--layout 参数，但却没有布局类型值！"
-"设置了 -o/--option 参数，但却没有布局选项值！","设置了 -o/--option 参数，但却没有布局选项值！"
-指定了布局选项（-o/--option）时必须同时指定布局类型（-l/--layout）。,指定了布局选项（-o/--option）时必须同时指定布局类型（-l/--layout）。
+"设置了 -l/--layout 参数，但却没有布局类型值！","The -l/--layout parameter was set, but no layout type value was provided!"
+"设置了 -o/--option 参数，但却没有布局选项值！","The -o/--option parameter was set, but no layout option value was provided!"
+指定了布局选项（-o/--option）时必须同时指定布局类型（-l/--layout）。,"When layout options (-o/--option) are specified, the layout type (-l/--layout) must also be specified."
 无法创建主题静态资源目录：,"Unable to create theme static resource directory:"
 无法发布主题静态资源：,"Unable to publish theme static resources:"
-"更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；默认只按布局清 FPC/CDN URL，-f 才全量清）","更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；默认只按布局清 FPC/CDN URL，-f 才全量清）"
-跳过主题外文件（不在允许目录内）：,跳过主题外文件（不在允许目录内）：
-"主题 #%{id}：构建更新代次（不影响线上）…","主题 #%{id}：构建更新代次（不影响线上）…"
-"主题 #%{id} 已有更新在进行，本次已并入最后一次。","主题 #%{id} 已有更新在进行，本次已并入最后一次。"
-"主题 #%{id} 构建校验未通过，未切换：%{batch}","主题 #%{id} 构建校验未通过，未切换：%{batch}"
-"主题 #%{id} 已切到代次 %{batch}（epoch=%{epoch}，previous=%{prev}）","主题 #%{id} 已切到代次 %{batch}（epoch=%{epoch}，previous=%{prev}）"
-"主题 #%{id} 切换后清理失败：%{error}","主题 #%{id} 切换后清理失败：%{error}"
-"主题 %{ids} 已切换代次，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。","主题 %{ids} 已切换代次，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。"
+"更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；默认只按布局清 FPC/CDN URL，-f 才全量清）","Update theme static assets (design overrides + module view/theme; without -t only themes in scope are bound; default is live + draft; by default only clears FPC/CDN URLs by layout, -f clears everything)"
+跳过主题外文件（不在允许目录内）：,"Skipping file outside theme (not in allowed directory):"
+"主题 #%{id}：构建更新代次（不影响线上）…","Theme #%{id}: updating build generation (does not affect live)…"
+"主题 #%{id} 已有更新在进行，本次已并入最后一次。","An update for theme #%{id} is already in progress, merged into the latest one."
+"主题 #%{id} 构建校验未通过，未切换：%{batch}","Theme #%{id} build validation failed, not switched: %{batch}"
+"主题 #%{id} 已切到代次 %{batch}（epoch=%{epoch}，previous=%{prev}）","Theme #%{id} switched to generation %{batch} (epoch=%{epoch}, previous=%{prev})"
+"主题 #%{id} 切换后清理失败：%{error}","Post-switch cleanup failed for theme #%{id}: %{error}"
+"主题 %{ids} 已切换代次，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。","Theme %{ids} switched generation, but cache/edge purge failed; old pages may still be cached. Fix the issue above and rerun."
 头部部件,"Header Widget"
 底部部件,"Bottom Widget"
 内容部件,"Content widget"
@@ -1813,8 +1814,8 @@ AI目录加载失败,"AI directory loading failed"
 "复制 CMS 页面草稿布局版本","Copy CMS page draft layout version"
 "复制 CMS 页面发布布局版本","Copy CMS page published layout version"
 回滚虚拟布局版本,"Rollback a virtual layout version"
-继承父版本,继承父版本
-父版本发布后系统派生,父版本发布后系统派生
+继承父版本,"Inherit from parent version"
+父版本发布后系统派生,"System-derived after parent version release"
 备份,backup
 恢复原始布局前的自动备份,"Auto-backup before restoring original layout"
 来自版本,"From version"
@@ -1858,12 +1859,12 @@ AI目录加载失败,"AI directory loading failed"
 "file-image 运行时适配器不可用。","The file-image runtime adapter is unavailable."
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
-布局固化已关闭（setup.layout_solidify=never）,布局固化已关闭（setup.layout_solidify=never）
-布局版本与模板源未变化，跳过布局固化,布局版本与模板源未变化，跳过布局固化
+布局固化已关闭（setup.layout_solidify=never）,"Layout solidification is disabled (setup.layout_solidify=never)"
+布局版本与模板源未变化，跳过布局固化,"Layout version and template source unchanged, skipping layout solidification"
 "无站点绑定主题可预固化（websites_theme_application 为空）。","No website-bound themes to solidify (websites_theme_application is empty)."
 主题布局预固化仅处理站点已绑定主题,"Theme layout solidify limited to website-bound themes"
-"正在从已记录的版本意图生成 PHTML…","正在从已记录的版本意图生成 PHTML…"
-"可解析版本的主题布局 PHTML 已生成。","可解析版本的主题布局 PHTML 已生成。"
+"正在从已记录的版本意图生成 PHTML…","Generating PHTML from recorded version intent..."
+"可解析版本的主题布局 PHTML 已生成。","Parseable version theme layout PHTML has been generated."
 主题布局流水线,"Theme layout solidify/compile pipeline"
 主题布局固化编译流水线,"Theme layout solidify/compile pipeline pools"
 主题布局发布,"Theme layout publish"
@@ -1874,12 +1875,12 @@ AI目录加载失败,"AI directory loading failed"
 编译失败,"compile failed"
 资源合包已预热,"resource packs warmed"
 资源合包预热失败,"resource pack warm failed"
-编译后缓存已清理,编译后缓存已清理
-"ThemeWidgetDefaultInjectionIdentityHealer: 跳过（身份列尚未建好）","ThemeWidgetDefaultInjectionIdentityHealer: 跳过（身份列尚未建好）"
+编译后缓存已清理,"Post-compile cache cleared"
+"ThemeWidgetDefaultInjectionIdentityHealer: 跳过（身份列尚未建好）","ThemeWidgetDefaultInjectionIdentityHealer: skipped (identity column not yet created)"
 "ThemeWidgetDefaultInjectionIdentityHealer: updated=0","ThemeWidgetDefaultInjectionIdentityHealer: updated=0"
-"ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} 旧数据身份无效，升级已停止。","ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} 旧数据身份无效，升级已停止。"
-"ThemeWidgetDefaultInjectionIdentityHealer: layout_identity_hash 冲突 record_id=%{1} 与 %{2}","ThemeWidgetDefaultInjectionIdentityHealer: layout_identity_hash 冲突 record_id=%{1} 与 %{2}"
-"ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} 回填失败：%{2}","ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} 回填失败：%{2}"
+"ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} 旧数据身份无效，升级已停止。","ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} has invalid legacy data identity; upgrade stopped."
+"ThemeWidgetDefaultInjectionIdentityHealer: layout_identity_hash 冲突 record_id=%{1} 与 %{2}","ThemeWidgetDefaultInjectionIdentityHealer: layout_identity_hash conflict between record_id=%{1} and %{2}"
+"ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} 回填失败：%{2}","ThemeWidgetDefaultInjectionIdentityHealer: record_id=%{1} backfill failed: %{2}"
 "ThemeWidgetDefaultInjectionIdentityHealer: updated=%{1}","ThemeWidgetDefaultInjectionIdentityHealer: updated=%{1}"
 "Theme 范围版本参数无效。","Theme scope version parameters are invalid."
 "Theme 范围发布版本无效。","Theme scope published version is invalid."
@@ -1907,8 +1908,8 @@ AI目录加载失败,"AI directory loading failed"
 "`proc_open` is required to run the screenshot command safely.","`proc_open` is required to run the screenshot command safely."
 "Unable to start the Chrome screenshot process.","Unable to start the Chrome screenshot process."
 "部件 HTML 为空","Widget HTML is empty"
-"异步部件缺少 Theme .w-skeleton[data-size=card] 占位","异步部件缺少 Theme .w-skeleton[data-size=card] 占位"
-"图片缺少 Theme .w-frame 外框（防 CLS）","图片缺少 Theme .w-frame 外框（防 CLS）"
+"异步部件缺少 Theme .w-skeleton[data-size=card] 占位","Async component is missing the Theme .w-skeleton[data-size=card] placeholder"
+"图片缺少 Theme .w-frame 外框（防 CLS）","Image is missing the Theme .w-frame outer wrapper (CLS prevention)"
 关闭标签格式错误,"Malformed closing tag"
 "多余的关闭标签: %{1}","Unexpected closing tag: %{1}"
 "标签不匹配: 期望 </%{1}>，实际 </%{2}>","Tag mismatch: expected </%{1}>, got </%{2}>"
@@ -1926,7 +1927,7 @@ AI目录加载失败,"AI directory loading failed"
 加入对比,"Add to Compare"
 快速查看,"Quick View"
 官方商城帮助与客户服务,"Official mall help and customer service"
-精选优质商品与可靠服务，覆盖日常选购与礼赠场景。,精选优质商品与可靠服务，覆盖日常选购与礼赠场景。
+精选优质商品与可靠服务，覆盖日常选购与礼赠场景。,"Curated quality products and reliable service for everyday shopping and gifting."
 保留所有权利,"All rights reserved."
 "© %{1} %{2}","© %{1} %{2}"
 "严重错误：在 after_render 事件中检测到PHP代码\n\n位置信息：\n  源文件: %{1}\n  来源标识: %{2}\n\n错误说明：\n  在 after_render 事件中，PHP代码应该已经执行，渲染后的HTML中不应该再包含PHP标签。\n  如果仍然看到PHP代码，说明提取的内容来自编译后的模板文件，而不是渲染后的HTML。\n\n解决方案：\n  1. 确保在 after_render 事件中只处理渲染后的HTML内容\n  2. 不要从文件系统读取编译后的模板文件\n  3. 如果 script 标签包含PHP代码，请添加 data-no-extract=""true"" 属性，不提取该标签","Serious error: PHP code detected in the after_render event\n\nLocation information:\n Source file: %{1}\n Source identifier: %{2}\n\nError description:\n In the after_render event, the PHP code should have been executed, and the rendered HTML should no longer contain PHP tags. \n If you still see PHP code, it means that the extracted content comes from the compiled template file, not the rendered HTML. \n\nSolution:\n 1. Make sure to process only the rendered HTML content in the after_render event\n 2. Do not read the compiled template file from the file system\n 3. If the script tag contains PHP code, add the data-no-extract=""true"" attribute to not extract the tag"
@@ -1939,17 +1940,17 @@ AI目录加载失败,"AI directory loading failed"
 "产品布局定时边界处理完成：%{1} 条","Product layout schedule boundary processing completed: %{1} items"
 产品布局定时边界处理失败：%{1},"Product layout schedule boundary processing failed: %{1}"
 模板编译文件生成失败：%{1},"Template compilation file generation failed: %{1}"
-"预热店面 FPC：按站点 Host 依次请求热门页，写入整页缓存","预热店面 FPC：按站点 Host 依次请求热门页，写入整页缓存"
-"不带 --site 时用绑定域名；不带 --paths 时自动发现首页/列表/Top 分类/热度 PDP。请求打 127.0.0.1 并带 Host 头","不带 --site 时用绑定域名；不带 --paths 时自动发现首页/列表/Top 分类/热度 PDP。请求打 127.0.0.1 并带 Host 头"
-"没有可用的站点 Host：请用 --site=<域名> 指定","没有可用的站点 Host：请用 --site=<域名> 指定"
-"没有要预热的路径：请用 --paths=/a,/b","没有要预热的路径：请用 --paths=/a,/b"
-"等待 %{1}s（避开代码重载）后开始预热…","等待 %{1}s（避开代码重载）后开始预热…"
-布局固化：,布局固化：
-布局固化未完成：,布局固化未完成：
-预热站点：,预热站点：
-路径数：,路径数：
-完成：,完成：
-失败：,失败：
+"预热店面 FPC：按站点 Host 依次请求热门页，写入整页缓存","Warm up storefront FPC: request popular pages by site host in order, writing full-page cache"
+"不带 --site 时用绑定域名；不带 --paths 时自动发现首页/列表/Top 分类/热度 PDP。请求打 127.0.0.1 并带 Host 头","Without --site, uses the bound domains; without --paths, auto-discovers home/category/Top categories/hot PDP pages. Requests go to 127.0.0.1 with a Host header"
+"没有可用的站点 Host：请用 --site=<域名> 指定","No available site host: specify one with --site=<domain>"
+"没有要预热的路径：请用 --paths=/a,/b","No paths to warm up: use --paths=/a,/b"
+"等待 %{1}s（避开代码重载）后开始预热…","Waiting %{1}s (to avoid code reload) before starting warm-up…"
+布局固化：,"Layout solidification:"
+布局固化未完成：,"Layout solidification incomplete:"
+预热站点：,"Warm-up site:"
+路径数：,Paths:
+完成：,Completed:
+失败：,Failed:
 "Weline UI 审计：扫描 %{1} 个文件","Weline UI Audit: Scan %{1} files"
 "Weline UI 审计通过","Weline UI audit passed"
 "Weline UI 审计失败：%{1} 项违规","Weline UI audit failed: %{1} violations"
@@ -1964,52 +1965,52 @@ AI目录加载失败,"AI directory loading failed"
 "可选快照路径；默认使用 var/migration/weline-ui-2.0-icons.json","Optional snapshot path; defaults to var/migration/weline-ui-2.0-icons.json"
 确认执行数据恢复,"Confirm to perform data recovery"
 恢复默认快照,"Restore default snapshot"
-"用法：theme:update promote <batch_id> [--dry-run]","用法：theme:update promote <batch_id> [--dry-run]"
-"dry-run：将把指针切换到 %{1}（未执行）","dry-run：将把指针切换到 %{1}（未执行）"
-"已切换：current=%{1} previous=%{2} epoch=%{3}","已切换：current=%{1} previous=%{2} epoch=%{3}"
-"dry-run：将把主题 %{1} 回滚到上一个代次（未执行）","dry-run：将把主题 %{1} 回滚到上一个代次（未执行）"
-"已回滚：current=%{1} previous=%{2} epoch=%{3}","已回滚：current=%{1} previous=%{2} epoch=%{3}"
-没有可回收的历史代次（keep=%{1}）,没有可回收的历史代次（keep=%{1}）
-"dry-run：将删除 %{1}","dry-run：将删除 %{1}"
-"已回收 %{1} 个代次：%{2}","已回收 %{1} 个代次：%{2}"
-已有更新在进行，本次已并入最后一次，不会并行再做一份。,已有更新在进行，本次已并入最后一次，不会并行再做一份。
-"dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）","dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）"
-"主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。","主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。"
-"系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。","系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。"
-构建校验未通过，未切换：,构建校验未通过，未切换：
-"已切到代次 %{1}（epoch=%{2}）","已切到代次 %{1}（epoch=%{2}）"
-未知子命令：,未知子命令：
-"构建并切换主题更新代次；status 只查看（不 purge、不需要维护模式）","构建并切换主题更新代次；status 只查看（不 purge、不需要维护模式）"
-"dry-run：-f 将删除主题 %{1} 的全部存量代次并完整重建、切换","dry-run：-f 将删除主题 %{1} 的全部存量代次并完整重建、切换"
-"dry-run：将完整构建并切换主题 %{1}","dry-run：将完整构建并切换主题 %{1}"
-"dry-run：主题 %{1} 走增量收敛（无脏标记则跳过；强制重建用 -f）","dry-run：主题 %{1} 走增量收敛（无脏标记则跳过；强制重建用 -f）"
-"--scope 格式不合法：%{1}（示例 default.default.default）","--scope 格式不合法：%{1}（示例 default.default.default）"
-"主题 #%{1} 没有范围 %{2} 的版本；可用范围：%{3}","主题 #%{1} 没有范围 %{2} 的版本；可用范围：%{3}"
-开始构建新代次（不会影响线上）…,开始构建新代次（不会影响线上）…
-代次：%{1},代次：%{1}
-构建校验未通过，代次不会上线：,构建校验未通过，代次不会上线：
-"跳过 FPC 预热：未解析到站点 Host（可用 --prewarm=<域名>）","跳过 FPC 预热：未解析到站点 Host（可用 --prewarm=<域名>）"
-"已排队预热店面 FPC（%{1}s 后执行，避开代码重载）：","已排队预热店面 FPC（%{1}s 后执行，避开代码重载）："
-"预热店面 FPC：","预热店面 FPC："
-预热完成：,预热完成：
-预热失败：,预热失败：
-预热跳过：,预热跳过：
-切换后清理失败：%{1},切换后清理失败：%{1}
-代次已切换，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。,代次已切换，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。
-头部皮肤包检查跳过（%{1}），不能算通过。,头部皮肤包检查跳过（%{1}），不能算通过。
-头部皮肤包校验通过：leaves=%{1},头部皮肤包校验通过：leaves=%{1}
-"主题 #%{1} 无发布变更（无脏标记），未重固；需要强制重建请加 -f/--force。","主题 #%{1} 无发布变更（无脏标记），未重固；需要强制重建请加 -f/--force。"
-头部皮肤包缺叶：%{1},头部皮肤包缺叶：%{1}
-头部皮肤包清单为空（theme_path=%{1}）,头部皮肤包清单为空（theme_path=%{1}）
-头部皮肤包检查异常：%{1},头部皮肤包检查异常：%{1}
-"主题 #%{1} 头部皮肤包校验未通过：页面会只拿到 tokens+storefront，没有皮肤 CSS。修好清单/叶文件后重跑。","主题 #%{1} 头部皮肤包校验未通过：页面会只拿到 tokens+storefront，没有皮肤 CSS。修好清单/叶文件后重跑。"
-"请用 -t/--theme 指定主题名，例如 -t hanfu","请用 -t/--theme 指定主题名，例如 -t hanfu"
-未找到主题：,未找到主题：
-"该主题尚无更新代次。构建并切换请执行：theme:update -t %{1}","该主题尚无更新代次。构建并切换请执行：theme:update -t %{1}"
-当前代次：%{1},当前代次：%{1}
-回滚目标：%{1},回滚目标：%{1}
+"用法：theme:update promote <batch_id> [--dry-run]","Usage: theme:update promote <batch_id> [--dry-run]"
+"dry-run：将把指针切换到 %{1}（未执行）","dry-run: would switch pointer to %{1} (not executed)"
+"已切换：current=%{1} previous=%{2} epoch=%{3}","Switched: current=%{1} previous=%{2} epoch=%{3}"
+"dry-run：将把主题 %{1} 回滚到上一个代次（未执行）","dry-run: would roll back theme %{1} to the previous generation (not executed)"
+"已回滚：current=%{1} previous=%{2} epoch=%{3}","Rolled back: current=%{1} previous=%{2} epoch=%{3}"
+没有可回收的历史代次（keep=%{1}）,"No recyclable history generations (keep=%{1})"
+"dry-run：将删除 %{1}","dry-run: would delete %{1}"
+"已回收 %{1} 个代次：%{2}","Reclaimed %{1} generations: %{2}"
+已有更新在进行，本次已并入最后一次，不会并行再做一份。,"An update is already in progress; this one has been merged into the last one and will not run in parallel."
+"dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）","dry-run: would rebuild and switch update generation of theme #%{1} (dirty=%{2} force=%{3})"
+"主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。","Theme #%{1} last build failed, backing off (retry at %{2}), skipped this run."
+"系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。","A system update (setup:upgrade) is running; skipping this run. The dirty flag is kept; run theme:update after the upgrade finishes."
+构建校验未通过，未切换：,"Build validation failed; not switched:"
+"已切到代次 %{1}（epoch=%{2}）","Switched to generation %{1} (epoch=%{2})"
+未知子命令：,"Unknown subcommand:"
+"构建并切换主题更新代次；status 只查看（不 purge、不需要维护模式）","Build and switch to a new theme update generation; status is view-only (no purge, no maintenance mode required)"
+"dry-run：-f 将删除主题 %{1} 的全部存量代次并完整重建、切换","dry-run: -f will delete all existing generations of theme %{1} and fully rebuild and switch"
+"dry-run：将完整构建并切换主题 %{1}","dry-run: would fully build and switch to theme %{1}"
+"dry-run：主题 %{1} 走增量收敛（无脏标记则跳过；强制重建用 -f）","dry-run: theme %{1} will use incremental convergence (skipped if no dirty flags; use -f to force rebuild)"
+"--scope 格式不合法：%{1}（示例 default.default.default）","Invalid --scope format: %{1} (example default.default.default)"
+"主题 #%{1} 没有范围 %{2} 的版本；可用范围：%{3}","Theme #%{1} has no version for scope %{2}; available scopes: %{3}"
+开始构建新代次（不会影响线上）…,"Start building a new generation (will not affect live)…"
+代次：%{1},"Generation: %{1}"
+构建校验未通过，代次不会上线：,"Build validation failed; the generation will not go live:"
+"跳过 FPC 预热：未解析到站点 Host（可用 --prewarm=<域名>）","Skipping FPC warm-up: no site host resolved (use --prewarm=<domain>)"
+"已排队预热店面 FPC（%{1}s 后执行，避开代码重载）：","Queued storefront FPC warm-up (runs in %{1}s to avoid code reload):"
+"预热店面 FPC：","Warm up storefront FPC:"
+预热完成：,"Warm-up complete:"
+预热失败：,"Warm-up failed:"
+预热跳过：,"Warm-up skipped:"
+切换后清理失败：%{1},"Post-switch cleanup failed: %{1}"
+代次已切换，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。,"Generation switched, but cache/edge purge failed; old pages may still be cached. Fix the issues above and rerun."
+头部皮肤包检查跳过（%{1}），不能算通过。,"Header skin package check skipped (%{1}); this does not count as passing."
+头部皮肤包校验通过：leaves=%{1},"Header skin package validation passed: leaves=%{1}"
+"主题 #%{1} 无发布变更（无脏标记），未重固；需要强制重建请加 -f/--force。","Theme #%{1} has no publish changes (no dirty flag), not re-solidified; add -f/--force to force a rebuild."
+头部皮肤包缺叶：%{1},"Header skin package missing leaf: %{1}"
+头部皮肤包清单为空（theme_path=%{1}）,"Header skin package manifest is empty (theme_path=%{1})"
+头部皮肤包检查异常：%{1},"Header skin package check error: %{1}"
+"主题 #%{1} 头部皮肤包校验未通过：页面会只拿到 tokens+storefront，没有皮肤 CSS。修好清单/叶文件后重跑。","Theme #%{1} header skin package validation failed: pages will only get tokens+storefront, no skin CSS. Fix the manifest/leaf files and rerun."
+"请用 -t/--theme 指定主题名，例如 -t hanfu","Please specify a theme name with -t/--theme, e.g. -t hanfu"
+未找到主题：,"Theme not found:"
+"该主题尚无更新代次。构建并切换请执行：theme:update -t %{1}","This theme has no update generation yet. To build and switch, run: theme:update -t %{1}"
+当前代次：%{1},"Current generation: %{1}"
+回滚目标：%{1},"Rollback target: %{1}"
 epoch：%{1},epoch：%{1}
-代次列表：,代次列表：
+代次列表：,"Generation list:"
 "设置了 -t/--theme 参数，但没有提供主题名称！","The -t/--theme parameter was set, but no theme name was provided!"
 已取消操作,"Operation canceled"
 "=== 主题安装 ===","=== Theme Installation ==="
@@ -2027,8 +2028,8 @@ epoch：%{1},epoch：%{1}
 未找到主题：%{1},"Theme not found: %{1}"
 主题注册文件不存在：%{1},"Theme registration file does not exist: %{1}"
 "主题 %{1} 安装成功！","Theme %{1} installed successfully!"
-"theme:install --activate 已退役：不再翻 is_active_*。请在网站信息绑定店面主题，或在系统配置中配置后台皮肤。","theme:install --activate 已退役：不再翻 is_active_*。请在网站信息绑定店面主题，或在系统配置中配置后台皮肤。"
-"提示：在「网站信息 → 店面主题」绑定本主题；未绑定则回落 Default。","提示：在「网站信息 → 店面主题」绑定本主题；未绑定则回落 Default。"
+"theme:install --activate 已退役：不再翻 is_active_*。请在网站信息绑定店面主题，或在系统配置中配置后台皮肤。","theme:install --activate has been retired: no longer toggling is_active_*. Please bind the storefront theme in website info, or configure the admin skin in system settings."
+"提示：在「网站信息 → 店面主题」绑定本主题；未绑定则回落 Default。","Note: Bind this theme under “Website Info → Storefront Theme”; if not bound, it falls back to Default."
 "主题安装可能未完成，请检查 register.php 文件","The theme installation may not be completed, please check the register.php file"
 安装主题时出错：%{1},"Error installing theme: %{1}"
 安装主题到系统,"Install theme to system"
@@ -2093,7 +2094,7 @@ epoch：%{1},epoch：%{1}
 请输入父主题名称（留空表示无父主题）,"Please enter the parent topic name (leave blank for no parent topic)"
 "父主题 ""%{1}"" 不存在！","Parent topic ""%{1}"" does not exist!"
 主题信息已更新,"Theme information has been updated"
-"WARNING：请按主题开发.md Mode B / hanfu 现代 frontend/ 树继续完善；店面主题在网站信息绑定 %{1}","WARNING：请按主题开发.md Mode B / hanfu 现代 frontend/ 树继续完善；店面主题在网站信息绑定 %{1}"
+"WARNING：请按主题开发.md Mode B / hanfu 现代 frontend/ 树继续完善；店面主题在网站信息绑定 %{1}","WARNING: Please continue improving according to Theme Development.md Mode B / hanfu modern frontend/ tree; storefront theme is bound to website info %{1}"
 "Hello World!","Hello World!"
 "欢迎使用 %{1} 主题","Welcome to the %{1} theme"
 这是一个默认的模板文件，您可以在此基础上进行开发。,"This is a default template file that you can use as a starting point for development."
@@ -2110,7 +2111,7 @@ epoch：%{1},epoch：%{1}
 "描述: %{1}","Description: %{1}"
 下一步操作:,"Next steps:"
 "2. 在网站信息 → 店面主题 绑定 %{1}","2. Bind %{1} under Website Info → Storefront Theme"
-"3. 在网站信息中配置 websites_theme_application（店面主题）；未配置时回落 Theme 注册 Default","3. 在网站信息中配置 websites_theme_application（店面主题）；未配置时回落 Theme 注册 Default"
+"3. 在网站信息中配置 websites_theme_application（店面主题）；未配置时回落 Theme 注册 Default","3. Configure websites_theme_application (storefront theme) in Website Info; falls back to the Default theme registration when not configured"
 创建新主题,"Create new theme"
 "=== 主题创建向导 ===","=== Theme Creation Wizard ==="
 请输入主题名称（只能包含字母、数字、下划线和连字符，例如：my-theme）,"Please enter the theme name (can only contain letters, numbers, underscores, and hyphens, e.g., my-theme)"
@@ -2151,7 +2152,7 @@ epoch：%{1},epoch：%{1}
 "自动生成 register.php 注册文件","Automatically generate the register.php registration file"
 "自动创建现代 frontend/ 最小树（colors/_、variables/_、独立 brand CSS）","Auto-create a modern frontend/ minimal tree (colors/_, variables/_, standalone brand CSS)"
 "WARNING：旧 view/templates 脚手架已过时；请按主题开发.md Mode B / hanfu 完善","WARNING: legacy view/templates scaffolding is outdated; complete per Theme Development.md Mode B / hanfu"
-"店面主题：网站信息 → 店面主题；后台皮肤：系统配置","店面主题：网站信息 → 店面主题；后台皮肤：系统配置"
+"店面主题：网站信息 → 店面主题；后台皮肤：系统配置","Storefront Theme: Website Info → Storefront Theme; Admin Skin: System Config"
 二次操作模式,"Secondary operation mode"
 支持重新创建主题、创建模板文件、查看和修改配置等操作,"Supports operations such as recreating themes, creating template files, viewing and modifying configurations"
 "=== 提取并翻译i18n词典 ===","=== Extract and translate i18n dictionary ==="
@@ -2314,7 +2315,7 @@ AI翻译服务调用失败：%{1},"AI translation service call failed: %{1}"
 "步骤 %{1}/2：正在重新注册主题...","Step %{1}/2: Re-registering theme..."
 "主题 %{1} 重装成功！","Theme %{1} was reinstalled successfully!"
 提示：主题已重装，但当前为未激活状态,"Tip: The theme has been reinstalled, but it is currently inactive."
-如需用于店面，请在网站信息绑定主题：%{1},如需用于店面，请在网站信息绑定主题：%{1}
+如需用于店面，请在网站信息绑定主题：%{1},"To use it for the storefront, bind the theme in website info: %{1}"
 "主题重装失败，请检查 register.php 文件","Theme reload failed, please check the register.php file"
 重装主题时出错：%{1},"Error Reinstalling Theme: %{1}"
 系统未安装任何主题！,"No theme installed in the system!"
@@ -2323,7 +2324,7 @@ AI翻译服务调用失败：%{1},"AI translation service call failed: %{1}"
 "Pending solidify jobs: %{1}","Pending solidify jobs: %{1}"
 "No layout entities for theme #%{1}","No layout entities for theme #%{1}"
 "Note: chrome sample walks all version dirs under the theme; historical formal trees keep mismatch counts high after current-identity heal — judge converge on published identity / after drain, not all-time totals alone.","Note: chrome sample walks all version dirs under the theme; historical formal trees keep mismatch counts high after current-identity heal — judge converge on published identity / after drain, not all-time totals alone."
-"布局固化物 pending jobs / chrome digest 健康；可选 --purge-stale GC","布局固化物 pending jobs / chrome digest 健康；可选 --purge-stale GC"
+"布局固化物 pending jobs / chrome digest 健康；可选 --purge-stale GC","Layout artifacts pending jobs / chrome digest health; optional --purge-stale GC"
 "=== 批量生成主题预览图 ===","=== Generate theme previews in batches ==="
 "并发数量: %{1}","Concurrency Count: %{1}"
 系统中没有已安装的主题,"There are no installed themes in the system"
@@ -2336,28 +2337,28 @@ AI翻译服务调用失败：%{1},"AI translation service call failed: %{1}"
 "主题ID: %{1} [%{2}]: %{3}","Theme ID: %{1} [%{2}]: %{3}"
 提示：请在后台主题列表页面刷新浏览器页面以查看新生成的预览图,"Tip: Please refresh the browser page on the backend theme list page to view the newly generated preview image."
 批量生成所有主题的预览图,"Batch generate preview images for all themes"
-"按变更文件执行 CDN 渐进失效（默认 dry-run；--live 才真发请求）","按变更文件执行 CDN 渐进失效（默认 dry-run；--live 才真发请求）"
-"--live 需要站点配置 cdn.purge.zones 里对应 host 的 endpoint/token","--live 需要站点配置 cdn.purge.zones 里对应 host 的 endpoint/token"
-请给出至少一个变更文件路径,请给出至少一个变更文件路径
-"请用 --sites=a.test,b.test 给出目标站点","请用 --sites=a.test,b.test 给出目标站点"
-共享失效（全站）,共享失效（全站）
-"无需 HTML 失效","无需 HTML 失效"
-影响面：,影响面：
-模式：,模式：
-"LIVE（会真的打 CDN）","LIVE（会真的打 CDN）"
-dry-run（不发请求）,dry-run（不发请求）
-"无需 purge（静态改动走 ?v=）","无需 purge（静态改动走 ?v=）"
-批次,批次
+"按变更文件执行 CDN 渐进失效（默认 dry-run；--live 才真发请求）","Run progressive CDN purge by changed file (dry-run by default; --live sends real requests)"
+"--live 需要站点配置 cdn.purge.zones 里对应 host 的 endpoint/token","--live requires the endpoint/token configured for the corresponding host in the site's cdn.purge.zones"
+请给出至少一个变更文件路径,"Please provide at least one changed file path"
+"请用 --sites=a.test,b.test 给出目标站点","Please specify target sites with --sites=a.test,b.test"
+共享失效（全站）,"Shared Invalid (Site-wide)"
+"无需 HTML 失效","No HTML invalidation needed"
+影响面：,"Impact scope:"
+模式：,Mode:
+"LIVE（会真的打 CDN）","LIVE (will actually hit the CDN)"
+dry-run（不发请求）,"dry-run (no requests sent)"
+"无需 purge（无 HTML 失效目标且无静态 URL 目标）","无需 purge（无 HTML 失效目标且无静态 URL 目标）"
+批次,Batch
 zone,zone
-模式,模式
-目标数,目标数
-示例目标,示例目标
-"预热 URL：","预热 URL："
-"dry-run 结束：加 --live 才会真正执行 purge","dry-run 结束：加 --live 才会真正执行 purge"
-已完成批次：,已完成批次：
-"熔断：连续失败达阈值，已停止；续跑点 =","熔断：连续失败达阈值，已停止；续跑点 ="
-失败批次：,失败批次：
-"；续跑点 =","；续跑点 ="
+模式,Mode
+目标数,"Target count"
+示例目标,"Sample target"
+"预热 URL：","Warm-up URLs:"
+"dry-run 结束：加 --live 才会真正执行 purge","Dry-run finished: add --live to actually execute the purge"
+已完成批次：,"Completed batches:"
+"熔断：连续失败达阈值，已停止；续跑点 =","Circuit breaker: consecutive failures reached the threshold, stopped; resume point ="
+失败批次：,"Failed batches:"
+"；续跑点 =","; resume point ="
 当前主题:,"Current theme:"
 安装状态:已安装！,"Installation status: Installed!"
 激活状态:,"Activation status:"
@@ -2365,29 +2366,33 @@ zone,zone
 正在压缩备份文件...,"Compressing backup file..."
 当前主题未安装：卸载失败！,"Current theme not installed: uninstall failed!"
 卸载主题,"Uninstall Theme"
-"查看全局区片段契约状态（启用项 / eager / 部件 code / 水合端点）","查看全局区片段契约状态（启用项 / eager / 部件 code / 水合端点）"
-只看某个区,只看某个区
-没有找到全局区片段,没有找到全局区片段
+"查看全局区片段契约状态（启用项 / eager / 部件 code / 水合端点）","View global fragment contract status (enabled items / eager / widget code / hydration endpoint)"
+只看某个区,"Show only one region"
+没有找到全局区片段,"No global region segment found"
 合计,total
-"片段 id","片段 id"
-区,区
-"部件 code","部件 code"
-"水合端点：/theme/frontend/widget/shell?fragment=<片段 id>（只渲染已启用片段）","水合端点：/theme/frontend/widget/shell?fragment=<片段 id>（只渲染已启用片段）"
+"片段 id","Snippet ID"
+区,Region
+"部件 code","Component code"
+"水合端点：/theme/frontend/widget/shell?fragment=<片段 id>（只渲染已启用片段）","Hydration endpoint: /theme/frontend/widget/shell?fragment=<fragment id> (renders only enabled fragments)"
 "已合编 theme=%{id} area=%{area} hash=%{hash} empty=%{empty}","Compiled theme=%{id} area=%{area} hash=%{hash} empty=%{empty}"
 "主题整盘合编结束，共 %{n} 次","The theme compilation is completed, a total of %{n} times"
-"冷渲染画像：穿章 + 面板 cookie 打一次冷请求，解析 timing.log 输出热点","冷渲染画像：穿章 + 面板 cookie 打一次冷请求，解析 timing.log 输出热点"
-"--clear-fpc=1 会先清掉整页缓存，确保测到的是真冷渲染","--clear-fpc=1 会先清掉整页缓存，确保测到的是真冷渲染"
-"curl 初始化失败","curl 初始化失败"
-"本次不是 200（维护模式或准入会给 503）；下面是日志里最近的同路径记录，不代表本次","本次不是 200（维护模式或准入会给 503）；下面是日志里最近的同路径记录，不代表本次"
-"本次没有产生新画像：请求命中了整页缓存或未达记录阈值。加 --cold-restart=1 可重启 Worker 后测真冷，或换一个未预热的路径","本次没有产生新画像：请求命中了整页缓存或未达记录阈值。加 --cold-restart=1 可重启 Worker 后测真冷，或换一个未预热的路径"
-模板热点（自耗时降序，注意为嵌套值）：,模板热点（自耗时降序，注意为嵌套值）：
-慢查询：,慢查询：
-"按变更文件判定 CDN 失效影响面（共享 / 精确页面 / 静态）","按变更文件判定 CDN 失效影响面（共享 / 精确页面 / 静态）"
-"只做判定，不执行 purge","只做判定，不执行 purge"
-共享失效：全站页面,共享失效：全站页面
-静态资源走内容哈希（?v=）：,静态资源走内容哈希（?v=）：
-变更文件,变更文件
-判定,判定
+"冷渲染画像：穿章 + 面板 cookie 打一次冷请求，解析 timing.log 输出热点","Cold render profiling: send one cold request with the theme + panel cookies, parse timing.log output to identify hotspots"
+"--clear-fpc=1 会先清掉整页缓存，确保测到的是真冷渲染","--clear-fpc=1 clears the full-page cache first, ensuring a true cold render is measured"
+"curl 初始化失败","curl initialization failed"
+"本次不是 200（维护模式或准入会给 503）；下面是日志里最近的同路径记录，不代表本次","This request was not a 200 (maintenance mode or gating returns 503); below are the most recent same-path records from the logs, not this request."
+"本次没有产生新画像：请求命中了整页缓存或未达记录阈值。加 --cold-restart=1 可重启 Worker 后测真冷，或换一个未预热的路径","No new profiles were generated in this run: the request hit the full-page cache or did not reach the recording threshold. Use --cold-restart=1 to restart the Worker and test true cold, or choose an unwarmed path"
+模板热点（自耗时降序，注意为嵌套值）：,"Template hotspots (self time, descending; note these are nested values):"
+慢查询：,"Slow queries:"
+"按变更文件判定 CDN 失效影响面（共享 / 精确页面 / 静态）","Assess CDN purge impact by changed file (shared / precise pages / static)"
+"只做判定，不执行 purge","Check only, do not run purge"
+共享失效：全站页面,"Shared Invalid: Site-wide Pages"
+静态资源走内容哈希（?v=）：,"Static assets use content hashes (?v=):"
+变更文件,"Changed files"
+判定,Determine
+"无需 purge（静态改动走 ?v=）","No purge needed (static changes use ?v=)"
+"挖掘高频重建车道：wait_timeout 需求聚合 → env 预热种子推荐名单","挖掘高频重建车道：wait_timeout 需求聚合 → env 预热种子推荐名单"
+"在生产机执行（读 var/log/php_error.log）。--probe 回环实测种子叶温（MISS 实付 SSR，受 probe-budget 约束）。输出末段为可直接粘贴进 env.php 的 fpc_prewarm_hot_urls 名单。","在生产机执行（读 var/log/php_error.log）。--probe 回环实测种子叶温（MISS 实付 SSR，受 probe-budget 约束）。输出末段为可直接粘贴进 env.php 的 fpc_prewarm_hot_urls 名单。"
+日志不可读：,日志不可读：
 "Weline UI bundle 声明无效","Weline UI bundle declaration is invalid"
 "Weline UI bundle 输出路径无效或重复：%{1}","Weline UI bundle output path is invalid or duplicate: %{1}"
 "Weline UI ES Module 依赖存在循环：%{1}","Weline UI ES Module dependency exists in a cycle: %{1}"
@@ -2405,38 +2410,116 @@ zone,zone
 编译less静态资源！,"Compile Less Static Resources!"
 静态文件：weline.modules.js编译文件！,"Static Files: weline.modules.js compiled file!"
 "编译 Weline UI 2.0 静态资源包！","Compile Weline UI 2.0 static resource package!"
-"把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！","把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！"
-"主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！","主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！"
+"把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！","Sync the auto-materialized copies of layout-critical files for each design theme to the current baseline (forked themes are skipped)!"
+"主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！","Theme spec validation (head budget / above-the-fold image / fonts / SEO single entry)!"
 编译主题资源（less、weline.modules.js等）,"Compile Theme Resources (less, weline.modules.js, etc.)"
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
+设备选型提示,"Equipment selection tips"
+提交工况询盘,"Submit operating condition inquiry"
+尺码,Size
+US,US
+EU,EU
+胸围,Bust
+腰围,Waist
+臀围,Hip
+身高,Height
+下摆,Hem
+"胸围 Bust",Bust
+在胸部最丰满处水平围一圈，软尺贴身不勒。,"Measure horizontally around the fullest part of the bust; keep the tape snug, not tight."
+"腰围 Waist",Waist
+在自然腰线（通常在髋骨上方最细处）水平围一圈。,"Measure horizontally around your natural waistline (usually the narrowest point above the hip bones)."
+"臀围 Hip",Hip
+在臀部与胯部最丰满处水平围一圈。,"Measure horizontally around the fullest part of the hips and seat."
+"身高 Height",Height
+赤脚靠墙直立测量；有助于选择袖长与裙长。,"Stand barefoot against a wall; this helps choose sleeve and skirt length."
+"襦裙 Ruqun",Ruqun
+"魏晋 Wei Jin",Wei-Jin
+"唐制 Tang",Tang
+"明制 Ming",Ming
+"马面 Mamian",Mamian
+"大码 Plus",Plus
+"贴合 Close",Close
+领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,"A clean neckline with soft drape and little excess fabric. Suited to restrained Song-style florals and Ming collars."
+"从容 Relaxed",Relaxed
+魏晋层叠与园中缓步建议大一码。首次穿着推荐。,"For layered Wei-Jin looks and easy garden walks, size up. Recommended for first wear."
+"包容 Inclusive",Inclusive
+大码区间沿用同一形制语法——比例，而非强行拉伸。,"Plus sizes keep the same silhouette grammar—proportion, not forced stretch."
+"Fit · 尺码","Fit · Size"
+"Size Guide","Size Guide"
+"量体 · 形制 · 从容入袖","Measure · Silhouette · Ease into the sleeve"
+量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,"Measure once, wear with ease. Use centimeters. For layered Tang ruqun and flowing Wei-Jin sets, size up when between sizes."
+"How to measure","How to measure"
+"Ruqun & Sets · CM","Ruqun & Sets · CM"
+形制尺码表,"Silhouette size chart"
+襦裙厘米尺码表,"Ruqun size chart (cm)"
+"Ruqun & Sets · Inches","Ruqun & Sets · Inches"
+襦裙英寸尺码表,"Ruqun inch size chart"
+Size,Size
+"Bust (in)","Bust (in)"
+"Waist (in)","Waist (in)"
+"Hip (in)","Hip (in)"
+"Height (in)","Height (in)"
+"Hem (in)","Hem (in)"
+"Tip ·","Tip ·"
+介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,"Between sizes? For high-waist Tang sets and layered ruqun, size up. Mamian skirts are often sized by waist alone."
+"Fit by form","Fit by form"
+形制选码表,"Pattern code table"
+Form,Form
+"Size by","Size by"
+"Between sizes","Between sizes"
+"Note ·","Note ·"
+"Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22.","Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22."
+"Fit Philosophy","Fit Philosophy"
+"Still unsure?","Still unsure?"
+留言身高、胸围、腰围——下单前我们会帮你建议尺码。,"Leave your height, bust, and waist—we'll suggest a size before you order."
+"Or browse hanfu by form →","Or browse hanfu by form →"
+"Ask Fit Advice →","Ask Fit Advice →"
+"How to measure for a hanfu size","How to measure for a hanfu size"
 "Search results","Search results"
-"Search · 检索","Search · 检索"
-寻衣,寻衣
+"Search · 检索",Search
+寻衣,"Find attire"
 Search…,Search…
 搜索筛选,"Search and filter"
-"dry-run：dev 模式将走「开发环境自动固化编译」（与 theme_layout_origin_watch 同一实现）","dry-run：dev 模式将走「开发环境自动固化编译」（与 theme_layout_origin_watch 同一实现）"
-"dev 模式已就地固化/编译：scanned=%{1} changed=%{2} solidified=%{3} static=%{4} cache_cleared=%{5}","dev 模式已就地固化/编译：scanned=%{1} changed=%{2} solidified=%{3} static=%{4} cache_cleared=%{5}"
-"主题 #%{1} 无发布变更（无脏标记），跳过。","主题 #%{1} 无发布变更（无脏标记），跳过。"
-"dry-run：dev 模式将就地固化/编译主题 %{1}（无变更则零工作）","dry-run：dev 模式将就地固化/编译主题 %{1}（无变更则零工作）"
-"主题 #%{1} 无发布变更（无脏标记），已跳过，未做任何重固；需要强制重建请加 -f/--force。","主题 #%{1} 无发布变更（无脏标记），已跳过，未做任何重固；需要强制重建请加 -f/--force。"
-"头部 CSS 重复检查跳过：%{1}","头部 CSS 重复检查跳过：%{1}"
-"头部 CSS 重复投递（这些叶已在 PACK_OVERLAY 里）：","头部 CSS 重复投递（这些叶已在 PACK_OVERLAY 里）："
-"头部 CSS 重复投递 %{1} 处：删掉 layout/page 里的重复叶，或改用 overlayLeavesForCurrentRequest() 做守卫后重跑。","头部 CSS 重复投递 %{1} 处：删掉 layout/page 里的重复叶，或改用 overlayLeavesForCurrentRequest() 做守卫后重跑。"
-"404 静态发布已跳过（%{reason}）","404 静态发布已跳过（%{reason}）"
-"404 静态发布已关闭（setup.static_publish=never）","404 静态发布已关闭（setup.static_publish=never）"
-"404 静态产物未变化，跳过后台 404 发布","404 静态产物未变化，跳过后台 404 发布"
+迷你购物车,"Mini cart"
+注册,Register
+登录页工具,"Login page tools"
+登录,"Log in"
+尺码指南,"Size Guide"
+旅行攻略,"Travel Guide"
+"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
+"Size Education","Size Education"
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"30-day easy returns","30-day easy returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
+个人中心,"Personal center"
+浏览当前网站已发布的商品，可按分类与价格筛选。,"You can browse the products currently listed on the website and filter them by category and price."
+"Ships in 7–12 days worldwide · estimated arrival shown at checkout","Ships in 7–12 days worldwide · estimated arrival shown at checkout"
+"dry-run：dev 模式将走「开发环境自动固化编译」（与 theme_layout_origin_watch 同一实现）","dry-run: dev mode will use ""development environment auto-persist compilation"" (same implementation as theme_layout_origin_watch)"
+"dev 模式已就地固化/编译：scanned=%{1} changed=%{2} solidified=%{3} static=%{4} cache_cleared=%{5}","dev mode solidified/compiled in place: scanned=%{1} changed=%{2} solidified=%{3} static=%{4} cache_cleared=%{5}"
+"主题 #%{1} 无发布变更（无脏标记），跳过。","Theme #%{1} has no publish changes (no dirty flag), skipping."
+"dry-run：dev 模式将就地固化/编译主题 %{1}（无变更则零工作）","dry-run: dev mode will persist/compile theme %{1} in place (zero work if no changes)"
+"主题 #%{1} 无发布变更（无脏标记），已跳过，未做任何重固；需要强制重建请加 -f/--force。","Theme #%{1} has no publish changes (no dirty flag), skipped, no re-solidification performed; add -f/--force to force a rebuild."
+"头部 CSS 重复检查跳过：%{1}","Header CSS duplicate check skipped: %{1}"
+"头部 CSS 重复投递（这些叶已在 PACK_OVERLAY 里）：","Header CSS delivered in duplicate (these leaves are already in PACK_OVERLAY):"
+"头部 CSS 重复投递 %{1} 处：删掉 layout/page 里的重复叶，或改用 overlayLeavesForCurrentRequest() 做守卫后重跑。","Header CSS delivered in duplicate at %{1} places: remove the duplicate leaf in layout/page, or guard with overlayLeavesForCurrentRequest() and rerun."
+"404 静态发布已跳过（%{reason}）","404 static publishing skipped (%{reason})"
+"404 静态发布已关闭（setup.static_publish=never）","404 static publishing disabled (setup.static_publish=never)"
+"404 静态产物未变化，跳过后台 404 发布","404 static artifact unchanged, skipping backend 404 publishing"
 "开始发布前台 404 静态页（website×locale，Fiber 协作）…","Publishing storefront 404 static pages (website×locale, Fiber coop)…"
 "前台 404 静态页发布完成：共 %{count} 个快照","Storefront 404 static publish completed: %{count} snapshots"
 "前台 404 静态页发布失败：%{msg}","Storefront 404 static publish failed: %{msg}"
-个人中心,"Personal center"
 "Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
 "Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
 订单确认,"Order Confirmation"
 订单提交成功！,"Order submitted successfully!"
 订单号：,"Order number:"
 查看订单,"View Orders"
-登录,"Log in"
-登录页工具,"Login page tools"
 字体子集预热开始…,"Font subset warm-up begins..."
 "字体子集预热完成：新建 %{built}，跳过 %{skipped}，失败 %{failed}","Font subset warm-up completed: new %{built}, skipped %{skipped}, failed %{failed}"
 "字体子集失败：%{font} [%{lang}] — %{error}","Font subsetting failed: %{font} [%{lang}] — %{error}"
@@ -2452,17 +2535,14 @@ Search…,Search…
 "仅发布语种：%{lang}（站 %{code}）","Publish locale only: %{lang} (site %{code})"
 "抽检 %{path}：%{kb} KB，词典袋=%{bag}","Spot-check %{path}: %{kb} KB, lexicon bag=%{bag}"
 "发布前台 404 静态页（website×locale，与 setup:upgrade 后置同源）","Publish storefront 404 static pages (website×locale; same source as setup:upgrade post-step)"
-尺码指南,"Size Guide"
-旅行攻略,旅行攻略
-"构建完成且校验通过，可用 theme:update promote %{1} 切换","构建完成且校验通过，可用 theme:update promote %{1} 切换"
-"dry-run：将构建并切换主题 %{1}","dry-run：将构建并切换主题 %{1}"
-注册,Register
-"店面 FPC/CDN 清理完成：成功 %{ok}，失败 %{fail}","店面 FPC/CDN 清理完成：成功 %{ok}，失败 %{fail}"
+"构建完成且校验通过，可用 theme:update promote %{1} 切换","Build completed and validated; use theme:update promote %{1} to switch"
+"dry-run：将构建并切换主题 %{1}","dry-run: would build and switch to theme %{1}"
+"店面 FPC/CDN 清理完成：成功 %{ok}，失败 %{fail}","Storefront FPC/CDN cleanup completed: %{ok} succeeded, %{fail} failed"
 "正在推送主题预览 CDN 绕过规则…","Pushing theme-preview CDN bypass rules…"
 "主题预览 CDN 绕过规则推送完成","Theme-preview CDN bypass rules push completed"
 "主题预览 CDN 规则推送跳过：%{msg}","Theme-preview CDN rules push skipped: %{msg}"
 道记,"Dao Notes"
-道记文章,道记文章
+道记文章,"Daoist Articles"
 "织艺谱系 · Textile Heritage","Textile Heritage"
 无为空间,"Wu Wei Sanctuary"
 道家居服,"Daoist Lounge Wear"
@@ -2478,9 +2558,9 @@ Search…,Search…
 "Theme 默认组件注入旧数据身份无效，升级已停止。","A legacy Theme default-widget-injection identity is invalid; the upgrade was stopped."
 "Theme 布局身份哈希回填结果无效。","The Theme layout identity-hash backfill result is invalid."
 "Theme 布局身份哈希回填无数据进展。","The Theme layout identity-hash backfill made no progress."
-"查看/切换/回滚主题更新代次（不 purge、不需要维护模式）","查看/切换/回滚主题更新代次（不 purge、不需要维护模式）"
-"该主题尚无更新代次指针（首次可先 theme:upgrade 构建）","该主题尚无更新代次指针（首次可先 theme:upgrade 构建）"
-"build 子命令尚未接入：请先用 theme:upgrade 构建，后续版本提供 theme:update build。","build 子命令尚未接入：请先用 theme:upgrade 构建，后续版本提供 theme:update build。"
+"查看/切换/回滚主题更新代次（不 purge、不需要维护模式）","View/switch/roll back theme update generations (no purge, no maintenance mode needed)"
+"该主题尚无更新代次指针（首次可先 theme:upgrade 构建）","This theme has no update generation pointer yet (run theme:upgrade to build first)"
+"build 子命令尚未接入：请先用 theme:upgrade 构建，后续版本提供 theme:update build。","The build subcommand is not yet wired up: please build with theme:upgrade first; theme:update build will be provided in a later version."
 CSS变量配置,"CSS variable configuration"
 选择色盘：,"Select Color Palette:"
 不使用色盘,"No color palette"
@@ -2517,7 +2597,7 @@ Scope,Scope
 该主题暂无后端布局选项,"This theme currently has no backend layout options."
 组件参数,"Component Parameters"
 保存失败，请重试,"Save failed. Please try again"
-"更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；-f 另清店面 FPC/CDN）","更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；-f 另清店面 FPC/CDN）"
+"更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；-f 另清店面 FPC/CDN）","Update theme static assets (design overrides + module view/theme; when -t is omitted, only bound themes are in scope; defaults to live + draft; -f also clears storefront FPC/CDN)"
 Pagination,Pagination
 Previous,Previous
 Next,Next
@@ -2528,17 +2608,16 @@ Next,Next
 节庆与雅集,"Festivals & Gatherings"
 Search,Search
 "footer-above 槽默认内容；未覆盖时回退 Theme trust-badges，供其它模块覆盖或追加。","Default content for the footer-above slot; falls back to Theme trust-badges when uncovered; other modules may override or append."
-"在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。全局悬浮层 DOM 与可编辑 w:slot（storefront-float-start/end）在 footer partial；本 Hook 仅保留店面占位图与 float-layer JS 加载。","在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。全局悬浮层 DOM 与可编辑 w:slot（storefront-float-start/end）在 footer partial；本 Hook 仅保留店面占位图与 float-layer JS 加载。"
+"在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。全局悬浮层 DOM 与可编辑 w:slot（storefront-float-start/end）在 footer partial；本 Hook 仅保留店面占位图与 float-layer JS 加载。","Triggered at the end of the <body> tag when rendering the base layout, allowing other modules to inject content at the end of body. This hook applies to all pages using the base layout. The global floating layer DOM and editable w:slot (storefront-float-start/end) are in the footer partial; this Hook only retains storefront placeholder images and float-layer JS loading."
 搜索商品、分类与关键词...,"Search products, categories, and keywords..."
 "更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿）","Upgrade theme statics (design overlay + module view/theme; omit -t for scope-bound themes only; default published+draft)"
-迷你购物车,迷你购物车
-商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
+商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,"Line items render from live cart data; edit only the footer extension here."
 展开搜索,"Expand search"
 我的菜单,"my menu"
 关闭菜单,"Close menu"
 主题文件不在允许的主题目录内：,"The theme file is not in the allowed theme directory:"
-"开始将设计主题 area 资源双写到 Weline/Theme/view/theme URL 路径...","开始将设计主题 area 资源双写到 Weline/Theme/view/theme URL 路径..."
-"设计 area→Theme 模块路径：","设计 area→Theme 模块路径："
+"开始将设计主题 area 资源双写到 Weline/Theme/view/theme URL 路径...","Starting dual-write of design theme area resources to the Weline/Theme/view/theme URL path..."
+"设计 area→Theme 模块路径：","Design area→Theme module path:"
 选择作用范围,"Select scope."
 搜索作用范围,"Search scope."
 未找到匹配作用范围,"No matching scope found."
@@ -2551,12 +2630,12 @@ Search,Search
 各网站店面主题在网站信息中配置；此处仅展示安装主题与绑定关系。,"Storefront themes are configured in Website Info; this list only shows installed themes and bindings."
 所选主题版本不属于当前网站范围,"Selected theme version does not belong to this website scope"
 主题布局预固化,"Solidifying theme layouts"
-"未找到激活主题，请用 -t/--theme 指定主题名。","未找到激活主题，请用 -t/--theme 指定主题名。"
-"更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时发布前台+后台激活主题）","更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时发布前台+后台激活主题）"
+"未找到激活主题，请用 -t/--theme 指定主题名。","No active theme found. Please specify the theme name using -t/--theme."
+"更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时发布前台+后台激活主题）","Update theme static assets (design overrides + module view/theme; if -t is omitted, publish the active storefront and admin theme)"
 "画布与默认预览跟当前后台 Host：本站本机域上开编辑器则用当前域；项目 Host 上开则用 /~site/{站点}。真实预览靠 Token，跨 Host 一般不掉后台登录；正式/外部域名可选，线上可能看不到本机草稿。","Canvas and default preview follow the current admin Host: use the current domain when the editor is already on this site's local domain; use /~site/{site} on the project Host. Live preview relies on the Token, so a cross-Host open usually does not drop admin login; formal/external domains are optional and may not show local drafts."
 "默认预览：走项目壳 /~site/{站点}，保证能正确预览当前要发布的版本。编辑器画布也固定用此通道，不依赖外部域名。","Default preview uses project shell /~site/{site} so you always see the version about to publish. The editor canvas uses the same channel and does not depend on external domains."
 本机独立域名可选；编辑与默认预览请优先「本机项目壳（/~site）」。,"Optional local bound domain; prefer the local project shell (/~site) for editing and default preview."
-当前作用范围未配置店面主题应用，且无法解析注册默认主题。请先在网站信息中配置店面主题。,当前作用范围未配置店面主题应用，且无法解析注册默认主题。请先在网站信息中配置店面主题。
+当前作用范围未配置店面主题应用，且无法解析注册默认主题。请先在网站信息中配置店面主题。,"The current scope has no storefront theme app configured, and the registered default theme cannot be resolved. Please configure a storefront theme in Website Info first."
 "Missing theme ID","Missing theme ID"
 "Theme does not exist.","Theme does not exist."
 Default,Default
@@ -2641,9 +2720,9 @@ AI翻译已回填,"AI translation has been backfilled"
 后台仪表盘预览,"Backstage dashboard preview"
 "主题目标类型或 ID 无效。","Invalid topic target type or ID."
 "Theme cache cleared","Theme cache cleared"
-正在解析编辑上下文,正在解析编辑上下文
+正在解析编辑上下文,"Parsing editing context"
 "Current draft resources reset","Current draft resources reset"
-重置失败,重置失败
+重置失败,"Reset failed"
 "Theme 已完全初始化","Theme fully initialized"
 "Missing version ID","Missing version ID"
 "Version deleted","Version deleted"
@@ -2653,13 +2732,13 @@ AI翻译已回填,"AI translation has been backfilled"
 请在主题编辑器中选择有效的布局。,"Please select a valid layout in the theme editor."
 "Weline UI 资源路径无效","Weline UI resource path is invalid"
 "Scope 版本列表已加载","Scope version list loaded"
-"Scope 草稿固化失败","Scope 草稿固化失败"
+"Scope 草稿固化失败","Failed to persist Scope draft"
 "Scope 草稿已创建","Scope draft created"
 "Scope 版本已封存（未发布）","Scope version sealed (not published)"
 缺少主题版本,"Missing theme version"
-发布产物烘焙失败,发布产物烘焙失败
+发布产物烘焙失败,"Failed to bake release artifacts"
 发布冲突,"Publish conflict"
-发布资源快照落库失败,发布资源快照落库失败
+发布资源快照落库失败,"Failed to save the publish resource snapshot to the database"
 "Scope 版本已发布","Scope version published"
 恢复默认前自动备份,"Automatic backup before restoring defaults"
 已恢复到包默认,"Restored to package defaults"
@@ -2709,21 +2788,21 @@ history,history
 "预览 Token 无法写入 Cookie","Unable to write preview token Cookie"
 "Theme 预览 token 无效。","The Theme preview token is invalid."
 "在后台通用壳布局 </body> 前触发，允许其他模块注入全局悬浮层或脚本。适用于 default / dashboard / fullscreen 等引用该 hook 的后台布局。","Fires before </body> in the backend shell layout so other modules can inject global overlays or scripts. Applies to backend layouts such as default / dashboard / fullscreen that reference this hook."
-"在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。Theme 实现会输出全局悬浮层，并嵌套 float-slot-start/end。","在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。Theme 实现会输出全局悬浮层，并嵌套 float-slot-start/end。"
-"店面悬浮层 · 左侧槽","店面悬浮层 · 左侧槽"
-"全局 #w-storefront-float-layer 左侧槽。店铺音乐等左侧悬浮应挂此 Hook（SSR 装入槽内），禁止再裸挂 body-end 各自 fixed 同步 bottom。","全局 #w-storefront-float-layer 左侧槽。店铺音乐等左侧悬浮应挂此 Hook（SSR 装入槽内），禁止再裸挂 body-end 各自 fixed 同步 bottom。"
-"店面悬浮层 · 右侧槽","店面悬浮层 · 右侧槽"
-"全局 #w-storefront-float-layer 右侧槽。客服等右侧悬浮应挂此 Hook（SSR 装入槽内），底边让位由 float-layer 统一消费 sticky clearance。","全局 #w-storefront-float-layer 右侧槽。客服等右侧悬浮应挂此 Hook（SSR 装入槽内），底边让位由 float-layer 统一消费 sticky clearance。"
+"在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。Theme 实现会输出全局悬浮层，并嵌套 float-slot-start/end。","Triggered at the end of the <body> tag when rendering the base layout, allowing other modules to inject content at the end of body. This hook applies to all pages using the base layout. The Theme implementation outputs the global floating layer and nests float-slot-start/end."
+"店面悬浮层 · 左侧槽","Storefront Floating Layer · Left Slot"
+"全局 #w-storefront-float-layer 左侧槽。店铺音乐等左侧悬浮应挂此 Hook（SSR 装入槽内），禁止再裸挂 body-end 各自 fixed 同步 bottom。","Global #w-storefront-float-layer left slot. Left-side floating elements such as store music should attach to this Hook (SSR mounts them into the slot); do not bare-mount them at body-end with their own fixed elements syncing bottom."
+"店面悬浮层 · 右侧槽","Storefront Floating Layer · Right Slot"
+"全局 #w-storefront-float-layer 右侧槽。客服等右侧悬浮应挂此 Hook（SSR 装入槽内），底边让位由 float-layer 统一消费 sticky clearance。","Global #w-storefront-float-layer right slot. Right-side floating elements such as customer service should attach to this Hook (SSR mounts them into the slot); bottom-edge clearance is handled uniformly by float-layer via sticky clearance."
 "在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。","Triggered at the end of the <body> tag when rendering the base layout, allowing other modules to inject content at the end of the body. This hook applies to all pages using the base layout."
 主题激活成功,"Theme activated successfully"
 激活失败,"Activation failed"
-"前台列表「激活」不再决定店面权威。各网站店面主题请在「网站信息 → 店面主题」配置；未配置时回落 Theme 注册的 Default 默认主题。后台主题仍为全局一套。","前台列表「激活」不再决定店面权威。各网站店面主题请在「网站信息 → 店面主题」配置；未配置时回落 Theme 注册的 Default 默认主题。后台主题仍为全局一套。"
+"前台列表「激活」不再决定店面权威。各网站店面主题请在「网站信息 → 店面主题」配置；未配置时回落 Theme 注册的 Default 默认主题。后台主题仍为全局一套。","The ""Active"" status in the frontend list no longer determines the authoritative storefront theme. Configure each website's storefront theme in ""Website Info → Storefront Theme""; if unset, it falls back to the Default theme registered by the Theme. The admin theme remains global."
 已选,Selected
 激活,Activate
 选择用于网站前台的主题，访客将看到该主题的样式。,"Select the theme for the storefront. Visitors will see this theme."
 选择用于管理后台的主题，仅影响后台界面样式。,"Select the theme for the admin panel. It only affects the backend UI."
 "主题已设置为 %{1} 主题","Theme has been set to %{1} theme"
-"已更新前台资产标记。店面权威为网站应用引用；未配置时回落 Theme 注册 Default，主题列表不再改各站应用。","已更新前台资产标记。店面权威为网站应用引用；未配置时回落 Theme 注册 Default，主题列表不再改各站应用。"
+"已更新前台资产标记。店面权威为网站应用引用；未配置时回落 Theme 注册 Default，主题列表不再改各站应用。","Frontend asset tags updated. Storefront authority is the website app reference; when unset, falls back to the Theme-registered Default. The theme list no longer modifies each site's app."
 激活失败：%{1},"Activation failed: %{1}"
 提示：使用以下命令激活主题：,"Tip: Use the following command to activate the theme:"
 "主题 %{1} 未安装，无法激活","Theme %{1} has not been installed and cannot be activated"
@@ -2762,31 +2841,31 @@ history,history
 "CDN 缓存刷新失败（域名：%{1}）：%{2}","CDN cache refresh failed (domain name: %{1}): %{2}"
 已对账默认安装部件,"Default install widgets reconciled"
 "Theme 布局保存失败。","Failed to save the Theme layout."
-单页发布剩余草稿,单页发布剩余草稿
+单页发布剩余草稿,"Remaining drafts for single-page publishing"
 缺少草稿版本,"Missing draft version"
 内容修订冲突,"Content revision conflict"
-"主题布局 PHTML 已生成，旧派生配置已清理。","主题布局 PHTML 已生成，旧派生配置已清理。"
+"主题布局 PHTML 已生成，旧派生配置已清理。","Theme layout PHTML has been generated, old derived configurations have been cleaned up."
 "Layout option draft validated.","Layout option draft validated."
 "Layout config draft validated.","Layout config draft validated."
 模板文件不存在：%{1},"Template file does not exist: %{1}"
 读取模板文件失败：%{1},"Failed to read the template file: %{1}"
-"正在 purge 旧哈希固化物树并按可读单文件路径全量重固…","正在 purge 旧哈希固化物树并按可读单文件路径全量重固…"
-"已 purge 旧布局固化物树：删除节点 %{count}","已 purge 旧布局固化物树：删除节点 %{count}"
-"已清理遗留 var/runtime/theme-layout-entities：删除节点 %{count}","已清理遗留 var/runtime/theme-layout-entities：删除节点 %{count}"
-"主题布局模板预固化完成：物化目标 %{count}","主题布局模板预固化完成：物化目标 %{count}"
-"已清扫残留哈希固化物目录：删除节点 %{count}","已清扫残留哈希固化物目录：删除节点 %{count}"
-"店面缓存清理跳过 CDN 步骤 %{step}：%{message}","店面缓存清理跳过 CDN 步骤 %{step}：%{message}"
-主题布局固化后的店面缓存清理完成,主题布局固化后的店面缓存清理完成
-"正在 purge 旧哈希固化物树并按可读单文件路径重固…","正在 purge 旧哈希固化物树并按可读单文件路径重固…"
-"正在将主题布局固化物对齐到 generated/ 并全主题预固化…","正在将主题布局固化物对齐到 generated/ 并全主题预固化…"
-"已迁移旧 var 布局固化物到 generated：%{count}","已迁移旧 var 布局固化物到 generated：%{count}"
-开始固化主题布局模板（generated/theme-layout-entities）…,开始固化主题布局模板（generated/theme-layout-entities）…
-布局模板固化：,布局模板固化：
-个目标,个目标
-正在删除主题布局固化磁盘产物（theme-layout-entities）…,正在删除主题布局固化磁盘产物（theme-layout-entities）…
-"主题布局固化磁盘已清理：删除节点 %{count}","主题布局固化磁盘已清理：删除节点 %{count}"
-主题布局固化失效后的店面缓存清理完成,主题布局固化失效后的店面缓存清理完成
-"更新主题静态资源（设计覆盖 + 模块 view/theme 继承发布到 /static/{主题}/...）","更新主题静态资源（设计覆盖 + 模块 view/theme 继承发布到 /static/{主题}/...）"
+"正在 purge 旧哈希固化物树并按可读单文件路径全量重固…","Purging old hash artifact tree and rebuilding it completely based on readable single-file paths..."
+"已 purge 旧布局固化物树：删除节点 %{count}","Old layout artifact tree purged: %{count} nodes deleted."
+"已清理遗留 var/runtime/theme-layout-entities：删除节点 %{count}","Cleaned up legacy var/runtime/theme-layout-entities: deleted %{count} nodes"
+"主题布局模板预固化完成：物化目标 %{count}","Theme layout template pre-solidification complete: materialization target %{count}"
+"已清扫残留哈希固化物目录：删除节点 %{count}","Cleaned residual hash solidification directories: deleted nodes %{count}"
+"店面缓存清理跳过 CDN 步骤 %{step}：%{message}","Storefront cache cleanup skipped CDN step %{step}: %{message}"
+主题布局固化后的店面缓存清理完成,"Storefront cache cleanup completed after theme layout was finalized."
+"正在 purge 旧哈希固化物树并按可读单文件路径重固…","Purging old hash artifact tree and rebuilding it based on readable single-file paths..."
+"正在将主题布局固化物对齐到 generated/ 并全主题预固化…","Aligning theme layout assets to 'generated/' and pre-generating the entire theme..."
+"已迁移旧 var 布局固化物到 generated：%{count}","Migrated %{count} old var layout assets to generated"
+开始固化主题布局模板（generated/theme-layout-entities）…,"Starting to finalize the theme layout template (generated/theme-layout-entities)…"
+布局模板固化：,"Layout template freeze:"
+个目标,goals
+正在删除主题布局固化磁盘产物（theme-layout-entities）…,"Deleting theme layout persistent disk artifacts (theme-layout-entities)..."
+"主题布局固化磁盘已清理：删除节点 %{count}","Theme layout freeze disk cleaned: deleted %{count} nodes"
+主题布局固化失效后的店面缓存清理完成,"Storefront cache cleanup completed after theme layout freeze invalidation"
+"更新主题静态资源（设计覆盖 + 模块 view/theme 继承发布到 /static/{主题}/...）","Update theme static resources (design coverage + module view/theme inheritance published to /static/{theme}/...)"
 "已更新前台回退标记。各网站店面主题请在「网站信息 → 店面主题」绑定；全局 binding 仅 Default 可改。","Frontend fallback flag updated. Bind each website’s storefront theme in Website Info → Storefront theme; only Default may change the global binding."
 选择前台与后台各自激活的主题。,"Select the themes to be activated in the foreground and backend respectively."
 "周一至周五 9:00 - 18:00（法定节假日除外）","Monday to Friday 9:00 AM - 6:00 PM (excluding public holidays)"
@@ -4244,6 +4323,7 @@ Wedding,Wedding
 Festival,Festival
 Restoration,Restoration
 Polyester,Polyester
+Hanfu,Hanfu
 Silk,Silk
 Zhijin,Zhijin
 Chiffon,Chiffon
@@ -4969,39 +5049,6 @@ cookie政策,"Cookie Policy"
 查找订单进度、物流配送、退换货、支付发票与账户问题的自助指南，快速解决购物常见疑问，支持中英文浏览。,"Self-service guides for order tracking, shipping, returns, payments, invoices, and account issues—quick answers for shopping, with multilingual browsing."
 "7.1 个性化商品的撤回权例外仅适用于满足法定条件的实际定制。普通服饰、标准尺码选项或手工工艺不自动属于该例外；任何适用例外均不取消瑕疵、描述不符或其他法定救济。","7.1 An exception to withdrawal rights for personalised goods applies only to actual personalisation that meets the legal conditions. Ordinary apparel, standard size options or handcrafting do not automatically qualify. No applicable exception removes remedies for defects, misdescription or other statutory claims."
 "7.2 服饰类请关注尺码表与养护说明，降低因尺码或穿着不当导致的退换争议。","7.2 For apparel, please check the size chart and care guide to reduce disputes from sizing or improper wear."
-尺码,Size
-胸围,Bust
-腰围,Waist
-臀围,Hip
-身高,Height
-下摆,Hem
-"胸围 Bust",Bust
-在胸部最丰满处水平围一圈，软尺贴身不勒。,"Measure horizontally around the fullest part of the bust; keep the tape snug, not tight."
-"腰围 Waist",Waist
-在自然腰线（通常在髋骨上方最细处）水平围一圈。,"Measure horizontally around your natural waistline (usually the narrowest point above the hip bones)."
-"臀围 Hip",Hip
-在臀部与胯部最丰满处水平围一圈。,"Measure horizontally around the fullest part of the hips and seat."
-"身高 Height",Height
-赤脚靠墙直立测量；有助于选择袖长与裙长。,"Stand barefoot against a wall; this helps choose sleeve and skirt length."
-"襦裙 Ruqun",Ruqun
-"魏晋 Wei Jin",Wei-Jin
-"唐制 Tang",Tang
-"明制 Ming",Ming
-"马面 Mamian",Mamian
-"大码 Plus",Plus
-"贴合 Close",Close
-领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,"A clean neckline with soft drape and little excess fabric. Suited to restrained Song-style florals and Ming collars."
-"从容 Relaxed",Relaxed
-魏晋层叠与园中缓步建议大一码。首次穿着推荐。,"For layered Wei-Jin looks and easy garden walks, size up. Recommended for first wear."
-"包容 Inclusive",Inclusive
-大码区间沿用同一形制语法——比例，而非强行拉伸。,"Plus sizes keep the same silhouette grammar—proportion, not forced stretch."
-"Fit · 尺码","Fit · Size"
-"量体 · 形制 · 从容入袖","Measure · Silhouette · Ease into the sleeve"
-量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,"Measure once, wear with ease. Use centimeters. For layered Tang ruqun and flowing Wei-Jin sets, size up when between sizes."
-形制尺码表,"Silhouette size chart"
-襦裙厘米尺码表,"Ruqun size chart (cm)"
-介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,"Between sizes? For high-waist Tang sets and layered ruqun, size up. Mamian skirts are often sized by waist alone."
-留言身高、胸围、腰围——下单前我们会帮你建议尺码。,"Leave your height, bust, and waist—we'll suggest a size before you order."
 "页不在 · 园仍在","Page gone · garden remains"
 长安志,"Chang'an Chronicle"
 形制、尺码、订单与退换货问题，都可从这里联系支持团队。请优先说明订单号或穿着场景，便于客服更快定位。,"Questions about cut, size, orders, and returns can reach the support team from here. Please mention the order number or how you plan to wear it."

@@ -884,16 +884,15 @@ FAQ/常见问题,FAQ/常见问题
 参数保存成功,参数保存成功
 参数保存失败,参数保存失败
 面包屑,面包屑
-查看更多,查看更多
-展开社交媒体,展开社交媒体
-收起社交媒体,收起社交媒体
-官方社交媒体,官方社交媒体
 分类,分类
 分类展示图,分类展示图
 查看全部,查看全部
 回到顶部,回到顶部
 站点偏好,站点偏好
 法律与政策,法律与政策
+展开社交媒体,展开社交媒体
+收起社交媒体,收起社交媒体
+官方社交媒体,官方社交媒体
 商品,商品
 查看商品图,查看商品图
 查看规格图,查看规格图
@@ -927,31 +926,7 @@ FAQ/常见问题,FAQ/常见问题
 展开明细,展开明细
 零售,零售
 关闭通知,关闭通知
-视频,视频
-您的浏览器不支持视频标签。,您的浏览器不支持视频标签。
-件商品,件商品
-合作品牌,合作品牌
-"品牌 %{1}","品牌 %{1}"
-上一组,上一组
-下一组,下一组
-距离结束,距离结束
-时,时
-分,分
-秒,秒
-2026春季新品上市,2026春季新品上市
-探索最新时尚潮流,探索最新时尚潮流
-立即选购,立即选购
-限时特惠,限时特惠
-全场满300减50,全场满300减50
-查看详情,查看详情
-品质生活,品质生活
-精选优质好物,精选优质好物
-开始探索,开始探索
-上一张,上一张
-下一张,下一张
-第%d张,第%d张
-剩余,剩余
-天,天
+查看更多,查看更多
 "Page %{1} of %{2}","第 %{1} 页（共 %{2}）"
 卡片内容,卡片内容
 拖入表单、表格、文本或按钮,拖入表单、表格、文本或按钮
@@ -1082,6 +1057,8 @@ Weline,韦林
 第一页,第一页
 最后一页,最后一页
 支付方式,支付方式
+视频,视频
+您的浏览器不支持视频标签。,您的浏览器不支持视频标签。
 请填写视频地址,请填写视频地址
 请粘贴嵌入代码（iframe）或视频链接,请粘贴嵌入代码（iframe）或视频链接
 "请填写自托管视频地址（mp4 等）","请填写自托管视频地址（mp4 等）"
@@ -1123,6 +1100,7 @@ Weline,韦林
 婚礼与礼服,婚礼与礼服
 节庆活动,节庆活动
 日常通勤,日常通勤
+件商品,件商品
 暂无匹配的问题,暂无匹配的问题
 搜索问题,搜索问题
 今日特价,今日特价
@@ -1133,11 +1111,19 @@ Weline,韦林
 请在部件配置中添加真实内容,请在部件配置中添加真实内容
 限时活动,限时活动
 活动已结束,活动已结束
+天,天
+时,时
+分,分
+秒,秒
 内容标题,内容标题
 请选择真实图片,请选择真实图片
 图文标题,图文标题
 在这里介绍内容、服务或品牌故事。,在这里介绍内容、服务或品牌故事。
 查看地图,查看地图
+合作品牌,合作品牌
+"品牌 %{1}","品牌 %{1}"
+上一组,上一组
+下一组,下一组
 您可能还喜欢,您可能还喜欢
 更大容量,更大容量
 更多功能,更多功能
@@ -1146,7 +1132,9 @@ Weline,韦林
 全部加入购物车,全部加入购物车
 请至少选择一个商品,请至少选择一个商品
 已添加,已添加
+距离结束,距离结束
 精选轮播,精选轮播
+在线留言,在线留言
 "Hero 轮播区域","Hero 轮播区域"
 拖放轮播图或促销横幅到此处,拖放轮播图或促销横幅到此处
 推荐区域,推荐区域
@@ -1174,12 +1162,25 @@ Logo,标识
 热门分类,热门分类
 热卖精选,热卖精选
 特色推荐,特色推荐
+限时特惠,限时特惠
 博客,博客
 热卖,热卖
 新品,新品
 促销活动,促销活动
 暂停轮播,暂停轮播
 播放轮播,播放轮播
+2026春季新品上市,2026春季新品上市
+探索最新时尚潮流,探索最新时尚潮流
+立即选购,立即选购
+全场满300减50,全场满300减50
+查看详情,查看详情
+品质生活,品质生活
+精选优质好物,精选优质好物
+开始探索,开始探索
+上一张,上一张
+下一张,下一张
+第%d张,第%d张
+剩余,剩余
 打印,打印
 仪表盘部件区域,仪表盘部件区域
 指标区,指标区
@@ -2346,7 +2347,7 @@ AI翻译服务调用失败：%{1},AI翻译服务调用失败：%{1}
 模式：,模式：
 "LIVE（会真的打 CDN）","LIVE（会真的打 CDN）"
 dry-run（不发请求）,dry-run（不发请求）
-"无需 purge（静态改动走 ?v=）","无需 purge（静态改动走 ?v=）"
+"无需 purge（无 HTML 失效目标且无静态 URL 目标）","无需 purge（无 HTML 失效目标且无静态 URL 目标）"
 批次,批次
 zone,zone
 模式,模式
@@ -2388,6 +2389,10 @@ zone,zone
 静态资源走内容哈希（?v=）：,静态资源走内容哈希（?v=）：
 变更文件,变更文件
 判定,判定
+"无需 purge（静态改动走 ?v=）","无需 purge（静态改动走 ?v=）"
+"挖掘高频重建车道：wait_timeout 需求聚合 → env 预热种子推荐名单","挖掘高频重建车道：wait_timeout 需求聚合 → env 预热种子推荐名单"
+"在生产机执行（读 var/log/php_error.log）。--probe 回环实测种子叶温（MISS 实付 SSR，受 probe-budget 约束）。输出末段为可直接粘贴进 env.php 的 fpc_prewarm_hot_urls 名单。","在生产机执行（读 var/log/php_error.log）。--probe 回环实测种子叶温（MISS 实付 SSR，受 probe-budget 约束）。输出末段为可直接粘贴进 env.php 的 fpc_prewarm_hot_urls 名单。"
+日志不可读：,日志不可读：
 "Weline UI bundle 声明无效","Weline UI bundle 声明无效"
 "Weline UI bundle 输出路径无效或重复：%{1}","Weline UI bundle 输出路径无效或重复：%{1}"
 "Weline UI ES Module 依赖存在循环：%{1}","Weline UI ES Module 依赖存在循环：%{1}"
@@ -2408,12 +2413,93 @@ zone,zone
 "把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！","把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！"
 "主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！","主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！"
 编译主题资源（less、weline.modules.js等）,编译主题资源（less、weline.modules.js等）
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
+设备选型提示,设备选型提示
+提交工况询盘,提交工况询盘
+尺码,尺码
+US,US
+EU,EU
+胸围,胸围
+腰围,腰围
+臀围,臀围
+身高,身高
+下摆,下摆
+"胸围 Bust","胸围 Bust"
+在胸部最丰满处水平围一圈，软尺贴身不勒。,在胸部最丰满处水平围一圈，软尺贴身不勒。
+"腰围 Waist","腰围 Waist"
+在自然腰线（通常在髋骨上方最细处）水平围一圈。,在自然腰线（通常在髋骨上方最细处）水平围一圈。
+"臀围 Hip","臀围 Hip"
+在臀部与胯部最丰满处水平围一圈。,在臀部与胯部最丰满处水平围一圈。
+"身高 Height","身高 Height"
+赤脚靠墙直立测量；有助于选择袖长与裙长。,赤脚靠墙直立测量；有助于选择袖长与裙长。
+"襦裙 Ruqun","襦裙 Ruqun"
+"魏晋 Wei Jin","魏晋 Wei Jin"
+"唐制 Tang","唐制 Tang"
+"明制 Ming","明制 Ming"
+"马面 Mamian","马面 Mamian"
+"大码 Plus","大码 Plus"
+"贴合 Close","贴合 Close"
+领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,领口干净、垂感柔和而无余布。适合宋花克制与明制领型。
+"从容 Relaxed","从容 Relaxed"
+魏晋层叠与园中缓步建议大一码。首次穿着推荐。,魏晋层叠与园中缓步建议大一码。首次穿着推荐。
+"包容 Inclusive","包容 Inclusive"
+大码区间沿用同一形制语法——比例，而非强行拉伸。,大码区间沿用同一形制语法——比例，而非强行拉伸。
+"Fit · 尺码","Fit · 尺码"
+"Size Guide","Size Guide"
+"量体 · 形制 · 从容入袖","量体 · 形制 · 从容入袖"
+量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。
+"How to measure","How to measure"
+"Ruqun & Sets · CM","Ruqun & Sets · CM"
+形制尺码表,形制尺码表
+襦裙厘米尺码表,襦裙厘米尺码表
+"Ruqun & Sets · Inches","Ruqun & Sets · Inches"
+襦裙英寸尺码表,襦裙英寸尺码表
+Size,Size
+"Bust (in)","Bust (in)"
+"Waist (in)","Waist (in)"
+"Hip (in)","Hip (in)"
+"Height (in)","Height (in)"
+"Hem (in)","Hem (in)"
+"Tip ·","Tip ·"
+介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。
+"Fit by form","Fit by form"
+形制选码表,形制选码表
+Form,Form
+"Size by","Size by"
+"Between sizes","Between sizes"
+"Note ·","Note ·"
+"Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22.","Inch values are approximate; centimeters are authoritative. Last updated 2026-10-22."
+"Fit Philosophy","Fit Philosophy"
+"Still unsure?","Still unsure?"
+留言身高、胸围、腰围——下单前我们会帮你建议尺码。,留言身高、胸围、腰围——下单前我们会帮你建议尺码。
+"Or browse hanfu by form →","Or browse hanfu by form →"
+"Ask Fit Advice →","Ask Fit Advice →"
+"How to measure for a hanfu size","How to measure for a hanfu size"
 "Search results","Search results"
 "Search · 检索","Search · 检索"
 寻衣,寻衣
 Search…,Search…
 搜索筛选,搜索筛选
+迷你购物车,迷你购物车
+注册,注册
+登录页工具,登录页工具
+登录,登录
+尺码指南,尺码指南
+旅行攻略,旅行攻略
+"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
+"Size Education","Size Education"
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"30-day easy returns","30-day easy returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
+个人中心,个人中心
+浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
+"Ships in 7–12 days worldwide · estimated arrival shown at checkout","Ships in 7–12 days worldwide · estimated arrival shown at checkout"
 "dry-run：dev 模式将走「开发环境自动固化编译」（与 theme_layout_origin_watch 同一实现）","dry-run：dev 模式将走「开发环境自动固化编译」（与 theme_layout_origin_watch 同一实现）"
 "dev 模式已就地固化/编译：scanned=%{1} changed=%{2} solidified=%{3} static=%{4} cache_cleared=%{5}","dev 模式已就地固化/编译：scanned=%{1} changed=%{2} solidified=%{3} static=%{4} cache_cleared=%{5}"
 "主题 #%{1} 无发布变更（无脏标记），跳过。","主题 #%{1} 无发布变更（无脏标记），跳过。"
@@ -2428,15 +2514,12 @@ Search…,Search…
 "开始发布前台 404 静态页（website×locale，Fiber 协作）…","开始发布前台 404 静态页（website×locale，Fiber 协作）…"
 "前台 404 静态页发布完成：共 %{count} 个快照","前台 404 静态页发布完成：共 %{count} 个快照"
 "前台 404 静态页发布失败：%{msg}","前台 404 静态页发布失败：%{msg}"
-个人中心,个人中心
 "Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
 "Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
 订单确认,订单确认
 订单提交成功！,订单提交成功！
 订单号：,订单号：
 查看订单,查看订单
-登录,登录
-登录页工具,登录页工具
 字体子集预热开始…,字体子集预热开始…
 "字体子集预热完成：新建 %{built}，跳过 %{skipped}，失败 %{failed}","字体子集预热完成：新建 %{built}，跳过 %{skipped}，失败 %{failed}"
 "字体子集失败：%{font} [%{lang}] — %{error}","字体子集失败：%{font} [%{lang}] — %{error}"
@@ -2452,11 +2535,8 @@ Search…,Search…
 "仅发布语种：%{lang}（站 %{code}）","仅发布语种：%{lang}（站 %{code}）"
 "抽检 %{path}：%{kb} KB，词典袋=%{bag}","抽检 %{path}：%{kb} KB，词典袋=%{bag}"
 "发布前台 404 静态页（website×locale，与 setup:upgrade 后置同源）","发布前台 404 静态页（website×locale，与 setup:upgrade 后置同源）"
-尺码指南,尺码指南
-旅行攻略,旅行攻略
 "构建完成且校验通过，可用 theme:update promote %{1} 切换","构建完成且校验通过，可用 theme:update promote %{1} 切换"
 "dry-run：将构建并切换主题 %{1}","dry-run：将构建并切换主题 %{1}"
-注册,注册
 "店面 FPC/CDN 清理完成：成功 %{ok}，失败 %{fail}","店面 FPC/CDN 清理完成：成功 %{ok}，失败 %{fail}"
 "正在推送主题预览 CDN 绕过规则…","正在推送主题预览 CDN 绕过规则…"
 "主题预览 CDN 绕过规则推送完成","主题预览 CDN 绕过规则推送完成"
@@ -2531,7 +2611,6 @@ Search,搜索
 "在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。全局悬浮层 DOM 与可编辑 w:slot（storefront-float-start/end）在 footer partial；本 Hook 仅保留店面占位图与 float-layer JS 加载。","在渲染基础布局的 <body> 标签结束处触发，允许其他模块在 body 结束处注入内容。此 hook 适用于所有使用基础布局的页面。全局悬浮层 DOM 与可编辑 w:slot（storefront-float-start/end）在 footer partial；本 Hook 仅保留店面占位图与 float-layer JS 加载。"
 搜索商品、分类与关键词...,搜索商品、分类与关键词...
 "更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿）","更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿）"
-迷你购物车,迷你购物车
 商品行由购物车实时数据渲染，此处仅编辑底部扩展区。,商品行由购物车实时数据渲染，此处仅编辑底部扩展区。
 展开搜索,展开搜索
 我的菜单,我的菜单
@@ -4966,39 +5045,6 @@ IP定位失败,IP定位失败
 查找订单进度、物流配送、退换货、支付发票与账户问题的自助指南，快速解决购物常见疑问，支持中英文浏览。,查找订单进度、物流配送、退换货、支付发票与账户问题的自助指南，快速解决购物常见疑问，支持中英文浏览。
 "7.1 个性化商品的撤回权例外仅适用于满足法定条件的实际定制。普通服饰、标准尺码选项或手工工艺不自动属于该例外；任何适用例外均不取消瑕疵、描述不符或其他法定救济。","7.1 个性化商品的撤回权例外仅适用于满足法定条件的实际定制。普通服饰、标准尺码选项或手工工艺不自动属于该例外；任何适用例外均不取消瑕疵、描述不符或其他法定救济。"
 "7.2 服饰类请关注尺码表与养护说明，降低因尺码或穿着不当导致的退换争议。","7.2 服饰类请关注尺码表与养护说明，降低因尺码或穿着不当导致的退换争议。"
-尺码,尺码
-胸围,胸围
-腰围,腰围
-臀围,臀围
-身高,身高
-下摆,下摆
-"胸围 Bust","胸围 Bust"
-在胸部最丰满处水平围一圈，软尺贴身不勒。,在胸部最丰满处水平围一圈，软尺贴身不勒。
-"腰围 Waist","腰围 Waist"
-在自然腰线（通常在髋骨上方最细处）水平围一圈。,在自然腰线（通常在髋骨上方最细处）水平围一圈。
-"臀围 Hip","臀围 Hip"
-在臀部与胯部最丰满处水平围一圈。,在臀部与胯部最丰满处水平围一圈。
-"身高 Height","身高 Height"
-赤脚靠墙直立测量；有助于选择袖长与裙长。,赤脚靠墙直立测量；有助于选择袖长与裙长。
-"襦裙 Ruqun","襦裙 Ruqun"
-"魏晋 Wei Jin","魏晋 Wei Jin"
-"唐制 Tang","唐制 Tang"
-"明制 Ming","明制 Ming"
-"马面 Mamian","马面 Mamian"
-"大码 Plus","大码 Plus"
-"贴合 Close","贴合 Close"
-领口干净、垂感柔和而无余布。适合宋花克制与明制领型。,领口干净、垂感柔和而无余布。适合宋花克制与明制领型。
-"从容 Relaxed","从容 Relaxed"
-魏晋层叠与园中缓步建议大一码。首次穿着推荐。,魏晋层叠与园中缓步建议大一码。首次穿着推荐。
-"包容 Inclusive","包容 Inclusive"
-大码区间沿用同一形制语法——比例，而非强行拉伸。,大码区间沿用同一形制语法——比例，而非强行拉伸。
-"Fit · 尺码","Fit · 尺码"
-"量体 · 形制 · 从容入袖","量体 · 形制 · 从容入袖"
-量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。
-形制尺码表,形制尺码表
-襦裙厘米尺码表,襦裙厘米尺码表
-介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。,介于两码之间？唐制高腰套装与层叠襦裙建议选大一码。马面裙常以腰围单独定号。
-留言身高、胸围、腰围——下单前我们会帮你建议尺码。,留言身高、胸围、腰围——下单前我们会帮你建议尺码。
 "页不在 · 园仍在","页不在 · 园仍在"
 长安志,长安志
 形制、尺码、订单与退换货问题，都可从这里联系支持团队。请优先说明订单号或穿着场景，便于客服更快定位。,形制、尺码、订单与退换货问题，都可从这里联系支持团队。请优先说明订单号或穿着场景，便于客服更快定位。

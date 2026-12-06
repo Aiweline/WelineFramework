@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Agent\Service;
 
 use Weline\Agent\Model\AgentChatMessage;
+use Weline\Agent\Model\AgentDeliverable;
 use Weline\Agent\Model\AgentChatSession;
 use Weline\Agent\Model\AgentKnowledgeChunk;
 use Weline\Agent\Model\AgentProject;
@@ -185,7 +186,10 @@ class SessionOpsService
         $newSession = $this->sessionManager->createSession(
             $role,
             (string)$session->getData(AgentChatSession::schema_fields_CHANNEL),
-            (string)$session->getData(AgentChatSession::schema_fields_CONTEXT_ID) . '_fork',
+            // context_id 原样继承（2026-11-26 PM 验收断头修复）：此前加 '_fork' 后缀，
+            // 而侧栏按浏览器精确 context_id 过滤——分叉会话永不在列表出现、用户不可达。
+            // createSession 恒 INSERT 新行无唯一冲突（侧栏 50 会话同 context 共存即证）。
+            (string)$session->getData(AgentChatSession::schema_fields_CONTEXT_ID),
             $meta,
             [
                 'project_id' => (int)($session->getData(AgentChatSession::schema_fields_PROJECT_ID) ?? 0),
@@ -194,8 +198,17 @@ class SessionOpsService
             ]
         );
         // 复制消息（保留原 meta_json 含图片）
+        // BUG-96（2026-11-30）：context_summary 锚点不能直接复制——其 covers_until_id
+        // 引用的是源会话的消息 id，而 message_id 全局自增共享同一序列：fork 会话里
+        // 新复制的消息 id 必然大于旧锚点值，锚点过滤在新会话里要么随机屏蔽大量
+        // 消息（复制 id 落在覆盖区间内）、要么形同虚设，两种都是上下文账本失真。
+        // 分叉复制的是全部历史原文，早期明细并未丢失——压缩锚点语义不成立，剥离之
+        // （摘要文本若保留会双倍计费上下文且与「未压缩」事实矛盾）。
         foreach ($messages as $m) {
             $metaJson = $m->getMetaJson();
+            if (($metaJson['kind'] ?? '') === \Weline\Agent\Service\ContextCompactionService::KIND) {
+                continue;
+            }
             $meta = [];
             if ($metaJson !== []) {
                 $meta['meta_json'] = $metaJson;
@@ -1100,6 +1113,13 @@ class SessionOpsService
                 $pid = (int)$p->getData(AgentProject::schema_fields_PROJECT_ID);
                 $roles = [];
                 foreach ($roleRows as $rid => $row) {
+                    // 项目作用域过滤（2026-11-26 PM 验收）：角色双轨归属——project_id=0 全局角色
+                    // 各项目可见；>0 项目私有角色只挂在所属项目下。此前不过滤导致同一
+                    // 测试工程师在全部 7 个项目下重复出现，用户无法分辨该派哪只。
+                    $rolePid = (int)($row[AgentRole::schema_fields_PROJECT_ID] ?? 0);
+                    if ($rolePid > 0 && $rolePid !== $pid) {
+                        continue;
+                    }
                     // 项目内嵌实例需要按本项目 pid 索引：临时切换 projectId 语义由 roleNode 内部 key 完成
                     $node = $this->mentionTreeRoleNode($roleRows, $agentsOf, $instanceSessions, $pid, $rid);
                     if ($node !== null) {
@@ -1219,11 +1239,44 @@ class SessionOpsService
             }
         }
 
+        // 7) 产出物候选（REQ-076：@产出物把内容注入上下文）
+        //    项目会话=该项目产出物；个人会话=全项目最近产出物；统一按更新倒序限 50
+        $deliverables = [];
+        try {
+            $q = (clone ObjectManager::getInstance(AgentDeliverable::class))
+                ->reset()->clearQuery()
+                ->order(AgentDeliverable::schema_fields_UPDATED_TIME, 'DESC')
+                ->limit(50);
+            if ($projectId > 0) {
+                $q->where(AgentDeliverable::schema_fields_PROJECT_ID, $projectId);
+            }
+            foreach ($q->select()->fetchArray() as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $did = (int)($row[AgentDeliverable::schema_fields_DELIVERABLE_ID] ?? 0);
+                $name = (string)($row[AgentDeliverable::schema_fields_NAME] ?? '');
+                if ($did <= 0 || $name === '') {
+                    continue;
+                }
+                $deliverables[] = [
+                    'type' => 'deliverable',
+                    'id' => $did,
+                    'label' => $name,
+                    'sub' => trim((string)($row[AgentDeliverable::schema_fields_TYPE] ?? '')
+                        . ' · ' . (string)($row[AgentDeliverable::schema_fields_STATUS] ?? ''), ' ·'),
+                    'project_id' => (int)($row[AgentDeliverable::schema_fields_PROJECT_ID] ?? 0),
+                ];
+            }
+        } catch (\Throwable) {
+        }
+
         return [
             'projects' => $projects,
             'orgs' => $orgs,
             'kb' => $kb,
             'files' => $files,
+            'deliverables' => $deliverables,
         ];
     }
 

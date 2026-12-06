@@ -20,7 +20,8 @@ $summary = $data['summary'] ?? [];
             <div>
                 <h6 class="text-muted mb-2"><lang>AI 使用统计</lang>（<lang>今日</lang>）</h6>
                 <p class="mb-1"><strong><?= number_format((int)($summary['total_tokens'] ?? 0)) ?></strong> <lang>总令牌</lang></p>
-                <p class="mb-0 text-muted small">¥ <?= htmlspecialchars($summary['total_cost_formatted'] ?? '0.00') ?> <lang>约花费</lang></p>
+                <?php // BUG-332（R208）：成本 canon USD——价格单全谱系 currency:USD，¥ 误导 100× 感知错误 ?>
+                <p class="mb-0 text-muted small">$<?= htmlspecialchars($summary['total_cost_formatted'] ?? '0.00') ?> <lang>约花费</lang></p>
             </div>
             <a href="@backend-url{'ai/backend/statistics'}" class="btn btn-sm btn-outline-primary">
                 <lang>详情</lang>

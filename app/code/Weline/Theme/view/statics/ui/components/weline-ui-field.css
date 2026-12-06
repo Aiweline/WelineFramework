@@ -215,6 +215,19 @@
             box-shadow var(--weline-motion-fast) var(--weline-motion-ease),
             background-color var(--weline-motion-fast) var(--weline-motion-ease);
     }
+    /* BUG-270 iOS/touch 输入缩放陷阱全域立法（field.css 决战点）
+       实证（2026-12-02 R157）：本文件上方基类 font-size:var(--weline-font-size-sm)（14px）
+       源序在 foundation.css 之后——foundation 的 media 修复被本文件无条件规则源序反杀
+       （级联分析实证 hits×2 同层同特异度）。修复必须落在本文件基类之后才能终结反杀：
+       iOS Safari/WebKit 聚焦 <16px 输入自动缩放页面且失焦不回缩；粗指针闸内抬 16px，
+       桌面细指针零影响。 */
+    @media (pointer: coarse) {
+        .w-input,
+        .w-select,
+        .w-textarea {
+            font-size: 1rem;
+        }
+    }
     .w-textarea { min-block-size: calc(var(--weline-control-height) * 2.5); padding-block: var(--weline-space-2); resize: vertical; }
     .w-input:hover,
     .w-select:hover,

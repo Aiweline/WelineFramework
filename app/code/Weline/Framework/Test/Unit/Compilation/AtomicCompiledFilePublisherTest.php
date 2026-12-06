@@ -141,6 +141,18 @@ PHP);
             self::assertStringContainsString('Timed out after 250ms', $e->getMessage());
             self::assertStringContainsString('holder_pid=' . $holderPid, $e->getMessage());
             self::assertStringContainsString('holder_status=alive', $e->getMessage());
+            // D-FW-E：调用方必须能用类型（而非 message 串）区分「对等实例活着，
+            // 工作在合并语义下已完成」与真正的执行失败。
+            self::assertInstanceOf(
+                \Weline\Framework\Compilation\CompileLockTimeoutException::class,
+                $e,
+            );
+            if ($e instanceof \Weline\Framework\Compilation\CompileLockTimeoutException) {
+                self::assertSame(250, $e->timeoutMilliseconds());
+                self::assertSame('exclusive', $e->lockMode());
+                self::assertStringContainsString('.framework-compile.lock', $e->lockFile());
+                self::assertStringContainsString('holder_pid=' . $holderPid, $e->holderDescription());
+            }
         } finally {
             \fclose($pipes[1]);
             \fclose($pipes[2]);
