@@ -160,6 +160,9 @@ class SetupUpgradeCollectTranslations implements ObserverInterface
         $found = 0;
         foreach (\glob($dir . DIRECTORY_SEPARATOR . '*.php') ?: [] as $file) {
             $base = \basename((string)$file, '.php');
+            // BUG-253：union 退役后袋面只有 {locale}.{shared|frontend|backend}.php——
+            // 剥区后缀再匹配 locale 形态，否则产物检测归零误判 compile 缺失。
+            $base = (string)\preg_replace('/\.(shared|frontend|backend)$/', '', $base);
             if ($base === 'words' || \preg_match('/^[a-z]{2}_[A-Za-z]{2,}(?:_[A-Z]{2})?$/', $base) !== 1) {
                 continue;
             }

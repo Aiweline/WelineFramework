@@ -96,7 +96,7 @@ final class LocaleFpcPurgeStateStore
             $state['updated_at'] = $now;
             $this->writeLocked($fh, $state);
 
-            $result['last_purge_at'] = (int)$row['last_purge_at'];
+            $result['last_purge_at'] = (int)($row['last_purge_at'] ?? 0);
             $result['pending_since'] = (int)($row['pending_since'] ?? 0);
             $result['cooldown_remaining'] = $cooldownRemaining;
             return $result;

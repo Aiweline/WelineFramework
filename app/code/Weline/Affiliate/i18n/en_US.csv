@@ -98,6 +98,10 @@ settings,settings
 复制,Copy
 分享,Share
 分享到社交平台,"Share to social platforms"
+我要推广,"Advertise with us"
+分销计划,"Affiliate program"
+进入分销中心需要登录。,"Sign in to open the affiliate center."
+进入分销中心,"Open affiliate center"
 我的分销,"My Affiliate"
 分销等级,"Affiliate level"
 佣金比例,"Commission rate"
@@ -106,15 +110,11 @@ settings,settings
 待结算佣金,"Pending commission"
 专属推广链接,"Referral link"
 复制链接,"Copy link"
-进入分销中心需要登录。,"Sign in to open the affiliate center."
-进入分销中心,"Open affiliate center"
 启用中,Active
 已停用,Disabled
 分销数据暂时无法加载,"Affiliate data is temporarily unavailable."
 分销员,Affiliate
 分销面板,"Affiliate panel"
-我要推广,"Advertise with us"
-分销计划,"Affiliate program"
 分享、转化与佣金,"Shares, conversions, and commission"
 Affiliate,Affiliate
 分销中心,"Affiliate Center"
@@ -237,7 +237,7 @@ SKU,SKU
 鍘熷洜,Reason
 提现金额,"Withdrawal amount"
 收款账号或备注,"Payment account or note"
-"配置写入当前作用范围；切换范围后页面会按新范围加载。网站规则默认向下覆盖店铺与渠道，下级单独保存后覆盖网站。关闭分销分享后商品详情不再展示该区块。保存后经 SystemConfig 变更事件清理店面配置缓存。","配置写入当前作用范围；切换范围后页面会按新范围加载。网站规则默认向下覆盖店铺与渠道，下级单独保存后覆盖网站。关闭分销分享后商品详情不再展示该区块。保存后经 SystemConfig 变更事件清理店面配置缓存。"
+"配置写入当前作用范围；切换范围后页面会按新范围加载。网站规则默认向下覆盖店铺与渠道，下级单独保存后覆盖网站。关闭分销分享后商品详情不再展示该区块。保存后经 SystemConfig 变更事件清理店面配置缓存。","Configuration is written to the current scope; after switching scopes the page reloads with the new scope. Website rules override stores and channels by default; lower levels override the website once saved separately. After distribution sharing is disabled, the product detail section is no longer displayed. After saving, the SystemConfig change event clears the storefront configuration cache."
 在统一配置中心打开,"Open in unified config center"
 作用范围,Scope
 "View and manage affiliate account information.","View and manage affiliate account information."

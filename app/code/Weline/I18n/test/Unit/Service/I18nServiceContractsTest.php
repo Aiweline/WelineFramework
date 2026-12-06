@@ -948,7 +948,8 @@ private function assert_LocaleAreaDictionaryLoader_testDetectRequestAreaPrefersR
 {
     $src = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Service/LocaleAreaDictionaryLoader.php');
     self::assertStringContainsString('RequestContext::isBackendArea()', $src);
-    self::assertStringContainsString('allowLegacyUnion', $src);
+    // BUG-253：legacy union 全退役——loader 不得再存在 allowLegacyUnion 兼容参数。
+    self::assertStringNotContainsString('allowLegacyUnion', $src);
     if (!RequestContext::isInitialized()) {
         RequestContext::init();
     }
@@ -966,8 +967,11 @@ private function assert_LocaleAreaDictionaryLoader_testDetectRequestAreaPrefersR
 private function assert_LocaleAreaDictionaryLoader_testLoadMergedWorkerForbidsLegacyWholeBag(): void
 {
     $src = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Service/LocaleAreaDictionaryLoader.php');
-    self::assertStringContainsString('Persistent Worker 禁止整袋', $src);
-    self::assertMatchesRegularExpression('/if \(\$merged === \[\] && \$allowLegacyUnion\)/', $src);
+    // BUG-253：整袋退役后的反向契约——legacy union 回退代码必须不存在；
+    // SHM 准入防线（BUG-252）必须在位。
+    self::assertStringNotContainsString('allowLegacyUnion', $src);
+    self::assertStringContainsString('shmCanAdmit', $src);
+    self::assertStringContainsString('prewarmHotLocaleBags', $src);
 }
 
 private function assert_LocaleCatalogRenderContextReader_testResolverPrefersRenderContextLocaleCatalog(): void

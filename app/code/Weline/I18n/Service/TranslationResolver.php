@@ -169,17 +169,28 @@ final class TranslationResolver implements BatchTranslationResolverInterface
                 return DictionaryCacheNamespace::requestBag($this->moduleWords, 2048)[$cacheKey] = [];
             }
             try {
+                // Match Parser/I18nCsvCodec: skip one file-level UTF-8 BOM so it
+                // never glues onto the first key (most module CSVs are BOM-prefixed;
+                // without this the first row is unreachable from this resolver).
+                $bom = \fread($handle, 3);
+                if ($bom !== "\xEF\xBB\xBF") {
+                    \rewind($handle);
+                }
                 while (($data = \fgetcsv($handle, 100000, ',', '"', '\\')) !== false) {
                     if (!isset($data[0], $data[1])) {
                         continue;
                     }
                     $key = \trim((string)$data[0]);
                     $value = \trim((string)$data[1]);
+                    // Drop BOM-polluted cells (same policy as Parser/I18nCsvCodec).
+                    if ($key === '' || $value === ''
+                        || \str_contains($key, "\xEF\xBB\xBF") || \str_contains($value, "\xEF\xBB\xBF")
+                        || \str_contains($key, "\u{FEFF}") || \str_contains($value, "\u{FEFF}")) {
+                        continue;
+                    }
                     // The loader must retain identity entries so translate() can
                     // distinguish an explicit same-text translation from a miss.
-                    if ($key !== '' && $value !== '') {
-                        $words[$key] = $value;
-                    }
+                    $words[$key] = $value;
                 }
             } finally {
                 \fclose($handle);

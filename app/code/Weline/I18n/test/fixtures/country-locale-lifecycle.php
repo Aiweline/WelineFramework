@@ -54,6 +54,14 @@ final class CountryLifecycleFixture extends \PHPUnit\Framework\TestCase
    $i18n->method('getLocaleName')->willReturn('English');
    $i18n->method('localeExists')->willReturn(true);
    ObjectManager::setInstance(I18n::class,$i18n);
+   // 夹具边界（三袋时代公开化 publication 后必要）：invalidateLocaleCatalogCaches 的
+   // compat afterCommit 会 dispatch locale_catalog_changed——生产观察者链
+   // （维护页静态发布等）在夹具里是出界副作用（污染 stdout 毁 JSON 协议+可能写真
+   // generated 文件）。事件投递不属于本夹具的测试面（目录修复+publication 原子性），
+   // EventsManager 替换 no-op mock。
+   $events=$this->createMock(\Weline\Framework\Event\EventsManager::class);
+   $events->method('dispatch')->willReturn($events);
+   ObjectManager::setInstance(\Weline\Framework\Event\EventsManager::class,$events);
    $patches=[
     'missing-locals'=>"DELETE FROM i18n_locals",
     'stale-mirror'=>"UPDATE i18n_locals SET is_active=0 WHERE target_code='zh_Hans_CN'",
@@ -69,7 +77,19 @@ final class CountryLifecycleFixture extends \PHPUnit\Framework\TestCase
     'changed-failure'=>"DELETE FROM i18n_locals",
    ];
    if(isset($patches[$scenario])) $connector->query($patches[$scenario])->fetch();
-   foreach(['i18n_countries','i18n_locale','i18n_countries_locale_name','i18n_locale_name','i18n_locals'] as $table) foreach(['INSERT','UPDATE','DELETE'] as $event) (new PDO('sqlite:'.$file))->exec("CREATE TRIGGER audit_{$table}_{$event} AFTER $event ON $table BEGIN INSERT INTO probe_writes VALUES ('$table'); END");
+   foreach(['i18n_countries','i18n_locale','i18n_countries_locale_name','i18n_locale_name','i18n_locals'] as $table) foreach(['INSERT','UPDATE','DELETE'] as $event) {
+    // 幂等解剖取证：probe_writes 携带行键（UPSERT 尝试 vs 真实突变可分表归因）。
+    // NEW.* 列名按各表主键——SQLite UPSERT 冲突落 UPDATE 时 INSERT 触发器不发，
+    // 但同一行的重复 UPSERT 尝试（内容相同也发）正是幂等违约的测量对象。
+    $rowKey = match($table) {
+     'i18n_countries' => "NEW.code",
+     'i18n_locale' => "NEW.code",
+     'i18n_countries_locale_name' => "NEW.country_code||'/'||NEW.display_locale_code",
+     'i18n_locale_name' => "NEW.locale_code||'/'||NEW.display_locale_code",
+     default => "NEW.code||'/'||NEW.target_code",
+    };
+    (new PDO('sqlite:'.$file))->exec("CREATE TRIGGER audit_{$table}_{$event} AFTER $event ON $table BEGIN INSERT INTO probe_writes VALUES ('$table:'||$rowKey); END");
+   }
    $publisher->fail=$scenario==='changed-failure';
    $service=new CountryLocaleLifecycleService(); $results=[];
    for($i=0;$i<2;$i++) {

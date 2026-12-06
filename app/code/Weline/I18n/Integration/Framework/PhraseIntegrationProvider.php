@@ -16,9 +16,9 @@ use Weline\I18n\Service\LocaleAreaDictionaryLoader;
  */
 final class PhraseIntegrationProvider implements DictionaryLoaderInterface, InlineEditRenderingInterface
 {
-    public function loadMerged(string $lang, ?string $area = null, bool $sharedOnly = false): array
+    public function loadMerged(string $lang, ?string $area = null): array
     {
-        return LocaleAreaDictionaryLoader::loadMerged($lang, $area, $sharedOnly);
+        return LocaleAreaDictionaryLoader::loadMerged($lang, $area);
     }
 
     public function markAttribute(string $source, string $translated): string

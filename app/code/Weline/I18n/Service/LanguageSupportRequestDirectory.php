@@ -290,7 +290,8 @@ final class LanguageSupportRequestDirectory implements
         if (!$locale->getId()) {
             return false;
         }
-        return \is_file(BP . 'generated' . DS . 'language' . DS . $localeCode . '.php')
+        // BUG-253：union 袋退役——存在性锚到 shared 袋（三袋原子同写，shared 在则袋面齐）。
+        return \is_file(BP . 'generated' . DS . 'language' . DS . $localeCode . '.shared.php')
             || \is_file(BP . 'app' . DS . 'code' . DS . 'Weline' . DS . 'I18n' . DS . 'i18n' . DS . $localeCode . '.csv');
     }
 }

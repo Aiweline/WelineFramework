@@ -96,6 +96,23 @@ final class DisplayNameCartesianSeeder
         }
         $wantedLocales[$localeCode] = true;
 
+        // Mirror-invariant fix: fresh Locals rows inserted by expansion used to
+        // default is_install/is_active to 0/0, violating the lifecycle mirror rule
+        // (row flags must mirror the entity locale's current state). The next
+        // activation then saw the mismatch, rewrote flags and re-expanded +
+        // republished — activation only converged on the second run, and until
+        // then read-side consumers (language switcher) treated the freshly
+        // installed locale as absent in other display locales. Bulk-read Locale
+        // states once and stamp correct flags at birth.
+        $states = $this->localeStateMap();
+        $flagsOf = static function (string $entityCode) use ($states): array {
+            $state = $states[$entityCode] ?? null;
+            return [
+                (int)($state['is_install'] ?? 0) === 1,
+                (int)($state['is_active'] ?? 0) === 1,
+            ];
+        };
+
         $axisCount = count($axis);
         // Two Cartesian passes + country-name finish.
         $totalSteps = max(1, ($axisCount * 2) + 1);
@@ -132,7 +149,8 @@ final class DisplayNameCartesianSeeder
                 LocaleName::schema_fields_DISPLAY_NAME => $name,
             ];
             // Locals keeps per-row upsert so install/active flags are never wiped by name-only batch.
-            $this->upsertLocalsName($localeCode, $display, $name);
+            [$lInstalled, $lActive] = $flagsOf($localeCode);
+            $this->upsertLocalsName($localeCode, $display, $name, $lInstalled, $lActive);
             if (count($localeNameRows) >= 50) {
                 $flushLocaleNames();
             }
@@ -152,7 +170,8 @@ final class DisplayNameCartesianSeeder
                 LocaleName::schema_fields_DISPLAY_LOCALE_CODE => $localeCode,
                 LocaleName::schema_fields_DISPLAY_NAME => $name,
             ];
-            $this->upsertLocalsName($entity, $localeCode, $name);
+            [$eInstalled, $eActive] = $flagsOf($entity);
+            $this->upsertLocalsName($entity, $localeCode, $name, $eInstalled, $eActive);
             if (count($localeNameRows) >= 50) {
                 $flushLocaleNames();
             }
@@ -360,6 +379,32 @@ final class DisplayNameCartesianSeeder
             CountryLocaleName::schema_fields_COUNTRY_CODE,
             CountryLocaleName::schema_fields_DISPLAY_LOCALE_CODE,
         ])->fetch();
+    }
+
+    /** @return array<string, array{is_install:int,is_active:int}> */
+    private function localeStateMap(): array
+    {
+        /** @var Locale $localeModel */
+        $localeModel = (clone ObjectManager::getInstance(Locale::class))->clear();
+        $states = [];
+        try {
+            foreach ($localeModel
+                ->select(implode(',', [Locale::schema_fields_CODE, Locale::schema_fields_IS_INSTALL, Locale::schema_fields_IS_ACTIVE]))
+                ->fetchArray() as $row) {
+                $code = trim((string)($row[Locale::schema_fields_CODE] ?? ''));
+                if ($code === '') {
+                    continue;
+                }
+                $states[$code] = [
+                    'is_install' => (int)($row[Locale::schema_fields_IS_INSTALL] ?? 0),
+                    'is_active' => (int)($row[Locale::schema_fields_IS_ACTIVE] ?? 0),
+                ];
+            }
+        } catch (\Throwable) {
+            $states = [];
+        }
+
+        return $states;
     }
 
     private function upsertLocalsName(

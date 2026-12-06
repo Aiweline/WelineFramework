@@ -1209,7 +1209,7 @@ class Dictionary extends BaseController
             ]);
         }
         try {
-            $word = WordDictionary::assertWord($word);
+            $word = WordDictionary::assertWordForTranslationWrite($word);
             if ($md5) {
                 // 有 md5，使用 md5 查找现有记录
                 $this->localeDictionary->load($md5);
@@ -1840,7 +1840,7 @@ class Dictionary extends BaseController
      */
     private function updateBaseDictionaryViewData($word, $translate, $localeCode)
     {
-        $word = WordDictionary::assertWord($word);
+        $word = WordDictionary::assertWordForTranslationWrite($word);
         try {
             // 查找基础词典表中的记录
             $baseRecord = $this->dictionary->reset()

@@ -89,7 +89,8 @@ class Dictionary extends Model implements DictionaryRepositoryInterface
     {
         $word = $this->getData(self::schema_fields_WORD);
         if ($word !== null) {
-            $this->setData(self::schema_fields_WORD, WordDictionary::assertWord($word));
+            // D-FW-17：地区词典写的是译文不是源词——用译文写入门禁（legacy 换行 key 可覆盖修复）。
+            $this->setData(self::schema_fields_WORD, WordDictionary::assertWordForTranslationWrite($word));
         }
         $localeCode = $this->getData(self::schema_fields_LOCALE_CODE);
         if ($localeCode !== null) {
@@ -177,7 +178,8 @@ class Dictionary extends Model implements DictionaryRepositoryInterface
 
     public function upsert(string $word, string $localeCode, string $translation): bool
     {
-        $word = WordDictionary::assertWord($word);
+        // D-FW-17：译文写入门禁——legacy 换行 key（门禁上线前写入）可覆盖修复，新 key 准入规则不变。
+        $word = WordDictionary::assertWordForTranslationWrite($word);
         $localeCode = self::assertLocaleCode($localeCode);
 
         return $this->mutateWithChange('dictionary-upsert', $word, $localeCode, function () use ($word, $localeCode, $translation): bool {

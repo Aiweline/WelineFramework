@@ -112,16 +112,25 @@ namespace {
         public function clear(bool $with_query = true): static { return $this; }
         public function __call($method, $args)
         {
-            if ($method !== 'fetchArray') { return $this; }
-            $rows = $this->fixtureConnection->getConnector()->query('SELECT word, translate FROM dictionary')->fetch();
-            if (in_array($this->mode, ['hold', 'second'], true)) {
-                echo json_encode(['stage' => 'dictionary_read', 'mode' => $this->mode]), "\n";
-                flush();
-                if ($this->mode === 'hold' && trim((string)fgets(STDIN)) !== 'release') {
-                    throw new RuntimeException('fixture_release_missing');
-                }
+            // 三袋时代（BUG-253 后）发布器经稀覆盖链 clear->reset->where->select->fetchIterator
+            // 读 DB 稀疏行——旧夹具只拦截 fetchArray 后 fetchIterator 落进 __call 返回 $this，
+            // foreach 空对象零行：稀疏层静默缺席，夹具测的是半个发布器。
+            if ($method === 'fetchIterator') {
+                return (function () {
+                    if (in_array($this->mode, ['hold', 'second'], true)) {
+                        echo json_encode(['stage' => 'dictionary_read', 'mode' => $this->mode]), "\n";
+                        flush();
+                        if ($this->mode === 'hold' && trim((string)fgets(STDIN)) !== 'release') {
+                            throw new RuntimeException('fixture_release_missing');
+                        }
+                    }
+                    yield ['word' => 'word', 'translate' => 'new', 'locale_code' => 'en_US'];
+                })();
             }
-            return $rows;
+            if ($method === 'fetchArray') {
+                return $this->fixtureConnection->getConnector()->query('SELECT word, translate FROM dictionary')->fetch();
+            }
+            return $this;
         }
     }
 

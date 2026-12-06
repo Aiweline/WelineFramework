@@ -12,6 +12,7 @@ namespace Weline\I18n\Model;
 
 use Weline\Framework\App\Exception;
 use Weline\Framework\Database\Model;
+use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Database\Schema\Attribute\Col;
 use Weline\Framework\Database\Schema\Attribute\Index;
 use Weline\Framework\Database\Schema\Attribute\Table;
@@ -77,6 +78,73 @@ class Dictionary extends Model
         }
 
         return $word;
+    }
+
+    /**
+     * 译文写入门禁（D-FW-17，2026-11-29）：结构规则与 assertWord 完全一致；污染类规则
+     * （换行/回车、连续引号失控）对已存在于词典源表的 key 放行——「祖父条款」。
+     *
+     * 为什么需要：assertWord 管的是「新 key 准入」——采集路径不得再写入文档长文。
+     * 但门禁上线前 CSV/旧管线已写入的换行 key（系统消息模板类，运行时 __() 精确
+     * 命中并参与后台输出）在 assertWord 下连**覆盖修复旧机翻污染**都不可能——
+     * 同一行被永久锁死（retranslate 批 es 9 条/de 8 条实证）。给已存在 key 写译文
+     * 不新增任何 key 污染：key 要么本就参与输出，要么是死行，译文写入不改变这点。
+     *
+     * BOM/U+FEFF **不祖父**：AiTranslationPublisher::mergeLocaleBags 投影时按
+     * isGarbledText(word) 丢弃 BOM key——给 BOM key 写译文是永不输出的死重，
+     * 正确治理是 key 迁移（stripBom 重写 + 合并），不是放行写入。
+     *
+     * 词典源表查不到（DB 不可用/部署期）时 fail-closed 维持拒绝——与修复前行为一致，
+     * 无回归面。
+     */
+    public static function assertWordForTranslationWrite(mixed $word): string
+    {
+        try {
+            return self::assertWord($word);
+        } catch (Exception $gateFailure) {
+            if (!is_string($word) && !is_int($word)) {
+                throw $gateFailure;
+            }
+            $word = (string)$word;
+            // 结构类门禁（类型/空/@meta/UTF-8/长度/BOM）一律维持拒绝——不祖父。
+            $structurallyClean = $word !== ''
+                && !str_starts_with($word, '@meta::')
+                && mb_check_encoding($word, 'UTF-8')
+                && mb_strlen($word, 'UTF-8') <= self::MAX_WORD_LENGTH
+                && !str_contains($word, "\u{FEFF}")
+                && !str_starts_with($word, "\xEF\xBB\xBF");
+            if (!$structurallyClean) {
+                throw $gateFailure;
+            }
+            // 只有污染类（换行/回车、连续引号失控）触发的失败才可祖父；
+            // 干净词却抛错说明门禁逻辑漂移，原样抛出暴露问题。
+            $pollutionOnly = str_contains($word, "\n") || str_contains($word, "\r")
+                || preg_match('/["\']{4,}/u', $word) === 1;
+            if (!$pollutionOnly) {
+                throw $gateFailure;
+            }
+            if (!self::legacySourceWordExists($word)) {
+                throw $gateFailure;
+            }
+
+            return $word;
+        }
+    }
+
+    /** 词典源表是否已有该 key（祖父条款的唯一判据：legacy 输出行存在与否）。 */
+    private static function legacySourceWordExists(string $word): bool
+    {
+        try {
+            /** @var self $probe */
+            $probe = ObjectManager::getInstance(self::class);
+            $probe->clearData()->clearQuery();
+            $probe->load(self::schema_fields_WORD, $word);
+
+            return (bool)$probe->getId();
+        } catch (\Throwable) {
+            // fail-closed：查不到源表一律按「非 legacy」处理，维持拒绝。
+            return false;
+        }
     }
 
     public function save_before(): void

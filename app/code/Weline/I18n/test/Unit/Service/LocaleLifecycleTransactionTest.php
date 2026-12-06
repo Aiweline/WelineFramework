@@ -40,13 +40,17 @@ final class LocaleLifecycleTransactionTest extends TestCase
         self::assertSame(0, $result['change_rows']);
     }
 
-    public function testChangedFailureRollsBackWholeCountryMutation(): void
+    public function testChangedFailureDoesNotRollBackCommittedMutation(): void
     {
+        // post-commit 时代契约：生命周期突变在自身事务提交后才发布资源变更——
+        // 发布失败只回滚发布事务（probe_changes 零行、afterCommit 桥不点火），
+        // 已提交的停用突变存活。错误冒泡给调用方。
         $result = $this->runFixture('deactivateCountry-failure');
         self::assertSame('changed_failure', $result['error']);
-        self::assertSame(['is_active' => 1, 'is_install' => 1], $result['country']);
-        self::assertSame(['is_active' => 1, 'is_install' => 1], $result['locale']);
-        self::assertSame(1, $result['locals']['is_active']);
+        self::assertSame(['is_active' => 0, 'is_install' => 1], $result['country']);
+        self::assertSame(['is_active' => 0, 'is_install' => 1], $result['locale']);
+        self::assertSame(0, $result['locals']['is_active']);
+        self::assertSame(1, $result['locals']['is_install']);
         self::assertSame(0, $result['change_rows']);
         self::assertSame(0, $result['url']);
     }

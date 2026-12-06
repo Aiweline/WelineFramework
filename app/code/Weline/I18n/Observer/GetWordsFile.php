@@ -83,7 +83,8 @@ class GetWordsFile implements \Weline\Framework\Event\ObserverInterface
             $lang = WelineEnv::getLang();
             // 默认中文
             if ($lang) {
-                $words_file = Env::path_TRANSLATE_FILES_PATH . $lang . '.php';
+                // BUG-253：union 袋退役——meta 路径锚到 shared 袋（本观察者已无 dispatch 方，仅存一致性）。
+                $words_file = Env::path_TRANSLATE_FILES_PATH . $lang . '.shared.php';
             } else {
                 $words_file = Env::path_TRANSLATE_DEFAULT_FILE;
             }

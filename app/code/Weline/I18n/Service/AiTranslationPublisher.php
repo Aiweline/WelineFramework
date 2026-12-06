@@ -11,7 +11,12 @@ use Weline\I18n\Model\Locale\Dictionary as LocaleDictionary;
 
 /**
  * 系统词典 → generated/language/{locale}.{shared|frontend|backend}.php 唯一写出入口。
- * 三袋互斥：一词只进一区；可选保留 {locale}.php 并集供 CLI。
+ * 三袋互斥：一词只进一区。
+ *
+ * BUG-253（2026-12-02 立法）：{locale}.php legacy union 并集袋全退役——运行时读路径
+ * 数学上全死（persistent worker 硬禁整袋、loader legacy 回退在原子发布下不可达），
+ * 唯一活用途（mtime 版本指纹+locale 发现 glob）已迁移到 shared 袋；每次发布无差别
+ * 重写 199MB 磁盘 I/O+翻倍构建内存是纯死重。
  *
  * 稀表契约：袋内容 = 模块 CSV 基线 ∪ locale 稀覆盖（DB 后写优先）；
  * 禁止仅依赖整语种 DB 快照。
@@ -24,6 +29,12 @@ class AiTranslationPublisher
     }
 
     /**
+     * 返回值语义（D-FW-20 契约）：true ≠ 袋已导出完成。
+     * 事务内调用时仅注册 afterCommit 导出即返回 true——真正的导出结果只能在
+     * database_transaction 日志（transaction_after_commit_callback_failed，含
+     * 回调 key i18n.publish_locale.{locale}）中观察；需要确认落盘的调用方必须
+     * 事务外调用或自行做袋级核验。
+     *
      * @param array<string, string>|null $areaByWord word => area；批量 republish 时由调用方一次加载传入
      */
     public function publishLocale(string $localeCode, ?array $areaByWord = null): bool
@@ -128,7 +139,6 @@ class AiTranslationPublisher
     {
         $this->ensurePublishMemoryCeiling();
         $dir = Env::path_TRANSLATE_FILES_PATH;
-        $unionFile = $dir . $localeCode . '.php';
         $areaFiles = [
             DictionaryAreaPolicy::AREA_SHARED => $dir . DictionaryAreaPolicy::localeBagBasename($localeCode, DictionaryAreaPolicy::AREA_SHARED),
             DictionaryAreaPolicy::AREA_FRONTEND => $dir . DictionaryAreaPolicy::localeBagBasename($localeCode, DictionaryAreaPolicy::AREA_FRONTEND),
@@ -142,8 +152,8 @@ class AiTranslationPublisher
 
         $ok = ObjectManager::getInstance(I18nResourceChangePublisher::class)->publishLocaleFile(
             $localeCode,
-            function () use ($localeCode, $unionFile, $areaFiles, $areaByWord, &$previousByPath, &$mode, &$replaced): array {
-                foreach ([$unionFile, ...array_values($areaFiles)] as $path) {
+            function () use ($localeCode, $areaFiles, $areaByWord, &$previousByPath, &$mode, &$replaced): array {
+                foreach (array_values($areaFiles) as $path) {
                     clearstatcache(true, $path);
                     if (is_file($path)) {
                         $prev = file_get_contents($path);
@@ -164,20 +174,19 @@ class AiTranslationPublisher
                 $total = count($bags[DictionaryAreaPolicy::AREA_SHARED])
                     + count($bags[DictionaryAreaPolicy::AREA_FRONTEND])
                     + count($bags[DictionaryAreaPolicy::AREA_BACKEND]);
-                if ($total === 0 && is_string($previousByPath[$unionFile] ?? null) && $previousByPath[$unionFile] !== '') {
+                if ($total === 0 && is_string($previousByPath[$areaFiles[DictionaryAreaPolicy::AREA_SHARED]] ?? null) && $previousByPath[$areaFiles[DictionaryAreaPolicy::AREA_SHARED]] !== '') {
                     w_log_warning('I18n locale publish skipped empty merged bag', [
                         'locale' => $localeCode,
                     ], 'i18n');
                     $replaced = false;
 
                     return [
-                        'content_sha256' => hash('sha256', (string)$previousByPath[$unionFile]),
+                        'content_sha256' => hash('sha256', (string)$previousByPath[$areaFiles[DictionaryAreaPolicy::AREA_SHARED]]),
                         'unchanged' => true,
                     ];
                 }
 
                 $hashes = [];
-                $union = [];
                 /** @var array<string, string> $contentsByPath */
                 $contentsByPath = [];
                 foreach ($bags as $area => $words) {
@@ -185,12 +194,8 @@ class AiTranslationPublisher
                     $contents = '<?php return ' . var_export($words, true) . ';?>';
                     $hashes[$area] = hash('sha256', $contents);
                     $contentsByPath[$areaFiles[$area]] = $contents;
-                    $union += $words;
                 }
-                ksort($union, SORT_STRING);
-                $unionContents = '<?php return ' . var_export($union, true) . ';?>';
-                $contentsByPath[$unionFile] = $unionContents;
-                $contentSha = hash('sha256', implode('|', $hashes) . '|' . hash('sha256', $unionContents));
+                $contentSha = hash('sha256', implode('|', $hashes));
 
                 $unchanged = true;
                 foreach ($contentsByPath as $path => $contents) {
@@ -220,11 +225,11 @@ class AiTranslationPublisher
                     'unchanged' => false,
                 ];
             },
-            function () use ($areaFiles, $unionFile, &$previousByPath, &$mode, &$replaced): void {
+            function () use ($areaFiles, &$previousByPath, &$mode, &$replaced): void {
                 if (!$replaced) {
                     return;
                 }
-                foreach ([$unionFile, ...array_values($areaFiles)] as $path) {
+                foreach (array_values($areaFiles) as $path) {
                     $previous = $previousByPath[$path] ?? null;
                     if (is_string($previous)) {
                         $this->replaceFile($path, $previous, $mode);
@@ -254,7 +259,6 @@ class AiTranslationPublisher
     {
         $dir = Env::path_TRANSLATE_FILES_PATH;
         $paths = [
-            $dir . $localeCode . '.php',
             $dir . DictionaryAreaPolicy::localeBagBasename($localeCode, DictionaryAreaPolicy::AREA_SHARED),
             $dir . DictionaryAreaPolicy::localeBagBasename($localeCode, DictionaryAreaPolicy::AREA_FRONTEND),
             $dir . DictionaryAreaPolicy::localeBagBasename($localeCode, DictionaryAreaPolicy::AREA_BACKEND),

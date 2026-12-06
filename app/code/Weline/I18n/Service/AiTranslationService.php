@@ -205,12 +205,15 @@ class AiTranslationService
                 }
                 $translation = trim((string)($translations[$word] ?? ''));
                 // 乱码只跳过本条，不把整批标失败，其余词继续保存。
-                if (I18nCsvCodec::isGarbledText($word) || I18nCsvCodec::isGarbledText($translation)) {
+                // D-FW-17（2026-11-29）：只查译文不查源词。源词带 BOM 是词典侧的
+                // key 卫生问题（assertWord 是权威门禁），与「本条译文是否乱码」无关；
+                // 查源词会把无害译文误标「译文乱码」（retranslate 批 es 2 词实证）。
+                if (I18nCsvCodec::isGarbledText($translation)) {
                     $skipped++;
                     $errors[] = (string)__('译文乱码，已跳过本条（不影响本批其余词）：%{1}', [$word]);
                     continue;
                 }
-                $validationError = $this->validateTranslation($word, $translation);
+                $validationError = $this->validateTranslation($word, $translation, $targetLocale);
                 if ($validationError !== null) {
                     $recorded = $this->wordSkipStore->recordFailure($targetLocale, $word, $validationError);
                     if ($recorded['skipped']) {
@@ -840,7 +843,8 @@ class AiTranslationService
     ): void
     {
         // insert/update 绕过 Model::save_before，必须在此显式门禁，避免 AI 扇出脏词撑爆地区词典
-        $word = Dictionary::assertWord($word);
+        // D-FW-17：用译文写入门禁——legacy 换行 key（门禁上线前写入）可覆盖修复，新 key 准入规则不变。
+        $word = Dictionary::assertWordForTranslationWrite($word);
         $localeCode = LocaleDictionary::assertLocaleCode($localeCode);
 
         $connection = $this->localeDictionary->getConnection();
@@ -912,23 +916,19 @@ class AiTranslationService
             }
         }
 
-        if (count($normalized) === count($words)) {
-            return $normalized;
-        }
-
-        $values = array_values($translations);
-        foreach ($words as $index => $word) {
-            if (!isset($normalized[$word]) && array_key_exists($index, $values)) {
-                $normalized[$word] = (string)$values[$index];
-            }
-        }
-
+        // D-FW-16（2026-11-28）：删除位置对齐回填。Adapter 契约是 word-keyed map；
+        // 模型少返回/乱序时按位置序填空位会把 A 的译文嫁接到 B 词（错位污染，
+        // 与 9 月批次混语事故同族）。缺键的正确语义是「该词本次未译」，由调用方
+        // 按失败/跳过处理，绝不允许猜测对齐。
         return $normalized;
     }
 
-    private function validateTranslation(string $word, string $translation): ?string
+    private function validateTranslation(string $word, string $translation, string $targetLocale = ''): ?string
     {
-        if (I18nCsvCodec::isGarbledText($word) || I18nCsvCodec::isGarbledText($translation)) {
+        // D-FW-17（2026-11-29）：乱码只查译文。源词含 BOM/U+FEFF 是词典 key 卫生
+        // 问题（assertWord 管写准入），不是「译文乱码」的证据——旧实现把源词 BOM
+        // 也算作译文乱码，BOM-key 词连合格译文都被误标拒收（死锁，es 2 词实证）。
+        if (I18nCsvCodec::isGarbledText($translation)) {
             return (string)__('译文乱码，已跳过本条：%{1}', [$word]);
         }
         if ($translation === '') {
@@ -936,6 +936,12 @@ class AiTranslationService
         }
         if ($translation === $word) {
             return (string)__('翻译结果与原文相同，已跳过：%{1}', [$word]);
+        }
+        // D-FW-16（2026-11-28）：混语沙拉拒收。9 月大批次退化实证 es/fr 系
+        // 「英文功能词骨架+目标语皮囊」与「非 CJK 目标产出中文残块」直接入库
+        // 且用户可见；现行浅层门（乱码/回声/占位符）全部检测不到。
+        if ($targetLocale !== '' && I18nCsvCodec::isMixedLanguageSalad($translation, $targetLocale)) {
+            return (string)__('译文混有多语种碎片（残缺翻译），已跳过：%{1}', [$word]);
         }
 
         foreach ($this->tokenPatterns() as $pattern) {

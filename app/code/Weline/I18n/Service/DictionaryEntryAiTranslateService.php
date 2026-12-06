@@ -72,7 +72,7 @@ final class DictionaryEntryAiTranslateService
         }
 
         try {
-            WordDictionary::assertWord($word);
+            WordDictionary::assertWordForTranslationWrite($word);
         } catch (\Throwable $e) {
             return [
                 'success' => false,
@@ -92,16 +92,21 @@ final class DictionaryEntryAiTranslateService
         $errors = array_values(array_map('strval', (array)($result['errors'] ?? [])));
 
         $isEcho = I18nCsvCodec::isUntranslatedEcho($word, $translation, $sourceLocale, $targetLocale);
+        $isSalad = I18nCsvCodec::isMixedLanguageSalad($translation, $targetLocale);
         if ($translation === ''
             || I18nCsvCodec::isJunkTranslation($translation)
             || I18nCsvCodec::isGarbledText($translation)
             || $isEcho
+            || $isSalad
         ) {
+            // D-FW-16（2026-11-28）：混语沙拉（残缺翻译）与回声/乱码同档拒收。
             $message = $errors !== []
                 ? implode('; ', $errors)
                 : ($isEcho
                     ? (string)__('AI 仍返回原文，未真正译成目标语（%{1}）', [$targetLocale])
-                    : (string)__('AI 未返回可用译文'));
+                    : ($isSalad
+                        ? (string)__('AI 译文混有多语种碎片（残缺翻译），未采用（%{1}）', [$targetLocale])
+                        : (string)__('AI 未返回可用译文')));
 
             return [
                 'success' => false,
@@ -221,7 +226,7 @@ final class DictionaryEntryAiTranslateService
         }
 
         try {
-            WordDictionary::assertWord($word);
+            WordDictionary::assertWordForTranslationWrite($word);
         } catch (\Throwable $e) {
             $payload = [
                 'success' => false,
@@ -324,16 +329,20 @@ final class DictionaryEntryAiTranslateService
             foreach ($chunkLocales as $localeCode) {
                 $translation = trim((string)($batchMap[$localeCode] ?? ''));
                 $isEcho = $this->shouldRejectOtherLocaleEcho($word, $translation, $sourceLocale, $localeCode);
+                $isSalad = I18nCsvCodec::isMixedLanguageSalad($translation, $localeCode);
                 if ($translation === ''
                     || I18nCsvCodec::isJunkTranslation($translation)
                     || I18nCsvCodec::isGarbledText($translation)
                     || $isEcho
+                    || $isSalad
                 ) {
                     $msg = $chunkFailed && $batchErrors !== []
                         ? implode('; ', $batchErrors)
                         : ($isEcho
                             ? (string)__('语种 %{1} 仍返回原文，疑似 AI 未真正翻译', [$localeCode])
-                            : (string)__('语种 %{1} 未返回可用译文', [$localeCode]));
+                            : ($isSalad
+                                ? (string)__('语种 %{1} 译文混有多语种碎片（残缺翻译），未采用', [$localeCode])
+                                : (string)__('语种 %{1} 未返回可用译文', [$localeCode])));
                     $errors[] = $msg;
                     $sse->sendEvent('progress', [
                         'locale' => $localeCode,
@@ -429,7 +438,7 @@ final class DictionaryEntryAiTranslateService
         }
 
         try {
-            WordDictionary::assertWord($word);
+            WordDictionary::assertWordForTranslationWrite($word);
         } catch (\Throwable $e) {
             return [
                 'success' => false,
@@ -464,15 +473,19 @@ final class DictionaryEntryAiTranslateService
                 continue;
             }
             $isEchoSave = $this->shouldRejectOtherLocaleEcho($word, $translation, $sourceLocale, $localeCode);
+            $isSaladSave = I18nCsvCodec::isMixedLanguageSalad($translation, $localeCode);
             if ($translation === ''
                 || I18nCsvCodec::isJunkTranslation($translation)
                 || I18nCsvCodec::isGarbledText($translation)
                 || $isEchoSave
+                || $isSaladSave
             ) {
                 $skipped[] = $localeCode;
                 $errors[] = $isEchoSave
                     ? (string)__('跳过未真正翻译的原文回声：%{1}', [$localeCode])
-                    : (string)__('跳过无效译文：%{1}', [$localeCode]);
+                    : ($isSaladSave
+                        ? (string)__('跳过混有多语种碎片的残缺译文：%{1}', [$localeCode])
+                        : (string)__('跳过无效译文：%{1}', [$localeCode]));
                 continue;
             }
 

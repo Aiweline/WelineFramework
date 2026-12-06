@@ -529,41 +529,15 @@ class AiTranslationExportService
     }
 
     /**
+     * BUG-253：legacy union 袋已全退役——改经 LocaleAreaDictionaryLoader::loadAllAreas
+     * 三区合并装载（shared∪frontend∪backend 按序左优先，与旧 union 同序语义等价）。
+     * 区袋天然平铺（word=>string），旧嵌套 flatten 逻辑随之退役。
+     *
      * @return array<string, string>
      */
     private function readGeneratedLanguageWords(string $localeCode): array
     {
-        $localeFile = BP . DS . 'generated' . DS . 'language' . DS . $localeCode . '.php';
-        if (!is_file($localeFile)) {
-            return [];
-        }
-
-        $words = include $localeFile;
-        if (!is_array($words)) {
-            return [];
-        }
-
-        $result = [];
-        $this->flattenGeneratedTranslations($words, $result);
-
-        return $result;
-    }
-
-    /**
-     * @param array<mixed> $words
-     * @param array<string, string> $result
-     */
-    private function flattenGeneratedTranslations(array $words, array &$result): void
-    {
-        foreach ($words as $word => $translation) {
-            if (is_array($translation)) {
-                $this->flattenGeneratedTranslations($translation, $result);
-                continue;
-            }
-            if (is_string($word) && is_string($translation) && $word !== '' && $translation !== '') {
-                $result[$word] = $translation;
-            }
-        }
+        return \Weline\I18n\Service\LocaleAreaDictionaryLoader::loadAllAreas($localeCode);
     }
 
 

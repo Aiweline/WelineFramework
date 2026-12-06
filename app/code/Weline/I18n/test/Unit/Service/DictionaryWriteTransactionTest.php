@@ -85,6 +85,44 @@ final class DictionaryWriteTransactionTest extends TestCase
         self::assertSame(1, $result['change_rows']);
     }
 
+    /**
+     * D-FW-17 祖父条款行为级契约：词典源表已有 legacy 换行 key 时，译文写入放行；
+     * 源表不存在该 key 时维持拒绝；BOM key 永不祖父。行为面在 sqlite fixture 上
+     * 端到端（含 AiTranslationService::saveTranslation 与 Locale\Dictionary::upsert 双通道）。
+     */
+    public function testLegacyNewlineWordUpsertIsWritableWhenSeededInSourceDictionary(): void
+    {
+        $result = $this->runFixture('legacy-newline-upsert');
+        self::assertNull($result['error'], 'legacy newline key must pass the write gate: ' . (string)$result['error']);
+        self::assertTrue($result['result']);
+        self::assertSame('after', $result['rows'][0]['translate']);
+        self::assertStringContainsString("\n", (string)$result['rows'][0]['word']);
+    }
+
+    public function testNonLegacyNewlineWordUpsertStaysRejected(): void
+    {
+        $result = $this->runFixture('nonlegacy-newline-upsert');
+        self::assertNotNull($result['error'], 'non-legacy newline key must stay rejected');
+        self::assertStringContainsString('换行', (string)$result['error']);
+        self::assertSame([], $result['rows']);
+    }
+
+    public function testLegacyNewlineWordAiSaveIsWritableWhenSeededInSourceDictionary(): void
+    {
+        $result = $this->runFixture('ai-legacy-newline');
+        self::assertNull($result['error'], 'legacy newline key must pass the AI save gate: ' . (string)$result['error']);
+        self::assertSame('after', $result['rows'][0]['translate']);
+        self::assertSame(1, $result['change_rows']);
+    }
+
+    public function testBomWordNeverGrandfathered(): void
+    {
+        $result = $this->runFixture('bom-word-upsert');
+        self::assertNotNull($result['error'], 'BOM key must never be grandfathered');
+        self::assertStringContainsString('BOM', (string)$result['error']);
+        self::assertSame([], $result['rows']);
+    }
+
     private function runFixture(string $scenario): array
     {
         $fixture = dirname(__DIR__, 2) . '/fixtures/dictionary-write-transaction.php';
