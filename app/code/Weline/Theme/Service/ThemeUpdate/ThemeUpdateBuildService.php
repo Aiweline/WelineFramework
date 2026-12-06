@@ -967,7 +967,13 @@ final class ThemeUpdateBuildService
             $theme = $this->theme->reset()->clearQuery()->where('id', $themeId)->find()->fetch();
             $path = (string)$theme->getData('path');
 
-            return self::staticNamespaceFromThemePath($path, (string)\Weline\Framework\App\Env::path_THEME_DESIGN_DIR);
+            // D-FW-31 修复 B：委托 PublicThemeNamespace::tryResolve 单一权威——
+            // staticNamespaceFromThemePath 只认 design 根，模块默认主题（Default 的
+            // app/code/Weline/Theme/view/theme 绝对路径）被解析为 ''，而运行时
+            // tryResolve 规则 4 得 Weline/Theme/view/theme——同一主题两个命名空间身份，
+            // entity rewrite/验证抽样拿错身份。设计主题行为逐字节不变（规则 3/6 输出
+            // 与旧实现全等），爆炸半径收敛 Default 一族。
+            return \Weline\Framework\View\PublicThemeNamespace::tryResolve($path) ?? '';
         } catch (\Throwable) {
             return '';
         }

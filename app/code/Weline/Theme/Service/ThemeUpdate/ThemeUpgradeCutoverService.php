@@ -758,6 +758,18 @@ class ThemeUpgradeCutoverService
         return $paths;
     }
 
+    /**
+     * 拼模块主题资产的 /static/ 请求路径。
+     *
+     * D-FW-31：抑制规则与运行时契约（ThemeResourceGateway::buildThemeModulePublicPath /
+     * parseThemeRequestPath 首正则注释「Module-default themes already end in
+     * Vendor/Module/view/theme; their public URL does not repeat that suffix」）对齐——
+     * publicThemePath 已以 {vendor}/{module}/view/theme 结尾（模块默认主题，
+     * 如 Default 的 Weline/Theme/view/theme）时不再重复追加该后缀。修复前
+     * cutover 发布+验证抽样无条件追加，Default 资产被发布/抽样到
+     * Weline/Theme/view/theme/Weline/Theme/view/theme/... 双证死路径，
+     * static_refs_resolvable 验证永红、fleet 永不收敛。
+     */
     public static function buildNamespacedModuleThemeRequestPath(
         string $publicThemePath,
         string $vendor,
@@ -771,13 +783,20 @@ class ThemeUpgradeCutoverService
         $area = $area === 'backend' ? 'backend' : 'frontend';
         $relativePath = ltrim(str_replace('\\', '/', $relativePath), '/');
 
+        $moduleThemePath = $vendor . '/' . $module . '/view/theme';
+        if ($publicThemePath === $moduleThemePath || str_ends_with($publicThemePath, '/' . $moduleThemePath)) {
+            // 模块默认主题：命名空间自身即以模块后缀结尾，不再重复。
+            $basePath = $publicThemePath;
+        } elseif ($publicThemePath === '') {
+            // 无设计命名空间：与 buildThemeModulePublicPath 同契约，基底即模块后缀。
+            $basePath = $moduleThemePath;
+        } else {
+            $basePath = $publicThemePath . '/' . $moduleThemePath;
+        }
+
         return '/static/'
-            . $publicThemePath
+            . $basePath
             . '/'
-            . $vendor
-            . '/'
-            . $module
-            . '/view/theme/'
             . $area
             . '/'
             . $relativePath;
