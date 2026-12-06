@@ -115,6 +115,32 @@ final class WorkerResponseMemoryGuard
     private const LOOP_SHED_RETRY_GROWTH_BYTES = 16 * 1024 * 1024;
     private const LOOP_SHED_RETRY_COOLDOWN_SECONDS = 60.0;
 
+    // ---- D-FW-27b 阶段二：斜率自适应余量 + 翻牌 output capture 保护 ----
+    /** 斜率估计窗默认秒数（`wls.memory_guard.slope_window_sec` 可配，夹取 120-900）。 */
+    private const ADAPTIVE_SLOPE_WINDOW_SECONDS_DEFAULT = 300.0;
+    private const ADAPTIVE_SLOPE_WINDOW_SECONDS_MIN = 120.0;
+    private const ADAPTIVE_SLOPE_WINDOW_SECONDS_MAX = 900.0;
+    /**
+     * 斜率样本冷启动守卫：窗口覆盖不足该秒数时 est_slope=0 退回静态带——
+     * warmup 期合法大块分配（opcache 填充/词典预热）不污染斜率。
+     */
+    private const ADAPTIVE_SLOPE_MIN_COVERAGE_SECONDS = 60.0;
+    /**
+     * drain 倒排提前量默认 X=600s（裁决确认，`wls.memory_guard.drain_adaptive_lead_sec`
+     * 可配，夹取 60-1800；**0 = 回退总阀：整体退回静态带**）。
+     */
+    private const ADAPTIVE_DRAIN_LEAD_SECONDS_DEFAULT = 600.0;
+    private const ADAPTIVE_DRAIN_LEAD_SECONDS_MIN = 60.0;
+    private const ADAPTIVE_DRAIN_LEAD_SECONDS_MAX = 1800.0;
+    /** restart 带按 X×0.25 派生（裁决认可）：OOM 贴身兜底与 drain 保持量级差。 */
+    private const ADAPTIVE_RESTART_LEAD_FRACTION = 0.25;
+    /** 自适应带上限：drain ≤ limit×35%（防小预算 worker 被挤出全部寿命）。 */
+    private const ADAPTIVE_DRAIN_CAP_LIMIT_FRACTION = 0.35;
+    /** restart 带上限：limit×10%，防小预算反超 drain 带。 */
+    private const ADAPTIVE_RESTART_CAP_LIMIT_FRACTION = 0.10;
+    /** admission ≥ drain + 该余量：drain 触发前准入已关，翻牌窗新请求贡献源机制化归零。 */
+    private const ADAPTIVE_ADMISSION_MARGIN_BYTES = 20 * 1024 * 1024;
+
     /**
      * Zend allocator sweep (gc_mem_caches) + cycle collector are the top cold
      * request CPU cost once a Worker heap sits under hard ratio pressure: the
@@ -144,6 +170,21 @@ final class WorkerResponseMemoryGuard
     private static ?int $restartHeadroomBytes = null;
     /** Lowest clean Zend-real seen after reclaim (framework warm floor). */
     private static ?int $warmRealBaselineBytes = null;
+    /** D-FW-27b 阶段二件套一：与 real 基线同点捕获的 warm used 基线（双证归因面）。 */
+    private static ?int $warmUsedBaselineBytes = null;
+    /**
+     * 斜率样本环形缓冲：[['t'=>float,'real'=>int,'used'=>int], ...]。
+     * 由 worker 主循环 5s 内存检查点喂入；只保留 slope_window 内的样本。
+     *
+     * @var list<array{t:float,real:int,used:int}>
+     */
+    private static array $memorySlopeSamples = [];
+    /**
+     * 退役意向终生标志：任一内存类退役通道（memory_pressure_drain/restart、
+     * zend_mm_ratchet、fiber_output_buffer_overflow）发出意向即置位——该 worker
+     * 已判死，不存在「回心转意」，无需复位逻辑（进程随退役消亡）。
+     */
+    private static bool $retirementIntentNoted = false;
     private static ?string $drainAfterResponseReason = null;
     private static int $incompleteRequestFiberCancelStreak = 0;
     /** Passiveive counters for Master capacity advisor (statusReport scalars). */
@@ -383,11 +424,30 @@ final class WorkerResponseMemoryGuard
         bool $compactIfNeeded = true,
         ?int $activeFibers = null,
     ): array {
+        // D-FW-27b 阶段二：退役意向终生恒拒（队列等待语义 `critical=false` 非 503）。
+        // 「drain 期禁新 admit」兜底保险——主保险由余量不变式 admission≥drain+20MiB
+        // 自然达成（意图发出前准入已关）。早退在 compaction 之前：已判死的 worker
+        // 不值得为拒收再做一次 STW 回收；意图即终生，不存在回心转意，无需复位逻辑。
+        if (self::$retirementIntentNoted) {
+            self::$lastAdmissionActiveFibers = $activeFibers;
+
+            return [
+                'admit' => false,
+                'critical' => false,
+                'absolute_headroom_bytes' => self::absoluteHeadroomBytes(),
+                'pressure' => self::getMemoryPressure(),
+                'compacted' => false,
+                'reason' => 'retirement_draining',
+            ];
+        }
+
         $thresholds = self::getRuntimeCacheThresholds();
         $pressure = self::getMemoryPressure();
         self::$lastPressure = $pressure;
         $headroom = self::absoluteHeadroomBytes();
-        $baseThreshold = self::admissionMemoryHeadroomThresholdBytes();
+        // D-FW-27b 阶段二：准入阈走自适应不变式 admission=max(静态, drain+20MiB)。
+        // 静态口径 admissionMemoryHeadroomThresholdBytes() 本身不改（它是自适应的 floor 输入）。
+        $baseThreshold = self::adaptiveAdmissionHeadroomBytesForLimit();
         $threshold = $activeFibers === null
             ? $baseThreshold
             : self::admissionHeadroomThresholdBytesForConcurrency($baseThreshold, $activeFibers);
@@ -455,14 +515,16 @@ final class WorkerResponseMemoryGuard
         if (self::fiberHeadroomMode() === self::GUARD_HEADROOM_MODE_PERCENT) {
             $limitBytes = self::getMemoryLimitBytes();
             if ($limitBytes <= 0) {
-                return self::admissionMemoryHardFloorBytes();
+                return \max(self::admissionMemoryHardFloorBytes(), $base);
             }
 
             $threshold = (int) \floor($limitBytes * self::ADMISSION_PERCENT_HEADROOM_FRACTION);
             $hardFloor = self::admissionMemoryHardFloorBytes();
             $capped = \max($hardFloor, \min($threshold, \max($hardFloor, $limitBytes - $hardFloor)));
 
-            return $capped;
+            // D-FW-27b 阶段二：percent 推导值同样不得压穿自适应不变式
+            //（admission ≥ drain+20MiB，base 已是自适应口径）。
+            return \max($capped, $base);
         }
 
         return $base;
@@ -508,9 +570,11 @@ final class WorkerResponseMemoryGuard
                 ? self::$lastAdmissionHeadroomThresholdBytes
                 : self::admissionMemoryHeadroomThresholdBytes();
             $limit = self::getMemoryLimitBytes();
+            // D-FW-27b 阶段二：增列 slope_real——503 与泄漏速度的关系可查。
+            $slopeRealMiBPerMin = \round(self::memorySlopeEstimate()['slope_real'] * 60 / 1048576, 2);
             \error_log(\sprintf(
                 '[WLS][admission] memory_pressure reject pid=%d headroom=%d bytes threshold=%d bytes'
-                . ' active_fibers=%s used=%d bytes real=%d bytes limit=%s rejects=%d suppressed=%d',
+                . ' active_fibers=%s used=%d bytes real=%d bytes limit=%s rejects=%d suppressed=%d slope_real=%sMiB/min',
                 \getmypid(),
                 self::$lastAbsoluteHeadroomBytes,
                 $threshold,
@@ -519,7 +583,8 @@ final class WorkerResponseMemoryGuard
                 \memory_get_usage(true),
                 $limit > 0 ? (string) $limit : 'unlimited',
                 self::$admissionMemoryRejects,
-                $suppressed
+                $suppressed,
+                (string)$slopeRealMiBPerMin
             ));
         } catch (\Throwable) {
         }
@@ -911,11 +976,278 @@ final class WorkerResponseMemoryGuard
         if (self::$warmRealBaselineBytes === null || $realBytes < self::$warmRealBaselineBytes) {
             self::$warmRealBaselineBytes = $realBytes;
         }
+        // D-FW-27b 阶段二件套一：used 基线同点捕获（原先 MAX_USED 门槛存在但基线不落，
+        // 斜率归因无法分解「漏的是 live zval 还是 allocator 碎片」）。
+        if (self::$warmUsedBaselineBytes === null || $usedBytes < self::$warmUsedBaselineBytes) {
+            self::$warmUsedBaselineBytes = $usedBytes;
+        }
     }
 
     public static function warmRealBaselineBytes(): ?int
     {
         return self::$warmRealBaselineBytes;
+    }
+
+    /** @internal D-FW-27b 阶段二：双证归因面（容量标量/退役剖面用）。 */
+    public static function warmUsedBaselineBytes(): ?int
+    {
+        return self::$warmUsedBaselineBytes;
+    }
+
+    // ==================== D-FW-27b 阶段二：斜率估计器 ====================
+
+    /**
+     * 喂入一个斜率样本（worker 主循环 5s 内存检查点调用）。
+     * 环形窗：只保留 slope_window_sec 内样本，缓冲本体有界（窗/5s+余量）。
+     */
+    public static function noteMemorySlopeSample(int $realBytes, int $usedBytes, ?float $now = null): void
+    {
+        $now = $now ?? \microtime(true);
+        self::$memorySlopeSamples[] = ['t' => $now, 'real' => \max(0, $realBytes), 'used' => \max(0, $usedBytes)];
+        $cutoff = $now - self::adaptiveSlopeWindowSeconds() - 30.0;
+        while (self::$memorySlopeSamples !== [] && self::$memorySlopeSamples[0]['t'] < $cutoff) {
+            \array_shift(self::$memorySlopeSamples);
+        }
+        // 硬上限防御：采样间隔异常小也不失控（窗 900s/最小间隔假设 1s + 余量）。
+        while (\count(self::$memorySlopeSamples) > 1024) {
+            \array_shift(self::$memorySlopeSamples);
+        }
+    }
+
+    /**
+     * 斜率估计（bytes/sec，只取正方向）。
+     *
+     * 算法：`est = (real_now − min(real 近窗)) / elapsed`。
+     * min-基线保守方向（裁决特别批准）：compact 回落只把基线 min 拉近当下使斜率
+     * 估低——回落方向由 compact 负责，自适应系统不因虚高振荡。冷启动窗覆盖不足
+     * {@see ADAPTIVE_SLOPE_MIN_COVERAGE_SECONDS} 时恒 0（退回静态带）。
+     *
+     * @return array{slope_real:float,slope_shell:float,slope_used:float,coverage_seconds:float,samples:int}
+     */
+    public static function memorySlopeEstimate(?float $now = null): array
+    {
+        $now = $now ?? \microtime(true);
+        $empty = ['slope_real' => 0.0, 'slope_shell' => 0.0, 'slope_used' => 0.0, 'coverage_seconds' => 0.0, 'samples' => 0];
+        if (self::$memorySlopeSamples === []) {
+            return $empty;
+        }
+        $window = self::adaptiveSlopeWindowSeconds();
+        $cutoff = $now - $window;
+        $minReal = null;
+        $minShell = null;
+        $firstT = null;
+        $last = null;
+        $count = 0;
+        foreach (self::$memorySlopeSamples as $sample) {
+            if ($sample['t'] < $cutoff) {
+                continue;
+            }
+            $count++;
+            if ($firstT === null) {
+                $firstT = $sample['t'];
+            }
+            $last = $sample;
+            $shell = \max(0, $sample['real'] - $sample['used']);
+            $minReal = $minReal === null ? $sample['real'] : \min($minReal, $sample['real']);
+            $minShell = $minShell === null ? $shell : \min($minShell, $shell);
+        }
+        if ($last === null || $firstT === null) {
+            return $empty;
+        }
+        $elapsed = \max(0.0, $last['t'] - $firstT);
+        if ($elapsed < self::ADAPTIVE_SLOPE_MIN_COVERAGE_SECONDS) {
+            return ['slope_real' => 0.0, 'slope_shell' => 0.0, 'slope_used' => 0.0, 'coverage_seconds' => $elapsed, 'samples' => $count];
+        }
+        $lastShell = \max(0, $last['real'] - $last['used']);
+        $slopeReal = \max(0.0, ($last['real'] - (int)$minReal) / $elapsed);
+        $slopeShell = \max(0.0, ($lastShell - (int)$minShell) / $elapsed);
+
+        return [
+            'slope_real' => $slopeReal,
+            'slope_shell' => $slopeShell,
+            // 分解见证：used 斜率 = real − shell（两个 min 基线时点未必同刻，
+            // 允许估为负——归因面只关心量级，保守方向 clamp 到 0）。
+            'slope_used' => \max(0.0, $slopeReal - $slopeShell),
+            'coverage_seconds' => $elapsed,
+            'samples' => $count,
+        ];
+    }
+
+    /** 斜率估计窗（env `wls.memory_guard` 数组键 `slope_window_sec`，热生效）。 */
+    public static function adaptiveSlopeWindowSeconds(): float
+    {
+        $raw = self::memoryGuardConfigValue('slope_window_sec');
+        if (\is_numeric($raw)) {
+            return \max(
+                self::ADAPTIVE_SLOPE_WINDOW_SECONDS_MIN,
+                \min(self::ADAPTIVE_SLOPE_WINDOW_SECONDS_MAX, (float)$raw)
+            );
+        }
+
+        return self::ADAPTIVE_SLOPE_WINDOW_SECONDS_DEFAULT;
+    }
+
+    /**
+     * drain 倒排提前量 X（env `wls.memory_guard` 数组键 `drain_adaptive_lead_sec`，热生效）。
+     * **0 = 回退总阀：自适应整体关闭退回静态带**；未配置 = 默认 600s（裁决确认）。
+     */
+    public static function adaptiveDrainLeadSeconds(): float
+    {
+        $raw = self::memoryGuardConfigValue('drain_adaptive_lead_sec');
+        if (\is_numeric($raw)) {
+            $lead = (float)$raw;
+            if ($lead <= 0.0) {
+                return 0.0;
+            }
+
+            return \max(
+                self::ADAPTIVE_DRAIN_LEAD_SECONDS_MIN,
+                \min(self::ADAPTIVE_DRAIN_LEAD_SECONDS_MAX, $lead)
+            );
+        }
+
+        return self::ADAPTIVE_DRAIN_LEAD_SECONDS_DEFAULT;
+    }
+
+    /** 读取 env `wls.memory_guard` 数组键（与 worker.php memoryGuardConfig 同源，热生效）。 */
+    private static function memoryGuardConfigValue(string $key): mixed
+    {
+        try {
+            if (!\defined('BP') || !\class_exists(\Weline\Framework\App\Env::class, false)) {
+                return null;
+            }
+            $config = \Weline\Framework\App\Env::get('wls.memory_guard', []);
+            if (!\is_array($config)) {
+                return null;
+            }
+
+            return $config[$key] ?? null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    // ==================== D-FW-27b 阶段二：自适应余量带 ====================
+
+    /**
+     * drain 带（剩余余量字节数）：`max(静态带, slope×X)`，floor=静态带，cap=limit×35%。
+     *
+     * 优先级链（裁决约束入接线契约）：**显式 env/setter 覆盖 > 自适应 > 静态 floor**——
+     * 显式覆盖是运维的紧急手，压一切自动行为；X=0（回退总阀）时自适应项恒 0。
+     *
+     * @param float|null $slopeBytesPerSec null = 内部调 memorySlopeEstimate 现算
+     */
+    public static function adaptiveDrainHeadroomBytesForLimit(?int $limitBytes = null, ?float $slopeBytesPerSec = null): int
+    {
+        $limitBytes = $limitBytes !== null && $limitBytes > 0 ? $limitBytes : self::getMemoryLimitBytes();
+        $staticBand = self::memoryDrainHeadroomBytesForLimit($limitBytes > 0 ? $limitBytes : null);
+        if (self::hasExplicitDrainHeadroomOverride()) {
+            return $staticBand;
+        }
+        if ($limitBytes <= 0) {
+            return $staticBand;
+        }
+        $lead = self::adaptiveDrainLeadSeconds();
+        if ($lead <= 0.0) {
+            return $staticBand;
+        }
+        $slope = $slopeBytesPerSec ?? self::memorySlopeEstimate()['slope_real'];
+        $adaptiveBand = (int)\ceil(\max(0.0, $slope) * $lead);
+        $cap = (int)\floor($limitBytes * self::ADAPTIVE_DRAIN_CAP_LIMIT_FRACTION);
+
+        return \max($staticBand, \min($cap, \max($staticBand, $adaptiveBand)));
+    }
+
+    /**
+     * restart 带：X×0.25 派生（OOM 贴身兜底与 drain 保持量级差），floor=静态带，cap=limit×10%。
+     * 与 drain 同样式优先级链：显式覆盖 > 自适应 > 静态 floor。
+     */
+    public static function adaptiveRestartHeadroomBytesForLimit(?int $limitBytes = null, ?float $slopeBytesPerSec = null): int
+    {
+        $limitBytes = $limitBytes !== null && $limitBytes > 0 ? $limitBytes : self::getMemoryLimitBytes();
+        $staticBand = self::workerRestartHeadroomBytesForLimit($limitBytes > 0 ? $limitBytes : null);
+        if (self::hasExplicitRestartHeadroomOverride()) {
+            return $staticBand;
+        }
+        if ($limitBytes <= 0) {
+            return $staticBand;
+        }
+        $lead = self::adaptiveDrainLeadSeconds();
+        if ($lead <= 0.0) {
+            return $staticBand;
+        }
+        $slope = $slopeBytesPerSec ?? self::memorySlopeEstimate()['slope_real'];
+        $adaptiveBand = (int)\ceil(\max(0.0, $slope) * $lead * self::ADAPTIVE_RESTART_LEAD_FRACTION);
+        $cap = (int)\floor($limitBytes * self::ADAPTIVE_RESTART_CAP_LIMIT_FRACTION);
+
+        return \max($staticBand, \min($cap, \max($staticBand, $adaptiveBand)));
+    }
+
+    /**
+     * admission 阈（不变式：admission ≥ drain + 20MiB）。
+     *
+     * drain 触发前准入已关——「drain 期禁新 admit」由余量关系自然达成，
+     * 不靠监听开关时机（裁决：无状态时序竞态，优于开关方案）。
+     * 注意：该不变式**压显式 admission env 覆盖**——覆盖可以放松准入，
+     * 但绝不可把它压到 drain 带+余量之下（否则翻牌窗新请求贡献源复活）。
+     */
+    public static function adaptiveAdmissionHeadroomBytesForLimit(?int $limitBytes = null, ?float $slopeBytesPerSec = null): int
+    {
+        $staticAdmission = self::admissionMemoryHeadroomThresholdBytes();
+        $drainBand = self::adaptiveDrainHeadroomBytesForLimit($limitBytes, $slopeBytesPerSec);
+
+        return \max($staticAdmission, $drainBand + self::ADAPTIVE_ADMISSION_MARGIN_BYTES);
+    }
+
+    /** 显式 drain 覆盖存在？（setter 或 env——优先级链中压自适应） */
+    private static function hasExplicitDrainHeadroomOverride(): bool
+    {
+        if (self::$drainHeadroomBytes !== null && self::$drainHeadroomBytes > 0) {
+            return true;
+        }
+        $envRaw = $_ENV['wls.memory_guard.fiber_drain_headroom_bytes']
+            ?? \Weline\Framework\Env\WelineEnv::serverOrGlobal('wls.memory_guard.fiber_drain_headroom_bytes', null)
+            ?? \getenv('wls.memory_guard.fiber_drain_headroom_bytes');
+
+        return \is_string($envRaw) && $envRaw !== '' && \ctype_digit($envRaw) && (int)$envRaw > 0;
+    }
+
+    /** 显式 restart 覆盖存在？（setter 或 env） */
+    private static function hasExplicitRestartHeadroomOverride(): bool
+    {
+        if (self::$restartHeadroomBytes !== null && self::$restartHeadroomBytes > 0) {
+            return true;
+        }
+        $envRaw = $_ENV['wls.memory_guard.fiber_restart_headroom_bytes']
+            ?? \Weline\Framework\Env\WelineEnv::serverOrGlobal('wls.memory_guard.fiber_restart_headroom_bytes', null)
+            ?? \getenv('wls.memory_guard.fiber_restart_headroom_bytes');
+
+        return \is_string($envRaw) && $envRaw !== '' && \ctype_digit($envRaw) && (int)$envRaw > 0;
+    }
+
+    // ==================== D-FW-27b 阶段二：翻牌期 output capture 保护 ====================
+
+    /**
+     * 退役意向终生置位：任一内存类退役通道发出意向即调用。
+     * 从此 admission 恒拒新 fiber（队列等待语义非 503）——「drain 期禁新 admit」兜底保险。
+     */
+    public static function noteRetirementIntent(): void
+    {
+        self::$retirementIntentNoted = true;
+    }
+
+    public static function retirementIntentNoted(): bool
+    {
+        return self::$retirementIntentNoted;
+    }
+
+    /**
+     * @internal 测试专用：复位终生标志与斜率样本（worker 进程内真实路径从不复位）。
+     */
+    public static function resetRetirementIntentForTests(): void
+    {
+        self::$retirementIntentNoted = false;
+        self::$memorySlopeSamples = [];
     }
 
     public static function compactAfterRequestFiberReleased(int $releasedResponseBytes = 0): ?array
@@ -1078,6 +1410,10 @@ final class WorkerResponseMemoryGuard
             $adaptive = [];
         }
 
+        // D-FW-27b 阶段二：斜率三元组+基线二元组+自适应带值上健康面——
+        // master 健康面/`/_wls/health?detail=1` 直接可读，无需挖日志。
+        $slopeNow = self::memorySlopeEstimate();
+
         return [
             'compact_soft_count' => self::$compactSoftCount,
             'compact_hard_count' => self::$compactHardCount,
@@ -1085,6 +1421,15 @@ final class WorkerResponseMemoryGuard
             'last_pressure' => self::$lastPressure,
             'admission_memory_rejects' => self::$admissionMemoryRejects,
             'absolute_headroom_bytes' => self::$lastAbsoluteHeadroomBytes,
+            'slope_real_bytes_per_sec' => \round($slopeNow['slope_real'], 2),
+            'slope_shell_bytes_per_sec' => \round($slopeNow['slope_shell'], 2),
+            'slope_used_bytes_per_sec' => \round($slopeNow['slope_used'], 2),
+            'slope_coverage_seconds' => \round($slopeNow['coverage_seconds'], 1),
+            'warm_real_baseline_bytes' => self::$warmRealBaselineBytes ?? 0,
+            'warm_used_baseline_bytes' => self::$warmUsedBaselineBytes ?? 0,
+            'retirement_intent_noted' => self::$retirementIntentNoted ? 1 : 0,
+            'adaptive_drain_headroom_bytes' => self::adaptiveDrainHeadroomBytesForLimit(null, $slopeNow['slope_real']),
+            'adaptive_restart_headroom_bytes' => self::adaptiveRestartHeadroomBytesForLimit(null, $slopeNow['slope_real']),
         ] + self::admissionStatusScalars() + $adaptive;
     }
 
@@ -1109,21 +1454,39 @@ final class WorkerResponseMemoryGuard
         ];
     }
 
+    /**
+     * D-FW-27b 阶段二内存类退役族判定：zend_mm_ratchet / memory_pressure_* /
+     * fiber_output_buffer_overflow——与 TYPE_DRAIN 前缀分类（worker.php）同源同表。
+     * 前缀语义：intent reason 携带 `:worker=N,used=…` 后缀（如 `zend_mm_ratchet:worker=3`），
+     * 精确匹配会把 DRAIN 分类漏进立即排水分支；drainTimeout 场景的单 token 原因是前缀自身的子集，兼容。
+     */
+    public static function isMemoryClassRetirementReason(string $reason): bool
+    {
+        return \str_starts_with($reason, 'zend_mm_ratchet')
+            || \str_starts_with($reason, 'fiber_output_buffer_overflow')
+            || \str_starts_with($reason, 'memory_pressure_');
+    }
+
     public static function drainTimeoutSecondsForReason(string $reason, int $currentTimeout): int
     {
-        // An allocator ratchet retires a healthy Worker to reclaim memory;
-        // existing HTTP/2 streams still need the ordinary graceful window.
-        // Output overflows and other urgent drains retain their short bound.
-        return $reason === 'zend_mm_ratchet'
-            ? \max($currentTimeout, 120)
-            : \min($currentTimeout, 10);
+        // D-FW-27b 阶段二：内存族排水窗统一 max(120)——与在途归零上限对齐，
+        // 不再出现「等了 120s 在途然后只给 10s 排水」的剪刀差。
+        // fiber_output_buffer_overflow 已转 planned 族（废立即自排水屠戮窗）。
+        if (self::isMemoryClassRetirementReason($reason)) {
+            return \max($currentTimeout, 120);
+        }
+
+        return \min($currentTimeout, 10);
     }
 
     public static function shouldRestartDrainAfterResponse(string $reason, bool $alreadyDraining): bool
     {
         // A large response can request the same allocator retirement again
         // while older HTTP/2 streams drain. Do not restart its hard deadline.
-        return !$alreadyDraining || $reason !== 'zend_mm_ratchet';
+        // D-FW-27b 阶段二：去重判定扩为内存类退役族——fiber_output_buffer_overflow 转
+        // planned 族后，排水中重复 overflow 不得重置排水时钟（与 ratchet 同一道理：
+        // worker 已判死，时钟重置纯亏损）。
+        return !$alreadyDraining || !self::isMemoryClassRetirementReason($reason);
     }
 
     public static function noteIncompleteRequestFiberCancel(): int
@@ -1277,12 +1640,20 @@ final class WorkerResponseMemoryGuard
                 // D-FW-27b-1：退役决策落定前的填充度剖面诊断——compact 后 shell
                 // 仍超线的样本是棘轮机理的直接证据，携带 real/used/shell/trimmed
                 // 四元组供 shell 形成源归因（生产 2026-12-06 剖面 avg shell 373MB）。
+                // D-FW-27b 阶段二：增列斜率三元组（MiB/min）+ used 基线——每次
+                // ratchet 退役自带归因分解（漏的是 live zval 还是 allocator 碎片）。
+                $slopeNow = self::memorySlopeEstimate();
                 $drainLine = '[D-FW-27b] zend shell 退役剖面'
                     . ' real=' . \round($realAfter / 1048576, 1) . 'MB'
                     . ' used=' . \round($usedAfter / 1048576, 1) . 'MB'
                     . ' shell=' . \round($shellAfter / 1048576, 1) . 'MB'
                     . ' trimmed=' . \round($trimmedBytes / 1048576, 1) . 'MB'
-                    . ' pressure=' . \round($pressure, 3);
+                    . ' pressure=' . \round($pressure, 3)
+                    . ' slope_real=' . \round($slopeNow['slope_real'] * 60 / 1048576, 2) . 'MiB/min'
+                    . ' slope_shell=' . \round($slopeNow['slope_shell'] * 60 / 1048576, 2) . 'MiB/min'
+                    . ' slope_used=' . \round($slopeNow['slope_used'] * 60 / 1048576, 2) . 'MiB/min'
+                    . ' warm_real_baseline=' . (self::$warmRealBaselineBytes !== null ? \round(self::$warmRealBaselineBytes / 1048576, 1) . 'MB' : 'n/a')
+                    . ' warm_used_baseline=' . (self::$warmUsedBaselineBytes !== null ? \round(self::$warmUsedBaselineBytes / 1048576, 1) . 'MB' : 'n/a');
                 \error_log($drainLine);
                 WlsLogger::warning_($drainLine);
                 self::requestDrainAfterResponse('zend_mm_ratchet');
@@ -1795,6 +2166,7 @@ final class WorkerResponseMemoryGuard
         self::$drainHeadroomBytes = null;
         self::$restartHeadroomBytes = null;
         self::$warmRealBaselineBytes = null;
+        self::$warmUsedBaselineBytes = null;
         self::$admissionMemoryRejects = 0;
         self::$lastAbsoluteHeadroomBytes = 0;
         self::$lastAdmissionHeadroomThresholdBytes = 0;

@@ -169,7 +169,11 @@ final class ServiceOrchestratorPlannedRecycleDrainTest extends TestCase
         return [
             'max_requests' => ['max_requests_recycle:worker=1,requests=100000,limit=100000'],
             'memory_pressure' => ['memory_pressure_drain:worker=1,memory=200MB'],
+            'memory_pressure_restart' => ['memory_pressure_restart:worker=1,memory=240MB'],
             'zend_mm_ratchet' => ['zend_mm_ratchet:worker=1,used=90MB,real=120MB'],
+            // D-FW-27b 阶段二：overflow 转 planned 族后 master 必须同步认定，
+            // 否则造不出 surge 替身、await-master 12s 后 self-drain 无替班。
+            'fiber_output_buffer_overflow' => ['fiber_output_buffer_overflow:worker=1,used=950MB,real=1010MB'],
         ];
     }
 

@@ -15,7 +15,11 @@ final class WorkerRequestQuarantineSourceTest extends TestCase
         self::assertStringContainsString('consumeDrainAfterResponseReason()', $source);
         self::assertStringContainsString('hasDrainAfterResponseRequest()', $source);
         self::assertStringContainsString("'request_quarantine:worker='", $source);
-        self::assertStringContainsString('zend_mm_ratchet:worker=', $source);
+        // D-FW-27b 阶段二：内存类退役族 reason 动态保前缀（{$safeReason}:worker= 形态——
+        // zend_mm_ratchet/fiber_output_buffer_overflow/memory_pressure_* 族语义），
+        // 不再是 zend_mm_ratchet 单点字面量；族归属走 Guard::isMemoryClassRetirementReason。
+        self::assertStringContainsString('"{$safeReason}:worker={$workerId},used={$usedMb}MB,real={$realMb}MB"', $source);
+        self::assertStringContainsString('isMemoryClassRetirementReason($safeReason)', $source);
         self::assertStringContainsString('will retire after in-flight drain', $source);
         self::assertStringContainsString('WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine)', $source);
         self::assertStringContainsString('WorkerResponseMemoryGuard::shouldAwaitPeerCloseAfterDrainResponse(', $source);
@@ -25,7 +29,9 @@ final class WorkerRequestQuarantineSourceTest extends TestCase
     {
         $source = (string)file_get_contents(BP . 'app/code/Weline/Server/bin/worker_ssl.php');
 
-        self::assertStringContainsString('zend_mm_ratchet:worker=', $source);
+        // D-FW-27b 阶段二：内存族 reason 动态保前缀（同 worker.php 口径）。
+        self::assertStringContainsString('"{$safeReason}:worker={$workerId},used={$usedMb}MB,real={$realMb}MB"', $source);
+        self::assertStringContainsString('isMemoryClassRetirementReason($safeReason)', $source);
         self::assertStringContainsString('will retire after in-flight drain', $source);
         self::assertStringContainsString(
             'Keep-warm: zend_mm_ratchet drain only after body finalized + compact measured shell.',

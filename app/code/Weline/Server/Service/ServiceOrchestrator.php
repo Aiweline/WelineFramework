@@ -20626,9 +20626,13 @@ class ServiceOrchestrator
     {
         $reason = \trim($reason);
 
+        // D-FW-27b 阶段二：fiber_output_buffer_overflow 转 planned 族（裁决 2026-12-06）——
+        // worker 侧废立即自排水改发 planned-recycle 意向，master 侧必须同步认定，
+        // 否则 overflow 退役造不出 surge 替身、await-master 12s 后 self-drain 无替班。
         return \str_starts_with($reason, 'max_requests_recycle:')
             || \str_starts_with($reason, 'memory_pressure_drain')
             || \str_starts_with($reason, 'memory_pressure_restart')
+            || \str_starts_with($reason, 'fiber_output_buffer_overflow')
             || \str_starts_with($reason, 'zend_mm_ratchet');
     }
 

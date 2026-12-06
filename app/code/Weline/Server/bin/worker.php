@@ -1357,6 +1357,14 @@ $memoryDrainDrainRequested = false;
 $memoryDrainDrainReceivedAt = 0.0;
 /** @var int 本次内存压力 DRAIN 的硬期限（秒） */
 $memoryDrainDrainTimeoutSec = 120;
+/**
+ * D-FW-27b 阶段二缺陷③修复：DRAIN 生命周期类落存（'memory'|'other'）。
+ * intent reason 被首个 DRAIN 消费清空后，后续 DRAIN 按落存类判定，
+ * 不再依赖一次性字符串——restart 升级 DRAIN 不再坍缩在途等待优雅窗。
+ */
+$memoryDrainLifecycleClass = '';
+/** @var float 闸内冻结跳过的最近一次 debug 记录（monotonic 秒；限速免噪音） */
+$memoryGateFrozenLoggedAt = 0.0;
 $drainStartTime = 0.0;   // 排水开始的 monotonic 秒
 $maxDrainTime = 10;     // 排水硬期限（秒）；soft 由 ControlMessage 派生
 $orphanGuard = new \Weline\Server\IPC\ChildControl\MasterOrphanGuard();
@@ -1558,7 +1566,7 @@ if ($controlPort > 0 || $supervisorEnabled) {
         $orchestratorLaunchId
     );
     $handler = new \Weline\Server\IPC\ChildControl\Handler\WorkerControlHandler(
-        static function (array $msg) use (&$shouldExit, &$ipcDraining, &$ipcReceivedShutdown, &$socket, &$drainStartTime, &$maxDrainTime, &$waitingForAck, &$ipcReconnectAttempts, &$ipcReconnectMaxAttempts, $workerId, &$activeFibers, &$ipcClient, $port, &$fiberIdleTtlSec, &$fiberMaxActive, &$fiberReleaseIdleRequested, $isMaintenanceWorker, $isGatewayJoinBackend, $wlsRuntimeTopology, $instanceName, &$cacheClearEpoch, $maintenanceDrainState, &$plannedRecycleAwaitMasterUntil, &$memoryRecyclePolicy, &$memoryRecycleIntentReason, &$memoryDrainDrainRequested, &$memoryDrainDrainReceivedAt, &$memoryDrainDrainTimeoutSec): void {
+        static function (array $msg) use (&$shouldExit, &$ipcDraining, &$ipcReceivedShutdown, &$socket, &$drainStartTime, &$maxDrainTime, &$waitingForAck, &$ipcReconnectAttempts, &$ipcReconnectMaxAttempts, $workerId, &$activeFibers, &$ipcClient, $port, &$fiberIdleTtlSec, &$fiberMaxActive, &$fiberReleaseIdleRequested, $isMaintenanceWorker, $isGatewayJoinBackend, $wlsRuntimeTopology, $instanceName, &$cacheClearEpoch, $maintenanceDrainState, &$plannedRecycleAwaitMasterUntil, &$memoryRecyclePolicy, &$memoryRecycleIntentReason, &$memoryDrainDrainRequested, &$memoryDrainDrainReceivedAt, &$memoryDrainDrainTimeoutSec, &$memoryDrainLifecycleClass): void {
             $type = $msg['type'] ?? '';
             // 帝王令：shutdown 至高无上，一旦收到则不再处理其他 IPC（RELOAD/DRAIN/CACHE_CLEAR 等）
             if ($type !== \Weline\Server\IPC\ControlMessage::TYPE_SHUTDOWN && $ipcReceivedShutdown) {
@@ -1789,12 +1797,21 @@ if ($controlPort > 0 || $supervisorEnabled) {
                         $recycleGateWarm = false;
                     }
                     $recycleIntentReason = (string) ($GLOBALS['wlsWorkerRecycleIntentReason'] ?? $memoryRecycleIntentReason);
+                    // D-FW-27b 阶段二缺陷③修复：内存类判定前缀族扩为四成员（memory_pressure_*
+                    // 覆盖 drain/restart、zend_mm_ratchet、fiber_output_buffer_overflow），
+                    // 且 intent 被首个 DRAIN 消费清空后按落存类 $memoryDrainLifecycleClass 判定——
+                    // restart 升级 DRAIN 不再坍缩 120s 在途等待优雅窗。
+                    if ($memoryDrainLifecycleClass === '' && $recycleIntentReason !== '') {
+                        $memoryDrainLifecycleClass = \Weline\Server\Service\WorkerResponseMemoryGuard::isMemoryClassRetirementReason($recycleIntentReason)
+                            ? 'memory'
+                            : 'other';
+                    }
+                    $isMemoryClassDrain = $memoryDrainLifecycleClass === 'memory'
+                        || ($memoryDrainLifecycleClass === ''
+                            && \Weline\Server\Service\WorkerResponseMemoryGuard::isMemoryClassRetirementReason($recycleIntentReason));
                     // 内存压力回收与 zend_mm_ratchet 回收都属于「内存类」退役：热态下先关监听、
                     // 等在途归零再起排水时钟；reload / stop 不走这里（架构评审 2026-10-29）。
-                    if ($recycleGateWarm
-                        && (\str_starts_with($recycleIntentReason, 'memory_pressure_drain')
-                            || \str_starts_with($recycleIntentReason, 'zend_mm_ratchet'))
-                    ) {
+                    if ($recycleGateWarm && $isMemoryClassDrain) {
                         // 已在排水/退出中：只按 master 的期限放宽硬排水窗口，不重置在途等待。
                         if ($ipcDraining || $shouldExit) {
                             $dt = (int) ($msg['drain_timeout_sec'] ?? 0);
@@ -2099,13 +2116,11 @@ if (isset($memoryGuardConfig['worker_memory_drain_threshold']) && \is_numeric($m
 }
 // 2026-11-11 memory headroom policy: drain when remaining headroom drops to the
 // configured drain band (fixed default ≤25MiB / percent default ≤15% of limit).
-$memoryDrainHeadroomBytes = \Weline\Server\Service\WorkerResponseMemoryGuard::memoryDrainHeadroomBytesForLimit($maxMemoryBytes);
-$memoryDrainPercentThreshold = ($maxMemoryBytes > 0 && $memoryDrainHeadroomBytes > 0)
-    ? (float)(1.0 - ($memoryDrainHeadroomBytes / $maxMemoryBytes))
-    : $memoryDrainThreshold;
-$memoryRestartPercentThreshold = ($maxMemoryBytes > 0 && $memoryDrainHeadroomBytes > 0)
-    ? (float)(1.0 - (\Weline\Server\Service\WorkerResponseMemoryGuard::workerRestartHeadroomBytesForLimit($maxMemoryBytes) / $maxMemoryBytes))
-    : $memoryDrainThreshold;
+// D-FW-27b 阶段二：boot 一次性冻结 percent 废除——drain/restart 带改为每 tick 动态计算
+//（斜率自适应倒排：band = max(静态带, slope×X)，X 默认 600s）。此处仅留静态兜底初值，
+// 实际判定一律用 tick 内的动态值。
+$memoryDrainPercentThreshold = $memoryDrainThreshold;
+$memoryRestartPercentThreshold = $memoryDrainThreshold;
 // 内存回收窗口（全部可被 wls.memory_guard.* 覆盖；默认值经架构评审定稿）。
 $memoryRecyclePolicy = [
     // Master 已收到回收意向却迟迟不发 DRAIN 时，Worker 自排水前的等待秒数（旧值 5）。
@@ -3217,14 +3232,54 @@ while (true) {
         $memoryPercent = $maxMemoryBytes > 0 ? $currentMemoryUsed / $maxMemoryBytes : 0.0;
         // 2026-11-11 memory headroom policy: the drain / restart bands are measured on
         // remaining headroom (limit − Zend-real), matching the admission gate.
+        // D-FW-27b 阶段二：①斜率样本喂入环形窗（件套一见证+件套二自适应输入）；
+        // ②drain/restart 带每 tick 动态重算——斜率倒排 max(静态带, slope×X)，
+        // 退役时机从静态字节带改造为「按泄漏速度倒排死线」的时间语义。
+        \Weline\Server\Service\WorkerResponseMemoryGuard::noteMemorySlopeSample($currentMemory, $currentMemoryUsed);
+        $slopeEstimate = \Weline\Server\Service\WorkerResponseMemoryGuard::memorySlopeEstimate();
+        $adaptiveDrainBytes = \Weline\Server\Service\WorkerResponseMemoryGuard::adaptiveDrainHeadroomBytesForLimit($maxMemoryBytes, $slopeEstimate['slope_real']);
+        $adaptiveRestartBytes = \Weline\Server\Service\WorkerResponseMemoryGuard::adaptiveRestartHeadroomBytesForLimit($maxMemoryBytes, $slopeEstimate['slope_real']);
+        $memoryDrainPercentThreshold = ($maxMemoryBytes > 0 && $adaptiveDrainBytes > 0)
+            ? (float)(1.0 - ($adaptiveDrainBytes / $maxMemoryBytes))
+            : $memoryDrainThreshold;
+        $memoryRestartPercentThreshold = ($maxMemoryBytes > 0 && $adaptiveRestartBytes > 0)
+            ? (float)(1.0 - ($adaptiveRestartBytes / $maxMemoryBytes))
+            : $memoryDrainPercentThreshold;
         $memoryRealPercent = $maxMemoryBytes > 0 ? $currentMemory / $maxMemoryBytes : 0.0;
+        // D-FW-27b 阶段二件套三：闸内冻结——退役意向已发/DRAIN 在途等待/排水中三态任一时，
+        // 整体跳过本轮 drain/restart 评估。worker 已判死，real 涨到哪都不再改变退役决策，
+        // restart 升级在语义上无对象（缺陷③病根：升级 DRAIN 坍缩在途优雅窗）。
+        // compact 保留——在途归零受益于内存回落，翻牌期 overflow 防线需要它。
+        // 注：zend_mm_ratchet/fiber_output_buffer_overflow 通道的退役意向只写
+        // $GLOBALS['wlsWorkerRecycleIntentReason']（wlsHttpDrainAfterResponseIfRequested
+        // 无本地变量访问权）——冻结判定必须并查 global，否则该通道 await-master 窗内
+        // restart 升级评估漏冻结（设计「意向已发」语义覆盖两通道汇流）。
+        $memoryGateFrozen = $memoryRecycleIntentReason !== ''
+            || (string)($GLOBALS['wlsWorkerRecycleIntentReason'] ?? '') !== ''
+            || $memoryDrainDrainRequested
+            || $shouldExit
+            || $ipcDraining;
+        if ($memoryGateFrozen && $memoryRealPercent >= $memoryDrainPercentThreshold) {
+            // 冻结期超阈仍执行 compact（在途请求的 overflow 防线），但不评估退役。
+            if (($now - $memoryGateFrozenLoggedAt) >= 60.0) {
+                $memoryGateFrozenLoggedAt = $now;
+                WlsLogger::debug_('memory gate frozen (retirement in flight); compact-only tick'
+                    . ', intent=' . ($memoryRecycleIntentReason !== '' ? '1' : '0')
+                    . ', drain_requested=' . ($memoryDrainDrainRequested ? '1' : '0')
+                    . ', draining=' . (($shouldExit || $ipcDraining) ? '1' : '0'));
+            }
+            wlsCompactWorkerMemoryCaches('frozen_retirement', $maxMemoryBytes, 0.0, 0, true);
+            $currentMemory = \memory_get_usage(true);
+            $currentMemoryUsed = \memory_get_usage(false);
+            $memoryRealPercent = $maxMemoryBytes > 0 ? $currentMemory / $maxMemoryBytes : 0.0;
+        }
         if ($memoryRealPercent < $memoryDrainPercentThreshold) {
             // 压力已回落（compact 见效或请求结束）：清掉忙态暂缓起点，
             // 避免下次超阈时立刻命中 defer_ceiling 提前回收。
             $pendingMemoryDrainSince = 0.0;
         }
 
-        if ($memoryRealPercent >= $memoryDrainPercentThreshold) {
+        if (!$memoryGateFrozen && $memoryRealPercent >= $memoryDrainPercentThreshold) {
             $beforeMb = \round($currentMemoryUsed / 1024 / 1024, 1);
             $beforeAllocatedMb = \round($currentMemory / 1024 / 1024, 1);
             $compaction = wlsCompactWorkerMemoryCaches('drain_threshold', $maxMemoryBytes, 0.0, 0, true);
@@ -3304,6 +3359,9 @@ while (true) {
                     . ',valve=' . $memoryDrainValve;
                 $memoryRecycleIntentReason = $plannedExitReason;
                 $GLOBALS['wlsWorkerRecycleIntentReason'] = $plannedExitReason;
+                // D-FW-27b 阶段二：退役意向终生置位——从此 admission 恒拒新 fiber
+                //（retirement_draining 队列语义），「drain 期禁新 admit」兜底保险。
+                \Weline\Server\Service\WorkerResponseMemoryGuard::noteRetirementIntent();
                 if ($ipcClient && $ipcClient->isConnected()) {
                     $sendExitReasonToMaster($plannedExitReason);
                     if ($plannedRecycleAwaitMasterUntil <= 0.0) {
@@ -3333,7 +3391,9 @@ while (true) {
                     . (int)($compaction['cycles'] ?? 0) . ")"
                 );
             }
-        } elseif ($memoryPercent >= $memoryWarningThreshold) {
+        } elseif (!$memoryGateFrozen && $memoryPercent >= $memoryWarningThreshold) {
+            // D-FW-27b 阶段二：冻结态跳过本支——退役周期内 high-memory warning
+            // 每 tick 复读是噪音（设计口径「记 debug 不记 warning」）。
             WlsLogger::warning_(
                 "Worker memory high: " . \round($currentMemoryUsed / 1024 / 1024, 1)
                 . 'MB used (' . \round($currentMemory / 1024 / 1024, 1) . 'MB allocated)'
@@ -3952,17 +4012,27 @@ function wlsHttpDrainAfterResponseIfRequested(
     }
     $usedMb = \round(\memory_get_usage(false) / 1024 / 1024, 1);
     $realMb = \round(\memory_get_usage(true) / 1024 / 1024, 1);
-    // Keep-warm: zend_mm_ratchet retires only after current response drain — never kill mid-write.
-    $plannedExitReason = $safeReason === 'zend_mm_ratchet'
-        ? "zend_mm_ratchet:worker={$workerId},used={$usedMb}MB,real={$realMb}MB"
+    // D-FW-27b 阶段二缺陷②修复：内存类退役族（zend_mm_ratchet /
+    // fiber_output_buffer_overflow / memory_pressure_*）整体转 planned-recycle 族——
+    // fiber_output_buffer_overflow 废除立即 10s 自排水屠戮窗：受害者请求输出已弃是事实，
+    // 同进程在途兄弟姐妹从容排水是正义。reason 必须保持内存族前缀（不得套
+    // request_quarantine 壳），否则 master 回执 DRAIN 在 TYPE_DRAIN 前缀分类中漏判。
+    $isMemoryClassReason = \Weline\Server\Service\WorkerResponseMemoryGuard::isMemoryClassRetirementReason($safeReason);
+    $plannedExitReason = $isMemoryClassReason
+        ? "{$safeReason}:worker={$workerId},used={$usedMb}MB,real={$realMb}MB"
         : 'request_quarantine:worker=' . $workerId . ',reason=' . $safeReason
             . ",used={$usedMb}MB,real={$realMb}MB";
     $ipcConnected = $ipcClient !== null
         && \is_object($ipcClient)
         && \method_exists($ipcClient, 'isConnected')
         && $ipcClient->isConnected();
-    // zend_mm_ratchet: ask Master for new-first recycle; keep listen until TYPE_DRAIN or timeout.
-    if ($safeReason === 'zend_mm_ratchet' && $ipcConnected) {
+    // 内存类退役族：ask Master for new-first recycle; keep listen until TYPE_DRAIN or timeout.
+    if ($isMemoryClassReason) {
+        // 退役意向终生置位（裁决：任一内存类退役通道发出意向即置位）——planned 与
+        // IPC 断连 fallback 两路径同置；从此 admission 恒拒新 fiber（retirement_draining 队列语义）。
+        \Weline\Server\Service\WorkerResponseMemoryGuard::noteRetirementIntent();
+    }
+    if ($isMemoryClassReason && $ipcConnected) {
         WlsLogger::warning_(
             'Worker requested planned recycle after response (await Master drain): ' . $plannedExitReason
         );

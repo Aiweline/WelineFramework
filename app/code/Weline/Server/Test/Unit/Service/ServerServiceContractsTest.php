@@ -174,9 +174,9 @@ final class ServerServiceContractsTest extends TestCase
                 $this->tearDown_WorkerResponseMemoryGuardAdmissionMemoryGate();
             }
         },
-            'WorkerResponseMemoryGuardHeadroomPolicy::testFixedModeDefaultsAre50_25_10MiB' => function () {
+            'WorkerResponseMemoryGuardHeadroomPolicy::testFixedModeDefaultsAre50_45_10MiB' => function () {
             try {
-                $this->assert_WorkerResponseMemoryGuardHeadroomPolicy_testFixedModeDefaultsAre50_25_10MiB();
+                $this->assert_WorkerResponseMemoryGuardHeadroomPolicy_testFixedModeDefaultsAre50_45_10MiB();
             } finally {
                 $this->tearDown_WorkerResponseMemoryGuardAdmissionMemoryGate();
             }
@@ -546,7 +546,8 @@ private function assert_WorkerResponseMemoryGuardAdmissionMemoryGate_testHeadroo
     self::assertArrayHasKey('admission_restart_headroom_bytes', $scalars);
     self::assertSame(3, $scalars['admission_active_fibers']);
     self::assertSame('fixed', $scalars['admission_headroom_mode']);
-    self::assertSame(25 * 1024 * 1024, $scalars['admission_drain_headroom_bytes']);
+    // 2026-11-11 dead-band 修复后 drain 静态带为 45MiB（契约串此前过期断言 25MiB）。
+    self::assertSame(45 * 1024 * 1024, $scalars['admission_drain_headroom_bytes']);
     self::assertSame(10 * 1024 * 1024, $scalars['admission_restart_headroom_bytes']);
     self::assertSame(
         WorkerResponseMemoryGuard::admissionHeadroomThresholdBytesForConcurrency(
@@ -557,15 +558,16 @@ private function assert_WorkerResponseMemoryGuardAdmissionMemoryGate_testHeadroo
     );
 }
 
-private function assert_WorkerResponseMemoryGuardHeadroomPolicy_testFixedModeDefaultsAre50_25_10MiB(): void
+private function assert_WorkerResponseMemoryGuardHeadroomPolicy_testFixedModeDefaultsAre50_45_10MiB(): void
 {
     $mib = 1024 * 1024;
     WorkerResponseMemoryGuard::resetThresholdCache();
     WorkerResponseMemoryGuard::setPressureMemoryLimitBytes(512 * $mib);
-    // Fixed mode is the default; admission/drain/restart use the 50/25/10MiB design bands.
+    // Fixed mode is the default; admission/drain/restart use the 50/45/10MiB design bands
+    //（drain 45MiB 为 2026-11-11 dead-band 修复后事实，契约串此前过期断言 25MiB）。
     self::assertSame('fixed', WorkerResponseMemoryGuard::fiberHeadroomMode());
     self::assertSame(50 * $mib, WorkerResponseMemoryGuard::admissionMemoryHeadroomThresholdBytes());
-    self::assertSame(25 * $mib, WorkerResponseMemoryGuard::memoryDrainHeadroomBytesForLimit());
+    self::assertSame(45 * $mib, WorkerResponseMemoryGuard::memoryDrainHeadroomBytesForLimit());
     self::assertSame(10 * $mib, WorkerResponseMemoryGuard::workerRestartHeadroomBytesForLimit());
     // Ordering: admission band is looser than drain, drain looser than restart.
     self::assertGreaterThan(
@@ -605,8 +607,21 @@ private function assert_WorkerResponseMemoryGuardHeadroomPolicy_testWorkersWireH
     $worker = (string) \file_get_contents($base . '/bin/worker.php');
     $ssl = (string) \file_get_contents($base . '/bin/worker_ssl.php');
     foreach ([$worker, $ssl] as $source) {
-        self::assertStringContainsString('memoryDrainHeadroomBytesForLimit', $source);
-        self::assertStringContainsString('workerRestartHeadroomBytesForLimit', $source);
+        // D-FW-27b 阶段二（裁决 2026-12-06）：boot 冻结废除，drain/restart 带改为
+        // 斜率自适应动态带——每 tick 喂样本、算斜率、取 adaptive 带（零斜率回退静态带）。
+        self::assertStringContainsString('noteMemorySlopeSample', $source);
+        self::assertStringContainsString('memorySlopeEstimate', $source);
+        self::assertStringContainsString('adaptiveDrainHeadroomBytesForLimit', $source);
+        self::assertStringContainsString('adaptiveRestartHeadroomBytesForLimit', $source);
+        // 旧 boot 冻结静态带接线已废：worker 体内不得再直调静态带方法换算阈值。
+        self::assertStringNotContainsString(
+            'WorkerResponseMemoryGuard::memoryDrainHeadroomBytesForLimit',
+            $source,
+        );
+        self::assertStringNotContainsString(
+            'WorkerResponseMemoryGuard::workerRestartHeadroomBytesForLimit',
+            $source,
+        );
         self::assertStringContainsString('$memoryRealPercent', $source);
         self::assertStringContainsString('memory_pressure_restart', $source);
         self::assertStringContainsString("'restart_band'", $source);
@@ -616,6 +631,9 @@ private function assert_WorkerResponseMemoryGuardHeadroomPolicy_testWorkersWireH
     }
     $orchestrator = (string) \file_get_contents($base . '/Service/ServiceOrchestrator.php');
     self::assertStringContainsString("str_starts_with(\$reason, 'memory_pressure_restart')", $orchestrator);
+    // D-FW-27b 阶段二：overflow 转 planned 族后 master 必须同步认定（否则造不出
+    // surge 替身、await-master 12s 后 self-drain 无替班）。
+    self::assertStringContainsString("str_starts_with(\$reason, 'fiber_output_buffer_overflow')", $orchestrator);
 }
 
 private function assert_WorkerResponseMemoryGuardCapacityScalars_testCapacityStatusScalarsExposeCompactCounters(): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\Server\Test\Unit\Service;
 
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 use Weline\Server\Service\WorkerResponseMemoryGuard;
 
@@ -13,8 +14,14 @@ use Weline\Server\Service\WorkerResponseMemoryGuard;
  * the admission / drain / restart decisions match the documented band contract in
  * BOTH fixed (50/25/10MiB) and percent (30%/15%/10%) modes.
  *
+ * 2026-12-06 套件互染免疫化（RunTestsInSeparateProcesses）：zend real 在全量套件内
+ * 受前序套件碎片抬升且不回落，D-FW-27b 不变式 floor 50→65MiB 后 ambient real 常超
+ * 256MiB−90MiB=166MiB 使最高余量目标不可达（2026-12-06 全量回归 fixed_admit/admission
+ * 三失败实证，隔离跑全绿）。独立进程给每个测试确定性 fresh 堆——契约是
+ * 「headroom→决策函数」，堆驱动只是载具，进程隔离不改变被测语义。
+ *
  * Bands are expressed as REMAINING headroom = limit − Zend-real:
- *   fixed   : admit ≥50MiB · drain ≤45MiB (dead-band fix 2026-11-11, was 25MiB) · restart ≤10MiB · critical <16MiB
+ *   fixed   : admit ≥65MiB (D-FW-27b 不变式 max(50, drain45+20)，2026-12-06 裁决) · drain ≤45MiB (dead-band fix 2026-11-11, was 25MiB) · restart ≤10MiB · critical <16MiB
  *   percent : admit ≥30% · drain ≤15% · restart ≤10% · critical <16MiB
  *
  * The expected thresholds below are hard-coded literals (not read from the guard) so
@@ -23,13 +30,17 @@ use Weline\Server\Service\WorkerResponseMemoryGuard;
  * asserted against the band that headroom falls in. A coverage assertion guarantees the
  * walk visits every band (admit / soft-reject / drain / restart / critical).
  */
+#[RunTestsInSeparateProcesses]
 final class WorkerMemoryHeadroomPolicyUseCaseTest extends TestCase
 {
     private const MIB = 1024 * 1024;
     private const LIMIT = 256 * self::MIB;
 
     /** Fixed-mode band thresholds (bytes). */
-    private const FIXED_ADMIT = 50 * self::MIB;
+    // D-FW-27b 阶段二（裁决 2026-12-06）：admission 阈随动不变式
+    // admission=max(静态50MiB, drain+20MiB)——drain 触发前准入已关，「drain 期禁新 admit」
+    // 由余量关系自然达成。fixed 模式有效 admission 阈 = 45+20 = 65MiB。
+    private const FIXED_ADMIT = 65 * self::MIB;
     private const FIXED_DRAIN = 45 * self::MIB;
     private const FIXED_RESTART = 10 * self::MIB;
     private const HARD_FLOOR = 16 * self::MIB;
@@ -46,6 +57,8 @@ final class WorkerMemoryHeadroomPolicyUseCaseTest extends TestCase
     public function testFullBandWalkAt256MiBFixedAndPercent(): void
     {
         // Percent thresholds for a 256MiB limit: 30% / 15% / 10%.
+        // D-FW-27b 阶段二：percent admission 阈同样保不变式 max(capped, drain+20MiB)——
+        // 但 drain+20=58.4MiB 低于 percent 推导 76.8MiB，有效阈仍为 76.8MiB（实测探针确认）。
         $pctAdmit = (int) \floor(self::LIMIT * 0.30);
         $pctDrain = (int) \floor(self::LIMIT * 0.15);
         $pctRestart = (int) \floor(self::LIMIT * 0.10);
@@ -54,7 +67,9 @@ final class WorkerMemoryHeadroomPolicyUseCaseTest extends TestCase
         // overhead does not accidentally cross a band edge.
         // 47MiB is the dead-band probe: in old code (drain=25MiB) the Worker would
         // reject admission but NOT drain — fixed by raising drain to 45MiB.
-        $targetHeadrooms = [90, 60, 47, 44, 32, 20, 13, 6];
+        // D-FW-27b 阶段二增补 80/70 两档：覆盖 percent admit 带（76.8MiB 阈）与
+        // fixed admit 带（65MiB 阈）——不变式收紧后 60MiB 在两种模式下均为 soft-reject。
+        $targetHeadrooms = [90, 80, 70, 60, 47, 44, 32, 20, 13, 6];
 
         $visited = [
             'fixed_admit' => false, 'fixed_soft' => false, 'fixed_drain' => false,
@@ -248,7 +263,8 @@ final class WorkerMemoryHeadroomPolicyUseCaseTest extends TestCase
         self::assertFalse(
             $headroom <= WorkerResponseMemoryGuard::memoryDrainHeadroomBytesForLimit(),
             "headroom=47MiB is ABOVE drain threshold (45MiB); drain NOT triggered — " .
-            "this confirms the dead band is 5MiB wide (45,50) instead of the old 25MiB (25,50)"
+            "the remaining reject-but-no-drain corridor is (45,65)MiB after the D-FW-27b " .
+            "admission invariant, vs the old dead band (25,50)MiB"
         );
 
         // Restart must NOT trigger (headroom is well above 10MiB restart band).

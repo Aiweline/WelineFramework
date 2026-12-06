@@ -18,10 +18,19 @@ final class WorkerResponseMemoryGuardCompactionTest extends TestCase
     {
         self::assertSame(120, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('zend_mm_ratchet', 10));
         self::assertSame(120, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('zend_mm_ratchet', 120));
-        self::assertSame(10, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('fiber_output_buffer_overflow', 120));
+        // D-FW-27b 阶段二（裁决 2026-12-06）：fiber_output_buffer_overflow 转 planned 族，
+        // 内存类排水窗统一 max(120)——废除立即 10s 自排水屠戮窗（受害者输出已弃，
+        // 在途兄弟姐妹从容排水）；去重判定同步扩族，排水中重复 overflow 不重启时钟。
+        self::assertSame(120, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('fiber_output_buffer_overflow', 120));
+        self::assertSame(120, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('fiber_output_buffer_overflow', 10));
+        self::assertSame(120, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('memory_pressure_drain', 30));
         self::assertFalse(WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse('zend_mm_ratchet', true));
         self::assertTrue(WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse('zend_mm_ratchet', false));
-        self::assertTrue(WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse('fiber_output_buffer_overflow', true));
+        self::assertFalse(WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse('fiber_output_buffer_overflow', true));
+        self::assertTrue(WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse('fiber_output_buffer_overflow', false));
+        // 非内存族存量语义不动：min(10) 硬窗 + 排水中重复仍重启。
+        self::assertSame(10, WorkerResponseMemoryGuard::drainTimeoutSecondsForReason('request_fiber_resume_failure', 30));
+        self::assertTrue(WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse('request_fiber_resume_failure', true));
     }
 
     protected function setUp(): void
