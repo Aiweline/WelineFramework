@@ -269,6 +269,17 @@ class Parser
         $requestState->usedWords[$words] = $words;
 
         $region = self::hotRegionKey();
+        if (isset(self::$regionLoading[$region])) {
+            // 区词典加载/代次指纹解析内部触发 __()（异常消息组装等）时不得重入
+            // 本区加载——重入按闩锁-未驻留路径会无限递归。返回原文；该区域本次
+            // 加载完成后后续 __() 正常取词。
+            return $words;
+        }
+        // D-FW-32：代次失效渗透——republish bump 代次后化石区必须在下一请求内
+        // 被逐出重载。每请求每区验证一次（memo 在请求态袋内），成本摊销后
+        // ≈一次数组 isset；指纹解析自身走 NamespaceGenerationSnapshot 快路径。
+        self::validateRegionGeneration($requestState, $region);
+
         $dictionary = self::$regionWords[$region] ?? null;
         if ($dictionary === null) {
             // Only the first miss for this region loads; the attempt is latched so a
@@ -329,6 +340,26 @@ class Parser
      */
     private static array $regionLoadAttempted = [];
 
+    /**
+     * D-FW-32：驻留区加载时的词典代次指纹（region => fingerprint|null）。
+     *
+     * 区域袋按 (lang|area) 键控、本身无代次维度；这份戳就是代次维度——
+     * 加载时记录 localeChain 的命名空间代次指纹，此后每请求首用比对，
+     * 不一致即逐出重载。`null` 表示加载发生在活跃事务内（无法验证），
+     * 其后验证会把该区视为陈旧并刷新一次。
+     *
+     * @var array<string, ?string>
+     */
+    private static array $regionGenerationStamps = [];
+
+    /**
+     * 区加载进行中标记（region => true）：processWords 据此拒绝重入，
+     * 防 loadMerged/代次指纹解析内部触发 __() 时无限递归。
+     *
+     * @var array<string, true>
+     */
+    private static array $regionLoading = [];
+
     private static function hotRegionKey(): string
     {
         return WelineEnv::getLangLocal() . '|' . self::dictionaryArea();
@@ -365,42 +396,51 @@ class Parser
 
         [$lang, $area] = \explode('|', $region, 2);
         $words = [];
-        // BUG-208：字节账改用 memory_get_usage() 真实增量记账——采样估算器把
-        // en_US 31k 词区算成 ~5.7MB 而实测驻留 ~10MB（哈希桶/zval 开销被腰斩），
-        // 48MB 预算名义下真实驻留可翻近一倍，直接喂大 worker 棘轮。测量窗覆盖
-        // 整个 loadMerged：瞬时合并副本在返回前释放、不计入净差值，留下的就是
-        // 该区词典的净驻留成本；采样估算降级为地板兜底（GC 负噪声时取大者）。
-        $usageBeforeLoad = \memory_get_usage();
+        // D-FW-32：先取代次戳再加载——发布序是「先写袋文件、后 bump 代次」，
+        // 先读戳保证戳永不比内容新；戳在 I/O 期间变旧无害（验证会再刷一次）。
+        $generationStamp = self::currentRegionGenerationStamp($lang);
+        self::$regionLoading[$region] = true;
         try {
-            $words = \Weline\Framework\Manager\ObjectManager::getInstance(
-                \Weline\Framework\Phrase\DictionaryLoaderInterface::class
-            )->loadMerged($lang, $area);
-        } catch (\Throwable) {
-            $words = [];
-        }
-        $words = \is_array($words) ? $words : [];
+            // BUG-208：字节账改用 memory_get_usage() 真实增量记账——采样估算器把
+            // en_US 31k 词区算成 ~5.7MB 而实测驻留 ~10MB（哈希桶/zval 开销被腰斩），
+            // 48MB 预算名义下真实驻留可翻近一倍，直接喂大 worker 棘轮。测量窗覆盖
+            // 整个 loadMerged：瞬时合并副本在返回前释放、不计入净差值，留下的就是
+            // 该区词典的净驻留成本；采样估算降级为地板兜底（GC 负噪声时取大者）。
+            $usageBeforeLoad = \memory_get_usage();
+            try {
+                $words = \Weline\Framework\Manager\ObjectManager::getInstance(
+                    \Weline\Framework\Phrase\DictionaryLoaderInterface::class
+                )->loadMerged($lang, $area);
+            } catch (\Throwable) {
+                $words = [];
+            }
+            $words = \is_array($words) ? $words : [];
 
-        self::$regionWords[$region] = $words;
-        $measured = \memory_get_usage() - $usageBeforeLoad;
-        self::$regionBytes[$region] = \max($measured, self::estimateRegionBytes($words), 4096);
-        self::touchRegionLru($region);
-        // BUG-350：先 pin 再执法。并发 fiber 场景下，其余区可能全部被其他请求 pin 住，
-        // 执法循环跳过 pin 区后唯一能选中的「未 pin 最冷区」就是刚加载的本区——
-        // 逐出后 return self::$regionWords[$region] 读到 null，lazyLoadRegion() 违反
-        // array 返回类型直接 TypeError，整个 __() 热路径全灭（用户发消息即崩）。
-        // pin 必须在执法之前建立，本区才有资格被跳过；pin 不了（CLI/无 RequestContext）
-        // 也不执法——宁超预算等自然归还，不可自残。
-        try {
-            self::pinRequestRegion(self::requestState(), $region);
-        } catch (\Throwable) {
-        }
-        $canSelfEvictProtect = DictionaryCacheNamespace::isLocaleBucketPinned($lang);
-        // 驻留预算执法：插入后再逐出，当前区必在队尾受保护。
-        // 同步触碰 locale 桶，让 DictionaryCacheNamespace 的 LRU/重袋驱逐知道此语种活跃。
-        self::enforceRegionResidency($canSelfEvictProtect ? $region : null);
-        try {
-            DictionaryCacheNamespace::touchLocaleBucket($lang);
-        } catch (\Throwable) {
+            self::$regionWords[$region] = $words;
+            self::$regionGenerationStamps[$region] = $generationStamp;
+            $measured = \memory_get_usage() - $usageBeforeLoad;
+            self::$regionBytes[$region] = \max($measured, self::estimateRegionBytes($words), 4096);
+            self::touchRegionLru($region);
+            // BUG-350：先 pin 再执法。并发 fiber 场景下，其余区可能全部被其他请求 pin 住，
+            // 执法循环跳过 pin 区后唯一能选中的「未 pin 最冷区」就是刚加载的本区——
+            // 逐出后 return self::$regionWords[$region] 读到 null，lazyLoadRegion() 违反
+            // array 返回类型直接 TypeError，整个 __() 热路径全灭（用户发消息即崩）。
+            // pin 必须在执法之前建立，本区才有资格被跳过；pin 不了（CLI/无 RequestContext）
+            // 也不执法——宁超预算等自然归还，不可自残。
+            try {
+                self::pinRequestRegion(self::requestState(), $region);
+            } catch (\Throwable) {
+            }
+            $canSelfEvictProtect = DictionaryCacheNamespace::isLocaleBucketPinned($lang);
+            // 驻留预算执法：插入后再逐出，当前区必在队尾受保护。
+            // 同步触碰 locale 桶，让 DictionaryCacheNamespace 的 LRU/重袋驱逐知道此语种活跃。
+            self::enforceRegionResidency($canSelfEvictProtect ? $region : null);
+            try {
+                DictionaryCacheNamespace::touchLocaleBucket($lang);
+            } catch (\Throwable) {
+            }
+        } finally {
+            unset(self::$regionLoading[$region]);
         }
 
         // 双保险：极端路径（pin 失败/CLI 无 pin 能力）下区仍可能被逐出，
@@ -411,6 +451,75 @@ class Parser
         }
 
         return $resident;
+    }
+
+    /**
+     * D-FW-32：区域词典代次验证（每请求每区至多一次，memo 在请求态袋）。
+     *
+     * republish 提交后 bump 命名空间代次（叶 global/i18n/{locale} 或根），
+     * 但区域袋按 (lang|area) 键控、无代次维度——bump 前已驻留的区终身是化石
+     * （生产实证：republish 后老 worker 永不收敛，server:reload 是唯一收敛手段）。
+     * 本验证是拉侧权威兜底：比对驻留戳与当前指纹，不一致即逐出（下次 __()
+     * miss 即时重载新袋）。IPC 推送（advance/reconcile）只加速进程快照刷新，
+     * 不作为正确性前提——与代次架构「best-effort 推送 + 懒验证权威」哲学一致。
+     *
+     * 验证失败（事务中指纹 null、权威不可用等）一律 fail-open：宁可慢一代，
+     * 不可因验证自身故障把翻译炸掉。
+     */
+    private static function validateRegionGeneration(ParserRequestState $requestState, string $region): void
+    {
+        if (isset($requestState->regionGenerationChecked[$region])) {
+            return;
+        }
+        // memo 先置位再验证：指纹解析内部若触发 __()（异常消息组装），
+        // 重入的验证看到 memo 已置位即返回，不构成递归。
+        $requestState->regionGenerationChecked[$region] = true;
+        try {
+            if (!isset(self::$regionWords[$region])) {
+                // 未驻留的区无需验证——miss 时自然走加载。
+                return;
+            }
+            [$lang] = \explode('|', $region, 2);
+            $current = self::currentRegionGenerationStamp($lang);
+            if ($current === null) {
+                // 活跃事务中/指纹解析故障：本次不验证，下请求再说。
+                return;
+            }
+            $stamped = \array_key_exists($region, self::$regionGenerationStamps)
+                ? self::$regionGenerationStamps[$region]
+                : null;
+            if ($stamped === $current) {
+                return;
+            }
+            self::evictRegion($region, 'generation_change');
+        } catch (\Throwable) {
+            // 验证簿记绝不许炸热路径。
+        }
+    }
+
+    /**
+     * 当前语言回退链的词典代次指纹（已归一化）。
+     *
+     * 指纹按 localeChain（含 en_US/网站默认语回退）取叶命名空间——
+     * republish bump 叶或根都改变它。`process|` 前缀只标记「请求外进程级解析」
+     * 的来源，与代次内容无关：剥离后预热/boot 期与请求内对同一代次的读取
+     * 比较相等，不产生假失配。返回 null = 本次不可验证（活跃事务/解析异常）。
+     */
+    private static function currentRegionGenerationStamp(string $lang): ?string
+    {
+        try {
+            $fingerprint = DictionaryCacheNamespace::fingerprint(self::localeChain($lang));
+            if (!\is_string($fingerprint)) {
+                return null;
+            }
+            if (\str_starts_with($fingerprint, 'process|')) {
+                return \substr($fingerprint, 8);
+            }
+
+            return $fingerprint;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -512,6 +621,7 @@ class Parser
         unset(
             self::$regionWords[$region],
             self::$regionLoadAttempted[$region],
+            self::$regionGenerationStamps[$region],
             self::$regionBytes[$region]
         );
         self::$regionLru = \array_values(\array_filter(
@@ -550,10 +660,17 @@ class Parser
             }
         }
         // 闩锁孤儿同理：袋已空（可能先被 purgeBoundBagsForLocale 扫掉）但闩锁还在的区也清闩。
+        // D-FW-32：代次戳与闩锁同生命周期，孤儿戳一并清。
         foreach (\array_keys(self::$regionLoadAttempted) as $region) {
             [$lang] = \explode('|', (string)$region, 2);
             if ($lang === $locale && !isset(self::$regionWords[$region])) {
                 unset(self::$regionLoadAttempted[$region]);
+            }
+        }
+        foreach (\array_keys(self::$regionGenerationStamps) as $region) {
+            [$lang] = \explode('|', (string)$region, 2);
+            if ($lang === $locale && !isset(self::$regionWords[$region])) {
+                unset(self::$regionGenerationStamps[$region]);
             }
         }
 
@@ -880,6 +997,7 @@ class Parser
         self::$workerLayeredWordsCache = [];
         self::$regionWords = [];
         self::$regionLoadAttempted = [];
+        self::$regionGenerationStamps = [];
         self::$regionLru = [];
         self::$regionBytes = [];
         self::$workerTranslatedWordsCache = [];

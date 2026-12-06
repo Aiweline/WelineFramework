@@ -49,6 +49,14 @@ final class ParserRequestState
      */
     public array $pinnedRegions = [];
 
+    /**
+     * D-FW-32：本请求已做过代次验证的区（region => true）。
+     *  每请求每区至多验证一次；memo 随请求态袋重置，跨请求不传递。
+     *
+     * @var array<string, true>
+     */
+    public array $regionGenerationChecked = [];
+
     public function reset(): void
     {
         $this->wordsId = null;
@@ -63,5 +71,6 @@ final class ParserRequestState
         $this->loadedLang = null;
         $this->prefetchedGlobalModules = [];
         $this->pinnedRegions = [];
+        $this->regionGenerationChecked = [];
     }
 }
