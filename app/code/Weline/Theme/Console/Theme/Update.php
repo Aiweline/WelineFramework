@@ -22,6 +22,7 @@ use Weline\Theme\Service\Warmup\StorefrontFpcPrewarmer;
  *
  * 用法：
  *   php bin/w theme:update          -t hanfu            # 增量：无脏标记直接跳过；有脏标记只重建受影响布局
+ *   php bin/w theme:update auto                         # fleet-wide：遍历全部脏标记主题逐主题增量收敛（部署播种硬步骤）
  *   php bin/w theme:update -f       -t hanfu            # 强制全量重建代次
  *   php bin/w theme:update status   -t hanfu [--website 0] [--area frontend]
  *   php bin/w theme:update list     -t hanfu
@@ -146,51 +147,19 @@ class Update extends AbstractConsole
                 return;
 
             case 'auto':
-                $themeId = $this->requireThemeId($themeName);
                 $force = !empty($options['force']);
                 /** @var \Weline\Theme\Service\ThemeUpdate\ThemeUpdateAutoService $auto */
                 $auto = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeUpdateAutoService::class);
+                if ($themeName === '') {
+                    // fleet-wide：defer 闸生效后每次 s:up 脏标多主题是常态，
+                    // 部署卡「theme:update auto」播种硬步骤必须机械可执行（D-FW-28 部署批裁决）。
+                    $this->runFleetAuto($auto, $force, $dryRun);
+
+                    return;
+                }
+                $themeId = $this->requireThemeId($themeName);
                 $result = $auto->run($themeId, $force, $dryRun);
-                if (($result['skipped'] ?? '') === 'coalesced') {
-                    $this->printing->note(__('已有更新在进行，本次已并入最后一次，不会并行再做一份。'));
-                    return;
-                }
-                $mode = (string)($result['mode'] ?? '');
-                if (!empty($result['dry_run'])) {
-                    $this->printing->note(__('dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）', [
-                        (string)$themeId,
-                        ($result['skipped'] ?? '') === 'no_dirty' ? '0' : '1',
-                        $force ? '1' : '0',
-                    ]));
-                    return;
-                }
-                if (($result['skipped'] ?? '') === 'backoff') {
-                    $this->printing->warning(__('主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。', [
-                        (string)$themeId,
-                        (string)($result['retry_at'] ?? ''),
-                    ]));
-                    return;
-                }
-                if (($result['skipped'] ?? '') === 'setup_upgrade_running') {
-                    $this->printing->note(__('系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。'));
-                    return;
-                }
-                if (($result['skipped'] ?? '') === 'no_dirty') {
-                    $this->printHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
-                    return;
-                }
-                if (($result['skipped'] ?? '') === 'verify_failed_current') {
-                    $this->failOnHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
-                }
-                if (($result['skipped'] ?? '') === 'verify_failed') {
-                    throw new ConsoleException(__('构建校验未通过，未切换：') . (string)($result['batch_id'] ?? ''));
-                }
-                $state = (array)($result['state'] ?? []);
-                $this->printing->success(__('已切到代次 %{1}（epoch=%{2}）', [
-                    (string)($state['current'] ?? ''),
-                    (string)($state['epoch'] ?? 0),
-                ]));
-                $this->failOnPostSwitchErrors($state);
+                $this->renderAutoResult($result, $themeId, $force);
                 return;
 
             case 'build':
@@ -200,6 +169,161 @@ class Update extends AbstractConsole
 
             default:
                 throw new ConsoleException(__('未知子命令：') . $action);
+        }
+    }
+
+    /**
+     * 单主题 auto 结果渲染（原 case 'auto' 逻辑原样抽取，单主题路径语义不变）。
+     *
+     * @param array<string,mixed> $result
+     */
+    private function renderAutoResult(array $result, int $themeId, bool $force): void
+    {
+        if (($result['skipped'] ?? '') === 'coalesced') {
+            $this->printing->note(__('已有更新在进行，本次已并入最后一次，不会并行再做一份。'));
+            return;
+        }
+        if (!empty($result['dry_run'])) {
+            $this->printing->note(__('dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）', [
+                (string)$themeId,
+                ($result['skipped'] ?? '') === 'no_dirty' ? '0' : '1',
+                $force ? '1' : '0',
+            ]));
+            return;
+        }
+        if (($result['skipped'] ?? '') === 'backoff') {
+            $this->printing->warning(__('主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。', [
+                (string)$themeId,
+                (string)($result['retry_at'] ?? ''),
+            ]));
+            return;
+        }
+        if (($result['skipped'] ?? '') === 'setup_upgrade_running') {
+            $this->printing->note(__('系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。'));
+            return;
+        }
+        if (($result['skipped'] ?? '') === 'no_dirty') {
+            $this->printHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
+            return;
+        }
+        if (($result['skipped'] ?? '') === 'verify_failed_current') {
+            $this->failOnHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
+        }
+        if (($result['skipped'] ?? '') === 'verify_failed') {
+            throw new ConsoleException(__('构建校验未通过，未切换：') . (string)($result['batch_id'] ?? ''));
+        }
+        $state = (array)($result['state'] ?? []);
+        $this->printing->success(__('已切到代次 %{1}（epoch=%{2}）', [
+            (string)($state['current'] ?? ''),
+            (string)($state['epoch'] ?? 0),
+        ]));
+        $this->failOnPostSwitchErrors($state);
+    }
+
+    /**
+     * fleet-wide 收敛：遍历 var/theme-update/dirty/*.json 逐主题跑增量收敛。
+     *
+     * 语义（D-FW-28 部署批裁决「部署卡机械可执行」）：
+     * - 逐主题隔离：一个主题失败/异常不阻断其余主题收敛；
+     * - 主题名解析失败（脏文件残留但主题已删）：warning 记 benign，不算失败；
+     * - 任一主题 failure（verify_failed/异常/未知返回）→ 聚合退出非零：
+     *   部署卡「播种落袋」硬门依赖该退出码，绝不可全绿假报。
+     * - dry-run：只打印计划，不调 run() 真路径。
+     */
+    private function runFleetAuto(ThemeUpdateAutoService $auto, bool $force, bool $dryRun): void
+    {
+        $ids = ThemeUpdateAutoService::dirtyThemeIds();
+        if ($ids === []) {
+            $this->printing->note(__('无脏标记主题：fleet-wide 收敛无需动作。'));
+
+            return;
+        }
+
+        // 主题名一次性解析（ObjectManager 共享单例：每次循环前必须 reset 清场，
+        // 否则上一次 fetch 的数据串行污染——R274 教训）。
+        $names = [];
+        $missing = [];
+        foreach ($ids as $id) {
+            /** @var WelineTheme $theme */
+            $theme = ObjectManager::getInstance(WelineTheme::class);
+            $theme->reset()->clearData()->clearQuery()
+                ->where(WelineTheme::schema_fields_ID, $id)
+                ->find()->fetch();
+            $name = \trim((string)$theme->getData(WelineTheme::schema_fields_NAME));
+            if ((int)$theme->getId() === $id && $name !== '') {
+                $names[$id] = $name;
+            } else {
+                $missing[] = $id;
+            }
+        }
+        foreach ($missing as $id) {
+            $this->printing->warning(__('主题 #%{1} 在库中不存在（脏标记残留），跳过；可人工清理 var/theme-update/dirty/%{1}.json。', [(string)$id]));
+        }
+
+        $succeeded = 0;
+        $benign = 0;
+        $failed = [];
+        $total = \count($ids);
+        $index = 0;
+        foreach ($ids as $id) {
+            $index++;
+            $name = $names[$id] ?? ('#' . $id);
+            if (!isset($names[$id])) {
+                $benign++;
+                continue;
+            }
+            if ($dryRun) {
+                $this->printing->note(\sprintf('[%d/%d] #%d %s — dry-run：将跑增量收敛（force=%s）', $index, $total, $id, $name, $force ? '1' : '0'));
+                continue;
+            }
+            try {
+                $result = $auto->run($id, $force, false);
+            } catch (\Throwable $e) {
+                $failed[$id] = $name . ': exception ' . $e->getMessage();
+                $this->printing->error(\sprintf('[%d/%d] #%d %s — 异常：%s', $index, $total, $id, $name, $e->getMessage()));
+                continue;
+            }
+            $outcome = ThemeUpdateAutoService::fleetOutcome($result);
+            $state = (array)($result['state'] ?? []);
+            $detail = $outcome === 'success'
+                ? 'epoch=' . (string)($state['epoch'] ?? 0) . ' batch=' . (string)($result['batch_id'] ?? ($state['current'] ?? ''))
+                : 'skipped=' . (string)($result['skipped'] ?? 'unknown')
+                    . (($result['skipped'] ?? '') === 'backoff' ? ' retry_at=' . (string)($result['retry_at'] ?? '') : '');
+            $mark = match ($outcome) {
+                'success' => 'ok',
+                'benign' => 'skip',
+                default => 'FAIL',
+            };
+            $this->printing->note(\sprintf('[%d/%d] [%s] #%d %s — %s', $index, $total, $mark, $id, $name, $detail));
+            if ($outcome === 'success') {
+                $succeeded++;
+                $this->failOnPostSwitchErrors($state);
+            } elseif ($outcome === 'benign') {
+                $benign++;
+            } else {
+                $failed[$id] = $name . ': ' . (string)($result['skipped'] ?? 'unknown');
+            }
+        }
+
+        if ($dryRun) {
+            $this->printing->note(__('dry-run：共 %{1} 个脏标记主题待收敛（未执行）。', [(string)$total]));
+
+            return;
+        }
+
+        $this->printing->success(__('fleet-wide 收敛完成：%{1}/%{2} 个主题切换新代次，%{3} 个跳过。', [
+            (string)$succeeded,
+            (string)$total,
+            (string)$benign,
+        ]));
+        if ($failed !== []) {
+            throw new ConsoleException(__(
+                'fleet-wide 收敛存在失败主题（%{1}）：%{2}——部署播种硬步骤未落袋，逐主题修复后重跑 theme:update auto。',
+                [
+                    (string)\count($failed),
+                    \implode('; ', $failed),
+                ]
+            ));
         }
     }
 
@@ -235,6 +359,7 @@ class Update extends AbstractConsole
                 '切到指定代次' => 'php bin/w theme:update promote tu-20261022-015300-ab12cd',
                 '回滚' => 'php bin/w theme:update rollback -t hanfu',
                 '发布后自动更新（脏标记）' => 'php bin/w theme:update auto -t hanfu',
+                '发布后自动更新（fleet-wide，遍历全部脏标记主题）' => 'php bin/w theme:update auto',
                 '回收旧代次' => 'php bin/w theme:update gc -t hanfu --keep 2',
             ]
         );

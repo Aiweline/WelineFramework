@@ -122,10 +122,14 @@ final class ThemeUpdateAutoService
         );
     }
 
-    /** @return list<int> 有待收敛发布的主题ID */
-    public static function dirtyThemeIds(): array
+    /**
+     * @return list<int> 有待收敛发布的主题ID（升序去重；theme_id 0 非法过滤）
+     *
+     * `$dir` 仅测试注入用；生产调用不传（默认 var/theme-update/dirty）。
+     */
+    public static function dirtyThemeIds(?string $dir = null): array
     {
-        $dir = \dirname(ThemeUpdateRuntime::dirtyFile(1));
+        $dir ??= \dirname(ThemeUpdateRuntime::dirtyFile(1));
         if (!\is_dir($dir)) {
             return [];
         }
@@ -134,11 +138,38 @@ final class ThemeUpdateAutoService
             if (!\is_string($file) || !\preg_match('/^(\d+)\.json$/', $file, $m)) {
                 continue;
             }
-            $ids[] = (int)$m[1];
+            $id = (int)$m[1];
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
         }
+        $ids = \array_values($ids);
         \sort($ids);
 
         return $ids;
+    }
+
+    /**
+     * fleet-wide 收敛的单主题结果分类（聚合与退出码语义的唯一事实源）：
+     *
+     * - success：产出并切换了新代次（state 非空是唯一成功判据）；
+     * - benign：合理跳过（无脏标/被合并/失败退避中/setup:upgrade 进行中）——不算失败；
+     * - failure：其余一切（verify_failed/verify_failed_current/theme_id_invalid/未知返回），
+     *   fleet 退出码必须非零——部署卡「播种落袋」硬门依赖此语义。
+     *
+     * @param array<string,mixed> $result run() 的返回
+     * @return 'success'|'benign'|'failure'
+     */
+    public static function fleetOutcome(array $result): string
+    {
+        if ((array)($result['state'] ?? []) !== []) {
+            return 'success';
+        }
+
+        return match ((string)($result['skipped'] ?? '')) {
+            'no_dirty', 'coalesced', 'backoff', 'setup_upgrade_running' => 'benign',
+            default => 'failure',
+        };
     }
 
     /** 退避默认分钟数。 */
