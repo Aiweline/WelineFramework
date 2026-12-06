@@ -56,7 +56,7 @@ try {
 try {
     $affiliateCenterUrl = (string) $this->getUrl('affiliate');
 } catch (\Throwable) {
-    $affiliateCenterUrl = '/affiliate';
+    $affiliateCenterUrl = (string)$this->getUrl('affiliate');
 }
 
 $ruleLines = is_array($rules['lines'] ?? null) ? $rules['lines'] : [];

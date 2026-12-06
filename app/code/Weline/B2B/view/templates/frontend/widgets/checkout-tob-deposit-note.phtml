@@ -201,8 +201,8 @@ $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES,
                hidden></p>
             <p class="w-text w-b2b-checkout-credit__cash" data-b2b-credit-cash data-testid="b2b-credit-cash" hidden></p>
             <div class="w-b2b-checkout-credit__links">
-                <a class="w-text" href="/cart" data-b2b-credit-switch-cart data-testid="b2b-credit-switch-cart" hidden><?= $esc($t('去购物车切换批发车')) ?></a>
-                <a class="w-text" href="/faq/b2b-wholesale" data-b2b-credit-faq data-testid="b2b-credit-faq"><?= $esc($t('了解批发信用规则')) ?></a>
+                <a class="w-text" href="<?= $esc((string)$this->getUrl('cart')) ?>" data-b2b-credit-switch-cart data-testid="b2b-credit-switch-cart" hidden><?= $esc($t('去购物车切换批发车')) ?></a>
+                <a class="w-text" href="<?= $esc((string)$this->getUrl('faq/b2b-wholesale')) ?>" data-b2b-credit-faq data-testid="b2b-credit-faq"><?= $esc($t('了解批发信用规则')) ?></a>
             </div>
             <template data-b2b-credit-tooltip-body></template>
         </div>

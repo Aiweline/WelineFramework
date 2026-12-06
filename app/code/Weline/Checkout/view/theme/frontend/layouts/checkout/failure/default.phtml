@@ -22,7 +22,7 @@ $checkoutFailureHtml = (string)($this->getData('content') ?? '');
 $errorMessage = $this->getData('errorMessage') ?? __('本次结算没有生成有效订单，也不会在此页面重复扣款。您可以返回购物车核对商品，或前往帮助中心排查支付与配送问题。');
 $errorCode = $this->getData('errorCode') ?? '';
 $retryUrl = $this->getData('retryUrl') ?? '';
-$backToCart = $this->getData('backToCart') ?? '/cart';
+$backToCart = $this->getData('backToCart') ?? (string)$this->getUrl('cart');
 $class = $this->getData('class') ?? '';
 
 $this->assign('title', $title);

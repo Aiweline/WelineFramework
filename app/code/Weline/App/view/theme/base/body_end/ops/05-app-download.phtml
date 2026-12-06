@@ -75,7 +75,7 @@ $wt = static function (string $zh, string $en) use ($widgetIsZh): string {
            data-app-download-link="web"
            data-app-download-open="web"
            aria-haspopup="dialog"
-           href="/app/download"><?= $wt('下载 App', 'Download App') ?><span class="app-download__ver" data-app-download-version="web" hidden></span></a>
+           href="app/download"><?= $wt('下载 App', 'Download App') ?><span class="app-download__ver" data-app-download-version="web" hidden></span></a>
     </div>
 
     <div class="app-download__modal" data-app-download-modal hidden>
@@ -108,7 +108,7 @@ $wt = static function (string $zh, string $en) use ($widgetIsZh): string {
                         </div>
                     <?php endforeach; ?>
                     <button type="button" class="app-download__btn app-download__pwa" data-pwa-install hidden><?= $wt('安装到桌面', 'Install to desktop') ?></button>
-                    <a class="app-download__btn app-download__btn--primary app-download__center" href="/app/download">
+                    <a class="app-download__btn app-download__btn--primary app-download__center" href="app/download">
                         <?= $wt('打开下载中心', 'Open download center') ?>
                     </a>
                     <span class="app-download__hint"><?= $wt('桌面端扫码即可；手机端可直接安装。', 'Scan on desktop; install directly on mobile.') ?></span>

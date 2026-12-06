@@ -11,7 +11,7 @@ $lead = trim((string)($meta['pageLead'] ?? __('您访问的商品链接可能已
 $hint = trim((string)($meta['pageHint'] ?? __('请返回全部商品继续选购，或检查链接是否正确。')));
 $productsHref = trim((string)($meta['productsHref'] ?? $meta['homeHref'] ?? ''));
 if ($productsHref === '') {
-    $productsHref = '/products';
+    $productsHref = (string)$this->getUrl('products');
 }
 $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 ?>

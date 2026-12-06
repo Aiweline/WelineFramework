@@ -15,7 +15,7 @@ $toc = [
     ['id' => 'returns-s7', 'label' => __('七、尺码与试穿建议')],
     ['id' => 'returns-s8', 'label' => __('八、争议与联系')],
 ];
-$tocPath = '/guide/returns';
+$tocPath = (string)$this->getUrl('guide/returns');
 $rawPath = \function_exists('w_env_request_uri') ? (string)(\parse_url((string)\w_env_request_uri(), PHP_URL_PATH) ?: '') : '';
 if ($rawPath !== '' && $rawPath !== '/') {
     $tocPath = $rawPath;

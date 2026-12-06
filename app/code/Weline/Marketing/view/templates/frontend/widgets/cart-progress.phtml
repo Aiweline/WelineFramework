@@ -41,7 +41,7 @@ $escape = static fn(mixed $v): string => \htmlspecialchars((string)$v, \ENT_QUOT
   <div class="mkt-cart-progress__head" data-widget-style-class="bbf02c34c6cafb5b">
     <strong data-widget-style-class="b452c8b8256eb282"><?= $escape($title) ?></strong>
     <?php if ($showWelcome): ?>
-      <a href="<?= $escape($welcomeUrl) ?>" data-testid="marketing-welcome-gift-link" data-widget-style-class="30a97782fdaaa83d"><?= $escape($welcomeLabel) ?></a>
+      <a href="<?= $escape($welcomeUrl !== '' && $welcomeUrl[0] === '/' ? (string)$this->getUrl(ltrim($welcomeUrl, '/')) : $welcomeUrl) ?>" data-testid="marketing-welcome-gift-link" data-widget-style-class="30a97782fdaaa83d"><?= $escape($welcomeLabel) ?></a>
     <?php endif; ?>
   </div>
   <div class="mkt-cart-progress__track" role="progressbar"

@@ -14,7 +14,7 @@ $toc = [
     ['id' => 'shipping-s7', 'label' => __('七、发票与配送凭证')],
     ['id' => 'shipping-s8', 'label' => __('八、联系我们')],
 ];
-$tocPath = '/guide/shipping';
+$tocPath = (string)$this->getUrl('guide/shipping');
 $rawPath = \function_exists('w_env_request_uri') ? (string)(\parse_url((string)\w_env_request_uri(), PHP_URL_PATH) ?: '') : '';
 if ($rawPath !== '' && $rawPath !== '/') {
     $tocPath = $rawPath;

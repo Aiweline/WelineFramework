@@ -177,6 +177,36 @@ if ($page === 'terms') {
     $tocFallbackPath = '/policy/' . ($page === 'default' ? '' : $page);
     $tocFallbackPath = rtrim($tocFallbackPath, '/') ?: '/policy';
 }
+// 政策正文 HTML 可能内嵌裸站内链接（href="/policy/cookie"），前导斜杠会绕过
+// <base href="/CNY/zh_Hans_CN/"> 丢货币/语言前缀——渲染前统一补前缀（幂等）。
+$localizeBodyLinks = static function (string $html): string {
+    if ($html === '' || strpos($html, 'href="/') === false) {
+        return $html;
+    }
+    try {
+        /** @var Url $url */
+        $url = ObjectManager::getInstance(Url::class);
+    } catch (\Throwable) {
+        return $html;
+    }
+    return (string)preg_replace_callback(
+        '#href="(/[^"#?]*)((?:\#[^"]*)?)"#i',
+        static function (array $m) use ($url): string {
+            $path = $m[1];
+            $hash = (string)($m[2] ?? '');
+            if ($path === '/' || str_starts_with($path, '//')) {
+                return 'href="' . $path . $hash . '"';
+            }
+            try {
+                return 'href="' . (string)$url->getUrl(ltrim($path, '/')) . $hash . '"';
+            } catch (\Throwable) {
+                return 'href="' . $path . $hash . '"';
+            }
+        },
+        $html
+    );
+};
+
 $isPreviewMode = (bool)($this->getData('preview_mode') ?? false);
 ?>
 <div class="<?= $esc($scope->cssClass) ?> policy-document policy-document-<?= $esc($variant) ?><?= $isPreviewMode ? ' is-preview' : '' ?>"
@@ -244,7 +274,7 @@ $isPreviewMode = (bool)($this->getData('preview_mode') ?? false);
                         <?php endif; ?>
                         <?php
                         // Trusted editor HTML: sentence-level CSV keys via WidgetI18n::html (whole blob rarely keyed).
-                        echo WidgetI18n::html($section['body']);
+                        echo $localizeBodyLinks((string)WidgetI18n::html($section['body']));
                         ?>
                     </section>
                 <?php endforeach; ?>
@@ -271,7 +301,7 @@ $isPreviewMode = (bool)($this->getData('preview_mode') ?? false);
                 <?php if ($section['title'] !== ''): ?>
                     <h2 class="section-title"><?= $esc($t($section['title'])) ?></h2>
                 <?php endif; ?>
-                <?php echo WidgetI18n::html($section['body']); ?>
+                <?php echo $localizeBodyLinks((string)WidgetI18n::html($section['body'])); ?>
             </section>
         <?php endforeach; ?>
         <?php if ($footerNote !== ''): ?>

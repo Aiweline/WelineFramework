@@ -31,7 +31,7 @@ $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES,
 
 $isPreviewMode = (bool)($this->getData('preview_mode') ?? false);
 $placeholder = $this->getData('placeholder') ?? __('搜索...');
-$actionUrl = $this->getData('action_url') ?? '/search';
+$actionUrl = $this->getData('action_url') ?? (string)$this->getUrl('search');
 $showButton = (bool)($this->getData('show_button') ?? true);
 $buttonText = $this->getData('button_text') ?? '';
 $style = $this->getData('style') ?? 'default';

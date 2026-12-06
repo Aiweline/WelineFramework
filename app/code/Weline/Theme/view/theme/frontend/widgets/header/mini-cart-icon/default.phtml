@@ -157,7 +157,7 @@ $renderLine = static function (array $item) use ($esc, $placeholder, $cart): str
         <?php endif; ?>
         <div class="mini-cart-drawer__line-details">
             <?php if ($url !== ''): ?>
-                <a href="<?= $esc($url) ?>" class="mini-cart-drawer__line-title"><?= $esc($name) ?></a>
+                <a href="<?= $esc($url !== '' && $url[0] === '/' && !str_starts_with($url, '//') ? (string)$this->getUrl(ltrim($url, '/')) : $url) ?>" class="mini-cart-drawer__line-title"><?= $esc($name) ?></a>
             <?php else: ?>
                 <span class="mini-cart-drawer__line-title"><?= $esc($name) ?></span>
             <?php endif; ?>

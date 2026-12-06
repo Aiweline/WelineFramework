@@ -203,7 +203,7 @@ $groups = [
                                     <ul>
                                         <?php foreach ($group['links'] as $link): ?>
                                             <li>
-                                                <a href="<?= $escape((string)$link['url']) ?>"><?= $escape($link['label']) ?></a>
+                                                <?php $__u = trim((string)$link['url']); $__href = $__u === '/' ? (string)$this->getUrl('/') : (string)$this->getUrl(ltrim($__u, '/')); ?><a href="<?= $escape($__href) ?>"><?= $escape($link['label']) ?></a>
                                             </li>
                                         <?php endforeach; ?>
                                     </ul>
