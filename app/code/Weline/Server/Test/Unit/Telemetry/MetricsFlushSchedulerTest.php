@@ -41,6 +41,16 @@ class FakeServerTrafficMetricForScheduler extends ServerTrafficMetric
         return $this->bucketRow ?? [];
     }
 
+    /**
+     * BUG-182：生产 findBucketRow 用 fetchArray()——Fake 必须同形保真，
+     * 否则单测对「fetch() 对象化语义」分歧完全失明（这正是 production bug
+     * 被单测掩盖的机制：真实 find()->fetch() 返回模型对象而 Fake 返回数组）。
+     */
+    public function fetchArray(): array
+    {
+        return $this->bucketRow ?? [];
+    }
+
     public function load(string|int $field_or_pk_value, $value = null, bool $forceReload = false): \Weline\Framework\Database\AbstractModel
     {
         if (\is_array($this->bucketRow)) {
@@ -100,18 +110,16 @@ class FakeServerTrafficMetricForScheduler extends ServerTrafficMetric
 
 class MetricsFlushSchedulerTest extends TestCase
 {
-    public function testHighProcessMemoryKeepsTheBoundedRetryQueueDrainable(): void
+    public function testRetentionCleanupDoesNotBlockPersistence(): void
     {
+        // BUG-182：留存清理原为进程内存门控（master 常驻高内存时每 upsert 都
+        // 全表扫 DELETE）。现为每小时时间门控——本用例验证清理路径（含失败）
+        // 不影响 bucket 持久化语义。
         $model = new FakeServerTrafficMetricForScheduler();
-        $scheduler = new class($model) extends MetricsFlushScheduler {
-            protected function currentMemoryUsageBytes(): int
-            {
-                return 128 * 1024 * 1024;
-            }
-        };
+        $scheduler = new MetricsFlushScheduler($model);
 
         self::assertTrue($scheduler->upsertMetric(
-            'inst-high-memory',
+            'inst-retention',
             '127.0.0.1',
             1774603500,
             'traffic',

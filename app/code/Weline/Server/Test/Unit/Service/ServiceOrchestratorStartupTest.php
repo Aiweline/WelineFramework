@@ -220,6 +220,115 @@ class ServiceOrchestratorStartupTest extends TestCase
         ]], $orchestrator->startupReadyMarks);
     }
 
+    /**
+     * D-FW-27c（方案甲）回归锁：startup acceptance 一旦通过，running 翻牌
+     * 继承其判定快照——换代 worker 的 dispatcher_pool_confirmed_at 随代际
+     * 重置（handleReady 置 null、ack 才重 set），搅动期 ack 窗口与 ratchet
+     * 周期同量级重叠时 running 翻牌被永久饥饿，健康实例因此被 CLI 超时
+     * 误杀（W34/v21/deploy90 三事故同模式）。本用例钉死：acceptance 完成后
+     * 未确认的换代 worker 不得再阻塞 running 翻牌；同时钉死反面——acceptance
+     * 未完成时重判闸仍然生效。
+     */
+    public function testServerReadyInheritsAcceptanceSnapshotAfterCompletion(): void
+    {
+        $orchestrator = new class extends ServiceOrchestrator {
+            /** @var list<array{instanceName:string,totalServices:int}> */
+            public array $startupReadyMarks = [];
+
+            protected function markStartupPhaseRunning(ServiceContext $context, int $totalServices): void
+            {
+                $this->startupReadyMarks[] = [
+                    'instanceName' => $context->instanceName,
+                    'totalServices' => $totalServices,
+                ];
+            }
+        };
+        $registry = $orchestrator->getRegistry();
+        $registry->addInstance(new ServiceInstance(
+            role: 'dispatcher',
+            instanceId: 1,
+            state: ServiceInstance::STATE_READY,
+        ));
+        $registry->addInstance(new ServiceInstance(
+            role: 'worker',
+            instanceId: 1,
+            state: ServiceInstance::STATE_READY,
+        ));
+        $registry->addInstance(new ServiceInstance(
+            role: 'worker',
+            instanceId: 2,
+            state: ServiceInstance::STATE_READY,
+        ));
+        $context = $this->createWorkerInfraContext();
+        $this->writePrivate($orchestrator, 'context', $context);
+        $this->writePrivate($orchestrator, 'serverReadyNotificationArmed', true);
+        // 核心前置：acceptance 已通过，但两个 worker 均未入池确认
+        // （模拟换代重置后的 ack 饥饿窗口）。
+        $this->writePrivate($orchestrator, 'startupAcceptanceComplete', true);
+
+        $this->invokePrivate($orchestrator, 'checkAndNotifyServerReady');
+
+        self::assertTrue(
+            $this->readPrivateBool($orchestrator, 'serverReadyNotified'),
+            'acceptance 已完成后 running 翻牌不得再被 dispatcher_pool_confirmed_at 饥饿阻塞'
+        );
+        self::assertSame([[
+            'instanceName' => $context->instanceName,
+            'totalServices' => 3,
+        ]], $orchestrator->startupReadyMarks);
+    }
+
+    /**
+     * D-FW-27c 反面锁：acceptance 未完成时，worker READY 重判闸（含
+     * dispatcher_pool_confirmed_at 计数）仍然生效——方案甲只豁免
+     * 验收后阶段，不削弱验收前门槛。
+     */
+    public function testServerReadyRecountGateStillAppliesBeforeAcceptance(): void
+    {
+        $orchestrator = new class extends ServiceOrchestrator {
+            /** @var list<array{instanceName:string,totalServices:int}> */
+            public array $startupReadyMarks = [];
+
+            protected function markStartupPhaseRunning(ServiceContext $context, int $totalServices): void
+            {
+                $this->startupReadyMarks[] = [
+                    'instanceName' => $context->instanceName,
+                    'totalServices' => $totalServices,
+                ];
+            }
+        };
+        $registry = $orchestrator->getRegistry();
+        $registry->addInstance(new ServiceInstance(
+            role: 'dispatcher',
+            instanceId: 1,
+            state: ServiceInstance::STATE_READY,
+        ));
+        $registry->addInstance(new ServiceInstance(
+            role: 'worker',
+            instanceId: 1,
+            state: ServiceInstance::STATE_READY,
+        ));
+        $context = $this->createWorkerInfraContext();
+        $this->writePrivate($orchestrator, 'context', $context);
+        $this->writePrivate($orchestrator, 'serverReadyNotificationArmed', true);
+        // startupAcceptanceComplete 默认 false——重判闸生效：
+        // worker READY 但 dispatcher_pool_confirmed_at 缺失，不得翻牌。
+        $this->invokePrivate($orchestrator, 'checkAndNotifyServerReady');
+
+        self::assertFalse($this->readPrivateBool($orchestrator, 'serverReadyNotified'));
+        self::assertSame([], $orchestrator->startupReadyMarks);
+
+        // 入池确认到位后翻牌——口径本身未被方案甲破坏。
+        $worker = $registry->getInstance('worker', 1);
+        self::assertInstanceOf(ServiceInstance::class, $worker);
+        $worker->setMeta('dispatcher_pool_confirmed_at', (\hrtime(true) / 1_000_000_000));
+        $registry->updateInstance($worker);
+
+        $this->invokePrivate($orchestrator, 'checkAndNotifyServerReady');
+
+        self::assertTrue($this->readPrivateBool($orchestrator, 'serverReadyNotified'));
+    }
+
     public function testStartupAcceptanceAcceptsFirstBusinessWorkerByDefault(): void
     {
         $orchestrator = new ServiceOrchestrator();

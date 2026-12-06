@@ -11347,6 +11347,55 @@ CNF;
         return $remaining;
     }
 
+    /**
+     * SSL retirement 在 stop nginx 前必须等够 reload 稳定窗口。
+     *
+     * 2026-11-26 长安汉服事故：worker reload 后的 nginx -s reload 与 SSL retirement 的
+     * SIGTERM 背靠背执行时，master 处于 mid-HUP 状态被打死。stop 前看
+     * managed-nginx.last-reload.json：若 30s 内发生过 reload，等剩余秒数。
+     *
+     * 等待以 retirement deadline 为上限；预算不够就直接放弃等待（继续 stop，
+     * 否则 retirement 会超时失败）。
+     */
+    private function waitForManagedNginxReloadToSettle(
+        ManagedNginxService $managed,
+        float $deadlineMonotonic,
+    ): void {
+        try {
+            $file = $managed->paths()->lastReloadFile();
+            if (!\is_file($file)) {
+                return;
+            }
+            $raw = @\file_get_contents($file);
+            if (!\is_string($raw) || $raw === '') {
+                return;
+            }
+            $state = \json_decode($raw, true);
+            if (!\is_array($state)) {
+                return;
+            }
+            $lastAt = (int)($state['last_reload_at'] ?? 0);
+            if ($lastAt <= 0) {
+                return;
+            }
+            $age = \time() - $lastAt;
+            $settleWindowSeconds = 30;
+            if ($age < 0 || $age >= $settleWindowSeconds) {
+                return;
+            }
+            $waitSeconds = $settleWindowSeconds - $age;
+            $remainingBudget = $deadlineMonotonic - (\hrtime(true) / 1_000_000_000);
+            // 至少留 5s 给后续 stop / writeLegacyCertificateCompatibilityMap / 验证。
+            $maxAffordableWait = \max(0, (int)\floor($remainingBudget - 5.0));
+            $effectiveWait = \min($waitSeconds, $maxAffordableWait);
+            if ($effectiveWait > 0) {
+                \sleep($effectiveWait);
+            }
+        } catch (\Throwable) {
+            // 读取状态失败不阻塞 retirement；最坏只是退回到事故前的行为。
+        }
+    }
+
     private function withCertificateRetirementLifecycleLock(
         ProjectCertificateGenerationStore $store,
         float $deadlineMonotonic,
@@ -11427,6 +11476,10 @@ CNF;
 
         $stop = ['ok' => true, 'message' => 'not running'];
         if ($running) {
+            // 2026-11-26 长安汉服事故：SSL retirement 的 stop 与 worker reload 触发的
+            // nginx reload 背靠背连续执行时，master 处于 mid-HUP 状态被 SIGTERM 直接打死。
+            // stop 前先看一眼 reload 节流状态：若刚发生过 reload，等够 30s 让 master 稳定。
+            $this->waitForManagedNginxReloadToSettle($managed, $deadlineMonotonic);
             $this->assertCertificateRetirementBudget($deadlineMonotonic, 1.0);
             $stop = $managed->stop($deadlineMonotonic);
             if (($stop['ok'] ?? false) !== true) {

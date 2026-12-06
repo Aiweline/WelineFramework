@@ -188,6 +188,15 @@ final class ManagedNginxPaths
         return $this->runDir() . DIRECTORY_SEPARATOR . 'managed-nginx.owner.intent.json';
     }
 
+    /**
+     * reload 节流状态文件：记录最近一次 reload 的时间戳、结果与 active conf sha256。
+     * 2026-11-26 长安汉服事故：60s 内 3 次 -s reload 把 master 打死，必须跨进程去抖。
+     */
+    public function lastReloadFile(): string
+    {
+        return $this->runDir() . DIRECTORY_SEPARATOR . 'managed-nginx.last-reload.json';
+    }
+
     public function binary(): string
     {
         if (\PHP_OS_FAMILY === 'Windows') {

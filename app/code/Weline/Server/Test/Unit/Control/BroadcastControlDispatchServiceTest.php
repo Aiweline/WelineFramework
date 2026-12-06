@@ -52,6 +52,12 @@ final class BroadcastControlDispatchServiceTest extends TestCase
             {
                 return $name !== 'stale-master';
             }
+
+            public function getRawInstanceData(string $name): ?array
+            {
+                // master_pid 预检（10-23 提交引入）要求存活 pid——测试进程自身恒活。
+                return ['name' => $name, 'lifecycle_state' => 'running', 'master_pid' => getmypid()];
+            }
         };
 
         $service = new BroadcastControlDispatchService($gateway, $manager);
@@ -95,6 +101,16 @@ final class BroadcastControlDispatchServiceTest extends TestCase
             public function isInstanceIpcControllable(string $name): bool
             {
                 return $name === 'alpha';
+            }
+
+            public function getRawInstanceData(string $name): ?array
+            {
+                // ghost-entry 无登记记录（生产语义：absent 实例 raw data 为 null），
+                // 缺席实例既不进 skipped 也不进 failed——静默跳过是设计行为。
+                if ($name !== 'alpha') {
+                    return null;
+                }
+                return ['name' => $name, 'lifecycle_state' => 'running', 'master_pid' => getmypid()];
             }
         };
 
@@ -182,6 +198,11 @@ final class BroadcastControlDispatchServiceTest extends TestCase
             {
                 return true;
             }
+
+            public function getRawInstanceData(string $name): ?array
+            {
+                return ['name' => $name, 'lifecycle_state' => 'running', 'master_pid' => getmypid()];
+            }
         };
 
         $service = new BroadcastControlDispatchService($gateway, $manager);
@@ -238,6 +259,11 @@ final class BroadcastControlDispatchServiceTest extends TestCase
             {
                 return true;
             }
+
+            public function getRawInstanceData(string $name): ?array
+            {
+                return ['name' => $name, 'lifecycle_state' => 'running', 'master_pid' => getmypid()];
+            }
         };
 
         $service = new BroadcastControlDispatchService($gateway, $manager);
@@ -271,6 +297,11 @@ final class BroadcastControlDispatchServiceTest extends TestCase
             public function isInstanceIpcControllable(string $name): bool
             {
                 return true;
+            }
+
+            public function getRawInstanceData(string $name): ?array
+            {
+                return ['name' => $name, 'lifecycle_state' => 'running', 'master_pid' => getmypid()];
             }
         };
 
@@ -349,6 +380,11 @@ final class BroadcastControlDispatchServiceTest extends TestCase
             {
                 return $name === 'alpha';
             }
+
+            public function getRawInstanceData(string $name): ?array
+            {
+                return ['name' => $name, 'lifecycle_state' => 'running', 'master_pid' => getmypid()];
+            }
         };
 
         $service = new BroadcastControlDispatchService($gateway, $manager);
@@ -400,6 +436,7 @@ final class BroadcastControlDispatchServiceTest extends TestCase
                     'startup_phase' => 'running',
                     'control_port' => $name === 'widget-assets-http-9568' ? 35875 : 35900,
                     'pid' => 54605,
+                    'master_pid' => getmypid(),
                 ];
             }
         };

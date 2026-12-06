@@ -23,6 +23,7 @@ use Weline\Server\Service\Benchmark\ServerBenchmarkService;
 use Weline\Server\Service\Control\BackendStatusService;
 use Weline\Server\Service\Control\IpcControlGateway;
 use Weline\Server\Service\HealthAllowCookieService;
+use Weline\Server\Service\ServerInstanceManager;
 use Weline\Server\Service\Security\AttackScanWarningAnalyzer;
 use Weline\Server\Service\Telemetry\MetricsFlushScheduler;
 use Weline\Server\Service\OptimizationGuideService;
@@ -53,7 +54,8 @@ class ServerMonitor extends BackendController
     private ServerBenchmarkService $benchmarkService;
     private MetricsFlushScheduler $metricsFlushScheduler;
     private HealthAllowCookieService $healthAllowCookieService;
-    
+    private ServerInstanceManager $instanceManager;
+
     /**
      * 构造函数
      */
@@ -65,7 +67,8 @@ class ServerMonitor extends BackendController
         IpcControlGateway $ipcGateway,
         ServerBenchmarkService $benchmarkService,
         MetricsFlushScheduler $metricsFlushScheduler,
-        HealthAllowCookieService $healthAllowCookieService
+        HealthAllowCookieService $healthAllowCookieService,
+        ServerInstanceManager $instanceManager
     ) {
         $this->statusLog = $statusLog;
         $this->attackLog = $attackLog;
@@ -75,6 +78,29 @@ class ServerMonitor extends BackendController
         $this->benchmarkService = $benchmarkService;
         $this->metricsFlushScheduler = $metricsFlushScheduler;
         $this->healthAllowCookieService = $healthAllowCookieService;
+        $this->instanceManager = $instanceManager;
+    }
+
+    /**
+     * BUG-184：监控页实例解析——请求实例无活体 Master 且全机恰有唯一活体实例时
+     * 自动落到该实例。否则「server:start test」后用户打开监控页只会看到
+     * instance=default 的全空面板，无任何线索（整机流量/历史全哑弹）。
+     */
+    private function resolveEffectiveInstance(string $requested): string
+    {
+        $requested = \trim($requested) !== '' ? \trim($requested) : 'default';
+        try {
+            $liveNames = $this->instanceManager->listInstanceNames();
+        } catch (\Throwable) {
+            return $requested;
+        }
+        if (\in_array($requested, $liveNames, true)) {
+            return $requested;
+        }
+        if (\count($liveNames) === 1) {
+            return (string)$liveNames[0];
+        }
+        return $requested;
     }
     
     /**
@@ -91,8 +117,8 @@ class ServerMonitor extends BackendController
      */
     public function getIndex(): string
     {
-        $instance = $this->request->getGet('instance', 'default');
-        
+        $instance = $this->resolveEffectiveInstance((string)$this->request->getGet('instance', 'default'));
+
         // 获取服务器实时状态
         $serverStatus = $this->guideService->getServerStatus();
         
@@ -124,7 +150,7 @@ class ServerMonitor extends BackendController
      */
     public function getStatus(): array
     {
-        $instance = $this->request->getGet('instance', 'default');
+        $instance = $this->resolveEffectiveInstance((string)$this->request->getGet('instance', 'default'));
         $statusDto = $this->backendStatusService->getStatusDto((string)$instance, true);
         $traffic = $this->ipcGateway->command(
             (string)$instance,
@@ -192,7 +218,7 @@ class ServerMonitor extends BackendController
 
     public function getTraffic(): array
     {
-        $instance = (string)$this->request->getGet('instance', 'default');
+        $instance = $this->resolveEffectiveInstance((string)$this->request->getGet('instance', 'default'));
         $window = (int)$this->request->getGet('window_sec', 300);
         $host = (string)$this->request->getGet('host', '');
         $result = $this->ipcGateway->command(
@@ -211,7 +237,7 @@ class ServerMonitor extends BackendController
 
     public function getTrafficHistory(): array
     {
-        $instance = (string)$this->request->getGet('instance', 'default');
+        $instance = $this->resolveEffectiveInstance((string)$this->request->getGet('instance', 'default'));
         $host = (string)$this->request->getGet('host', '');
         $fromTs = (int)$this->request->getGet('from_ts', \time() - 3600);
         $toTs = (int)$this->request->getGet('to_ts', \time());

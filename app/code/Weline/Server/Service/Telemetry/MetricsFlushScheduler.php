@@ -7,8 +7,11 @@ use Weline\Server\Model\ServerTrafficMetric;
 
 class MetricsFlushScheduler
 {
-    /** 内存警告阈值（MB），超过则清理 */
-    private const MEMORY_WARNING_MB = 64;
+    /** 24h 留存清理的触发间隔（秒）——时间门控，与进程内存无关（BUG-182） */
+    private const RETENTION_CLEANUP_INTERVAL_SECONDS = 3600;
+
+    /** @var int 上次留存清理时间（静态：实例无关的节流阀） */
+    private static int $lastRetentionCleanupAt = 0;
 
     public function __construct(
         private readonly ServerTrafficMetric $metricModel
@@ -22,14 +25,12 @@ class MetricsFlushScheduler
         string $metricType,
         array $payload
     ): bool {
-        // Process-wide memory includes application/container/test state that
-        // this scheduler neither owns nor can release. Refusing persistence at
-        // a fixed process threshold leaves every bucket in the retry queue and
-        // increases memory pressure indefinitely. The aggregator already
-        // bounds its own buckets; under pressure, keep that queue drainable and
-        // perform the existing best-effort history cleanup before the write.
-        $currentMemMb = $this->currentMemoryUsageBytes() / 1024 / 1024;
-        if ($currentMemMb > self::MEMORY_WARNING_MB) {
+        // BUG-182（2026-12-01）：24h 留存清理原是进程内存门控——master 常驻
+        // 内存超阈值时每次 upsert 都全表扫 DELETE（热路径叠加），低内存环境
+        // 又永不清理。留存是时间问题不是内存问题，改为每小时一次时间门控。
+        $now = \time();
+        if ($now - self::$lastRetentionCleanupAt >= self::RETENTION_CLEANUP_INTERVAL_SECONDS) {
+            self::$lastRetentionCleanupAt = $now;
             $this->cleanupOldMetrics();
         }
 
@@ -42,7 +43,7 @@ class MetricsFlushScheduler
             $timestamp = \date('Y-m-d H:i:s');
             $row = $this->findBucketRow($instance, $host, $bucketTs, $metricType);
 
-            if (\is_array($row) && !empty($row[ServerTrafficMetric::schema_fields_ID])) {
+            if (!empty($row[ServerTrafficMetric::schema_fields_ID])) {
                 $this->updateExistingBucket($row, $requestCount, $errorCount, $bytesOut, $latencyTotal, $latencyMax, $timestamp);
                 return true;
             }
@@ -64,12 +65,15 @@ class MetricsFlushScheduler
         } catch (\Throwable $throwable) {
             // 唯一键冲突场景下回退为查询后累加更新，避免并发/脏状态导致同桶写入失败。
             if (!$this->isDuplicateBucketException($throwable)) {
+                // BUG-182：false 语义必须可观测——曾整链静默哑弹致监控表永空
+                \error_log('[MetricsFlush] upsert 非冲突异常吞没：' . get_class($throwable) . ': ' . $throwable->getMessage()
+                    . ' @ ' . $throwable->getFile() . ':' . $throwable->getLine());
                 return false;
             }
 
             try {
                 $row = $this->findBucketRow($instance, $host, $bucketTs, $metricType);
-                if (!\is_array($row) || empty($row[ServerTrafficMetric::schema_fields_ID])) {
+                if (empty($row[ServerTrafficMetric::schema_fields_ID])) {
                     return false;
                 }
 
@@ -83,26 +87,32 @@ class MetricsFlushScheduler
                     \date('Y-m-d H:i:s')
                 );
                 return true;
-            } catch (\Throwable) {
+            } catch (\Throwable $fallbackThrowable) {
+                \error_log('[MetricsFlush] 冲突回退更新吞没：' . get_class($fallbackThrowable) . ': ' . $fallbackThrowable->getMessage());
                 return false;
             }
         }
     }
 
-    protected function currentMemoryUsageBytes(): int
-    {
-        return \memory_get_usage(true);
-    }
-
+    /**
+     * BUG-182：必须用 fetchArray()。fetch() 对单行 find() 走对象化语义
+     * （QueryDelegator::isSingleRowFetch——find 全仓 416 处依赖模型返回），
+     * 返回 ServerTrafficMetric 模型实例；而本函数声明返回 array——
+     * PHP 返回类型强校验必抛 TypeError，upsert 从写出第一行起 100% 哑弹，
+     * 且异常被外层 catch 静默吞没，监控表永空。
+     * 单测 Fake 的 fetch() 返回 array 掩盖了该分歧——Fake 必须保真。
+     */
     private function findBucketRow(string $instance, string $host, int $bucketTs, string $metricType): array
     {
-        return $this->metricModel->clear()
+        $row = $this->metricModel->clear()
             ->where(ServerTrafficMetric::schema_fields_INSTANCE, $instance)
             ->where(ServerTrafficMetric::schema_fields_HOST, $host)
             ->where(ServerTrafficMetric::schema_fields_BUCKET_TS, $bucketTs)
             ->where(ServerTrafficMetric::schema_fields_METRIC_TYPE, $metricType)
             ->find()
-            ->fetch();
+            ->fetchArray();
+        // find 单行 fetchArray 返回关联数组；无行时返回空数组
+        return \is_array($row) ? $row : [];
     }
 
     private function updateExistingBucket(
@@ -161,8 +171,7 @@ class MetricsFlushScheduler
                 ->rowCount();
 
             if ($deleted > 0) {
-                $currentMemMb = \round(\memory_get_usage(true) / 1024 / 1024, 1);
-                \error_log("[MetricsFlush] 内存压力清理：删除 {$deleted} 条旧 metrics，当前内存 {$currentMemMb}MB");
+                \error_log("[MetricsFlush] 留存清理：删除 {$deleted} 条超过 24h 的旧 metrics");
             }
         } catch (\Throwable $e) {
             // 忽略清理错误
@@ -178,9 +187,14 @@ class MetricsFlushScheduler
             ->order(ServerTrafficMetric::schema_fields_BUCKET_TS, 'DESC')
             ->pagination(1, $limit);
 
-        if ($host !== null && $host !== '') {
-            $query->where(ServerTrafficMetric::schema_fields_HOST, \strtolower($host));
-        }
+        // BUG-188：聚合器每个事件双写 '*'（全局聚合）与具名 host 两行。无 host
+        // 过滤时若把全部行交给消费侧按 bucket_ts 求和，每个请求被计两遍——
+        // 面板总量恰为真实流量两倍。全局视图语义即 '*' 行（具名行之和），
+        // 在数据侧收窄而非依赖每个消费方自己记得排除。
+        $query->where(
+            ServerTrafficMetric::schema_fields_HOST,
+            ($host !== null && $host !== '') ? \strtolower($host) : '*'
+        );
 
         return $query->select()->fetchArray();
     }

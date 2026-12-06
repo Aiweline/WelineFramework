@@ -196,10 +196,36 @@ final class WorkerResponseMemoryGuard
         return ($responseBytes + $bufferedBytes) >= self::LARGE_BUFFER_BYTES;
     }
 
+    /**
+     * D-FW-27b-1：诊断阈值 env 可配（`wls.memory_guard.diagnostic_response_bytes`）。
+     * 默认 64MB 在生产零命中——单发巨型响应不存在，贡献面在 20-60MB 级中端点；
+     * 投产观测期建议配置 16MB 抓取贡献面。读 env 失败/未配置时回落常量默认。
+     */
+    private static function diagnosticResponseBytes(): int
+    {
+        static $resolved = null;
+        if ($resolved !== null) {
+            return $resolved;
+        }
+        $resolved = self::DIAGNOSTIC_RESPONSE_BYTES;
+        try {
+            if (\defined('BP') && \class_exists(\Weline\Framework\App\Env::class, false)) {
+                $raw = \Weline\Framework\App\Env::get('wls.memory_guard.diagnostic_response_bytes', 0);
+                if (\is_numeric($raw) && (int)$raw > 0) {
+                    $resolved = \max(1024 * 1024, \min(512 * 1024 * 1024, (int)$raw));
+                }
+            }
+        } catch (\Throwable) {
+            // 配置读取失败回落默认常量
+        }
+
+        return $resolved;
+    }
+
     public static function forceConnectionCloseHeader(string $httpResponse, string $requestLine = ''): string
     {
         $responseBytes = \strlen($httpResponse);
-        if ($responseBytes >= self::DIAGNOSTIC_RESPONSE_BYTES) {
+        if ($responseBytes >= self::diagnosticResponseBytes()) {
             $diagLine = '[REQ-035] 超大响应改写 Connection 头（内存峰值翻倍 OOM 风险）'
                 . ' response_bytes=' . $responseBytes
                 . ' memory_usage=' . \memory_get_usage(true)
@@ -895,7 +921,12 @@ final class WorkerResponseMemoryGuard
     public static function compactAfterRequestFiberReleased(int $releasedResponseBytes = 0): ?array
     {
         if (!WlsConcurrency::canCompactProcessCaches()) {
-            return null;
+            // BUG-291：fiber 活跃不再整体放弃——预热并发期 fiber 池几乎恒非空，
+            // 旧逻辑下「压力最大时 compaction 全员封死」，词典袋/热缓存/allocator
+            // 外壳全部无人回收。对象态缓存（模板/AST/模块 resetter）仍然 fiber-gated
+            // 不动；纯值缓存（locale 词袋/热缓存/内存店）+ allocator 整理对运行中
+            // fiber 无害——fiber 持有的 zval 引用计数保护其副本，被逐条目只是 miss 重建。
+            return self::compactFiberSafeSubset();
         }
 
         $real = \memory_get_usage(true);
@@ -916,6 +947,90 @@ final class WorkerResponseMemoryGuard
         }
 
         return self::compactIfPressure();
+    }
+
+    /**
+     * BUG-291：fiber 活跃期的 fiber-safe 回收子集。
+     *
+     * 只动三类语义上「miss 重建」的纯值缓存与 allocator：
+     *  1) 词典冷 locale 桶（pin 保护活跃渲染 locale，见 Parser::pinRequestRegion）；
+     *  2) 店面作用域热缓存（纯值 memoize）；
+     *  3) OM 内存店/元数据（loop shed 同款 fiber-safe 路径）+ GC/allocator trim。
+     * 明确不动：模板进程缓存、AST 节点池、模块 resetter——对象态缓存在 fiber
+     * 中途被清可能污染在途渲染语义，保持 fiber-gated。
+     *
+     * 触发门槛对齐 loop shed 的 soft 哲学：无压力不添乱。
+     *
+     * @return array{fiber_safe_partial:bool,pressure:float,locales_evicted:list<string>,hotcache_trimmed_bytes:int,allocator_trimmed_bytes:int,om_store_clears:int}
+     */
+    private static function compactFiberSafeSubset(): array
+    {
+        $pressure = self::getMemoryPressure();
+        $thresholds = self::getRuntimeCacheThresholds();
+        $limitBytes = self::getMemoryLimitBytes();
+        $realBefore = \memory_get_usage(true);
+        $absoluteHeadroom = $limitBytes > 0 ? \max(0, $limitBytes - $realBefore) : \PHP_INT_MAX;
+        $lowHeadroom = $absoluteHeadroom < self::LOOP_HEADROOM_SHED_BYTES;
+        $result = [
+            'fiber_safe_partial' => true,
+            'pressure' => $pressure,
+            'locales_evicted' => [],
+            'hotcache_trimmed_bytes' => 0,
+            'allocator_trimmed_bytes' => 0,
+            'om_store_clears' => 0,
+        ];
+        if ($pressure < $thresholds['soft'] && !$lowHeadroom) {
+            return $result;
+        }
+
+        $aggressive = $pressure >= $thresholds['hard']
+            || ($lowHeadroom && $absoluteHeadroom < (56 * 1024 * 1024));
+
+        if (\class_exists(\Weline\Framework\Phrase\DictionaryCacheNamespace::class, false)
+            || \class_exists(\Weline\Framework\Phrase\DictionaryCacheNamespace::class)
+        ) {
+            $shed = \Weline\Framework\Phrase\DictionaryCacheNamespace::shedColdLocalesForHeadroom(
+                $aggressive ? \PHP_INT_MAX : 0
+            );
+            $result['locales_evicted'] = $shed['evicted'];
+        }
+
+        if (\class_exists(\Weline\Framework\Cache\Service\StorefrontScopeHotCache::class, false)
+            || \class_exists(\Weline\Framework\Cache\Service\StorefrontScopeHotCache::class)
+        ) {
+            $budget = $aggressive ? (512 * 1024) : (1536 * 1024);
+            $result['hotcache_trimmed_bytes'] = (int)\Weline\Framework\Cache\Service\StorefrontScopeHotCache::trimProcessCacheToBudget($budget);
+        }
+
+        if (\class_exists(ObjectManager::class, false) || \class_exists(ObjectManager::class)) {
+            try {
+                $om = ObjectManager::relieveMemoryPressure($aggressive);
+                $result['om_store_clears'] = (int)(($om['memory_store_clears'] ?? 0) + ($om['memory_store_evictions'] ?? 0));
+            } catch (\Throwable) {
+            }
+        }
+
+        // allocator 外壳整理：cycle collect + freelist trim 对 fiber 天然无害
+        // （fiber 持有的对象引用计数非零，GC 不会回收可达对象）。
+        $trimDue = self::allocatorTrimDue($realBefore, self::allocatorHeadroomEmergency());
+        if ($trimDue) {
+            \gc_collect_cycles();
+            if (\function_exists('gc_mem_caches')) {
+                $result['allocator_trimmed_bytes'] = \max(0, (int)\gc_mem_caches());
+            }
+        }
+
+        if (($result['locales_evicted'] !== [] || $result['hotcache_trimmed_bytes'] > 0 || $result['om_store_clears'] > 0)
+            && \class_exists(\Weline\Framework\Runtime\MemDiag::class, false)
+        ) {
+            \Weline\Framework\Runtime\MemDiag::event('worker_fiber_safe_compact', $result + [
+                'used_after' => \memory_get_usage(false),
+                'real_after' => \memory_get_usage(true),
+                'peers' => WlsConcurrency::getOtherSuspendedRequestFiberCount(),
+            ]);
+        }
+
+        return $result;
     }
 
     public static function requestDrainAfterResponse(string $reason): void
@@ -1159,6 +1274,17 @@ final class WorkerResponseMemoryGuard
                 self::$warmRealBaselineBytes,
                 true
             )) {
+                // D-FW-27b-1：退役决策落定前的填充度剖面诊断——compact 后 shell
+                // 仍超线的样本是棘轮机理的直接证据，携带 real/used/shell/trimmed
+                // 四元组供 shell 形成源归因（生产 2026-12-06 剖面 avg shell 373MB）。
+                $drainLine = '[D-FW-27b] zend shell 退役剖面'
+                    . ' real=' . \round($realAfter / 1048576, 1) . 'MB'
+                    . ' used=' . \round($usedAfter / 1048576, 1) . 'MB'
+                    . ' shell=' . \round($shellAfter / 1048576, 1) . 'MB'
+                    . ' trimmed=' . \round($trimmedBytes / 1048576, 1) . 'MB'
+                    . ' pressure=' . \round($pressure, 3);
+                \error_log($drainLine);
+                WlsLogger::warning_($drainLine);
                 self::requestDrainAfterResponse('zend_mm_ratchet');
             }
         }

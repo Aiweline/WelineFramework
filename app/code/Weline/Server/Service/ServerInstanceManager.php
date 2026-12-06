@@ -2721,12 +2721,32 @@ class ServerInstanceManager
 
     /**
      * Check whether an instance can currently receive Master IPC control commands.
+     *
+     * D-FW-18：只取「control_port + 端口可达」所需的轻量数据（原始实例记录 +
+     * live lease overlay），不得走 getPersistedInstanceInfo() 的全量
+     * ServerInstanceInfo 构建——后者在 Master IPC 不可达时为重建服务视图会对
+     * 每个 worker 端口做 lsof 级端口占用者解剖（macOS 单端口 ~66ms，
+     * live 实例 4 worker 实测 ~270ms、dead 实例 ~68ms），而本方法从来不读
+     * 服务视图。翻译热写路径的广播目标解析逐实例调用本方法，
+     * 全量构建曾让单次写入的命名空间广播成本达到 ~830ms（双 publish × 逐实例解剖）。
+     *
+     * 行为差异仅一处：实例记录 JSON 损坏/违例时 getPersistedInstanceInfo 会抛
+     * RuntimeException，而本方法视为不可控返回 false——纯 boolean 消费方语义不变。
      */
     public function isInstanceIpcControllable(string $name): bool
     {
-        $info = $this->getPersistedInstanceInfo($name);
-        $controlPort = $info?->controlPort ?? 0;
+        try {
+            $rawData = $this->getRawInstanceData($name);
+            if (!\is_array($rawData) || $rawData === []) {
+                return false;
+            }
 
+            $rawData = $this->overlayLiveMasterLease($name, $rawData);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        $controlPort = (int)($rawData['control_port'] ?? 0);
         if ($controlPort <= 0) {
             return false;
         }

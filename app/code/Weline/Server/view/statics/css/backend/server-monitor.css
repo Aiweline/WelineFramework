@@ -103,4 +103,36 @@
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
     }
+
+    .server-monitor .traffic-history-chart {
+        display: flex;
+        align-items: flex-end;
+        gap: 1px;
+        height: 3.5rem;
+        padding-block-end: var(--weline-space-1);
+        border-block-end: 1px solid var(--weline-theme-border);
+    }
+
+    .server-monitor .traffic-bar {
+        flex: 1 1 0;
+        min-width: 1px;
+        border-radius: 1px 1px 0 0;
+        background: var(--weline-theme-primary);
+        opacity: 0.75;
+        transition: opacity 0.15s ease;
+    }
+
+    .server-monitor .traffic-bar:hover {
+        opacity: 1;
+    }
+
+    .server-monitor .traffic-bar.has-error {
+        background: var(--weline-theme-danger);
+    }
+
+    .server-monitor .traffic-history-axis {
+        display: flex;
+        justify-content: space-between;
+        margin-block-start: var(--weline-space-1);
+    }
 }

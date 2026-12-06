@@ -14,7 +14,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     serverMonitor: {
         paths: [
-            'Weline_Server::backend/server-monitor.js?v=20261021-monitor1'
+            'Weline_Server::backend/server-monitor.js?v=20261130-monitor2'
         ],
         globalVar: 'WelineServerMonitor',
         description: '服务器监控页：30 秒自动刷新、进程明细、流量与压测、日志清理'

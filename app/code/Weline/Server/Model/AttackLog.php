@@ -74,6 +74,14 @@ class AttackLog extends Model
     public const ATTACK_TYPE_PROTECTED_PATH = 'protected_path';
     public const ATTACK_TYPE_BLOCKED = 'blocked';
     public const ATTACK_TYPE_DDOS = 'ddos';
+    // WorkerPolicyKernel/AttackDetector 真实写入族（BUG-190：标签映射脱节前这些类型在面板裸奔机器串）
+    public const ATTACK_TYPE_CRAWLER_BLOCK = 'crawler_block';
+    public const ATTACK_TYPE_REQUEST_SHAPE = 'request_shape';
+    public const ATTACK_TYPE_BAN_ON_PATH_MATCH = 'ban_on_path_match';
+    public const ATTACK_TYPE_MALICIOUS_URI = 'malicious_uri';
+    public const ATTACK_TYPE_BLOCK = 'block';
+    public const ATTACK_TYPE_BLOCK_PERMANENT = 'block_permanent';
+    public const ATTACK_TYPE_SSL_HANDSHAKE_FAILURE = 'ssl_handshake_failure';
     public const SEVERITY_LOW = 'low';
     public const SEVERITY_MEDIUM = 'medium';
     public const SEVERITY_HIGH = 'high';
@@ -285,10 +293,17 @@ class AttackLog extends Model
         return match ($type) {
             self::ATTACK_TYPE_MALICIOUS => self::SEVERITY_CRITICAL,
             self::ATTACK_TYPE_DDOS => self::SEVERITY_CRITICAL,
+            self::ATTACK_TYPE_BLOCK_PERMANENT => self::SEVERITY_CRITICAL,
             self::ATTACK_TYPE_PROTECTED_PATH => self::SEVERITY_HIGH,
+            self::ATTACK_TYPE_MALICIOUS_URI => self::SEVERITY_HIGH,
+            self::ATTACK_TYPE_SSL_HANDSHAKE_FAILURE => self::SEVERITY_HIGH,
             self::ATTACK_TYPE_PATH_SCAN => self::SEVERITY_MEDIUM,
             self::ATTACK_TYPE_RATE_LIMIT => self::SEVERITY_MEDIUM,
+            self::ATTACK_TYPE_BAN_ON_PATH_MATCH => self::SEVERITY_MEDIUM,
+            self::ATTACK_TYPE_REQUEST_SHAPE => self::SEVERITY_MEDIUM,
+            self::ATTACK_TYPE_CRAWLER_BLOCK => self::SEVERITY_LOW,
             self::ATTACK_TYPE_BAD_UA => self::SEVERITY_LOW,
+            self::ATTACK_TYPE_BLOCK => self::SEVERITY_LOW,
             default => self::SEVERITY_MEDIUM,
         };
     }
@@ -458,6 +473,13 @@ class AttackLog extends Model
             self::ATTACK_TYPE_PROTECTED_PATH => __('敏感路径'),
             self::ATTACK_TYPE_BLOCKED => __('已封禁'),
             self::ATTACK_TYPE_DDOS => __('DDoS攻击'),
+            self::ATTACK_TYPE_CRAWLER_BLOCK => __('爬虫拦截'),
+            self::ATTACK_TYPE_REQUEST_SHAPE => __('畸形请求'),
+            self::ATTACK_TYPE_BAN_ON_PATH_MATCH => __('路径封禁'),
+            self::ATTACK_TYPE_MALICIOUS_URI => __('恶意URI'),
+            self::ATTACK_TYPE_BLOCK => __('IP封禁'),
+            self::ATTACK_TYPE_BLOCK_PERMANENT => __('永久封禁'),
+            self::ATTACK_TYPE_SSL_HANDSHAKE_FAILURE => __('SSL握手异常'),
             default => $type,
         };
     }

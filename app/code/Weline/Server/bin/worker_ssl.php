@@ -6025,9 +6025,15 @@ while (true) {
                 // 排水完成后主动关池：让 PG backend 随 reload 及时释放，避免热重载窗口连接数叠加。
                 if (\class_exists(\Weline\Framework\Database\Connection\Pool\ConnectionPool::class)) {
                     try {
-                        // ERROR 级：INFO 文件日志可能关闭，这行是 drain 关池的唯一外部取证点。
-                        WlsLogger::error_('[ConnectionPool] drain metrics worker=' . $workerId . ' '
-                            . \json_encode(\Weline\Framework\Database\Connection\Pool\ConnectionPool::getMetrics(), JSON_UNESCAPED_SLASHES));
+                        // BUG-87 定论（与 worker.php 同立法）：健康排水的 pool 计数
+                        // 是性能遥测，恒归 INFO。verbose 关时 INFO 被静默丢弃——drain
+                        // 生命周期取证已由 IPC drainReport 与 traceStartup 覆盖，
+                        // closePool 失败另有 WARNING；ERROR 数据行只会淹没真错误。
+                        // 遥测并入 IPC drainReport 的方向已否决（滚动重载 schema 漂移
+                        // 会被严格校验拒收 draining_complete）。
+                        $drainMetricsLine = '[ConnectionPool] drain metrics worker=' . $workerId . ' '
+                            . \json_encode(\Weline\Framework\Database\Connection\Pool\ConnectionPool::getMetrics(), JSON_UNESCAPED_SLASHES);
+                        WlsLogger::info_($drainMetricsLine);
                         \Weline\Framework\Database\Connection\Pool\ConnectionPool::closePool();
                     } catch (\Throwable $e) {
                         WlsLogger::warning_('[ConnectionPool] drain closePool failed: ' . $e->getMessage());

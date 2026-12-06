@@ -66,15 +66,21 @@ final class ManagedNginxProcessManager
                 'message' => $throwable->getMessage(),
             ];
         }
+        // readPid() throws when the pid file exists but is malformed (e.g. a
+        // zero-byte file left behind by an interrupted start). Such a file names
+        // no authoritatively bound managed Nginx. Reconcile it against the
+        // recorded process identity exactly like the missing-pid case: when no
+        // live generation is bound, report "not running" so start() can clear
+        // the bad file and launch cleanly; only fail-closed when a live or
+        // unknown generation claims the identity. 2026-12-01 长安汉服事故：0 字节
+        // nginx.pid 让 server:nginx:start 在身份门禁直接 fail-closed，看门狗与
+        // 整实例启动都解不开，站点 503 自循环数小时。
+        $pid = null;
+        $pidReadFailure = null;
         try {
             $pid = $this->readPid();
         } catch (\Throwable $throwable) {
-            return [
-                'ok' => false,
-                'running' => false,
-                'pid' => null,
-                'message' => 'pid file is unreadable or malformed: ' . $throwable->getMessage(),
-            ];
+            $pidReadFailure = $throwable;
         }
         if ($pid === null) {
             try {
@@ -97,7 +103,9 @@ final class ManagedNginxProcessManager
                         'ok' => false,
                         'running' => false,
                         'pid' => $recordedPid,
-                        'message' => 'verified nginx identity is running without its authoritative pid file',
+                        'message' => $pidReadFailure === null
+                            ? 'verified nginx identity is running without its authoritative pid file'
+                            : 'a verified nginx identity is running while its authoritative pid file is malformed',
                     ];
                 }
                 if ($recordedState !== Processer::PROCESS_STATE_EXITED) {
@@ -105,11 +113,20 @@ final class ManagedNginxProcessManager
                         'ok' => false,
                         'running' => false,
                         'pid' => $recordedPid,
-                        'message' => 'process identity PID state is unknown while the authoritative pid file is missing',
+                        'message' => $pidReadFailure === null
+                            ? 'process identity PID state is unknown while the authoritative pid file is missing'
+                            : 'pid file is malformed and the process identity PID state is unknown',
                     ];
                 }
             }
-            return ['ok' => true, 'running' => false, 'pid' => null, 'message' => 'not running'];
+            return [
+                'ok' => true,
+                'running' => false,
+                'pid' => null,
+                'message' => $pidReadFailure === null
+                    ? 'not running'
+                    : 'malformed stale pid file; no bound nginx generation',
+            ];
         }
         $pidState = $this->pidState($pid);
         if ($pidState === Processer::PROCESS_STATE_EXITED) {

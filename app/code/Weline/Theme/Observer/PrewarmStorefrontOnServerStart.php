@@ -52,7 +52,10 @@ class PrewarmStorefrontOnServerStart implements ObserverInterface
                 . ' --products=' . \max(0, $products)
                 . ' --extra-locales=' . \max(0, $extraLocales)
                 . ' --max=' . \max(1, $max);
-            \exec($cmd . ' > /dev/null 2>&1 &');
+            // FD 清场后台派生：本 observer 在 WLS worker 进程内执行，
+            // 裸 exec('cmd &') 派生的孤儿 prewarm 继承监听 socket——
+            // master 死后 9981 永不释放（2026-11-30 端口事故实证）。
+            StorefrontFpcPrewarmer::execBackgroundFdClean($cmd);
             $this->log(
                 'queued host=' . $host
                 . ' delay=' . $delay . 's'

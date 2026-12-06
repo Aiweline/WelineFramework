@@ -50,7 +50,11 @@ final class RuntimeTaskWatchdogProvider extends AbstractServiceProvider
 
     public function getReloadStrategy(): string
     {
-        return 'graceful';
+        // BUG-80：immediate 而非 graceful。Watchdog 没有需要排水的流量状态——
+        // 监督事实全在共享存储（任务表/事件账本/心跳文件），停旧拉新即完成交接。
+        // graceful 排水链对老二进制（不认识 DRAIN）形成一次性升级死锁：
+        // 排水超时 → 重载中止 → 新代码永远装不上。
+        return 'immediate';
     }
 
     public function requiresStartupReadyBarrier(): bool

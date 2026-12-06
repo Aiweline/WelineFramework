@@ -313,6 +313,114 @@
             }
         }
 
+        function renderTrafficHistory(rows) {
+            var chart = document.getElementById('traffic-history-chart');
+            var summary = document.getElementById('traffic-history-summary');
+            var axisStart = document.getElementById('traffic-history-axis-start');
+            var axisEnd = document.getElementById('traffic-history-axis-end');
+            if (!chart || !summary) {
+                return;
+            }
+            var slots = {};
+            (Array.isArray(rows) ? rows : []).forEach(function (row) {
+                var ts = Math.floor(Number(row.bucket_ts || 0) / 60) * 60;
+                if (!ts) {
+                    return;
+                }
+                var slot = slots[ts] || (slots[ts] = { req: 0, err: 0, lat: 0, latMax: 0 });
+                slot.req += Number(row.request_count || 0);
+                slot.err += Number(row.error_count || 0);
+                slot.lat += Number(row.latency_total_ms || 0);
+                slot.latMax = Math.max(slot.latMax, Number(row.latency_max_ms || 0));
+            });
+            var keys = Object.keys(slots).map(Number).sort(function (a, b) { return a - b; });
+            var totalReq = keys.reduce(function (acc, key) { return acc + slots[key].req; }, 0);
+            if (!keys.length || totalReq === 0) {
+                chart.innerHTML = '';
+                summary.textContent = i18n.noTraffic;
+                if (axisStart) {
+                    axisStart.textContent = '';
+                }
+                if (axisEnd) {
+                    axisEnd.textContent = '';
+                }
+                return;
+            }
+            var first = keys[0];
+            var last = keys[keys.length - 1];
+            var maxReq = 1;
+            keys.forEach(function (key) {
+                if (slots[key].req > maxReq) {
+                    maxReq = slots[key].req;
+                }
+            });
+            var totalErr = 0;
+            var totalLat = 0;
+            var peakLat = 0;
+            var pad = function (num) {
+                return String(num).padStart(2, '0');
+            };
+            var hhmm = function (ts) {
+                var date = new Date(ts * 1000);
+                return pad(date.getHours()) + ':' + pad(date.getMinutes());
+            };
+            var tipTpl = i18n.trafficHistoryTip || '%1 · req %2 · err %3 · avg %4ms · max %5ms';
+            var bars = [];
+            for (var ts = first; ts <= last; ts += 60) {
+                var slot = slots[ts] || { req: 0, err: 0, lat: 0, latMax: 0 };
+                totalErr += slot.err;
+                totalLat += slot.lat;
+                if (slot.latMax > peakLat) {
+                    peakLat = slot.latMax;
+                }
+                var heightPct = slot.req > 0 ? Math.max(4, Math.round((slot.req / maxReq) * 100)) : 0;
+                var avgLat = slot.req > 0 ? (slot.lat / slot.req).toFixed(1) : '0.0';
+                var tip = tipTpl
+                    .replace('%1', hhmm(ts))
+                    .replace('%2', String(slot.req))
+                    .replace('%3', String(slot.err))
+                    .replace('%4', avgLat)
+                    .replace('%5', String(slot.latMax));
+                bars.push(
+                    '<div class="traffic-bar' + (slot.err > 0 ? ' has-error' : '') + '" ' +
+                    'style="height:' + heightPct + '%" title="' + escapeHtml(tip) + '"></div>'
+                );
+            }
+            chart.innerHTML = bars.join('');
+            if (axisStart) {
+                axisStart.textContent = hhmm(first);
+            }
+            if (axisEnd) {
+                axisEnd.textContent = hhmm(last + 59);
+            }
+            var avg = totalReq > 0 ? (totalLat / totalReq).toFixed(1) : '0.0';
+            var tpl = i18n.trafficHistorySummary || '%1 requests · %2 errors · avg %3 ms';
+            summary.textContent = tpl
+                .replace('%1', formatNumber(totalReq))
+                .replace('%2', formatNumber(totalErr))
+                .replace('%3', avg);
+        }
+
+        async function refreshTrafficHistory() {
+            if (!config.trafficHistoryUrl) {
+                return;
+            }
+            try {
+                var now = Math.floor(Date.now() / 1000);
+                var data = await Weline.adminRequest('server',
+                    config.trafficHistoryUrl + instanceQuery + '&from_ts=' + (now - 3600) + '&to_ts=' + now, {
+                        method: 'GET',
+                        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin'
+                    });
+                if (data.success) {
+                    renderTrafficHistory(data.data || []);
+                }
+            } catch (error) {
+                console.error('Failed to refresh traffic history:', error);
+            }
+        }
+
         async function runBenchmark() {
             var targetEl = document.getElementById('benchmark-target');
             var concurrencyEl = document.getElementById('benchmark-concurrency');
@@ -408,9 +516,13 @@
         }
 
         root.addEventListener('click', handleClick);
-        refreshTimer = setInterval(refreshStatus, REFRESH_INTERVAL_MS);
+        refreshTimer = setInterval(function () {
+            refreshStatus();
+            refreshTrafficHistory();
+        }, REFRESH_INTERVAL_MS);
         refreshStatus();
         refreshTraffic();
+        refreshTrafficHistory();
     }
 
     function whenWelineReady(callback) {

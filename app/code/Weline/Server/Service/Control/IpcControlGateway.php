@@ -97,6 +97,9 @@ class IpcControlGateway implements IpcControlGatewayInterface
         float $timeout = 0.1,
         ?string $operationId = null,
     ): array {
+        // D-FW-18：operation_id 由发布侧预生成并随帧下发（Master 只回显），
+        // 使 accept-ack 超时回退为异步接收时调用方仍持有可轮询的操作句柄。
+        $operationId ??= $this->namespaceInvalidationProtocol()->newOperationId();
         try {
             $frame = $this->namespaceInvalidationProtocol()->buildFrame(
                 $authorityClock,
@@ -116,6 +119,12 @@ class IpcControlGateway implements IpcControlGatewayInterface
             ];
         }
 
+        // D-FW-18：命名空间失效广播的正确性由数据库代次保证（Worker 每请求
+        // 重读权威代次，运行时广播只是加速），Master 控制循环忙时同步等待
+        // accept-ack 会把每个翻译写入阻塞 100ms+（D-FW-18 实证：翻译热写
+        // 逐词 ~110ms/实例，火忘写成本仅 ~0.1ms）。写完即返回（fire-and-forget）：
+        // 帧完整写入即已投递（TCP 保证送抵 Master 接收缓冲），operation_id
+        // 随帧下发，publishAndWait 的轮询方按需追状态即是完整闭环。
         return $this->boundedNamespaceCommand(
             $instanceName,
             ControlMessage::ACTION_CACHE_NAMESPACE_INVALIDATE_V1,
@@ -124,6 +133,9 @@ class IpcControlGateway implements IpcControlGatewayInterface
                 'request_id' => \substr($requestId, 0, 128),
             ],
             $timeout,
+            '',
+            true,
+            $operationId,
         );
     }
 
@@ -873,11 +885,21 @@ class IpcControlGateway implements IpcControlGatewayInterface
             }
             $payloadWithId = $payload;
             $payloadWithId['msg_id'] = $requestId;
+            // D-FW-18 同款完成态协议：异步命令预铸 operation_id 随帧下发。
+            // accept-ack 读超时回退（write_timeout_fallback）时调用方仍持有可轮询
+            // 的操作句柄——否则 cacheClearAndWait 拿不到编号必报系统性假失败，
+            // 而 worker 侧其实已完成清理（2026-11-30 实证：L1 MISS 重冷）。
+            $operationId = \trim((string)($payloadWithId['operation_id'] ?? ''));
+            if ($asyncAck && $operationId === '') {
+                $operationId = self::mintControlOperationId();
+                $payloadWithId['operation_id'] = $operationId;
+            }
             $commands[$name] = [
                 'port' => $port,
                 'action' => $action,
                 'request_id' => $requestId,
                 'async' => $asyncAck,
+                'operation_id' => $operationId,
                 'command' => ControlMessage::command(
                     $action,
                     $reloadType,
@@ -1091,14 +1113,21 @@ class IpcControlGateway implements IpcControlGatewayInterface
         // 剩余未回 ACK 的连接 → 按 write-timeout 回退语义处理
         foreach ($connections as $instance => $conn) {
             if ($acceptWriteTimeoutAsAsyncAck) {
+                // 回退数据必须带 operation_id（若铸过）：帧已完整写入 TCP，
+                // Master 入队后将采纳同号，调用方凭此轮询 control_operation 终态闭环。
+                $fallbackData = [
+                    'async' => true,
+                    'accepted' => true,
+                    'accepted_via' => 'write_timeout_fallback',
+                ];
+                $mintedOperationId = \trim((string)($instanceCommands[$instance]['operation_id'] ?? ''));
+                if ($mintedOperationId !== '') {
+                    $fallbackData['operation_id'] = $mintedOperationId;
+                }
                 $results[$instance] = [
                     'success' => true,
                     'message' => $acceptedMessage !== '' ? $acceptedMessage : (string)__('控制命令已发送'),
-                    'data' => [
-                        'async' => true,
-                        'accepted' => true,
-                        'accepted_via' => 'write_timeout_fallback',
-                    ],
+                    'data' => $fallbackData,
                 ];
             } else {
                 $results[$instance] = [
@@ -1192,6 +1221,11 @@ class IpcControlGateway implements IpcControlGatewayInterface
     ): array {
         $requestId = (string)($payload['msg_id'] ?? ControlCommandResult::requestId($action));
         $payload['msg_id'] = $requestId;
+        // D-FW-18 同款完成态协议：预铸 operation_id 随帧下发，accept-ack 超时回退时
+        // 调用方仍持有可轮询句柄（Master 入队采纳同号，见 queueControlOperation）。
+        if (\trim((string)($payload['operation_id'] ?? '')) === '') {
+            $payload['operation_id'] = self::mintControlOperationId();
+        }
         if (self::deadlineIsExhausted($deadlineMonotonic)) {
             return ControlCommandResult::normalize(
                 self::deadlineExhaustedResult(),
@@ -1218,6 +1252,7 @@ class IpcControlGateway implements IpcControlGatewayInterface
             true,
             $acceptedMessage,
             $deadlineMonotonic,
+            (string)($payload['operation_id'] ?? ''),
         );
 
         return ControlCommandResult::normalize($result, $instanceName, $action, $requestId, true);
@@ -1336,6 +1371,19 @@ class IpcControlGateway implements IpcControlGatewayInterface
                 || $deadlineMonotonic <= ControlMessage::monotonicSeconds());
     }
 
+    /**
+     * 发布侧预铸控制操作编号（D-FW-18 协议范式：随帧下发，Master 采纳回显）。
+     * 与 Master 本地 ctrl_op_N 同前缀以保持格式兼容，后缀随机保证跨进程唯一。
+     */
+    private static function mintControlOperationId(): string
+    {
+        try {
+            return 'ctrl_op_pub_' . \bin2hex(\random_bytes(8));
+        } catch (\Throwable) {
+            return 'ctrl_op_pub_' . \str_replace('.', '', \uniqid('', true));
+        }
+    }
+
     private static function phaseDeadline(
         float $localTimeout,
         ?float $deadlineMonotonic,
@@ -1417,6 +1465,7 @@ class IpcControlGateway implements IpcControlGatewayInterface
         bool $acceptWriteTimeoutAsAsyncAck = false,
         string $acceptedMessage = '',
         ?float $deadlineMonotonic = null,
+        ?string $mintedOperationId = null,
     ): array
     {
         $readTimeout = \max(0.05, $timeout);
@@ -1485,14 +1534,20 @@ class IpcControlGateway implements IpcControlGatewayInterface
                 && !empty($result['timed_out'])
                 && empty($result['data']['deadline_exhausted'])
             ) {
+                // 回退数据必须带 operation_id（若铸过）：帧已完整写入 TCP，
+                // Master 入队后将采纳同号，调用方凭此轮询 control_operation 终态闭环。
+                $fallbackData = [
+                    'async' => true,
+                    'accepted' => true,
+                    'accepted_via' => 'write_timeout_fallback',
+                ];
+                if ($mintedOperationId !== null && $mintedOperationId !== '') {
+                    $fallbackData['operation_id'] = $mintedOperationId;
+                }
                 return [
                     'success' => true,
                     'message' => $acceptedMessage !== '' ? $acceptedMessage : (string)__('控制命令已发送'),
-                    'data' => [
-                        'async' => true,
-                        'accepted' => true,
-                        'accepted_via' => 'write_timeout_fallback',
-                    ],
+                    'data' => $fallbackData,
                 ];
             }
 
@@ -1568,6 +1623,8 @@ class IpcControlGateway implements IpcControlGatewayInterface
         array $payload,
         float $timeout,
         string $timeoutMessage = '',
+        bool $fireAndForget = false,
+        string $preGeneratedOperationId = '',
     ): array {
         $timeout = \max(0.02, \min(0.1, $timeout));
         if ($timeoutMessage === '') {
@@ -1631,6 +1688,23 @@ class IpcControlGateway implements IpcControlGatewayInterface
                     'success' => false,
                     'message' => $timeoutMessage,
                     'data' => ['accepted' => false, 'error_code' => 'accept_timeout'],
+                ], $instanceName, $action, $requestId, true);
+            }
+            if ($fireAndForget) {
+                // D-FW-18：帧已完整写入（TCP 保证送抵 Master 接收缓冲）。
+                // 命名空间失效的正确性由数据库权威代次兜底（Worker 每请求重读），
+                // accept-ack 的唯一价值是早期诊断；为它等待会把逐词写入阻塞到
+                // Master 控制循环的拥塞时长。operation_id 随帧下发（Master 回显），
+                // 需要终态的调用方用 status 轮询闭环。
+                return ControlCommandResult::normalize([
+                    'success' => true,
+                    'message' => (string)__('缓存命名空间失效帧已投递（异步接收）。'),
+                    'data' => [
+                        'accepted' => true,
+                        'accepted_via' => 'fire_and_forget_write',
+                        'async' => true,
+                        'operation_id' => $preGeneratedOperationId,
+                    ],
                 ], $instanceName, $action, $requestId, true);
             }
             $result = $this->readCommandResult($connection, $remaining);

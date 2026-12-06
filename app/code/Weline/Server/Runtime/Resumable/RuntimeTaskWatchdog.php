@@ -137,10 +137,16 @@ final class RuntimeTaskWatchdog
         RuntimeWatchdogReport $report,
     ): void {
         if ($probe->isRunning()) {
-            // The process may still be inside a safe checkpointable step. Ask
-            // it to leave cooperatively; a later tick enforces the deadline.
-            $this->gateway->requestRecoveryStop($subject, 'runner_heartbeat_expired', $now);
-            $report->recoveryStopsRequested++;
+            // BUG-82（2026-11-30 实证立法）：runner 心跳是事件驱动的——业务侧
+            // 无事件即无心跳，而 runner_lease 只有 15s。阻塞 I/O 型工作负载
+            // （LLM 首字节分钟级、ffmpeg 合成、大文件传输）合法地长时间零事件，
+            // 按心跳到期驱逐活体进程必然误杀健康 runner（run#111 实证：n1
+            // 执行 32s 无 chunk 被 recovery-stop，整个 run 陪葬 cancelled）。
+            // 「live but stale heartbeat」对这类负载是误判语义而非异常信号：
+            // 真正永久挂死的进程只占自身槽位，用户可取消（cancel 链在），而
+            // 误杀的代价是中断真实工作+重复计费——两害相权，活体不驱逐。
+            // 死进程恢复（下方 allowsRecovery 分支）与强杀（cooperative stop
+            // 期限后 forceTerminate）均不受影响。
             return;
         }
 

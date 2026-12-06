@@ -661,7 +661,8 @@ $listener = new \EventListener(
                     }
                     $response = wlsDecorateFormattedBenchmarkWorkerIdentity($response, $rawRequest);
                     if ($ipcDraining) {
-                        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response);
+                        $oomDiagRequestLine = \preg_match('/^([^\r\n]+)/', (string)$rawRequest, $oomDiagM) ? (string)$oomDiagM[1] : '';
+                        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine);
                     }
                     $bev->write($response);
 
@@ -1607,7 +1608,8 @@ function wlsEventDrainBufferedMaintenanceRequests(
                 $response = wlsEventInjectProcessTimeHeader($response, $durationMs);
             }
             $response = wlsDecorateFormattedBenchmarkWorkerIdentity($response, $rawRequest);
-            $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response);
+            $oomDiagRequestLine = \preg_match('/^([^\r\n]+)/', (string)$rawRequest, $oomDiagM) ? (string)$oomDiagM[1] : '';
+            $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine);
             $bev->write($response);
             if (!\str_contains($response, "\r\nX-WLS-Static-Cache: HIT\r\n") && !$isFpcHit) {
                 $workerTelemetryReporter->record(

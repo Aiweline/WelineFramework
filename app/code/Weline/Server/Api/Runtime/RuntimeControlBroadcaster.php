@@ -79,22 +79,34 @@ final class RuntimeControlBroadcaster implements RuntimeControlBroadcasterInterf
                 }
 
                 $controlOperation = (array)(($status['data']['control_operation'] ?? null) ?: []);
-                $last = (array)($controlOperation['last'] ?? []);
-                if ((string)($last['id'] ?? '') !== $operationId) {
+                // recent 按号留痕优先（并发/背靠背操作不互覆）；last 单槽兜底兼容旧 Master。
+                $recent = \is_array($controlOperation['recent'] ?? null)
+                    ? (array)$controlOperation['recent']
+                    : [];
+                $terminal = \is_array($recent[$operationId] ?? null)
+                    ? (array)$recent[$operationId]
+                    : [];
+                if ($terminal === []) {
+                    $last = (array)($controlOperation['last'] ?? []);
+                    if ((string)($last['id'] ?? '') === $operationId) {
+                        $terminal = $last;
+                    }
+                }
+                if ($terminal === []) {
                     continue;
                 }
 
-                $state = (string)($last['state'] ?? '');
+                $state = (string)($terminal['state'] ?? '');
                 if (!\in_array($state, ['completed', 'failed', 'cancelled'], true)) {
                     continue;
                 }
 
-                $success = $state === 'completed' && ($last['success'] ?? false) === true;
+                $success = $state === 'completed' && ($terminal['success'] ?? false) === true;
                 $completionByInstance[$targetInstance] = [
                     'success' => $success,
                     'state' => $state,
-                    'message' => (string)($last['message'] ?? ''),
-                    'data' => (array)($last['data'] ?? []),
+                    'message' => (string)($terminal['message'] ?? ''),
+                    'data' => (array)($terminal['data'] ?? []),
                 ];
                 unset($pending[$targetInstance]);
             }

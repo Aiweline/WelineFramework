@@ -175,8 +175,14 @@ final class WorkerResponseMemoryGuardCompactionTest extends TestCase
 
     public function testCompactAfterRequestFiberReleasedRespectsActiveFiberGate(): void
     {
+        // BUG-291（2026-12 行为变更）：fiber 活跃期不再整体放弃 compaction——
+        // 降级执行 fiber-safe 子集（locale 冷桶/热缓存/内存店 + allocator 整理），
+        // 对象态缓存（模板/AST/模块 resetter）仍保持 fiber-gated。
+        // 旧断言「恒 null」已随该变更失效，更新为「fiber-safe 部分回收」语义。
         WlsConcurrency::setOtherSuspendedFiberCountProvider(static fn (): int => 1);
-        self::assertNull(WorkerResponseMemoryGuard::compactAfterRequestFiberReleased(1024));
+        $fiberActiveResult = WorkerResponseMemoryGuard::compactAfterRequestFiberReleased(1024);
+        self::assertIsArray($fiberActiveResult);
+        self::assertTrue($fiberActiveResult['fiber_safe_partial']);
 
         WlsConcurrency::setOtherSuspendedFiberCountProvider(null);
         $this->writeStaticProperty(WorkerResponseMemoryGuard::class, 'runtimeCacheThresholds', [

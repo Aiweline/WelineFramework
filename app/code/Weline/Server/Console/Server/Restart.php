@@ -51,8 +51,9 @@ class Restart extends CommandAbstract
                     $this->printer->note(__('将先执行平滑停机，再使用新启动参数重新拉起实例。'));
                 }
                 $startCommand = ObjectManager::getInstance(Start::class);
-                $startCommand->execute($args, $data);
-                return;
+                // D-FW-27a：透传 Start 退出码——exit 2（degraded 活性在位）必须
+                // 上浮给 deploy 调用链，吞掉会把「实例存活待人工核查」误判成失败/成功。
+                return $startCommand->execute($args, $data);
             }
 
             // 强制重启：保持 Master 运行，通过 IPC 发送 reload 命令，由 Orchestrator 执行维护模式+滚动重载
@@ -71,9 +72,9 @@ class Restart extends CommandAbstract
         // 设置守护进程模式
         $args['d'] = true;
 
-        // 启动
+        // 启动（D-FW-27a：透传退出码，exit 2 degraded 语义不得吞没）
         $startCommand = ObjectManager::getInstance(Start::class);
-        $startCommand->execute($args, $data);
+        return $startCommand->execute($args, $data);
     }
     
     /**

@@ -403,6 +403,16 @@ class Reload extends CommandAbstract
         $refreshBudgetSeconds = 45.0;
         try {
             $service = \Weline\Server\Service\Edge\Nginx\ManagedNginxService::fromEnv();
+            // 2026-11-26 长安汉服事故：worker reload 触发的 nginx refresh 与SSL retirement /
+            // cron 自动续签的 nginx 操作背靠背执行时，60s 内多次 -s reload 把 master 打死。
+            // 框架已经在 ManagedNginxService::reload 内做了 30s 成功 / 60s 失败的去抖，
+            // 这里在调用前先看一眼节流状态——若已经在窗口内，直接跳过，不再加锁和执行体。
+            if ($this->managedNginxRecentlyReloaded($service)) {
+                $this->printer->note(__(
+                    '托管 Nginx 在 30s 内已完成 reload（节流窗口），跳过本次 Edge 配置刷新'
+                ));
+                return;
+            }
             $deadline = self::monotonicSeconds() + $refreshBudgetSeconds;
             $running = $service->runtimeRunningSnapshot($deadline);
             if (!(bool)($running['ok'] ?? false)) {
@@ -432,6 +442,39 @@ class Reload extends CommandAbstract
                 'Worker 已重载，但托管 Nginx 刷新异常：%{1}。请项目经理另批：php bin/w server:nginx:reload',
                 [$e->getMessage()],
             ));
+        }
+    }
+
+    /**
+     * 读取 reload 节流状态：30s 内已成功 reload 过返回 true。
+     * 与 ManagedNginxService::reloadDebounceDecision 同窗口但只看 ok 态——
+     * 失败态让 service 自己 backoff（保持 fail-fast 行为）。
+     */
+    private function managedNginxRecentlyReloaded(
+        \Weline\Server\Service\Edge\Nginx\ManagedNginxService $service,
+    ): bool {
+        try {
+            $file = $service->paths()->lastReloadFile();
+            if (!\is_file($file)) {
+                return false;
+            }
+            $raw = @\file_get_contents($file);
+            if (!\is_string($raw) || $raw === '') {
+                return false;
+            }
+            $state = \json_decode($raw, true);
+            if (!\is_array($state)) {
+                return false;
+            }
+            $lastAt = (int)($state['last_reload_at'] ?? 0);
+            $outcome = (string)($state['outcome'] ?? '');
+            if ($lastAt <= 0 || $outcome !== 'ok') {
+                return false;
+            }
+            $age = \time() - $lastAt;
+            return $age >= 0 && $age < 30;
+        } catch (\Throwable) {
+            return false;
         }
     }
 

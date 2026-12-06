@@ -148,4 +148,43 @@ final class LinuxSystemdAutostartPlannerTest extends TestCase
         $linux = new LinuxSystemdAutostartInstaller(osFamily: 'Linux');
         self::assertSame('skipped', $linux->ensure([], 'default', false)['status']);
     }
+
+    public function testEdgeProbeInjectedWhenAdapterIsNginx(): void
+    {
+        $planner = new LinuxSystemdAutostartPlanner();
+        $base = [
+            'project_root' => '/www/wwwroot/demo',
+            'php_binary' => '/usr/local/bin/php',
+            'run_user' => 'weline',
+            'instance' => 'default',
+            'project_hash' => 'abcdef0123456789',
+            'worker_count' => 2,
+            'worker_memory_limit' => '512M',
+            'php_memory_limit' => '1024M',
+            'use_dispatcher' => true,
+            'cli_memory_flag' => '1024M',
+            'health_port' => 9981,
+        ];
+        $noEdge = $planner->plan($base);
+        self::assertStringNotContainsString('probe_edge', $noEdge['health_script_body']);
+        self::assertStringNotContainsString('restart_edge', $noEdge['health_script_body']);
+
+        $withEdge = $planner->plan($base + [
+            'edge_adapter' => 'nginx',
+            'edge_public_host' => 'www.example.com',
+            'edge_http_port' => 80,
+            'edge_https_port' => 443,
+        ]);
+        // 边缘探针、边缘修复分支与只重启 nginx 的命令都必须出现
+        self::assertStringContainsString('probe_edge', $withEdge['health_script_body']);
+        self::assertStringContainsString('restart_edge', $withEdge['health_script_body']);
+        self::assertStringContainsString('EDGE_HOST=\'www.example.com\'', $withEdge['health_script_body']);
+        self::assertStringContainsString('EDGE_HTTPS_PORT=443', $withEdge['health_script_body']);
+        self::assertStringContainsString('server:nginx:start', $withEdge['health_script_body']);
+        self::assertStringContainsString('--owner=\'default\'', $withEdge['health_script_body']);
+        // healthy() 必须纳入边缘探针（边缘死 = 不健康，否则会漏判）
+        self::assertStringContainsString('edge_listening && probe_edge', $withEdge['health_script_body']);
+        // 边缘参数必须影响指纹，否则同一台机切换 edge_adapter 不会触发重装
+        self::assertNotSame($noEdge['fingerprint'], $withEdge['fingerprint']);
+    }
 }

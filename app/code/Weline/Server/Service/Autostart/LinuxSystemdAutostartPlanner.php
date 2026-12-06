@@ -13,8 +13,11 @@ final class LinuxSystemdAutostartPlanner
      * 生成物语义版本：改脚本/单元内容时必须 +1。
      * 指纹（写进 unit 的 marker）只覆盖输入参数，不含生成物正文，
      * 不加版本号会导致「生成器修好了但生产永远 already_installed」。
+     *
+     * v5：edge_adapter=nginx 时 health 脚本追加边缘探针。nginx 死了只重启 nginx，
+     *     不再让「WLS 活着、nginx 死了」的场景变成 521 长夜（2026-11-26 长安汉服事故）。
      */
-    public const GENERATOR_VERSION = 4;
+    public const GENERATOR_VERSION = 5;
 
     public const MARKER = 'X-Weline-Wls-Autostart';
     public const MARKER_VALUE = '1';
@@ -69,10 +72,17 @@ final class LinuxSystemdAutostartPlanner
                 'health_port must be the resolved WLS listen port (1-65535); refusing to generate a health check for a dead port.'
             );
         }
+        // 边缘（托管 Nginx）探针参数：仅当 edge_adapter=nginx 时有意义。
+        // 缺省不写进 fingerprint——没接边缘的实例不应该因为缺这几个键而变指纹。
+        $edgeAdapter = \strtolower(\trim((string)($spec['edge_adapter'] ?? '')));
+        $edgePublicHost = \trim((string)($spec['edge_public_host'] ?? ''));
+        $edgeHttpPort = (int)($spec['edge_http_port'] ?? 80);
+        $edgeHttpsPort = (int)($spec['edge_https_port'] ?? 443);
+        $edgeEnabled = $edgeAdapter === 'nginx' && $edgePublicHost !== '';
         $unitBasename = 'weline-wls-p' . $shortHash . '-' . $instance;
         $scriptPath = '/usr/local/sbin/' . $unitBasename . '.sh';
         $healthScriptPath = '/usr/local/sbin/' . $unitBasename . '-health.sh';
-        $fingerprint = \hash('sha256', \implode("\n", [
+        $fingerprintInput = [
             $projectRoot,
             $phpBinary,
             $runUser,
@@ -86,7 +96,14 @@ final class LinuxSystemdAutostartPlanner
             $scriptPath,
             $healthScriptPath,
             self::MARKER_VALUE,
-        ]));
+        ];
+        if ($edgeEnabled) {
+            $fingerprintInput[] = 'edge=' . $edgeAdapter;
+            $fingerprintInput[] = 'edge_host=' . $edgePublicHost;
+            $fingerprintInput[] = 'edge_http=' . $edgeHttpPort;
+            $fingerprintInput[] = 'edge_https=' . $edgeHttpsPort;
+        }
+        $fingerprint = \hash('sha256', \implode("\n", $fingerprintInput));
 
         // -n/--no-wait 只属于 server:reload；server:start 传它没有语义（且会误导运维以为已就绪）。
         $startArgs = ['server:start', $instance];
@@ -105,7 +122,20 @@ final class LinuxSystemdAutostartPlanner
             $phpMemoryLimit,
             $startArgs,
         );
-        $healthScriptBody = $this->buildHealthScript($scriptPath, $projectRoot, $healthPort, $unitBasename . '.service');
+        $healthScriptBody = $this->buildHealthScript(
+            $scriptPath,
+            $projectRoot,
+            $healthPort,
+            $unitBasename . '.service',
+            $edgeEnabled ? [
+                'public_host' => $edgePublicHost,
+                'http_port' => $edgeHttpPort,
+                'https_port' => $edgeHttpsPort,
+                'instance' => $instance,
+                'php_binary' => $phpBinary,
+                'run_user' => $runUser,
+            ] : null,
+        );
 
         $serviceBody = <<<UNIT
 [Unit]
@@ -258,11 +288,113 @@ esac
 SH;
     }
 
-    private function buildHealthScript(string $startScriptPath, string $projectRoot, int $healthPort, string $serviceUnit): string
-    {
+    /**
+     * @param array{public_host:string,http_port:int,https_port:int,instance:string,php_binary:string,run_user:string}|null $edge
+     */
+    private function buildHealthScript(
+        string $startScriptPath,
+        string $projectRoot,
+        int $healthPort,
+        string $serviceUnit,
+        ?array $edge = null,
+    ): string {
         $escapedStart = $this->shellSingleQuote($startScriptPath);
         $escapedRoot = $this->shellSingleQuote($projectRoot);
         $escapedServiceUnit = $this->shellSingleQuote($serviceUnit);
+
+        $edgeHealthyFn = '';
+        $edgeHealthyBody = '';
+        $edgeRestartFn = '';
+        $edgeRepairBranch = '';
+        if ($edge !== null) {
+            $escapedEdgeHost = $this->shellSingleQuote($edge['public_host']);
+            $edgeHttpsPort = (int)$edge['https_port'];
+            $escapedInstance = $this->shellSingleQuote($edge['instance']);
+            $escapedPhp = $this->shellSingleQuote($edge['php_binary']);
+            $escapedRunUser = $this->shellSingleQuote((string)$edge['run_user']);
+            $runUserRaw = (string)$edge['run_user'];
+            $edgeHealthyFn = <<<SH
+
+# --- 边缘（托管 Nginx）探针 -------------------------------------------------
+# WLS 活着不代表公网通：nginx master 死了 WLS 还在 200，但 Cloudflare 回源 521。
+# 2026-11-26 长安汉服事故：旧脚本只探 PROBE_PORT，nginx 死了数小时无人察觉。
+EDGE_HOST={$escapedEdgeHost}
+EDGE_HTTPS_PORT={$edgeHttpsPort}
+
+probe_edge() {
+  # 边缘探针：hit-or-miss 都行，只看 nginx 是否回了 HTTP 状态码。
+  # 000=连接失败/超时；其他 4xx/5xx 都说明 nginx 还在监听并应答。
+  local code
+  code="\$(curl -sk -o /dev/null --max-time 6 -A "\$UA" \\
+    -H "Host: \${EDGE_HOST}" \\
+    -w "%{http_code}" \\
+    "https://127.0.0.1:\${EDGE_HTTPS_PORT}/" 2>/dev/null || echo 000)"
+  case "\$code" in
+    000|"") return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+edge_listening() {
+  port_listening "\$EDGE_HTTPS_PORT"
+}
+SH;
+            $edgeHealthyBody = <<<'SH'
+
+healthy() {
+  port_listening "$PROBE_PORT" || { log "missing :$PROBE_PORT"; return 1; }
+  pgrep -f "weline-wls-master-" >/dev/null 2>&1 || { log "master not running"; return 1; }
+  probe_worker || return 1
+  # 有边缘时必须同时健康；边缘死了走 restart_edge 分支，不再当作全实例故障。
+  edge_listening && probe_edge
+}
+SH;
+            $edgeRestartFn = <<<SH
+
+# 只重启边缘 nginx：WLS 还在跑就别动它，避免整站分钟级断流。
+restart_edge() {
+  log "edge unhealthy; restarting managed nginx only (upstream=:\${PROBE_PORT})"
+  # 与 wls 主启动脚本同一 idiom：runuser + 位置参数 + 内层 bash -c
+  # HOME 必须显式给，否则 server:nginx:start 会在 root 的家目录找配置（2026-11-27 实测）。
+  runuser -u {$escapedRunUser} -- /bin/bash -c 'cd "\$0" && HOME="/home/{$runUserRaw}" exec "\$@"' \\
+    {$escapedRoot} \\
+    {$escapedPhp} -d memory_limit=512M bin/w server:nginx:start \\
+    --upstream=\${PROBE_PORT} --owner={$escapedInstance} </dev/null >>"\$LOG" 2>&1
+}
+SH;
+            $edgeRepairBranch = <<<'SH'
+
+# 分层修复：WLS 健康但边缘死了，只重启 nginx；不动 WLS。
+if port_listening "$PROBE_PORT" && probe_worker; then
+  if ! edge_listening || ! probe_edge; then
+    edge_now="$(date +%s)"
+    if [[ -f "$COOLDOWN" ]]; then
+      edge_last="$(cat "$COOLDOWN" 2>/dev/null || echo 0)"
+      case "$edge_last" in ""|*[!0-9]*) edge_last=0 ;; esac
+      if [[ $((edge_now - edge_last)) -lt "$COOLDOWN_SEC" ]]; then
+        log "edge unhealthy; heal cooldown remaining $((COOLDOWN_SEC - (edge_now - edge_last)))s"
+        exit 0
+      fi
+    fi
+    printf "%s" "$edge_now" > "$COOLDOWN"
+    restart_edge
+    exit 0
+  fi
+fi
+SH;
+        }
+
+        // 当没接边缘时，保持原有 healthy() 定义。
+        if ($edge === null) {
+            $edgeHealthyBody = <<<'SH'
+
+healthy() {
+  port_listening "$PROBE_PORT" || { log "missing :$PROBE_PORT"; return 1; }
+  pgrep -f "weline-wls-master-" >/dev/null 2>&1 || { log "master not running"; return 1; }
+  probe_worker
+}
+SH;
+        }
 
         return <<<SH
 #!/usr/bin/env bash
@@ -317,16 +449,14 @@ probe_worker() {
   esac
   return 1
 }
-
-healthy() {
-  port_listening "\$PROBE_PORT" || { log "missing :\$PROBE_PORT"; return 1; }
-  pgrep -f "weline-wls-master-" >/dev/null 2>&1 || { log "master not running"; return 1; }
-  probe_worker
-}
+{$edgeHealthyFn}
+{$edgeHealthyBody}
+{$edgeRestartFn}
 
 if healthy; then
   exit 0
 fi
+{$edgeRepairBranch}
 
 now="\$(date +%s)"
 if [[ -f "\$COOLDOWN" ]]; then

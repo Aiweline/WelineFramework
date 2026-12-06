@@ -322,6 +322,7 @@ class ServiceOrchestrator
     private float $lastMemoryPressureExitAt = 0.0;
     private float $memoryPressureShrinkFenceUntil = 0.0;
     private float $lastMemoryPressureTickAt = 0.0;
+    private float $lastTelemetryFlushAt = 0.0;
     private float $lastCapacityAdviseTickAt = 0.0;
     private float $lastCapacityScaleUpAt = 0.0;
     private float $capacityIdleSince = 0.0;
@@ -383,6 +384,15 @@ class ServiceOrchestrator
      * @var array<string, mixed>|null
      */
     private ?array $lastControlOperationResult = null;
+
+    /**
+     * Recent terminal control results keyed by operation id（cap 保留最近 10 条）。
+     * 仅记 last 单槽时，并发/背靠背操作互相覆盖——预铸 operation_id 的调用方
+     * 轮询自己的编号可能永远等不到（系统性假失败复发），故按号留痕。
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private array $recentTerminalControlOperations = [];
 
     private int $nextControlOperationId = 1;
 
@@ -1174,8 +1184,15 @@ class ServiceOrchestrator
      */
     private function queueControlOperation(string $action, array $msg, int $clientId): array
     {
+        // D-FW-18 同款完成态协议：调用方预铸的 operation_id 随帧下发则采纳，
+        // 使 accept-ack 超时回退（write_timeout_fallback）时调用方仍持有正确轮询句柄；
+        // 未携带时回落本地自增编号（旧调用方兼容）。
+        $callerOperationId = \trim((string)($msg['operation_id'] ?? ''));
+        $operationId = $callerOperationId !== '' && \strlen($callerOperationId) <= 128
+            ? $callerOperationId
+            : 'ctrl_op_' . $this->nextControlOperationId++;
         $operation = [
-            'id' => 'ctrl_op_' . $this->nextControlOperationId++,
+            'id' => $operationId,
             'action' => $action,
             'clientId' => $clientId,
             'payload' => $msg,
@@ -1191,6 +1208,25 @@ class ServiceOrchestrator
         );
 
         return $operation;
+    }
+
+    /**
+     * 记录控制操作终态：last 单槽（兼容旧消费者）+ recent 按号留痕（预铸 operation_id 轮询闭环）。
+     *
+     * @param array<string, mixed> $terminal 终态快照（须含 id）
+     */
+    private function recordTerminalControlOperation(array $terminal): void
+    {
+        $this->lastControlOperationResult = $terminal;
+        $operationId = \trim((string)($terminal['id'] ?? ''));
+        if ($operationId === '') {
+            return;
+        }
+        $this->recentTerminalControlOperations[$operationId] = $terminal;
+        // FIFO cap 10：超出即逐出最老条目，内存无界增长防线
+        while (\count($this->recentTerminalControlOperations) > 10) {
+            \array_shift($this->recentTerminalControlOperations);
+        }
     }
 
     /**
@@ -1924,7 +1960,7 @@ class ServiceOrchestrator
                     $state = $terminalSuccess
                         ? self::CONTROL_OPERATION_STATE_COMPLETED
                         : self::CONTROL_OPERATION_STATE_FAILED;
-                    $this->lastControlOperationResult = [
+                    $this->recordTerminalControlOperation([
                         'id' => $operation['id'],
                         'action' => $operation['action'],
                         'state' => $state,
@@ -1934,7 +1970,7 @@ class ServiceOrchestrator
                             : ($terminalSuccess ? 'Control operation completed' : 'Control operation failed'),
                         'data' => [],
                         'finished_at' => self::diagnosticWallSeconds(),
-                    ];
+                    ]);
                 }
                 $this->activeControlOperation = null;
             }
@@ -8098,6 +8134,15 @@ class ServiceOrchestrator
         $this->releaseSupplementalGatewayLeases();
         $this->releasePublicEdgeLease();
         $this->releaseGatewayInitialBackendLease();
+        // BUG-182（2026-12-01）：关停前尽力排空遥测缓冲——buckets 纯内存态，
+        // 进程退出即整批湮灭。best-effort：失败不影响关停流程。
+        try {
+            $flushed = $this->getMetricsAggregator()->flushDueBuckets(true);
+            if (($flushed['flushed'] ?? 0) > 0) {
+                WlsLogger::info_('[Orchestrator] telemetry drained on shutdown: flushed=' . (int)$flushed['flushed']);
+            }
+        } catch (\Throwable) {
+        }
         $this->running = false;
         $this->cancelMainLoopTasksForMasterExit();
         $this->cleanupMasterPidIndex();
@@ -9912,6 +9957,19 @@ class ServiceOrchestrator
             return;
         }
 
+        // BUG-80：算子显式重载是被隔离辅助槽位的恢复通道。无论走 immediate 还是
+        // graceful，滚动重启都会拆旧代、拉新进程——隔离围栏若不清除，新实例 READY 后
+        // 槽位仍被 isRecoverySlotQuarantined 永久封杀（连恢复性复活都被拒）。
+        foreach ($instances as $quarantinedInstance) {
+            $quarantineKey = $role . ':' . $quarantinedInstance->instanceId;
+            if (isset($this->recoveryQuarantine[$quarantineKey])) {
+                unset($this->recoveryQuarantine[$quarantineKey]);
+                WlsLogger::warning_(
+                    "[Orchestrator] {$role}#{$quarantinedInstance->instanceId} 隔离随显式重载解除（算子恢复通道）"
+                );
+            }
+        }
+
         if ($role === ControlMessage::ROLE_WORKER
             && !$this->ensureSharedStateRuntimeForWorkers('reload worker')) {
             $this->failWorkerBatchNotify(
@@ -10009,10 +10067,15 @@ class ServiceOrchestrator
             return;
         }
 
-        $configuredRoles = $this->context?->getConfig('wls.orchestrator.reload_roles', ['worker']);
-        $reloadRoles = \is_array($configuredRoles) ? $configuredRoles : ['worker'];
+        // BUG-80：runtime_watchdog 必须在 reload 角色清单内。此前默认只有 worker，
+        // 导致：1) watchdog 代码更新只能整组重启生效；2) 被隔离的 watchdog 无任何
+        // 算子级恢复路径（reload 不碰它、quarantine 只有 master 启动/整组重启才清）。
+        // 排水语义已支持（watchdog 监督状态全在共享存储，DRAIN 即交棒秒回）。
+        // 顺序：watchdog 先于 worker 重载，把 runner 监督空窗压到最短。
+        $configuredRoles = $this->context?->getConfig('wls.orchestrator.reload_roles', ['runtime_watchdog', 'worker']);
+        $reloadRoles = \is_array($configuredRoles) ? $configuredRoles : ['runtime_watchdog', 'worker'];
         if (empty($reloadRoles)) {
-            $reloadRoles = ['worker'];
+            $reloadRoles = ['runtime_watchdog', 'worker'];
         }
         if (\in_array(ControlMessage::ROLE_WORKER, $reloadRoles, true)
             && $this->registry->getInstancesByRole(ControlMessage::ROLE_GATEWAY_BACKEND) !== []
@@ -14294,6 +14357,38 @@ class ServiceOrchestrator
                 }
             }
 
+            // BUG-182（2026-12-01）：遥测落库链重连。record() 内联 flush 被摘
+            // （防堵 IPC 热路径）后无人接班——flushDueBuckets 生产零调用，
+            // buckets 只进不出，内存压力清理只好整批丢弃（实证 2 天 740 次
+            // 紧急清理+流量表零行+监控历史永空）。此处按聚合器自身的
+            // FLUSH_INTERVAL_SECONDS 节奏挂 fiber 任务补齐消费侧。
+            if ($this->startupAcceptanceComplete
+                && ($now - $this->lastTelemetryFlushAt) >= 30.0
+                && !$this->hasMainLoopTask('periodic:telemetry_flush')
+            ) {
+                $this->lastTelemetryFlushAt = $now;
+                if ($this->scheduleMainLoopTask('periodic:telemetry_flush', 'telemetry_flush', function (): void {
+                    try {
+                        $flushResult = $this->getMetricsAggregator()->flushDueBuckets();
+                        // BUG-182 观察账（节流：仅在有实际动作或异常时记）：
+                        // flushed>0 证明落库链活着；retry 积压证明消费侧故障需要可见。
+                        $flushed = (int)($flushResult['flushed'] ?? 0);
+                        $retryQueued = (int)($flushResult['retry_queued'] ?? 0);
+                        if ($flushed > 0 || $retryQueued > 0) {
+                            \error_log('[TelemetryFlush] flushed=' . $flushed . ' retry_queued=' . $retryQueued);
+                        }
+                    } catch (\Throwable $e) {
+                        WlsLogger::error_(
+                            '[Orchestrator][TelemetryFlush] tick failed: '
+                            . $e::class . ': ' . $e->getMessage()
+                            . ' @' . $e->getFile() . ':' . $e->getLine()
+                        );
+                    }
+                })) {
+                    continue;
+                }
+            }
+
             $this->releaseMasterLoopEphemeralState();
         }
 
@@ -16069,6 +16164,17 @@ class ServiceOrchestrator
                 && ($this->controlServer === null
                     || $this->controlServer->clientExists($oldInstance->ipcClientId))
             ) {
+                // BUG-80：进程从未死亡、grace 内重连 READY —— 没有发生真实重启。
+                // 排队时预记的 restart 计数必须退还，否则同一健康进程每经历一次
+                // 无害 IPC flap 就永久消耗一格预算，10 次 flap 后被错误隔离杀死
+                //（runtime_watchdog 实证：pid 不变秒级重连 10 次 → ipc_disconnect:max_restarts 隔离）。
+                if (!empty($entry['count_failure']) && $oldInstance->restarts > 0) {
+                    $oldInstance->restarts--;
+                    $this->registry->updateInstance($oldInstance);
+                    WlsLogger::info_(
+                        "[Orchestrator] {$entry['role']}#{$entry['instanceId']} 重连就绪未发生重启，退还 restart 计数（现为 {$oldInstance->restarts}）"
+                    );
+                }
                 WlsLogger::info_("[Orchestrator] {$entry['role']}#{$entry['instanceId']} 已恢复 READY，取消待执行复活");
                 unset($this->resurrectQueue[$key]);
                 continue;
@@ -16586,6 +16692,9 @@ class ServiceOrchestrator
             'generation' => $this->getInstanceGeneration($instance),
             'port' => $port,
             'infraRetryBudget' => $this->infraServiceResurrectAttempts,
+            // BUG-80：infra 入口 restarts++ 同样是排队预记，重连取消复活时
+            // 由 processResurrectQueue cancel-at-READY 分支凭此标志退还。
+            'count_failure' => true,
             'fence_attempts' => 0,
             'max_fence_attempts' => \max(1, $this->infraServiceResurrectAttempts),
             'launch_attempts' => 0,
@@ -16819,6 +16928,8 @@ class ServiceOrchestrator
                     'client_id' => (int)$operation['clientId'],
                 ], $this->pendingControlOperations),
                 'last' => $this->lastControlOperationResult,
+                // 预铸 operation_id 轮询闭环（D-FW-18 范式）：并发/背靠背操作不互覆。
+                'recent' => $this->recentTerminalControlOperations,
             ],
             'cache_namespace_operation' => $this->namespaceInvalidationOperations->snapshot(),
             'services' => $this->registry->getStatusSnapshot(),
@@ -18867,9 +18978,20 @@ class ServiceOrchestrator
         // A worker reports READY only after its local warmup gate has completed.
         // In strict mode the public endpoint is not marked running until every
         // planned business worker has crossed that gate.
+        //
+        // D-FW-27c（方案甲，2026-12-06 速批裁决）：startup acceptance 已通过即
+        // 继承其判定快照——acceptance 本身就是「计划内 worker 全部 READY 且
+        // （dispatcher 模式）已入池确认」的 serving 权威判定；running 翻牌叠加
+        // 更严的 dispatcher_pool_confirmed_at 重判属于设计冗余：换代 worker 的
+        // confirmed meta 随代际重置，ack 窗口（秒级~分钟级）与 ratchet 搅动周期
+        // （20-30s）同量级重叠时，running 翻牌被永久饥饿——W34/v21/deploy90
+        // 三事故中健康实例因此被 CLI 超时误杀。换代 worker 未入池期间由
+        // dispatcher 路由表自然剔除，serving 正确性不依赖本翻牌口径。
         $workerInstances = $this->registry->getInstancesByRole(ControlMessage::ROLE_WORKER);
         $requiredWorkerReady = $this->resolveRequiredWorkerReadyCount(\count($workerInstances));
-        if ($workerInstances !== [] && $this->countRoleStartupReadyInstances(ControlMessage::ROLE_WORKER) < $requiredWorkerReady) {
+        if (!$this->startupAcceptanceComplete
+            && $workerInstances !== []
+            && $this->countRoleStartupReadyInstances(ControlMessage::ROLE_WORKER) < $requiredWorkerReady) {
             return;
         }
 
@@ -29959,7 +30081,7 @@ class ServiceOrchestrator
             'operation_id' => $operation['id'],
             'state' => $state,
         ]);
-        $this->lastControlOperationResult = [
+        $this->recordTerminalControlOperation([
             'id' => $operation['id'],
             'action' => $operation['action'],
             'state' => $state,
@@ -29967,7 +30089,7 @@ class ServiceOrchestrator
             'message' => $message,
             'data' => $data,
             'finished_at' => self::diagnosticWallSeconds(),
-        ];
+        ]);
 
         $this->controlServer?->sendTo(
             $operation['clientId'],
@@ -30001,7 +30123,7 @@ class ServiceOrchestrator
             'operation_id' => $operation['id'],
             'state' => $state,
         ]);
-        $this->lastControlOperationResult = [
+        $this->recordTerminalControlOperation([
             'id' => $operation['id'],
             'action' => $operation['action'],
             'state' => $state,
@@ -30009,7 +30131,7 @@ class ServiceOrchestrator
             'message' => $success ? 'Cache clear completed' : 'Cache clear failed',
             'data' => $data,
             'finished_at' => self::diagnosticWallSeconds(),
-        ];
+        ]);
         $this->controlServer?->sendTo(
             $operation['clientId'],
             ControlMessage::commandResult(
@@ -30069,18 +30191,37 @@ class ServiceOrchestrator
         if ($instance->pid > 0) {
             $pids[] = $instance->pid;
         }
+        $probedAny = false;
+        $anyUnknown = false;
         foreach (\array_values(\array_unique(\array_map('intval', $pids))) as $pid) {
             if ($pid <= 0) {
                 continue;
             }
-            if (Processer::probeProcessState($pid, true)
-                !== Processer::PROCESS_STATE_EXITED
-            ) {
-                // Unknown is intentionally included.  Preflight must either
-                // prove the exact managed identity or fail-stop the slot; it
-                // may never disappear from the transaction as "not live".
+            $probedAny = true;
+            $probeState = Processer::probeProcessState($pid, true);
+            if ($probeState === Processer::PROCESS_STATE_RUNNING) {
                 return true;
             }
+            if ($probeState !== Processer::PROCESS_STATE_EXITED) {
+                // Unknown is intentionally fail-closed.  Preflight must either
+                // prove the exact managed identity or fail-stop the slot; it
+                // may never disappear from the transaction as "not live".
+                $anyUnknown = true;
+            }
+        }
+        if ($anyUnknown) {
+            return true;
+        }
+        if ($probedAny) {
+            // Every tracked PID is verifiably EXITED — authoritative death.  The
+            // port check below must not resurrect such a record: pool workers
+            // share a master-owned listener socket that stays in use as long as
+            // ANY pool member lives, so the shared-listener shortcut would
+            // otherwise pin a dead stopping instance into the TLS population
+            // forever (2026-11-27 playinginchina orchestrator jam: ghost
+            // stopping record → tls_worker_process_identity_unverified →
+            // infinite retryable defer).
+            return false;
         }
 
         $port = (int)($instance->port ?? 0);
@@ -32593,7 +32734,7 @@ class ServiceOrchestrator
         $message = $success
             ? 'SSL certificate reload completed'
             : 'SSL certificate reload failed';
-        $this->lastControlOperationResult = [
+        $this->recordTerminalControlOperation([
             'id' => $operation['id'],
             'action' => $operation['action'],
             'state' => $state,
@@ -32601,7 +32742,7 @@ class ServiceOrchestrator
             'message' => $message,
             'data' => $data,
             'finished_at' => self::diagnosticWallSeconds(),
-        ];
+        ]);
         $this->controlServer?->sendTo(
             $operation['clientId'],
             ControlMessage::commandResult(
@@ -32642,7 +32783,7 @@ class ServiceOrchestrator
         $message = $success
             ? 'TLS serving quarantine completed with zero live participants'
             : 'TLS serving quarantine could not prove zero live participants';
-        $this->lastControlOperationResult = [
+        $this->recordTerminalControlOperation([
             'id' => $operation['id'],
             'action' => $operation['action'],
             'state' => $state,
@@ -32650,7 +32791,7 @@ class ServiceOrchestrator
             'message' => $message,
             'data' => $data,
             'finished_at' => self::diagnosticWallSeconds(),
-        ];
+        ]);
         $this->controlServer?->sendTo(
             $operation['clientId'],
             ControlMessage::commandResult(

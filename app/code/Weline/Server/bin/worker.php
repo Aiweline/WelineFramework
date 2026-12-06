@@ -3022,10 +3022,19 @@ while (true) {
                 // 避免热重载窗口内新旧 Worker 连接数叠加。
                 if (\class_exists(\Weline\Framework\Database\Connection\Pool\ConnectionPool::class)) {
                     try {
-                        // ERROR 级：实例 INFO 文件日志可能关闭（fileEnabled=false 时只有 >=ERROR 落盘），
-                        // 这行是「drain 真的关池」唯一可被外部取证的生命周期证据。
-                        WlsLogger::error_('[ConnectionPool] drain metrics worker=' . $workerId . ' '
-                            . \json_encode(\Weline\Framework\Database\Connection\Pool\ConnectionPool::getMetrics(), JSON_UNESCAPED_SLASHES));
+                        // BUG-87 定论：健康排水的 pool 计数是性能遥测，恒归 INFO。
+                        // verbose 关（fileEnabled=false）时 INFO 在 WlsLogger 早期返回、
+                        // 零输出零成本——这是正确行为：drain 生命周期的外部取证已由
+                        // IPC drainReport（master last_drain_report meta）与
+                        // traceStartup child_exit_reason 持久行覆盖，真故障信号是
+                        // closePool 失败的 WARNING。ERROR 冒充数据只会以 355 行/天
+                        // 淹没 error-*.log 里的真错误。遥测并入 IPC drainReport 的
+                        // 架构方向已否决：validateDataPlaneDrainReport 严格校验顶层键
+                        // 与 observed 精确键集，滚动重载窗口内新 worker 向旧 master
+                        // 发扩展 schema 会被拒收 draining_complete（reload 卡死回归）。
+                        $drainMetricsLine = '[ConnectionPool] drain metrics worker=' . $workerId . ' '
+                            . \json_encode(\Weline\Framework\Database\Connection\Pool\ConnectionPool::getMetrics(), JSON_UNESCAPED_SLASHES);
+                        WlsLogger::info_($drainMetricsLine);
                         \Weline\Framework\Database\Connection\Pool\ConnectionPool::closePool();
                     } catch (\Throwable $e) {
                         WlsLogger::warning_('[ConnectionPool] drain closePool failed: ' . $e->getMessage());
@@ -6298,7 +6307,8 @@ function sendResponseAndCleanup(
         // Advertise retirement before the first byte is written. The normal
         // HTTP peer-close handshake below then leaves Nginx/client time to
         // observe this header and acknowledge it with FIN.
-        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response);
+        $oomDiagRequestLine = \preg_match('/^([^\r\n]+)/', (string)$rawRequest, $oomDiagM) ? (string)$oomDiagM[1] : '';
+        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine);
         $keepAlive = false;
         $responseLenPre = \strlen($response);
     }
@@ -6310,7 +6320,8 @@ function sendResponseAndCleanup(
         $bufferedBytesBeforeWrite
     );
     if ($forceCloseAfterResponse && !$isSseMode && !$isWebSocketMode) {
-        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response);
+        $oomDiagRequestLine = \preg_match('/^([^\r\n]+)/', (string)$rawRequest, $oomDiagM) ? (string)$oomDiagM[1] : '';
+        $response = \Weline\Server\Service\WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine);
     }
 
     $responseFullyWritten = false;

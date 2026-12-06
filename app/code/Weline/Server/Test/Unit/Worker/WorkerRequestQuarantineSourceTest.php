@@ -17,7 +17,7 @@ final class WorkerRequestQuarantineSourceTest extends TestCase
         self::assertStringContainsString("'request_quarantine:worker='", $source);
         self::assertStringContainsString('zend_mm_ratchet:worker=', $source);
         self::assertStringContainsString('will retire after in-flight drain', $source);
-        self::assertStringContainsString('WorkerResponseMemoryGuard::forceConnectionCloseHeader($response)', $source);
+        self::assertStringContainsString('WorkerResponseMemoryGuard::forceConnectionCloseHeader($response, $oomDiagRequestLine)', $source);
         self::assertStringContainsString('WorkerResponseMemoryGuard::shouldAwaitPeerCloseAfterDrainResponse(', $source);
     }
 

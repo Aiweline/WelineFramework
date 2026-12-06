@@ -10,8 +10,9 @@ use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Framework\Service\Runtime\ResumableTaskWatchdogHeartbeat;
 use Weline\Server\IPC\ChildControl\ChildMasterGuard;
 use Weline\Server\IPC\ChildControl\ChildProcessIdentity;
-use Weline\Server\IPC\ChildControl\Handler\RedirectControlHandler;
+use Weline\Server\IPC\ChildControl\RoleControlHandlerInterface;
 use Weline\Server\IPC\ChildControl\SubprocessControlKernel;
+use Weline\Server\IPC\ControlMessage;
 use Weline\Server\Log\WlsLogger;
 use Weline\Server\Runtime\Resumable\RuntimeTaskWatchdog;
 use Weline\Server\Service\MasterLeaseManager;
@@ -24,6 +25,10 @@ final class Watch extends CommandAbstract
     /** Empty-candidate idle backoff upper bound (lease safety; R3 stretch). */
     private const IDLE_TICK_MAX_MILLISECONDS = 60_000;
     private const SHUTDOWN_DRAIN_SECONDS = 30;
+    /** 心跳间隔：必须显著小于 ResumableTaskWatchdogHeartbeat::MAX_AGE_SECONDS(5s)。 */
+    private const HEARTBEAT_INTERVAL_SECONDS = 2.0;
+    /** IPC 服务切片上限：断开检测/重连/SHUTDOWN 响应的最坏延迟。 */
+    private const IPC_SERVICE_SLICE_MILLISECONDS = 500;
 
     public function __construct(
         private readonly RuntimeTaskWatchdog $watchdog,
@@ -52,6 +57,19 @@ final class Watch extends CommandAbstract
         $this->registerSignalHandlers($shutdown);
         [$kernel, $masterGuard] = $this->connectToWlsMaster($args, $shutdown);
 
+        // BUG-80 三件死症同源于「整个循环按 tick 退避节奏睡眠」：
+        // 1) IPC 最长 60s 不服务——断开检测/重连/SHUTDOWN 命令全部被睡眠吞掉，
+        //    flap 被放大成复活记账（master 侧隔离的养料）；
+        // 2) 心跳文件新鲜度契约是 5s（ResumableTaskWatchdogHeartbeat::MAX_AGE_SECONDS），
+        //    而退避到 60s 时心跳 55/60 时间过期——空闲期 detached 任务 start
+        //    大概率被判「Watchdog is not active」拒绝；
+        // 3) 重载期 SHUTDOWN 响应最长延迟 60s，drain 窗口与 Master 等待错位。
+        // 修复：三类节奏解耦——IPC 每个小切片都服务、心跳固定 2s、
+        // 仅 watchdog tick（昂贵的 DB 扫描）保留指数退避。
+        $nowMono = self::monotonicSeconds();
+        $nextTickAt = $nowMono;
+        $nextBeatAt = $nowMono;
+
         try {
             while (true) {
                 if ($kernel !== null) {
@@ -69,30 +87,46 @@ final class Watch extends CommandAbstract
                     $drainStartedAt = self::monotonicSeconds();
                 }
 
-                $this->heartbeat->beat($ownerId, $instanceName);
-                try {
-                    $report = $this->watchdog->tick();
-                    if ($report->inspected > 0) {
-                        $idleDelayMs = self::TICK_MILLISECONDS;
-                    } else {
-                        $idleDelayMs = min(
-                            self::IDLE_TICK_MAX_MILLISECONDS,
-                            max(self::TICK_MILLISECONDS, $idleDelayMs * 2),
+                $nowMono = self::monotonicSeconds();
+                if ($nowMono >= $nextBeatAt) {
+                    $this->heartbeat->beat($ownerId, $instanceName);
+                    $nextBeatAt = $nowMono + self::HEARTBEAT_INTERVAL_SECONDS;
+                }
+
+                if ($nowMono >= $nextTickAt) {
+                    try {
+                        $report = $this->watchdog->tick();
+                        if ($report->inspected > 0) {
+                            $idleDelayMs = self::TICK_MILLISECONDS;
+                        } else {
+                            $idleDelayMs = min(
+                                self::IDLE_TICK_MAX_MILLISECONDS,
+                                max(self::TICK_MILLISECONDS, $idleDelayMs * 2),
+                            );
+                        }
+                    } catch (\Throwable $throwable) {
+                        WlsLogger::error_(
+                            'Runtime Watchdog tick failed: '
+                            . mb_substr($throwable->getMessage(), 0, 512)
                         );
+                        $idleDelayMs = self::TICK_MILLISECONDS;
                     }
-                } catch (\Throwable $throwable) {
-                    WlsLogger::error_(
-                        'Runtime Watchdog tick failed: '
-                        . mb_substr($throwable->getMessage(), 0, 512)
-                    );
-                    $idleDelayMs = self::TICK_MILLISECONDS;
+                    $nextTickAt = self::monotonicSeconds() + ($idleDelayMs / 1000);
                 }
 
                 if ($drainStartedAt !== null
                     && self::monotonicSeconds() >= $drainStartedAt + self::SHUTDOWN_DRAIN_SECONDS) {
                     return;
                 }
-                SchedulerSystem::yieldDelay($idleDelayMs);
+
+                // 小切片睡眠：下一次心跳/tick 到期即醒，且不超过 IPC 服务间隔上限。
+                $nowMono = self::monotonicSeconds();
+                $sleepMs = min(
+                    self::IPC_SERVICE_SLICE_MILLISECONDS,
+                    max(1, (int)\ceil(($nextBeatAt - $nowMono) * 1000)),
+                    max(1, (int)\ceil(($nextTickAt - $nowMono) * 1000)),
+                );
+                SchedulerSystem::yieldDelay($sleepMs);
             }
         } finally {
             // Avoid a close-triggered reconnect while this command is exiting.
@@ -193,11 +227,41 @@ final class Watch extends CommandAbstract
             epoch: $epoch,
             launchId: $launchId,
         );
-        $handler = new RedirectControlHandler(static function (bool $requested) use (&$shutdown): void {
-            if ($requested) {
-                $shutdown = true;
+        // DRAIN 语义（BUG-80）：监督状态全在共享存储（DB/事件账本），排水即
+        // 立即交棒——直接回报 DRAINING_COMPLETE，新代 watchdog 接管后监督无缝。
+        // 此前沿用 RedirectControlHandler 不认识 DRAIN，Master 排水等待必然超时，
+        // watchdog 永远无法纳入 reload 角色清单（代码更新只能整组重启）。
+        $drainingReplied = false;
+        $handler = new class($shutdown, $drainingReplied) implements RoleControlHandlerInterface {
+            public function __construct(
+                private bool &$shutdown,
+                private bool &$drainingReplied,
+            ) {
             }
-        });
+
+            public function onMessage(array $message, SubprocessControlKernel $kernel): void
+            {
+                $type = (string)($message['type'] ?? '');
+                if ($type === ControlMessage::TYPE_SHUTDOWN) {
+                    $this->shutdown = true;
+                    return;
+                }
+                if ($type === ControlMessage::TYPE_DRAIN && !$this->drainingReplied) {
+                    $this->drainingReplied = true;
+                    $kernel->sendDrainingComplete('watchdog_supervision_handoff');
+                }
+            }
+
+            public function onDisconnect(bool $receivedShutdown, SubprocessControlKernel $kernel): void
+            {
+                if ($receivedShutdown) {
+                    WlsLogger::info_('Master 连接断开（已收到 shutdown，不复活）');
+                    return;
+                }
+                WlsLogger::warning_('Master 连接意外断开，控制面已收口，不执行子进程复活。');
+                $kernel->reconnect();
+            }
+        };
         $kernel = new SubprocessControlKernel(
             identity: $identity,
             handler: $handler,

@@ -152,9 +152,6 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
 
     private bool $processL1HydrateCompletedOnce = false;
 
-    /** True after at least one bag Provider peeked Shared into Process L1. */
-    private bool $processL1BagsPeekedOnce = false;
-
     private float $processL1HydrateNextAt = 0.0;
 
     /**
@@ -163,6 +160,8 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
      * growing incident; a changing fingerprint is always logged.
      */
     private string $processL1HydrateLoggedFingerprint = '';
+    /** done 心跳节流时间戳（BUG-250：稳态成功 600s 至多记一条，防 64% 日志核爆） */
+    private float $processL1HydrateDoneLoggedAt = 0.0;
 
     /** Candidate identity only: canonical publish enqueues no HTML/context or RPC. */
     private static array $homepagePublicationProofCandidate = [];
@@ -271,7 +270,23 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
         }
         // Relocatable pub/var/media before App::init (Env must not load against BP-hardcoded roots).
         \Weline\Framework\App\DirectoryList::defineBootstrapConstants(BP);
-        
+
+        // BUG-363：WLS worker 进程时区钉死——worker 不经过 app/bootstrap.php
+        //（bin/w/pub/index.php 才加载），BUG-361 的 applyProcessTimezone 只覆盖
+        // CLI/cron/FPM。结果：web worker 写库时间（runtime lease/session 等）
+        // 恒在 UTC 轴，而 CLI watchdog/cron 在 CST 轴——CST 数值恒比 UTC 快 8h，
+        // watchdog 用字符串比较 expires_at > now 时任何 UTC lease 都「即刻过期」，
+        // 所有浏览器启动的 runtime task（聊天回合/flow 运行）在一轮 watchdog
+        // tick 内即被 client_lease_expired 协作绞杀（sess2741 实证 50s 死刑，
+        // failover 半途被杀，用户看到状态行冻结无从知情）。fork 继承 master 的
+        // 冻结轴更要命：master 不换代，worker 重启再多也是 UTC。
+        // 幂等且 per-PID 门卫之上，与 bootstrap.php 同源同优先级。
+        try {
+            \Weline\Framework\DateTime\Timezone::applyProcessTimezone();
+        } catch (\Throwable) {
+            // 时区解析失败绝不阻断 worker 引导——保持继承时区继续。
+        }
+
         // 初始化框架核心
         App::init();
         SchedulerSystem::yield();
@@ -1382,9 +1397,11 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
         if (!$this->processL1HydrateCompletedOnce) {
             return true;
         }
-        // Retry while homepage deferred and/or chrome bags still Shared-miss (wait Layer A).
+        // Retry only while homepage deferred. bag 预取已永久停用（BUG-259）：
+        // 终结门槛不得再等 processL1BagsPeekedOnce——它永不置 true，
+        // 旧逻辑会让已完成的水化轮无限重排。
         $homepageHit = (bool)($this->readyGateHomepageFpcProof['hit'] ?? false);
-        if ($homepageHit && $this->processL1BagsPeekedOnce) {
+        if ($homepageHit) {
             return false;
         }
         $now = \microtime(true);
@@ -1463,21 +1480,20 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
             $bagsPeeked = 0;
             $bags = [];
             $bagErrors = [];
-            if (!$homepageOk && $bagsPeeked === 0) {
+            if (!$homepageOk) {
                 StorefrontProcessL1HydrateCoordinator::deferRetry(8.0);
                 $this->processL1HydrateNextAt = \microtime(true) + 8.0;
-            } elseif ($homepageOk && $bagsPeeked === 0) {
-                // Homepage adopted; keep idle retry until Layer A fills chrome Shared.
-                // 同因持续失败（bag_errors 指纹不变）时指数退避，避免无限期每 30s 重算重读；
-                // 指纹一变（Layer A 补齐/错误种类变化）立刻回到 30s，非 owner Worker 不迟滞。
-                $failureFingerprint = $bagErrors === []
-                    ? ''
-                    : \hash('sha256', $reason . "\0" . \implode("\0", $bagErrors));
-                $retrySeconds = StorefrontProcessL1HydrateCoordinator::observeFailure($failureFingerprint, 30.0);
-                $this->processL1HydrateNextAt = \microtime(true) + $retrySeconds;
             } else {
+                // BUG-259：homepage 命中即水化任务完成，必须终止重试循环。
+                // bag 预取已永久停用（上方 bagsPeeked 恒置 0），旧分支却把
+                // 「homepageOk && bagsPeeked===0」当作任务未完成，observeFailure('')
+                // 对空指纹恒返回基础 30s —— 于是 worker 稳态下每 30s 一轮
+                // homepage 预热事务 + done 心跳日志，永不终止（生产实测
+                // ready:process-hit 循环刷屏，php_error.log 主体噪音）。
+                // 缓存回收后的重补水化由 ProcessCacheResetter 的 pendingRequest
+                // 显式触发（事件驱动），不需要这套轮询。
                 StorefrontProcessL1HydrateCoordinator::resetFailureBackoff();
-                $this->processL1HydrateNextAt = \microtime(true) + 60.0;
+                $this->processL1HydrateNextAt = 0.0;
             }
         } catch (\Throwable $e) {
             $reason = $e->getMessage();
@@ -1516,10 +1532,23 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
             . ' retry_in_s=' . \round(\max(0.0, $this->processL1HydrateNextAt - \microtime(true)), 1);
         // 同一失败原因只记一次（框架既有先例：ShadowHook::logOnce / XmlReader::$loggedErrors）：
         // 指纹不变时不再每条刷 error_log，避免把周期性重试误读成持续增长的问题。
+        // BUG-250（2026-12-01 R140 立法）：done 心跳全量记=日志核爆——5 worker 稳态
+        // 每 worker 每 30-60s 一条「process-l1-hydrate done … homepage_ok=1 … ready:process-hit」，
+        // 实测占 php_error.log 总量 64%（5045/7858 行），真错误/perflog/策略拒绝全被稀释，
+        // 故障挖矿信噪比灾难。稳态成功不是新闻：done 心跳钳制为 worker 级 600s 至多一条，
+        // partial/deferred 与指纹变化仍全量记（异常面零损失）。
         $currentFingerprint = $bagErrors === []
             ? ''
             : \hash('sha256', $reason . "\0" . \implode("\0", $bagErrors));
-        if ($logState === 'done' || $currentFingerprint !== $this->processL1HydrateLoggedFingerprint) {
+        $nowMicro = \microtime(true);
+        $doneThrottled = $logState === 'done'
+            && ($nowMicro - $this->processL1HydrateDoneLoggedAt) < 600.0;
+        if ($logState === 'done') {
+            if (!$doneThrottled) {
+                $this->processL1HydrateDoneLoggedAt = $nowMicro;
+            }
+        }
+        if (($logState === 'done' && !$doneThrottled) || ($logState !== 'done' && $currentFingerprint !== $this->processL1HydrateLoggedFingerprint)) {
             $this->processL1HydrateLoggedFingerprint = $currentFingerprint;
             @\error_log($message);
             if (\function_exists($logLevel === 'info' ? 'w_log_info' : 'w_log_warning')) {
@@ -2125,21 +2154,12 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
      */
     private function readyGateDynamicCriticalWarmupPaths(): array
     {
-        // Framework keeps the universal homepage fallback, while storefront
-        // modules publish public paths through the same provider used by FPC
-        // build-ahead. Put business paths first: the homepage FPC gate already
-        // handles `/`, and the bounded default slot should warm the catalog.
-        $paths = [];
         try {
             $warmup = $this->runtimeProvider(FpcWarmupProviderInterface::class);
             if ($warmup instanceof FpcWarmupProviderInterface) {
-                foreach ($warmup->warmupPaths() as $path) {
-                    foreach ($this->normalizeDynamicWarmupPathList([$path]) as $normalized) {
-                        if ($normalized !== '/') {
-                            $paths[$normalized] = $normalized;
-                        }
-                    }
-                }
+                return self::selectCriticalWarmupPaths(
+                    $this->normalizeDynamicWarmupPathList($warmup->warmupPaths()),
+                );
             }
         } catch (\Throwable) {
             // Warmup path discovery is an optimization boundary. The
@@ -2147,6 +2167,29 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
             // unavailable during early bootstrap.
         }
 
+        return ['/'];
+    }
+
+    /**
+     * Critical-slot assembly contract (pure seam for unit verification):
+     * provider business paths first (insertion order, deduped, `/` excluded),
+     * universal homepage fallback `/` appended last — the homepage FPC gate
+     * already handles `/`, so the bounded leading slots warm the catalog.
+     * Framework never injects business literals itself; everything comes from
+     * the provider.
+     *
+     * @param list<string> $providerPaths normalized provider paths
+     * @return list<string>
+     */
+    public static function selectCriticalWarmupPaths(array $providerPaths): array
+    {
+        $paths = [];
+        foreach ($providerPaths as $path) {
+            if (!\is_string($path) || $path === '' || $path === '/') {
+                continue;
+            }
+            $paths[$path] = $path;
+        }
         $paths['/'] = '/';
         return \array_values($paths);
     }
@@ -5882,6 +5925,26 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
             $redirectResponse->setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             $redirectResponse->setHeader('Pragma', 'no-cache');
             $redirectResponse->setHeader('Expires', '0');
+            // 调用方经 Response::redirect($url, $code, $headers) 显式声明的响应头
+            // （典型：SEO canonical 301 的可缓存 Cache-Control）覆盖默认 no-store 盖印。
+            // 生产实证（D-FW-A 2026-11-28）：反爬 301 被 no-store 化导致同 URL 最多
+            // 171 次回源付费探测。不传参的鉴权/登录 302 行为完全不变。
+            foreach ($redirectEx->getHeaders() as $extraHeaderName => $extraHeaderValue) {
+                $extraHeaderName = (string)$extraHeaderName;
+                if (\strtolower($extraHeaderName) === 'location') {
+                    continue;
+                }
+                $redirectResponse->setHeader(
+                    $extraHeaderName,
+                    \is_array($extraHeaderValue) ? (string)\reset($extraHeaderValue) : (string)$extraHeaderValue,
+                );
+                // 调用方显式声明了可缓存 Cache-Control 时，HTTP/1.0 时代的矛盾盖印
+                // 必须同步拆除——老式中介认 Pragma/Expires 不认 CC 优先级。
+                if (\strtolower($extraHeaderName) === 'cache-control') {
+                    $redirectResponse->removeHeader('Pragma');
+                    $redirectResponse->removeHeader('Expires');
+                }
+            }
             $hc = \Weline\Framework\Http\HeaderCollector::getInstance();
             $cookies = $hc->getCookies();
             foreach ($cookies as $cookie) {

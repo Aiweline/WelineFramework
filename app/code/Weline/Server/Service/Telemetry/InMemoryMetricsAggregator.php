@@ -7,16 +7,19 @@ class InMemoryMetricsAggregator implements MetricsAggregatorInterface, MetricsQu
 {
     private const BUCKET_SECONDS = 60;
     private const FLUSH_INTERVAL_SECONDS = 30;
-    /** 最大保留的 bucket 数量（超过则清理最老的） */
-    private const MAX_BUCKETS = 100;
+    /**
+     * bucket 结构基数硬顶（BUG-182）：单 bucket 约百字节，2000 个仅数百 KB。
+     * 洪泛场景（随机 Host 头高基数攻击）到顶即逐最老回收——有界是结构性质，
+     * 不再用进程内存丈量（进程内存非本聚合器资产，丈量它既唤不醒 eviction
+     * 又放不掉内存，实证 master 常驻 400MB+ 致 2 天 740 次空转清理）。
+     */
+    private const MAX_BUCKETS = 2000;
     /** 最大保留时间（秒），超过则清理 */
     private const MAX_BUCKET_AGE_SECONDS = 600;
+    /** 重试队列硬顶：DB 故障期队列无限增长同样是内存债，到顶弃最老 */
+    private const MAX_RETRY_QUEUE = 500;
     /** 内存检查间隔（次） */
     private const MEMORY_CHECK_INTERVAL = 50;
-    /** 内存使用阈值（MB），超过则强制清理 */
-    private const MEMORY_THRESHOLD_MB = 48;
-    /** 紧急清理阈值（MB），超过则立即丢弃最老的一半数据 */
-    private const MEMORY_EMERGENCY_MB = 80;
 
     /** @var array<string,array<string,int|string>> */
     private static array $buckets = [];
@@ -65,7 +68,7 @@ class InMemoryMetricsAggregator implements MetricsAggregatorInterface, MetricsQu
             );
             self::$recordCount += $requestCount;
             if (self::$recordCount % self::MEMORY_CHECK_INTERVAL < $requestCount) {
-                $this->checkMemoryPressure();
+                $this->enforceCardinalityCaps();
             }
             return;
         }
@@ -76,10 +79,11 @@ class InMemoryMetricsAggregator implements MetricsAggregatorInterface, MetricsQu
         $this->recordBucket($instance, '*', $bucketTs, $status, $latency, $bytesOut);
         $this->recordBucket($instance, $host, $bucketTs, $status, $latency, $bytesOut);
 
-        // 定期检查内存，超过阈值则强制清理最老的 buckets
+        // 定期结构基数检查：bucket/retryQueue 超硬顶则逐最老回收（BUG-182：
+        // 原实现丈量进程内存——非本聚合器资产、eviction 也放不掉，纯空转）
         self::$recordCount++;
         if (self::$recordCount % self::MEMORY_CHECK_INTERVAL === 0) {
-            $this->checkMemoryPressure();
+            $this->enforceCardinalityCaps();
         }
 
         // Do not flush to the database from the Master IPC hot path. A synchronous
@@ -120,83 +124,28 @@ class InMemoryMetricsAggregator implements MetricsAggregatorInterface, MetricsQu
     }
 
     /**
-     * 内存压力检测：超过阈值时清理最老的 buckets
+     * 结构基数护栏（BUG-182 重写）。
+     *
+     * 原实现丈量进程内存（memory_get_usage(true)）做 evict 触发——三重错误：
+     * ①进程内存不是本聚合器的资产（master 常驻数百 MB 框架/连接/运行时开销）；
+     * ②evict 丢弃的 bucket 仅数百 KB，对进程内存毫无影响——触发即空转，
+     *   内存不涨不跌，于是每 50 次 record 必再触发，2 天 740 次「紧急清理」
+     *   全部是无效噪声+有效数据静默丢弃；
+     * ③真正需要防的是结构无界（随机 Host 头洪泛高基数、DB 故障期 retryQueue
+     *   无限增长）——这该用基数本身丈量，与进程内存无关。
+     *
+     * 新口径：bucket 数 > MAX_BUCKETS 或存在超龄 bucket 时逐最老回收；
+     * retryQueue 超 MAX_RETRY_QUEUE 弃最老。每次回收留一条审计账（丢弃即
+     * 数据损失，必须可观测——但仅在真实发生时记，不再空转刷日志）。
      */
-    private function checkMemoryPressure(): void
-    {
-        $currentMemMb = \memory_get_usage(true) / 1024 / 1024;
-
-        // 紧急清理：内存超过紧急阈值时立即丢弃一半数据
-        if ($currentMemMb > self::MEMORY_EMERGENCY_MB) {
-            $this->emergencyEvict();
-            return;
-        }
-
-        // 普通清理：超过阈值时清理最老的 buckets
-        if ($currentMemMb > self::MEMORY_THRESHOLD_MB) {
-            $this->evictOldBuckets();
-        }
-    }
-
-    /**
-     * 紧急清理：内存即将耗尽时快速释放一半 buckets
-     */
-    private function emergencyEvict(): void
-    {
-        $count = \count(self::$buckets);
-        if ($count === 0) {
-            return;
-        }
-
-        // 按时间戳排序，保留最新的一半
-        $keysByTs = [];
-        foreach (self::$buckets as $key => $bucket) {
-            $bucketTs = (int)($bucket['bucket_ts'] ?? 0);
-            if (!isset($keysByTs[$bucketTs])) {
-                $keysByTs[$bucketTs] = [];
-            }
-            $keysByTs[$bucketTs][] = $key;
-        }
-
-        \krsort($keysByTs);  // 最新的排在前面
-        $keepCount = 0;
-        $keepKeys = [];
-
-        foreach ($keysByTs as $keys) {
-            foreach ($keys as $key) {
-                if ($keepCount >= \ceil($count / 2)) {
-                    break 2;
-                }
-                $keepKeys[$key] = true;
-                $keepCount++;
-            }
-        }
-
-        $evicted = 0;
-        foreach (\array_keys(self::$buckets) as $key) {
-            if (!isset($keepKeys[$key])) {
-                unset(self::$buckets[$key]);
-                $evicted++;
-            }
-        }
-
-        // 清空重试队列
-        self::$retryQueue = [];
-
-        $currentMemMb = \round(\memory_get_usage(true) / 1024 / 1024, 1);
-        \error_log("[Metrics] 紧急内存清理：丢弃 {$evicted} 个 buckets，保留 {$keepCount} 个，当前内存 {$currentMemMb}MB");
-    }
-
-    /**
-     * 清理最老的 buckets（SOLID: 单一职责 - 只负责内存管理）
-     */
-    private function evictOldBuckets(): void
+    private function enforceCardinalityCaps(): void
     {
         $now = \time();
         $maxAge = $now - self::MAX_BUCKET_AGE_SECONDS;
         $evicted = 0;
 
-        // 按时间戳排序，删除最老的
+        // 超龄 bucket 先清（flush 正常时它们早已被持久化并移除，走到这说明
+        // flush 失败积压——保留最新样本丢弃最老，与 retry 语义一致）
         $keysByTs = [];
         foreach (self::$buckets as $key => $bucket) {
             $bucketTs = (int)($bucket['bucket_ts'] ?? 0);
@@ -208,7 +157,6 @@ class InMemoryMetricsAggregator implements MetricsAggregatorInterface, MetricsQu
 
         \ksort($keysByTs);
         foreach ($keysByTs as $bucketTs => $keys) {
-            // 只清理超过最大保留时间的
             if ($bucketTs >= $maxAge && \count(self::$buckets) <= self::MAX_BUCKETS) {
                 break;
             }
@@ -218,25 +166,16 @@ class InMemoryMetricsAggregator implements MetricsAggregatorInterface, MetricsQu
             }
         }
 
-        // 如果 bucket 数量仍然过多，直接删除最老的一半
-        if (\count(self::$buckets) > self::MAX_BUCKETS) {
-            $toKeep = \array_slice(\array_keys($keysByTs), -(int)\ceil(self::MAX_BUCKETS / 2), null, true);
-            foreach (\array_keys(self::$buckets) as $key) {
-                if (!isset($toKeep[$key])) {
-                    unset(self::$buckets[$key]);
-                    $evicted++;
-                }
-            }
-        }
-
-        // 清理重试队列（只保留最新的 100 条）
-        if (\count(self::$retryQueue) > 100) {
-            self::$retryQueue = \array_slice(self::$retryQueue, -100);
-        }
-
         if ($evicted > 0) {
-            $currentMemMb = \round(\memory_get_usage(true) / 1024 / 1024, 1);
-            \error_log("[Metrics] 内存压力清理：释放 {$evicted} 个 buckets，当前内存 {$currentMemMb}MB");
+            \error_log("[Metrics] 基数护栏回收：丢弃 {$evicted} 个超龄/超限 buckets，剩余 " . \count(self::$buckets) . " 个");
+        }
+
+        // 重试队列硬顶：DB 故障恢复后只需最新样本重放，最老 backlog 弃
+        $retryCount = \count(self::$retryQueue);
+        if ($retryCount > self::MAX_RETRY_QUEUE) {
+            $dropped = $retryCount - self::MAX_RETRY_QUEUE;
+            self::$retryQueue = \array_slice(self::$retryQueue, -self::MAX_RETRY_QUEUE);
+            \error_log("[Metrics] 重试队列硬顶：丢弃最老 {$dropped} 条（积压 {$retryCount} 条超过 " . self::MAX_RETRY_QUEUE . "）");
         }
     }
 

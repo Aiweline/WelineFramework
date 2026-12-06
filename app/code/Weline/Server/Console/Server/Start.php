@@ -230,6 +230,20 @@ class Start extends CommandAbstract
     private bool $wlsChildProcessesMayExist = false;
 
     /**
+     * D-FW-27a：master 已发布控制端点（跨进程边界，startMasterInBackground 局部态
+     * 无法回流到调用点，故用实例属性）。仅在此时活性复核闸才有意义——master 从未
+     * 发布的启动失败不存在「健康实例误杀」问题。
+     */
+    private bool $masterControlEndpointPublished = false;
+
+    /**
+     * D-FW-27a：活性复核命中时的证据（channel/detail），供退出码决策与输出展示。
+     *
+     * @var array{channel:string,detail:string}|null
+     */
+    private ?array $startupDegradedLivenessEvidence = null;
+
+    /**
      * Disk identity captured before start mutates/persists config.
      * Used to roll back a poisoned public_host after required maintenance sync fails.
      *
@@ -2659,23 +2673,51 @@ class Start extends CommandAbstract
                 'completed' => $startupCompleted,
             ]);
             if (!$startupCompleted && $this->wlsChildProcessesMayExist) {
-                $this->retirePossibleGatewayRegistrationBeforeFailedStartupCleanup(
-                    $instanceName,
-                );
-                try {
-                    if ($this->cleanupFailedStartupProcesses($instanceName, $count)) {
-                        $this->wlsChildProcessesMayExist = false;
-                        $this->cancelUntransferredPublicEdgeLease();
-                    } else {
+                // D-FW-27a 活性复核闸：master 已发布控制端点的翻牌超时场景，
+                // 实例可能完全健康（worker READY 可 serving，仅 dispatcher ack
+                // 饥饿阻塞 running 翻牌）。击杀前必须复核活性——命中即降级
+                // 「后台观察」而放弃击杀（W34/v21/deploy90 三事故同模式根修）。
+                $livenessEvidence = null;
+                if ($this->masterControlEndpointPublished) {
+                    try {
+                        $livenessEvidence = $this->detectStartupTimeoutLiveness(
+                            $instanceName,
+                            $this->readBackgroundStartupData($instanceFile)
+                        );
+                    } catch (\Throwable) {
+                        $livenessEvidence = null;
+                    }
+                }
+                if ($livenessEvidence !== null) {
+                    $this->startupDegradedLivenessEvidence = $livenessEvidence;
+                    $this->wlsChildProcessesMayExist = false;
+                    $this->printer->warning(__(
+                        '启动验证超时但实例活性在位（%{1}：%{2}）——已放弃击杀降级后台观察；'
+                        . '请人工核查 running 翻牌饥饿（D-FW-27b/c）。',
+                        [
+                            (string)$livenessEvidence['channel'],
+                            (string)$livenessEvidence['detail'],
+                        ]
+                    ));
+                } else {
+                    $this->retirePossibleGatewayRegistrationBeforeFailedStartupCleanup(
+                        $instanceName,
+                    );
+                    try {
+                        if ($this->cleanupFailedStartupProcesses($instanceName, $count)) {
+                            $this->wlsChildProcessesMayExist = false;
+                            $this->cancelUntransferredPublicEdgeLease();
+                        } else {
+                            $this->printer->warning(__(
+                                '启动失败后未能证明所有 WLS 子进程已退出；启动锁将保持到 shutdown 再次回收。'
+                            ));
+                        }
+                    } catch (\Throwable $throwable) {
                         $this->printer->warning(__(
-                            '启动失败后未能证明所有 WLS 子进程已退出；启动锁将保持到 shutdown 再次回收。'
+                            '启动失败后的 WLS 子进程回收异常：%{1}；启动锁将保持到 shutdown 再次回收。',
+                            [\substr($throwable->getMessage(), 0, 512)],
                         ));
                     }
-                } catch (\Throwable $throwable) {
-                    $this->printer->warning(__(
-                        '启动失败后的 WLS 子进程回收异常：%{1}；启动锁将保持到 shutdown 再次回收。',
-                        [\substr($throwable->getMessage(), 0, 512)],
-                    ));
                 }
             }
             $this->wlsStartupProcessHandoffDone = $startupCompleted || !$this->wlsChildProcessesMayExist;
@@ -2686,6 +2728,8 @@ class Start extends CommandAbstract
                 $this->releaseStartLock();
             }
             // 关闭由本次启动流程引入的维护态：仅在新 Master 全部就绪后才关，避免空窗。
+            // D-FW-27a：degraded（活性在位但翻牌超时）视同启动事务失败处理维护态回滚——
+            // 但回滚的是「重启前维护快照」，不击杀实例；若原本无维护，快照为空不会误开维护。
             if ($this->restartMaintenanceSnapshot !== null) {
                 try {
                     $this->finalizeMaintenanceModeAfterStartup(
@@ -2775,9 +2819,21 @@ class Start extends CommandAbstract
                     === \Weline\Server\Service\Edge\Gateway\GatewayStartupDecision::MODE_AUTO);
     }
 
+    /**
+     * 启动命令退出码：
+     * - 0：启动完成（running 翻牌确认）
+     * - 1：启动失败（实例无活性证据，已回收或回收失败）
+     * - 2：degraded——启动验证超时但实例活性在位（D-FW-27a 闸命中）。
+     *   实例未击杀正在 serving，但 running 翻牌未完成需人工核查。
+     *   调用方未消化本语义时按非零=失败处理，最坏退化回改造前行为，不会更糟。
+     */
     protected function resolveStartupCommandExitCode(bool $startupCompleted): int
     {
-        return $startupCompleted ? 0 : 1;
+        if ($startupCompleted) {
+            return 0;
+        }
+
+        return $this->startupDegradedLivenessEvidence !== null ? 2 : 1;
     }
 
     /**
@@ -3737,6 +3793,7 @@ class Start extends CommandAbstract
                 $spawnedMasterPid,
             )) {
                 $masterStarted = true;
+                $this->masterControlEndpointPublished = true;
                 $lastMasterPid = $masterPid;
                 $lastControlPort = $controlPort;
                 break;
@@ -4204,6 +4261,86 @@ class Start extends CommandAbstract
         // Windows default while retaining the configured 120-second hard ceiling.
         $defaultHardCapMs = IS_WIN ? 120000 : 60000;
         return (int) \max($softMs, \min($defaultHardCapMs, $softMs * 4));
+    }
+
+    /**
+     * D-FW-27a：超时击杀前的活性复核闸。
+     *
+     * 「master 已发布控制端点但 startup_phase 未翻 running」的超时场景下，
+     * 实例可能完全健康（worker 群 READY 可 serving，仅 running 翻牌被
+     * dispatcher ack 饥饿阻塞——W34/v21/deploy90 三事故同模式）。
+     * 本闸在 cleanup 击杀前给出降级判据；命中即放弃击杀，交人工核查。
+     *
+     * 返回 null = 无活性证据（维持击杀）；array = 活性证据（降级）。
+     *
+     * @return array{channel:string,detail:string}|null
+     */
+    protected function detectStartupTimeoutLiveness(string $instanceName, array $instanceData): ?array
+    {
+        // 通道 1（权威）：startup-trace 本 epoch 内出现 startup_acceptance_passed
+        // —— acceptance PASS 语义即「计划内 worker 全部 READY 且（dispatcher 模式）
+        // 已入池确认」，master 曾亲自确认可 serving。
+        $epoch = (int)($instanceData['master_epoch'] ?? $instanceData['epoch'] ?? 0);
+        if ($epoch > 0) {
+            $traceFile = Env::varDir() . 'log' . DS . 'wls-startup-trace.log';
+            try {
+                if (\is_file($traceFile) && \is_readable($traceFile)) {
+                    // 倒扫尾部窗口：trace 是高频遥测日志，全文件扫描成本不可控；
+                    // acceptance_passed 发生在启动窗口内，超时场景距文件尾足够近。
+                    $size = (int)@\filesize($traceFile);
+                    $window = \min($size, 2 * 1024 * 1024);
+                    $handle = @\fopen($traceFile, 'rb');
+                    if (\is_resource($handle)) {
+                        if ($size > $window) {
+                            @\fseek($handle, -$window, \SEEK_END);
+                        }
+                        $tail = (string)@\stream_get_contents($handle);
+                        @\fclose($handle);
+                        $epochNeedle = '"epoch":' . $epoch;
+                        foreach (\array_reverse(\explode("\n", $tail)) as $line) {
+                            if ($line === '' || !\str_contains($line, 'startup_acceptance_passed')) {
+                                continue;
+                            }
+                            if (\str_contains($line, $epochNeedle)
+                                && \str_contains($line, '"instance":"' . $instanceName . '"')) {
+                                return [
+                                    'channel' => 'acceptance_passed_trace',
+                                    'detail' => 'epoch=' . $epoch . ' acceptance 已通过（计划内 worker 全部 READY 确认在案）',
+                                ];
+                            }
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+                // 证据通道 1 读取失败不阻塞通道 2 探测
+            }
+        }
+
+        // 通道 2（兜底）：loopback 端口活性探测——端口可建立连接即证明
+        // worker/master 仍在 serving（不判业务正确性，只判「活着」）。
+        $probePorts = [];
+        foreach (['port', 'control_port', 'worker_base_port'] as $key) {
+            $candidate = (int)($instanceData[$key] ?? 0);
+            if ($candidate > 0 && $candidate < 65536) {
+                $probePorts[] = $candidate;
+            }
+        }
+        foreach (\array_unique($probePorts) as $probePort) {
+            try {
+                $socket = @\fsockopen('127.0.0.1', $probePort, $errno, $errstr, 1.5);
+                if (\is_resource($socket)) {
+                    @\fclose($socket);
+                    return [
+                        'channel' => 'loopback_port_probe',
+                        'detail' => '127.0.0.1:' . $probePort . ' 可连接（实例在 serving）',
+                    ];
+                }
+            } catch (\Throwable) {
+                // 单端口探测失败继续下一端口
+            }
+        }
+
+        return null;
     }
 
     protected function resolveBackgroundStartupReadyWaitMs(array $instanceData = []): int
@@ -12701,8 +12838,9 @@ $port = (int) ($argv[2] ?? 9981);
 $workerId = (int) ($argv[3] ?? 1);
 $instanceName = $argv[4] ?? 'default';
 
-// 静默模式，不输出到控制台
-error_reporting(0);
+// 静默模式：不输出到控制台，但错误仍必须进 error_log 供排障
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
 
 // 创建 socket
 $context = stream_context_create([

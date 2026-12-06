@@ -137,6 +137,12 @@ final class LinuxSystemdAutostartInstaller
             // health 探针必须打「解析后的回源/派发端口」；缺失时 plan() 直接拒绝，
             // 不允许再生成指向死端口的自愈脚本（2026-10-26 线上 9510 事故根因）。
             'health_port' => (int)($config['port'] ?? 0),
+            // 边缘（托管 Nginx）探针：edge_adapter=nginx 时 planner 会在 health 脚本里追加
+            // 边缘探针 + restart_edge 分支；WLS 活着但 nginx 死了不再升级为整实例重启。
+            'edge_adapter' => \strtolower(\trim((string)($config['edge_adapter'] ?? ''))),
+            'edge_public_host' => \trim((string)($config['public_host'] ?? $config['host'] ?? '')),
+            'edge_http_port' => (int)($config['edge_http_port'] ?? 80),
+            'edge_https_port' => (int)($config['edge_https_port'] ?? 443),
         ];
     }
 

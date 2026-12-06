@@ -40,6 +40,14 @@ class FakeTrafficMetricForFlush extends ServerTrafficMetric
         return [];
     }
 
+    /**
+     * BUG-182：生产 findBucketRow 用 fetchArray()——Fake 必须同形保真。
+     */
+    public function fetchArray(): array
+    {
+        return [];
+    }
+
     public function setData(...$args): static
     {
         if (isset($args[0])) {
@@ -116,7 +124,8 @@ class InMemoryMetricsAggregatorTest extends TestCase
         $aggregator = new InMemoryMetricsAggregator($scheduler);
 
         $oldTs = \time() - 120;
-        // 避免 record() 内部的自动 flush 先消耗失败计数，保持本用例可重复。
+        // BUG-182 注：record() 无自动 flush（防堵 IPC 热路径刻意摘除，
+        // 落库由 master 主循环 periodic:telemetry_flush 30s 节奏驱动）。
         $this->setAggregatorLastFlushAt(\time());
         $aggregator->record([
             'instance' => 'verify_http',

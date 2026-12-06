@@ -990,6 +990,19 @@ final class ManagedNginxService
                         return [...$receipt, 'error_code'=>'reload_failed',
                             'message'=>(string)($reload['message'] ?? 'Managed Nginx reload failed.')];
                     }
+                    // D-FW-E/F5（2026-11-28）：reload 节流早退发生在配置刷新之前——
+                    // advance() 只在内存账本里推进，跳过路径什么都不写，回执却报
+                    // completed=true：失效被静默蒸发（代次永不到达 nginx，也没有任何
+                    // 定时器补上这次 reload）。失败退避（60s 窗）返回 ok=false 已被上面
+                    // 拦下；这里拦的是「30s 成功窗内的 ok=true skip」。正确语义是
+                    // 「延期」而不是「完成」：上报未完成，由（现已退避的）重试在窗口
+                    // 外收敛——届时 advance 从 conf 重读，代次照样一次到位。
+                    if (($reload['debounce_skipped'] ?? false) === true) {
+                        return [...$receipt, 'success'=>false, 'completed'=>false,
+                            'error_code'=>'reload_deferred',
+                            'message'=>(string)($reload['message'] ?? 'reload debounced; invalidation deferred'),
+                        ];
+                    }
                 }
                 $state = ManagedNginxHostCacheState::read($this->paths->confFile());
                 return [...$receipt, 'success'=>true, 'completed'=>true,
@@ -1014,10 +1027,106 @@ final class ManagedNginxService
     public function reload(?float $deadlineMonotonic = null, ?array $options = null): array
     {
         $lightVerification = (bool)($options['light_verification'] ?? false);
-        return $this->withLifecycleLock(
+        $result = $this->withLifecycleLock(
             fn(): array => $this->reloadUnlocked($lightVerification),
             $deadlineMonotonic,
         );
+        // 只有真正执行过 reload 的结果才记录；debounce 早退（skip/backoff）本身不重写状态，
+        // 否则会用「跳过事件」覆盖真正的 reload 时间戳，把节流窗口无限顺延。
+        $skipped = (bool)($result['debounce_skipped'] ?? false);
+        if (!$skipped) {
+            $this->writeReloadDebounceState((bool)($result['ok'] ?? false));
+        }
+        unset($result['debounce_skipped']);
+        return $result;
+    }
+
+    /**
+     * 读取 reload 节流状态文件并决定是否跳过本次 reload。
+     * 返回 null 表示放行；返回数组表示早退（已经成功过/处于失败退避期）。
+     *
+     * 2026-11-26 长安汉服事故：60s 内 3 次 -s reload 把 nginx master 打死。
+     * lifecycle lock 挡得住并发挡不住背靠背串行调用。这里跨进程去抖：
+     * - 成功 reload 后 30s 内重复调用 → 早退 ok=true（配置已最新）；
+     * - 失败 reload 后 60s 内重复调用 → 早退 fail-fast（避免失败-重试循环）。
+     *
+     * @return array{ok:bool,message:string,exit_code?:int|null,debounce_skipped:bool}|null
+     */
+    private function reloadDebounceDecision(): ?array
+    {
+        $file = $this->paths->lastReloadFile();
+        if (!\is_file($file)) {
+            return null;
+        }
+        $raw = @\file_get_contents($file);
+        if (!\is_string($raw) || $raw === '') {
+            return null;
+        }
+        $state = \json_decode($raw, true);
+        if (!\is_array($state)) {
+            return null;
+        }
+        $lastAt = (int)($state['last_reload_at'] ?? 0);
+        $outcome = (string)($state['outcome'] ?? '');
+        if ($lastAt <= 0) {
+            return null;
+        }
+        $age = \time() - $lastAt;
+        if ($outcome === 'ok' && $age >= 0 && $age < 30) {
+            return [
+                'ok' => true,
+                'message' => \sprintf(
+                    'managed nginx reload skipped: successful reload completed %ds ago (debounce window 30s)',
+                    $age,
+                ),
+                'exit_code' => 0,
+                'debounce_skipped' => true,
+            ];
+        }
+        if ($outcome === 'failed' && $age >= 0 && $age < 60) {
+            return [
+                'ok' => false,
+                'message' => \sprintf(
+                    'reload backoff: previous reload failed %ds ago; refusing to retry within 60s window',
+                    $age,
+                ),
+                'exit_code' => 1,
+                'debounce_skipped' => true,
+            ];
+        }
+        return null;
+    }
+
+    /**
+     * 写 reload 节流状态：所有真实执行路径（含异常）都落地，给跨进程 debounce 用。
+     * 文件写入失败不抛——状态文件是优化而不是正确性依赖。
+     */
+    private function writeReloadDebounceState(bool $ok): void
+    {
+        try {
+            $file = $this->paths->lastReloadFile();
+            $dir = \dirname($file);
+            if (!\is_dir($dir)) {
+                return;
+            }
+            $payload = \json_encode([
+                'last_reload_at' => \time(),
+                'outcome' => $ok ? 'ok' : 'failed',
+            ], JSON_UNESCAPED_SLASHES);
+            if (!\is_string($payload)) {
+                return;
+            }
+            $tmp = $file . '.tmp.' . \bin2hex(\random_bytes(4));
+            if (@\file_put_contents($tmp, $payload) === false) {
+                return;
+            }
+            @\chmod($tmp, 0640);
+            if (!@\rename($tmp, $file)) {
+                @\unlink($tmp);
+            }
+        } catch (\Throwable) {
+            // 状态文件是 best-effort 节流，写失败不影响主流程。
+        }
     }
 
     /** @return array{ok:bool,message:string,exit_code?:int|null} */
@@ -1040,6 +1149,16 @@ final class ManagedNginxService
         }
         if (!$status['running']) {
             return ['ok' => false, 'message' => 'managed nginx is not running', 'exit_code' => null];
+        }
+        // 2026-11-26 长安汉服事故：60s 内连续 3 次 -s reload 把 nginx master 打死。
+        // lifecycle lock 只能挡并发，挡不住背靠背串行调用（cron 自动续签 + worker reload
+        // 后的 refreshManagedNginxAfterWorkerReload + SSL retirement 后的重启连锁）。
+        // 这里强制：
+        // 1) 成功 reload 后 30s 内重复请求 → 跳过（已经最新）；
+        // 2) 失败 reload 后 60s 内重复请求 → fail-fast backoff（避免「失败→立刻重试→再失败」循环）。
+        $debounce = $this->reloadDebounceDecision();
+        if ($debounce !== null) {
+            return $debounce;
         }
         $owner = $this->readOwner();
         if (!\is_array($owner)) {
@@ -2607,19 +2726,32 @@ final class ManagedNginxService
         }
         if ($wasRunning) {
             $owner = $this->readOwner();
-            $restored = $this->processManager->reload(
+            // 2026-11-26 长安汉服事故：验证失败时此处再次 -s reload 等于在 mid-HUP 的
+            // master 上叠 HUP，60s 内叠 3-4 次把 master 打死。回滚路径改为 stop+start
+            // （fail-close），代价是秒级离线，胜过 master 死亡导致的小时级 521。
+            $stopped = $this->processManager->stop(
                 $this->activeLifecycleDeadlineMonotonic,
             );
-            if (!($restored['ok'] ?? false)
+            if (!($stopped['ok'] ?? false)) {
+                $this->stopManagedNginxFailClosed(
+                    'unable to stop the candidate master before config rollback restart',
+                );
+                $notes[] = 'candidate master stopped fail-closed';
+                return '; ' . \implode('; ', $notes);
+            }
+            $restarted = $this->processManager->start(
+                $this->activeLifecycleDeadlineMonotonic,
+            );
+            if (!($restarted['ok'] ?? false)
                 || !\is_array($owner)
                 || !$this->committedOwnerGenerationIsLive($owner)
             ) {
                 $this->stopManagedNginxFailClosed(
-                    'last-known-good config could not be proven live after rollback',
+                    'last-known-good config could not be proven live after rollback restart',
                 );
                 $notes[] = 'last-known-good config restored on disk; Nginx stopped fail-closed';
             } else {
-                $notes[] = 'last-known-good config and live generation restored';
+                $notes[] = 'last-known-good config and live generation restored via stop+start';
             }
         }
 
@@ -2687,8 +2819,12 @@ final class ManagedNginxService
             path: '/_wls/health',
             expectedStatus: 200,
             expectedHeaders: ['X-Wls-Nginx-Config' => $generation],
-            maxAttempts: 60,
-            requiredConsecutive: 8,
+            // 2026-11-26 长安汉服事故：load1=10 的 8 核主机上 8 连 200 几乎打不成，
+            // 探针必然超时 → 回滚 reload → 再失败再回滚，60s 内 nginx master 被 HUP 3-4 次打死。
+            // nginx 一旦加载新 conf，X-Wls-Nginx-Config 就稳定返回新代，不会抖动；
+            // 2 连 200 已足以证明激活，不需要 8 连。
+            maxAttempts: 20,
+            requiredConsecutive: 2,
             deadlineMonotonic: $this->activeLifecycleDeadlineMonotonic,
         );
         return (bool)($probe['ok'] ?? false);
