@@ -804,6 +804,21 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             ]);
             return;
         }
+        // D-FW-39 写池闸：结构性残缺文档（fiber 输出缓冲漏块碎尸——无 <html>/<body>
+        // 开标签或无 </html> 闭标签）拒绝入池。admit() 只做 title/CSS 启发式，碎尸
+        // 可轻易穿过；html-disk 的 admitDocument 管不到 process/shared 池路径。
+        // 渲染中断语义由此闸承载：capture 层无法识别的「捕获正常结束而字节被偷」
+        // 形态，在入池前一刻被结构判据拦截，残缺响应永不成毒叶。
+        $structureIssue = \Weline\Framework\View\Helper\HtmlCacheAdmission::documentStructureIssue($body);
+        if ($structureIssue !== '') {
+            $this->logFpcWarning('skip publish incomplete document structure', [
+                'issue' => $structureIssue,
+                'cache_key_full_uri' => $fullUri,
+                'raw_full_uri' => $this->getRawFullUri(),
+                'method' => $method,
+            ]);
+            return;
+        }
 
         if ($variant === null) {
             $variant = $this->buildCurrentFpcVariant();
@@ -4044,6 +4059,26 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             ]);
             FpcDiag::event('fpc_read_reject', [
                 'reason' => 'admission_rejected',
+                'cache_source' => $cacheSource,
+                'body_bytes' => \strlen($body),
+            ]);
+            $this->deleteCachedPayloadByKey($cacheKey);
+            RequestContext::set('wls.fpc.hit_source', 'invalid');
+            return null;
+        }
+        // D-FW-39 读池闸+自医：结构残缺 payload（修复前入池的存量碎尸毒叶）拒绝服务，
+        // 并走既有 deleteCachedPayloadByKey 自医路径（删 shared+L1+formatted+stale）。
+        // 首个读者清除毒叶后，后续请求 MISS 重渲健康内容——免 CLI/免 worker 换代自愈。
+        $hitStructureIssue = \Weline\Framework\View\Helper\HtmlCacheAdmission::documentStructureIssue($body);
+        if ($hitStructureIssue !== '') {
+            $this->logFpcWarning('invalidate hit incomplete document structure', [
+                'issue' => $hitStructureIssue,
+                'cache_key' => $cacheKey,
+                'cache_source' => $cacheSource,
+            ]);
+            FpcDiag::event('fpc_read_reject', [
+                'reason' => 'incomplete_document_structure',
+                'issue' => $hitStructureIssue,
                 'cache_source' => $cacheSource,
                 'body_bytes' => \strlen($body),
             ]);
