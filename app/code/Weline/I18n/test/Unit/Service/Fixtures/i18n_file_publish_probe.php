@@ -142,6 +142,21 @@ namespace {
     $GLOBALS['fixture_fail'] = $argv[1] === 'failure';
     $transactions = new TransactionCoordinator();
     ObjectManager::setInstance(TransactionCoordinatorInterface::class, $transactions);
+    // D-FW-37：publishLocaleFile 发布事务内同步 bump 代次（fail-closed 原子性）——
+    // 探针必须像生产一样把代次权威绑到同一逻辑连接，否则 assertConnectionAffinity 拒发。
+    $versionModel = (new ReflectionClass(\Weline\Framework\Model\Cache\NamespaceVersion::class))->newInstanceWithoutConstructor();
+    $versionModel->setConnection($connection);
+    $versionModel->_primary_key = 'namespace_hash';
+    $versionModel->origin_table_name = 'namespace_versions';
+    // setInstance 按引用收参——必须先落变量再注册，否则 Notice 污染 stdout 首行 JSON。
+    $generationRepository = new \Weline\Framework\Cache\Namespace\NamespaceGenerationRepository(
+        $versionModel,
+        new \Weline\Framework\Cache\Namespace\NamespacePath(),
+        new \Weline\Framework\Cache\Namespace\NamespaceGenerationSnapshot(),
+        new \Weline\Framework\Cache\Namespace\NamespaceKeyDecorator(),
+        $transactions,
+    );
+    ObjectManager::setInstance(\Weline\Framework\Cache\Namespace\NamespaceGenerationRepository::class, $generationRepository);
     $dictionary = new FixtureDictionary($connection, $argv[1]);
     $publisher = new I18nResourceChangePublisher(
         $dictionary,

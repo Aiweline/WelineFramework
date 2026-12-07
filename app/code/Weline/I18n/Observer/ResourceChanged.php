@@ -49,16 +49,32 @@ final class ResourceChanged implements AsyncObserverInterface
         $this->transactions->run($connection, function () use ($change): void {
             // The critical observer commits generations with the source write.
             // Repository publication receives every change in the owner transaction.
-            $this->namespaces->bumpMany($this->affectedNamespaces($change), [
+            $namespaces = $this->affectedNamespaces($change);
+            if ($namespaces === []) {
+                // D-FW-37：发布事务已同步提交代次（namespaces_committed 标记）——
+                // 本 observer 去重跳过，不双 bump（双 bump 会让每区每 worker 白重载一轮词典）。
+                return;
+            }
+            $this->namespaces->bumpMany($namespaces, [
                 'i18n.namespace.publish' => fn(int $clock, array $changes) =>
                     $this->broadcaster->broadcastCommitted($clock, $changes),
             ]);
         });
     }
 
-    /** @return list<string> */
+    /**
+     * 受影响命名空间集。返回 [] = 无需 bump（代次已在发布事务内同步提交）。
+     *
+     * @return list<string>
+     */
     private function affectedNamespaces(ResourceChange $change): array
     {
+        // D-FW-37 去重闸：发布事务内已同步 bump 并广播的事件不再重复 bump。
+        // 标记在 after 摘要袋（impact 是封闭 schema 进不了布尔标记）；
+        // 仅 dictionary-file-publish 会带此键，其余事件类型恒缺席 → 走原 bump 路径，行为零变化。
+        if (($change->toArray()['after']['namespaces_committed'] ?? false) === true) {
+            return [];
+        }
         $root = DictionaryCacheNamespace::NAMESPACE;
         if (!in_array($change->resourceType(), ['i18n_dictionary', 'i18n_pack'], true)) {
             return [$root];

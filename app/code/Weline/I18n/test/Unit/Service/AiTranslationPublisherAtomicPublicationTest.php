@@ -20,6 +20,8 @@ final class AiTranslationPublisherAtomicPublicationTest extends TestCase
         file_put_contents($this->sharedBagPath(), self::OLD_FILE);
         $this->db = new PDO('sqlite:' . $this->directory . '/probe.sqlite');
         $this->db->exec('CREATE TABLE revisions(resource_key TEXT PRIMARY KEY, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+        // D-FW-37：发布事务内同步 bump 的代次权威表（与 CommitCallbacksTest 同口径）。
+        $this->db->exec('CREATE TABLE namespace_versions (namespace_hash TEXT PRIMARY KEY, namespace TEXT NOT NULL, generation INTEGER NOT NULL, updated_at TEXT NOT NULL)');
         $this->db->exec('CREATE TABLE dictionary(word TEXT NOT NULL, translate TEXT NOT NULL)');
         $this->db->exec("INSERT INTO dictionary VALUES ('word', 'new')");
         $this->db->exec('CREATE TABLE versions(generation INTEGER NOT NULL)');
