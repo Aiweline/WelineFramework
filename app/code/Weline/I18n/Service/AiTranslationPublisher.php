@@ -167,6 +167,18 @@ class AiTranslationPublisher
                     }
                 }
 
+                // D-FW-42 谱系继承烘焙：child 无译文时继承 parent 译文为 is_ai=2 行
+                // （republish 幂等刷新，is_ai=0/1 行永不覆盖；parent 无译文不继承）。
+                // 继承落库后再合并——mergeLocaleBags 稀覆盖查询自然带上继承行，
+                // 运行时零谱系查库（袋即真相原则不破）。继承失败 best-effort 不阻塞发布。
+                try {
+                    $this->hydrateLineageInheritance($localeCode);
+                } catch (\Throwable $inheritanceError) {
+                    if (function_exists('w_log_warning')) {
+                        w_log_warning('I18n lineage inheritance skipped: ' . $inheritanceError->getMessage(), ['locale' => $localeCode], 'i18n');
+                    }
+                }
+
                 // 稀表契约：袋 = 模块 CSV 基线 ∪ locale 稀覆盖（DB 后写覆盖 CSV）。
                 // 禁止把「整语种 DB 快照」当作唯一内容源。
                 $bags = $this->mergeLocaleBags($localeCode, $areaByWord);
@@ -327,6 +339,69 @@ class AiTranslationPublisher
         };
         if ($bytes > 0 && $bytes < 512 * 1024 * 1024) {
             @\ini_set('memory_limit', '512M');
+        }
+    }
+
+    /**
+     * D-FW-42 谱系继承（is_ai=2 语义钉，team-lead 2026-12-07 裁决）：
+     *   - child 无译文行 → 继承 parent 译文为 is_ai=2（继承态=待精修队列枚举值）；
+     *   - child is_ai=2 行 → parent 译文有更新则刷新（含 parent 译文变化后的 republish）；
+     *   - child is_ai=0/1 行 → 永不覆盖（child 一旦有了自己的亲笔/机翻，继承通道关闭）；
+     *   - parent 该语种无非空译文 → 继承不发生（谱系只指方向不保证源头有粮）；
+     *   - 链式谱系不递归解析（parent 的 parent 不追——单层继承，防环免放大）。
+     */
+    private function hydrateLineageInheritance(string $localeCode): void
+    {
+        $pdo = $this->localeDictionary->getConnection()->getConnector()->getWrappedConnection()->getPdo();
+        $localeTable = $this->localeDictionary->getTable();
+        /** @var \Weline\I18n\Model\KeyLineage $lineage */
+        $lineage = ObjectManager::getInstance(\Weline\I18n\Model\KeyLineage::class);
+        $lineageTable = $lineage->getTable();
+
+        $pairs = $pdo->query("SELECT child_word, parent_word FROM {$lineageTable}");
+        if ($pairs === false) {
+            return;
+        }
+        $selectLocale = $pdo->prepare(
+            "SELECT translate, is_ai FROM {$localeTable} WHERE word = ? AND locale_code = ? LIMIT 1"
+        );
+        $upsert = $pdo->prepare(
+            "INSERT INTO {$localeTable} (md5, word, locale_code, translate, is_ai)"
+            . ' VALUES (?, ?, ?, ?, 2)'
+            . ' ON CONFLICT(md5) DO UPDATE SET translate = excluded.translate, is_ai = 2'
+        );
+        foreach ($pairs->fetchAll(\PDO::FETCH_ASSOC) as $pair) {
+            $child = (string)($pair['child_word'] ?? '');
+            $parent = (string)($pair['parent_word'] ?? '');
+            if ($child === '' || $parent === '') {
+                continue;
+            }
+            $selectLocale->execute([$parent, $localeCode]);
+            $parentRow = $selectLocale->fetch(\PDO::FETCH_ASSOC);
+            $parentTranslate = trim((string)($parentRow['translate'] ?? ''));
+            if ($parentTranslate === '') {
+                continue; // parent 无粮——继承不发生
+            }
+            $selectLocale->execute([$child, $localeCode]);
+            $childRow = $selectLocale->fetch(\PDO::FETCH_ASSOC);
+            if (is_array($childRow)) {
+                $childIsAi = (int)($childRow['is_ai'] ?? 0);
+                $childTranslate = trim((string)($childRow['translate'] ?? ''));
+                if ($childIsAi !== 2) {
+                    continue; // is_ai=0/1 永不覆盖——继承通道关闭（含 child 行存在但为空译文的亲笔占位）
+                }
+                if ($childTranslate === $parentTranslate) {
+                    continue; // 继承值已同步
+                }
+            }
+            $md5 = LocaleDictionary::generateMd5($child, $localeCode);
+            try {
+                $upsert->execute([$md5, $child, $localeCode, $parentTranslate]);
+            } catch (\Throwable) {
+                // MySQL 方言无 ON CONFLICT——退化 REPLACE INTO。
+                $pdo->prepare("REPLACE INTO {$localeTable} (md5, word, locale_code, translate, is_ai) VALUES (?, ?, ?, ?, 2)")
+                    ->execute([$md5, $child, $localeCode, $parentTranslate]);
+            }
         }
     }
 

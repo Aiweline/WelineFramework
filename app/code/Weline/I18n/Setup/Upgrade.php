@@ -25,11 +25,30 @@ final class Upgrade implements UpgradeInterface
 
     public function setup(Setup $setup, Context $context): void
     {
+        $this->ensureKeyLineageTable();
         $this->ensureNullSourceCoveringIndex();
         $this->seedLocaleDisplayRanks();
         $this->backfillDictionaryAreaFromIsBackend();
         $this->syncCatalogInventoryGaps();
         $this->backfillInstalledLocaleDisplayNames();
+    }
+
+    /**
+     * D-FW-42 键谱系表（ModelSetup 幂等——已存在即跳过）。
+     */
+    private function ensureKeyLineageTable(): void
+    {
+        try {
+            /** @var ModelSetup $modelSetup */
+            $modelSetup = ObjectManager::getInstance(ModelSetup::class);
+            $model = ObjectManager::getInstance(\Weline\I18n\Model\KeyLineage::class);
+            $modelSetup->putModel($model);
+            if (!$modelSetup->tableExist()) {
+                w_log_warning('I18n: key_lineage table missing after putModel', [], 'i18n');
+            }
+        } catch (\Throwable $e) {
+            w_log_warning('I18n: key_lineage table ensure skipped: ' . $e->getMessage(), [], 'i18n');
+        }
     }
 
     private function seedLocaleDisplayRanks(): void
