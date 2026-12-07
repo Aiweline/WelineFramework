@@ -11,6 +11,23 @@
     var stateByRoot = new WeakMap();
     var DEBOUNCE_MS = 280;
 
+    // Storefront UI copy must follow the active locale (client i18n bag),
+    // never hardcoded Chinese literals — same contract as SSR <lang>.
+    function __(key, params) {
+        params = params || {};
+        if (global.WelineI18n && typeof global.WelineI18n.translate === 'function') {
+            return global.WelineI18n.translate(key, params);
+        }
+        if (global.Weline && global.Weline.i18n && typeof global.Weline.i18n.translate === 'function') {
+            return global.Weline.i18n.translate(key, params);
+        }
+        var text = key;
+        Object.keys(params).forEach(function (paramKey) {
+            text = text.replace(new RegExp('%{' + paramKey + '}', 'g'), String(params[paramKey]));
+        });
+        return text;
+    }
+
     function unwrapPayload(result) {
         if (result && result.data && typeof result.data === 'object') {
             return result.data;
@@ -146,7 +163,7 @@
         el.setAttribute('role', 'status');
         el.setAttribute('aria-live', 'polite');
         el.hidden = true;
-        el.textContent = root.getAttribute('data-listing-loading-label') || '加载中…';
+        el.textContent = root.getAttribute('data-listing-loading-label') || __('加载中…');
         stage.insertAdjacentElement('beforebegin', el);
         return el;
     }
@@ -537,11 +554,15 @@
         var count = parseInt(String(payload.count || 0), 10) || 0;
         var total = parseInt(String(payload.total || 0), 10) || 0;
         var surface = root.getAttribute('data-listing-surface') || 'products';
-        var unit = surface === 'category' ? '结果' : '商品';
-        var text =
-            count > 0
-                ? '第 ' + from + '–' + to + ' 件，共 ' + count + ' 件' + unit
-                : '0 件' + unit;
+        // Keys must stay literals at the call site (JsTranslationsExtractor is regex-based).
+        var text;
+        if (count > 0) {
+            text = surface === 'category'
+                ? __('第 %{1}–%{2} 件，共 %{3} 件结果', {1: from, 2: to, 3: count})
+                : __('第 %{1}–%{2} 件，共 %{3} 件商品', {1: from, 2: to, 3: count});
+        } else {
+            text = surface === 'category' ? __('0 件结果') : __('0 件商品');
+        }
         var querySpan = countEl.querySelector('.amz-plp__results-query');
         var hint = countEl.querySelector('[data-listing-count-hint]');
         if (!querySpan && !hint) {
@@ -567,7 +588,7 @@
         if (hint) {
             if (payload.price && count !== total) {
                 hint.hidden = false;
-                hint.textContent = '（筛选自 ' + total + ' 件）';
+                hint.textContent = __('（筛选自 %{1} 件）', {1: total});
             } else {
                 hint.hidden = true;
                 hint.textContent = '';
