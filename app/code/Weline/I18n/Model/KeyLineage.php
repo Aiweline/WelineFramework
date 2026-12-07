@@ -28,9 +28,9 @@ class KeyLineage extends Model
     public const schema_table = 'i18n_key_lineage';
     public const schema_primary_key = 'child_word';
 
-    #[Col('text', nullable: false, primaryKey: true, comment: '后裔键（新措辞原文）')]
+    #[Col('varchar', 512, nullable: false, primaryKey: true, comment: '后裔键（新措辞原文）')]
     public const schema_fields_CHILD_WORD = 'child_word';
-    #[Col('text', nullable: false, comment: '前身键（旧措辞原文）')]
+    #[Col('varchar', 512, nullable: false, comment: '前身键（旧措辞原文）')]
     public const schema_fields_PARENT_WORD = 'parent_word';
     #[Col('varchar', 32, nullable: false, default: 'sweep', comment: '归并方法')]
     public const schema_fields_METHOD = 'method';
