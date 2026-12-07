@@ -425,7 +425,10 @@ $specificationLabel = static function (string $code, string $rawLabel = '') use 
     // Prefer EAV LocalDescription, then known map, then code — always resolve via
     // WidgetI18n so Chinese source labels still localize for non-zh storefronts.
     // Avoid bare __() on already-English locals (legacy CSV reverse maps).
-    if ($rawLabel !== '') {
+    if ($rawLabel !== ''
+        && strtolower($rawLabel) !== strtolower($code)
+        && preg_match('/^[a-z][a-z0-9_]*$/i', $rawLabel) !== 1
+    ) {
         return WidgetI18n::label($rawLabel);
     }
     if (array_key_exists($code, $specificationLabels)) {
@@ -915,6 +918,11 @@ if ($productBreadcrumbs === []) {
                                 <?php elseif ($selectedValue !== ''): ?>
                                     <span class="product-native-detail__variant-axis-value"><?= $escape($selectedValue) ?></span>
                                 <?php endif; ?>
+                                <?php /* K7 修复：裸尺码 S/M/L 无测量信息是跨境服装退货恐惧最大化来源。
+                                       尺码轴下挂测量提示 + size-guide 链接（本站已有 /size-guide 公开路径）。 */ ?>
+                                <?php if ($axisCode === 'size'): ?>
+                                    <p class="product-native-detail__size-hint"><lang>拿不准尺码？查看</lang> <a class="product-native-detail__size-guide-link" href="size-guide"><lang>尺码测量指南</lang></a></p>
+                                <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -1062,7 +1070,7 @@ if ($productBreadcrumbs === []) {
                                     data-tob-qty-step="<?= (int)$tobStep ?>"
                                     aria-label="<lang>购买数量</lang>">
                                 <?php for ($quantity = 1; $quantity <= $maxQty; $quantity++): ?>
-                                    <option value="<?= $quantity ?>"><?= $quantity ?></option>
+                                    <option value="<?= $quantity ?>"<?= $quantity === 1 ? ' selected' : '' ?>><?= $quantity ?></option>
                                 <?php endfor; ?>
                             </select>
                         </div>
