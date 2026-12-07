@@ -82,10 +82,16 @@ final class DictionaryStaleWordPruneService
             );
         }
 
+        // D-FW-42 第一刀：任一语种有非空译文（trim 后非空——空串/纯空白不算资产）
+        // 的 stale 键跳过不删。原行为把译文连同非本批词一起删除，是数据毁灭性
+        // 行为：漂移孤儿至少译文还在只是键不命中，prune 灭失是连尸体都不留，
+        // is_ai=0 亲笔译文灭失尤甚。
+        [$deletable, $preservedCount] = $this->splitStaleByTranslatedPresence($localeConn, $localeTable, $stale);
+
         $deletedLocale = 0;
         $deletedBase = 0;
         $localeCodes = $this->listLocaleCodes($localeConn, $localeTable);
-        foreach (array_chunk($stale, self::DELETE_BATCH) as $chunk) {
+        foreach (array_chunk($deletable, self::DELETE_BATCH) as $chunk) {
             $deletedLocale += $this->deleteLocaleWordsByMd5($localeConn, $localeTable, $chunk, $localeCodes);
             $deletedBase += $this->deleteWords($baseConn, $baseTable, $chunk);
         }
@@ -99,6 +105,7 @@ final class DictionaryStaleWordPruneService
             $deletedBase,
             $deletedLocale,
             $currentBatch,
+            $preservedCount,
         );
     }
 
@@ -260,6 +267,51 @@ final class DictionaryStaleWordPruneService
      *   current_batch: int
      * }
      */
+    /**
+     * 按「任一语种是否有非空译文」把 stale 键分为可删/保留两袋。
+     * trim 后非空才算译文资产——空串/纯空白行不算（locale 表可能残留导出空行）。
+     *
+     * @param list<string> $stale
+     * @return array{0: list<string>, 1: int} [可删键, 保留计数]
+     */
+    private function splitStaleByTranslatedPresence(
+        ConnectionFactory $localeConn,
+        string $localeTable,
+        array $stale,
+    ): array {
+        if ($stale === []) {
+            return [[], 0];
+        }
+        $pdo = $localeConn->getConnector()->getWrappedConnection()->getPdo();
+        $translated = [];
+        foreach (array_chunk($stale, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            // 一条 GROUP BY 判有粮：TRIM(translate) <> '' 的行存在即保留。
+            $stmt = $pdo->prepare(
+                "SELECT word FROM {$localeTable}"
+                . " WHERE word IN ({$placeholders})"
+                . " AND TRIM(translate) <> ''"
+                . ' GROUP BY word'
+            );
+            $stmt->execute(array_values($chunk));
+            foreach ((array)$stmt->fetchAll(\PDO::FETCH_COLUMN) as $word) {
+                $translated[(string)$word] = true;
+            }
+        }
+
+        $deletable = [];
+        $preserved = 0;
+        foreach ($stale as $word) {
+            if (isset($translated[$word])) {
+                ++$preserved;
+                continue;
+            }
+            $deletable[] = $word;
+        }
+
+        return [$deletable, $preserved];
+    }
+
     private function result(
         bool $applied,
         string $abortedReason,
@@ -269,6 +321,7 @@ final class DictionaryStaleWordPruneService
         int $deletedBase,
         int $deletedLocale,
         int $currentBatch,
+        int $preservedTranslated = 0,
     ): array {
         return [
             'applied' => $applied,
@@ -278,6 +331,7 @@ final class DictionaryStaleWordPruneService
             'stale_words' => $staleWords,
             'deleted_base' => $deletedBase,
             'deleted_locale' => $deletedLocale,
+            'preserved_translated' => $preservedTranslated,
             'current_batch' => $currentBatch,
         ];
     }
