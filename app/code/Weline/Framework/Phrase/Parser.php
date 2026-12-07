@@ -269,10 +269,14 @@ class Parser
         $requestState->usedWords[$words] = $words;
 
         $region = self::hotRegionKey();
-        if (isset(self::$regionLoading[$region])) {
+        $loadingSince = self::$regionLoading[$region] ?? null;
+        if ($loadingSince !== null && (\microtime(true) - $loadingSince) < self::REGION_LOADING_LATCH_TIMEOUT_SEC) {
             // 区词典加载/代次指纹解析内部触发 __()（异常消息组装等）时不得重入
             // 本区加载——重入按闩锁-未驻留路径会无限递归。返回原文；该区域本次
             // 加载完成后后续 __() 正常取词。
+            // D-FW-36：闩锁带时戳——超过 REGION_LOADING_LATCH_TIMEOUT_SEC 的尸体
+            // 闩锁（Fiber 中毁 finally 未跑）不再短路，加载通道自行恢复，
+            // 「regionLoading 卡死终身死态」断根。
             return $words;
         }
         // D-FW-32：代次失效渗透——republish bump 代次后化石区必须在下一请求内
@@ -336,9 +340,31 @@ class Parser
      * region is attempted exactly once per process, and so a missing region returns
      * the source string immediately instead of re-running the loader.
      *
+     * D-FW-36：闩锁语义只对「成功装载」（含合法空区）有效——加载失败必须移除闩锁
+     * 转入退避重试（$regionLoadFailures），否则失败被伪装成合法空区终身锁死。
+     *
      * @var array<string, true>
      */
     private static array $regionLoadAttempted = [];
+
+    /**
+     * D-FW-36：区域加载失败退避账（region => microtime(true) 失败时刻）。
+     *
+     * 死态根因（b3w11 定罪二形态①）：loadMerged 异常被吞返回空数组照样驻留盖戳，
+     * 「空驻留+戳匹配」终身死态——该语种全键英文，二次 bump 才偶然可愈。
+     * 修复后失败不驻留不盖戳，按本账退避重试：窗口内 miss 直达原文零 I/O
+     * （防逐词重载风暴），窗口过期下一次 miss 重试——loader 痊愈即自愈，
+     * 不需要二次 bump、不需要 reload、不需要 worker 换代。
+     *
+     * @var array<string, float>
+     */
+    private static array $regionLoadFailures = [];
+
+    /** D-FW-36：加载失败重试退避窗口（秒）。 */
+    private const REGION_LOAD_FAILURE_BACKOFF_SEC = 10.0;
+
+    /** D-FW-36：regionLoading 闩锁超时（秒）——尸体闩锁自愈窗口，见 $regionLoading。 */
+    private const REGION_LOADING_LATCH_TIMEOUT_SEC = 10.0;
 
     /**
      * D-FW-32：驻留区加载时的词典代次指纹（region => fingerprint|null）。
@@ -353,10 +379,16 @@ class Parser
     private static array $regionGenerationStamps = [];
 
     /**
-     * 区加载进行中标记（region => true）：processWords 据此拒绝重入，
+     * 区加载进行中标记（region => microtime(true) 置位时刻）：processWords 据此拒绝重入，
      * 防 loadMerged/代次指纹解析内部触发 __() 时无限递归。
      *
-     * @var array<string, true>
+     * D-FW-36：时戳化+超时自愈（b3w11 定罪二形态②）——Fiber 中毁 finally 不跑时
+     * 闩锁永真，而 processWords 的闩锁短路先于代次验证，bump 无限次也无效，
+     * 唯一收敛曾是 worker 换代（死亡 worker 持续烘焙毒叶）。时戳化后超过
+     * REGION_LOADING_LATCH_TIMEOUT_SEC 的尸体闩锁视为不存在，加载通道自行恢复。
+     * 新鲜闩锁的递归护栏语义不变。
+     *
+     * @var array<string, float>
      */
     private static array $regionLoading = [];
 
@@ -378,6 +410,10 @@ class Parser
      * The attempt is latched before the I/O so a missing/empty region is never
      * retried for the life of the worker.
      *
+     * D-FW-36：闩锁只锁「成功装载」（含合法空区）。加载失败不驻留不盖戳不上闩，
+     * 转入 $regionLoadFailures 退避账——窗口内零 I/O，窗口过期重试自愈；
+     * 「空驻留+戳匹配」终身死态（b3w11 定罪二形态①）在此断根。
+     *
      * @return array<string, string>
      */
     private static function lazyLoadRegion(string $region): array
@@ -392,14 +428,19 @@ class Parser
             }
             unset(self::$regionLoadAttempted[$region]);
         }
-        self::$regionLoadAttempted[$region] = true;
+        // D-FW-36：失败退避闸——窗口内直达空数组零 I/O（防逐词重载风暴）；
+        // 窗口过期放行重试（loader 痊愈即自愈）。失败不驻留后这是唯一风暴防线。
+        $failedAt = self::$regionLoadFailures[$region] ?? null;
+        if ($failedAt !== null && (\microtime(true) - $failedAt) < self::REGION_LOAD_FAILURE_BACKOFF_SEC) {
+            return [];
+        }
 
         [$lang, $area] = \explode('|', $region, 2);
         $words = [];
         // D-FW-32：先取代次戳再加载——发布序是「先写袋文件、后 bump 代次」，
         // 先读戳保证戳永不比内容新；戳在 I/O 期间变旧无害（验证会再刷一次）。
         $generationStamp = self::currentRegionGenerationStamp($lang);
-        self::$regionLoading[$region] = true;
+        self::$regionLoading[$region] = \microtime(true);
         try {
             // BUG-208：字节账改用 memory_get_usage() 真实增量记账——采样估算器把
             // en_US 31k 词区算成 ~5.7MB 而实测驻留 ~10MB（哈希桶/zval 开销被腰斩），
@@ -407,15 +448,33 @@ class Parser
             // 整个 loadMerged：瞬时合并副本在返回前释放、不计入净差值，留下的就是
             // 该区词典的净驻留成本；采样估算降级为地板兜底（GC 负噪声时取大者）。
             $usageBeforeLoad = \memory_get_usage();
+            $loadFailed = false;
             try {
                 $words = \Weline\Framework\Manager\ObjectManager::getInstance(
                     \Weline\Framework\Phrase\DictionaryLoaderInterface::class
                 )->loadMerged($lang, $area);
             } catch (\Throwable) {
                 $words = [];
+                $loadFailed = true;
             }
-            $words = \is_array($words) ? $words : [];
+            if (!\is_array($words)) {
+                // loader 契约破坏（非数组返回）视同失败——绝不驻留畸形内容。
+                $words = [];
+                $loadFailed = true;
+            }
 
+            if ($loadFailed) {
+                // D-FW-36 形态①根治：失败不驻留、不盖戳、不上闩——「空驻留+戳匹配」
+                // 终身死态断根。记入退避账（窗口内零 I/O），fail-open 返空数组
+                // （翻译输出原文，页面不炸），窗口过期自然重试。
+                unset(self::$regionLoadAttempted[$region]);
+                self::$regionLoadFailures[$region] = \microtime(true);
+                return [];
+            }
+
+            // 成功装载（含合法空区）才上闩、驻留、盖戳。
+            self::$regionLoadAttempted[$region] = true;
+            unset(self::$regionLoadFailures[$region]);
             self::$regionWords[$region] = $words;
             self::$regionGenerationStamps[$region] = $generationStamp;
             $measured = \memory_get_usage() - $usageBeforeLoad;
@@ -622,7 +681,8 @@ class Parser
             self::$regionWords[$region],
             self::$regionLoadAttempted[$region],
             self::$regionGenerationStamps[$region],
-            self::$regionBytes[$region]
+            self::$regionBytes[$region],
+            self::$regionLoadFailures[$region]
         );
         self::$regionLru = \array_values(\array_filter(
             self::$regionLru,
@@ -1000,6 +1060,8 @@ class Parser
         self::$regionGenerationStamps = [];
         self::$regionLru = [];
         self::$regionBytes = [];
+        self::$regionLoadFailures = [];
+        self::$regionLoading = [];
         self::$workerTranslatedWordsCache = [];
         GlobalDictionaryModuleBagCache::resetProcessPoolHandle();
         self::$globalDictionaryProviderInstance = null;
