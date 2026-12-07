@@ -45,6 +45,42 @@ final class HtmlCacheAdmission
         return '';
     }
 
+    /**
+     * Document-structure admission for process/shared pool FPC payloads (D-FW-39).
+     *
+     * A fiber output-buffer leak can steal the document head or tail chunks,
+     * producing a structurally incomplete "corpse" document that passes admit()
+     * (title/CSS heuristics only) yet serves as broken HTML forever. This gate
+     * requires the three structural anchors of a full document: an `<html` open
+     * tag, a `<body` open tag, and a `</html>` close tag. The open tags are
+     * essential — a "head-stolen" corpse keeps `</body></html>` closers while
+     * losing every open tag, so a close-only check is blind to that shape.
+     *
+     * Deliberately NO length floor here: too_short is the html-disk
+     * admitDocument's own semantic; pool corpses observed in production are
+     * large mid-document slices (96KB+) where a length floor is useless, and
+     * fragment-sized but structurally complete documents must keep publishing.
+     *
+     * Machine-readable reason ('' = structurally complete).
+     */
+    public static function documentStructureIssue(string $html): string
+    {
+        if ($html === '') {
+            return 'empty';
+        }
+        if (\stripos($html, '<html') === false) {
+            return 'missing_html_open';
+        }
+        if (\stripos($html, '<body') === false) {
+            return 'missing_body_open';
+        }
+        if (\stripos($html, '</html>') === false) {
+            return 'missing_html_close';
+        }
+
+        return '';
+    }
+
     public static function admit(string $html): bool
     {
         if ($html === '') {
