@@ -251,8 +251,24 @@ tree:
                 （keyword+source_url+逐字 quote+intent_type+persona）；负面信号词（scam/never arrived/
                 customs seized/no after-sales）是痛点金矿；维度覆盖矩阵（决策/对比/物流/关税合规/售后/
                 避坑/价格 MOQ/付款/市场适应）空格 ≤2；FB 群组抓不到正文记 access=blocked_partial 不硬闯登录；
-                缺 source_url/quote 的词作废，禁凑数"
+                缺 source_url/quote 的词作废，禁凑数。通道实况以 references/hot-topic-and-analytics-channels.md
+                为准（本机 Reddit 匿名 403，用 ego 登录态打开子版页取帖；last30days 需 py3.12 且本类目仅 HN/GitHub）"
           not: [fabricate_keywords, use_memory_as_evidence]
+
+        - id: SD_P1_TREND
+          role: R3_demand
+          skills: [ego-browser]
+          action: mine_hot_topics
+          input: ["{local_path}/opc/site-persona.md §3/§7 核心词"]
+          produce: [artifacts/trend-check.json]
+          notes: >
+            热话题发现（区别于需求词开采）：这周行业在聊什么。通道见
+            references/hot-topic-and-analytics-channels.md §1：ego 打开 Google Trends 取 related_rising +
+            子区域方向；anysearch 搜「<词> trend 2026/viral」取近月媒体/社媒热点；Mastodon 标签/ego 打 Reddit 取真实帖。
+          hard: "每条热点必须带 source_url + published_at + retrieved_at，超 30 天只作背景不进本周热点；
+                标 direction(rising/evergreen/declining) + fit(persona 人群) + 可承接 intent；
+                禁通道幻觉：不得声称用了本机 blocked 的通道；Trends 指数是 0-100 相对兴趣非搜索量"
+          not: [fabricate_trend, use_blocked_channel_as_working]
 
         - id: SD_P1_GAP
           role: R6_seo
@@ -346,18 +362,25 @@ tree:
         - id: SD_P3_GSC
           role: R2_verify
           action: browser_read_gsc
-          channel: user-chrome-devtools
+          channel: ego-browser
           windows: [yesterday_or_last_complete, 7d_vs_prev_7d, 28d_baseline]
           produce: [evidence/onsite_metrics.json]
-          policy: browser-chrome-devtools.md
+          policy: ego-browser-hard-rules.md
+          notes: >
+            通道实况见 references/hot-topic-and-analytics-channels.md §2：ego 已登录 → search.google.com/search-console
+            ?resource_id=sc-domain:<domain>。GSC 隐私阈值会隐藏长尾，网页维合计可信、query 维可能 0，禁把 0 当真相。
           not: [fabricate_metrics, new_debug_connection, bring_to_front, cookie_read]
 
         - id: SD_P3_GA4
           role: R2_verify
           action: browser_read_ga4
-          channel: user-chrome-devtools
+          channel: ego-browser
           produce: [evidence/ga4_metrics.json]
-          not: [fabricate_metrics]
+          notes: >
+            先核 GA4 property 是否属本站（数据源见 channel matrix §2）。浏览器里若只有别站 property
+            （如 changanhanfu 现仅有 FCDC a394032501/p536804301，且生产首页 0 个 G-/GTM-/gtag 脚本）→
+            写 blocked_property_mismatch 或 n/a，AARRR Acquisition/Retention/Referral 记 n/a，禁挪用别站数据。
+          not: [fabricate_metrics, cross_site_ga4_data]
 
         - id: SD_P3_INSIGHTS
           role: R6_seo

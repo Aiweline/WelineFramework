@@ -193,6 +193,7 @@ load-map.md 同时定义 **skill 原子能力 vs command 编排链**的显式分
 | `references/skills-compatibility.json` | **跨宿主能力矩阵 + fail-closed 降级表**：core 不可用即 blocked，禁隐式失败 |
 | `references/sop-four-phase.md` | **四阶段强制工作流 SOP**：Plan（趋势前置校验+社媒词开采+词云对比+防内部竞争）→ Execute（素材取证前置+布局饱和高密度内容+Schema+发布+IndexNow/站长主动推送）→ Monitor&Sync（GSC/Bing/Yandex/百度站长矩阵巡检·收录异常五分类·技术修复需求单→`opc/tech/ledger.json` 闭环）→ Optimize（高曝光低CTR/4-15位词/有流量无转化三通道归因动作）。执行段合同，daily-ops 是其实例化 |
 | `references/social-demand-mining.md` | **社媒需求词开采×词库云对比×素材取证 三合一合同**：Reddit/FB 群组/YouTube/Quora 开采 ≥50 真实需求词（每条五证齐全）→ 三层对比站内词库云出 gap 清单（missing 才写）→ 素材取证四类（统计数据官方源/规格/原话/竞对）无 pack 不开写 → 关键词布局饱和矩阵（簇宽覆盖非密度堆砌）。2026-12-04 用户指令固化 |
+| `references/hot-topic-and-analytics-channels.md` | **热话题发现 + 分析通道矩阵（机器实测合同）**：本机哪条腿真能跑——Trends(ego)✅ / anysearch✅ / Mastodon✅ / Reddit(ego 可绕)⚠️ / GSC(ego 已登录)✅ / GA4(本站 n/a·浏览器只有 FCDC property)❌ / last30days(需 py3.12·本类目无相关性)⚠️。禁止通道幻觉与跨站数据；§User actions 固定列出 GA4 埋点等缺口。2026-12-07 真机验证固化 |
 | `references/report-money-front.md` | 总报告 **§Money scorecard 必须置顶**；跑完自审能否指导收钱 |
 | `references/evidence-real-web.md` | **严重**：外网真搜真抓；绝对禁止造数；工具挂了 fail-closed |
 | `references/dataflow-contract.md` | **严重**：数据需求→调用链→中间研报→交接包；禁止只有看板摘要 |

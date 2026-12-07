@@ -27,6 +27,13 @@
 
 ## Active decisions
 
+### [2026-12-07] 依赖预检布局感知 + 热话题/分析通道实况矩阵（真机验证）
+- **decision**: ① `check-dependencies.py` 改为布局感知（扫 `weline-opc/capabilities/**` + `tools/**` + 本体），旧技能名走别名映射（seo-geo→keyword-miner / content-strategy→strategist / copywriting→copywriter / my-opc-os→weline-opc…），修复 site-daily-ops 每天把 11 core 判 missing 的假 blocked；② runner `site-daily-ops.sh` 的 prompt「先 Read」改指合并后的权威技能 `~/.agents/skills/weline-opc`（旧独立 my-opc-os 仅回退），并引入 `OPC_SKILL` 变量；③ 新建 `references/hot-topic-and-analytics-channels.md` 通道实况矩阵 + `site-daily-ops.yaml` 加 `SD_P1_TREND` 热话题节点、P3 GSC/GA4 改 ego 通道且 GA4 记 n/a 规则；④ 站点 config `ga4_status=unavailable_no_property_no_tag`。
+- **reason**: 用户原话「可以真机验证，要真会，你修改技能。新开会话验证。目标长安汉服运营，我全面运营」——此前日更 formal 开局即 `blocked: missing_core_skills`（预检器只认旧平铺布局，找不到合并后的 capabilities）；且 workflow 空喊「GSC/GA4/Trends」却没写本机哪条腿真能跑。真机实测：GSC(ego)✅ 80clicks+4610页5xx未收录、Trends(ego)✅ rouge hanfu/changshan 等 rising、anysearch✅ Mastodon✅；GA4 仅 FCDC property（本站无埋点）→ n/a。
+- **scope**: 全局技能层（weline-opc）+ changanhanfu 站点台账
+- **superseded_by**: null
+- **evidence**: `websites/changanhanfu.com/opc/evidence/channel-verify-20261207.json` + `opc/reports/2026-12-07-channel-fix-verify.md`；preflight `ok=True present=24 missing_core=0`
+
 ### [2026-12-04] 社媒需求词×词库云对比×素材取证 三合一运营法（social-demand-mining）
 - **decision**: ① 新建 `references/social-demand-mining.md` 合同：A 社媒开采（Reddit/FB 公开群组/YouTube/Quora ≥50 词，每条五证齐全 keyword+source_url+quote+intent+persona，负面信号词是金矿）→ B 词库云对比（L1 词库层/L2 内容云层/L3 排产层三层对比，missing 才写、partial 裁决、covered 不写，gap_score 排序）→ C 素材取证（C1 统计数据官方源/C2 规格/C3 原话/C4 竞对，四类凑三，无 evidence-pack 不开写）+ 关键词布局饱和矩阵（簇宽覆盖：H2 各承一次词、FAQ 用社媒原话疑问句、同簇 gap 词 ≥60% 承接，主词密度 0.5-1.5% 非堆砌）；② sop-four-phase v2：Plan 加 P1a/P1b，Execute 加 E0/E1 饱和合同，P2 趋势校验加 autocomplete 快照 diff 新词发现；③ keyword-miner 候选词池升为四路词源（社媒词 origin=social，无 Trends 数据不淘汰）；④ site-daily-ops.yaml 加 SD_P1_SOCIAL_MINE/SD_P1_GAP 节点 + SD_P2_WRITE 取证前置硬规则
 - **reason**: 用户原话「社媒相关群组探索找到用户真实需求关键词50个……对比我们网站的关键词云，找不到就写文章。写文章就需要找素材，找统计数据等。综合这些数据做运营，不是简单的写文章，关键词布局要够足」——此前挖词只有 autocomplete/SERP/GSC 三路，挖不到「买家在社区用真实语言表达但还没形成稳定搜索」的低竞争词；写作缺上游取证闸导致 AI slop 风险
