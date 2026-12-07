@@ -4086,6 +4086,29 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             RequestContext::set('wls.fpc.hit_source', 'invalid');
             return null;
         }
+        // D-FW-41-B purge 水位闸：payload 发布时间（expires_at - policy_ttl 零格式重建）
+        // 早于该 URL 的 purge 水位=已作废内容（per-URL purge 因 fence nonce 不可重算
+        // 无法写侧删键——读侧自医是唯一通道）。缺戳 payload（旧格式）publishedAt=0
+        // 永不误判作废，自然淘汰。热路径零IO：水位图 mtime 未变不重读。
+        $publishedAt = self::payloadPublishedAt($cached);
+        if ($publishedAt > 0) {
+            $hitUrl = $this->getCacheKeyFullUri();
+            if ($hitUrl !== '' && \Weline\Framework\Http\Fpc\FpcPurgeWatermark::isInvalidated($hitUrl, $publishedAt)) {
+                $this->logFpcWarning('invalidate hit predates purge watermark', [
+                    'cache_key' => $cacheKey,
+                    'cache_source' => $cacheSource,
+                    'published_at' => $publishedAt,
+                    'watermark' => \Weline\Framework\Http\Fpc\FpcPurgeWatermark::purgedAt($hitUrl),
+                ]);
+                FpcDiag::event('fpc_read_reject', [
+                    'reason' => 'purge_watermark',
+                    'cache_source' => $cacheSource,
+                ]);
+                $this->deleteCachedPayloadByKey($cacheKey);
+                RequestContext::set('wls.fpc.hit_source', 'invalid');
+                return null;
+            }
+        }
         $cached = $this->prepareCachedPayloadForFrameworkHit(
             $cacheKey,
             $cached,
@@ -4378,6 +4401,24 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
     /**
      * @param array<string, mixed>|null $cached
      */
+    /**
+     * D-FW-41-B：payload 发布时间零格式重建——expires_at - policy_ttl。
+     * 缺任一戳返回 0（旧格式 payload 永不误判作废，自然淘汰）。
+     *
+     * @param array<mixed> $payload
+     */
+    private static function payloadPublishedAt(array $payload): float
+    {
+        $expiresAt = $payload[self::UNIFIED_CACHE_EXPIRES_AT_KEY] ?? null;
+        $ttl = $payload['policy_ttl'] ?? null;
+        if (!\is_numeric($expiresAt) || !\is_numeric($ttl)) {
+            return 0.0;
+        }
+        $published = (float)$expiresAt - (float)$ttl;
+
+        return $published > 0 ? $published : 0.0;
+    }
+
     private function payloadHasAuthoritativeBody(?array $cached): bool
     {
         if (!\is_array($cached)) {

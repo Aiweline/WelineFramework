@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Framework\Cron;
 
 use Weline\Framework\Http\Fpc\FpcHtmlDiskStore;
+use Weline\Framework\Http\Fpc\FpcPurgeWatermark;
 
 /**
  * 删除超过保留天数的 FPC 世代目录和缓存文件。
@@ -38,6 +39,12 @@ class FpcGenerationGc implements CronTaskInterface
     public function execute(): string
     {
         $stats = FpcHtmlDiskStore::pruneOlderThanDays(FpcHtmlDiskStore::GENERATION_MAX_AGE_DAYS);
+        // D-FW-41-B：purge 水位 GC 顺风车（30 天 TTL + 5 万硬顶按龄淘汰）。
+        try {
+            FpcPurgeWatermark::gc();
+        } catch (\Throwable) {
+            // 水位 GC 失败不阻塞世代清理主任务
+        }
         $msg = __('整页缓存世代清理完成。');
         $msg .= ' ' . __('世代目录: %{1}', $stats['generations']);
         $msg .= '，' . __('缓存文件: %{1}', $stats['files']);

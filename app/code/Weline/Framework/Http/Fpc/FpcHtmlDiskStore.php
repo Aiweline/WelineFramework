@@ -490,7 +490,9 @@ final class FpcHtmlDiskStore
             // Completeness marker: proves this leaf was published from a finished document
             // (see HtmlCacheAdmission::admitDocument). Leaves without it are self-healed
             // (purged) on next read instead of being served head-only forever.
-            self::writeAtomic($htmlPath . '.ok', 'v1:' . \strlen($plainForLocale) . ':' . \crc32($plainForLocale));
+            // D-FW-41-B：sidecar 升 v2 追加发布时间戳（purge 水位比对用）；
+            // v1 旧叶解析出 0=无戳——水位判据下永不误判作废，自然淘汰。
+            self::writeAtomic($htmlPath . '.ok', 'v2:' . \strlen($plainForLocale) . ':' . \crc32($plainForLocale) . ':' . \time());
 
             return true;
         }
@@ -549,6 +551,16 @@ final class FpcHtmlDiskStore
 
                 return null;
             }
+            // D-FW-41-B 水位闸：叶发布时间早于 purge 水位=已作废内容，自医删除并 miss。
+            if (FpcPurgeWatermark::isInvalidated($fullUri, self::sidecarPublishedAt($htmlPath . '.ok'))) {
+                @\unlink($brPath);
+                @\unlink($htmlPath . '.ok');
+                if (\function_exists('w_log_warning')) {
+                    \w_log_warning('[FpcHtmlDiskStore] purged watermarked leaf (predates purge watermark) for ' . $fullUri);
+                }
+
+                return null;
+            }
             $raw = @\file_get_contents($brPath);
             if (\is_string($raw) && $raw !== '') {
                 return ['body' => $raw, 'encoding' => 'br', 'path' => $brPath];
@@ -603,7 +615,7 @@ final class FpcHtmlDiskStore
         }
 
         // live 树：非 current slot（页代 rotation 前的发布仍物理保留）。
-        $hit = self::scanPreviousGenerationSlotLeaf(self::liveRoot(), $host, $rel, true);
+        $hit = self::scanPreviousGenerationSlotLeaf(self::liveRoot(), $host, $rel, true, $stripped);
         if ($hit !== null) {
             return $hit;
         }
@@ -617,7 +629,7 @@ final class FpcHtmlDiskStore
             if (!\is_dir($genBase)) {
                 continue;
             }
-            $hit = self::scanPreviousGenerationSlotLeaf($genBase, $host, $rel, false);
+            $hit = self::scanPreviousGenerationSlotLeaf($genBase, $host, $rel, false, $stripped);
             if ($hit !== null) {
                 return $hit;
             }
@@ -637,6 +649,7 @@ final class FpcHtmlDiskStore
         string $host,
         string $rel,
         bool $skipCurrentSlot,
+        string $watermarkUrl = '',
     ): ?array {
         $pgDir = $generationBase . \DIRECTORY_SEPARATOR . $host . \DIRECTORY_SEPARATOR . self::PAGE_GEN_DIR;
         if (!\is_dir($pgDir)) {
@@ -684,7 +697,7 @@ final class FpcHtmlDiskStore
             unset($mtime);
             $leafDir = $pgDir . \DIRECTORY_SEPARATOR . $slot
                 . ($restRel === '' ? '' : \DIRECTORY_SEPARATOR . $restRel);
-            $hit = self::readCompletedLeafAt($leafDir);
+            $hit = self::readCompletedLeafAt($leafDir, $watermarkUrl);
             if ($hit !== null) {
                 return $hit;
             }
@@ -694,15 +707,38 @@ final class FpcHtmlDiskStore
     }
 
     /**
+     * 解析 .ok sidecar 发布时间戳：v2=len:crc:published_at 取第四段；
+     * v1（或无戳/损坏）返回 0——水位判据下 0=永不误判作废，旧叶自然淘汰。
+     */
+    private static function sidecarPublishedAt(string $okPath): int
+    {
+        $raw = @\file_get_contents($okPath);
+        if (!\is_string($raw) || $raw === '') {
+            return 0;
+        }
+        $parts = \explode(':', \trim($raw));
+        if (($parts[0] ?? '') !== 'v2') {
+            return 0;
+        }
+
+        return \is_numeric($parts[3] ?? null) ? (int)$parts[3] : 0;
+    }
+
+    /**
      * 非破坏性完整叶读取：只在 .ok 完整性标记存在时才返回内容，绝不删除。
      * （跨代扫描不得执行 read() 的自愈 unlink——旧代叶的去留归 rotation GC。）
      *
      * @return array{body:string,encoding:?string,path:string}|null
      */
-    private static function readCompletedLeafAt(string $leafDir): ?array
+    private static function readCompletedLeafAt(string $leafDir, string $watermarkUrl = ''): ?array
     {
         $htmlPath = $leafDir . \DIRECTORY_SEPARATOR . 'index.html';
         if (!\is_file($htmlPath . '.ok')) {
+            return null;
+        }
+        // D-FW-41-B 水位闸（team-lead 裁准：soft-serve 不豁免）——「故意陈旧」
+        // 不能让位「已知错误」。非破坏语义保持：只跳过不删（旧代叶去留归 rotation GC）。
+        if ($watermarkUrl !== '' && FpcPurgeWatermark::isInvalidated($watermarkUrl, self::sidecarPublishedAt($htmlPath . '.ok'))) {
             return null;
         }
         $brPath = $htmlPath . '.br';
@@ -749,6 +785,9 @@ final class FpcHtmlDiskStore
             if ($resolved === null) {
                 continue;
             }
+            // D-FW-41-B：purge 事实落水位——path 粒度（查询串不入），
+            // 覆盖 shared/L1 毒叶与未来同 URL 盘叶的读侧作废判定。
+            FpcPurgeWatermark::recordPurge($url);
             $rel = self::relativePageDir($resolved['host'], $resolved['path']);
             if ($rel === null) {
                 continue;
