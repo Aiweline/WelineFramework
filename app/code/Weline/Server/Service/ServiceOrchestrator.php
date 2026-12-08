@@ -43,6 +43,7 @@ use Weline\Server\Service\Edge\ServingManifestRuntimeFence;
 use Weline\Server\Service\Edge\Nginx\ManagedNginxService;
 use Weline\Server\Service\Edge\Nginx\ManagedNginxPaths;
 use Weline\Server\Service\Edge\PureWlsPublicOrigin;
+use Weline\Server\Service\Drain\RollingDrainScheduler;
 use Weline\Server\Service\MasterProcess;
 use Weline\Server\Service\Telemetry\InMemoryMetricsAggregator;
 use Weline\Server\Service\Telemetry\IpcTelemetryGateway;
@@ -172,12 +173,22 @@ class ServiceOrchestrator
 
     private ServiceRegistry $registry;
     private ?ControlPlaneServerInterface $controlServer = null;
-    /** @var array{instance_id:int,pid:int,phase?:string,surge_id?:int,started_at?:float}|null */
+    /** @var array{instance_id:int,pid:int,phase?:string,surge_id?:int,started_at?:float,drain_sent_at?:float,hard_deadline_sec?:float}|null */
     private ?array $activePlannedWorkerRecycle = null;
-    /** @var array<int,int> Worker slot => PID awaiting a serialized recycle grant. */
+    /**
+     * Worker slot => recycle intent awaiting a serialized rolling-drain grant.
+     * Value shape: {pid:int, priority:int, queued_at:float, reason:string}.
+     * Rolling semantics (wls-rolling-drain 2026-12-08): the slot is released
+     * ONLY by exit confirmation (draining_complete / disconnect / PID gone or
+     * watchdog kill), never by replacement READY. Restart-tier intents are
+     * reordered to the queue head but never jump past the ACTIVE entry.
+     *
+     * @var array<int,array{pid:int,priority:int,queued_at:float,reason:string}>
+     */
     private array $pendingPlannedWorkerRecycles = [];
     /** @var int[] Planned-recycle surge ids retained until canonical READY. */
     private array $plannedRecycleSurgeWorkerIds = [];
+    private bool $rollingDrainWatchdogArmed = false;
     private ?ServiceContext $context = null;
     private ?DirectSharedListener $directSharedListener = null;
     private ?DirectSharedListener $gatewayFallbackListener = null;
@@ -20417,6 +20428,18 @@ class ServiceOrchestrator
         }
 
         WlsLogger::info_("[Orchestrator] 排水完成: {$instance->role}#{$instance->instanceId}");
+        // Rolling-drain lifecycle: draining_complete is an exit confirmation —
+        // release the slot so the next queued worker may drain (A2). The worker
+        // sends draining_complete only after its own exit decision, so the
+        // process is already on its way out; PID probing in the watchdog
+        // covers the residual race.
+        if ($this->activePlannedWorkerRecycle !== null
+            && $instance->role === ControlMessage::ROLE_WORKER
+            && (int)$this->activePlannedWorkerRecycle['instance_id'] === $instance->instanceId
+            && (int)$this->activePlannedWorkerRecycle['pid'] === $instance->pid
+        ) {
+            $this->releaseRollingDrainSlot($this->activePlannedWorkerRecycle, 'draining_complete');
+        }
         $lateCanonicalReloadRecoveryScheduled = false;
         if ($reloadDrainCompletionPending
             && $instance->role === ControlMessage::ROLE_WORKER
@@ -20651,8 +20674,54 @@ class ServiceOrchestrator
             return;
         }
 
-        $this->pendingPlannedWorkerRecycles[$instance->instanceId] = $instance->pid;
+        $reason = (string)$instance->getMeta('exit_reason', '');
+        $existing = $this->pendingPlannedWorkerRecycles[$instance->instanceId] ?? null;
+        $this->pendingPlannedWorkerRecycles[$instance->instanceId] = [
+            'pid' => $instance->pid,
+            'priority' => \max(
+                RollingDrainScheduler::priorityForReason($reason),
+                (int)($existing['priority'] ?? 0)
+            ),
+            'queued_at' => (float)($existing['queued_at'] ?? self::monotonicSeconds()),
+            'reason' => $reason,
+        ];
+        WlsLogger::info_(
+            '[RollingDrain] worker#' . $instance->instanceId
+            . ' queued pos=' . $this->rollingDrainQueuePosition($instance->instanceId)
+            . ' pool=worker reason=' . ($reason !== '' ? $reason : 'unknown')
+        );
         $this->grantNextPlannedWorkerRecycle();
+    }
+
+    /**
+     * Sort the pending queue by priority desc, then FIFO — restart-tier entries
+     * jump to the head but never past the ACTIVE entry (A3).
+     */
+    private function sortPendingPlannedWorkerRecycles(): void
+    {
+        \uasort(
+            $this->pendingPlannedWorkerRecycles,
+            static function (array $a, array $b): int {
+                if ($a['priority'] !== $b['priority']) {
+                    return $b['priority'] <=> $a['priority'];
+                }
+
+                return $a['queued_at'] <=> $b['queued_at'];
+            }
+        );
+    }
+
+    private function rollingDrainQueuePosition(int $workerId): int
+    {
+        $pos = 0;
+        foreach ($this->pendingPlannedWorkerRecycles as $id => $_row) {
+            ++$pos;
+            if ((int)$id === $workerId) {
+                return $pos;
+            }
+        }
+
+        return 0;
     }
 
     private function advancePlannedWorkerRecycleAfterReady(ServiceInstance $instance): void
@@ -20675,13 +20744,35 @@ class ServiceOrchestrator
             && (int)$this->activePlannedWorkerRecycle['instance_id'] === $instance->instanceId
             && (int)$this->activePlannedWorkerRecycle['pid'] !== $instance->pid
         ) {
+            // Rolling-drain lifecycle semantics (2026-12-08): a replacement
+            // process now owns the canonical slot identity, but the drained
+            // old process may STILL be alive mid-drain. Releasing the slot
+            // here (old behavior) is what allowed concurrent drains (齐排).
+            // Release ONLY when the old PID is confirmed dead; otherwise the
+            // rolling watchdog owns escalation and the eventual release.
+            $retiringPid = (int)$this->activePlannedWorkerRecycle['pid'];
             $surgeId = (int)($this->activePlannedWorkerRecycle['surge_id'] ?? 0);
-            $this->activePlannedWorkerRecycle = null;
-            if ($surgeId > 0) {
-                $this->schedulePlannedRecycleSurgeCleanup(
-                    [$surgeId],
-                    [$instance->instanceId],
+            if ($retiringPid <= 0 || !$this->isProcessRunning($retiringPid)) {
+                $this->traceStartup('rolling_drain_exit_confirmed', [
+                    'instance_id' => (int)$this->activePlannedWorkerRecycle['instance_id'],
+                    'pid' => $retiringPid,
+                    'via' => 'replacement_identity',
+                ]);
+                $this->activePlannedWorkerRecycle = null;
+                if ($surgeId > 0) {
+                    $this->schedulePlannedRecycleSurgeCleanup(
+                        [$surgeId],
+                        [$instance->instanceId],
+                    );
+                }
+                $this->grantNextPlannedWorkerRecycle();
+            } else {
+                WlsLogger::warning_(
+                    '[RollingDrain] replacement READY but retiring pid ' . $retiringPid
+                    . ' still draining — slot held until exit confirmation'
+                    . ', worker_id=' . (int)$this->activePlannedWorkerRecycle['instance_id']
                 );
+                $this->armRollingDrainWatchdog();
             }
         }
         $this->grantNextPlannedWorkerRecycle();
@@ -20797,11 +20888,14 @@ class ServiceOrchestrator
         }
         if (!$this->controlServer->sendTo(
             $instance->ipcClientId,
-            ControlMessage::drain([], 120),
+            ControlMessage::drain([], RollingDrainScheduler::DRAIN_GRANT_SEC),
         )) {
             return false;
         }
         $this->activePlannedWorkerRecycle['phase'] = 'draining';
+        $this->activePlannedWorkerRecycle['drain_sent_at'] = self::monotonicSeconds();
+        $this->activePlannedWorkerRecycle['hard_deadline_sec'] = (float)RollingDrainScheduler::DRAIN_GRANT_SEC;
+        $this->armRollingDrainWatchdog();
         $this->traceStartup('planned_recycle_granted', [
             'role' => ControlMessage::ROLE_WORKER,
             'instance_id' => $workerId,
@@ -20817,6 +20911,168 @@ class ServiceOrchestrator
         );
 
         return true;
+    }
+
+    /**
+     * Rolling-drain lifecycle watchdog (wls-rolling-drain 2026-12-08, A4/R3):
+     * planned-recycle drains previously had NO completion watchdog at all —
+     * a stuck worker hung forever (13h/11h zombie evidence in production).
+     * Escalation chain from drain_sent_at:
+     *   + hard + INFLIGHT_GRACE        → re-send TYPE_DRAIN (worker side now
+     *                                    TIGHTENS the window with min, not max)
+     *   + 60s more                     → SIGTERM
+     *   + 30s more                     → SIGKILL + slot release
+     * Any path bounded ≪ P1_EXIT_BOUND_SECONDS (600s). PID disappearance at
+     * any time is exit confirmation and releases the slot immediately.
+     */
+    private function armRollingDrainWatchdog(): void
+    {
+        $taskKey = 'rolling_drain_watchdog';
+        if ($this->rollingDrainWatchdogArmed && $this->hasMainLoopTask($taskKey)) {
+            return;
+        }
+        $this->rollingDrainWatchdogArmed = true;
+        $this->scheduleMainLoopTask(
+            $taskKey,
+            'rolling_drain_watchdog',
+            function (): void {
+                while ($this->running && !$this->isStopFlowActive()) {
+                    $active = $this->activePlannedWorkerRecycle;
+                    if ($active === null) {
+                        // Slot idle: park until a drain is granted again.
+                        $this->rollingDrainWatchdogArmed = false;
+
+                        return;
+                    }
+                    if (($active['phase'] ?? '') !== 'draining') {
+                        SchedulerSystem::yieldDelay(300);
+                        continue;
+                    }
+                    $pid = (int)$active['pid'];
+                    $workerId = (int)$active['instance_id'];
+                    // Exit confirmation by PID disappearance (probe fresh to
+                    // avoid the cached-liveness race in isProcessRunning).
+                    $state = $pid > 0 ? Processer::probeProcessState($pid, true) : Processer::PROCESS_STATE_EXITED;
+                    if ($state === Processer::PROCESS_STATE_EXITED) {
+                        $this->releaseRollingDrainSlot($active, 'pid_exited');
+                        continue;
+                    }
+                    $drainSentAt = (float)($active['drain_sent_at'] ?? 0.0);
+                    if ($drainSentAt <= 0.0) {
+                        SchedulerSystem::yieldDelay(300);
+                        continue;
+                    }
+                    $now = self::monotonicSeconds();
+                    $hard = (float)($active['hard_deadline_sec'] ?? RollingDrainScheduler::DRAIN_GRANT_SEC);
+                    $resendAt = $drainSentAt + $hard + RollingDrainScheduler::INFLIGHT_GRACE_SEC;
+                    $sigtermAt = $resendAt + RollingDrainScheduler::SIGTERM_AFTER_RESEND_SEC;
+                    $sigkillAt = $sigtermAt + RollingDrainScheduler::SIGKILL_AFTER_SIGTERM_SEC;
+                    $escalation = (string)($active['watchdog_escalation'] ?? '');
+
+                    if ($now >= $sigkillAt && $escalation === 'sigterm') {
+                        WlsLogger::error_(
+                            '[RollingDrain] watchdog SIGKILL worker#' . $workerId
+                            . ' pid=' . $pid . ' — drain lifecycle exceeded hard bound'
+                        );
+                        $this->traceStartup('drain_watchdog_kill', [
+                            'instance_id' => $workerId,
+                            'pid' => $pid,
+                            'signal' => 9,
+                        ]);
+                        if (\function_exists('posix_kill')) {
+                            @\posix_kill($pid, 9);
+                        }
+                        $this->releaseRollingDrainSlot($active, 'watchdog_sigkill');
+                        continue;
+                    }
+                    if ($now >= $sigtermAt && $escalation === 'resend') {
+                        WlsLogger::error_(
+                            '[RollingDrain] watchdog SIGTERM worker#' . $workerId
+                            . ' pid=' . $pid . ' — drain hung after re-send'
+                        );
+                        $this->traceStartup('rolling_drain_watchdog_sigterm', [
+                            'instance_id' => $workerId,
+                            'pid' => $pid,
+                        ]);
+                        if (\function_exists('posix_kill')) {
+                            @\posix_kill($pid, 15);
+                        }
+                        $this->activePlannedWorkerRecycle['watchdog_escalation'] = 'sigterm';
+                        continue;
+                    }
+                    if ($now >= $resendAt && $escalation === '') {
+                        WlsLogger::warning_(
+                            '[RollingDrain] watchdog re-send drain worker#' . $workerId
+                            . ' pid=' . $pid
+                            . ' elapsed=' . \round($now - $drainSentAt, 1) . 's'
+                        );
+                        $this->traceStartup('rolling_drain_watchdog_resend', [
+                            'instance_id' => $workerId,
+                            'pid' => $pid,
+                            'elapsed_sec' => \round($now - $drainSentAt, 1),
+                        ]);
+                        $instance = $this->registry->getInstance(ControlMessage::ROLE_WORKER, $workerId);
+                        $resent = false;
+                        if ($instance instanceof ServiceInstance
+                            && $instance->pid === $pid
+                            && $instance->ipcClientId !== null
+                            && $this->controlServer !== null
+                        ) {
+                            // Tightened window: half the original hard deadline.
+                            $resent = $this->controlServer->sendTo(
+                                $instance->ipcClientId,
+                                ControlMessage::drain([], (int)\max(1, (int)($hard / 2))),
+                            );
+                        }
+                        if (!$resent) {
+                            // IPC unreachable: skip straight to SIGTERM.
+                            if (\function_exists('posix_kill')) {
+                                @\posix_kill($pid, 15);
+                            }
+                            $this->activePlannedWorkerRecycle['watchdog_escalation'] = 'sigterm';
+                            continue;
+                        }
+                        $this->activePlannedWorkerRecycle['watchdog_escalation'] = 'resend';
+                        continue;
+                    }
+                    SchedulerSystem::yieldDelay(500);
+                }
+                $this->rollingDrainWatchdogArmed = false;
+            },
+        );
+    }
+
+    /**
+     * THE ONLY rolling-drain slot release path: exit has been confirmed by
+     * PID death, draining_complete, disconnect, or watchdog kill. Releases
+     * the slot and grants the next queued recycle.
+     *
+     * @param array{instance_id:int,pid:int,phase?:string,surge_id?:int,started_at?:float} $active
+     */
+    private function releaseRollingDrainSlot(array $active, string $via): void
+    {
+        if ($this->activePlannedWorkerRecycle === null
+            || (int)$this->activePlannedWorkerRecycle['instance_id'] !== (int)$active['instance_id']
+            || (int)$this->activePlannedWorkerRecycle['pid'] !== (int)$active['pid']
+        ) {
+            return;
+        }
+        $surgeId = (int)($active['surge_id'] ?? 0);
+        $workerId = (int)$active['instance_id'];
+        $this->traceStartup('rolling_drain_exit_confirmed', [
+            'instance_id' => $workerId,
+            'pid' => (int)$active['pid'],
+            'via' => $via,
+        ]);
+        WlsLogger::warning_(
+            '[RollingDrain] worker#' . $workerId . ' exit confirmed via=' . $via
+            . ' — slot released, granting next'
+        );
+        $this->activePlannedWorkerRecycle = null;
+        if ($surgeId > 0) {
+            $this->schedulePlannedRecycleSurgeCleanup([$surgeId], [$workerId]);
+        }
+        $this->grantNextPlannedWorkerRecycle();
     }
 
     private function schedulePlannedRecycleSurgeWatchdog(): void
@@ -20986,7 +21242,9 @@ class ServiceOrchestrator
             return;
         }
 
-        foreach ($this->pendingPlannedWorkerRecycles as $workerId => $pid) {
+        $this->sortPendingPlannedWorkerRecycles();
+        foreach ($this->pendingPlannedWorkerRecycles as $workerId => $row) {
+            $pid = \is_array($row) ? (int)$row['pid'] : (int)$row;
             $instance = $this->registry->getInstance(ControlMessage::ROLE_WORKER, $workerId);
             if ($instance === null
                 || $instance->pid !== $pid
@@ -33803,6 +34061,19 @@ class ServiceOrchestrator
         // 清除 IPC 客户端 ID（连接已断开）
         $instance->ipcClientId = null;
         $this->registry->updateInstance($instance);
+        // Rolling-drain lifecycle (A2): an explicit client_exited (TYPE_EXITED)
+        // of the ACTIVE drained worker is exit confirmation — release the slot
+        // immediately instead of waiting for the PID probe. Other disconnect
+        // flavors do NOT confirm exit (the process may still be alive and
+        // draining); the watchdog escalation chain owns those paths.
+        if ($disconnectReason === 'client_exited'
+            && $this->activePlannedWorkerRecycle !== null
+            && $instance->role === ControlMessage::ROLE_WORKER
+            && (int)$this->activePlannedWorkerRecycle['instance_id'] === $instance->instanceId
+            && (int)$this->activePlannedWorkerRecycle['pid'] === $instance->pid
+        ) {
+            $this->releaseRollingDrainSlot($this->activePlannedWorkerRecycle, 'client_exited');
+        }
         if ($disconnectReason === 'client_exited'
             || \in_array($instance->state, [
                 ServiceInstance::STATE_STOPPING,

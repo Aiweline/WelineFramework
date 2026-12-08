@@ -431,6 +431,144 @@ final class ServiceOrchestratorPlannedRecycleDrainTest extends TestCase
         self::assertSame(100, (int)($active['surge_id'] ?? 0));
     }
 
+    public function testReplacementReadyDoesNotReleaseSlotWhileRetiringPidAlive(): void
+    {
+        // wls-rolling-drain 2026-12-08 core semantic regression guard:
+        // replacement READY alone must NOT release the drain slot; only exit
+        // confirmation (draining_complete / client_exited / PID death) may.
+        $orchestrator = new ServiceOrchestrator();
+        $orchestrator->getRegistry()->registerProvider(new WorkerProvider());
+        $sent = [];
+        $control = $this->createMock(ControlPlaneServerInterface::class);
+        $control->method('sendTo')->willReturnCallback(
+            static function (int $clientId, string $message) use (&$sent): bool {
+                $sent[] = [$clientId, \json_decode($message, true)];
+                return true;
+            }
+        );
+        (new \ReflectionProperty(ServiceOrchestrator::class, 'controlServer'))->setValue($orchestrator, $control);
+        // Live pid: this very test process is guaranteed alive.
+        $liveRetiringPid = \getmypid();
+        foreach ([1 => 271, 2 => 272] as $id => $clientId) {
+            $orchestrator->getRegistry()->addInstance(new ServiceInstance(
+                role: ControlMessage::ROLE_WORKER,
+                instanceId: $id,
+                epoch: 1,
+                launchId: 'rolling-generation-' . $id,
+                pid: $id === 1 ? $liveRetiringPid : 98765430 + $id,
+                port: 19986,
+                state: ServiceInstance::STATE_READY,
+                ipcClientId: $clientId,
+            ));
+        }
+        (new \ReflectionProperty(ServiceOrchestrator::class, 'desiredState'))->setValue(
+            $orchestrator,
+            [ControlMessage::ROLE_WORKER => 2],
+        );
+
+        foreach ([1 => 271, 2 => 272] as $id => $clientId) {
+            (new \ReflectionMethod(ServiceOrchestrator::class, 'handleExitReason'))->invoke(
+                $orchestrator,
+                ['reason' => "max_requests_recycle:worker={$id},requests=100000,limit=100000", 'code' => 0],
+                $clientId,
+            );
+        }
+        self::assertCount(1, $sent, 'only one concurrent drain');
+        self::assertSame(271, $sent[0][0]);
+
+        // Replacement takes over the canonical identity while the retiring pid
+        // is STILL ALIVE — old behavior released the slot here (齐排 root cause).
+        $replacement = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            epoch: 1,
+            launchId: 'rolling-replacement-1',
+            pid: 98765531,
+            port: 19986,
+            state: ServiceInstance::STATE_READY,
+            ipcClientId: 273,
+        );
+        $orchestrator->getRegistry()->addInstance($replacement);
+        (new \ReflectionMethod(ServiceOrchestrator::class, 'advancePlannedWorkerRecycleAfterReady'))
+            ->invoke($orchestrator, $replacement);
+
+        self::assertCount(1, $sent, 'slot must be held while retiring pid alive — no second drain');
+        $active = (new \ReflectionProperty(ServiceOrchestrator::class, 'activePlannedWorkerRecycle'))
+            ->getValue($orchestrator);
+        self::assertNotNull($active, 'active drain slot must survive replacement READY');
+    }
+
+    public function testDrainingCompleteReleasesSlotAndGrantsNext(): void
+    {
+        $orchestrator = new ServiceOrchestrator();
+        $orchestrator->getRegistry()->registerProvider(new WorkerProvider());
+        $sent = [];
+        $control = $this->createMock(ControlPlaneServerInterface::class);
+        $control->method('sendTo')->willReturnCallback(
+            static function (int $clientId, string $message) use (&$sent): bool {
+                $sent[] = [$clientId, \json_decode($message, true)];
+                return true;
+            }
+        );
+        (new \ReflectionProperty(ServiceOrchestrator::class, 'controlServer'))->setValue($orchestrator, $control);
+        $liveRetiringPid = \getmypid();
+        foreach ([1 => 271, 2 => 272] as $id => $clientId) {
+            $worker = new ServiceInstance(
+                role: ControlMessage::ROLE_WORKER,
+                instanceId: $id,
+                epoch: 1,
+                launchId: 'release-generation-' . $id,
+                pid: $id === 1 ? $liveRetiringPid : 98765430 + $id,
+                port: 19986,
+                state: ServiceInstance::STATE_READY,
+                ipcClientId: $clientId,
+            );
+            $worker->setMeta('slot_id', 'worker#' . $id);
+            $worker->setMeta('lease_id', 'release-generation-' . $id);
+            $worker->setMeta('generation', 1);
+            $orchestrator->getRegistry()->addInstance($worker);
+        }
+        (new \ReflectionProperty(ServiceOrchestrator::class, 'desiredState'))->setValue(
+            $orchestrator,
+            [ControlMessage::ROLE_WORKER => 2],
+        );
+
+        foreach ([1 => 271, 2 => 272] as $id => $clientId) {
+            (new \ReflectionMethod(ServiceOrchestrator::class, 'handleExitReason'))->invoke(
+                $orchestrator,
+                ['reason' => "max_requests_recycle:worker={$id},requests=100000,limit=100000", 'code' => 0],
+                $clientId,
+            );
+        }
+        self::assertCount(1, $sent);
+
+        // Exit confirmation via draining_complete for worker#1 releases the
+        // slot and grants worker#2 — the frozen lifecycle-serial contract.
+        $report = ControlMessage::drainCompletionReport(
+            outcome: ControlMessage::DRAIN_OUTCOME_NATURAL,
+            elapsedSeconds: 20.0,
+            softDeadlineSeconds: 119.0,
+            hardDeadlineSeconds: 120.0,
+            observed: [
+                'connections' => 0,
+                'active_requests' => 0,
+                'long_lived_connections' => 0,
+                'sse_connections' => 0,
+                'websocket_connections' => 0,
+                'http2_connections' => 0,
+            ],
+        );
+        (new \ReflectionMethod(ServiceOrchestrator::class, 'handleDrainingComplete'))->invoke(
+            $orchestrator,
+            ['reason' => 'drain_or_reload:worker=1', 'drain' => $report],
+            271,
+        );
+
+        self::assertCount(2, $sent, 'exit confirmation must grant the next queued drain');
+        self::assertSame(272, $sent[1][0]);
+        self::assertSame(ControlMessage::TYPE_DRAIN, $sent[1][1]['type'] ?? null);
+    }
+
     public function testNewFirstGrantSourceOrdersWaitingSurgeBeforeDrain(): void
     {
         $source = (string)\file_get_contents(

@@ -224,6 +224,8 @@ flowchart TB
 - `quarantineSslServing` 只有在最终 population scan 无剩余目标且无失败时返回 `success=true`；否则保留 `remaining_workers/failures`，但仍报告 `master_control_plane_preserved=true`，不得用 Master 退出掩盖未知子进程。
 - STOP 客户端仅在收到 `Stopping`/`state=stopping` 且完成条件成立时接受 EOF 成功；`success=false`（包括 Unauthorized）是立即终态失败，不打印“Master 已关闭连接”或“控制端口已接受 STOP”。
 
+- 内存类（memory_pressure/restart/zend_mm_ratchet/fiber_output_buffer_overflow）与 max_requests 计数触发的 worker 回收走 **滚动排水（Rolling Drain）**：master 侧 RollingDrainScheduler 按池串行放行，替补 READY 且前者进程退出确认后才许下一个 drain，单 worker 池例外（原地换代）；reload/restart 批量操作豁免串行但照入看门狗。任何排水路径总悬挂 ≤600s（真机实测健康检查链 ≈76s 先杀，看门狗 270s→330s→360s 升级链为纵深防御，非第一响应者）。完整契约见 `WLS滚动排水契约.md`，取证入口 `var/log/wls-startup-trace.log`（jsonl）。
+
 ## Worker 重载约束
 
 - Worker 数达到阈值后默认三批，`worker_reload_min_ready=auto` 默认保留约三分之二 READY 容量。
@@ -262,6 +264,7 @@ flowchart TB
   - `runLoopWithDeferredChildStartup()`
   - `requestStop()`
   - `stopAll()`
+- `app/code/Weline/Server/Service/Drain/RollingDrainScheduler.php`（滚动排水调度器，契约见 `WLS滚动排水契约.md`）
 - `app/code/Weline/Server/Service/Runtime/HttpProtocolSelection.php`
 - `app/code/Weline/Server/Service/Edge/Nginx/ManagedNginxService.php`
 - `app/code/Weline/Server/Service/Edge/Nginx/ManagedNginxConfigWriter.php`

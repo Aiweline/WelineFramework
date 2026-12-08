@@ -1041,7 +1041,7 @@ class ControlMessage
      */
     public static function drainDeadlines(float $hardDeadlineSeconds, ?float $minimumHardDeadlineSeconds = null): array
     {
-        $hard = \max(1.0, \min(7200.0, \max(
+        $hard = \max(1.0, \min(300.0, \max(  // wls-rolling-drain A1: hard cap 7200→300
             $hardDeadlineSeconds,
             $minimumHardDeadlineSeconds ?? 0.0,
         )));

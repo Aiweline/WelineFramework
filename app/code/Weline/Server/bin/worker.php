@@ -1644,7 +1644,7 @@ if ($controlPort > 0 || $supervisorEnabled) {
                     $drainStartTime = \hrtime(true) / 1_000_000_000;
                     $dt = (int) ($msg['drain_timeout_sec'] ?? 0);
                     if ($dt > 0) {
-                        $maxDrainTime = \max(1, \min(7200, $dt));
+                        $maxDrainTime = \max(1, \min(300, $dt));
                     }
                     // 关键修复：reload 时不立即关闭 socket，继续接受新连接并快速响应
                     // 这样可以避免连接在内核队列中自旋等待，直到新 Worker 启动
@@ -1812,11 +1812,13 @@ if ($controlPort > 0 || $supervisorEnabled) {
                     // 内存压力回收与 zend_mm_ratchet 回收都属于「内存类」退役：热态下先关监听、
                     // 等在途归零再起排水时钟；reload / stop 不走这里（架构评审 2026-10-29）。
                     if ($recycleGateWarm && $isMemoryClassDrain) {
-                        // 已在排水/退出中：只按 master 的期限放宽硬排水窗口，不重置在途等待。
+                        // 已在排水/退出中：重收 DRAIN 是 master 看门狗收紧信号——
+                        // 取 min 收紧硬排水窗口（R5 修复:wls-rolling-drain 2026-12-08），
+                        // 不得放宽，否则 restart 级水位升级反而排得更慢。
                         if ($ipcDraining || $shouldExit) {
                             $dt = (int) ($msg['drain_timeout_sec'] ?? 0);
                             if ($dt > 0) {
-                                $maxDrainTime = \max($maxDrainTime, \min(7200, $dt));
+                                $maxDrainTime = \max(1, \min($maxDrainTime, \min(300, $dt)));
                             }
                             break;
                         }
@@ -1854,7 +1856,7 @@ if ($controlPort > 0 || $supervisorEnabled) {
                     $drainStartTime = \hrtime(true) / 1_000_000_000;
                     $dt = (int) ($msg['drain_timeout_sec'] ?? 0);
                     if ($dt > 0) {
-                        $maxDrainTime = \max(1, \min(7200, $dt));
+                        $maxDrainTime = \max(1, \min(300, $dt));
                     }
                     // Close only this Worker's listener. With shared_fd the
                     // Master and healthy generation keep the common accept queue.
@@ -3439,14 +3441,23 @@ while (true) {
         && !$ipcDraining
     ) {
         $memoryDrainWaitElapsed = wlsWorkerMonotonicNow() - $memoryDrainDrainReceivedAt;
-        if (($activeRequests === 0 && $activeFibers === [])
+        // R1 修复（wls-rolling-drain 2026-12-08）：long-lived fiber（SSE/WebSocket/H2）
+        // 在 idle 释放中无条件豁免、其连接可能半开永驻——若计入归零口径，排水钟永不启动。
+        // 归零只认「非 long-lived 在途」；long-lived fiber 由 FORCE 路径统一收割。
+        $nonLongLivedInflight = 0;
+        foreach ($activeFibers as $afRow) {
+            if (($afRow['is_long_lived'] ?? false) !== true) {
+                ++$nonLongLivedInflight;
+            }
+        }
+        if (($activeRequests === 0 && $nonLongLivedInflight === 0)
             || $memoryDrainWaitElapsed >= (float)($memoryRecyclePolicy['drain_wait_inflight_sec'] ?? 120.0)
         ) {
             $memoryDrainDrainRequested = false;
             $shouldExit = true;
             $ipcDraining = true;
             $drainStartTime = \hrtime(true) / 1_000_000_000;
-            $maxDrainTime = \max(1, \min(7200, $memoryDrainDrainTimeoutSec));
+            $maxDrainTime = \max(1, \min(300, $memoryDrainDrainTimeoutSec));
             WlsLogger::warning_(
                 'memory-pressure drain started'
                 . ', active_requests=' . $activeRequests
@@ -3457,28 +3468,47 @@ while (true) {
         }
     }
 
-    // Planned recycle intent timed out waiting for Master TYPE_DRAIN — self-drain fail-closed.
+    // Planned recycle intent timed out waiting for Master TYPE_DRAIN.
+    // Rolling-drain A5（wls-rolling-drain 2026-12-08）：autonomous self-drain is
+    // ONLY legitimate when master IPC is dead (master itself is gone — no
+    // serialization is possible anyway). While IPC is alive the worker must
+    // re-emit its intent and keep waiting: the 30s self-determination timeout
+    // was the second root cause of concurrent drains (齐排) under synchronized
+    // memory climb.
     if ($plannedRecycleAwaitMasterUntil > 0.0
         && !$shouldExit
         && !$ipcDraining
         && wlsWorkerMonotonicNow() >= $plannedRecycleAwaitMasterUntil
     ) {
-        WlsLogger::warning_(
-            'Worker planned recycle await Master drain timed out; self-drain'
-            . ($plannedExitReason !== '' ? " reason={$plannedExitReason}" : '')
-        );
-        $plannedRecycleAwaitMasterUntil = 0.0;
-        $shouldExit = true;
-        $ipcDraining = true;
-        $drainStartTime = \hrtime(true) / 1_000_000_000;
-        $maxDrainTime = \min(
-            $maxDrainTime,
-            (int)\max(1.0, (float)($memoryRecyclePolicy['self_drain_sec'] ?? 30.0))
-        );
-        if ($socket && \is_resource($socket)) {
-            @\fclose($socket);
-            $socket = null;
-            \Weline\Server\Service\Runtime\WorkerReadinessState::markListenerClosed();
+        if ($ipcClient && $ipcClient->isConnected()) {
+            // Master alive: re-send intent, extend the await window, stay in service.
+            $plannedRecycleAwaitMasterUntil = wlsWorkerMonotonicNow()
+                + (float)($memoryRecyclePolicy['await_master_sec'] ?? 30.0);
+            if ($plannedExitReason !== '') {
+                @$ipcClient->send(\Weline\Server\IPC\ControlMessage::exitReason($plannedExitReason, 0), false);
+            }
+            WlsLogger::warning_(
+                'Worker planned recycle still awaiting Master drain; re-emitted intent'
+                . ($plannedExitReason !== '' ? " reason={$plannedExitReason}" : '')
+            );
+        } else {
+            WlsLogger::warning_(
+                'Worker planned recycle await Master drain timed out with master IPC lost; self-drain'
+                . ($plannedExitReason !== '' ? " reason={$plannedExitReason}" : '')
+            );
+            $plannedRecycleAwaitMasterUntil = 0.0;
+            $shouldExit = true;
+            $ipcDraining = true;
+            $drainStartTime = \hrtime(true) / 1_000_000_000;
+            $maxDrainTime = \min(
+                $maxDrainTime,
+                (int)\max(1.0, (float)($memoryRecyclePolicy['self_drain_sec'] ?? 30.0))
+            );
+            if ($socket && \is_resource($socket)) {
+                @\fclose($socket);
+                $socket = null;
+                \Weline\Server\Service\Runtime\WorkerReadinessState::markListenerClosed();
+            }
         }
     }
 
