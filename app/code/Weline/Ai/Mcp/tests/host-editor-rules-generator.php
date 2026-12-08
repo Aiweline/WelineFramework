@@ -78,8 +78,21 @@ $checks['written content matches catalog'] = is_file($coldPath)
     && (string) file_get_contents($coldPath) === $mdc;
 
 $sync2 = welineGuidanceSyncHostEditorRules($tmpRoot);
-$checks['helper is idempotent'] = ($sync2['ready'] ?? false) === true
-    && ($sync2['changed'] ?? true) === false;
+// First helper run also injects the AGENTS.md/CLAUDE.md protocol block (created),
+// so the helper is only idempotent from the SECOND run onward.
+$agentsPath = $sync2['paths']['AGENTS.md'] ?? ($tmpRoot . '/AGENTS.md');
+$claudePath = $sync2['paths']['CLAUDE.md'] ?? ($tmpRoot . '/CLAUDE.md');
+$checks['helper syncs agents protocol files'] = ($sync2['ready'] ?? false) === true
+    && is_file($agentsPath)
+    && is_file($claudePath)
+    && str_contains((string) file_get_contents($agentsPath), \LearningMcp\HostAgentProtocolGenerator::BEGIN_MARKER)
+    && str_contains((string) file_get_contents($claudePath), \LearningMcp\HostAgentProtocolGenerator::BEGIN_MARKER)
+    && str_contains((string) file_get_contents($agentsPath), 'prepare_project')
+    && str_contains((string) file_get_contents($agentsPath), 'weline_project_intelligence');
+
+$sync3 = welineGuidanceSyncHostEditorRules($tmpRoot);
+$checks['helper is idempotent'] = ($sync3['ready'] ?? false) === true
+    && ($sync3['changed'] ?? true) === false;
 
 $ensure = (string) file_get_contents(dirname(__DIR__) . '/scripts/ensure-project-guidance.php');
 $checks['ensure requires host-editor-rules script'] = str_contains($ensure, 'project-guidance-host-editor-rules.php')
@@ -89,6 +102,8 @@ $checks['ensure requires host-editor-rules script'] = str_contains($ensure, 'pro
 // cleanup
 @unlink($coldPath);
 @unlink($hooksPath);
+@unlink($agentsPath);
+@unlink($claudePath);
 @rmdir(dirname($coldPath));
 @rmdir(dirname($hooksPath));
 @rmdir($tmpRoot);

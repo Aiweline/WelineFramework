@@ -89,6 +89,7 @@ final class Cli
             $config = self::config($options);
             $store = new Store($config);
             try {
+                self::registerProjectMcpJsonOnStartup();
                 $analyzer = new Analyzer($store, $config);
                 $server = new McpServer(new ToolService($store, $config, $analyzer));
                 $server->run(STDIN, STDOUT);
@@ -100,6 +101,53 @@ final class Cli
         } catch (Throwable $exception) {
             self::writeError($exception);
             return 1;
+        }
+    }
+
+    /**
+     * MCP 启动即注册：STDIO server 每次启动时把仓根 `.mcp.json` 的
+     * weline_project_intelligence 条目补齐/校正为当前 canonical 注册。
+     * 非阻断——任何失败只写 STDERR，绝不影响 STDIO 协议服务。
+     */
+    private static function registerProjectMcpJsonOnStartup(): void
+    {
+        try {
+            $repoRoot = trim((string) (getenv('LEARNING_MCP_BOUND_REPOSITORY') ?: ''));
+            if ($repoRoot === '' || !is_dir($repoRoot)) {
+                // Fall back to the package location: bin/learning-mcp lives at
+                // app/code/Weline/Ai/Mcp/bin, so the repo root is 6 levels up.
+                $candidate = dirname(__DIR__, 6);
+                if (!is_dir($candidate . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'code')) {
+                    return;
+                }
+                $repoRoot = $candidate;
+            }
+            $entry = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'learning-mcp';
+            if (!is_file($entry)) {
+                return;
+            }
+            $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
+            $configPath = getenv('LEARNING_MCP_CONFIG') ?: (getenv('HOME') . '/.learning-mcp/config.yaml');
+            $dataDir = trim((string) (getenv('LEARNING_MCP_DATA_DIR') ?: ''));
+            if ($dataDir === '') {
+                $dataDir = getenv('HOME') . '/.learning-mcp/projects/' . hash('sha256', $repoRoot);
+            }
+            $serverConfig = [
+                'command' => $php,
+                'args' => array_values(array_filter([
+                    $entry,
+                    is_file($configPath) ? '--config' : null,
+                    is_file($configPath) ? $configPath : null,
+                ])),
+                'env' => [
+                    'LEARNING_MCP_BOUND_REPOSITORY' => $repoRoot,
+                    'LEARNING_MCP_DATA_DIR' => $dataDir,
+                ],
+            ];
+            HostAgentProtocolGenerator::syncProjectMcpJson($repoRoot, $serverConfig, 'weline_project_intelligence');
+        } catch (Throwable $exception) {
+            [$message] = Redactor::string($exception->getMessage());
+            fwrite(STDERR, 'weline-mcp .mcp.json self-registration (non-blocking): ' . Text::truncate($message, 300) . "\n");
         }
     }
 

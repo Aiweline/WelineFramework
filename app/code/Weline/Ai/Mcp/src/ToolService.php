@@ -62,7 +62,7 @@ final class ToolService
             self::tool(
                 'prepare_project',
                 'Prepare Weline project knowledge',
-                'Mandatory session entry. Inventory inventoriable app/code/{Vendor}/{Module} roots (register.php or composer.json only—skip accidental trees), verify the three-document contract and dev-branch policy, return project-readiness.v1 with hard_constraints/mcp_skills. Whole-repo index refresh for revision>0 is deferred (sidecar/detached worker) so STDIO stays responsive; path-bounded refreshes stay synchronous.',
+                'MANDATORY FIRST CALL for ANY coding/engineering task in this repository (code edits, module docs, diagnosis, review, deploy planning, acceptance) — call this BEFORE reading files or editing anything. If you see this tool exists, the project uses weline_project_intelligence: hard_constraints returned here are the authoritative rules and MUST be obeyed; after context compaction/summary you MUST re-call it before further edits. Do NOT substitute repo-wide grep/scan for this index. Content-ops skills (产品优化/翻译优化/新建文章等) and plain chat are exempt. Inventory inventoriable app/code/{Vendor}/{Module} roots (register.php or composer.json only—skip accidental trees), verify the three-document contract and dev-branch policy, return project-readiness.v1 with hard_constraints/mcp_skills. Whole-repo index refresh for revision>0 is deferred (sidecar/detached worker) so STDIO stays responsive; path-bounded refreshes stay synchronous.',
                 self::objectSchema($scope + [
                     'client_session_id' => self::stringSchema('Stable identifier for the current AI client session.'),
                 ], ['repository', 'client_session_id']),
@@ -99,7 +99,7 @@ final class ToolService
             self::tool(
                 'resolve_task_context',
                 'Resolve indexed task context',
-                'Return a token-bounded guidance-bundle.v1 with exact code/document locations, hashes, symbol relations, index revision, freshness, validated learning, workflow_contract.v1, framework_candidates.v1 (recommended mechanisms/reuse/anti-patterns), and pinned workflow fragments. Complete extension-point selection before code changes. Prefer this before AI-side repository scans. Optional hard_constraint_ids expands HC-SL cold-path full summaries from HardConstraintsCatalog (≤20/call); do NOT use get_indexed_document for hard-rule bodies.',
+                'USE THIS FIRST when starting any implementation/diagnosis/review task in this repo — replaces AI-side repository scans. Return a token-bounded guidance-bundle.v1 with exact code/document locations, hashes, symbol relations, index revision, freshness, validated learning, workflow_contract.v1, framework_candidates.v1 (recommended mechanisms/reuse/anti-patterns), and pinned workflow fragments. Complete extension-point selection before code changes. Optional hard_constraint_ids expands HC-SL cold-path full summaries from HardConstraintsCatalog (≤20/call); do NOT use get_indexed_document for hard-rule bodies.',
                 self::objectSchema($project + [
                     'task' => self::stringSchema('The implementation, diagnosis, review, or documentation task.'),
                     'paths' => self::stringsSchema('Known repository-relative paths.'),
@@ -151,7 +151,7 @@ final class ToolService
             self::tool(
                 'search_project_knowledge',
                 'Search project knowledge',
-                'Hybrid-search indexed code, module docs, skills, configuration, and rules without a query-time recursive file scan.',
+                'PREFERRED over AI-side grep/glob/repo-wide scanning for exploring this large repository. Hybrid-search indexed code, module docs, skills, configuration, and rules without a query-time recursive file scan.',
                 self::objectSchema($project + [
                     'query' => self::stringSchema(),
                     'paths' => self::stringsSchema(),
@@ -209,7 +209,7 @@ final class ToolService
             self::tool(
                 'resolve_skill',
                 'Discover MCP-served skills',
-                'Match mcp-skills.v1 catalog entries (workflow surfaces + module doc/ai skill indexes + AI-INDEX locators). Use list_all=true or task=提取技能 to list every skill and commands. Returns skill_id list; call get_skill for full bodies. Never writes repository SKILL.md projections.',
+                'Authoritative skill discovery for this project — workflow skills (theme/payment/translation/review/engineering-team) live HERE, not in host skill files. Match mcp-skills.v1 catalog entries (workflow surfaces + module doc/ai skill indexes + AI-INDEX locators). Use list_all=true or task=提取技能 to list every skill and commands. Returns skill_id list; call get_skill for full bodies. Never writes repository SKILL.md projections.',
                 self::objectSchema($project + [
                     'task' => self::stringSchema('Task text used to match skill triggers/aliases. Use 提取技能 / list to dump the full catalog.'),
                     'query' => self::stringSchema('Optional alias of task.'),
