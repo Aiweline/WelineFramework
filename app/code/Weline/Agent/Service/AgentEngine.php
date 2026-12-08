@@ -962,10 +962,23 @@ class AgentEngine
             $response = null;
             // 链长度：显式链 + resolveFallbackModelCode 动态兜底各一跳，去重后遍历；
             // 游标跟随 lastTried 前进（失败也要前进——否则 resolveFallback 回同一候选原地打转）
+            // run#166（2026-12-08）：上限由写死 5 改动态——现链 9 码时写死 5 使链尾
+            // 跨供应商位永不可达；上限 = min(12, 链长+3)（+3 留给 DB 兜底位），
+            // 链配置读不到时回退旧常量 5。
             $maxHops = 5;
+            try {
+                $hopChainCfg = \Weline\Framework\App\Env::module_env('Weline_Agent');
+                if (is_array($hopChainCfg) && is_array($hopChainCfg['failover_model_codes'] ?? null)) {
+                    $hopChainLen = count($hopChainCfg['failover_model_codes']);
+                    if ($hopChainLen > 0) {
+                        $maxHops = min(12, $hopChainLen + 3);
+                    }
+                }
+            } catch (\Throwable) {
+            }
             for ($hop = 0; $hop < $maxHops; $hop++) {
                 $fromCode = $lastTried;
-                $fallback = $this->resolveFallbackModelCode($fromCode);
+                $fallback = $this->resolveFallbackModelCode($fromCode, array_keys($chainTried));
                 if ($fallback === null || isset($chainTried[$fallback])) {
                     break;
                 }
@@ -1460,10 +1473,22 @@ class AgentEngine
      * 同病灶复发——第一遍只取供应商≠当前模型的候选，全同供应商时才
      * 退而求其次。当前模型查不到供应商时保持原顺序语义。
      */
-    private function resolveFallbackModelCode(string $currentCode): ?string
+    private function resolveFallbackModelCode(string $currentCode, array $excludeCodes = []): ?string
     {
         try {
             $current = trim($currentCode);
+            // run#166（2026-12-08）：本轮已试集合（级联主循环传入）——链段与 DB 段共用，
+            // 防 DB 兜底候选游标丢失后回同一模型原地打转。当前模型恒在排除内。
+            $excludeSet = [];
+            foreach ((array)$excludeCodes as $ec) {
+                $et = trim((string)$ec);
+                if ($et !== '') {
+                    $excludeSet[$et] = true;
+                }
+            }
+            if ($current !== '') {
+                $excludeSet[$current] = true;
+            }
             // 配额/连接级 failover 同样尊重 failover_model_codes 显式链
             // （2026-11-28 run#76 立法）：随机抓 is_default 常抓回病灶渠道路由
             // （实测 auto/glm-5.3-flash 配额已尽仍被选为 fallback 秒死）——
@@ -1479,25 +1504,22 @@ class AgentEngine
             // 多跳链遍历（BUG-27 修正，2026-11-28）：链上取「当前位置之后」的第一个
             // active 候选——原实现恒返回链首，链式级联第二跳起永远原地打转（ernie
             // 失败后问 ernie 下一个是谁，答案还是 ernie）。当前不在链上时从头取。
-            $currentIdx = -1;
-            foreach ($chain as $ci => $cv) {
-                if (trim((string)$cv) === $current) {
-                    $currentIdx = $ci;
-                    break;
+            // run#166（2026-12-08）：游标选择收口到 ModelFailoverClassifier::nextChainCandidate
+            // 纯函数（已试集 ∪ 熔断集跳过；熔断跳过不挡下游位置，run#80 立法不变）；
+            // 门禁不过者加入已试集继续向后，直到链尾。
+            $breaker = ObjectManager::getInstance(ModelBreakerService::class);
+            $brokenChainCodes = [];
+            foreach ($chain as $chainCode) {
+                $cc = trim((string)$chainCode);
+                if ($cc !== '' && $breaker->isBroken($cc)) {
+                    $brokenChainCodes[] = $cc;
                 }
             }
-            $chainLen = count($chain);
-            $breaker = ObjectManager::getInstance(ModelBreakerService::class);
-            for ($ci = $currentIdx + 1; $ci < $chainLen; $ci++) {
-                $candidate = trim((string)$chain[$ci]);
-                if ($candidate === '' || $candidate === $current) {
-                    continue;
-                }
-                // 熔断期内的候选直接跳过（配额粘性故障记忆，run#80 立法）——
-                // 跳过不等于链遍历终结：游标由调用方随返回值前进，被跳过的
-                // 位置不会成为 fallback 也就不会成为游标，不挡更下游位置
-                if ($breaker->isBroken($candidate)) {
-                    continue;
+            $chainTriedList = array_keys($excludeSet);
+            while (true) {
+                $candidate = ModelFailoverClassifier::nextChainCandidate($chain, $current, $chainTriedList, $brokenChainCodes);
+                if ($candidate === null) {
+                    break;
                 }
                 $probe = clone ObjectManager::getInstance(AiModel::class);
                 $hit = $probe->reset()->clearQuery()
@@ -1508,15 +1530,11 @@ class AgentEngine
                     // 会把用户在 UI 明确停用的模型继续选进 failover 生产路径
                     ->where(AiModel::schema_fields_IS_ACTIVE, 1)
                     ->find()->fetch();
-                if ($hit && (int)$hit->getId() > 0) {
-                    // BUG-152：供应商无可用账户的模型跳链——active 但 google/anthropic
-                    // 这类零账户供应商的模型注定 getAvailableAccount=null 秒死，
-                    // 选进链只是白烧一跳 failover 时间与一轮注定失败的请求
-                    if (!$this->modelHasViableAccount($hit)) {
-                        continue;
-                    }
+                // BUG-152：供应商无可用账户的模型跳链——active 但零账户供应商注定秒死
+                if ($hit && (int)$hit->getId() > 0 && $this->modelHasViableAccount($hit)) {
                     return $candidate;
                 }
+                $chainTriedList[] = $candidate;
             }
             $models = clone ObjectManager::getInstance(AiModel::class);
             $rows = $models->reset()->clearQuery()
@@ -1525,7 +1543,12 @@ class AgentEngine
                 ->where(AiModel::schema_fields_PRIMARY_MODALITY, AiModel::PRIMARY_MODALITY_TEXT_TO_TEXT)
                 ->order(AiModel::schema_fields_IS_DEFAULT, 'DESC')
                 ->order(AiModel::schema_fields_ID, 'ASC')
-                ->limit(20)
+                // run#171（2026-12-08）窗口扩容：id ASC 下 LIMIT 20 恰在 id 60 截断，
+                // magpie auto 组健康位（id 62-100：auto/deepseek-v4.1-flash、group/never-stuck
+                // 等）全在窗外 → 免费池集体熔断时 DB 兜底只剩 google/anthropic/openai
+                // 无账户位，级联必死。60 行仍是有界窗口（防全表扫），且 BUG-18 跨供应商
+                // 优先逻辑按序取第一个，扩容不改变前序选择顺序。
+                ->limit(60)
                 ->select()->fetchArray();
             $currentSupplier = '';
             $candidates = [];
@@ -1539,6 +1562,10 @@ class AgentEngine
                 }
                 if ($code === $current) {
                     $currentSupplier = trim((string)($row[AiModel::schema_fields_SUPPLIER] ?? ''));
+                    continue;
+                }
+                // run#166：本轮已试过的模型不再进 DB 兜底（防游标丢失后回同一候选）
+                if (isset($excludeSet[$code])) {
                     continue;
                 }
                 $candidates[] = [
@@ -1612,24 +1639,29 @@ class AgentEngine
      */
     private function supplierHasViableAccount(string $providerCode): bool
     {
+        // run#166（2026-12-08）：缓存加 60 秒 TTL——WLS 长驻 worker 中供应商死活
+        // 会变（账户失效/恢复、本地网关重启），永不过期缓存会长期跳过已恢复
+        // 供应商或长期选中已死供应商。过期重探，判定失败保守放行语义不变。
         static $cache = [];
         $providerCode = strtolower(trim($providerCode));
         if ($providerCode === '') {
             return true;
         }
-        if (!array_key_exists($providerCode, $cache)) {
-            try {
-                $accountService = ObjectManager::getInstance(AccountService::class);
-                $viable = $accountService->getAvailableAccount($providerCode) !== null;
-                if ($viable) {
-                    $viable = $this->supplierEndpointAlive($providerCode);
-                }
-                $cache[$providerCode] = $viable;
-            } catch (\Throwable) {
-                $cache[$providerCode] = true; // 判定失败保守放行
-            }
+        $now = time();
+        if (isset($cache[$providerCode]) && ($now - (int)($cache[$providerCode]['t'] ?? 0)) < 60) {
+            return (bool)$cache[$providerCode]['v'];
         }
-        return $cache[$providerCode];
+        try {
+            $accountService = ObjectManager::getInstance(AccountService::class);
+            $viable = $accountService->getAvailableAccount($providerCode) !== null;
+            if ($viable) {
+                $viable = $this->supplierEndpointAlive($providerCode);
+            }
+        } catch (\Throwable) {
+            $viable = true; // 判定失败保守放行
+        }
+        $cache[$providerCode] = ['v' => $viable, 't' => $now];
+        return $viable;
     }
 
     /**

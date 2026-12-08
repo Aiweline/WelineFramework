@@ -169,6 +169,107 @@ final class ModelFailoverClassifierTest extends TestCase
     }
 
     /**
+     * run#166（2026-12-08）：circuit_open 预检合成错误必须可级联——它靠
+     * 消息中 'quota' 子串命中额度类判定进入级联换模型；若词表重构丢掉
+     * 该隐性依赖，熔断期节点将直接判死（原词表无 circuit_open 字样）。
+     */
+    public function testCircuitOpenErrorIsFailoverEligible(): void
+    {
+        $msg = 'circuit_open quota: model grok/grok-4.7 is circuit-broken for 406s more (sticky failure memory, probe skipped)';
+        $this->assertTrue(
+            ModelFailoverClassifier::isFailoverEligible(new \RuntimeException($msg)),
+            'circuit_open 必须可降级（熔断期链内换模型是唯一出路）'
+        );
+        $this->assertTrue(
+            ModelFailoverClassifier::isQuotaError(new \RuntimeException($msg)),
+            'circuit_open 应归额度类（quota 子串）'
+        );
+    }
+
+    /* ---------- nextChainCandidate（链游标纯函数） ---------- */
+
+    private const CHAIN9 = [
+        'grok/grok-4.7',
+        'cline/baidu/ernie-5.5-flash-preview:free',
+        'cline/nvidia/nemotron-3.5-lightning:free',
+        'cline/nvidia/nemotron-3-ultra-550b-a55b:free',
+        'auto/free',
+        'deepseek-v4.1-flash-sg',
+        'qwen3.8-flash',
+        'glm-5.3-flashx',
+        'kimi-k3.1-pro-highspeed',
+    ];
+
+    public function testNextChainCandidateAdvancesFromCursor(): void
+    {
+        $this->assertSame(
+            'cline/baidu/ernie-5.5-flash-preview:free',
+            ModelFailoverClassifier::nextChainCandidate(self::CHAIN9, 'grok/grok-4.7', ['grok/grok-4.7'], []),
+            '游标应从当前位置之后取下一位'
+        );
+    }
+
+    public function testNextChainCandidateSkipsBrokenAndTried(): void
+    {
+        $this->assertSame(
+            'cline/nvidia/nemotron-3-ultra-550b-a55b:free',
+            ModelFailoverClassifier::nextChainCandidate(
+                self::CHAIN9,
+                'grok/grok-4.7',
+                ['grok/grok-4.7', 'cline/baidu/ernie-5.5-flash-preview:free'],
+                ['cline/nvidia/nemotron-3.5-lightning:free']
+            ),
+            '已试与熔断中的候选必须跳过'
+        );
+    }
+
+    public function testNextChainCandidateReachesChainTail(): void
+    {
+        // run#166 场景：magpie 五连全灭时必须能摸到链尾 ai_work 兜底位
+        $this->assertSame(
+            'deepseek-v4.1-flash-sg',
+            ModelFailoverClassifier::nextChainCandidate(
+                self::CHAIN9,
+                'grok/grok-4.7',
+                ['grok/grok-4.7'],
+                [
+                    'cline/baidu/ernie-5.5-flash-preview:free',
+                    'cline/nvidia/nemotron-3.5-lightning:free',
+                    'cline/nvidia/nemotron-3-ultra-550b-a55b:free',
+                    'auto/free',
+                ]
+            ),
+            '链尾跨供应商兜底位必须可达'
+        );
+    }
+
+    public function testNextChainCandidateFromHeadWhenCurrentNotInChain(): void
+    {
+        $this->assertSame(
+            'grok/grok-4.7',
+            ModelFailoverClassifier::nextChainCandidate(self::CHAIN9, 'some/db-only-model', ['some/db-only-model'], []),
+            '当前不在链上时从链首取'
+        );
+        $this->assertSame(
+            'cline/baidu/ernie-5.5-flash-preview:free',
+            ModelFailoverClassifier::nextChainCandidate(self::CHAIN9, 'some/db-only-model', ['some/db-only-model', 'grok/grok-4.7'], []),
+            '不在链上且链首已试时取下一位（防 DB 游标丢失原地打转）'
+        );
+    }
+
+    public function testNextChainCandidateExhaustedReturnsNull(): void
+    {
+        $this->assertNull(
+            ModelFailoverClassifier::nextChainCandidate(self::CHAIN9, 'kimi-k3.1-pro-highspeed', self::CHAIN9, []),
+            '链上全已试必须返回 null 交棒 DB 兜底'
+        );
+        $this->assertNull(
+            ModelFailoverClassifier::nextChainCandidate([], 'anything', [], []),
+            '空链返回 null'
+        );
+    }
+
+    /**
      * BUG-300（2026-12-02 R181）：上游会话续签/拒签族（sign-in）必须可降级——
      * 单上游粘性故障不传染链上其他上游。sess2714 实证：glm 烧穿 failover 到
      * grok 撞 sign-in 后 hop=1 即弃，链上四个健康位置从未被走过（6 例生产死亡）。

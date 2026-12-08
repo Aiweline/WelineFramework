@@ -92,6 +92,43 @@ class ModelFailoverClassifier
         return false;
     }
 
+    /**
+     * 显式链游标纯选择（run#166，2026-12-08）：返回链上「当前位置之后」第一个
+     * 不在已试集、不在熔断集中的候选码。当前位置不在链上时从链首取（游标 -1）。
+     * 纯函数无副作用——DB active/账户可行性门禁仍由 AgentEngine 逐候选过滤。
+     *
+     * @param string[] $chain        failover_model_codes 显式链
+     * @param string[] $triedCodes   本轮已试过的模型码（含当前模型与门禁不过者）
+     * @param string[] $brokenCodes  熔断中的模型码
+     */
+    public static function nextChainCandidate(array $chain, string $current, array $triedCodes, array $brokenCodes): ?string
+    {
+        $current = trim($current);
+        $skip = [];
+        foreach (array_merge($triedCodes, $brokenCodes) as $c) {
+            $t = trim((string)$c);
+            if ($t !== '') {
+                $skip[$t] = true;
+            }
+        }
+        $currentIdx = -1;
+        foreach ($chain as $i => $cv) {
+            if (trim((string)$cv) === $current) {
+                $currentIdx = (int)$i;
+                break;
+            }
+        }
+        $len = count($chain);
+        for ($i = $currentIdx + 1; $i < $len; $i++) {
+            $cand = trim((string)$chain[$i]);
+            if ($cand === '' || $cand === $current || isset($skip[$cand])) {
+                continue;
+            }
+            return $cand;
+        }
+        return null;
+    }
+
     /** 上下文超限类错误（OPS _CTX_OVER_HINTS 对齐）：不降级，指引换大模型 */
     public static function isCtxOverflow(\Throwable $e): bool
     {
