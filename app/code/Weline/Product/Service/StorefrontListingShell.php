@@ -195,6 +195,10 @@ final class StorefrontListingShell
         if ($withGridHtml) {
             $gridHtml = ProductCardRenderer::projectFromOffers($pageOffers, [
                 'show_price' => true,
+                // WO-BUYER-SHOW-05 补闸：软刷新列表卡启用评分行（hydrateReviewAggregates 由
+                // projectFromOffers 内部按此旗触发）；rating/review_count 已入 fragment key，
+                // 新评价自动换代键不钉死旧 HTML。无评价卡由主题 CSS 折叠空行（不占位）。
+                'show_rating' => true,
                 'show_add_to_cart' => true,
                 'show_wishlist' => true,
                 'show_compare' => true,

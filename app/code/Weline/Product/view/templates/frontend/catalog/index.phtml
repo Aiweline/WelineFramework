@@ -105,6 +105,9 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
         <div class="product-storefront__grid weline-product-card-shelf" data-listing-grid>
             <?= ProductCardRenderer::projectFromOffers($offers, [
                 'show_price' => true,
+                // WO-BUYER-SHOW-05 补闸：SSR 列表卡启用评分行（与 StorefrontListingShell
+                // 软刷新同闸同口径——SSR/AJAX 卡面不得分叉）。无评价卡由主题 CSS 折叠空行。
+                'show_rating' => true,
                 'show_add_to_cart' => true,
                 'show_wishlist' => true,
                 'show_compare' => true,

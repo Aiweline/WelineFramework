@@ -699,10 +699,16 @@ if ($productBreadcrumbs === []) {
                 <h1 class="product-native-detail__title"><?= $escape($name) ?></h1>
 
                 <div class="product-native-detail__meta-row">
+                    <?php /* 第二刀② 社会证明（hanfu-redesign 2026-12-08）：无评价时不再渲染
+                       「查看买家评价」占位链接——零评价货架上它是规模化「无人问津」负面信号，
+                       且评价区本身就在页内（锚链无增量价值）。规则：reviewCount>0 出星级摘要锚链，
+                       否则整段不占位，仅剩 SKU。星级 inline --rating SSR 直出兜底
+                       （widget-instance-styles JS 未执行前星级即有填充，消 FOUC）。 */ ?>
                     <?php if ($reviewCount > 0 && $reviewRating > 0): ?>
                         <a class="product-native-detail__rating-link" href="#product-reviews">
                             <span class="product-native-detail__stars"
                                   data-widget-style="--rating: <?= $escape((string)$reviewRating) ?>"
+                                  style="--rating: <?= $escape((string)$reviewRating) ?>"
                                   aria-label="<lang args="[number_format($reviewRating, 1)]">平均 %{1} 星</lang>">
                                 <span class="product-native-detail__stars-track" aria-hidden="true">
                                     <?php for ($starIndex = 0; $starIndex < 5; $starIndex++): ?>
@@ -724,12 +730,8 @@ if ($productBreadcrumbs === []) {
                                 <lang args="[$reviewCount]">%{1} 条评价</lang>
                             </span>
                         </a>
-                    <?php else: ?>
-                        <a class="product-native-detail__reviews-link" href="#product-reviews">
-                            <lang>查看买家评价</lang>
-                        </a>
+                        <span class="product-native-detail__meta-divider" aria-hidden="true">|</span>
                     <?php endif; ?>
-                    <span class="product-native-detail__meta-divider" aria-hidden="true">|</span>
                     <span class="product-native-detail__sku" data-testid="product-sku" data-product-sku="1">SKU: <?= $escape($offer['sku'] ?? '') ?></span>
                 </div>
 
