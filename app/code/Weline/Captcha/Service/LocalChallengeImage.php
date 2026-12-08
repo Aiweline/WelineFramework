@@ -251,6 +251,36 @@ final class LocalChallengeImage
                     $cursorX = $nx;
                     continue;
                 }
+                if ($type === 'C' && \count($nums) >= 6) {
+                    // Cubic Bézier — without this the fallback silently drops curved
+                    // segments and digits like 2/3/5/6/8/9 degrade into straight-line
+                    // fragments that neither humans nor OCR can read.
+                    $x0 = $cursorX;
+                    $y0 = $cursorY;
+                    [$cx1, $cy1, $cx2, $cy2, $nx, $ny] = \array_slice($nums, 0, 6);
+                    $steps = 24;
+                    $prevX = $x0;
+                    $prevY = $y0;
+                    for ($step = 1; $step <= $steps; $step++) {
+                        $t = $step / $steps;
+                        $mt = 1 - $t;
+                        $bx = $mt * $mt * $mt * $x0 + 3 * $mt * $mt * $t * $cx1 + 3 * $mt * $t * $t * $cx2 + $t * $t * $t * $nx;
+                        $by = $mt * $mt * $mt * $y0 + 3 * $mt * $mt * $t * $cy1 + 3 * $mt * $t * $t * $cy2 + $t * $t * $t * $ny;
+                        \imageline(
+                            $image,
+                            (int)\round($originX + $prevX * $scale),
+                            (int)\round($originY + $prevY * $scale),
+                            (int)\round($originX + $bx * $scale),
+                            (int)\round($originY + $by * $scale),
+                            $color,
+                        );
+                        $prevX = $bx;
+                        $prevY = $by;
+                    }
+                    $cursorX = $nx;
+                    $cursorY = $ny;
+                    continue;
+                }
                 if ($type === 'V' && \count($nums) >= 1) {
                     $ny = $nums[0];
                     \imageline(
