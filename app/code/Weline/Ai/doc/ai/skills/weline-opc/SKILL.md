@@ -100,6 +100,7 @@ load-map.md 同时定义 **skill 原子能力 vs command 编排链**的显式分
 | **营销计划 / 增长计划 / 分析画像后做计划** | **`marketing-plan-build` → `R_growth_planner`**（`plan-orchestrator` 内核：画像+需求心理+增长词+变现 → `marketing/plan.yaml` 增长槽+钱效指标 → 周任务槽 → 缺口清单；`playbooks/marketing-plan-operations.md`）|
 | **跑营销计划 / 营销周期 / 增长复盘 / 计划检查** | **`marketing-cycle` → `R_growth_planner`**（`plan-orchestrator`：定期检查钱效→keep/scale/fix/kill→派 ACTOR 真落地→回流→调计划；无 plan.yaml 先 marketing-plan-build）|
 | 留存/付费墙/公关 | marketing/churn-prevention / paywalls / public-relations |
+| **长尾词效果监控 / 长尾词日报 / 长尾词效果怎么样** | **`longtail-effect-monitor`**（`references/longtail-effect-monitor.md`：注册表 `opc/seo/longtail-keywords.json` → 每日四信号 GSC曝光点击/排名/询盘/收录 → keep/scale/fix/kill 裁决；**挖词不注册 = 断链**） |
 | 月度复盘 | seo/ops-reporter + social/analytics + metrics/aarrr 联合 |
 | 跑通/正式/干活 | project-run-through workflow · formal（落地→上线→验收，禁只汇报）|
 
@@ -194,6 +195,8 @@ load-map.md 同时定义 **skill 原子能力 vs command 编排链**的显式分
 | `references/sop-four-phase.md` | **四阶段强制工作流 SOP**：Plan（趋势前置校验+社媒词开采+词云对比+防内部竞争）→ Execute（素材取证前置+布局饱和高密度内容+Schema+发布+IndexNow/站长主动推送）→ Monitor&Sync（GSC/Bing/Yandex/百度站长矩阵巡检·收录异常五分类·技术修复需求单→`opc/tech/ledger.json` 闭环）→ Optimize（高曝光低CTR/4-15位词/有流量无转化三通道归因动作）。执行段合同，daily-ops 是其实例化 |
 | `references/social-demand-mining.md` | **社媒需求词开采×词库云对比×素材取证 三合一合同**：Reddit/FB 群组/YouTube/Quora 开采 ≥50 真实需求词（每条五证齐全）→ 三层对比站内词库云出 gap 清单（missing 才写）→ 素材取证四类（统计数据官方源/规格/原话/竞对）无 pack 不开写 → 关键词布局饱和矩阵（簇宽覆盖非密度堆砌）。2026-12-04 用户指令固化 |
 | `references/hot-topic-and-analytics-channels.md` | **热话题发现 + 分析通道矩阵（机器实测合同）**：本机哪条腿真能跑——Trends(ego)✅ / anysearch✅ / Mastodon✅ / Reddit(ego 可绕)⚠️ / GSC(ego 已登录)✅ / GA4(本站 n/a·浏览器只有 FCDC property)❌ / last30days(需 py3.12·本类目无相关性)⚠️。禁止通道幻觉与跨站数据；§User actions 固定列出 GA4 埋点等缺口。2026-12-07 真机验证固化 |
+| `references/longtail-effect-monitor.md` | **长尾词效果监控合同（2026-12-08 用户裁决固化）**：选品/挖长尾不是做完就完了——注册表 `opc/seo/longtail-keywords.json`（产词不注册 = 断链）→ 每日四信号（GSC曝光点击/排名位置/询盘转化/收录状态，fail-closed 禁造数）→ 每日汇报（§Money 置顶）→ 周度 keep/scale/fix/kill 裁决并轨 marketing-cycle |
+| `references/full-sales-ops-loop.md` | **网络销售运营全职责闭环合同（2026-12-07）**：六模块——①收录修复闭环(GSC抽样→技术票→R_obc_pm改码→scp上线→Google重新验证→回执) ②数据洞察(GA4/CTA布局审计) ③社媒50词/天台账(日增去重) ④热点行业词并入 ⑤用词/热点写文章 ⑥客户线索(人工外发)。含真子智能体契约(OPC只调度,禁宿主自扮)+落实到网站验收 |
 | `references/report-money-front.md` | 总报告 **§Money scorecard 必须置顶**；跑完自审能否指导收钱 |
 | `references/evidence-real-web.md` | **严重**：外网真搜真抓；绝对禁止造数；工具挂了 fail-closed |
 | `references/dataflow-contract.md` | **严重**：数据需求→调用链→中间研报→交接包；禁止只有看板摘要 |
