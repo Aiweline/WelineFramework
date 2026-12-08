@@ -568,13 +568,27 @@ final class ConfigEmbedResolver
 
     private function scopeLevel(string $scope): string
     {
+        // 与 SystemConfigScopeResolver 哨兵编码一致：
+        // - website 级 = w.__website__.default（store 段是哨兵,不是 default）
+        // - store 级 = w.store.default / w.store.__channel__（2.0 兼容 w.default.__store__）
+        // - channel 级 = w.store.c
         $normalized = $this->systemConfig->normalizeScope($scope);
         [$website, $store, $extra] = explode('.', $normalized) + ['default', 'default', 'default'];
         if ($website === 'default' && $store === 'default' && $extra === 'default') {
             return 'global';
         }
+        if ($store === SystemConfigScopeResolver::WEBSITE_DEFAULT_SENTINEL && $extra === 'default') {
+            return 'website';
+        }
         if ($store === 'default' && $extra === 'default') {
             return 'website';
+        }
+        if ($extra === SystemConfigScopeResolver::CHANNEL_DEFAULT_SENTINEL) {
+            // store 级但尚无具体渠道：按 store 对待
+            return 'store';
+        }
+        if ($extra !== 'default') {
+            return 'channel';
         }
 
         return 'store';

@@ -191,6 +191,120 @@ final class ConfigEmbedResolverTest extends TestCase
         self::assertSame('website', $view['target']['kind'] ?? $view['target']['scope_kind'] ?? '');
     }
 
+    public function testWebsiteSentinelStorageScopeAllowsWebsiteDeclaredField(): void
+    {
+        // 回归:website 级 storage scope 规范形 w.__website__.default 曾被 scopeLevel()
+        // 误判为 store 级,导致 scope="global,website" 字段全部 scope_denied(2026-12-08 GA4 实证)。
+        $this->stubAcl(true, true);
+        $this->stubDeclaredEnabledField();
+
+        $view = $this->resolver->resolve([
+            'module' => 'Weline_Demo',
+            'field' => 'demo/enabled',
+        ], ['target_scope' => 'shop.default.default']);
+
+        self::assertTrue($view['ok']);
+        self::assertSame(ConfigEmbedResolver::STATUS_OK, $view['items'][0]['status']);
+        self::assertTrue($view['items'][0]['editable']);
+
+        // default 站(哨兵形 default.__website__.default,与生产 changanhanfu 一致)同样必须放行。
+        $viewDefault = $this->resolver->resolve([
+            'module' => 'Weline_Demo',
+            'field' => 'demo/enabled',
+        ], ['target_scope' => 'default.__website__.default']);
+
+        self::assertTrue($viewDefault['ok']);
+        self::assertSame(ConfigEmbedResolver::STATUS_OK, $viewDefault['items'][0]['status']);
+        self::assertTrue($viewDefault['items'][0]['editable']);
+    }
+
+    public function testWebsiteSentinelStorageScopeDeniesStoreOnlyField(): void
+    {
+        // 反向:website 级页面不应放行 scope="store" 的字段。
+        $this->stubAcl(true, true);
+        $this->templates->method('getTemplates')->willReturn([
+            ['module' => 'Weline_Demo', 'area' => 'backend', 'code' => 'demo'],
+        ]);
+        $this->templates->method('getTemplateMeta')->willReturn([
+            'module' => 'Weline_Demo',
+            'area' => 'backend',
+            'code' => 'demo',
+            'fields' => [
+                ['key' => 'demo/store_only', 'label' => '店铺专属', 'type' => 'text', 'scope' => 'store'],
+            ],
+            'hints' => [],
+            'adapters' => [],
+        ]);
+        $this->center->method('getFieldObject')->willReturn([
+            'key' => 'demo/store_only',
+            'label' => '店铺专属',
+            'description' => '',
+            'type' => 'text',
+            'value_type' => 'string',
+            'value' => '',
+            'display_value' => '',
+            'options' => [],
+            'is_sensitive' => false,
+            'base_version' => 0,
+            'field_found' => true,
+            'has_override' => false,
+            'source' => null,
+            'group' => '',
+            'template' => ['code' => 'demo'],
+        ]);
+
+        $view = $this->resolver->resolve([
+            'module' => 'Weline_Demo',
+            'field' => 'demo/store_only',
+        ], ['target_scope' => 'shop.default.default']);
+
+        self::assertSame(ConfigEmbedResolver::STATUS_SCOPE_DENIED, $view['items'][0]['status']);
+        self::assertFalse($view['items'][0]['editable']);
+    }
+
+    public function testChannelStorageScopeIsChannelLevel(): void
+    {
+        // channel 级 w.store.channel:scope="global,website" 必须拒绝,scope 含 channel 才放行。
+        $this->stubAcl(true, true);
+        $this->templates->method('getTemplates')->willReturn([
+            ['module' => 'Weline_Demo', 'area' => 'backend', 'code' => 'demo'],
+        ]);
+        $this->templates->method('getTemplateMeta')->willReturn([
+            'module' => 'Weline_Demo',
+            'area' => 'backend',
+            'code' => 'demo',
+            'fields' => [
+                ['key' => 'demo/website_field', 'label' => '站级', 'type' => 'text', 'scope' => 'global,website'],
+            ],
+            'hints' => [],
+            'adapters' => [],
+        ]);
+        $this->center->method('getFieldObject')->willReturn([
+            'key' => 'demo/website_field',
+            'label' => '站级',
+            'description' => '',
+            'type' => 'text',
+            'value_type' => 'string',
+            'value' => '',
+            'display_value' => '',
+            'options' => [],
+            'is_sensitive' => false,
+            'base_version' => 0,
+            'field_found' => true,
+            'has_override' => false,
+            'source' => null,
+            'group' => '',
+            'template' => ['code' => 'demo'],
+        ]);
+
+        $view = $this->resolver->resolve([
+            'module' => 'Weline_Demo',
+            'field' => 'demo/website_field',
+        ], ['target_scope' => 'shop.main.app']);
+
+        self::assertSame(ConfigEmbedResolver::STATUS_SCOPE_DENIED, $view['items'][0]['status']);
+    }
+
     public function testForcedChannelPreservesItsStoreModeInsteadOfUrlNormalMode(): void
     {
         $this->stubAcl(true, true);
@@ -287,11 +401,15 @@ final class ConfigEmbedTestScopeIdentityCatalog implements ScopeIdentityCatalogI
 {
     public function websiteIdForCode(string $websiteCode): int
     {
-        if (strtolower(trim($websiteCode)) !== 'shop') {
-            throw new \InvalidArgumentException('system_config_website_scope_not_found');
+        $code = strtolower(trim($websiteCode));
+        if ($code === 'shop') {
+            return 17;
+        }
+        if ($code === 'default') {
+            return 0;
         }
 
-        return 17;
+        throw new \InvalidArgumentException('system_config_website_scope_not_found');
     }
 
     public function authoritativeIdentity(ScopeIdentity $candidate): ScopeIdentity
@@ -299,20 +417,24 @@ final class ConfigEmbedTestScopeIdentityCatalog implements ScopeIdentityCatalogI
         if ($candidate->isGlobal()) {
             return ScopeIdentity::global($candidate->contextVersion);
         }
-        if ($candidate->websiteId !== 17 || $candidate->websiteCode !== 'shop') {
+        $validWebsite = ($candidate->websiteId === 17 && $candidate->websiteCode === 'shop')
+            || ((int)$candidate->websiteId === 0 && $candidate->websiteCode === 'default');
+        if (!$validWebsite) {
             throw new \InvalidArgumentException('system_config_scope_claim_identity_mismatch');
         }
         if ($candidate->scopeKind === ScopeIdentity::KIND_WEBSITE) {
             return $candidate;
         }
-        if ($candidate->storeCode !== 'main') {
-            throw new \InvalidArgumentException('system_config_store_scope_not_found');
-        }
-        if ($candidate->scopeKind === ScopeIdentity::KIND_STORE) {
-            return $candidate;
-        }
-        if ($candidate->channelCode !== 'app') {
-            throw new \InvalidArgumentException('system_config_channel_scope_not_found');
+        if ($candidate->websiteCode === 'shop') {
+            if ($candidate->storeCode !== 'main') {
+                throw new \InvalidArgumentException('system_config_store_scope_not_found');
+            }
+            if ($candidate->scopeKind === ScopeIdentity::KIND_STORE) {
+                return $candidate;
+            }
+            if ($candidate->channelCode !== 'app') {
+                throw new \InvalidArgumentException('system_config_channel_scope_not_found');
+            }
         }
 
         return $candidate;
