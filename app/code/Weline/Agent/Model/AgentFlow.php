@@ -62,6 +62,21 @@ class AgentFlow extends Model
     #[Col('int', nullable: true, comment: '牵头角色ID（流程领导/归属，合并时确定）')]
     public const schema_fields_LEAD_ROLE_ID = 'lead_role_id';
 
+    #[Col('int', nullable: false, default: 0, comment: '来源模板ID（0=非模板实例）')]
+    public const schema_fields_SOURCE_TEMPLATE_ID = 'source_template_id';
+
+    #[Col('int', nullable: false, default: 0, comment: '继承时的模板版本号')]
+    public const schema_fields_TEMPLATE_VERSION = 'template_version';
+
+    #[Col('tinyint', nullable: false, default: 0, comment: '是否有未解析变量（1=禁止运行）')]
+    public const schema_fields_HAS_UNRESOLVED_VARS = 'has_unresolved_vars';
+
+    #[Col('text', comment: '变量值 JSON（继承时解析/用户填写）')]
+    public const schema_fields_VARS_JSON = 'vars_json';
+
+    #[Col('int', comment: '继承时间')]
+    public const schema_fields_INHERITED_AT = 'inherited_at';
+
     public const STATUS_DRAFT = 'draft';
     public const STATUS_ACTIVE = 'active';
     public const STATUS_DISABLED = 'disabled';
@@ -94,6 +109,33 @@ class AgentFlow extends Model
     public function setGraph(array $graph): self
     {
         return $this->setData(self::schema_fields_GRAPH_JSON, json_encode($graph, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /** @return array<string,mixed> */
+    public function getVarsJson(): array
+    {
+        $raw = $this->getData(self::schema_fields_VARS_JSON);
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+        return is_array($raw) ? $raw : [];
+    }
+
+    /** @param array<string,mixed> $vars */
+    public function setVarsJson(array $vars): self
+    {
+        return $this->setData(self::schema_fields_VARS_JSON, json_encode($vars, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    public function hasUnresolvedVars(): bool
+    {
+        return (int) $this->getData(self::schema_fields_HAS_UNRESOLVED_VARS) === 1;
+    }
+
+    public function setHasUnresolvedVars(bool $flag): self
+    {
+        return $this->setData(self::schema_fields_HAS_UNRESOLVED_VARS, $flag ? 1 : 0);
     }
 
     public function save_before(): void

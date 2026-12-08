@@ -33,6 +33,7 @@
 超时时间（秒）,"Timeout (seconds)"
 是否跟随重定向,"Follow Redirects"
 "正文回灌最大字符数（HTML 页面建议保持默认防上下文爆炸；JSON 响应不截断）","正文回灌最大字符数（HTML 页面建议保持默认防上下文爆炸；JSON 响应不截断）"
+"正文形态：auto=原始返回（JSON 自动解析）；text=HTML 页面提取纯文本正文（剥离标签/script/style/导航噪音，阅读网页内容必选——比 raw 省 80% 上下文。搜索/调研结果的精读请搭配 web.search 导航清单使用）","正文形态：auto=原始返回（JSON 自动解析）；text=HTML 页面提取纯文本正文（剥离标签/script/style/导航噪音，阅读网页内容必选——比 raw 省 80% 上下文。搜索/调研结果的精读请搭配 web.search 导航清单使用）"
 文件系统,Filesystem
 文件读写操作,"File read/write operations"
 文件路径,"File Path"
@@ -65,7 +66,7 @@
 "bootstrap 牵头人项目巡检间隔秒（可选，默认 3600）","bootstrap lead project inspection interval in seconds (optional, default 3600)"
 "status 项目ID（可选，缺省用会话绑定项目）","status Project ID (optional, defaults to the session-bound project)"
 组织路由,"Organization routing"
-"组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场","组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场"
+"组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_get·deliverable_set_status·deliverable_tag 项目交付物登记查询流转打标签 / projects 按名查项目ID / tasks 检查任务工作现场 / flow_list 列项目流程 / flow_merge 合并多个流程（牵头人询问用户，超时按最优解） / flow_split 拆解流程子链独立","组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_get·deliverable_set_status·deliverable_tag 项目交付物登记查询流转打标签 / projects 按名查项目ID / tasks 检查任务工作现场 / flow_list 列项目流程 / flow_merge 合并多个流程（牵头人询问用户，超时按最优解） / flow_split 拆解流程子链独立"
 "dispatch 目标角色 code（必须是你的直属下属，chart 可查）","Dispatch target role code (must be one of your direct subordinates, checkable in the chart)"
 "dispatch 派单内容：任务目标+输入+验收口径","Dispatch content: task goal + input + acceptance criteria"
 "dispatch 可选：true 时任务停 awaiting_approval 等人工批准后才执行（高风险/不可逆操作用）","dispatch optional: when true, the task stays in awaiting_approval and executes only after manual approval (for high-risk/irreversible operations)"
@@ -80,11 +81,22 @@
 交付物链接,"Deliverable link"
 交付物文件路径,"Deliverable file path"
 "状态值：deliverable_list 筛选用 / deliverable_set_status 目标状态：draft/review/approved/published/archived","Status values: for deliverable_list filtering / deliverable_set_status target status: draft/review/approved/published/archived"
-"deliverable_get 交付物ID（deliverable_list 返回的 deliverable_id）","deliverable_get deliverable ID (deliverable_id returned by deliverable_list)"
+"deliverable_get/deliverable_set_status/deliverable_tag 交付物ID（deliverable_list 返回的 deliverable_id）","deliverable_get/deliverable_set_status/deliverable_tag 交付物ID（deliverable_list 返回的 deliverable_id）"
+"交付物标签：字符串数组（默认 info）或 [{""label"":""已发布:YouTube"",""severity"":""info"",""values"":[{""value"":""https://..."",""kind"":""url""}]}]；severity=critical/high/medium/low/info；values 是标签的可配置数组值（最多 8 个）——发布节点必须把社媒公开地址作为标签 values 回填（kind=url），前端可直接点击访问","交付物标签：字符串数组（默认 info）或 [{""label"":""已发布:YouTube"",""severity"":""info"",""values"":[{""value"":""https://..."",""kind"":""url""}]}]；severity=critical/high/medium/low/info；values 是标签的可配置数组值（最多 8 个）——发布节点必须把社媒公开地址作为标签 values 回填（kind=url），前端可直接点击访问"
+"单个标签快捷写法（与 severity、tag_values 搭配；与 tags 二选一或合并）","单个标签快捷写法（与 severity、tag_values 搭配；与 tags 二选一或合并）"
+"单个标签快捷写法的数组值：字符串数组或 [{""value"":""https://..."",""kind"":""url""}]——与 tag 搭配；已发布类标签必须回填公开链接","单个标签快捷写法的数组值：字符串数组或 [{""value"":""https://..."",""kind"":""url""}]——与 tag 搭配；已发布类标签必须回填公开链接"
+"标签严重程度：critical 严重/high 高/medium 中/low 低/info 提示（决定标签颜色）","标签严重程度：critical 严重/high 高/medium 中/low 低/info 提示（决定标签颜色）"
+"deliverable_tag 可选：true=整体替换既有标签（默认合并）","deliverable_tag 可选：true=整体替换既有标签（默认合并）"
 "项目ID（可选，缺省用会话/流程绑定项目；不知道ID时先 action=projects 按名查）","Project ID (optional; defaults to the session/workflow-bound project; if you don't know the ID, first use action=projects to look it up by name)"
 "项目名称/项目key（可选，自动解析为 project_id——不知道数字ID时直接传名字）","Project name/project key (optional, automatically resolved to project_id — pass the name directly if you don't know the numeric ID)"
 "projects 动作：按名称/key/workdir 模糊过滤（可选，缺省列全部活跃项目）","projects action: fuzzy filter by name/key/workdir (optional; lists all active projects by default)"
 "tasks 动作：返回条数上限（1-50，缺省 20）","tasks 动作：返回条数上限（1-50，缺省 20）"
+"flow_merge：要合并的流程ID数组（顺序=串联顺序，至少2个；先 flow_list 发现）","flow_merge：要合并的流程ID数组（顺序=串联顺序，至少2个；先 flow_list 发现）"
+flow_split：要拆解的源流程ID,flow_split：要拆解的源流程ID
+"flow_split：摘出独立成子流程的节点 node_key 数组（flow_list 详情可见）","flow_split：摘出独立成子流程的节点 node_key 数组（flow_list 详情可见）"
+"flow_merge/flow_split 可选：用户已明确指定牵头人角色ID时直传（免询问）；缺省发限时询问卡让用户点选，超时5分钟按最优解","flow_merge/flow_split 可选：用户已明确指定牵头人角色ID时直传（免询问）；缺省发限时询问卡让用户点选，超时5分钟按最优解"
+"flow_merge/flow_split 可选：新流程命名","flow_merge/flow_split 可选：新流程命名"
+"flow_split 可选：子流程定时 cron（用户明确要定时才传；合并流程一律不继承定时）","flow_split 可选：子流程定时 cron（用户明确要定时才传；合并流程一律不继承定时）"
 定时任务管理,"Scheduled task management"
 "定时任务管理：list 查看、save 创建/更新（when 支持 cron 或「每天早上9点」「每30分钟」等自然语言）、delete 删除","Scheduled task management: list to view, save to create/update (when supports cron or natural language such as ""every day at 9 AM"" or ""every 30 minutes""), delete to remove"
 "save 更新/delete 目标 schedule_id（list 返回值）","save target schedule_id to update/delete (value returned by list)"
@@ -121,8 +133,10 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 "toggle 目标状态（缺省=切换）","Toggle target state (default = toggle)"
 流程画布,"Process canvas"
 "读取/编排流程画布：查看全貌与节点详情，应用结构化 ops 补丁增删改节点与连线（受会话 flow_scope 限制）","Read/orchestrate the flow canvas: view the full picture and node details, apply structured ops patches to add/remove/modify nodes and connections (limited by the session's flow_scope)"
-"操作类型：list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","操作类型：list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁"
-"流程ID（scope 会话可省略；不知道时用 action=list 先查）","流程ID（scope 会话可省略；不知道时用 action=list 先查）"
+"操作类型：create=创建新流程（name 必填，ops 可同批初始编排，不需 flow_id——「从零建流程」唯一合法入口，建完即拿到 flow_id） list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","操作类型：create=创建新流程（name 必填，ops 可同批初始编排，不需 flow_id——「从零建流程」唯一合法入口，建完即拿到 flow_id） list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁"
+"流程ID（create/list/roles 不需要；scope 会话可省略；不知道时用 action=list 先查）","流程ID（create/list/roles 不需要；scope 会话可省略；不知道时用 action=list 先查）"
+"流程名称（action=create 必填，≤120 字符）","流程名称（action=create 必填，≤120 字符）"
+"归属项目ID（action=create/list 可选，缺省取会话绑定项目）","归属项目ID（action=create/list 可选，缺省取会话绑定项目）"
 "node_detail 目标节点 key","node_detail target node key"
 聊天选择问题,"Chat selectable question"
 "向用户抛出结构化选择问题卡（点选或自定义回答）：需要用户确认关键信息/决策时使用，一次 1-6 题每题最多 8 选项；target=report+reply_back 可异步向用户提问并把答案派单回本角色","Present a structured choice question card to the user (click to select or custom answer): use when the user needs to confirm key information/decisions, 1-6 questions at a time with up to 8 options each; target=report+reply_back can ask the user asynchronously and dispatch the answer back to this role"
@@ -134,6 +148,10 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 "SQL 查询语句（仅支持 SELECT）","SQL Query (SELECT only)"
 返回行数限制,"Row Limit"
 偏移量,Offset
+"Web 搜索","Web 搜索"
+"搜索互联网：返回结构化结果清单（标题/链接/摘要）。调研、查资料、找答案首选——比 http.request 裸抓搜索引擎可靠且省上下文","搜索互联网：返回结构化结果清单（标题/链接/摘要）。调研、查资料、找答案首选——比 http.request 裸抓搜索引擎可靠且省上下文"
+"搜索关键词（自然语言或关键词组合；中英文均可。想换结果请换关键词，不要原样重试同一 query）","搜索关键词（自然语言或关键词组合；中英文均可。想换结果请换关键词，不要原样重试同一 query）"
+"返回条数上限（1-15，默认 8）","返回条数上限（1-15，默认 8）"
 聊天侧边栏扩展,"Chat sidebar extension"
 在聊天控制台的侧边栏区域触发，允许其他模块在侧边栏添加自定义内容，如快捷指令、历史会话列表等。,"Triggered in the chat console sidebar so other modules can add custom content such as quick commands and session history."
 消息工具栏扩展,"Message toolbar extension"
@@ -284,9 +302,16 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 文件不可下载（路径不存在或越出站点目录）,"File is not downloadable (path does not exist or is outside the site directory)"
 该产出物无正文内容也无关联文件，无法下载,"This artifact has no body content and no associated file, cannot download"
 "交付物 ID 无效","交付物 ID 无效"
+"请提供 tags 或 tag（可带 tag_values 数组值，如社媒链接）","请提供 tags 或 tag（可带 tag_values 数组值，如社媒链接）"
+交付物不存在或标签保存失败,交付物不存在或标签保存失败
 已更新,Updated
 交付物不存在或已被删除,交付物不存在或已被删除
+发布派单失败：%{1},发布派单失败：%{1}
+发布派单失败,发布派单失败
+已派单发布,已派单发布
 查询角色,查询角色
+"角色 ID 无效","角色 ID 无效"
+角色不存在或已被删除,角色不存在或已被删除
 智能体目录加载失败,智能体目录加载失败
 加载智能体目录,加载智能体目录
 技能清单加载失败,技能清单加载失败
@@ -297,7 +322,6 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 加载项目清单,加载项目清单
 工作模式清单加载失败,工作模式清单加载失败
 加载工作模式清单,加载工作模式清单
-"角色 ID 无效","角色 ID 无效"
 任务操作,任务操作
 "任务 ID 无效","任务 ID 无效"
 只有失败或已取消的任务可以重试（当前状态：%{1}）,只有失败或已取消的任务可以重试（当前状态：%{1}）
@@ -319,10 +343,13 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 问题不属于该会话,"Question does not belong to this session"
 目标消息不是选择问题,"Target message is not a selectable question"
 已回答过,"Already answered"
+该问题已过答复时限，系统已按最优解自动处理,该问题已过答复时限，系统已按最优解自动处理
 答案写入,答案写入
 答案已转达,"Answer relayed"
 答案已记录（转达失败）,"Answer recorded (relay failed)"
-提交回答,提交回答
+已按你的选择执行,已按你的选择执行
+执行失败,执行失败
+答案已受理,答案已受理
 流式接收消息,流式接收消息
 生成回复,生成回复
 未知错误,未知错误
@@ -369,6 +396,10 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 运行已结束,运行已结束
 取消运行,取消运行
 停止请求已发送,停止请求已发送
+"run_id 无效","run_id 无效"
+流程能力体检未通过（角色配置存在必死缺陷），请逐项修复后再续跑：,流程能力体检未通过（角色配置存在必死缺陷），请逐项修复后再续跑：
+启动续跑,启动续跑
+续跑启动失败,续跑启动失败
 运行统计加载失败，计数可能显示为零,运行统计加载失败，计数可能显示为零
 参数缺失,"Missing parameter"
 节点不存在,"Node does not exist"
@@ -459,6 +490,12 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 不允许访问内网/本机地址,不允许访问内网/本机地址
 主机名无法解析,主机名无法解析
 目标主机解析到内网/保留地址，已拒绝,目标主机解析到内网/保留地址，已拒绝
+合并失败,合并失败
+合并完成,合并完成
+"缺少 flow_id","缺少 flow_id"
+"缺少 node_keys","缺少 node_keys"
+拆解失败,拆解失败
+拆解完成,拆解完成
 默认（跟随角色）,"Default (follow role)"
 智能体,Agent
 新会话,"New session"
@@ -600,8 +637,12 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 停用,Disable
 所属项目（派单/节点任务需要绑定项目）,"Associated project (dispatch/node tasks require a bound project)"
 未绑定项目,"Unbound items"
+牵头角色：流程级定时巡检的执行者——失败续跑/异常上报由它发出。留空自动回退到最后一个节点的角色,牵头角色：流程级定时巡检的执行者——失败续跑/异常上报由它发出。留空自动回退到最后一个节点的角色
+牵头：自动,牵头：自动
 体检,"Health check"
 自动排列,"Auto arrange"
+展开/收起低频编排操作（复制/导出/导入/分享/产物）,展开/收起低频编排操作（复制/导出/导入/分享/产物）
+"更多 ▾","更多 ▾"
 复制当前流程,"Copy current workflow"
 "导出为 JSON 分享","Export as JSON to share"
 导出,Export
@@ -718,6 +759,8 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 名称,Name
 默认,Default
 更新,Update
+系统角色：平台控制平面固定件，不允许修改,系统角色：平台控制平面固定件，不允许修改
+系统固定件,系统固定件
 还没有角色,"No roles yet"
 先选上方配置或模板创建第一个智能体，之后就能聊天、调度和记记忆。,"First choose a configuration or template above to create your first agent; then you can chat, schedule, and record memories."
 创建第一个角色,"Create the first role"
@@ -823,6 +866,8 @@ tokens,tokens
 分,Division
 按模型,"By model"
 供应商,Supplier
+熔断保护性短路未触达供应商，不计入失败率,熔断保护性短路未触达供应商，不计入失败率
+熔断,熔断
 "调用轨迹（最近 50 条）","Call trace (last 50 entries)"
 全部角色,"All roles"
 类型,Type
@@ -873,8 +918,17 @@ tokens,tokens
 "技能 ID","Skill ID"
 实现类,"Implementation class"
 暂无描述。,"No description yet."
+数据库安装快照描述与运行时不一致（仅供考古）,数据库安装快照描述与运行时不一致（仅供考古）
 参数,Parameters
+运行时有效口径,运行时有效口径
+参数名,参数名
+必填,必填
+默认值,默认值
+可选值,可选值
+说明,说明
+可选,可选
 未声明参数。,"No parameters declared."
+数据库安装快照与运行时不一致（化石标本，仅供考古）,数据库安装快照与运行时不一致（化石标本，仅供考古）
 所需权限,"Permission Required"
 无额外权限要求。,"No additional permission requirements."
 技能是智能体能调用的工具。危险技能会要求更严的角色权限。,"Skills are tools an agent can call. Dangerous skills require stricter role permissions."
@@ -1034,12 +1088,15 @@ tokens,tokens
 已提交审核,已提交审核
 角色代码和名称必填,"Role code and name are required"
 角色代码已存在,"Role code already exists"
+「%{1}」是系统角色，属于平台控制平面，不允许修改,「%{1}」是系统角色，属于平台控制平面，不允许修改
 上级角色不能是自己,上级角色不能是自己
 上级角色会形成汇报环,上级角色会形成汇报环
 上级角色不存在,上级角色不存在
+「%{1}」是系统角色，属于平台控制平面，不允许删除,「%{1}」是系统角色，属于平台控制平面，不允许删除
 默认角色不可删除,"Default role cannot be deleted"
 该角色被启用中的调度引用，请先停用或改绑：%{1},该角色被启用中的调度引用，请先停用或改绑：%{1}
 删除成功,"Deleted successfully"
+「%{1}」是系统角色，属于平台控制平面，不允许停用/启用切换,「%{1}」是系统角色，属于平台控制平面，不允许停用/启用切换
 任务名称和提示词不能为空,"Task name and prompt cannot be empty"
 任务已停用，请先启用再执行,任务已停用，请先启用再执行
 "已领取，将在下一调度周期（5 分钟内）执行，执行结果见执行日志","已领取，将在下一调度周期（5 分钟内）执行，执行结果见执行日志"
@@ -1049,6 +1106,14 @@ tokens,tokens
 回复已生成,"Reply generated"
 智能体回合在确认结果前中断，无法安全重试。,"The agent round was interrupted before confirming results and cannot be retried safely."
 智能体回合执行失败,智能体回合执行失败
+运行记录不存在,运行记录不存在
+只有失败的运行可以续跑（当前状态：%{1}）,只有失败的运行可以续跑（当前状态：%{1}）
+流程不存在或未启用，无法续跑,流程不存在或未启用，无法续跑
+并发检查暂时不可用，请稍后重试,并发检查暂时不可用，请稍后重试
+"该运行已自动续跑过 %{1} 次（达上限），需人工介入","该运行已自动续跑过 %{1} 次（达上限），需人工介入"
+"该流程 24 小时内已自动续跑 %{1} 次（达上限），连败需人工诊断病灶","该流程 24 小时内已自动续跑 %{1} 次（达上限），连败需人工诊断病灶"
+续跑已启动：保留已完成节点成果，从失败节点继续,续跑已启动：保留已完成节点成果，从失败节点继续
+"已删除角色 %{1}","已删除角色 %{1}"
 "AI 建议不可用，已应用模板草稿。","AI suggestion unavailable, applied template draft."
 未找到可用模型，已应用模板草稿。,"No active model found, applied template draft."
 知识条目,"Knowledge entries"
@@ -1069,6 +1134,11 @@ tokens,tokens
 "== 目录范式智能体 ==","== Directory Paradigm Agents =="
 "== 属性技能 ==","== Attribute Skills =="
 "完成：%d 个目录智能体，%d 个属性技能\n","Done: %d directory agents, %d attribute skills\n"
+"组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场","组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场"
+"deliverable_get 交付物ID（deliverable_list 返回的 deliverable_id）","deliverable_get deliverable ID (deliverable_id returned by deliverable_list)"
+"操作类型：list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","操作类型：list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁"
+"流程ID（scope 会话可省略；不知道时用 action=list 先查）","流程ID（scope 会话可省略；不知道时用 action=list 先查）"
+提交回答,提交回答
 要执行的命令,"Command to execute"
 点击按钮发送,"Click the button to send"
 不支持的流程格式：,"Unsupported flow format:"
@@ -1204,3 +1274,20 @@ ID,ID
 文件,Files
 知识库,"Knowledge base"
 部分数据源查询失败，以下数据可能不完整,"Some data sources failed to load; data below may be incomplete"
+"选择流程模板","Select Flow Template"
+"从零创建","Create from Scratch"
+"补全流程变量","Complete Flow Variables"
+"保存并继续","Save and Continue"
+"流程存在未解析变量，禁止运行。请先补全变量（画布助手或模板 API resolve-vars）","Flow has unresolved variables and cannot run. Complete variables first (canvas assistant or template API resolve-vars)"
+"该流程由系统模板继承生成，禁止手动复制。请通过「新建流程 → 模板推荐 → 继承」创建新实例","This flow was generated from a system template and cannot be duplicated manually. Create a new instance via New Flow → Template Recommendation → Inherit"
+"模板继承","Template"
+"模板继承 · 待补全变量","Template · vars pending"
+"该流程由系统模板生成，存在未解析 {变量} 占位符——补全前不能运行，也不能复制","This flow was generated from a system template with unresolved {var} placeholders — cannot run or be duplicated until completed"
+"该流程由系统模板继承生成——禁止手动复制，请通过模板继承创建新流程","This flow was inherited from a system template — manual duplication is forbidden; inherit the template to create a new flow"
+"缺口","Gaps"
+"匹配","Match"
+"继承此模板（推荐）","Inherit this template (recommended)"
+"继承此模板","Inherit this template"
+"仍有未解析变量","Still has unresolved variables"
+"变量已补全","Variables completed"
+"稍后填写","Fill in later"

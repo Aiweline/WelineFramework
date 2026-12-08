@@ -22,6 +22,20 @@
             headers: { 'Accept': 'application/json' }, credentials: 'same-origin',
         }).then(function (r) { return r.json(); });
     }
+    /* boot 腿级重试（2026-12-08 空列表修复）：WLS 准入内存压力拒绝是间歇 503 HTML——
+       单次 r.json() 抛错会拖垮 Promise.all 整页空壳。逐腿短退避重试 3 次；
+       全败后由调用方按腿降级（仅 flows 腿失败才整页提示），SSE/轮询异步通道不受影响。 */
+    function apiGetRetry(path, attempts) {
+        attempts = attempts || 3;
+        var delay = 600;
+        var attempt = function (n) {
+            return apiGet(path).catch(function (e) {
+                if (n >= attempts) throw e;
+                return new Promise(function (res) { setTimeout(res, delay * n); }).then(function () { return attempt(n + 1); });
+            });
+        };
+        return attempt(1);
+    }
     function apiPost(path, body, opts) {
         // REQ-034 验收修复：一次性动作（派单/优化）上游 LLM 调用可能数十秒甚至挂死，
         // 无超时会让 busy 永真、抽屉永久卡死——超时兜底保证状态必复位
@@ -554,7 +568,7 @@
         }
 
         root.querySelector('#flowNewBtn').addEventListener('click', function () {
-            self.guardSwitch(function () { this.newFlow(); });
+            self.guardSwitch(function () { this.showTemplateRecommendModal(); });
         });
         root.querySelector('#flowSaveBtn').addEventListener('click', this.save.bind(this));
         root.querySelector('#flowArrangeBtn').addEventListener('click', this.autoLayout.bind(this));
@@ -683,10 +697,10 @@
         var self = this;
         this.projects = [];
         Promise.all([
-            apiGet(API + '/agents'),
-            apiGet(API + '/flows'),
-            apiGet(API + '/models'),
-            apiGet('/agent/api/v1/project/projects'),
+            apiGetRetry(API + '/agents').catch(function () { return null; }),
+            apiGetRetry(API + '/flows').catch(function () { return null; }),
+            apiGetRetry(API + '/models').catch(function () { return null; }),
+            apiGetRetry('/agent/api/v1/project/projects').catch(function () { return null; }),
         ]).then(function (res) {
             var agentsRes = res[0], flowsRes = res[1], modelsRes = res[2], projectsRes = res[3];
             if (agentsRes && agentsRes.success) self.agents = (agentsRes.data && agentsRes.data.agents) || [];
@@ -709,6 +723,9 @@
                 self.flows = (flowsRes.data && flowsRes.data.flows) || [];
                 self.renderProjectTree();
                 self.renderManage();
+            } else {
+                // 仅列表腿最终失败才整页提示——其余腿降级空目录不拖垮列表（2026-12-08）
+                notify('流程列表加载失败（网络错误或会话过期），请刷新页面重试');
             }
             self.loadRoles();
         }).catch(function () {
@@ -808,6 +825,49 @@
         var ver = this.flowVersion ? (' · v' + this.flowVersion) : '';
         this.$statusChip.textContent = (map[s] || s) + ver;
         this.$statusChip.dataset.s = s === 'active' ? 'active' : (s === 'disabled' ? 'disabled' : (s === 'paused' ? 'paused' : ''));
+    };
+
+    /* 模板实例徽标：source_template_id>0 显示「模板继承」；
+       has_unresolved_vars=1 追加「待补全变量」警示。挂在 flowMeta 后。 */
+    FlowApp.prototype.paintTemplateBadge = function () {
+        if (!this.$meta) return;
+        var old = this.$meta.parentNode && this.$meta.parentNode.querySelector('.af-tpl-badge');
+        if (old) old.remove();
+        if (!this.sourceTemplateId && !this.hasUnresolvedVars) return;
+        var badge = el('span', 'af-status-chip af-tpl-badge' + (this.hasUnresolvedVars ? ' af-tpl-badge-warn' : ''));
+        badge.textContent = this.hasUnresolvedVars ? '模板继承 · 待补全变量' : '模板继承';
+        badge.title = this.hasUnresolvedVars
+            ? '该流程由系统模板生成，存在未解析 {变量} 占位符——补全前不能运行，也不能复制'
+            : '该流程由系统模板继承生成——禁止手动复制，请通过模板继承创建新流程';
+        this.$meta.parentNode.insertBefore(badge, this.$meta.nextSibling);
+    };
+
+    /* 扫描 graph 节点文本中的 {var} 占位符 ∪ 服务端下发的 unresolved_vars，
+       返回未覆盖变量名列表。服务端名单优先——OPC 模板的声明 vars（domain/
+       local_path 等）不进 graph 文本，纯前端扫描永远扫不到。 */
+    FlowApp.prototype._scanUnresolvedVars = function (flowData) {
+        var vars = (flowData && flowData.vars_json) || {};
+        if (typeof vars === 'string') { try { vars = JSON.parse(vars); } catch (e) { vars = {}; } }
+        var nodes = (flowData && flowData.graph && flowData.graph.nodes) || [];
+        var found = {};
+        var re = /\{([a-zA-Z_][a-zA-Z0-9_.-]*)\}/g;
+        nodes.forEach(function (n) {
+            ['prompt_override', 'output_contract', 'description', 'label'].forEach(function (k) {
+                var t = n[k];
+                if (typeof t !== 'string' || !t) return;
+                var m;
+                while ((m = re.exec(t)) !== null) {
+                    if (vars[m[1]] === undefined) found[m[1]] = true;
+                }
+            });
+        });
+        // 服务端名单（含模板声明 vars/params 中仍缺值的键）
+        var serverList = (flowData && flowData.unresolved_vars) || [];
+        if (typeof serverList === 'string') { try { serverList = JSON.parse(serverList); } catch (e) { serverList = []; } }
+        if (Array.isArray(serverList)) {
+            serverList.forEach(function (v) { if (typeof v === 'string' && v) found[v] = true; });
+        }
+        return Object.keys(found);
     };
 
     FlowApp.prototype.projectName = function (pid) {
@@ -1688,11 +1748,16 @@
             }
             return;
         }
-        // 整行点击 = 展开画布详情（OPS 现场操作核心交互）
+        // 整行点击 = 展开画布详情；再点同一行 = 收起（toggle）
         var row = e.target.closest('.af-mg-row');
         if (!row) return;
         var fid = parseInt(row.dataset.flowId, 10) || 0;
         if (!fid) return;
+        var detailOpen = this.$detail && !this.$detail.hidden;
+        if (detailOpen && this.flowId === fid) {
+            this.hideDetail();
+            return;
+        }
         this.guardSwitch(function () { this.openFlow(fid); });
     };
 
@@ -1723,6 +1788,26 @@
         (this.flows || []).forEach(function (x) { if (parseInt(x.flow_id, 10) === fid) flow = x; });
         if (flow && flow.stats && (parseInt(flow.stats.running_count || 0, 10) || 0) > 0) {
             notify('该流程已有运行在进行中，禁止重复启动');
+            return;
+        }
+        // 模板实例未补全变量禁止直启（与 runFlow 前置闸同口径）：列表快捷运行
+        // 不打开画布，直接引导到画布拉起变量补全向导
+        if (parseInt(flow && flow.has_unresolved_vars, 10) === 1) {
+            notify('该流程存在未解析变量，请先补全变量再运行');
+            self.guardSwitch(function () {
+                this.openFlow(fid);
+                // openFlow 异步：等画布落地后再拉起向导（最多 5s）
+                var tries = 0;
+                var waitOpen = function () {
+                    tries++;
+                    if (self.flowId === fid) {
+                        self.showVariableWizard(fid, self._unresolvedVars || []);
+                        return;
+                    }
+                    if (tries < 25) setTimeout(waitOpen, 200);
+                };
+                setTimeout(waitOpen, 200);
+            });
             return;
         }
         if (btn) { btn.disabled = true; btn.textContent = '预检中…'; }
@@ -2057,6 +2142,19 @@
             if (self.flowId !== f.flow_id) {
                 // 切换流程：清掉上一流程的运行直播，防串状态
                 self.clearLiveNodes();
+                // R352 跨流程会话串台修复：live 会话绑定（sessionId/nodeKey/agents/轮询游标）
+                // 全部属于上一流程的节点实例——不重置的话 discover 轮询继续按旧
+                // flowId+nodeKey 探测，面板周期性跳回上一个流程的智能体会话（用户实证）。
+                // 人类习惯语义：换流程 = 换工作对象，会话面板回到中性 build 助手态等用户重选。
+                if (self.chat && (self.chat.mode === 'live' || (self.chat.flowId && self.chat.flowId !== f.flow_id))) {
+                    self.stopLivePoll();
+                    self.chat = { sessionId: 0, mode: 'build', nodeKey: '', nodeLabel: '', flowId: f.flow_id, busy: false, agentCode: '', agentLabel: '', autoModelCode: '', modelCode: '' };
+                    if (self.$chatMsgs) self.$chatMsgs.innerHTML = '';
+                    if (self.$chatTitle) self.$chatTitle.textContent = '';
+                    if (self.$chatHint) self.$chatHint.textContent = '';
+                    self.seedChatEmptyGuide && self.seedChatEmptyGuide();
+                    self.paintLiveBar && self.paintLiveBar();
+                }
                 // 产物管理抽屉/节点观察抽屉是流程级视图——开着就重绑到新流程，
                 // 否则停留展示上一流程的产物，用户看到的就是「全部产物/别流程产物」错觉
                 if (self.$del && self.$del.classList.contains('open')) {
@@ -2093,6 +2191,13 @@
             self.$status.value = f.status || 'draft';
             self.renderStatusChip();
             self.$meta.textContent = 'v' + f.version;
+            // 模板继承实例标记（2026-12-07）：source_template_id>0 禁止复制；
+            // has_unresolved_vars=1 时运行按钮前置拦截引导变量补全
+            self.sourceTemplateId = parseInt(f.source_template_id, 10) || 0;
+            self.hasUnresolvedVars = parseInt(f.has_unresolved_vars, 10) === 1;
+            // 未解析变量清单：graph 文本中出现但 vars_json 未覆盖的 {var}
+            self._unresolvedVars = self._scanUnresolvedVars(f);
+            self.paintTemplateBadge();
             // BUG-36：流程加载完成必须重置撤销/重做栈——栈快照属于上一流程，
             // 不切干净的话用户在画布 A 按 Ctrl+Z 会把流程 B 的快照灌进 A 并立即自动保存落库（跨流程污染）
             self._undoStack = [];
@@ -2195,6 +2300,194 @@
         this.$runs.style.display = 'none';
         this.loadRoles();
         this.showDetail('流程详情 · 新建流程');
+    };
+
+    /* ---------- 流程模板：推荐 → 继承 → 变量补全（2026-12-07 模板继承立法） ---------- */
+
+    /**
+     * 新建流程入口：先推荐模板，无推荐则回退空白流程。
+     * 模板实例禁止手动复制——唯一生成路径是本推荐/继承链。
+     */
+    FlowApp.prototype.showTemplateRecommendModal = function () {
+        var self = this;
+        var projectId = parseInt(this.$project && this.$project.value, 10) || 0;
+        apiPost('/agent/api/v1/flow-template/recommend', {
+            context: { project_id: projectId, intent: '' },
+            limit: 3,
+        }).then(function (res) {
+            var recs = (res && res.recommendations) || [];
+            if (!recs.length) {
+                self.newFlow();
+                return;
+            }
+            self.showTemplatePicker(recs, projectId);
+        }).catch(function () {
+            // 推荐服务不可用时降级为空白新建，不阻断用户
+            self.newFlow();
+        });
+    };
+
+    FlowApp.prototype.showTemplatePicker = function (recs, projectId) {
+        var self = this;
+        var overlay = el('div', 'af-tpl-overlay');
+        var box = el('div', 'af-tpl-box');
+        box.appendChild(el('div', 'af-tpl-title', '选择流程模板'));
+        var list = el('div', 'af-tpl-list');
+        recs.forEach(function (rec, i) {
+            var card = el('div', 'af-tpl-card' + (i === 0 ? ' af-tpl-card-top' : ''));
+            var head = el('div', 'af-tpl-card-head');
+            head.appendChild(el('span', 'af-tpl-card-name', (i === 0 ? '★ ' : '') + rec.name));
+            head.appendChild(el('span', 'af-tpl-card-score', '匹配 ' + rec.score));
+            card.appendChild(head);
+            if (rec.why) card.appendChild(el('div', 'af-tpl-card-why', rec.why));
+            if (rec.gaps && rec.gaps.length) {
+                card.appendChild(el('div', 'af-tpl-card-gaps', '缺口：' + rec.gaps.join('、')));
+            }
+            var btn = el('button', 'af-tpl-inherit', i === 0 ? '继承此模板（推荐）' : '继承此模板');
+            btn.type = 'button';
+            btn.addEventListener('click', function () {
+                overlay.remove();
+                self.inheritTemplate(rec.template_id, projectId);
+            });
+            card.appendChild(btn);
+            list.appendChild(card);
+        });
+        box.appendChild(list);
+        var foot = el('div', 'af-tpl-foot');
+        var blankBtn = el('button', 'af-tpl-blank', '从零创建');
+        blankBtn.type = 'button';
+        blankBtn.addEventListener('click', function () {
+            overlay.remove();
+            self.newFlow();
+        });
+        foot.appendChild(blankBtn);
+        box.appendChild(foot);
+        overlay.appendChild(box);
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
+        document.body.appendChild(overlay);
+    };
+
+    FlowApp.prototype.inheritTemplate = function (templateId, projectId) {
+        var self = this;
+        apiPost('/agent/api/v1/flow-template/instantiate', {
+            template_id: templateId,
+            project_id: projectId || 0,
+            user_vars: {},
+            context: {},
+        }).then(function (res) {
+            if (!res || res.error) { notify((res && res.error) || '继承失败'); return; }
+            var flowId = res.flow_id;
+            var unresolved = res.unresolved_vars || [];
+            if (unresolved.length) {
+                self.showVariableWizard(flowId, unresolved);
+                return;
+            }
+            notify('流程已从模板生成', 'success');
+            self.init();
+            self.guardSwitch(function () { this.openFlow(flowId); });
+        }).catch(notifyNetFail('继承'));
+    };
+
+    /**
+     * 变量补全向导：模板实例生成后若有未解析 {var}，逐项向用户收集。
+     * unresolvedVars 为空时回退到服务端 unresolved_vars ∪ 前端 graph 扫描，
+     * 覆盖 quickRun 等未携带变量名单的入口。
+     */
+    FlowApp.prototype.showVariableWizard = function (flowId, unresolvedVars) {
+        var self = this;
+        if ((!unresolvedVars || !unresolvedVars.length) && flowId) {
+            apiGet(API + '/flow?id=' + flowId).then(function (flowRes) {
+                var flow = flowRes && (flowRes.flow || flowRes.data || flowRes);
+                var names = self._scanUnresolvedVars(flow || {});
+                self._showVariableWizardInner(flowId, names, flow);
+            }).catch(function () {
+                self._showVariableWizardInner(flowId, unresolvedVars || [], null);
+            });
+            return;
+        }
+        self._showVariableWizardInner(flowId, unresolvedVars || [], null);
+    };
+
+    FlowApp.prototype._showVariableWizardInner = function (flowId, unresolvedVars, prefetchedFlow) {
+        var self = this;
+        // 先取流程详情拿 source_template_id，再取模板 vars/params 定义
+        var flowP = prefetchedFlow
+            ? Promise.resolve({ flow: prefetchedFlow })
+            : apiGet(API + '/flow?id=' + flowId);
+        flowP.then(function (flowRes) {
+            var flow = flowRes && (flowRes.flow || flowRes.data || flowRes);
+            var tplId = flow && (flow.source_template_id || 0);
+            if (!tplId) { self.renderVarForm(flowId, unresolvedVars, {}); return; }
+            apiGet('/agent/api/v1/flow-template/get?id=' + tplId).then(function (tplRes) {
+                var tpl = tplRes && tplRes.template;
+                var tj = (tpl && tpl.template_json) || {};
+                var defs = {};
+                var vars = tj.vars || {}, params = tj.params || {};
+                Object.keys(vars).forEach(function (k) { defs[k] = vars[k]; });
+                Object.keys(params).forEach(function (k) { if (!defs[k]) defs[k] = params[k]; });
+                self.renderVarForm(flowId, unresolvedVars, defs);
+            }).catch(function () { self.renderVarForm(flowId, unresolvedVars, {}); });
+        }).catch(function () { self.renderVarForm(flowId, unresolvedVars, {}); });
+    };
+
+    FlowApp.prototype.renderVarForm = function (flowId, unresolvedVars, defs) {
+        var self = this;
+        var overlay = el('div', 'af-tpl-overlay');
+        var box = el('div', 'af-tpl-box af-tpl-varbox');
+        box.appendChild(el('div', 'af-tpl-title', '补全流程变量'));
+        box.appendChild(el('div', 'af-tpl-sub', '以下变量来自模板占位符，填写后流程才能运行'));
+        var form = el('div', 'af-tpl-varform');
+        var inputs = {};
+        unresolvedVars.forEach(function (name) {
+            var def = defs[name] || {};
+            var row = el('div', 'af-tpl-varrow');
+            var label = el('label', 'af-tpl-varlabel', (def.label || def.note || name) + (def.type ? '（' + def.type + '）' : ''));
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'af-tpl-varinput';
+            input.placeholder = def.default || ('请输入 ' + name);
+            input.dataset.var = name;
+            row.appendChild(label);
+            row.appendChild(input);
+            form.appendChild(row);
+            inputs[name] = input;
+        });
+        box.appendChild(form);
+        var foot = el('div', 'af-tpl-foot');
+        var saveBtn = el('button', 'af-tpl-save', '保存并继续');
+        saveBtn.type = 'button';
+        saveBtn.addEventListener('click', function () {
+            var userVars = {};
+            Object.keys(inputs).forEach(function (k) {
+                var v = inputs[k].value.trim();
+                if (v !== '') userVars[k] = v;
+            });
+            saveBtn.disabled = true;
+            apiPost('/agent/api/v1/flow-template/resolve-vars', { flow_id: flowId, user_vars: userVars }).then(function (res) {
+                saveBtn.disabled = false;
+                if (!res || res.error) { notify((res && res.error) || '保存失败'); return; }
+                if (res.resolved) {
+                    overlay.remove();
+                    notify('变量已补全', 'success');
+                    self.init();
+                    self.guardSwitch(function () { this.openFlow(flowId); });
+                } else {
+                    notify('仍有未解析变量：' + (res.missing || []).join('、'));
+                }
+            }).catch(function () { saveBtn.disabled = false; notifyNetFail('保存')(); });
+        });
+        foot.appendChild(saveBtn);
+        var laterBtn = el('button', 'af-tpl-blank', '稍后填写');
+        laterBtn.type = 'button';
+        laterBtn.addEventListener('click', function () {
+            overlay.remove();
+            self.init();
+            self.guardSwitch(function () { this.openFlow(flowId); });
+        });
+        foot.appendChild(laterBtn);
+        box.appendChild(foot);
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
     };
 
     /* ---------- 布局 ---------- */
@@ -3342,10 +3635,17 @@
             window.removeEventListener('pointercancel', onEnd);
             try { card.releasePointerCapture(e.pointerId); } catch (err) {}
             if (!moved) {
-                // 视为点击：折叠/展开
+                // 视为点击。R356 失败直达修正：卡面错误行文案承诺「点击卡片查看异常详情」，
+                // 此前非卡头区点击（错误行/卡身空白）只会折叠展开——承诺落空，用户
+                // 反复点击错误文字却只看到卡片开合。点击语义统一为「打开该节点会话/档案」：
+                // 角色节点开实时会话（openNodeLive 内含 R354 失败会话直达 + 错误头卡），
+                // 子流程节点开观察档案。展开/收起由卡头双击与 caret 单击承担。
                 self._dragPreNodes = null;
-                node.expanded = !node.expanded;
-                self.renderCanvas();
+                if (node.node_type !== 'flow') {
+                    self.openNodeLive(node.node_key);
+                } else {
+                    self.openNodeInspect(node.node_key);
+                }
             } else {
                 // 拖拽前快照在 pointerdown 时抓取（此时坐标尚未变），undo 才能还原位置
                 self._pushUndo(self._dragPreNodes || undefined);
@@ -4506,6 +4806,17 @@
             badge.title = '来源' + originKind + '已删除，本产物为保留快照，可在后台交付物台账继续管理';
             top.appendChild(badge);
         }
+        // R355 发布 URL 一行可见：deliverable.url 非空（发布台账纪律①的落点）
+        // 直接在产物行渲染可点击链接 chip——用户「发布了哪些 url」不必展开详情
+        if (d.url && /^https?:\/\//i.test(String(d.url))) {
+            var urlA = el('a', 'af-del-urlchip', '🔗 ' + String(d.url).replace(/^https?:\/\//i, '').slice(0, 48));
+            urlA.href = String(d.url);
+            urlA.target = '_blank';
+            urlA.rel = 'noopener noreferrer';
+            urlA.title = String(d.url);
+            urlA.addEventListener('click', function (e) { e.stopPropagation(); });
+            top.appendChild(urlA);
+        }
         top.appendChild(el('span', 'af-del-caret', '▸'));
         top.addEventListener('click', function () { self.toggleDelPreview(item); });
         item.appendChild(top);
@@ -4640,6 +4951,12 @@
     FlowApp.prototype.duplicateFlow = function () {
         var self = this;
         if (!this.flowId) { notify('请先选择一个流程'); return; }
+        // 模板实例禁止复制（2026-12-07 立法）：模板继承流程的唯一合法
+        // 复制路径是「再继承一次模板」——手动复制会绕过变量补全与版本追踪
+        if (this.sourceTemplateId > 0) {
+            notify('该流程由系统模板继承生成，禁止手动复制。请通过「新建流程 → 模板推荐 → 继承」创建新实例');
+            return;
+        }
         apiPost(API + '/duplicate', { flow_id: this.flowId }).then(function (res) {
             if (!res || !res.success) { notify((res && res.msg) || '复制失败'); return; }
             // BUG-34：服务端「已复制」此前被静默吞掉——用户只看到画布跳变不知发生了什么
@@ -4829,6 +5146,13 @@
         var self = this;
         var inputText = (this.$input.value || '').trim();
         if (this.running) return;
+        // 模板实例未补全变量禁止运行（2026-12-07）：服务端 postRun 同闸，
+        // 前端先拦并直接拉起变量补全向导，少走一次无效往返
+        if (this.hasUnresolvedVars && this.flowId) {
+            notify('流程存在未解析变量，先补全变量再运行');
+            this.showVariableWizard(this.flowId, this._unresolvedVars || []);
+            return;
+        }
         // 先冲刷画布自动保存：新建流程/未落库改动先持久化，flowId 才有效
         this.flushAutoSave().then(function () {
             if (!self.flowId) { notify('请先保存流程'); return; }
@@ -5951,10 +6275,27 @@
         if (agentCode) url += '&agent_code=' + encodeURIComponent(agentCode);
         apiGet(url).then(function (res) {
             if (!res || !res.success || !res.data) {
-                notify((res && res.msg) || '实时会话加载失败');
+                // R352 人类习惯语义：点节点 = 想跟这个节点说话。节点没有可对话实例
+                // （角色无智能体/未绑定角色/实例会话不存在）时不能只有一行 toast 死寂——
+                // 降级打开节点助手会话，用户始终落在「能说话的界面」上
+                var failMsg = (res && res.msg) || '';
+                notify(failMsg ? (failMsg + '——已为你打开节点助手') : '实时会话加载失败——已为你打开节点助手');
+                self.openCanvasChat('assist', nodeKey, {});
                 return;
             }
             var d = res.data;
+            // R354 失败直达：点节点未指定实例时，若会话清单里有失败归属会话且
+            // 默认选中的不是它——直接改开到失败会话（用户点失败节点就是要看错误，
+            // 不该先落在健康会话上再手动翻）。仅首轮重定向一次（带 agentCode 后
+            // 不再进入此分支，无循环）。
+            if (!agentCode && Array.isArray(d.sessions_list) && d.sessions_list.length) {
+                var failedRow = null;
+                d.sessions_list.forEach(function (s) { if (s.run_failed && !failedRow) failedRow = s; });
+                if (failedRow && failedRow.agent_code && failedRow.agent_code !== d.agent_code) {
+                    self.openNodeLive(nodeKey, failedRow.agent_code);
+                    return;
+                }
+            }
             // 切实例/切节点前停掉上一路轮询
             self.stopLivePoll();
             self.chat.mode = 'live';
@@ -5971,6 +6312,7 @@
             self.chat.live = {
                 nodeKey: nodeKey,
                 agents: d.agents || [],
+                sessionsList: d.sessions_list || [],
                 agentCode: d.agent_code || '',
                 roleName: d.role_name || '',
                 activeTurn: d.active_turn || null,
@@ -6111,17 +6453,27 @@
             errBody.style.wordBreak = 'break-word';
             errBody.textContent = String(run.error);
             errCard.appendChild(errBody);
-            // R346：取证账本就地展开——失败节点「工具迭代究竟干了什么」一眼可见，
+            // R346：取证账本就地可查——失败节点「工具迭代究竟干了什么」，
             // 不必再钻三层档案。末 40 条倒序（最新在前，失败前的最后动作最相关）。
+            // R353：40 条账本平铺会把错误卡撑到 5000+px——错误全文被顶出视口，
+            // 用户「看不到会话最后的失败信息」。改为折叠账本：错误卡保持紧凑
+            // （错误全文永远一屏内），默认预展末 5 条（失败前的最后动作），
+            // 点账本头才展开全部——取证可达性与错误可见性不再互相伤害。
             var tcs = Array.isArray(run.tool_calls) ? run.tool_calls : [];
             if (tcs.length) {
+                var shown = tcs.slice().reverse();
+                var PREVIEW_N = 5;
                 var tcHead = el('div', 'af-proc-line info',
                     '🔧 失败前工具执行账本（' + (run.tool_calls_total || tcs.length) + ' 条' +
-                    ((run.tool_calls_total || 0) > tcs.length ? '，以下为末 ' + tcs.length + ' 条' : '') + '）');
+                    ((run.tool_calls_total || 0) > tcs.length ? '，以下为末 ' + tcs.length + ' 条' : '') +
+                    (shown.length > PREVIEW_N ? '，点击展开全部' : '') + '）');
                 tcHead.style.marginTop = '4px';
+                tcHead.style.cursor = shown.length > PREVIEW_N ? 'pointer' : '';
+                tcHead.style.userSelect = 'none';
                 errCard.appendChild(tcHead);
-                var shown = tcs.slice().reverse();
-                shown.forEach(function (tc) {
+                var tcBody = el('div', 'af-tc-ledger');
+                errCard.appendChild(tcBody);
+                var renderTcLine = function (tc, hidden) {
                     var line = el('div', 'af-proc-line ' + (tc.ok ? 'info' : 'err'));
                     var toolName = String(tc.tool || 'tool');
                     var statusMark = tc.ok ? '✓' : '✘';
@@ -6134,8 +6486,25 @@
                     line.style.wordBreak = 'break-all';
                     line.style.fontSize = '12px';
                     line.style.opacity = '0.9';
-                    errCard.appendChild(line);
+                    if (hidden) line.style.display = 'none';
+                    tcBody.appendChild(line);
+                    return line;
+                };
+                var hiddenLines = [];
+                shown.forEach(function (tc, idx) {
+                    var collapse = shown.length > PREVIEW_N && idx >= PREVIEW_N;
+                    var ln = renderTcLine(tc, collapse);
+                    if (collapse) hiddenLines.push(ln);
                 });
+                if (hiddenLines.length) {
+                    var expanded = false;
+                    tcHead.addEventListener('click', function () {
+                        expanded = !expanded;
+                        hiddenLines.forEach(function (ln) { ln.style.display = expanded ? '' : 'none'; });
+                        tcHead.textContent = '🔧 失败前工具执行账本（' + (run.tool_calls_total || tcs.length) + ' 条' +
+                            (expanded ? '，点击收起' : '，点击展开全部') + '）';
+                    });
+                }
             }
             this.$chatMsgs.appendChild(errCard);
         }
@@ -6202,23 +6571,76 @@
         this.$chatLiveBar.hidden = !isLive;
         if (!isLive) return;
         var self = this;
-        // chips：多实例才渲染选择器（单实例也画一个不可点的标记，表明身份）
+        // R354 会话手风琴：后端下发 sessions_list 时按「一行一会话」渲染——
+        // 行内可见 名称/消息计数/工作状态/最后输出摘要，点击行=切入该会话实时交互。
+        // 无清单数据（老后端）回退原 chip 选择器。
+        var list = Array.isArray(live.sessionsList) ? live.sessionsList : null;
         if (this.$chatLiveChips) {
             this.$chatLiveChips.innerHTML = '';
-            (live.agents || []).forEach(function (a) {
-                var chip = el('button', 'af-livechip' + (a.code === live.agentCode ? ' active' : ''),
-                    (a.is_leader ? '★ ' : '') + (a.label || a.code));
-                chip.type = 'button';
-                chip.title = (a.is_leader ? '牵头实例' : '插件实例') + '：' + a.code + (live.agents.length > 1 ? '（点击切换视角）' : '');
-                if (live.agents.length > 1 && a.code !== live.agentCode) {
-                    chip.addEventListener('click', function () {
-                        self.openNodeLive(live.nodeKey, a.code);
-                    });
-                } else {
-                    chip.disabled = live.agents.length <= 1;
-                }
-                self.$chatLiveChips.appendChild(chip);
-            });
+            if (list && list.length) {
+                var head = el('div', 'af-sesslist-head',
+                    '会话 ' + list.length + ' 个' + (live.roleName ? ' · ' + live.roleName : ''));
+                this.$chatLiveChips.appendChild(head);
+                list.forEach(function (s) {
+                    var isActive = s.agent_code === live.agentCode;
+                    var row = el('div', 'af-sessrow' + (isActive ? ' active' : '') + (s.run_failed ? ' failed' : ''));
+                    row.dataset.agentCode = s.agent_code;
+                    // 行首：状态灯 + 名称（leader 标记）+ 消息计数徽章
+                    var statusMap = {
+                        working: ['●', 'working', '执行中'],
+                        failed: ['✘', 'failed', '失败'],
+                        idle: ['○', 'idle', '空闲'],
+                        empty: ['·', 'empty', '无会话']
+                    };
+                    var st = statusMap[s.work_status] || statusMap.empty;
+                    var line1 = el('div', 'af-sessrow-l1');
+                    line1.appendChild(el('span', 'af-sessrow-dot ' + st[1], st[0]));
+                    line1.appendChild(el('span', 'af-sessrow-name',
+                        (s.is_leader ? '★ ' : '') + (s.label || s.agent_code)));
+                    var badges = el('span', 'af-sessrow-badges');
+                    if (s.msg_count > 0) badges.appendChild(el('span', 'af-sessrow-count', '💬 ' + s.msg_count));
+                    badges.appendChild(el('span', 'af-sessrow-status ' + st[1], st[2]));
+                    if (isActive) badges.appendChild(el('span', 'af-sessrow-here', '▾ 当前'));
+                    line1.appendChild(badges);
+                    row.appendChild(line1);
+                    // 行二：最后输出摘要（列表态可见在做什么，不必展开）
+                    var lastTxt = s.run_failed
+                        ? ('✘ run#' + (s.fail_run_id || '?') + ' ' + (s.fail_error || ''))
+                        : (s.last_text || (s.work_status === 'empty' ? '还没有会话记录' : ''));
+                    if (lastTxt) {
+                        var line2 = el('div', 'af-sessrow-l2' + (s.run_failed ? ' err' : ''), lastTxt);
+                        line2.title = lastTxt;
+                        row.appendChild(line2);
+                    }
+                    // 点击行：非当前会话则切入（手风琴展开=实时交互）；当前会话行不再重载
+                    if (!isActive) {
+                        row.style.cursor = 'pointer';
+                        row.title = '点击进入 ' + (s.label || s.agent_code) + ' 的会话（实时交互）';
+                        row.addEventListener('click', function () {
+                            self.openNodeLive(live.nodeKey, s.agent_code);
+                        });
+                    } else {
+                        row.title = '当前正在查看的会话';
+                    }
+                    self.$chatLiveChips.appendChild(row);
+                });
+            } else {
+                // 回退：chip 选择器（老后端无 sessions_list）
+                (live.agents || []).forEach(function (a) {
+                    var chip = el('button', 'af-livechip' + (a.code === live.agentCode ? ' active' : ''),
+                        (a.is_leader ? '★ ' : '') + (a.label || a.code));
+                    chip.type = 'button';
+                    chip.title = (a.is_leader ? '牵头实例' : '插件实例') + '：' + a.code + (live.agents.length > 1 ? '（点击切换视角）' : '');
+                    if (live.agents.length > 1 && a.code !== live.agentCode) {
+                        chip.addEventListener('click', function () {
+                            self.openNodeLive(live.nodeKey, a.code);
+                        });
+                    } else {
+                        chip.disabled = live.agents.length <= 1;
+                    }
+                    self.$chatLiveChips.appendChild(chip);
+                });
+            }
         }
         this.paintLiveStatus();
     };
@@ -6353,6 +6775,12 @@
                         if (d.active_flow && !self.chat.live.activeFlow) {
                             self.chat.live.activeFlow = d.active_flow;
                             self.chat.live.flowSeq = 0;
+                        }
+                        // R354：探测刷新会话清单行状态（执行中/空闲/失败灯与最后输出
+                        // 摘要准实时）——只重画行不重开会话，零打扰
+                        if (Array.isArray(d.sessions_list) && d.sessions_list.length) {
+                            self.chat.live.sessionsList = d.sessions_list;
+                            self.paintLiveBar();
                         }
                         self.paintLiveStatus();
                     }
@@ -8070,8 +8498,15 @@
         // 失败行：错误信息优先（节点错误的唯一可见面，点击卡片可下钻完整错误）
         if (info.status === 'failed') {
             var err = (info.error || '').replace(/\s+/g, ' ').trim();
+            // 剥掉「节点自宣阻塞：」包装前缀——该词无信息量且吃掉可见宽度，
+            // 自宣阻塞的真实病因（资源/依赖/环境）必须直接露在卡面（R351 用户看不到阻塞原因定罪）
+            err = err.replace(/^节点自宣阻塞：/, '阻塞：');
+            // 继续剥模型输出里的 markdown/标题残渣（**加粗**、【节点阻塞】内层标记、换行八股），
+            // 这些字符零信息量却把真正的病因挤出 140 字可见窗（R351 实证：病因被文件名清单+格式渣淹没）
+            err = err.replace(/\*\*/g, '').replace(/【节点阻塞】\s*/g, '').replace(/^\s+/, '');
+            err = err.replace(/[（(](mixkit|file|mp3)[^）)]{20,}[）)]/g, '（…）');
             if (!err) err = '执行失败（点击卡片查看异常详情）';
-            if (err.length > 80) err = err.slice(0, 80) + '…';
+            if (err.length > 140) err = err.slice(0, 140) + '…';
             return '✗ ' + retryTag + err;
         }
         // 跳过【最高指示·总背景】八股头（每个节点都一样，无区分度）：

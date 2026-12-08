@@ -40,6 +40,7 @@ class Upgrade implements UpgradeInterface
     public const FCDC_MOTOR_VERSION = '2.15.0';
     public const SYSTEM_ROLE_LOCK_VERSION = '2.16.0';
     public const FLOW_RESILIENCE_VERSION = '2.17.0';
+    public const FLOW_TEMPLATE_VERSION = '2.19.0';
 
     public function setup(Setup $setup, Context $context): void
     {
@@ -190,6 +191,13 @@ class Upgrade implements UpgradeInterface
             // 用户事后显式设 0 仍可关闭。同时 AgentFlowNodeRun.continue_count 列
             // 由 schema diff 自动同步，无需播种。
             (new FlowResilienceMigrator())->migrate();
+        }
+
+        if ($from === '' || \version_compare($from, self::FLOW_TEMPLATE_VERSION, '<')) {
+            // 2.18.0：流程模板继承——OPC flow-templates 导入为系统模板
+            // 2.19.0：种子改用零依赖 YAML 解析器忠实导入（修根路径 + 参数/角色/applies_when 结构），
+            //         并对存量 system 模板按源内容 hash 刷新（OPC 模板改版后自动跟上）。
+            (new FlowTemplateSeeder())->ensure();
         }
     }
 }

@@ -118,6 +118,14 @@ class FlowRunSkill implements SkillInterface
             return SkillResult::error($this->flowNotFoundMessage($flowId));
         }
 
+        // 模板实例变量校验：has_unresolved_vars=1 时禁止启动
+        if (!empty($flow['has_unresolved_vars'])) {
+            return SkillResult::error(
+                '流程存在未解析变量，禁止运行。请先用 flow.canvas(action=resolve_vars) 补全变量后再启动',
+                ['unresolved_vars' => $flow['unresolved_vars'] ?? []]
+            );
+        }
+
         return match ($action) {
             'check_input' => $this->actionCheckInput($flow, $params, $preflight),
             'start' => $this->actionStart($flow, $params, $preflight),

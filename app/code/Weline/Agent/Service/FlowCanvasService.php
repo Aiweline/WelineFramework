@@ -50,6 +50,9 @@ class FlowCanvasService
             'description' => (string)$flow->getData(AgentFlow::schema_fields_DESCRIPTION),
             'status' => (string)$flow->getData(AgentFlow::schema_fields_STATUS),
             'version' => (int)$flow->getData(AgentFlow::schema_fields_VERSION),
+            'source_template_id' => (int)$flow->getData(AgentFlow::schema_fields_SOURCE_TEMPLATE_ID),
+            'has_unresolved_vars' => (int)$flow->getData(AgentFlow::schema_fields_HAS_UNRESOLVED_VARS),
+            'vars_json' => $flow->getVarsJson(),
             'graph' => $this->normalizeGraphShape($graph),
             'model' => $flow,
         ];

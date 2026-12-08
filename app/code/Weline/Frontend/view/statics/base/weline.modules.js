@@ -559,8 +559,8 @@
             description: "通用智能体聊天页"
         },
         agentFlow: {
-            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-deliverable.js?v=20261229-agent-dlv-3", "app/code/Weline/Agent/view/statics/js/agent-flow.js?v=20261204-agent-flow-104"],
-            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3", "Weline_Agent::js/agent-flow.js?v=20261204-agent-flow-104"],
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-deliverable.js?v=20261229-agent-dlv-3", "app/code/Weline/Agent/view/statics/js/agent-flow.js?v=20261208-agent-flow-112"],
+            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3", "Weline_Agent::js/agent-flow.js?v=20261208-agent-flow-112"],
             globalVar: null,
             load: "eager",
             description: "可视化角色流程编辑/运行页"

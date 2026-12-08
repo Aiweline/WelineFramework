@@ -13,6 +13,7 @@ use Weline\Agent\Service\FileLockService;
 use Weline\Agent\Service\FlowCanvasService;
 use Weline\Agent\Service\FlowLintService;
 use Weline\Agent\Service\FlowStatsService;
+use Weline\Agent\Service\FlowTemplateService;
 use Weline\Ai\Model\AiModel;
 use Weline\Framework\App\Controller\FrontendController;
 use Weline\Framework\Manager\ObjectManager;
@@ -79,6 +80,16 @@ class Flow extends FrontendController
         }
         if ($flowStatus === AgentFlow::STATUS_PAUSED) {
             return $this->fetchJson(['success' => false, 'msg' => __('流程已暂停，恢复后才能运行')]);
+        }
+        // 模板实例变量闸（2026-12-07 立法）：has_unresolved_vars=1 的流程是
+        // 「骨架已生成但 {var} 未补全」状态——运行只会烧 token 撞占位符。
+        // 补全入口：flow.canvas resolve_vars / flow-template/resolve-vars API。
+        if ((int)$flow->getData(AgentFlow::schema_fields_HAS_UNRESOLVED_VARS) === 1) {
+            return $this->fetchJson([
+                'success' => false,
+                'msg' => __('流程存在未解析变量，禁止运行。请先补全变量（画布助手或模板 API resolve-vars）'),
+                'data' => ['unresolved_vars' => true],
+            ]);
         }
         if ($flowStatus !== AgentFlow::STATUS_ACTIVE) {
             return $this->fetchJson(['success' => false, 'msg' => __('流程尚未启用（草稿态不能运行）')]);
@@ -341,6 +352,9 @@ class Flow extends FrontendController
                 'version' => (int)($row[AgentFlow::schema_fields_VERSION] ?? 0),
                 'node_count' => count($graph['nodes'] ?? []),
                 'lead_role_id' => (int)($row[AgentFlow::schema_fields_LEAD_ROLE_ID] ?? 0),
+                // 模板继承标记：quickRunFlow 前置闸数据源（未补全变量禁止直启）
+                'source_template_id' => (int)($row[AgentFlow::schema_fields_SOURCE_TEMPLATE_ID] ?? 0),
+                'has_unresolved_vars' => (int)($row[AgentFlow::schema_fields_HAS_UNRESOLVED_VARS] ?? 0),
                 'updated_time' => (int)($row[AgentFlow::schema_fields_UPDATED_TIME] ?? 0),
             ];
         }
@@ -440,6 +454,13 @@ class Flow extends FrontendController
                     'status' => (string)$flow->getData(AgentFlow::schema_fields_STATUS),
                     'version' => (int)$flow->getData(AgentFlow::schema_fields_VERSION),
                     'lead_role_id' => (int)$flow->getData(AgentFlow::schema_fields_LEAD_ROLE_ID),
+                    // 模板继承字段（2026-12-07）：前端徽标/复制禁/运行闸数据源
+                    'source_template_id' => (int)$flow->getData(AgentFlow::schema_fields_SOURCE_TEMPLATE_ID),
+                    'has_unresolved_vars' => (int)$flow->getData(AgentFlow::schema_fields_HAS_UNRESOLVED_VARS),
+                    'vars_json' => $flow->getVarsJson(),
+                    // 未解析变量名单（与 resolve-vars 同口径）：OPC 模板 vars 不进
+                    // graph 文本，前端 _scanUnresolvedVars 扫不到，必须由服务端下发
+                    'unresolved_vars' => $this->unresolvedVarsOf($flow),
                     'graph' => $this->decodeGraph((string)$flow->getData(AgentFlow::schema_fields_GRAPH_JSON)),
                 ],
                 // 画布节点异常（文件锁 30min 双节点标记等）：前端节点卡 ⚠ 徽标 + 详情
@@ -830,6 +851,24 @@ class Flow extends FrontendController
                     'output' => mb_substr((string)($nrAny[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_OUTPUT] ?? ''), 0, 12000),
                     'error' => mb_substr((string)($nrAny[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_ERROR] ?? ''), 0, 1000),
                 ];
+                // R356 修复：中断/协作停止类失败（recovery 杀回合）常常不落 error 列——
+                // 档案区错误卡因 run.error 为空整体消失，用户点失败节点只见档案头不见
+                // 任何错误信息（R357 实证 run#160 n4）。失败态 error 为空时合成显式兜底，
+                // 并尽力从 output 尾部/工具账本提取最后一处真实错误线索。
+                if (in_array($latestNodeRun['status'], ['failed', 'error'], true)
+                    && trim($latestNodeRun['error']) === '') {
+                    $fallbackErr = '';
+                    $outTail = trim((string)$latestNodeRun['output']);
+                    if ($outTail !== '' && mb_strlen($outTail) <= 300) {
+                        $fallbackErr = $outTail;
+                    }
+                    if ($fallbackErr === '') {
+                        $fallbackErr = (string)__('节点被标记为失败，但错误列未落盘（常见于回合中断/协作停止 recovery 场景）。失败前的工具执行过程见下方账本，输出契约级线索见观察档案「异常」时间线。');
+                    } else {
+                        $fallbackErr = $fallbackErr . ' ' . (string)__('（错误列未落盘，以上为节点尾部输出）');
+                    }
+                    $latestNodeRun['error'] = $fallbackErr;
+                }
                 // R346：失败节点取证账本下发——迭代耗尽类失败 conv 只有要求没有过程，
                 // 用户点失败节点必须能看到「30 轮工具究竟干了什么」。tool_calls_json
                 // 是 FlowRunner on_event 采集的配对账本（args/result 各钳 400 字符）。
@@ -875,8 +914,103 @@ class Flow extends FrontendController
                 }
             }
 
+            // R354：节点会话清单（手风琴列表数据）——点节点 = 看这个节点有几个
+            // 会话、各自在干什么、什么状态。逐实例：会话存在性/消息数/最后输出摘要/
+            // 最后活动时间/工作状态（执行中优先，其次空闲）/节点级失败归属。
+            // 不创建会话（只读探测），与上方 getOrCreateInstanceSession 幂等互不干扰。
+            $sessionsList = [];
+            $msgModelS = ObjectManager::getInstance(\Weline\Agent\Model\AgentChatMessage::class);
+            $sessModelS = ObjectManager::getInstance(AgentChatSession::class);
+            $activeTurnBySid = [];
+            foreach ((array)$activeRows as $t) {
+                if (!is_array($t)) {
+                    continue;
+                }
+                $input = json_decode((string)($t[\Weline\Framework\Model\Runtime\ResumableTask::schema_fields_INPUT_JSON] ?? ''), true);
+                $turnArr = is_array($input['turn'] ?? null) ? $input['turn'] : (is_array($input) ? $input : []);
+                $tsid = (int)($turnArr['session_id'] ?? 0);
+                if ($tsid > 0 && !isset($activeTurnBySid[$tsid])) {
+                    $activeTurnBySid[$tsid] = (string)($t[\Weline\Framework\Model\Runtime\ResumableTask::schema_fields_STATUS] ?? 'running');
+                }
+            }
+            // 节点级失败归属：最近一次 node run 失败时按 agent_code 归到具体会话行
+            $failedAgentCode = '';
+            $failedErr = '';
+            $failedRunId = 0;
+            if (is_array($latestNodeRun ?? null)
+                && in_array((string)($latestNodeRun['status'] ?? ''), ['failed', 'error'], true)
+                && (string)($latestNodeRun['error'] ?? '') !== '') {
+                $failedAgentCode = (string)($nrAny[\Weline\Agent\Model\AgentFlowNodeRun::schema_fields_AGENT_CODE] ?? '');
+                $failedErr = mb_substr((string)$latestNodeRun['error'], 0, 160);
+                $failedRunId = (int)($latestNodeRun['run_id'] ?? 0);
+            }
+            foreach ($agents as $aRow) {
+                $aCode = (string)$aRow['code'];
+                $ctxId = 'agent_instance:' . $projectId . ':' . $rid . ':' . ($aCode !== '' ? $aCode : 'default');
+                $sRows = (clone $sessModelS)->reset()->clearQuery()
+                    ->where(AgentChatSession::schema_fields_CONTEXT_ID, $ctxId)
+                    ->limit(1)->select()->fetchArray();
+                $sRow = is_array($sRows) && isset($sRows[0]) && is_array($sRows[0]) ? $sRows[0] : null;
+                $entry = [
+                    'agent_code' => $aCode,
+                    'label' => (string)$aRow['label'],
+                    'is_leader' => !empty($aRow['is_leader']),
+                    'session_id' => 0,
+                    'msg_count' => 0,
+                    'last_text' => '',
+                    'last_role' => '',
+                    'last_at' => '',
+                    'work_status' => 'empty',   // empty|idle|working|failed
+                    'run_failed' => false,
+                    'fail_error' => '',
+                    'fail_run_id' => 0,
+                ];
+                if ($sRow !== null) {
+                    $sid = (int)($sRow[AgentChatSession::schema_fields_SESSION_ID] ?? 0);
+                    $entry['session_id'] = $sid;
+                    $cntRows = (clone $msgModelS)->reset()->clearQuery()
+                        ->where(\Weline\Agent\Model\AgentChatMessage::schema_fields_SESSION_ID, $sid)
+                        ->select()->fetchArray();
+                    // count 走行数（消息量不大，避免再写 count 查询适配层）
+                    $msgRows = is_array($cntRows) ? $cntRows : [];
+                    $entry['msg_count'] = count($msgRows);
+                    $lastM = null;
+                    foreach ($msgRows as $mr) {
+                        if (!is_array($mr)) continue;
+                        if ((string)($mr[\Weline\Agent\Model\AgentChatMessage::schema_fields_ROLE] ?? '') === 'system') continue;
+                        $lastM = $mr; // rows 按插入序，末位即最新
+                    }
+                    if ($lastM !== null) {
+                        $entry['last_text'] = mb_substr(preg_replace('/\s+/u', ' ', (string)($lastM[\Weline\Agent\Model\AgentChatMessage::schema_fields_CONTENT] ?? '')), 0, 120);
+                        $entry['last_role'] = (string)($lastM[\Weline\Agent\Model\AgentChatMessage::schema_fields_ROLE] ?? '');
+                        $entry['last_at'] = (string)($lastM[\Weline\Agent\Model\AgentChatMessage::schema_fields_CREATED_AT] ?? '');
+                    }
+                    if (isset($activeTurnBySid[$sid])) {
+                        $entry['work_status'] = 'working';
+                    } elseif ($entry['msg_count'] > 0) {
+                        $entry['work_status'] = 'idle';
+                    }
+                }
+                // 节点流程失败归属：agent_code 命中则标 failed；无 agent_code 档案（老 run）归 leader
+                if ($failedRunId > 0 && $failedErr !== '') {
+                    $owns = $failedAgentCode !== ''
+                        ? ($failedAgentCode === $aCode)
+                        : !empty($aRow['is_leader']);
+                    if ($owns) {
+                        $entry['run_failed'] = true;
+                        $entry['fail_error'] = $failedErr;
+                        $entry['fail_run_id'] = $failedRunId;
+                        if ($entry['work_status'] !== 'working') {
+                            $entry['work_status'] = 'failed';
+                        }
+                    }
+                }
+                $sessionsList[] = $entry;
+            }
+
             $data = [
                 'agents' => $agents,
+                'sessions_list' => $sessionsList,
                 'agent_code' => $agentCode,
                 'role_id' => $rid,
                 'role_name' => (string)$role->getData(AgentRole::schema_fields_NAME),
@@ -2683,6 +2817,15 @@ class Flow extends FrontendController
         $srcName = (string)$src->getData(AgentFlow::schema_fields_NAME);
         $srcDesc = (string)$src->getData(AgentFlow::schema_fields_DESCRIPTION);
         $srcGraph = (string)$src->getData(AgentFlow::schema_fields_GRAPH_JSON);
+        // 模板实例禁止手动复制（2026-12-07 立法）：模板继承流程的唯一合法
+        // 复制路径是「再继承一次模板」——绕过变量补全与版本追踪的复制会
+        // 产生脱离模板治理的野生流程
+        if ((int)$src->getData(AgentFlow::schema_fields_SOURCE_TEMPLATE_ID) > 0) {
+            return $this->fetchJson([
+                'success' => false,
+                'msg' => __('该流程由系统模板继承生成，禁止手动复制。请通过模板继承创建新实例'),
+            ]);
+        }
 
         $copy = $this->flowModel->clearData();
         $copy->setData(AgentFlow::schema_fields_PROJECT_ID, $srcProjectId);
@@ -3148,6 +3291,20 @@ class Flow extends FrontendController
     {
         $decoded = json_decode($json, true);
         return is_array($decoded) ? $decoded : ['nodes' => [], 'edges' => []];
+    }
+
+    /**
+     * 取某 flow 的未解析变量名单（委托 FlowTemplateService，返回 [] 兜底）。
+     *
+     * @return string[]
+     */
+    private function unresolvedVarsOf(AgentFlow $flow): array
+    {
+        try {
+            return ObjectManager::getInstance(FlowTemplateService::class)->unresolvedVarsForFlow($flow);
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**

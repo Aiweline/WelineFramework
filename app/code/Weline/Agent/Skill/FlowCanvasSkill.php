@@ -48,8 +48,8 @@ class FlowCanvasSkill implements SkillInterface
             'properties' => [
                 'action' => [
                     'type' => 'string',
-                    'enum' => ['overview', 'node_detail', 'roles', 'patch', 'list', 'create'],
-                    'description' => (string)__('操作类型：create=创建新流程（name 必填，ops 可同批初始编排，不需 flow_id——「从零建流程」唯一合法入口，建完即拿到 flow_id） list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁'),
+                    'enum' => ['overview', 'node_detail', 'roles', 'patch', 'list', 'create', 'recommend_template', 'inherit_template', 'resolve_vars'],
+                    'description' => (string)__('操作类型：create=创建新流程（name 必填，ops 可同批初始编排，不需 flow_id——「从零建流程」唯一合法入口，建完即拿到 flow_id） list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁 recommend_template=推荐流程模板 inherit_template=继承模板生成流程 resolve_vars=补全流程变量'),
                 ],
                 'flow_id' => ['type' => 'integer', 'description' => (string)__('流程ID（create/list/roles 不需要；scope 会话可省略；不知道时用 action=list 先查）')],
                 'name' => ['type' => 'string', 'description' => (string)__('流程名称（action=create 必填，≤120 字符）')],
@@ -112,6 +112,9 @@ class FlowCanvasSkill implements SkillInterface
             'patch' => $this->actionPatch($svc, $flowId, $params, $scope),
             'list' => $this->actionList($params, $context),
             'create' => $this->actionCreate($svc, $params, $context),
+            'recommend_template' => $this->actionRecommendTemplate($params),
+            'inherit_template' => $this->actionInheritTemplate($params, $context),
+            'resolve_vars' => $this->actionResolveVars($params),
             default => SkillResult::error('未知 action: ' . $action . '（合法值：' . implode('、', $this->getParameters()['properties']['action']['enum'] ?? []) . '）'),
         };
     }
@@ -344,5 +347,106 @@ class FlowCanvasSkill implements SkillInterface
             return SkillResult::error((string)($result['msg'] ?? '应用失败'), $result);
         }
         return SkillResult::success($result, (string)($result['msg'] ?? '已应用'));
+    }
+
+    /* ================= 模板动作（流程模板继承） ================= */
+
+    /**
+     * 推荐流程模板：按上下文信号打分返回 top-N
+     */
+    private function actionRecommendTemplate(array $params): SkillResult
+    {
+        $svc = new \Weline\Agent\Service\FlowTemplateService();
+        $context = $params['context'] ?? [];
+        if (!is_array($context)) {
+            $context = [];
+        }
+        $limit = min(10, max(1, (int)($params['limit'] ?? 3)));
+        $recommendations = $svc->recommendTemplates($context, $limit);
+        return SkillResult::success([
+            'recommendations' => $recommendations,
+            'count' => count($recommendations),
+            'next' => '选择推荐模板后用 action=inherit_template(template_id=N) 生成流程实例',
+        ], count($recommendations) . ' 个推荐模板');
+    }
+
+    /**
+     * 继承模板生成流程实例
+     */
+    private function actionInheritTemplate(array $params, SkillContext $context): SkillResult
+    {
+        $svc = new \Weline\Agent\Service\FlowTemplateService();
+        $templateId = (int)($params['template_id'] ?? 0);
+        if ($templateId <= 0) {
+            return SkillResult::error('template_id 必填。先用 action=recommend_template 获取推荐模板列表');
+        }
+
+        $projectId = (int)($params['project_id'] ?? 0);
+        if ($projectId <= 0) {
+            try {
+                $projectId = (int)$context->getSession()->getData(\Weline\Agent\Model\AgentChatSession::schema_fields_PROJECT_ID);
+            } catch (\Throwable) {
+                $projectId = 0;
+            }
+        }
+
+        $userVars = $params['user_vars'] ?? [];
+        if (!is_array($userVars)) {
+            $userVars = [];
+        }
+        $contextVars = $params['context'] ?? [];
+        if (!is_array($contextVars)) {
+            $contextVars = [];
+        }
+
+        try {
+            $result = $svc->instantiate($templateId, [
+                'project_id' => $projectId,
+                'name' => $params['name'] ?? '',
+                'user_vars' => $userVars,
+                'context' => $contextVars,
+            ]);
+            return SkillResult::success([
+                'flow_id' => $result['flow_id'],
+                'unresolved_vars' => $result['unresolved_vars'],
+                'created_roles' => $result['created_roles'],
+                'warnings' => $result['warnings'],
+                'next' => !empty($result['unresolved_vars'])
+                    ? '流程已创建但存在未解析变量：请用 action=resolve_vars 补全后再运行'
+                    : '流程已创建且变量已解析，可直接用 flow.run 启动',
+            ], '流程已从模板生成');
+        } catch (\Throwable $e) {
+            return SkillResult::error('继承失败：' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 补全流程变量（用户填写后调用）
+     */
+    private function actionResolveVars(array $params): SkillResult
+    {
+        $svc = new \Weline\Agent\Service\FlowTemplateService();
+        $flowId = (int)($params['flow_id'] ?? 0);
+        if ($flowId <= 0) {
+            return SkillResult::error('flow_id 必填');
+        }
+        $userVars = $params['user_vars'] ?? [];
+        if (!is_array($userVars)) {
+            return SkillResult::error('user_vars 必须是对象');
+        }
+
+        try {
+            $result = $svc->resolveFlowVariables($flowId, $userVars);
+            return SkillResult::success([
+                'resolved' => $result['resolved'],
+                'missing' => $result['missing'],
+                'flow_id' => $result['flow_id'],
+                'next' => $result['resolved']
+                    ? '变量已全部解析，可用 flow.run 启动流程'
+                    : '仍有未解析变量：' . implode(', ', $result['missing']),
+            ], $result['resolved'] ? '变量已补全' : '仍有未解析变量');
+        } catch (\Throwable $e) {
+            return SkillResult::error('变量补全失败：' . $e->getMessage());
+        }
     }
 }

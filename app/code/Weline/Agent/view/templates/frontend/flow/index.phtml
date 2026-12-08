@@ -709,6 +709,45 @@ button { font-family: inherit; }
     background: var(--af-border); margin-right: 4px; vertical-align: 1px;
 }
 @keyframes afLivePulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+/* R354 会话手风琴行：一行一会话（名称/计数/状态/最后输出摘要），点击切入 */
+.af-sesslist-head {
+    font-size: 10.5px; color: var(--af-text-3); font-weight: 600;
+    letter-spacing: .02em; padding: 2px 2px 0;
+}
+.af-sessrow {
+    border: 1px solid var(--af-border-soft); border-radius: 8px;
+    padding: 5px 8px; margin-top: 4px;
+    background: transparent; transition: border-color .15s, background .15s;
+}
+.af-sessrow:hover { border-color: var(--af-accent); background: rgba(255,255,255,.02); }
+.af-sessrow.active {
+    border-color: var(--af-accent); background: rgba(255,255,255,.03);
+}
+.af-sessrow.failed { border-color: rgba(255,107,107,.55); }
+.af-sessrow-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.af-sessrow-dot { font-size: 10px; flex: none; width: 12px; text-align: center; }
+.af-sessrow-dot.working { color: var(--af-ok); animation: afLivePulse 1.6s ease-in-out infinite; }
+.af-sessrow-dot.failed { color: var(--af-err); }
+.af-sessrow-dot.idle { color: var(--af-text-3); }
+.af-sessrow-dot.empty { color: var(--af-border); }
+.af-sessrow-name {
+    font-size: 11.5px; font-weight: 600; color: var(--af-text-2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
+}
+.af-sessrow.active .af-sessrow-name { color: var(--af-accent); }
+.af-sessrow-badges { display: flex; align-items: center; gap: 6px; flex: none; }
+.af-sessrow-count { font-size: 10px; color: var(--af-text-3); }
+.af-sessrow-status { font-size: 10px; }
+.af-sessrow-status.working { color: var(--af-ok); }
+.af-sessrow-status.failed { color: var(--af-err); font-weight: 600; }
+.af-sessrow-status.idle { color: var(--af-text-3); }
+.af-sessrow-status.empty { color: var(--af-text-3); opacity: .7; }
+.af-sessrow-here { font-size: 10px; color: var(--af-accent); }
+.af-sessrow-l2 {
+    font-size: 10.5px; color: var(--af-text-3); margin-top: 3px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.af-sessrow-l2.err { color: var(--af-err); }
 .af-proc-line.err { color: var(--af-err); }
 .af-proc-line.info { color: var(--af-text-3); }
 /* 抽屉审批卡（2026-12-01 立法）：此前审批只有一行文字无任何按钮必死等 120s */
@@ -931,6 +970,14 @@ button { font-family: inherit; }
     flex: none; font-size: 9.5px; padding: 0 6px; border-radius: 4px; line-height: 16px;
     color: var(--af-text-2); background: rgba(255,255,255,.06); border: 1px solid var(--af-border-soft);
 }
+/* R355 发布 URL chip：产物行内可点击链接（发布台账纪律①的 UI 呈现） */
+.af-del-urlchip {
+    flex: none; max-width: 200px; font-size: 10.5px; line-height: 16px; padding: 0 8px;
+    border-radius: 9px; border: 1px solid rgba(79,124,255,.35); background: rgba(79,124,255,.08);
+    color: var(--af-info, #7fb2ff); text-decoration: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.af-del-urlchip:hover { text-decoration: underline; background: rgba(79,124,255,.16); }
 .af-del-name {
     flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--af-text);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -969,7 +1016,7 @@ button { font-family: inherit; }
     .af-del { width: 100%; max-width: 100%; }
 }
 </style>
-<link rel="stylesheet" href="/static/Weline/Agent/css/agent-flow-canvas-chat.css?v=20261203-canvas-chat-16">
+<link rel="stylesheet" href="/static/Weline/Agent/css/agent-flow-canvas-chat.css?v=20261207-canvas-chat-17">
 </head>
 <body>
 <!-- 自包含流程编排应用页：不挂店面全局区；三个标记声明本页区域为空。 -->
