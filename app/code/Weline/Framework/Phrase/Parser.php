@@ -24,6 +24,7 @@ use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\Runtime\MemDiag;
 use Weline\Framework\Runtime\Runtime;
+use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Framework\Runtime\StateManager;
 
 class Parser
@@ -510,6 +511,48 @@ class Parser
         }
 
         return $resident;
+    }
+
+    /**
+     * 冷启动钉洪分离：READY 前顺序驻留 warm locale 的区词典（frontend+backend）。
+     *
+     * 背景（2026-12-08 生产实证）：Worker 冷启动后首批请求并发触发 lazyLoadRegion，
+     * 每区 ~6-10MB 的 immutable 大数组与请求洪流在 arena 内交错落位，每页被零星
+     * 活钉扎住退不回 OS——real 斜率冷启动 11.4MB/req（暖态 0.3-1.0），2.5 分钟一代。
+     * 本方法把这些大数组的加载挪到 READY 前的单线程 warmup 窗口：彼此相邻分配、
+     * 无并发交错，碎片钉扎最小化；LRU/字节账语义不变（超预算照样逐最冷区）。
+     *
+     * fail-open：单区失败/异常不阻断 boot；加载经 lazyLoadRegion 正常闩锁/盖戳/记账。
+     *
+     * @param list<string> $locales
+     */
+    private static function preloadResidentDictionaryRegions(array $locales): void
+    {
+        $areas = ['frontend', 'backend'];
+        $loaded = 0;
+        foreach ($locales as $lang) {
+            $lang = \trim((string)$lang);
+            if ($lang === '') {
+                continue;
+            }
+            foreach ($areas as $area) {
+                try {
+                    self::lazyLoadRegion($lang . '|' . $area);
+                    ++$loaded;
+                } catch (\Throwable) {
+                    // 单区失败不阻断 boot——运行时 miss 路径会按退避账自然重试。
+                }
+                // 每区之间让出 fiber，避免长串同步加载饿死 IPC/调度。
+                try {
+                    SchedulerSystem::yield();
+                } catch (\Throwable) {
+                }
+            }
+        }
+        if (\function_exists('w_log_info')) {
+            \w_log_info('[PhraseParser] resident dictionary region preload done locales='
+                . \count($locales) . ' regions_loaded=' . $loaded);
+        }
     }
 
     /**
@@ -1009,6 +1052,9 @@ class Parser
             foreach ($warmLocales as $lang) {
                 self::getLayeredWords($lang, [], null);
             }
+            // 冷启动钉洪分离：READY 前顺序驻留 warm locale 的区词典（frontend+backend），
+            // 大数组彼此相邻落位，消灭首批请求并发懒加载造成的 arena 交错碎片洪峰。
+            self::preloadResidentDictionaryRegions($warmLocales);
 
             return;
         }
@@ -1712,13 +1758,36 @@ class Parser
             return self::discoverGeneratedLanguages();
         }
 
-        return \array_values(\array_unique(\array_filter(\array_merge(
+        // 站点配置语言（Websites provider）必须进热集——否则只有 default+en_US 两区
+        // 被预热，其余站点语言仍在首批请求里并发懒加载，钉洪分离失效。
+        // availableLanguageCodes 是全 provider 并集（含长尾生成袋），封顶防御。
+        $siteLocales = [];
+        $tailLocales = [];
+        try {
+            $registry = ObjectManager::getInstance(\Weline\Framework\App\Localization\LocalizationProviderRegistry::class);
+            $siteLocales = self::normalizeLanguageList($registry->preferredLanguageCodes());
+            $tailLocales = self::normalizeLanguageList($registry->availableLanguageCodes());
+        } catch (\Throwable) {
+        }
+        // 冷 locale（长尾）先、热 locale（站点配置）后——LRU 队尾驻留最热集合。
+        $ordered = \array_values(\array_unique(\array_filter(\array_merge(
+            $tailLocales,
+            $siteLocales,
             $configured,
             [Env::default_LANGUAGE_CODE],
             ['en_US'],
             self::normalizeLanguageList(Env::get('i18n.locales', '')),
             self::normalizeLanguageList(\Weline\Framework\Env\WelineEnv::getLang()),
         ))));
+
+        // 防御上限：每 locale × 2 area ≈ 12-20MB arena，48 locale ≈ 600-900MB 瞬时
+        // （LRU 驻留仍受 48MB/6 区预算约束，超出部分 warmup 期逐出、运行时按需重载）。
+        // 截断时保尾部（热 locale 排在最后）。
+        if (\count($ordered) > 48) {
+            $ordered = \array_slice($ordered, -48);
+        }
+
+        return $ordered;
     }
 
     private static function normalizeLanguageList(mixed $value): array
