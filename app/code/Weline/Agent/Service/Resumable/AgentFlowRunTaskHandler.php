@@ -124,9 +124,17 @@ final class AgentFlowRunTaskHandler implements ResumableTaskStartHandlerInterfac
             try {
                 $candidate = clone ObjectManager::getInstance(AgentFlowRun::class);
                 $candidate->clearData()->load($resumeRunId);
+                // run#174-n5 复活自噬修复（2026-12-09）：续跑首轮成功后 run 已翻
+                // RUNNING 且 task_id 换绑为本任务——worker 驱逐/重启触发 attempt≥2
+                // 复活时原校验只认 FAILED 态，把「自己正在跑的 run」误判 resume_invalid
+                // 当场掐死（实证：n5 发布中途 attempt2 复活自裁）。自证复活在语义上
+                // 合法：task_id 精确匹配本任务即「这是我的 run」，直接放行 resume 路径。
+                $selfRevival = $candidate->getId()
+                    && (int)$candidate->getData(AgentFlowRun::schema_fields_FLOW_ID) === $flowId
+                    && (string)$candidate->getData(AgentFlowRun::schema_fields_TASK_ID) === (string)$context->taskId();
                 if ($candidate->getId()
                     && (int)$candidate->getData(AgentFlowRun::schema_fields_FLOW_ID) === $flowId
-                    && (string)$candidate->getData(AgentFlowRun::schema_fields_STATUS) === AgentFlowRun::STATUS_FAILED) {
+                    && ((string)$candidate->getData(AgentFlowRun::schema_fields_STATUS) === AgentFlowRun::STATUS_FAILED || $selfRevival)) {
                     $run = $candidate;
                     // 输入继承原 run（续跑语义=继续原任务，不是新需求）
                     $origInput = trim((string)$run->getData(AgentFlowRun::schema_fields_INPUT_TEXT));

@@ -196,6 +196,15 @@ final class FlowResilienceContractTest extends TestCase
                 self::assertStringContainsString('续跑', $js);
                 self::assertStringContainsString('resume-run', $js);
             },
+            // B2 复活自噬防线（run#174-n5 实证，2026-12-09）：续跑首轮成功后 run 翻
+            // RUNNING+task_id 换绑本任务，worker 驱逐/重启触发 attempt≥2 复活时校验
+            // 不得只认 FAILED 态——自证复活（task_id 精确匹配）必须放行，否则发布
+            // 中途被自己掐死。锚 selfRevival 语义存在。
+            'B2::self_revival_gate' => function () {
+                $src = $this->src('Service/Resumable/AgentFlowRunTaskHandler.php');
+                self::assertStringContainsString('selfRevival', $src);
+                self::assertStringContainsString('复活自噬', $src);
+            },
             // C 牵头人巡检 + 三态
             'C::scope_flow_constant' => function () {
                 $src = $this->src('Model/AgentPatrol.php');
