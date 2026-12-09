@@ -539,7 +539,7 @@ final class FlowRunner
                     if ($this->isMetaEchoOutput((string)$result->content)) {
                         $echoContent = (string)$result->content;
                         $result = \Weline\Ai\Agent\AgentResult::failure(
-                            'meta_echo_rejected: 节点最终回复是离题元对话（索指令/澄清问句），非任务交付物——按失败处理防假完成 | ' . mb_substr(trim($echoContent), 0, 300),
+                            'meta_echo_rejected: 节点最终回复是幻觉交付（离题元对话/伪system标签/工具调用JSON转储），非任务交付物——按失败处理防假完成 | ' . mb_substr(trim($echoContent), 0, 300),
                             (string)($result->agentCode ?? ($node['agent_code'] ?? ''))
                         );
                         $result->content = $echoContent;
@@ -1457,6 +1457,25 @@ final class FlowRunner
             || preg_match('/\|[\s—\-]+\|/', $s) === 1                          // markdown 表格分隔行
         ) {
             return false;
+        }
+        // 特征1.5：工具调用 JSON 转储（run#174-n5 假完成第三标本，2026-12-09）——
+        // 弱模型把「打算调用什么工具」以文本吐进 content（{"action":...,"tool":{...}}），
+        // 引擎零待办工具视为自然完成。转储本身内含文件路径会骗过特征1 放行闸，
+        // 必须在证据检查之前先行定罪：非空行里工具转储行占比过半 = 零执行证据的幻觉交付。
+        $lines = preg_split('/\r?\n/', $s) ?: [];
+        $nonEmpty = 0;
+        $dumpLines = 0;
+        foreach ($lines as $ln) {
+            if (trim($ln) === '') {
+                continue;
+            }
+            $nonEmpty++;
+            if (preg_match('/^\s*\{?\s*"(?:action|tool|name|args)"/', $ln) === 1) {
+                $dumpLines++;
+            }
+        }
+        if ($nonEmpty > 0 && $dumpLines >= 2 && $dumpLines * 2 >= $nonEmpty) {
+            return true;
         }
         // 特征2：索指令/澄清句式，或幻觉元独白签名（run#174-n5 假发布标本，2026-12-09）：
         // 续跑复读熔断噪音下模型漂移出两类新变种——

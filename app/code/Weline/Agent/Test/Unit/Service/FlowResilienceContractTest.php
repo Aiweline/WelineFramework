@@ -125,6 +125,17 @@ final class FlowResilienceContractTest extends TestCase
 
         // 不误杀：正常交付文本
         self::assertFalse($m->invoke($runner, "视频已发布到 YouTube，链接：https://youtube.com/watch?v=abc\n\n【交接背景】\n发布完成"));
+
+        // 第三标本（run#174-n5 三续，2026-12-09）：工具调用 JSON 转储当交付——
+        // 弱模型把打算调用的工具文本吐进 content（转储内含路径骗过特征1），零执行证据
+        $toolDump = '{"action":"review","ph_1":"--","tool":{"type":"system","name":"filesystem_list","description":"列出 20261209 成片目录，确认上游成片路径与是否已有发布回执","args":{"path":"/Users/weline/Project/Official/框架/dev/agent-work/pj_hanfu/videos/20261209"}}}' . "\n\n"
+            . '{"action":"review","ph_1":"--","tool":{"type":"system","name":"shell_execute","description":"一次性确认成片目录","args":{"command":"cd /Users/weline/Project/Official/框架/dev/agent-work/pj_hanfu && ls","timeout":60}}}';
+        self::assertTrue($m->invoke($runner, $toolDump), '工具调用 JSON 转储必须拒收');
+
+        // 不误杀：转储行占比未过半的长交付物（正文提到 JSON 示例但主体是交付汇报）
+        $mostlyProse = "发布执行完毕。\n" . str_repeat("渠道逐一确认完成，回执已归档。\n", 6)
+            . '{"action":"review","tool":{}}' . "\n全部渠道发布完成。";
+        self::assertFalse($m->invoke($runner, $mostlyProse), '偶发 JSON 行的交付物不得误杀');
     }
 
     /* ---------------- 契约级：源码锚点 ---------------- */
@@ -192,7 +203,10 @@ final class FlowResilienceContractTest extends TestCase
             // R347 元对话回声判据扩展——防有人只留索指令句式漏掉新变种。
             'A3::illusion_meta_echo_signatures' => function () {
                 $src = $this->src('Service/FlowRunner.php');
-                foreach (['illusionHit', '<system>', 'not visible in (?:the )?transcript', 'isMetaEchoOutput'] as $n) {
+                foreach (['illusionHit', '<system>', 'not visible in (?:the )?transcript', 'isMetaEchoOutput',
+                    // 第三标本：工具调用 JSON 转储拒收（转储内含路径会骗过特征1 放行闸，
+                    // 必须先于证据检查定罪）——锚转储行判定正则存在
+                    'dumpLines', '"(?:action|tool|name|args)"'] as $n) {
                     self::assertStringContainsString($n, $src);
                 }
             },
