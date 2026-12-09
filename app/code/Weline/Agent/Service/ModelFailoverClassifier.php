@@ -84,6 +84,11 @@ class ModelFailoverClassifier
             // ernie/lightning/ultra/auto-free 四个健康位置从未被走过（hop=1 即弃，
             // 6 例生产死亡全在此族）。归并到 auth 立法同族可降级。
             'sign-in', 'signin',
+            // run#174-n5（2026-12-09）：路由组/模型码失效 404——「magpie knows no
+            // model "agy-cli/gpt-oss-120b"」。组配置错配/模型下架是粘性单模型故障
+            // （重试一万次同样的错），但对链上其他码零传染——判死等于把一个坏配置位
+            // 升级成全节点死刑，必须级联到链上下一候选。
+            'knows no model', 'not_found_error',
         ] as $h) {
             if (str_contains($m, $h)) {
                 return true;

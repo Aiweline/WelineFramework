@@ -288,4 +288,18 @@ final class ModelFailoverClassifierTest extends TestCase
             );
         }
     }
+
+    /**
+     * run#174-n5（2026-12-09）：路由组指向不存在的模型码——magpie 404
+     * 「knows no model」。组配置错配/模型下架对单码粘性但对链上其他码零传染，
+     * 判死等于把一个坏配置位升级成全节点死刑。防词表重构丢失该签名。
+     */
+    public function testUnknownModel404IsFailoverEligible(): void
+    {
+        $msg = 'AI生成失败（供应商：magpie，模型：GPT-OSS 120B (agy-cli/gpt-oss-120b)）：AI API 错误 (HTTP 404, not_found_error): magpie knows no model "agy-cli/gpt-oss-120b"';
+        $this->assertTrue(
+            ModelFailoverClassifier::isFailoverEligible(new \RuntimeException($msg)),
+            'knows no model 404 必须可级联'
+        );
+    }
 }
