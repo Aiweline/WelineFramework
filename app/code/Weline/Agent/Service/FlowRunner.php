@@ -1449,19 +1449,10 @@ final class FlowRunner
         if ($s === '') {
             return false;
         }
-        // 特征1：有任一交付物证据即放行（宁可漏判不可误杀真实交付）
-        if (str_contains($s, '【交接背景】')
-            || preg_match('#https?://#i', $s) === 1
-            || preg_match('#(?:^|[\s"`\'（(])(?:/[\w.\-]+){2,}#m', $s) === 1   // 绝对路径 /a/b
-            || preg_match('/\.ego[\/\\\\][\w.\-]+\.js/i', $s) === 1            // 相对脚本形态 .ego/publish-x.js
-            || preg_match('/\|[\s—\-]+\|/', $s) === 1                          // markdown 表格分隔行
-        ) {
-            return false;
-        }
         // 特征1.5：工具调用 JSON 转储（run#174-n5 假完成第三标本，2026-12-09）——
         // 弱模型把「打算调用什么工具」以文本吐进 content（{"action":...,"tool":{...}}），
         // 引擎零待办工具视为自然完成。转储本身内含文件路径会骗过特征1 放行闸，
-        // 必须在证据检查之前先行定罪：非空行里工具转储行占比过半 = 零执行证据的幻觉交付。
+        // 必须先于证据检查定罪：非空行里工具转储行占比过半 = 零执行证据的幻觉交付。
         $lines = preg_split('/\r?\n/', $s) ?: [];
         $nonEmpty = 0;
         $dumpLines = 0;
@@ -1476,6 +1467,15 @@ final class FlowRunner
         }
         if ($nonEmpty > 0 && $dumpLines >= 2 && $dumpLines * 2 >= $nonEmpty) {
             return true;
+        }
+        // 特征1：有任一交付物证据即放行（宁可漏判不可误杀真实交付）
+        if (str_contains($s, '【交接背景】')
+            || preg_match('#https?://#i', $s) === 1
+            || preg_match('#(?:^|[\s"`\'（(])(?:/[\w.\-]+){2,}#m', $s) === 1   // 绝对路径 /a/b
+            || preg_match('/\.ego[\/\\\\][\w.\-]+\.js/i', $s) === 1            // 相对脚本形态 .ego/publish-x.js
+            || preg_match('/\|[\s—\-]+\|/', $s) === 1                          // markdown 表格分隔行
+        ) {
+            return false;
         }
         // 特征2：索指令/澄清句式，或幻觉元独白签名（run#174-n5 假发布标本，2026-12-09）：
         // 续跑复读熔断噪音下模型漂移出两类新变种——
