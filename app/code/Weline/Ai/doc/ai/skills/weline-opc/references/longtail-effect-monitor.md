@@ -30,7 +30,7 @@
 
 | 信号 | 数据源 | 判读 |
 |---|---|---|
-| **GSC 曝光/点击** | ego 已登录 GSC（`sc-domain:<domain>`），按 query 过滤 queries 或按 page 过滤 landing_url，28d 窗口 | impressions>0 且增长 = Google 认可中；impressions=0 超 14 天 = 收录/索引问题 |
+| **GSC 曝光/点击** | ego 已登录 GSC（**用 URL-prefix 资源** `https://www.<domain>/`，2026-12-09 实测 `sc-domain:` 资源当前账号无权限）；页面过滤必须用 **regex + slug**（`&page=~<slug>`，`+`包含匹配+全URL 会漏 `/de/` 等多语种变体），28d 窗口 | impressions>0 且增长 = Google 认可中；impressions=0 超 14 天 = 收录/索引问题 |
 | **排名位置** | 同上（avg position） | position ≤20 = 进二页内，可推 CTR；position 无数据 = 未参与排名 |
 | **询盘/转化** | `/get-quote/` 询盘记录（站点侧导出或人工日报）按 landing_url 来源 | qualified inquiry = 北极星；无 CRM 读数写 n/a |
 | **收录状态** | GSC coverage 或 site: 探针 | not indexed >14 天 = 技术问题票 → `opc/tech/ledger.json` |
