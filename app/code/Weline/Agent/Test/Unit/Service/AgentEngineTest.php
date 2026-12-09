@@ -2014,6 +2014,105 @@ final class AgentEngineTest extends TestCase
         $this->assertContains('fs.read:@workspace', $canEverUseExtraGrants[0]);
     }
 
+    /**
+     * run#174-n5 截断伪完成拒收契约（2026-12-09）：无人值守交付回合末轮
+     * finish_reason=length 且零待办工具时，正文是物理截断物非自然完成的
+     * 交付物——必须判失败携带 output_truncated 签名（FlowRunner 据此续跑），
+     * 截断原文保留进 content 供 BUG-132 式审计。实证：n5 发布节点末轮
+     * 「Let me re-run…」半句收尾零发布被记 done，下游「待发布」真相丢失。
+     */
+    public function testUnattendedTruncatedFinalTurnRejectedAsFailure(): void
+    {
+        $role = $this->createRoleDouble();
+        $session = $this->createSessionDouble();
+        $messageRecord = $this->createStub(AgentChatMessage::class);
+
+        $this->memoryService->method('getRelevantMemories')->willReturn([]);
+        $this->contextBuilder->method('build')->willReturn([
+            ['role' => 'system', 'content' => 'sys'],
+            ['role' => 'user', 'content' => 'publish'],
+        ]);
+        $this->skillManager->method('getToolsForRole')->willReturn([]);
+        $this->permissionValidator->method('validate')->willReturn(true);
+        $this->sessionManager->method('addMessage')->willReturn($messageRecord);
+
+        // 末轮：非空正文但 finish_reason=length（物理截断），零 tool_calls
+        $this->aiService->method('generateStructured')->willReturn([
+            'content' => "That's odd — the directory appears empty?! Let me re-run with explicit find.",
+            'tool_calls' => [],
+            'finish_reason' => 'length',
+            'assistant_message' => ['role' => 'assistant', 'content' => 'truncated'],
+        ]);
+
+        $result = $this->engine->execute('发布视频到全渠道并回执链接', $role, $session, null, [
+            'unattended' => true,
+        ]);
+
+        $this->assertFalse($result->success, '截断伪完成必须判失败');
+        $this->assertStringContainsString('output_truncated', (string)$result->error, '失败必须携带截断签名供续跑判定');
+        $this->assertStringContainsString('Let me re-run', (string)$result->content, '截断原文必须保留进 content 供审计');
+    }
+
+    /**
+     * 截断拒收的交互豁免对照：attended 回合用户可「继续」补全，不阻断；
+     * 同一份 finish_reason=length 响应在交互语义下按成功收尾。
+     */
+    public function testAttendedTruncatedFinalTurnStillSucceeds(): void
+    {
+        $role = $this->createRoleDouble();
+        $session = $this->createSessionDouble();
+        $messageRecord = $this->createStub(AgentChatMessage::class);
+
+        $this->memoryService->method('getRelevantMemories')->willReturn([]);
+        $this->contextBuilder->method('build')->willReturn([
+            ['role' => 'system', 'content' => 'sys'],
+            ['role' => 'user', 'content' => 'chat'],
+        ]);
+        $this->skillManager->method('getToolsForRole')->willReturn([]);
+        $this->sessionManager->method('addMessage')->willReturn($messageRecord);
+
+        $this->aiService->method('generateStructured')->willReturn([
+            'content' => '这是一段被 max_tokens 截断的长回复……',
+            'tool_calls' => [],
+            'finish_reason' => 'length',
+        ]);
+
+        $result = $this->engine->execute('讲个长故事', $role, $session, null, []);
+
+        $this->assertTrue($result->success, '交互回合截断不阻断（用户可继续）');
+    }
+
+    /**
+     * 截断拒收的 finish_reason=stop 对照：无人值守但自然完成的交付照常成功——
+     * 拒收只钉截断证据，不误伤正常交付。
+     */
+    public function testUnattendedNaturalStopStillSucceeds(): void
+    {
+        $role = $this->createRoleDouble();
+        $session = $this->createSessionDouble();
+        $messageRecord = $this->createStub(AgentChatMessage::class);
+
+        $this->memoryService->method('getRelevantMemories')->willReturn([]);
+        $this->contextBuilder->method('build')->willReturn([
+            ['role' => 'system', 'content' => 'sys'],
+            ['role' => 'user', 'content' => 'patrol'],
+        ]);
+        $this->skillManager->method('getToolsForRole')->willReturn([]);
+        $this->sessionManager->method('addMessage')->willReturn($messageRecord);
+
+        $this->aiService->method('generateStructured')->willReturn([
+            'content' => '发布完成：6 渠道全部成功，链接清单如下……',
+            'tool_calls' => [],
+            'finish_reason' => 'stop',
+        ]);
+
+        $result = $this->engine->execute('发布并回执', $role, $session, null, [
+            'unattended' => true,
+        ]);
+
+        $this->assertTrue($result->success, '自然完成的交付不得被截断闸误伤: ' . (string)$result->error);
+    }
+
     private function createRoleDouble(): AgentRole
     {
         $role = $this->createMock(AgentRole::class);

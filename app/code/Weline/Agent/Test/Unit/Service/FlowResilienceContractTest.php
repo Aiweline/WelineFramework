@@ -141,6 +141,26 @@ final class FlowResilienceContractTest extends TestCase
                 $src = $this->src('Service/FlowRunner.php');
                 self::assertStringContainsString('isRetryable', $src);
             },
+            // A2 截断伪完成拒收（run#174-n5 假发布立法，2026-12-09）：末轮
+            // finish_reason=length/max_tokens 无人值守正文物理截断 ≠ 自然完成交付。
+            // 引擎拒收签名 output_truncated，FlowRunner 续跑判定必须覆盖（与
+            // iteration_cap 同族断点语义）——闸修好了续跑接不住=终败换汤不换药。
+            'A2::truncation_rejection_in_engine' => function () {
+                $src = $this->src('Service/AgentEngine.php');
+                foreach (['output_truncated', 'finishReason', 'turn.output_truncated'] as $n) {
+                    self::assertStringContainsString($n, $src);
+                }
+            },
+            'A2::truncation_signature_in_continue_gate' => function () {
+                $src = $this->src('Service/FlowRunner.php');
+                self::assertStringContainsString('output_truncated', $src, '续跑判定必须覆盖截断签名');
+            },
+            'A2::finish_reason_propagates_to_result' => function () {
+                $src = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Ai/Agent/AgentResult.php');
+                self::assertStringContainsString('finishReason', $src);
+                $eng = $this->src('Service/AgentEngine.php');
+                self::assertStringContainsString('finish_reason', $eng);
+            },
             // D 失败翻牌
             'D::expedite_hook_in_runner' => function () {
                 $src = $this->src('Service/FlowRunner.php');

@@ -458,6 +458,13 @@ final class FlowRunner
                     if ($err === '') {
                         return false;
                     }
+                    // output_truncated 与 iteration_cap 同族断点语义（run#174-n5 立法）：
+                    // 末轮输出预算烧干截断=预算几何问题而非任务失败，续跑追加预算窗口
+                    // 与迭代耗尽同一处理面；签名直检先于 resilience 分类（classify 只认
+                    // iteration cap 锚串，截断签名里嵌的 iteration_cap 字样只是搭车）
+                    if (str_contains(strtolower($err), 'output_truncated')) {
+                        return true;
+                    }
                     if ($resilience !== null) {
                         try {
                             return $resilience->classify(new \RuntimeException($err)) === TurnResilienceService::ERR_ITERATION_CAP;

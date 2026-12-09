@@ -342,6 +342,42 @@ class AgentEngine
             // failover 重试外壳闭合：无重试请求时一轮即出
             } while ($failoverRetry);
 
+            // 截断伪完成拒收（run#174-n5 假发布立法，2026-12-09）：无人值守交付回合
+            // 末轮 finish_reason=length/max_tokens 时正文是物理截断物——实证 n5 发布
+            // 节点末轮烧满 max_tokens 预算后以「Let me re-run…」半句收尾（零发布
+            // 动作），却按 success 记 done，下游台账「待发布」真相从未到达。
+            // 空响应已有 empty_budget/empty_success 分型，但「非空而截断」此前是
+            // 检测盲区。判据收口三条件与 meta_echo 同族：
+            //   ①无人值守（交互回合用户可「继续」，不阻断）；
+            //   ②末轮零待办工具（有 toolCalls 走 iteration_cap 既有路径）；
+            //   ③finish_reason ∈ length/max_tokens（物理截断证据）。
+            // 按失败返回且携带 truncation 签名——FlowRunner 续跑判定（iteration_cap
+            // 同族断点语义）续跑补齐交付，不换模型：截断是预算几何不是模型病。
+            if (!empty($turnOpts['unattended'])
+                && empty($result->toolCalls)
+                && trim((string)$result->content) !== ''
+                && in_array((string)$result->finishReason, ['length', 'max_tokens'], true)) {
+                $truncContent = (string)$result->content;
+                try {
+                    $this->sessionManager->markLastAssistantMeta($session, ['finish' => 'output_truncated']);
+                } catch (\Throwable) {
+                }
+                $truncErr = 'output_truncated iteration_cap: 末轮 finish_reason=' . $result->finishReason
+                    . ' 正文物理截断（无人值守交付非自然完成，截断交付物无效）——按断点处理，续跑补齐剩余交付';
+                AgentEventBus::dispatch('turn.output_truncated', [
+                    'model' => (string)($result->modelCode ?? ''),
+                    'content_len' => mb_strlen($truncContent),
+                    'summary' => '末轮输出截断伪完成拒收',
+                ], is_array($turnOpts['_bus_ctx'] ?? null) ? $turnOpts['_bus_ctx'] : []);
+                $truncResult = AgentResult::failure(
+                    $truncErr,
+                    (string)$role->getData(AgentRole::schema_fields_CODE)
+                );
+                // 截断原文保留进 content——失败路径按 BUG-132 约定落 OUTPUT（干到哪一步可审计）
+                $truncResult->content = $truncContent;
+                return $truncResult;
+            }
+
             if (!empty($result->toolCalls)) {
                 // OPS max_steps 对齐：标记最后一条助手消息可续跑，前端渲染「继续」入口；
                 // 回合仍按失败返回（自动化链路不可点击续跑，失败语义不变）
@@ -1079,6 +1115,7 @@ class AgentEngine
         $result->toolCalls = is_array($response['tool_calls'] ?? null) ? $response['tool_calls'] : [];
         $result->agentCode = (string)$role->getData(AgentRole::schema_fields_CODE);
         $result->modelCode = $modelCode ?? (string)($response['model'] ?? '');
+        $result->finishReason = strtolower(trim((string)($response['finish_reason'] ?? '')));
         // BUG-68：MemoryService::buildConversationText 读的是 [{role,content},...] list 形状，
         // 但此前这里只塞 assoc 诊断键——提取提示词对话体恒为空，生产记忆写入恒零。
         // 附 conversation 尾部（最近 user/assistant 各截 1500 字、至多 8 条），

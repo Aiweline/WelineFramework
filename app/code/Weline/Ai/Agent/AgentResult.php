@@ -77,6 +77,13 @@ class AgentResult
      */
     public bool $goalDoneMark = false;
 
+    /**
+     * 末轮 LLM 响应的 finish_reason（stop/length/max_tokens 等）。
+     * 无人值守交付回合判截断伪完成的证据链一环（run#174-n5 假发布立法，
+     * 2026-12-09）：length 时正文物理截断，非自然完成的交付物。
+     */
+    public string $finishReason = '';
+
     public function __construct(
         string $content = '',
         array $toolCalls = [],
