@@ -1458,9 +1458,17 @@ final class FlowRunner
         ) {
             return false;
         }
-        // 特征2：索指令/澄清句式
+        // 特征2：索指令/澄清句式，或幻觉元独白签名（run#174-n5 假发布标本，2026-12-09）：
+        // 续跑复读熔断噪音下模型漂移出两类新变种——
+        //   a. 伪 system 标签注入：输出里出现 <system>工具执行已完成…</system>，
+        //      真实系统从不让模型产出该标签，出现即上游污染/幻觉铁证；
+        //   b. 工具可见性困惑元独白：「Tool results are not visible…/transcript…/
+        //      simulation where my calls」式仿真思考残留——模型在跟不存在的观察者
+        //      讨论工具回执可见性，而非交付任务成果。
         $askHit = preg_match('/请(?:告诉我|提供|告知|明确)|当前未检测到具体执行指令|未检测到具体任务|需要(?:我|您|你).{0,20}(?:吗|么？)|请确认(?:是否|任务)|等待(?:您的|你的)?(?:进一步)?指令|请给出(?:具体)?(?:任务|指令)|awaiting (?:your )?(?:instructions?|task)|let me know (?:your|what)|please (?:tell me|provide|clarify)/iu', $s) === 1;
-        if (!$askHit) {
+        $illusionHit = str_contains($s, '<system>')
+            || preg_match('/tool results? (?:are|is) not visible|not visible in (?:the )?transcript|工具执行已完成，以下是执行结果|simulation where my calls/iu', $s) === 1;
+        if (!$askHit && !$illusionHit) {
             return false;
         }
         // 特征3：短输出直接定罪；较长输出须带元对话开场白（避免长交付物末尾一句礼貌澄清被误杀）
