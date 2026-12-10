@@ -187,6 +187,7 @@ final class ProductCatalogCartItemSnapshotResolver
                 $name,
                 $currency,
                 'price_cleared_at_scope',
+                $this->image($websiteId, $productId, $scope, $locale),
             );
         }
         $fxUnavailable = !empty($priced['fx_unavailable']);
@@ -198,6 +199,8 @@ final class ProductCatalogCartItemSnapshotResolver
                 $sku,
                 $name,
                 $currency,
+                null,
+                $this->image($websiteId, $productId, $scope, $locale),
             );
         }
 
@@ -638,6 +641,11 @@ final class ProductCatalogCartItemSnapshotResolver
             }
 
             $price = $pricesByOffer[$offerId] ?? ResolvedScopeValue::unresolved();
+            // Card image is price-independent catalog media: even when the price
+            // gate rejects the offer (unconfigured/cleared at scope), the shelf
+            // must still show the product photo instead of collapsing every
+            // non-base-currency catalog into the storefront placeholder.
+            $gateImage = (string)($imagesByProduct[$productId] ?? '');
             if ($price->isCleared()) {
                 $snapshots[] = $this->unavailable(
                     $identity,
@@ -647,6 +655,7 @@ final class ProductCatalogCartItemSnapshotResolver
                     (string)$facts['name'],
                     $currency,
                     'price_cleared_at_scope',
+                    $gateImage,
                 );
                 continue;
             }
@@ -659,6 +668,8 @@ final class ProductCatalogCartItemSnapshotResolver
                     $sku,
                     (string)$facts['name'],
                     $currency,
+                    null,
+                    $gateImage,
                 );
                 continue;
             }
@@ -1709,11 +1720,13 @@ final class ProductCatalogCartItemSnapshotResolver
         string $name = '',
         string $currency = 'CNY',
         ?string $sellabilityCode = null,
+        string $image = '',
     ): CartItemSnapshot {
         return new CartItemSnapshot(
             offer: $identity,
             name: $name,
             sku: $sku,
+            image: $image,
             currency: $currency,
             found: true,
             sellable: false,
