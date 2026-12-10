@@ -475,7 +475,32 @@ class ChatService
             $this->markSessionReadByAgent($sessionId);
         }
 
+        $this->dispatchMessageCreated($message, $session, $senderType);
+
         return $message;
+    }
+
+    /**
+     * 消息落库后派发 chat_message_created：AI 席位（Care 编排器）据此入站。
+     * dispatch 失败不影响消息链路。
+     */
+    private function dispatchMessageCreated(ChatMessage $message, ChatSession $session, string $senderType): void
+    {
+        try {
+            ObjectManager::getInstance(\Weline\Framework\Event\EventsManager::class)
+                ->dispatch('Weline_CustomerService::chat_message_created', [
+                    'session_id' => (int)$message->getSessionId(),
+                    'message_id' => (int)$message->getId(),
+                    'sender_type' => $senderType,
+                    'sender_id' => (int)$message->getSenderId(),
+                    'content' => (string)$message->getContent(),
+                    'session_token' => (string)$session->getData(ChatSession::schema_fields_SESSION_TOKEN),
+                    'customer_id' => (int)$session->getData(ChatSession::schema_fields_CUSTOMER_ID),
+                    'guest_email' => (string)$this->getGuestEmailBySessionToken((string)$session->getData(ChatSession::schema_fields_SESSION_TOKEN)),
+                ]);
+        } catch (\Throwable) {
+            // 事件失败不阻断聊天
+        }
     }
 
     /**
