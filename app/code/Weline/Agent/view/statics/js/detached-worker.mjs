@@ -147,6 +147,58 @@ export class DetachedWorker {
         throw new Error('模型调用失败：' + JSON.stringify(data).slice(0, 200));
     }
 
+    /** 认领队列中的脱壳回合（channel 来自握手租约 scope）：返回 work 或 null */
+    async workRequest() {
+        const res = await this.frame('work.request', {});
+        const work = res && res.data ? res.data.work : null;
+        if (work && work.turn_id) this.turnId = work.turn_id;
+        return work || null;
+    }
+
+    /**
+     * 节点回合循环（v1 最小实现）：认领 → turn.start 取节点上下文 →
+     * 模型（可带工具）循环 → turn.done 回写。
+     *
+     * 工具意图协议（v1）：模型输出 <<tool <name> {json}>>，worker 经 tool.call
+     * 交给服务端执行并把结果回填上下文；最多 maxSteps 次。
+     *
+     * @param {{input?:string,maxSteps?:number,max_tokens?:number}} opts
+     * @return {Promise<{turn_id:string,output:string,steps:number,tools:number}|null>}
+     */
+    async runNodeTurn(opts = {}) {
+        const work = await this.workRequest();
+        if (!work) return null;
+        const ctxRes = await this.frame('turn.start', { turn_id: work.turn_id, input: opts.input || 'node turn' });
+        const ctx = (ctxRes && ctxRes.data) || {};
+        const messages = [];
+        if (ctx.system_prompt) messages.push({ role: 'system', content: String(ctx.system_prompt) });
+        // 工具提示：把服务端下发的工具表写进系统消息，模型才知道能调什么、怎么调
+        const toolList = Array.isArray(ctx.tools) ? ctx.tools.map((t) => (typeof t === 'string' ? t : (t && t.name) || '')).filter(Boolean) : [];
+        if (toolList.length) {
+            messages.push({ role: 'system', content: '可用工具：' + toolList.join(', ') + '。需要调用工具时，必须单独一行输出：<<tool <工具名> {"参数":"值"}>>，拿到 [tool:...] 结果后再继续。' });
+        }
+        if (Array.isArray(ctx.messages)) ctx.messages.forEach((m) => messages.push(m));
+        if (opts.input) messages.push({ role: 'user', content: String(opts.input) });
+        const maxSteps = Math.max(1, Math.min(8, opts.maxSteps || 4));
+        let output = '';
+        let steps = 0;
+        let toolCount = 0;
+        for (; steps < maxSteps; steps++) {
+            const text = await this.chat(messages, { max_tokens: opts.max_tokens || 512 });
+            output = text;
+            messages.push({ role: 'assistant', content: text });
+            const m = text.match(/<<tool\s+([A-Za-z0-9_.:-]+)\s+(\{[\s\S]*?\})>>/);
+            if (!m) break;
+            let args = {};
+            try { args = JSON.parse(m[2]); } catch (e) { args = {}; }
+            const result = await this.toolCall(m[1], args);
+            toolCount++;
+            messages.push({ role: 'user', content: '[tool:' + m[1] + '] ' + JSON.stringify(result).slice(0, 4000) });
+        }
+        await this.done(work.turn_id, output);
+        return { turn_id: work.turn_id, output, steps: steps + 1, tools: toolCount };
+    }
+
     async toolCall(tool, args) {
         // 工具白名单绑定在 tool 租约 scope.tools 上（session 租约不携带），须随帧附带。
         const res = await this.frame('tool.call', {

@@ -63,6 +63,12 @@ final class FlowRunner
         }
     }
 
+    /** 脱壳节点执行开关（默认关）：AGENT_DETACHED_NODE=1 时节点交给客户端 worker。 */
+    private function detachedNodeEnabled(): bool
+    {
+        return in_array(strtolower(trim((string)getenv('AGENT_DETACHED_NODE'))), ['1', 'true', 'on', 'yes'], true);
+    }
+
     /**
      * BUG-289 机器会话生命周期闭环：run 终态（done/failed/cancelled）后归档运行会话。
      * 归档≠丢弃——流程会话抽屉/inspect 面板的读路径（node-sessions 按消息 meta_json
@@ -274,6 +280,30 @@ final class FlowRunner
             $nodeInput = $this->buildNodeInput($inputText, $chain, $outputs, $packages, $node, $runCtx);
             $nodeRun->setData(AgentFlowNodeRun::schema_fields_INPUT_SUMMARY, mb_substr($nodeInput, 0, 2000));
             $nodeRun->save();
+
+            // 脱壳节点执行（2026-12-10，默认关）：节点交给客户端 worker，
+            // 服务端只等待并回写；AGENT_DETACHED_NODE=1 才启用（服务器模式行为不变）。
+            if ($this->detachedNodeEnabled()) {
+                $exec = ObjectManager::getInstance(\Weline\Agent\Service\Detached\DetachedNodeExecutor::class);
+                $enq = $exec->enqueue($nodeRun, 'flow-node-' . $nodeKey, [
+                    'system_prompt' => (string)($node['prompt_override'] ?? ''),
+                    'messages' => [['role' => 'user', 'content' => $nodeInput]],
+                    'tools' => [['name' => 'org.route']],
+                ], ['session_id' => (int)$session->getId()]);
+                $emit('node_detached', ['node_key' => $nodeKey, 'turn_id' => $enq['turn_id']]);
+                $det = $exec->awaitAndWriteback($nodeRun, $enq['turn_id'], 900);
+                if ($det['status'] === 'done') {
+                    $outputs[$nodeKey] = (string)$det['output'];
+                    $emit('node_done', ['node_key' => $nodeKey, 'node_run_id' => (int)$nodeRun->getId(), 'output' => mb_substr((string)$det['output'], 0, 2000)]);
+                    continue;
+                }
+                $run->setData(AgentFlowRun::schema_fields_STATUS, AgentFlowRun::STATUS_FAILED);
+                $run->setData(AgentFlowRun::schema_fields_FINISHED_TIME, time());
+                $run->save();
+                $this->expeditePatrolOnFailure($run);
+                $this->archiveRunSession($session);
+                return $run;
+            }
 
             // BUG-293（2026-12-02 R176 副发现立案）：tool_calls_json 死列接线——
             // 列 schema/json_encode helper 存在但写入方从未实现，339 个历史 node_run

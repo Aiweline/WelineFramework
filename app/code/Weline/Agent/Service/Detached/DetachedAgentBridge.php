@@ -220,7 +220,15 @@ final class DetachedAgentBridge
                 $turnId = (string)($data['turn_id'] ?? '');
                 $output = (string)($data['output'] ?? '');
                 $sessionId = $this->resolveSessionId($scope, $data);
+                // 先把 worker 输出持久化到回合行 meta 再收口：
+                // DetachedNodeExecutor 以队列行（服务端权威）为据回写 AgentFlowNodeRun.output。
+                $turnRow = $this->turnQueue()->findByTurnId($turnId);
                 $this->turnQueue()->markDone($turnId);
+                if (is_array($turnRow) && (int)($turnRow['turn_row_id'] ?? 0) > 0) {
+                    $meta = (array)($turnRow['meta'] ?? []);
+                    $meta['output'] = $output;
+                    $this->turnQueue()->updateMeta((int)$turnRow['turn_row_id'], $meta);
+                }
                 $this->record($projectId, 'detached.turn_done', ['turn_id' => $turnId, 'output' => mb_substr($output, 0, 2000), 'sid' => $sessionId]);
                 $this->dispatchTurnDone($turnId, $sessionId, $output, $data, $projectId);
                 return ['frame' => 'context', 'data' => ['accepted' => true, 'server_time' => time()]];
