@@ -424,6 +424,20 @@ window.WelineWidgetAssets.register('product-product-info-0', function (widgetScr
     })();
 
     const qtySelect = root.querySelector('[data-testid="product-qty"]');
+    // K7 修复：零售 PDP 数量必须默认 data-qty-min（=1）。多脚本/浏览器表单恢复链路
+    // 曾把新客默认值抬到 5（批发 MOQ 语义泄漏零售面）。用户亲手改过则尊重——
+    // change 事件是唯一认可信号。
+    if (qtySelect) {
+        qtySelect.addEventListener('change', function () {
+            qtySelect.dataset.qtyUserTouched = '1';
+        });
+        if (!qtySelect.dataset.qtyUserTouched) {
+            const qtyMin = Math.max(1, Number(qtySelect.getAttribute('data-qty-min')) || 1);
+            if (Number(qtySelect.value) !== qtyMin) {
+                qtySelect.value = String(qtyMin);
+            }
+        }
+    }
     const syncPurchaseQty = function () {
         const qty = Math.max(1, Number(qtySelect && qtySelect.value ? qtySelect.value : 1) || 1);
         root.querySelectorAll('[data-action="add"], [data-action="buy-now"]').forEach(function (button) {

@@ -488,16 +488,21 @@ if (is_array($sellingBag)) {
 }
 $reviewRating = 0.0;
 $reviewCount = 0;
+// Variant-pending PDPs blank global_offer_uuid (selection gate); the preserved
+// shell_offer_uuid carries the product-level review lookup key for that case.
+$reviewLookupUuid = $offerUuid !== ''
+    ? $offerUuid
+    : trim((string)($offer['shell_offer_uuid'] ?? StorefrontPdpBuyBoxBag::get('shell_offer_uuid', '')));
 if (StorefrontPdpBuyBoxBag::hasKey('review')) {
     $reviewBag = StorefrontPdpBuyBoxBag::get('review');
     if (is_array($reviewBag)) {
         $reviewRating = max(0.0, (float)($reviewBag['average_rating'] ?? 0));
         $reviewCount = max(0, (int)($reviewBag['review_count'] ?? 0));
     }
-} elseif ($offerUuid !== '' && class_exists(\Weline\Review\Service\ReviewService::class)) {
+} elseif ($reviewLookupUuid !== '' && class_exists(\Weline\Review\Service\ReviewService::class)) {
     try {
         $reviewFacts = ObjectManager::getInstance(\Weline\Review\Service\ReviewService::class)
-            ->seoFacts('product', $offerUuid, 1);
+            ->seoFacts('product', $reviewLookupUuid, 1);
         $reviewRating = max(0.0, (float)($reviewFacts['average_rating'] ?? 0));
         $reviewCount = max(0, (int)($reviewFacts['review_count'] ?? 0));
     } catch (\Throwable) {

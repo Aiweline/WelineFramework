@@ -376,6 +376,18 @@ check,check
 未找到属性集目录，请重新选择属性集。,未找到属性集目录，请重新选择属性集。
 "多选规格值后将按笛卡尔积生成子 SKU。","多选规格值后将按笛卡尔积生成子 SKU。"
 当前属性集没有可填写的商品属性（非规格组）。,当前属性集没有可填写的商品属性（非规格组）。
+加载中…,加载中…
+"第 %{1}–%{2} 件，共 %{3} 件结果","第 %{1}–%{2} 件，共 %{3} 件结果"
+"第 %{1}–%{2} 件，共 %{3} 件商品","第 %{1}–%{2} 件，共 %{3} 件商品"
+"0 件结果","0 件结果"
+"0 件商品","0 件商品"
+"（筛选自 %{1} 件）","（筛选自 %{1} 件）"
+我的询价,我的询价
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+"Cookie 政策","Cookie 政策"
+同意,同意
+稍后,稍后
 商品类型,商品类型
 属性集,属性集
 品牌,品牌
@@ -442,6 +454,10 @@ DPI,DPI
 当前规格暂不可售,当前规格暂不可售
 请填写邮箱或手机号,请填写邮箱或手机号
 提交成功，我们会尽快联系您。,提交成功，我们会尽快联系您。
+SKU,存货单位
+根据当前商品为你推荐,根据当前商品为你推荐
+收起悬浮,收起悬浮
+展开悬浮,展开悬浮
 抱歉，找不到您要的页面,抱歉，找不到您要的页面
 您访问的链接可能已失效，或该页面已被移除。,您访问的链接可能已失效，或该页面已被移除。
 请检查网址是否输入正确，或返回首页继续购物。,请检查网址是否输入正确，或返回首页继续购物。
@@ -449,18 +465,16 @@ SORRY,SORRY
 前往首页继续购物,前往首页继续购物
 返回上一页,返回上一页
 推荐产品,推荐产品
-"Page %{1} of %{2}","Page %{1} of %{2}"
-迷你购物车,迷你购物车
-全部商品,全部商品
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
-登录,登录
-注册,注册
+"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
+"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
 "筛选器区域 - 由 Filters 部件默认注入","筛选器区域 - 由 Filters 部件默认注入"
 筛选,筛选
 当前网站暂无已发布商品,当前网站暂无已发布商品
 "分页区域 - 控制器渲染分页组件","分页区域 - 控制器渲染分页组件"
 关闭筛选,关闭筛选
 筛选条件,筛选条件
+全部商品,全部商品
+浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
 "Custom category layout","Custom category layout"
 Category,Category
 "分类筛选区域 - 由 Filters 部件默认注入","分类筛选区域 - 由 Filters 部件默认注入"
@@ -477,7 +491,6 @@ Product,Product
 "侧边栏区域 - 拖拽推荐部件到此处","侧边栏区域 - 拖拽推荐部件到此处"
 "产品详情标签区域 - 拖拽详情/评价/问答部件到此处","产品详情标签区域 - 拖拽详情/评价/问答部件到此处"
 "Scheduled product layout","Scheduled product layout"
-我的询价,我的询价
 查看询价进度与回复,查看询价进度与回复
 退货地址,退货地址
 填写后，该商品的退货优先寄到这里。留空则跟订单履约仓，或使用范围内已开启的自定义退货地址。,填写后，该商品的退货优先寄到这里。留空则跟订单履约仓，或使用范围内已开启的自定义退货地址。
@@ -488,15 +501,12 @@ Product,Product
 全部类目,全部类目
 查看您提交的商品询价与处理状态,查看您提交的商品询价与处理状态
 暂无询价记录,暂无询价记录
-SKU,存货单位
 状态,状态
 参考价,参考价
 时间,时间
 沟通,沟通
 查看沟通,查看沟通
 "询价沟通 #%{1}","询价沟通 #%{1}"
-加载中…,加载中…
-"0 件结果","0 件结果"
 排序,排序
 该分类下暂无已发布商品。,该分类下暂无已发布商品。
 面包屑,面包屑
@@ -504,13 +514,15 @@ SKU,存货单位
 价格从低到高,价格从低到高
 价格从高到低,价格从高到低
 "名称 A-Z","名称 A-Z"
+分页,分页
+上一页,上一页
+下一页,下一页
 浏览全部商品,浏览全部商品
 暂无可用分类，请先从全部商品浏览。,暂无可用分类，请先从全部商品浏览。
 热门部门,热门部门
 子分类,子分类
 品类浏览,品类浏览
 按款式探索分类，再进入商品列表选购。,按款式探索分类，再进入商品列表选购。
-"0 件商品","0 件商品"
 当前网站暂无已发布商品。,当前网站暂无已发布商品。
 查看购物车,查看购物车
 新作入藏,新作入藏
@@ -540,8 +552,9 @@ SKU,存货单位
 商品信息暂不可用,商品信息暂不可用
 返回商品目录,返回商品目录
 商品视频,商品视频
-查看买家评价,查看买家评价
 仅询价商品：以上为参考活动价，不可直接加购,仅询价商品：以上为参考活动价，不可直接加购
+拿不准尺码？查看,拿不准尺码？查看
+尺码测量指南,尺码测量指南
 请选择规格,请选择规格
 查看此规格,查看此规格
 供应商,供应商
@@ -738,6 +751,7 @@ ID,ID
 选择规格预览图,选择规格预览图
 高级维护,高级维护
 "普通运营无需在这里单独创建 Offer 或维护 SKU 身份；请返回万能产品编辑器。","普通运营无需在这里单独创建 Offer 或维护 SKU 身份；请返回万能产品编辑器。"
+注册,注册
 "创建底层 Offer","创建底层 Offer"
 创建媒体,创建媒体
 暂无数据,暂无数据
@@ -1204,6 +1218,9 @@ SKU：%{1},SKU：%{1}
 "Product shard provision 返回未声明表：%{1}","Product shard provision 返回未声明表：%{1}"
 "Product shard provision ready 未返回完整声明表集合","Product shard provision ready 未返回完整声明表集合"
 "Product shard provision ready 指纹不能为空","Product shard provision ready 指纹不能为空"
+"0 - 99 元","0 - 99 元"
+"100 - 299 元","100 - 299 元"
+"300 元以上","300 元以上"
 "entity_id 必须是正整数","entity_id 必须是正整数"
 "attribute_code 仅允许小写字母、数字和下划线","attribute_code 仅允许小写字母、数字和下划线"
 "locale 格式无效","locale 格式无效"
@@ -1400,15 +1417,7 @@ SKU（每次新建使用唯一值）,SKU（每次新建使用唯一值）
 "必须与当前 env 配置一致的 mig_clone_* 数据库","必须与当前 env 配置一致的 mig_clone_* 数据库"
 "cutover/rollback 必填的切换状态版本","cutover/rollback 必填的切换状态版本"
 "rollback 目标：dual_read（默认）或 legacy","rollback 目标：dual_read（默认）或 legacy"
-"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
-"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
-订单确认,订单确认
-订单提交成功！,订单提交成功！
-订单号：,订单号：
-查看订单,查看订单
-继续购物,继续购物
-搜索筛选,搜索筛选
-问答,问答
+查看买家评价,查看买家评价
 "Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
 "Size Guide","Size Guide"
 "Size Education","Size Education"
@@ -1418,10 +1427,26 @@ Size,Size
 "Waist (CM/IN)","Waist (CM/IN)"
 "Height (CM/IN)","Height (CM/IN)"
 "Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
-"30-day easy returns","30-day easy returns"
+"Quality-guaranteed returns","Quality-guaranteed returns"
 "Secure checkout","Secure checkout"
 "Encrypted & safe.","Encrypted & safe."
 "Accepted payment methods","Accepted payment methods"
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
+襦裙系列,襦裙系列
+层叠永恒，廓形优雅——汉服形制的精髓。,层叠永恒，廓形优雅——汉服形制的精髓。
+精品精选,精品精选
+"Page %{1} of %{2}","Page %{1} of %{2}"
+迷你购物车,迷你购物车
+登录,登录
+订单确认,订单确认
+订单提交成功！,订单提交成功！
+订单号：,订单号：
+查看订单,查看订单
+继续购物,继续购物
+搜索筛选,搜索筛选
+问答,问答
+"30-day easy returns","30-day easy returns"
 US,US
 EU,EU
 胸围,胸围
@@ -1482,18 +1507,14 @@ Form,Form
 寻衣,寻衣
 Search…,Search…
 登录页工具,登录页工具
-"第 %{1}–%{2} 件，共 %{3} 件商品","第 %{1}–%{2} 件，共 %{3} 件商品"
 尺码指南,尺码指南
 旅行攻略,旅行攻略
 指南,指南
-"第 %{1}–%{2} 件，共 %{3} 件结果","第 %{1}–%{2} 件，共 %{3} 件结果"
 7×24,7×24
 个人中心,个人中心
 "Ships in 7–12 days worldwide · estimated arrival shown at checkout","Ships in 7–12 days worldwide · estimated arrival shown at checkout"
 "已售 %{1}","已售 %{1}"
 热销榜内容由控制器渲染,热销榜内容由控制器渲染
-收起悬浮,收起悬浮
-展开悬浮,展开悬浮
 "共 %{1} 件新品","共 %{1} 件新品"
 按价格从低到高排序,按价格从低到高排序
 按价格从高到低排序,按价格从高到低排序
@@ -1517,7 +1538,6 @@ Search…,Search…
 先看看现有的作品。,先看看现有的作品。
 "浏览全部物件 →","浏览全部物件 →"
 “%{1}”,“%{1}”
-"（筛选自 %{1} 件）","（筛选自 %{1} 件）"
 加入购物车,加入购物车
 加入购物袋,加入购物袋
 为日常新添一件。,为日常新添一件。
@@ -1533,9 +1553,6 @@ Search…,Search…
 跨境配送,跨境配送
 制作或备货时间与国际运输时间分开计算,制作或备货时间与国际运输时间分开计算
 新品上市,新品上市
-分页,分页
-上一页,上一页
-下一页,下一页
 免费极速配送,免费极速配送
 "预计 2–5 个工作日送达","预计 2–5 个工作日送达"
 已发布商品,已发布商品
@@ -1548,10 +1565,6 @@ Search…,Search…
 在商品详情页加购操作区域之后注入扩展内容，例如促销提示。,在商品详情页加购操作区域之后注入扩展内容，例如促销提示。
 在商品详情页加购操作区域之后注入扩展内容，例如分销分享面板。,在商品详情页加购操作区域之后注入扩展内容，例如分销分享面板。
 "产品网格区域 - 控制器渲染产品列表","产品网格区域 - 控制器渲染产品列表"
-"0 - 99 元","0 - 99 元"
-"100 - 299 元","100 - 299 元"
-"300 元以上","300 元以上"
-根据当前商品为你推荐,根据当前商品为你推荐
 优惠主题,优惠主题
 "Offer 不存在","Offer 不存在"
 已标记为已处理,已标记为已处理

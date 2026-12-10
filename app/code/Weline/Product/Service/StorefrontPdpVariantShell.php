@@ -46,6 +46,10 @@ final class StorefrontPdpVariantShell
         $multi = count($offers) > 1;
         $display = $shell;
         if ($multi) {
+            // UUID is blanked to block add-to-cart before explicit selection —
+            // but product-level facts (reviews/SEO aggregate) still need the
+            // shell offer's uuid as lookup key, so it is preserved separately.
+            $display['shell_offer_uuid'] = trim((string)($shell['global_offer_uuid'] ?? ''));
             $display['global_offer_uuid'] = '';
             $display['sellable'] = false;
             $display['selection_required'] = true;
@@ -103,6 +107,8 @@ final class StorefrontPdpVariantShell
         $displayOffer = $selectedOffer ?? $offers[0];
         $requiresExplicitSelection = count($offers) > 1 && $selectedOffer === null && $requestedOfferUuid === '';
         if ($requiresExplicitSelection) {
+            // Same preservation as buildNeutral: review/product-fact lookup key.
+            $displayOffer['shell_offer_uuid'] = trim((string)($displayOffer['global_offer_uuid'] ?? ''));
             $displayOffer['global_offer_uuid'] = '';
             $displayOffer['sellable'] = false;
             $displayOffer['selection_required'] = true;

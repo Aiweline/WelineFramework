@@ -50,6 +50,7 @@ final class StorefrontPdpBuyBoxBag
             'product_id' => $productId,
             'offer_id' => $offerId,
             'global_offer_uuid' => $offerUuid,
+            'shell_offer_uuid' => trim((string)($displayOffer['shell_offer_uuid'] ?? '')),
             'slug' => $slug,
             'sellable' => $sellable,
             'quote_only' => $quoteOnly,
@@ -60,7 +61,15 @@ final class StorefrontPdpBuyBoxBag
             'selling' => self::resolveSellingFacts($displayOffer, $websiteId, $storeId),
             'after_add' => self::resolveAfterAddFacts($productId, $slug, $websiteId, $storeId),
             'shipping_hint' => self::resolveShippingHint($shippingProfileCode, $requiresShipping),
-            'review' => self::resolveReviewFacts($offerUuid),
+            // Reviews aggregate at product level; when the shell blanks
+            // global_offer_uuid for pending variant selection, the preserved
+            // shell_offer_uuid is still a valid review lookup key (any offer
+            // uuid of the product resolves to the same aggregate).
+            'review' => self::resolveReviewFacts(
+                $offerUuid !== ''
+                    ? $offerUuid
+                    : trim((string)($displayOffer['shell_offer_uuid'] ?? '')),
+            ),
         ];
 
         RequestContext::set(self::BAG_KEY, $bag);
