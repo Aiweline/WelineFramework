@@ -10081,6 +10081,29 @@ HTML;
                 ?? ((int)($selection['selection_revision'] ?? 0) + 1));
             $model->setData(ThemeScopeVersionSelection::schema_fields_SELECTION_REVISION, \max(0, $nextRevision));
             $model->save();
+            // 同步 is_published 旗标：selection 是 v3 权威，但 resolvePublishedUncached
+            // 在「selection 指向 sealed+未旗标、同 owner 另有旗标行」时会判 selection 漂移、
+            // 弃新取旧——若发布不翻旗标，任何存在历史旗标版本的 owner 此后发布全部失效
+            // （读者永远回落到首个 markPublished 的旗标版本）。与 markPublished() 同语义：
+            // 清同 owner 全部旗标，再置新版本为唯一旗标。
+            try {
+                /** @var ThemeScopeVersion $flagModel */
+                $flagModel = ObjectManager::getInstance(ThemeScopeVersion::class);
+                $flagModel->clearQuery()->clearData()
+                    ->where(ThemeScopeVersion::schema_fields_THEME_ID, $owner->themeId)
+                    ->where(ThemeScopeVersion::schema_fields_SCOPE, $owner->canonicalScope)
+                    ->where(ThemeScopeVersion::schema_fields_STORE_MODE, $owner->storeMode)
+                    ->where(ThemeScopeVersion::schema_fields_AREA, $owner->area)
+                    ->where(ThemeScopeVersion::schema_fields_IS_PUBLISHED, 1)
+                    ->update([ThemeScopeVersion::schema_fields_IS_PUBLISHED => 0])
+                    ->fetch();
+                $flagModel->clearQuery()->clearData()
+                    ->where(ThemeScopeVersion::schema_fields_ID, $publishedId)
+                    ->update([ThemeScopeVersion::schema_fields_IS_PUBLISHED => 1])
+                    ->fetch();
+            } catch (\Throwable) {
+                // 旗标同步失败不阻断发布：selection 已翻转，无历史旗标的 owner 不受影响。
+            }
             if ($draftPrime === null || $draftPrime === '' || (int)$draftPrime < 1) {
                 $selectionId = $model->getSelectionId();
                 $model->clearData()->clearQuery()->where(ThemeScopeVersionSelection::schema_fields_ID, $selectionId)
