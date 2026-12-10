@@ -360,9 +360,39 @@ final class BlogContentResolver implements BlogSitemapContentSourceInterface
         return $slug;
     }
 
-    /** Site source / default content locale used when a storefront locale has no post rows. */
+    /**
+     * Site source / default content locale used when a storefront locale has no post rows.
+     *
+     * Resolution order:
+     *   1. the current website's configured default language (this is the locale
+     *      operators seed source content in — hardcoding zh_CN here silently
+     *      404s every untranslated post for non-zh sites);
+     *   2. zh_CN as the historical fallback when no scope/default is resolvable.
+     */
     private function defaultContentLocale(): string
     {
+        static $memo = [];
+        try {
+            $scope = RequestContext::scopeIdentity();
+            if ($scope instanceof \Weline\Framework\Runtime\ScopeIdentity) {
+                $websiteId = (int)($scope->websiteId ?? 0);
+                if ($websiteId > 0) {
+                    if (array_key_exists($websiteId, $memo)) {
+                        return $memo[$websiteId];
+                    }
+                    $website = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Websites\Model\Website::class);
+                    $row = (clone $website)->clearData()->reset()->where('website_id', $websiteId)->find()->fetchArray();
+                    $locale = trim((string)(is_array($row) ? ($row['default_language'] ?? '') : ''));
+                    if ($locale !== '') {
+                        return $memo[$websiteId] = str_replace('-', '_', $locale);
+                    }
+                    return $memo[$websiteId] = 'zh_Hans_CN';
+                }
+            }
+        } catch (\Throwable) {
+            // Fall through to the historical default.
+        }
+
         return 'zh_Hans_CN';
     }
 

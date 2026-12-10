@@ -51,7 +51,7 @@ final class Router implements RouterInterface, ModulePublicRouteInterface
             return;
         }
 
-        if (preg_match('#^blog/category/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)/rss\.xml$#D', $normalizedPath, $matches) === 1) {
+        if (preg_match('#^blog/category/([a-z0-9]+(?:-[a-z0-9]+)*)/rss\.xml$#D', $normalizedPath, $matches) === 1) {
             $path = self::RSS_ROUTE;
             $rule['module'] = 'Weline_Blog';
             \Weline\Framework\Context::current()->set('input.query.category_slug', (string)$matches[1]);
@@ -59,7 +59,7 @@ final class Router implements RouterInterface, ModulePublicRouteInterface
             return;
         }
 
-        if (preg_match('#^blog/category/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$#D', $normalizedPath, $matches) === 1) {
+        if (preg_match('#^blog/category/([a-z0-9]+(?:-[a-z0-9]+)*)$#D', $normalizedPath, $matches) === 1) {
             $path = self::CATEGORY_ROUTE;
             $rule['module'] = 'Weline_Blog';
             \Weline\Framework\Context::current()->set('input.query.category_slug', (string)$matches[1]);
@@ -67,7 +67,9 @@ final class Router implements RouterInterface, ModulePublicRouteInterface
             return;
         }
 
-        if (preg_match('#^blog/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$#D', $normalizedPath, $matches) !== 1) {
+        // Slug may start with a digit (e.g. 250cc-dirt-bike-guide imported from
+        // legacy catalogs); gating on a leading letter silently 404s real posts.
+        if (preg_match('#^blog/([a-z0-9]+(?:-[a-z0-9]+)*)$#D', $normalizedPath, $matches) !== 1) {
             return;
         }
 
