@@ -41,6 +41,7 @@ class Upgrade implements UpgradeInterface
     public const SYSTEM_ROLE_LOCK_VERSION = '2.16.0';
     public const FLOW_RESILIENCE_VERSION = '2.17.0';
     public const FLOW_TEMPLATE_VERSION = '2.19.0';
+    public const DETACHED_TURN_VERSION = '2.20.0';
 
     public function setup(Setup $setup, Context $context): void
     {
@@ -199,5 +200,42 @@ class Upgrade implements UpgradeInterface
             //         并对存量 system 模板按源内容 hash 刷新（OPC 模板改版后自动跟上）。
             (new FlowTemplateSeeder())->ensure();
         }
+
+        if ($from === '' || \version_compare($from, self::DETACHED_TURN_VERSION, '<')) {
+            // 2.20.0：脱壳回合队列表兜底——#[Table] 声明驱动不自动建时按声明补建（幂等）
+            $this->ensureDetachedTurnTable();
+        }
+    }
+
+    /**
+     * weline_agent_detached_turn 表兜底（Model 声明驱动不自动建时补建）。
+     */
+    private function ensureDetachedTurnTable(): void
+    {
+        /** @var \Weline\Agent\Model\AgentDetachedTurn $turn */
+        $turn = ObjectManager::getInstance(\Weline\Agent\Model\AgentDetachedTurn::class);
+        $connection = \Weline\Framework\Database\ConnectionFactory::getInstance();
+        $dbSetup = (new \Weline\Framework\Setup\Db\Setup())->setConnection($connection);
+        if ($dbSetup->tableExist($turn->getTable())) {
+            return;
+        }
+
+        $modelSetup = ObjectManager::make(\Weline\Framework\Setup\Db\ModelSetup::class);
+        $modelSetup->putModel($turn);
+        $dbSetup->createTable($turn->getTable(), '脱壳回合队列表')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_TURN_ROW_ID, 'int', null, 'auto_increment primary key', '行ID')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_TURN_ID, 'varchar', 64, "NOT NULL DEFAULT ''", '回合标识')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_SESSION_ID, 'int', null, 'NOT NULL DEFAULT 0', '会话ID')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_CHANNEL, 'varchar', 32, "NOT NULL DEFAULT ''", '认领通道')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_STATUS, 'varchar', 16, "NOT NULL DEFAULT 'pending'", '状态')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_CONTEXT_JSON, 'text', null, 'NULL', 'worker 上下文')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_META_JSON, 'mediumtext', null, 'NULL', '业务元数据')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_CLAIMED_AT, 'int', null, 'NOT NULL DEFAULT 0', '认领时间')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_FINISHED_AT, 'int', null, 'NOT NULL DEFAULT 0', '完成时间')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_CREATED_AT, 'int', null, 'NOT NULL DEFAULT 0', '创建时间')
+            ->addColumn(\Weline\Agent\Model\AgentDetachedTurn::schema_fields_UPDATED_AT, 'int', null, 'NOT NULL DEFAULT 0', '更新时间')
+            ->addIndex('INDEX', 'idx_detached_turn_channel', [\Weline\Agent\Model\AgentDetachedTurn::schema_fields_CHANNEL, \Weline\Agent\Model\AgentDetachedTurn::schema_fields_STATUS], '通道认领')
+            ->addIndex('INDEX', 'idx_detached_turn_session', \Weline\Agent\Model\AgentDetachedTurn::schema_fields_SESSION_ID, '会话')
+            ->create(false);
     }
 }

@@ -170,18 +170,24 @@ final class FrontendWorkerSessionService
     }
 
     /**
-     * @return array{worker_session_token:string, signing_secret:string, expires_at:int, deploy_version:string, worker_build_id:string, scope_bound:bool, theme_published_version_id?:string}
+     * @param string $workerType 已注册的 worker 类型（WorkerTypeRegistry）；空=默认前端会话行为不变
+     * @return array{worker_session_token:string, signing_secret:string, expires_at:int, deploy_version:string, worker_build_id:string, scope_bound:bool, theme_published_version_id?:string, worker_type?:string}
      */
     public function createSession(
         string $deployVersion,
         string $workerBuildId,
         ?FrontendWorkerScopeBinding $scopeBinding = null,
         string $themePublishedVersionId = '',
+        string $workerType = '',
     ): array
     {
         $this->assertRuntimeIdentifier($deployVersion, 'deploy version');
         $this->assertRuntimeIdentifier($workerBuildId, 'worker build ID');
         $themePublishedVersionId = $this->normalizeOptionalThemePublishedVersionId($themePublishedVersionId);
+        // 类型策略由服务端解析，客户端自报的类型在这里只能命中已注册声明
+        $typePolicy = trim($workerType) !== ''
+            ? ObjectManager::getInstance(WorkerTypeRegistry::class)->assertKnown($workerType)
+            : null;
         $token = $this->randomToken(32);
         $secret = $this->randomToken(32);
 
@@ -190,6 +196,7 @@ final class FrontendWorkerSessionService
             $workerBuildId,
             $scopeBinding,
             $themePublishedVersionId,
+            $typePolicy,
             $token,
             $secret,
         ): array {
@@ -205,6 +212,17 @@ final class FrontendWorkerSessionService
                 $now,
                 $themePublishedVersionId,
             );
+            if ($typePolicy !== null) {
+                // 类型 TTL 只收紧不放大：取 min(既有会话有效期, now+类型TTL)
+                $ttl = (int)($typePolicy['ttl'] ?? 0);
+                if ($ttl > 0) {
+                    $clamped = min((int)($session['stored']['expires_at'] ?? PHP_INT_MAX), $now + $ttl);
+                    $session['stored']['expires_at'] = $clamped;
+                    $session['public']['expires_at'] = $clamped;
+                }
+                $session['stored']['worker_type'] = (string)$typePolicy['code'];
+                $session['public']['worker_type'] = (string)$typePolicy['code'];
+            }
             $store->insert(
                 FrontendWorkerCredentialType::SESSION,
                 $token,
