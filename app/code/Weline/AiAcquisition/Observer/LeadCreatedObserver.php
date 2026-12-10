@@ -1,0 +1,30 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\AiAcquisition\Observer;
+
+use Weline\AiAcquisition\Service\Care\CareOrchestrator;
+use Weline\Framework\Event\Event;
+use Weline\Framework\Event\ObserverInterface;
+use Weline\Framework\Manager\ObjectManager;
+
+/**
+ * lead_created → Care 编排器预建 care 会话（不发信）。
+ */
+class LeadCreatedObserver implements ObserverInterface
+{
+    public function execute(Event &$event): void
+    {
+        $data = $event->getData();
+        $leadId = (int)(is_array($data) ? ($data['lead_id'] ?? 0) : 0);
+        if ($leadId <= 0) {
+            return;
+        }
+        try {
+            ObjectManager::getInstance(CareOrchestrator::class)->onLeadCreated($leadId);
+        } catch (\Throwable $e) {
+            w_log_error('[AiAcquisition] LeadCreatedObserver failed: ' . $e->getMessage());
+        }
+    }
+}

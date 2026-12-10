@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<config xmlns:xs="http://www.w3.org/2001/XMLSchema-instance"
+        xs:noNamespaceSchemaLocation="urn:Weline_Framework::Event/etc/xsd/event.xsd"
+        xmlns="urn:Weline_Framework::Event/etc/xsd/event.xsd">
+    <!-- 新线索入库：预建 care 会话（不发信） -->
+    <event name="Weline_AiAcquisition::lead_created">
+        <observer name="Weline_AiAcquisition::lead_created_care_session"
+                  instance="Weline\AiAcquisition\Observer\LeadCreatedObserver"/>
+    </event>
+    <!-- 邮箱来信：回绑线索 → care 入站编排 -->
+    <event name="Weline_Mail::mail_inbound">
+        <observer name="Weline_AiAcquisition::mail_inbound_care"
+                  instance="Weline\AiAcquisition\Observer\MailInboundObserver"/>
+    </event>
+    <!-- 客服消息：访客来信且 AI 席位开启时入站编排 -->
+    <event name="Weline_CustomerService::chat_message_created">
+        <observer name="Weline_AiAcquisition::cs_chat_inbound_care"
+                  instance="Weline\AiAcquisition\Observer\ChatMessageInboundObserver"/>
+    </event>
+    <!-- 脱壳回合完成：care 渠道投递 -->
+    <event name="Weline_Agent::detached_turn_done">
+        <observer name="Weline_AiAcquisition::detached_turn_done_sink"
+                  instance="Weline\AiAcquisition\Observer\DetachedTurnDoneObserver"/>
+    </event>
+</config>

@@ -10,6 +10,10 @@ use Weline\Mail\Model\MailMessage;
 /**
  * 收信回绑（from_email 精确匹配兜底方案）。
  *
+ * @deprecated 会话台账已迁 AgentChatSession（LeadConversation 不再新写）；
+ *   回绑逻辑由 Observer\MailInboundObserver 内联（status 推进 + care 入站编排），
+ *   本类保留仅为避免破坏既有引用，勿新调用。
+ *
  * 匹配规则：msg.from_email === lead.email 且 source='ai_acquisition_lead' 目标一致。
  * 动作：写 LeadConversation(role=customer, direction=in, mail_message_id)；
  *      lead.status: contacted → replied（不覆盖 converted/rejected）。

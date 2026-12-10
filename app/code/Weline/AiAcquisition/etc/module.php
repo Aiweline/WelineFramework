@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
     'name' => 'Weline_AiAcquisition',
-    'version' => '1.0.2',
+    'version' => '1.1.0',
     'requires' => [
         'Weline_Framework' => '*',
         'Weline_Backend' => '*',

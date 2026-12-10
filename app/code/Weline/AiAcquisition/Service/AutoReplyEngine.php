@@ -18,6 +18,11 @@ use Weline\SystemConfig\Api\ConfigReader;
 /**
  * AI 自动回复引擎。
  *
+ * @deprecated 由 Care 编排器（Service\Care\CareOrchestrator）接管：频控口径
+ *   （cooldown/daily_limit/max_rounds）已迁入编排器且数据源换成
+ *   weline_agent_chat_message；ai_acquisition/auto_reply/* 配置组不再生效，
+ *   改用 ai_acquisition/care/*。本类保留仅为避免破坏既有引用，勿新调用。
+ *
  * replyIfDue() 频控口径：
  * - Lead 级：ai_auto_reply=1 且 status ∈ (contacted/replied)
  * - 全局：SystemConfig ai_acquisition/auto_reply/enabled=1（website scope）

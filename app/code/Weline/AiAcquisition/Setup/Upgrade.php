@@ -22,6 +22,8 @@ use Weline\Framework\Setup\UpgradeInterface;
  */
 class Upgrade implements UpgradeInterface
 {
+    public const AGENT_ROLE_VERSION = '1.1.0';
+
     /** @return array<string, array{type:string, length:string|int, options:string, comment:string, after:string}> */
     private const LEAD_NEW_COLUMNS = [
         'lead_type' => ['type' => 'varchar', 'length' => 32, 'options' => "NOT NULL DEFAULT 'unknown'", 'comment' => '线索类型', 'after' => 'raw_json'],
@@ -36,6 +38,14 @@ class Upgrade implements UpgradeInterface
     {
         $this->ensureLeadColumns();
         $this->ensureConversationTable();
+
+        $from = (string)$context->getFromSetupVersion();
+        if ($from === '' || \version_compare($from, self::AGENT_ROLE_VERSION, '<')) {
+            // 1.1.0：Agent 化——care（客户维护）/acquisition（寻客）两角色幂等补种。
+            // Agent 模块未安装时 Seeder 内部 ObjectManager 取角色失败静默跳过。
+            (new CareRoleSeeder())->ensure();
+            (new AcquisitionRoleSeeder())->ensure();
+        }
     }
 
     private function ensureLeadColumns(): void

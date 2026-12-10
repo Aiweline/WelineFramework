@@ -9,9 +9,85 @@
 ?>
 
 <w:config:group
+    code="ai_acquisition_agent"
+    label="智能体席位"
+    description="寻客/维护智能体的运行模式与角色。detached=浏览器 worker 端侧推理（浏览器须常开）；server=服务端网关代跑。"
+    sort="5"
+>
+    <w:config:field
+        key="ai_acquisition/agent/run_mode"
+        label="智能体运行模式"
+        description="detached：回合入队由浏览器 worker 认领执行（默认，需后台/客服浏览器常开）；server：服务端 AgentRuntime 同步跑回合。"
+        type="select"
+        value-type="string"
+        default="detached"
+        options="detached:浏览器 worker（detached）,server:服务端（server）"
+        validation="in_options"
+        scope="global,website"
+    />
+    <w:config:field
+        key="ai_acquisition/agent/care_role_code"
+        label="客户维护角色代码"
+        description="Care 编排使用的智能体角色代码（默认 care；由升级种子幂等播种）。"
+        type="text"
+        value-type="string"
+        default="care"
+        scope="global,website"
+        validation="max:64"
+    />
+</w:config:group>
+
+<w:config:group
+    code="ai_acquisition_care"
+    label="AI 客户维护（Care）"
+    description="入站消息（邮件/客服）触发 care 智能体回复的开关与频控。数据源为智能体会话账本。"
+    sort="8"
+>
+    <w:config:field
+        key="ai_acquisition/care/enabled"
+        label="启用 AI 客户维护"
+        description="开启后，命中线索的入站消息（邮件来信/客服访客消息）将交给 care 智能体编排回复；需线索勾选「AI 自动回复」。"
+        type="switch"
+        value-type="bool"
+        default="0"
+        scope="global,website"
+    />
+    <w:config:field
+        key="ai_acquisition/care/cooldown_days"
+        label="回复冷却天数"
+        description="同一线索 care 智能体最近一次回复后，隔多少天才允许再次自动回复。0 表示不冷却。"
+        type="number"
+        value-type="int"
+        default="0"
+        scope="global,website"
+        validation="min:0|max:365"
+    />
+    <w:config:field
+        key="ai_acquisition/care/daily_limit"
+        label="每日 AI 回复上限"
+        description="全部线索合计当日 AI 回复数上限，防止超发。"
+        type="number"
+        value-type="int"
+        default="50"
+        scope="global,website"
+        validation="min:1|max:10000"
+    />
+    <w:config:field
+        key="ai_acquisition/care/max_rounds"
+        label="单线索 AI 回复轮数上限"
+        description="同一线索 AI 回复达到该轮数仍未成交时，停止自动回复（转人工）。"
+        type="number"
+        value-type="int"
+        default="3"
+        scope="global,website"
+        validation="min:1|max:50"
+    />
+</w:config:group>
+
+<w:config:group
     code="ai_acquisition_auto_reply"
-    label="AI 自动回复"
-    description="AI 自动回复的开关与频控。关闭开关即停发所有 AI 邮件。"
+    label="AI 自动回复（旧链路）"
+    description="旧 AutoReplyEngine 的开关与频控——已废弃，Care 编排器接管后此组不再生效。"
     sort="10"
 >
     <w:config:field

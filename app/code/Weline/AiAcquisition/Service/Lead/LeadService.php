@@ -131,8 +131,29 @@ final class LeadService
             $lead[Lead::schema_fields_ID] = $leadId;
         }
         $this->syncCustomer($lead);
+        $this->dispatchLeadCreated($lead);
 
         return ['lead' => $lead, 'created' => true];
+    }
+
+    /**
+     * 新线索落库后派发 lead_created：Care 编排器预建会话（不即发信）。
+     * dispatch 失败不影响入库结果。
+     */
+    private function dispatchLeadCreated(array $lead): void
+    {
+        try {
+            ObjectManager::getInstance(\Weline\Framework\Event\EventsManager::class)
+                ->dispatch('Weline_AiAcquisition::lead_created', [
+                    'lead_id' => (int)($lead[Lead::schema_fields_ID] ?? 0),
+                    'email' => (string)($lead[Lead::schema_fields_EMAIL] ?? ''),
+                    'status' => (string)($lead[Lead::schema_fields_STATUS] ?? ''),
+                    'lead_type' => (string)($lead[Lead::schema_fields_LEAD_TYPE] ?? ''),
+                    'ai_score' => (float)($lead[Lead::schema_fields_AI_SCORE] ?? 0),
+                ]);
+        } catch (\Throwable) {
+            // 事件失败不阻断入库
+        }
     }
 
     /**
