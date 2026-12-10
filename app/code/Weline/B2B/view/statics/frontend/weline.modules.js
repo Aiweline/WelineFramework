@@ -9,7 +9,7 @@ Object.assign(window.WelineModulesConfig.modules, {
         // checkout-tob is owned by b2bCheckoutTob; do not double-fetch it here.
         // Mini-cart boot loads b2bSellingMode only; checkout pages load b2bCheckoutTob.
         paths: [
-            'Weline_B2B::js/selling-mode.js?v=20261014-extras-boot-preserve1'
+            'Weline_B2B::js/selling-mode.js?v=20261210-tiers-hydrate1'
         ],
         globalVar: 'WelineB2BSellingMode',
         description: 'B2B ToC/ToB selling mode + mini-cart/cart dual-type injection'

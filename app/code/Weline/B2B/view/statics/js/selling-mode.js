@@ -179,6 +179,9 @@
         syncButtons(mode, root);
         syncQty(mode, root);
         syncRetailOnlyHints(mode);
+        if (mode === 'tob') {
+            hydrateQtyTiers();
+        }
         // Adapter from Cart-owned Event uses emit:false to avoid preferCache race.
         if (opts.emit === false) {
             return;
@@ -436,6 +439,120 @@
             }
             pollTimers.delete(root);
         }
+    }
+
+    /* ── PDP 阶梯价水合：guest SSR 只出空壳；登录客切 tob 后按会话走
+       tiers.resolve 补价。行 DOM 克隆 SSR <template> 模具——主题皮肤零冲刷。 ── */
+    function minorToUnit(minor) {
+        return (Number(minor || 0) / 100).toFixed(2);
+    }
+
+    function fillTierRow(row, qty, amount, retailMinor, cur) {
+        var saveUnit = Math.max(0, Number(retailMinor || 0) - amount);
+        var saveTotal = saveUnit > 0 ? saveUnit * qty : 0;
+        row.setAttribute('data-qty', String(qty));
+        row.setAttribute('data-amount-minor', String(amount));
+        row.setAttribute('data-unit-save-minor', String(saveUnit));
+        row.setAttribute('data-total-save-minor', String(saveTotal));
+        var replace = function (node) {
+            if (node.nodeType === 3) {
+                var text = String(node.nodeValue || '');
+                if (text.indexOf('%') === -1) { return; }
+                node.nodeValue = text
+                    .split('%QTY%').join(String(qty))
+                    .split('%CUR%').join(cur)
+                    .split('%UNIT%').join(minorToUnit(amount))
+                    .split('%SAVE%').join(minorToUnit(saveUnit))
+                    .split('%TOTAL%').join(minorToUnit(saveTotal));
+                return;
+            }
+            if (node.nodeType === 1) {
+                Array.prototype.slice.call(node.childNodes || []).forEach(replace);
+            }
+        };
+        Array.prototype.slice.call(row.childNodes || []).forEach(replace);
+        var delta = row.querySelector('.b2b-qty-tiers__delta');
+        var save = row.querySelector('.b2b-qty-tiers__save');
+        if (saveUnit <= 0) {
+            row.classList.remove('is-drop');
+            row.classList.remove('is-save');
+            if (delta) { delta.hidden = true; }
+            if (save) { save.hidden = true; }
+        }
+    }
+
+    function hydrateQtyTiers() {
+        if (!global.Weline || !global.Weline.Api || typeof global.Weline.Api.resource !== 'function') {
+            return Promise.resolve(false);
+        }
+        var api = global.Weline.Api.resource('b2b');
+        if (!api || typeof api['tiers.resolve'] !== 'function') {
+            return Promise.resolve(false);
+        }
+        var hosts = document.querySelectorAll('[data-b2b-qty-tiers][data-sku]');
+        if (!hosts.length) {
+            return Promise.resolve(false);
+        }
+        var jobs = [];
+        Array.prototype.slice.call(hosts).forEach(function (host) {
+            if (String(host.getAttribute('data-b2b-qty-hydrated') || '') === '1') { return; }
+            var list = host.querySelector('[data-b2b-qty-tiers-list]');
+            var mold = host.querySelector('li[data-b2b-qty-tier-row-template]');
+            if (!list || !mold) { return; }
+            /* SSR 已有行（非空梯场景）直接标记，不重复水合；
+               模具行本身 hidden 且 data-qty 为空，不计入。 */
+            if (list.querySelector('li[data-qty]:not([data-b2b-qty-tier-row-template])')) {
+                host.setAttribute('data-b2b-qty-hydrated', '1');
+                return;
+            }
+            var params = {
+                website_id: Number(host.getAttribute('data-website-id') || 0),
+                sku: String(host.getAttribute('data-sku') || ''),
+                retail_amount_minor: Number(host.getAttribute('data-retail-minor') || 0)
+            };
+            var retailMinor = params.retail_amount_minor;
+            var cur = String(host.getAttribute('data-currency-symbol') || '');
+            jobs.push(api['tiers.resolve'](params, { silent: true }).then(function (result) {
+                host.setAttribute('data-b2b-qty-hydrated', '1');
+                if (!result || result.ok === false || !Array.isArray(result.rows) || !result.rows.length) {
+                    return false;
+                }
+                var amounts = [];
+                result.rows.forEach(function (r) {
+                    if (amounts.indexOf(Number(r.amount_minor)) === -1) {
+                        amounts.push(Number(r.amount_minor));
+                    }
+                });
+                var moldHtml = mold.cloneNode(true);
+                list.innerHTML = '';
+                result.rows.forEach(function (r) {
+                    var row = moldHtml.cloneNode(true);
+                    row.removeAttribute('data-b2b-qty-tier-row-template');
+                    row.hidden = false;
+                    fillTierRow(row, Number(r.qty), Number(r.amount_minor), retailMinor, cur);
+                    list.appendChild(row);
+                });
+                /* 模具本体回填（SSR 结构的完整性）——hidden 保持，不参与视觉 */
+                list.appendChild(moldHtml);
+                list.hidden = false;
+                var ladder = amounts.length > 1 ? '1' : '0';
+                list.setAttribute('data-b2b-qty-ladder', ladder);
+                host.setAttribute('data-b2b-qty-ladder', ladder);
+                list.classList.toggle('is-ladder', ladder === '1');
+                list.classList.toggle('is-flat', ladder !== '1');
+                var hint = host.querySelector('[data-b2b-qty-tiers-empty-hint]');
+                if (hint) { hint.hidden = true; }
+                return true;
+            }).catch(function () {
+                return false;
+            }));
+        });
+        if (!jobs.length) {
+            return Promise.resolve(false);
+        }
+        return Promise.all(jobs).then(function (outcomes) {
+            return outcomes.indexOf(true) !== -1;
+        });
     }
 
     function fetchMembershipStatus(root) {

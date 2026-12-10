@@ -34,6 +34,7 @@ class B2BQueryProvider implements QueryProviderInterface
     {
         return match ($operation) {
             'resolve' => $this->resolve($params),
+            'tiers.resolve' => $this->tiersResolve($params),
             'membership.submit' => $this->submitMembership($params),
             'membership.status' => $this->membershipStatus($params),
             'hang.paymentContext' => $this->hangPaymentContext($params),
@@ -100,6 +101,102 @@ class B2BQueryProvider implements QueryProviderInterface
                 'success' => false,
                 'ok' => false,
                 'error' => 'b2b_candidate_request_invalid',
+                'message' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * PDP 阶梯价水合（guest SSR 后客户端补价）：会话客专属，按 MOQ 网格逐点
+     * 走生产 B2BPriceCandidateInterface 引擎；零售身份/无档返回空 rows。
+     * 绝不信任客户端 customer_id——身份只取会话。
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private function tiersResolve(array $params): array
+    {
+        try {
+            $customerId = $this->currentCustomerId();
+            if ($customerId === null || $customerId <= 0) {
+                return [
+                    'success' => true,
+                    'ok' => true,
+                    'rows' => [],
+                    'reason' => 'guest',
+                ];
+            }
+            $websiteId = max(0, (int)($params['website_id'] ?? 0));
+            $sku = trim((string)($params['sku'] ?? ''));
+            $retail = max(0, (int)($params['retail_amount_minor'] ?? 0));
+            if ($websiteId <= 0 || $sku === '') {
+                return [
+                    'success' => false,
+                    'ok' => false,
+                    'error' => 'b2b_tiers_request_invalid',
+                    'message' => (string)__('阶梯价请求缺少网站或 SKU'),
+                ];
+            }
+
+            $moq = \Weline\B2B\Service\SellingModePolicy::DEFAULT_MOQ;
+            $step = \Weline\B2B\Service\SellingModePolicy::DEFAULT_QTY_STEP;
+            try {
+                /** @var \Weline\B2B\Service\SellingModePolicy $policy */
+                $policy = ObjectManager::getInstance(\Weline\B2B\Service\SellingModePolicy::class);
+                $moq = max(1, (int)$policy->defaultMoq());
+                $step = max(1, (int)$policy->defaultQtyStep());
+            } catch (\Throwable) {
+            }
+            $qtyPoints = array_values(array_unique(array_filter([
+                $moq,
+                $moq + $step,
+                $moq + ($step * 2),
+                $moq + ($step * 5),
+            ], static fn(int $q): bool => $q >= $moq)));
+            sort($qtyPoints, SORT_NUMERIC);
+
+            /** @var \Weline\B2B\Api\B2BPriceCandidateInterface $engine */
+            $engine = ObjectManager::getInstance(\Weline\B2B\Api\B2BPriceCandidateInterface::class);
+            $rows = [];
+            foreach ($qtyPoints as $qty) {
+                try {
+                    $result = $engine->resolve([
+                        'customer_id' => (string)$customerId,
+                        'website_id' => $websiteId,
+                        'sku' => $sku,
+                        'qty' => $qty,
+                        'retail_amount_minor' => $retail,
+                        'product_flags' => [],
+                        'selling_mode_tob' => true,
+                    ]);
+                } catch (\Throwable) {
+                    continue;
+                }
+                if (($result['ok'] ?? false) !== true) {
+                    continue;
+                }
+                $amount = (int)($result['amount_minor'] ?? -1);
+                if ($amount < 0) {
+                    continue;
+                }
+                $rows[] = [
+                    'qty' => $qty,
+                    'amount_minor' => $amount,
+                ];
+            }
+
+            return [
+                'success' => true,
+                'ok' => true,
+                'rows' => $rows,
+                'moq' => $moq,
+                'step' => $step,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'ok' => false,
+                'error' => 'b2b_tiers_resolve_failed',
                 'message' => $e->getMessage(),
             ];
         }
@@ -740,6 +837,21 @@ class B2BQueryProvider implements QueryProviderInterface
                     ],
                     'returns' => ['type' => 'array'],
                     'summary' => 'Resolve B2B price candidate for customer/sku',
+                ],
+                [
+                    'name' => 'tiers.resolve',
+                    'frontend' => true,
+                    'auth' => 'any',
+                    'mode' => 'read',
+                    'graph' => false,
+                    'cost' => 3,
+                    'params' => [
+                        'website_id' => ['type' => 'int', 'required' => true, 'min' => 0],
+                        'sku' => ['type' => 'string', 'required' => true, 'max_length' => 128],
+                        'retail_amount_minor' => ['type' => 'int', 'required' => false, 'min' => 0],
+                    ],
+                    'returns' => ['type' => 'array'],
+                    'summary' => 'PDP qty-tier hydration; session customer only, never client customer_id',
                 ],
                 [
                     'name' => 'membership.submit',

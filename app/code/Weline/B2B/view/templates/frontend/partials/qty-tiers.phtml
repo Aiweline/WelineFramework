@@ -81,6 +81,10 @@ $tiers = [];
      data-testid="b2b-qty-tiers"
      data-b2b-qty-tiers="1"
      data-b2b-qty-ladder="0"
+     data-sku="<?= $escape($sku) ?>"
+     data-website-id="<?= (int)$websiteId ?>"
+     data-retail-minor="<?= (int)$catalogMinor ?>"
+     data-currency-symbol="<?= $escape($currency) ?>"
      role="region"
      aria-label="@lang('批发起订与阶梯价')"
      <?= $tiersHidden ? 'hidden' : '' ?>>
@@ -96,6 +100,7 @@ $tiers = [];
         }
         ?>
         <ul class="b2b-qty-tiers__list<?= $hasLadder ? ' is-ladder' : ' is-flat' ?>"
+            data-b2b-qty-tiers-list="1"
             data-testid="b2b-qty-tiers-list"
             data-b2b-qty-ladder="<?= $hasLadder ? '1' : '0' ?>">
             <?php foreach ($tiers as $tier): ?>
@@ -130,7 +135,34 @@ $tiers = [];
             <?php endforeach; ?>
         </ul>
     <?php else: ?>
-        <p class="b2b-qty-tiers__hint">
+        <?php /* 空梯仍出容器（hidden）：客户端水合直接填充，不需重建主题类名。
+                 首行作模具：客户端 tiers.resolve 水合克隆（%QTY%/%CUR%/%UNIT%/%SAVE%/%TOTAL%
+                 token 由 JS 替换）——模具与 SSR 行同构编译进主题皮肤，水合行不掉皮肤。
+                 不用 <template> 标签：模板引擎把它当 include 指令解析（500 实证）。 */ ?>
+        <ul class="b2b-qty-tiers__list"
+            data-b2b-qty-tiers-list="1"
+            data-testid="b2b-qty-tiers-list"
+            data-b2b-qty-ladder="0"
+            hidden>
+            <li class="b2b-qty-tiers__item is-drop is-save"
+                data-b2b-qty-tier-row-template
+                data-qty=""
+                data-amount-minor=""
+                data-unit-save-minor=""
+                data-total-save-minor=""
+                hidden>
+                <span class="b2b-qty-tiers__price">
+                    <lang args="['%QTY%', '%CUR%', '%UNIT%']">%{1} 件 %{2} %{3}/件</lang>
+                </span>
+                <span class="b2b-qty-tiers__delta" data-testid="b2b-qty-tiers-drop">
+                    <lang args="['%CUR%', '%SAVE%']">每件低 %{1} %{2}</lang>
+                </span>
+                <span class="b2b-qty-tiers__save" data-testid="b2b-qty-tiers-save">
+                    <lang args="['%CUR%', '%TOTAL%']">省 %{1} %{2}</lang>
+                </span>
+            </li>
+        </ul>
+        <p class="b2b-qty-tiers__hint" data-b2b-qty-tiers-empty-hint>
             <lang>批发价按数量档与会员等级计价；当前无适用档位时显示站内参考价。</lang>
         </p>
     <?php endif; ?>

@@ -303,7 +303,13 @@ private function assert_B2BStorefrontThemeUi_testKeyTemplatesContainThemeMarkers
     self::assertStringContainsString("handoff === 'toc' || handoff === 'tob'", $jsContent);
     $modules = self::bp_B2BStorefrontThemeUi('app/code/Weline/B2B/view/statics/frontend/weline.modules.js');
     $modulesContent = (string) file_get_contents($modules);
-    self::assertStringContainsString('selling-mode.js?v=20261014-extras-boot-preserve1', $modulesContent);
+    self::assertStringContainsString('selling-mode.js?v=20261210-tiers-hydrate1', $modulesContent);
+    // qty-tiers client hydration contract (guest SSR emits empty mold; tob switch hydrates rows):
+    self::assertStringContainsString('function hydrateQtyTiers', $jsContent);
+    self::assertStringContainsString("api['tiers.resolve']", $jsContent);
+    self::assertStringContainsString('data-b2b-qty-tier-row-template', $jsContent);
+    self::assertStringContainsString('data-b2b-qty-tiers-list', $jsContent);
+    self::assertStringContainsString('data-b2b-qty-hydrated', $jsContent);
     self::assertStringContainsString('function primaryCookieName', $jsContent);
     self::assertStringContainsString('function readCookieNames', $jsContent);
     self::assertStringContainsString('One preference → one jar entry', $jsContent);
@@ -648,6 +654,22 @@ private function assert_B2BStorefrontThemeUi_testKeyTemplatesContainThemeMarkers
     self::assertStringContainsString("'CNY', 'RMB' => '¥'", $qtyTiersContent);
     self::assertStringContainsString('data-unit-save-minor', $qtyTiersContent);
     self::assertStringContainsString('起订 %{1} · 步进 %{2}', $qtyTiersContent);
+    // 客户端水合契约：host 数据属性 + 模具行 + list 标记（selling-mode.js hydrateQtyTiers 依赖）。
+    // 不用 <template> 标签：模板引擎把它当 include 指令解析（500 实证）。
+    self::assertStringContainsString('data-b2b-qty-tiers-list="1"', $qtyTiersContent);
+    self::assertStringContainsString('data-b2b-qty-tier-row-template', $qtyTiersContent);
+    self::assertStringContainsString('%QTY%', $qtyTiersContent);
+    self::assertStringContainsString('%UNIT%', $qtyTiersContent);
+    self::assertStringContainsString('data-retail-minor', $qtyTiersContent);
+    self::assertStringContainsString('data-website-id', $qtyTiersContent);
+    self::assertStringContainsString('data-currency-symbol', $qtyTiersContent);
+    self::assertStringNotContainsString('<template', $qtyTiersContent);
+    // tiers.resolve 服务端动作必须只取会话客户（绝不信任客户端 customer_id）。
+    $queryProvider = self::bp_B2BStorefrontThemeUi('app/code/Weline/B2B/extends/module/Weline_Framework/Query/B2BQueryProvider.php');
+    $queryProviderContent = (string) file_get_contents($queryProvider);
+    self::assertStringContainsString("'tiers.resolve'", $queryProviderContent);
+    self::assertStringContainsString('function tiersResolve', $queryProviderContent);
+    self::assertStringContainsString('currentCustomerId', $queryProviderContent);
     $qtyTiersCss = (string) file_get_contents(self::bp_B2BStorefrontThemeUi('app/code/Weline/B2B/view/statics/css/b2b-storefront.css'));
     self::assertStringContainsString('.b2b-qty-tiers__list.is-ladder', $qtyTiersCss);
     self::assertStringContainsString('.b2b-qty-tiers__save', $qtyTiersCss);
@@ -1027,7 +1049,9 @@ private function assert_QtyTiersSsrVisibility_testQtyTiersDoesNotEarlyReturnOnNo
     self::assertStringContainsString('hidden', $src);
     // Must not blank-return solely because cookie is not tob.
     self::assertStringNotContainsString("if (\$mode !== 'tob') {\n    return;\n}", $src);
-    self::assertStringContainsString("\$mode !== 'tob'", $src);
+    // Guest-SSR 模型（2026-12）：模板永不按 cookie/mode 提前 return，行恒空、客户端水合填充。
+    self::assertStringNotContainsString('$mode', $src);
+    self::assertStringContainsString('Always emit DOM', $src);
 }
 
 private function assert_QtyTiersSsrVisibility_testSellingModeJsTogglesQtyTiersHidden(): void
