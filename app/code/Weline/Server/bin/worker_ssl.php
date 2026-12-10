@@ -6558,6 +6558,82 @@ while (true) {
                 . 'MB used (' . \round($currentMemory / 1024 / 1024, 1) . 'MB allocated)'
             );
         }
+
+        // BUG-254：opcache SHM 棘轮饱和退役。wasted 在 CLI 持久 worker 永不回收
+        // （opcache_reset 实证只入队 schedule、restart 永不到达），SHM 又不计入
+        // memory_get_usage——堆水位闸全程无感，袋重写风暴可把段填死而 worker 永远
+        // 不退役，i18n 准入地板合法拒载后全语种译文静默降级。free+wasted 双低双高
+        // 同时成立才判死（见 WorkerOpcacheShmGuard 头注）。套用与堆压力完全相同的
+        // 退役通道：意向终生置位→master 滚动裁决→IPC 失联自排水，忙态豁免与时间
+        // 安全阀语义一致；SHM 无 compact 可试，busy 时只延期不做任何回收尝试。
+        if (!$memoryGateFrozen) {
+            $shmGuard = \Weline\Server\Service\WorkerOpcacheShmGuard::evaluate();
+            if ($shmGuard['pressure']) {
+                $shmDrainBusy = wlsWorkerHasPendingRequestWork(
+                    $activeRequests,
+                    $requestBuffers,
+                    $writeBuffers,
+                    null,
+                ) || $activeFibers !== [];
+                $shmDrainAllowed = !$shmDrainBusy;
+                if (!$shmDrainAllowed) {
+                    if ($pendingMemoryDrainSince <= 0.0) {
+                        $pendingMemoryDrainSince = $now;
+                    }
+                    if (($now - $pendingMemoryDrainSince) >= (float)($memoryRecyclePolicy['recycle_defer_max_sec'] ?? 20.0)) {
+                        // 时间安全阀：SHM 棘轮只会恶化不会自愈，忙太久也必须回收。
+                        $shmDrainAllowed = true;
+                    } else {
+                        WlsLogger::warning_(
+                            'SSL Worker opcache SHM pressure deferred (busy)'
+                            . ', free=' . \round($shmGuard['free'] / 1048576, 1) . 'MB'
+                            . ', wasted=' . \round($shmGuard['wasted'] / 1048576, 1) . 'MB'
+                            . ', deferred_sec=' . \round($now - $pendingMemoryDrainSince, 1)
+                        );
+                    }
+                }
+                if ($shmDrainAllowed) {
+                    $pendingMemoryDrainSince = 0.0;
+                    $shmFreeMb = \round($shmGuard['free'] / 1048576, 1);
+                    $shmWastedMb = \round($shmGuard['wasted'] / 1048576, 1);
+                    $shmUsedMb = \round($shmGuard['used'] / 1048576, 1);
+                    WlsLogger::warning_(
+                        "SSL Worker opcache SHM saturated: free={$shmFreeMb}MB wasted={$shmWastedMb}MB used={$shmUsedMb}MB"
+                        . ', request Master planned recycle (ratchet unrecoverable in-process)'
+                    );
+                    $plannedExitReason = 'shm_pressure_restart'
+                        . ":worker={$workerId}"
+                        . ",shm_free={$shmFreeMb}MB"
+                        . ",shm_wasted={$shmWastedMb}MB"
+                        . ",shm_used={$shmUsedMb}MB"
+                        . ",requests={$requestCount}";
+                    $memoryRecycleIntentReason = $plannedExitReason;
+                    $GLOBALS['wlsWorkerRecycleIntentReason'] = $plannedExitReason;
+                    $wlsWorkerGracefulExitReason = $plannedExitReason;
+                    \Weline\Server\Service\WorkerResponseMemoryGuard::noteRetirementIntent();
+                    if ($ipcClient && $ipcClient->isConnected()) {
+                        @$ipcClient->send(\Weline\Server\IPC\ControlMessage::exitReason($plannedExitReason, 0));
+                        if ($plannedRecycleAwaitMasterUntil <= 0.0) {
+                            $plannedRecycleAwaitMasterUntil = \hrtime(true) / 1_000_000_000
+                                + (float)($memoryRecyclePolicy['await_master_sec'] ?? 30.0);
+                        }
+                    } else {
+                        $shouldExit = true;
+                        $ipcDraining = true;
+                        $drainStartTime = \hrtime(true) / 1_000_000_000;
+                        $maxDrainTime = \min(
+                            $maxDrainTime,
+                            (int)\max(1.0, (float)($memoryRecyclePolicy['self_drain_sec'] ?? 30.0))
+                        );
+                        if ($socket && \is_resource($socket)) {
+                            @\fclose($socket);
+                            $socket = null;
+                            \Weline\Server\Service\Runtime\WorkerReadinessState::markListenerClosed();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // 内存压力 DRAIN：监听已关（见 TYPE_DRAIN 分支），在途归零或等待上限到达后才起排水时钟。

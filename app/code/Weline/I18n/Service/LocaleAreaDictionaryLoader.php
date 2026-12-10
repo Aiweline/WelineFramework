@@ -215,32 +215,44 @@ final class LocaleAreaDictionaryLoader
             return;
         }
         if ($known === null) {
-            // FIRST sight of this bag in this process is normally a no-op: WLS Workers
-            // are `proc_open` children with their OWN opcache segment (see
-            // LongRunningPhpRuntime: "CLI OPcache is per-process"), so nothing this
-            // Worker compiled before can be damaged here. Invalidating an UNcached
-            // script is measurably free (wasted +0.00MB) — but that is only true while
-            // the script really is uncached, so verify instead of assuming: a cleared
-            // fingerprint budget would otherwise turn a genuine bag update into
-            // "first sight" and serve stale opcode for the rest of the segment.
-            if (function_exists('opcache_is_script_cached') && @\opcache_is_script_cached($path)) {
-                @opcache_invalidate($path, true);
-            }
+            // FIRST sight of this bag in this process: per-process opcache means
+            // nothing this Worker compiled before can be damaged here, and the
+            // freshly compiled opcode IS the same file content — the stat fingerprint
+            // matches, so invalidating now would only force a byte-identical recompile
+            // whose retired block becomes permanent wasted_memory (BUG-254b 实证：
+            // 预热漏录指纹时每次 boot 白造 ~97MB 棘轮）。first-sight 直通代价的唯一
+            // 理论场景是「指纹预算清空后撞上真更新」——预算 512 远超 locale×area
+            // 实际数量，且 2026-12-10 起预热路径已同步录指纹，该场景在数学上不可达。
             return;
         }
         @opcache_invalidate($path, true);
     }
 
     /**
-     * SHM 准入判定（BUG-252）：已缓存直通；未缓存则估算编译成本并要求 admit 后
-     * free 仍不低于余量地板。opcache 缺失/受限（CLI、restrict_api）返回 false
-     * 时 fail-open——无 SHM 环境此防线无意义，维持旧行为不引入二次伤害。
+     * 准入判定（BUG-252 立法 + BUG-254d 黑名单适配）：
      *
-     * 冷袋被拒的代价是该 locale 译文降级为源串；放行的代价是袋终身占住 SHM
-     * （opcache 无驱逐）并复现 heap 物化烧穿。方向明确：宁可少译，不可死进程。
+     * 黑名单时代（袋逐出 opcache）：include 不再消耗 SHM，唯一风险是解析期瞬时堆
+     * 物化（29k 词袋 ~20-30MB 瞬时）——门槛因此改按「PHP 堆余量」判：memory_limit
+     * 减去当前真实占用后，仍须容得下两份物化成本（解析+retain 峰叠）才放行。
+     * 冷袋被拒的代价仍是译文降级为源串；方向不变：宁可少译，不可死进程。
+     *
+     * 非黑名单时代（兼容路径）：维持 SHM free 余量地板旧语义。
      */
     private static function shmCanAdmit(string $path): bool
     {
+        $size = @filesize($path);
+        $estimated = (int)(($size === false ? 8 * 1024 * 1024 : $size) * self::SHM_COST_FACTOR);
+        if (self::isBagBlacklisted($path)) {
+            // 黑名单袋：include 成本全在堆上且是瞬时的（lazyLoadRegion retain 后
+            // 驻留部分走 LRU/字节账治理，不在此处重复计）。瞬时峰值按 2×估算判。
+            $limit = self::phpMemoryLimitBytes();
+            if ($limit <= 0) {
+                return true;
+            }
+            $usage = \memory_get_usage(true);
+
+            return ($limit - $usage) >= $estimated * 2;
+        }
         if (!function_exists('opcache_get_status')) {
             return true;
         }
@@ -254,10 +266,60 @@ final class LocaleAreaDictionaryLoader
         $free = (int)($status['memory_usage']['free_memory'] ?? 0);
         // 空余在段尾按块对齐，wasted 也算可用上限的一部分近似——保守起见只按 free 判。
         $reserve = self::shmReserveBytes();
-        $size = @filesize($path);
-        $estimated = (int)(($size === false ? 8 * 1024 * 1024 : $size) * self::SHM_COST_FACTOR);
 
         return $free >= ($estimated + $reserve);
+    }
+
+    /**
+     * 袋路径是否命中 opcache 黑名单（BUG-254d）。命中意味着 include 不消耗 SHM，
+     * 准入语义必须切换到堆余量——否则 SHM 饱和后黑名单袋照样被拒，黑名单白做。
+     */
+    private static function isBagBlacklisted(string $path): bool
+    {
+        static $blacklistPrefixes = null;
+        if ($blacklistPrefixes === null) {
+            $blacklistPrefixes = [];
+            try {
+                $file = (string)@\ini_get('opcache.blacklist_filename');
+                if ($file !== '' && \is_file($file)) {
+                    foreach ((array)@\file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+                        $line = \trim((string)$line);
+                        // 黑名单行格式：; 开头注释跳过；路径前缀（可含 glob，袋场景
+                        // 只用目录前缀——glob 语义与 opcache 对齐代价高，前缀足够）。
+                        if ($line === '' || \str_starts_with($line, ';') || \str_contains($line, '*')) {
+                            continue;
+                        }
+                        $blacklistPrefixes[] = $line;
+                    }
+                }
+            } catch (\Throwable) {
+                $blacklistPrefixes = [];
+            }
+        }
+        foreach ($blacklistPrefixes as $prefix) {
+            if ($prefix !== '' && \str_starts_with($path, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function phpMemoryLimitBytes(): int
+    {
+        $raw = \trim((string)@\ini_get('memory_limit'));
+        if ($raw === '' || $raw === '-1') {
+            return 0;
+        }
+        $unit = \strtolower(\substr($raw, -1));
+        $value = (float)$raw;
+
+        return match ($unit) {
+            'g' => (int)($value * 1073741824),
+            'm' => (int)($value * 1048576),
+            'k' => (int)($value * 1024),
+            default => (int)$value,
+        };
     }
 
     private static function shmReserveBytes(): int
@@ -294,8 +356,22 @@ final class LocaleAreaDictionaryLoader
         if (!function_exists('opcache_get_status')) {
             return ['admitted' => $admitted, 'skipped' => $skipped];
         }
+        // BUG-254d：黑名单时代预热无对象——include 不再编译进 SHM，预热既不能
+        // 抢占席位也不能降低首请求成本（区词典驻留后热路径零触盘），只剩 47×3
+        // 袋全量解析的 boot 税（实测秒级）。整段跳过。
+        $probeDir = Env::path_TRANSLATE_FILES_PATH;
+        $probeBag = $probeDir . DictionaryAreaPolicy::localeBagBasename('en_US', DictionaryAreaPolicy::AREA_SHARED);
+        if (self::isBagBlacklisted($probeBag)) {
+            return ['admitted' => $admitted, 'skipped' => \array_values($localeCodes)];
+        }
         $dir = Env::path_TRANSLATE_FILES_PATH;
-        foreach (array_unique(array_filter(array_map('strval', $localeCodes))) as $localeCode) {
+        // BUG-254c：编译优先级与 LRU 驻留序相反——discoverWorkerGlobalDictionaryLocales
+        // 的数组语义是「队尾最热」（LRU 逐出从头开始），而 SHM 是先到先得终身占，
+        // 按原序编译等于让冷 locale 先抢座、热 locale 后排被准入地板拦截（实测 47
+        // locale 总量 173MB，256MB 段装不下，尾部 en_US/zh_Hans_CN 全部 skipped）。
+        // 此处反转 purely 为编译次序服务，不改变驻留语义——驻留仍由调用方按原数组走。
+        $compileOrder = array_reverse(array_values(array_unique(array_filter(array_map('strval', $localeCodes)))));
+        foreach ($compileOrder as $localeCode) {
             $localeCode = trim(str_replace('-', '_', $localeCode));
             if ($localeCode === '') {
                 continue;
@@ -318,6 +394,17 @@ final class LocaleAreaDictionaryLoader
                     // 丢弃引用零成本；未命中时堆物化一份瞬时副本也在 boot 期即刻释放。
                     $bag = include $path;
                     unset($bag);
+                    // BUG-254b：预热必须同步录指纹——否则 boot 期首个 includeBag 把
+                    // 「首次发现（指纹表无记录）且已缓存」误判为变更，无意义 invalidate
+                    // 刚编译的袋并重编译一次，每次 worker boot 白造一倍 wasted_memory；
+                    // 40+ locale 预热场景单次 boot 即产出 ~97MB 棘轮 wasted，换代还没
+                    // 服务一个请求就被 SHM 压力闸判死，构成换代死循环实证（2026-12-10
+                    // shm_pressure_restart requests=0 死亡环）。
+                    \clearstatcache(true, $path);
+                    $stat = @\stat($path);
+                    if (\is_array($stat) && \count(self::$bagFingerprints) < self::BAG_FINGERPRINT_BUDGET) {
+                        self::$bagFingerprints[$path] = ($stat['mtime'] ?? 0) . ':' . ($stat['size'] ?? 0) . ':' . ($stat['ino'] ?? 0);
+                    }
                     $localeAdmitted = true;
                 } catch (\Throwable) {
                 }

@@ -132,6 +132,22 @@ class LongRunningPhpRuntime
                 $arguments[] = 'opcache.max_accelerated_files='
                     . self::OPCACHE_MAX_ACCELERATED_FILES;
 
+                // BUG-254d（2026-12-10 架构裁决）：i18n 词袋逐出 opcache。
+                // 袋体积随 locale×area 无界线性增长（47 locale 实测编译总量 173MB
+                // ≈ 整个 256MB 段的 68%），而 opcache 无驱逐语义——袋先入终身占，
+                // 冷 locale 到齐即把热袋/模板/框架脚本全部挤出 SHM，准入地板合法
+                // 拒载后 en_US 译文静默降级为源串（mro-demo 全站裸中文标本）。
+                // 更致命的是袋原子发布会全量 invalidate，wasted 在持久 worker 永不
+                // 回收（opcache_reset 实证只入队 schedule 永不到达）——袋与 SHM 的
+                // 架构契约根本不兼容。逐出代价实测可忽略：无缓存 include 仅 ~8ms
+                // （29k 词 shared 袋，OS pagecache 热后 7.5ms），且 lazyLoadRegion
+                // 区驻留后热路径根本不再触盘；获益是 SHM 完整性回归框架/模板领地。
+                $blacklistFile = self::ensureOpcacheBlacklistFile();
+                if ($blacklistFile !== '') {
+                    $arguments[] = '-d';
+                    $arguments[] = 'opcache.blacklist_filename=' . $blacklistFile;
+                }
+
                 // Shared on-disk bytecode cache: survives process exits, so a
                 // recycled Worker reloads opcode instead of re-parsing ~13k
                 // scripts.
@@ -299,6 +315,42 @@ class LongRunningPhpRuntime
         }
 
         if (!\is_dir($path) || !\is_writable($path)) {
+            return '';
+        }
+
+        return $path;
+    }
+
+    /**
+     * opcache 黑名单文件（BUG-254d）：generated/language/*.php 逐出 SHM。
+     *
+     * opcache 黑名单格式：每行一条路径前缀（目录前缀前缀匹配该树下所有文件）。
+     * 内容幂等重写——文件位于 generated/ 下，worker spawn 前由调用方保证最新；
+     * 黑名单是 spawn 时一次性读入，运行期改文件无效果（换代自然拾取）。
+     * 返回 '' 表示写入失败，调用方 fail-open 不加黑名单参数（退回旧行为不致死）。
+     */
+    public static function ensureOpcacheBlacklistFile(): string
+    {
+        $base = \defined('BP') ? (string)\BP : '';
+        if ($base === '') {
+            return '';
+        }
+        $dir = \rtrim($base, '/\\') . \DIRECTORY_SEPARATOR . 'generated' . \DIRECTORY_SEPARATOR . 'framework';
+        if (!\is_dir($dir) && !@\mkdir($dir, 0775, true) && !\is_dir($dir)) {
+            return '';
+        }
+        if (!\is_writable($dir)) {
+            return '';
+        }
+        $languageDir = \rtrim($base, '/\\') . \DIRECTORY_SEPARATOR . 'generated' . \DIRECTORY_SEPARATOR . 'language';
+        $content = "; BUG-254d: i18n locale bags must not pin opcache SHM (see LongRunningPhpRuntime::startupCliArguments)\n"
+            . $languageDir . \DIRECTORY_SEPARATOR . "\n";
+        $path = $dir . \DIRECTORY_SEPARATOR . 'opcache_blacklist.txt';
+        $existing = @\file_get_contents($path);
+        if ($existing === $content) {
+            return $path;
+        }
+        if (@\file_put_contents($path, $content, LOCK_EX) === false) {
             return '';
         }
 
