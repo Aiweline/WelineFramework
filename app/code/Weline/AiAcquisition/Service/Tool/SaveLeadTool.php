@@ -103,6 +103,11 @@ class SaveLeadTool implements ToolInterface
         }
 
         $payload['entry_channel'] = Lead::ENTRY_CHANNEL_AI_SELECT;
+        // 归属站点：模型不感知 website_id，由运行上下文（RunScope）注入；
+        // 调用方显式给值时以显式值为准。
+        if ((int)($payload['website_id'] ?? 0) <= 0 && \Weline\AiAcquisition\Service\Scan\RunScope::hasWebsite()) {
+            $payload['website_id'] = \Weline\AiAcquisition\Service\Scan\RunScope::websiteId();
+        }
 
         $score = $payload['ai_score'] ?? null;
         if ($score === null || $score === '' || !is_numeric($score)) {

@@ -22,6 +22,8 @@ final class AcquisitionRoleSeeder
         'acq.inspect_page',
         'acq.save_lead',
         'acq.list_existing',
+        // CN 出口搜索通道不稳定（Bing 本地化降级/站点封锁），寻客取证须保留真实浏览器后路
+        'browser.ego',
     ];
 
     public function ensure(): void
@@ -85,6 +87,7 @@ final class AcquisitionRoleSeeder
             . "1. acq.web_search 检索买家意向（关键词含行业+采购/求购/供应意图）\n"
             . "2. acq.inspect_page 对候选页面取证（联系人/邮箱/公司）\n"
             . "3. acq.save_lead 把证实线索入库；acq.list_existing 先排查避免重复\n"
+            . "4. 搜索/抓取通道异常时（结果与查询无关、403、超时），用 browser.ego 真实浏览器开搜索页/候选页取证\n"
             . "纪律：\n"
             . "- 空结果换关键词，绝不编造线索\n"
             . "- 每轮独立工具调用可并行发起\n"

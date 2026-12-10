@@ -14,8 +14,10 @@ class BingRssProvider implements SearchProviderInterface
 {
     public const SOURCE = 'bing';
 
-    /** RSS 输出端点，q 参数由调用方 rawurlencode */
-    private const ENDPOINT = 'https://www.bing.com/search?format=rss&q=';
+    /** RSS 输出端点，q 参数由调用方 rawurlencode。
+        ensearch=1 强制走英文索引：CN 出口 IP 会被 302 到 cn.bing.com，
+        不带 ensearch 时 RSS 结果整页降级成中文词典/门户内容，寻客检索拿不到英文买家。 */
+    private const ENDPOINT = 'https://cn.bing.com/search?format=rss&ensearch=1&mkt=en-US&q=';
 
     /** 单次请求超时（秒） */
     private const TIMEOUT = 8;
