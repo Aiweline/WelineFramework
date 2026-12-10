@@ -95,7 +95,18 @@ class LayoutScanner
                 $filePath = $file->getPathname();
                 $relativePath = str_replace($layoutsDir . DS, '', $filePath);
                 $relativePath = str_replace(DS, '/', $relativePath);
-                
+
+                // Skip dotfiles anywhere in the relative path: macOS AppleDouble
+                // companions (._foo.phtml), editor backups and hidden dirs are not
+                // layouts. SKIP_DOTS only hides `.`/`..` entries, not dot-prefixed
+                // names — a `._*` file yields an illegal layout option that breaks
+                // every bake touching the catalog.
+                foreach (explode('/', $relativePath) as $pathSegment) {
+                    if (str_starts_with($pathSegment, '.')) {
+                        continue 2;
+                    }
+                }
+
                 // 提取布局类型和选项
                 $pathParts = explode('/', $relativePath);
                 $fileName = basename($relativePath, '.phtml');
