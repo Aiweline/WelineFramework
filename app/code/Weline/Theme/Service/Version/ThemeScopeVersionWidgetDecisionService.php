@@ -194,6 +194,8 @@ final class ThemeScopeVersionWidgetDecisionService
                     ->setData(ThemeScopeVersionWidgetDecision::schema_fields_SOURCE_VERSION_ID, $sourceVersionId)
                     ->save();
 
+                $this->refreshFrozenHeadOmissions($themeVersionId);
+
                 return;
             }
 
@@ -205,6 +207,74 @@ final class ThemeScopeVersionWidgetDecisionService
             $model->save();
         } catch (\Throwable) {
             // Decision persistence must not break editor uninstall; bake still reads legacy source.
+        }
+
+        $this->refreshFrozenHeadOmissions($themeVersionId);
+    }
+
+    /**
+     * Bake reads omissions from the frozen revision head (`package_default_json`),
+     * but that head is written at draft creation — usually BEFORE any uninstall
+     * decision exists for the version. Without a refresh, an uninstall recorded
+     * later never reaches the frozen descriptor and the bake keeps merging the
+     * widget back in (the "immortal injection" hole, together with the merge-side
+     * strip). Re-capture omissions into the existing head rows in place; a missing
+     * head is left for captureCurrent to create.
+     */
+    private function refreshFrozenHeadOmissions(int $themeVersionId): void
+    {
+        try {
+            $revisionRows = (clone ObjectManager::getInstance(\Weline\Theme\Model\ThemeScopeVersionRevision::class))
+                ->clearQuery()->clearData()
+                ->where('theme_version_id', $themeVersionId)
+                ->select()->fetchArray();
+            if (!is_array($revisionRows) || $revisionRows === []) {
+                return;
+            }
+            $version = (clone ObjectManager::getInstance(ThemeScopeVersion::class))
+                ->clearQuery()->clearData()->load($themeVersionId);
+            if ((int)$version->getVersionId() < 1) {
+                return;
+            }
+            $types = array_keys(\Weline\Theme\Model\ThemeLayout::getPageTypes());
+            foreach ($this->snapshots->resources($version->toVersionIdentity()) as $resource) {
+                $key = json_decode((string)($resource['resource_key_json'] ?? ''), true);
+                if (is_array($key) && isset($key['layout_type'])) {
+                    $types[] = (string)$key['layout_type'];
+                }
+            }
+            $types[] = 'homepage';
+            $types[] = 'mini-cart';
+            $types = array_values(array_unique(array_filter(array_map('strval', $types))));
+            $service = ObjectManager::getInstance(\Weline\Theme\Service\WidgetDefaultInjectionService::class);
+            $omissions = [];
+            foreach ($types as $type) {
+                $omissions[$type] = $service->uninstalledInjectionsForVersion(
+                    (int)$version->getThemeId(),
+                    $type,
+                    $themeVersionId,
+                );
+            }
+            foreach ($revisionRows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $descriptor = json_decode((string)($row['package_default_json'] ?? ''), true);
+                if (!is_array($descriptor) || empty($descriptor['current_package_defaults'])) {
+                    continue;
+                }
+                $descriptor['omissions'] = $omissions;
+                $revision = clone ObjectManager::getInstance(\Weline\Theme\Model\ThemeScopeVersionRevision::class);
+                $revision->clearQuery()->clearData()->load((int)$row['revision_row_id']);
+                if ((int)$revision->getId() < 1) {
+                    continue;
+                }
+                $revision->setData('package_default_json', json_encode($descriptor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                $revision->save();
+            }
+            unset(self::$uninstallOmissionsMemo[$themeVersionId]);
+        } catch (\Throwable) {
+            // Head refresh is best-effort; the write path for decisions already succeeded.
         }
     }
 
