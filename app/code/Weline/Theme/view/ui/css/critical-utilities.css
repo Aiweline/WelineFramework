@@ -69,6 +69,75 @@
     [data-self="stretch"] { align-self: stretch; }
     [data-grow="true"] { flex-grow: 1; min-inline-size: 0; }
     [data-shrink="false"] { flex-shrink: 0; }
+    /*
+     * CLS 几何幂等镜像（foundation.css @layer layout 同源同规则，2026-12-11 MRO 审计定罪）：
+     * foundation 是 PACK_STOREFRONT 异步包——.w-frame aspect-ratio/.w-lines 行高锁/.w-icon 尺寸
+     * 若只存在于异步包，首帧图片无框（高度 0→加载后猛撑）、svg 按 100% 宽爆屏，
+     * 全站卡片/图文区整排 CLS 跳变。此处镜像的是**纯几何**（颜色/圆角仍由异步同源规则补齐，
+     * 同层同权重后到者与先写完全一致，零视觉差）。foundation 源保留不动（单一事实源镜像）。
+     */
+    .w-frame {
+        --weline-frame-ratio: 1;
+        --weline-frame-fit: cover;
+        box-sizing: border-box;
+        display: block;
+        position: relative;
+        width: 100%;
+        overflow: hidden;
+        aspect-ratio: var(--weline-frame-ratio);
+    }
+    .w-frame[data-ratio="1"] { --weline-frame-ratio: 1; }
+    .w-frame[data-ratio="3/4"] { --weline-frame-ratio: 3 / 4; }
+    .w-frame[data-ratio="2/3"] { --weline-frame-ratio: 2 / 3; }
+    .w-frame[data-ratio="4/3"] { --weline-frame-ratio: 4 / 3; }
+    .w-frame[data-ratio="3/2"] { --weline-frame-ratio: 3 / 2; }
+    .w-frame[data-ratio="16/5"] { --weline-frame-ratio: 16 / 5; }
+    .w-frame[data-ratio="16/9"] { --weline-frame-ratio: 16 / 9; }
+    .w-frame[data-ratio="21/9"] { --weline-frame-ratio: 21 / 9; }
+    .w-frame[data-fit="cover"] { --weline-frame-fit: cover; }
+    .w-frame[data-fit="contain"] { --weline-frame-fit: contain; }
+    .w-frame > :is(img, .w-file-image, picture),
+    .w-frame > a:first-child {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+    }
+    .w-frame > :is(img, .w-file-image),
+    .w-frame > a:first-child > :is(img, .w-file-image),
+    .w-frame > picture > img {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        object-fit: var(--weline-frame-fit);
+        object-position: center;
+    }
+    .w-lines {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        line-height: var(--weline-lines-lh, 1.4);
+        min-height: calc(var(--weline-lines-n, 2) * var(--weline-lines-lh, 1.4) * 1em);
+        -webkit-line-clamp: var(--weline-lines-n, 2);
+    }
+    .w-lines[data-lines="2"] { --weline-lines-n: 2; }
+    .w-lines[data-lines="3"] { --weline-lines-n: 3; }
+    w-icon { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
+    .w-icon { inline-size: 1.25rem; block-size: 1.25rem; flex: 0 0 auto; }
+    .w-icon[data-size="xs"] { inline-size: 0.875rem; block-size: 0.875rem; }
+    .w-icon[data-size="sm"] { inline-size: 1rem; block-size: 1rem; }
+    .w-icon[data-size="lg"] { inline-size: 1.5rem; block-size: 1.5rem; }
+    .w-icon[data-size="xl"] { inline-size: 2rem; block-size: 2rem; }
+    /* 无类裸 svg 防爆兜底：inline svg 无尺寸约束时按 100% 容器宽渲染成巨块。
+       只钳「没有 data-size 宽高的图标位 svg」不碰图形内容（图表/验证码有自身尺寸属性）。 */
+    svg[data-icon] {
+        inline-size: 1.25rem;
+        block-size: 1.25rem;
+        max-inline-size: 2rem;
+        max-block-size: 2rem;
+    }
 }
 
 @layer utilities {
