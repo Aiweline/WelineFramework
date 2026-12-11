@@ -83,6 +83,21 @@ final class BlogContentResolver implements BlogSitemapContentSourceInterface
     }
 
     /**
+     * 分页列表（?page=N）。返回当页 items + total/total_pages；page 越界 clamp 到末页。
+     *
+     * @return array{items: list<BlogArticle>, total: int, page: int, page_size: int, total_pages: int}
+     */
+    public function listPublishedArticlesPage(
+        int $websiteId,
+        string $locale,
+        int $page,
+        int $pageSize = 50,
+        string $baseUrl = '',
+    ): array {
+        return $this->collectArticlesPage($websiteId, $locale, 0, $page, $pageSize, $baseUrl);
+    }
+
+    /**
      * @return list<BlogArticle>
      */
     public function listPublishedArticlesByCategory(
@@ -93,6 +108,20 @@ final class BlogContentResolver implements BlogSitemapContentSourceInterface
         string $baseUrl = '',
     ): array {
         return $this->collectArticles($websiteId, $locale, max(0, $categoryId), $limit, $baseUrl);
+    }
+
+    /**
+     * @return array{items: list<BlogArticle>, total: int, page: int, page_size: int, total_pages: int}
+     */
+    public function listPublishedArticlesByCategoryPage(
+        int $websiteId,
+        string $locale,
+        int $categoryId,
+        int $page,
+        int $pageSize = 50,
+        string $baseUrl = '',
+    ): array {
+        return $this->collectArticlesPage($websiteId, $locale, max(0, $categoryId), $page, $pageSize, $baseUrl);
     }
 
     /**
@@ -214,8 +243,26 @@ final class BlogContentResolver implements BlogSitemapContentSourceInterface
         string $baseUrl,
     ): array {
         $limit = max(1, $limit);
+        $all = $this->collectAllArticles($websiteId, $locale, $categoryId, $limit, $baseUrl);
+
+        return array_slice($all, 0, $limit);
+    }
+
+    /**
+     * 全量已发布文章（post + CMS blog 页合并、locale 优先、publishedAt desc）。
+     * $postFetchLimit 给 listPublishedPosts 的拉取上限；传 PHP_INT_MAX 等价全量。
+     *
+     * @return list<BlogArticle>
+     */
+    private function collectAllArticles(
+        int $websiteId,
+        string $locale,
+        int $categoryId,
+        int $postFetchLimit,
+        string $baseUrl,
+    ): array {
         $articles = [];
-        $posts = $this->listPublishedPosts($websiteId, $locale, $limit, $categoryId);
+        $posts = $this->listPublishedPosts($websiteId, $locale, $postFetchLimit, $categoryId);
         $this->warmCategoryMetaForPosts($posts, $locale);
         $this->warmKeywordsForPosts($posts);
         foreach ($posts as $post) {
@@ -226,7 +273,10 @@ final class BlogContentResolver implements BlogSitemapContentSourceInterface
         if ($categoryId <= 0) {
             $cmsPages = [];
             $slugs = [];
-            foreach ($this->cmsAdapter->listPublishedBlogPages($websiteId, 1, $limit) as $page) {
+            $pageRows = $postFetchLimit >= 1000
+                ? $this->cmsAdapter->listAllPublishedBlogPages($websiteId)
+                : $this->cmsAdapter->listPublishedBlogPages($websiteId, 1, $postFetchLimit);
+            foreach ($pageRows as $page) {
                 if (!is_array($page)) {
                     continue;
                 }
@@ -258,7 +308,36 @@ final class BlogContentResolver implements BlogSitemapContentSourceInterface
             return strcmp((string)($b->publishedAt ?? ''), (string)($a->publishedAt ?? ''));
         });
 
-        return array_slice($articles, 0, $limit);
+        return $articles;
+    }
+
+    /**
+     * @return array{items: list<BlogArticle>, total: int, page: int, page_size: int, total_pages: int}
+     */
+    private function collectArticlesPage(
+        int $websiteId,
+        string $locale,
+        int $categoryId,
+        int $page,
+        int $pageSize,
+        string $baseUrl,
+    ): array {
+        $pageSize = max(1, $pageSize);
+        // 博客量级百级：一次全量收集后 PHP 切片，total/pages 精确且逻辑与 collectArticles 同源。
+        // postFetchLimit 用有界大值（10000）：PHP_INT_MAX 会让 need*3 溢出出错 SQL LIMIT。
+        $all = $this->collectAllArticles($websiteId, $locale, $categoryId, 10000, $baseUrl);
+        $total = count($all);
+        $totalPages = max(1, (int)ceil($total / $pageSize));
+        $page = min(max(1, $page), $totalPages);
+        $offset = ($page - 1) * $pageSize;
+
+        return [
+            'items' => array_slice($all, $offset, $pageSize),
+            'total' => $total,
+            'page' => $page,
+            'page_size' => $pageSize,
+            'total_pages' => $totalPages,
+        ];
     }
 
     private function storageSlugForLocale(string $slug, string $locale): string

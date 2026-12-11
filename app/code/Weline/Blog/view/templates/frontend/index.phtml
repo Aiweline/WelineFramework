@@ -1,6 +1,7 @@
 <?php
 /** @var \Weline\Framework\View\Template $this */
 use Weline\Theme\Helper\StorefrontImagePlaceholder;
+use Weline\Theme\Helper\WidgetI18n;
 
 $articles = is_array($this->getData('blog_articles') ?? null) ? $this->getData('blog_articles') : [];
 $heading = trim((string)($this->getData('blog_page_heading') ?? ''));
@@ -8,7 +9,14 @@ $subtitle = trim((string)($this->getData('blog_page_subtitle') ?? ''));
 $activeCategoryId = (int)($this->getData('blog_active_category_id') ?? 0);
 $rssUrl = trim((string)($this->getData('blog_rss_url') ?? ''));
 $escape = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$count = count($articles);
+$count = (int)($this->getData('blog_pagination_total') ?? 0);
+if ($count <= 0) {
+    $count = count($articles);
+}
+$pagination = is_array($this->getData('blog_pagination') ?? null) ? $this->getData('blog_pagination') : [];
+$paginationBase = trim((string)($pagination['base_path'] ?? ''));
+$paginationPage = max(1, (int)($pagination['page'] ?? 1));
+$paginationTotalPages = max(0, (int)($pagination['total_pages'] ?? 0));
 ?>
 <section class="blog-listing" data-testid="blog-list" data-active-category="<?= $activeCategoryId ?>" weline-code="blog.listing.section">
     <?php /* Use div (not <header>): SEO inspector excludes any heading inside <header>, which zeroed H1. */ ?>
@@ -138,5 +146,102 @@ $count = count($articles);
                 </article>
             <?php endforeach; ?>
         </div>
+        <?php if ($paginationTotalPages > 1 && $paginationBase !== ''): ?>
+            <?php
+            // 页窗口：首尾 + 当前±2 + 省略号（对齐商品 PLP 观感，纯服务端 <a> 无 JS 依赖）。
+            $window = [1, $paginationTotalPages];
+            for ($p = $paginationPage - 2; $p <= $paginationPage + 2; $p++) {
+                if ($p >= 1 && $p <= $paginationTotalPages) {
+                    $window[] = $p;
+                }
+            }
+            $window = array_values(array_unique($window));
+            sort($window);
+            $pagerHref = static function (int $p) use ($paginationBase): string {
+                return $p <= 1 ? $paginationBase : $paginationBase . '?page=' . $p;
+            };
+            $prevPage = $paginationPage > 1 ? $paginationPage - 1 : 0;
+            $nextPage = $paginationPage < $paginationTotalPages ? $paginationPage + 1 : 0;
+            ?>
+            <nav class="blog-listing__pager"
+                 data-testid="blog-list-pager"
+                 aria-label="<?= $escape(WidgetI18n::label('文章分页', '文章分页')) ?>">
+                <?php if ($prevPage > 0): ?>
+                    <a class="blog-listing__pager-item is-nav" href="<?= $escape($pagerHref($prevPage)) ?>" rel="prev"><?= $escape(WidgetI18n::label('上一页', '上一页')) ?></a>
+                <?php else: ?>
+                    <span class="blog-listing__pager-item is-nav is-disabled" aria-disabled="true"><?= $escape(WidgetI18n::label('上一页', '上一页')) ?></span>
+                <?php endif; ?>
+                <?php
+                $prevShown = 0;
+                foreach ($window as $p) {
+                    if ($prevShown > 0 && $p - $prevShown > 1) {
+                        ?><span class="blog-listing__pager-item is-ellipsis" aria-hidden="true">…</span><?php
+                    }
+                    $prevShown = $p;
+                    if ($p === $paginationPage) {
+                        ?>
+                        <span class="blog-listing__pager-item is-current" aria-current="page"><?= $p ?></span>
+                        <?php
+                    } else {
+                        ?>
+                        <a class="blog-listing__pager-item" href="<?= $escape($pagerHref($p)) ?>"><?= $p ?></a>
+                        <?php
+                    }
+                }
+                ?>
+                <?php if ($nextPage > 0): ?>
+                    <a class="blog-listing__pager-item is-nav" href="<?= $escape($pagerHref($nextPage)) ?>" rel="next"><?= $escape(WidgetI18n::label('下一页', '下一页')) ?></a>
+                <?php else: ?>
+                    <span class="blog-listing__pager-item is-nav is-disabled" aria-disabled="true"><?= $escape(WidgetI18n::label('下一页', '下一页')) ?></span>
+                <?php endif; ?>
+            </nav>
+        <?php endif; ?>
     <?php endif; ?>
 </section>
+
+<style>
+.blog-listing__pager {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--weline-space-2, 8px);
+    margin: var(--weline-space-5, 24px) 0 0;
+    align-items: center;
+    justify-content: center;
+}
+.blog-listing__pager-item {
+    min-width: 34px;
+    min-height: var(--control-height-sm, 34px);
+    padding: 0 var(--spacing-2_5, 10px);
+    border: var(--border-width-thin, 1px) solid var(--color-border-faint, #d8d2c4);
+    border-radius: var(--radius-lg, 8px);
+    background: var(--color-bg-primary, #fff);
+    color: var(--weline-theme-color-text, var(--_paper-text, #2b2620));
+    font: inherit;
+    font-size: var(--font-size-13, 13px);
+    font-weight: 600;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.blog-listing__pager-item.is-current {
+    border-color: var(--color-border-default, #b8ad97);
+    background: var(--color-bg-dark-secondary, #2b2620);
+    color: var(--color-text-light, #f5f1e8);
+}
+.blog-listing__pager-item.is-ellipsis {
+    border: 0;
+    background: transparent;
+    min-width: auto;
+    padding: 0 var(--spacing-1, 4px);
+    color: var(--color-text-gray, #8a8172);
+    font-weight: 500;
+}
+.blog-listing__pager-item.is-nav {
+    padding: 0 var(--spacing-3, 12px);
+}
+.blog-listing__pager-item.is-disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+</style>

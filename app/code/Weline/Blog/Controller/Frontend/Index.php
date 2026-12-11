@@ -17,7 +17,7 @@ use Weline\Theme\Service\ThemeContextService;
 /**
  * 博客列表（店面）。
  *
- * @Extra type=fpc enabled=true ttl=31536000 namespaces=global/storefront/blog public_path_patterns=/blog
+ * @Extra type=fpc enabled=true ttl=31536000 namespaces=global/storefront/blog public_path_patterns=/blog query_keys=page
  */
 final class Index extends FrontendController
 {
@@ -109,11 +109,19 @@ final class Index extends FrontendController
     {
         $websiteId = $this->scope->websiteId();
         $locale = $this->scope->locale();
-        $articles = $this->resolver->listPublishedArticles($websiteId, $locale, 50, $this->scope->baseUrl());
+        $baseUrl = $this->scope->baseUrl();
+        $page = $this->resolvePageParam($this->getUrl('blog'));
+        if ($page === null) {
+            return '';
+        }
+        $paged = $this->resolver->listPublishedArticlesPage($websiteId, $locale, $page, 50, $baseUrl);
+        $articles = $paged['items'];
+        $total = (int)$paged['total'];
+        $listUrl = $this->getUrl('blog');
         $categories = $this->resolver->listCategories($websiteId, $locale);
 
         // Keep H1 / theme_page_title / <title> leaf aligned with SEO list title (brand suffix added by Seo head).
-        $seo = $this->seoFacts->buildListProfile($articles, $this->getUrl('blog'));
+        $seo = $this->seoFacts->buildListProfile($articles, $listUrl);
         $title = trim((string)($seo['title'] ?? ''));
         if ($title === '') {
             $title = $this->layoutCopy('title', '博客', '博客');
@@ -144,8 +152,49 @@ final class Index extends FrontendController
         $this->assign('blog_total_label', $this->layoutCopy('total_label', '共 %{1} 条', ''));
         $this->assign('blog_empty_text', $this->layoutCopy('empty_text', '', ''));
         $this->assign('blog_back_link', $this->layoutCopy('back_link', '', ''));
+        $this->assign('blog_pagination', [
+            'page' => (int)$paged['page'],
+            'page_size' => (int)$paged['page_size'],
+            'total' => $total,
+            'total_pages' => (int)$paged['total_pages'],
+            'base_path' => $listUrl,
+        ]);
+        $this->assign('blog_pagination_total', $total);
         $this->assign('seo', $seo);
 
         return (string)$this->fetch('Weline_Blog::templates/frontend/index.phtml');
+    }
+
+    /**
+     * ?page=N 解析：缺省/非法/<=1 一律 301 回纯路径（语义中性坍缩，FPC 不铸同义 leaf）；
+     * >1 返回页码。返回 null 表示已发出 redirect。
+     */
+    private function resolvePageParam(string $canonicalUrl): ?int
+    {
+        $query = $this->request->getGet();
+        if (!is_array($query) || !array_key_exists('page', $query)) {
+            return 1;
+        }
+        $raw = $query['page'];
+        $page = is_numeric($raw) ? (int)$raw : 0;
+        if ($page <= 1) {
+            $this->redirectToCanonicalPath($canonicalUrl);
+            return null;
+        }
+
+        return $page;
+    }
+
+    private function redirectToCanonicalPath(string $url): void
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return;
+        }
+        $host = (string)(parse_url($url, PHP_URL_HOST) ?: '');
+        \Weline\Framework\Runtime\RequestContext::set('weline.frontend.redirect.canonical_host', $host);
+        $this->request->getResponse()->redirect($url, 301, [
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
     }
 }

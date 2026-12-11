@@ -18,7 +18,7 @@ use Weline\Theme\Service\ThemeContextService;
 /**
  * 博客分类列表（店面）。
  *
- * @Extra type=fpc enabled=true ttl=31536000 namespaces=global/storefront/blog public_path_patterns=/blog/category,/blog/category/*
+ * @Extra type=fpc enabled=true ttl=31536000 namespaces=global/storefront/blog public_path_patterns=/blog/category,/blog/category/* query_keys=page
  */
 final class Category extends FrontendController
 {
@@ -131,9 +131,16 @@ final class Category extends FrontendController
         }
 
         $categoryId = $active !== null ? (int)($active['category_id'] ?? 0) : 0;
-        $articles = $categoryId > 0
-            ? $this->resolver->listPublishedArticlesByCategory($websiteId, $locale, $categoryId, 50, $this->scope->baseUrl())
-            : $this->resolver->listPublishedArticles($websiteId, $locale, 50, $this->scope->baseUrl());
+        $listUrl = $this->getUrl(ltrim(BlogNamespace::categoryPublicPath($slug), '/'));
+        $page = $this->resolvePageParam($listUrl);
+        if ($page === null) {
+            return '';
+        }
+        $paged = $categoryId > 0
+            ? $this->resolver->listPublishedArticlesByCategoryPage($websiteId, $locale, $categoryId, $page, 50, $this->scope->baseUrl())
+            : $this->resolver->listPublishedArticlesPage($websiteId, $locale, $page, 50, $this->scope->baseUrl());
+        $articles = $paged['items'];
+        $total = (int)$paged['total'];
 
         $heading = $active !== null
             ? (string)($active['name'] ?? $this->layoutCopy('heading_all', '博客分类', '博客分类'))
@@ -161,6 +168,14 @@ final class Category extends FrontendController
         $this->assign('blog_total_label', $this->layoutCopy('total_label', '共 %{1} 条', ''));
         $this->assign('blog_empty_text', $this->layoutCopy('empty_text', '', ''));
         $this->assign('blog_back_link', $this->layoutCopy('back_link', '', ''));
+        $this->assign('blog_pagination', [
+            'page' => (int)$paged['page'],
+            'page_size' => (int)$paged['page_size'],
+            'total' => $total,
+            'total_pages' => (int)$paged['total_pages'],
+            'base_path' => $listUrl,
+        ]);
+        $this->assign('blog_pagination_total', $total);
         $this->assign('blog_active_category_slug', $slug);
         $this->assign('blog_categories', $categories);
         $this->assign('blog_category_scopes', $this->categoryScopes->listForSearch($websiteId, $locale));
@@ -173,7 +188,6 @@ final class Category extends FrontendController
             ];
         }, $articles));
 
-        $listUrl = $this->getUrl(ltrim(BlogNamespace::categoryPublicPath($slug), '/'));
         $seo = $this->seoFacts->buildListProfile($articles, $listUrl);
         $seo['page_type'] = 'blog_category';
         $seo['title'] = $title;
@@ -206,5 +220,38 @@ final class Category extends FrontendController
         $this->assign('seo', $seo);
 
         return (string)$this->fetch('Weline_Blog::templates/frontend/category/index.phtml');
+    }
+
+    /**
+     * ?page=N 解析：缺省/非法/<=1 一律 301 回纯路径（语义中性坍缩，FPC 不铸同义 leaf）；
+     * >1 返回页码。返回 null 表示已发出 redirect。
+     */
+    private function resolvePageParam(string $canonicalUrl): ?int
+    {
+        $query = $this->request->getGet();
+        if (!is_array($query) || !array_key_exists('page', $query)) {
+            return 1;
+        }
+        $raw = $query['page'];
+        $page = is_numeric($raw) ? (int)$raw : 0;
+        if ($page <= 1) {
+            $this->redirectToCanonicalPath($canonicalUrl);
+            return null;
+        }
+
+        return $page;
+    }
+
+    private function redirectToCanonicalPath(string $url): void
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return;
+        }
+        $host = (string)(parse_url($url, PHP_URL_HOST) ?: '');
+        \Weline\Framework\Runtime\RequestContext::set('weline.frontend.redirect.canonical_host', $host);
+        $this->request->getResponse()->redirect($url, 301, [
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
     }
 }

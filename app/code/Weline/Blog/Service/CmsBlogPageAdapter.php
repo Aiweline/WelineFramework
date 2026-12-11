@@ -167,6 +167,27 @@ final class CmsBlogPageAdapter
         return array_values(array_filter($items, static fn($row): bool => is_array($row)));
     }
 
+    /**
+     * 全量已发布 blog CMS 页（分页循环拉取，供列表分页 total 计算）。
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listAllPublishedBlogPages(int $websiteId): array
+    {
+        $out = [];
+        for ($page = 1; $page <= 10; $page++) {
+            $batch = $this->listPublishedBlogPages($websiteId, $page, 200);
+            foreach ($batch as $row) {
+                $out[] = $row;
+            }
+            if (count($batch) < 200) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+
     private function absoluteUrl(string $path, string $baseUrl): string
     {
         $path = trim($path);
