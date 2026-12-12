@@ -6,7 +6,7 @@ namespace Weline\Framework\Test\Unit\App;
 
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
-use Weline\Framework\App\Env;
+use Weline\Framework\App\Env\ConfigStore;
 
 final class EnvAtomicPersistenceTest extends TestCase
 {
@@ -35,9 +35,9 @@ final class EnvAtomicPersistenceTest extends TestCase
         $oldConfig = "<?php return ['old' => true];";
         self::assertSame(\strlen($oldConfig), \file_put_contents($target, $oldConfig));
 
-        $method = new ReflectionMethod(Env::class, 'writeConfigFileAtomically');
+        $method = new ReflectionMethod(ConfigStore::class, 'writeConfigFileAtomically');
         $result = $method->invoke(
-            Env::getInstance(),
+            new ConfigStore('/nonexistent/env.php', []),
             ['db' => ['default' => 'pgsql'], 'marker' => 'complete'],
             $target
         );

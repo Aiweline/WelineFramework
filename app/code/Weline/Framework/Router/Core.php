@@ -1887,13 +1887,54 @@ class Core
             $fpcOutcome = (string)($routeProfile['fpc'] ?? '');
             $alwaysLog = $fpcOutcome === 'wait_timeout'
                 || $fpcOutcome === 'wait_hit'
-                || $fpcOutcome === 'previous_generation_soft_serve';
+                || $fpcOutcome === 'previous_generation_soft_serve'
+                || \str_starts_with($fpcOutcome, 'render_fallback')
+                || $fpcOutcome === 'stale_after_wait';
             if ($alwaysLog) {
                 $alwaysLog = (bool)Env::get('wls.performance.fpc_contention_perf_log', true);
             }
             if (($routeProfile['total_ms'] ?? 0) >= 100.0 || $alwaysLog) {
                 \error_log('[RouterPerf] route ' . \json_encode($routeProfile, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
             }
+        };
+        // 宽限等待耗尽后的统一接线：stale 软服务 / 租约接管 / 许可内回退渲染 /
+        // 熔断（最后一道，仅真正饱和时返回等待壳）。返回非 null 即停止路由。
+        $applyFpcFallbackDecision = function (array $decision, string $method) use (
+            &$fpcBuildLock,
+            &$fpcRenderPermit,
+            &$fpcPermitMethod,
+            &$fpcWaitTimeoutFallback,
+            &$fpcWaitMs,
+            &$routeProfile,
+            $routeProfilePublish
+        ): ?Response {
+            $fpcWaitMs = (float)($decision['waited_ms'] ?? $fpcWaitMs);
+            if (($decision['response'] ?? null) !== null) {
+                $this->is_match = true;
+                $routeProfile['fpc'] = (string)($decision['outcome'] ?? 'wait_hit');
+                $routeProfile['fpc_wait_ms'] = $fpcWaitMs;
+                $routeProfilePublish('fpc_' . $routeProfile['fpc']);
+
+                return $decision['response'];
+            }
+            if (($decision['lock'] ?? null) !== null) {
+                $fpcBuildLock = $decision['lock'];
+            }
+            if (($decision['permit'] ?? null) !== null) {
+                $fpcRenderPermit = $decision['permit'];
+                $fpcPermitMethod = $method;
+                $fpcWaitTimeoutFallback = true;
+            }
+            if (!empty($decision['circuit_open'])) {
+                // 熔断：许可长时间不可得且构建者仍占锁 = 真正饱和/卡死。
+                $routeProfile['fpc'] = 'wait_timeout';
+                $routeProfile['fpc_wait_ms'] = $fpcWaitMs;
+                $routeProfilePublish('fpc_wait_timeout');
+
+                return $this->buildFpcWaitTimeoutResponse();
+            }
+
+            return null;
         };
         $routeProfileLogThrowable = static function (string $stage, \Throwable $e) use (&$routeProfile, $routeProfileMergeBakePhase): void {
             $routeProfileMergeBakePhase();
@@ -1933,6 +1974,11 @@ class Core
         $frontendCacheEnabled = Env::get('cache.status.frontend_cache', 1);
         $fpcCoordinator = null;
         $fpcBuildLock = null;
+        // 无副本/无 stale 时的私有渲染许可（并发上限，防 FPC 击穿）及其归属方法。
+        $fpcRenderPermit = null;
+        $fpcPermitMethod = 'GET';
+        $fpcWaitTimeoutFallback = false;
+        $fpcWaitMs = 0.0;
 
         try {
             if (!$this->is_backend && $routerCacheEnabled && $frontendCacheEnabled) {
@@ -2033,25 +2079,33 @@ class Core
                             // no-peer-wait 大原则。设 0 可恢复纯 fast-fail 行为。
                             $graceMs = (int)Env::get('wls.performance.fpc_publish_grace_wait_ms', 10000);
                             if ($graceMs > 0 && $fpcCoordinator->isBuildLockBusy($method)) {
-                                $cachedResponse = $fpcCoordinator->pollForPublishedResponse(
+                                $graceDecision = $fpcCoordinator->pollForPublishedResponseOrBuildLock(
                                     $method,
-                                    \max(500, \min(15000, $graceMs))
+                                    \max(500, \min(15000, $graceMs)),
+                                    $canBuild
                                 );
-                                if ($cachedResponse !== null) {
+                                $fpcWaitMs = (float)($graceDecision['waited_ms'] ?? 0.0);
+                                if ($graceDecision['response'] !== null) {
                                     $this->is_match = true;
                                     $routeProfile['fpc'] = 'wait_hit';
+                                    $routeProfile['fpc_wait_ms'] = $fpcWaitMs;
                                     $routeProfilePublish('fpc_wait_hit_grace');
-                                    return $cachedResponse;
+                                    return $graceDecision['response'];
+                                }
+                                if ($graceDecision['lock'] !== null) {
+                                    $fpcBuildLock = $graceDecision['lock'];
                                 }
                             }
-                            // Publisher may have finished/released during grace — take over.
-                            if ($canBuild) {
-                                $fpcBuildLock = $fpcCoordinator->acquireBuildLock($method);
-                            }
                             if ($fpcBuildLock === null && $fpcCoordinator->isBuildLockBusy($method)) {
-                                $routeProfile['fpc'] = 'wait_timeout';
-                                $routeProfilePublish('fpc_wait_timeout');
-                                return $this->buildFpcWaitTimeoutResponse();
+                                // 有界等待耗尽：stale 软服务 → 租约接管 → 许可内渲染。
+                                // 只有熔断（真正饱和/卡死）才保留等待壳，绝不无条件 503。
+                                $stopResponse = $applyFpcFallbackDecision(
+                                    $this->resolveFpcFollowerFallback($fpcCoordinator, $method, $canBuild, $fpcWaitMs),
+                                    $method
+                                );
+                                if ($stopResponse !== null) {
+                                    return $stopResponse;
+                                }
                             }
                             // Lock free again: fall through to SSR (with lock if acquired,
                             // otherwise private wait_miss render) instead of a wait page.
@@ -2075,22 +2129,34 @@ class Core
                                 // 不给这条次路径留 fast-fail 缺口（语义与主分支完全一致）。
                                 $graceMs = (int)Env::get('wls.performance.fpc_publish_grace_wait_ms', 10000);
                                 if ($graceMs > 0) {
-                                    $cachedResponse = $fpcCoordinator->pollForPublishedResponse(
+                                    $graceDecision = $fpcCoordinator->pollForPublishedResponseOrBuildLock(
                                         $method,
-                                        \max(500, \min(15000, $graceMs))
+                                        \max(500, \min(15000, $graceMs)),
+                                        true
                                     );
-                                    if ($cachedResponse !== null) {
+                                    $fpcWaitMs = (float)($graceDecision['waited_ms'] ?? 0.0);
+                                    if ($graceDecision['response'] !== null) {
                                         $this->is_match = true;
                                         $routeProfile['fpc'] = 'wait_hit';
+                                        $routeProfile['fpc_wait_ms'] = $fpcWaitMs;
                                         $routeProfilePublish('fpc_wait_hit_grace');
-                                        return $cachedResponse;
+                                        return $graceDecision['response'];
+                                    }
+                                    if ($graceDecision['lock'] !== null) {
+                                        $fpcBuildLock = $graceDecision['lock'];
                                     }
                                 }
-                                $fpcBuildLock = $fpcCoordinator->acquireBuildLock($method);
+                                if ($fpcBuildLock === null) {
+                                    $fpcBuildLock = $fpcCoordinator->acquireBuildLock($method);
+                                }
                                 if ($fpcBuildLock === null && $fpcCoordinator->isBuildLockBusy($method)) {
-                                    $routeProfile['fpc'] = 'wait_timeout';
-                                    $routeProfilePublish('fpc_wait_timeout');
-                                    return $this->buildFpcWaitTimeoutResponse();
+                                    $stopResponse = $applyFpcFallbackDecision(
+                                        $this->resolveFpcFollowerFallback($fpcCoordinator, $method, true, $fpcWaitMs),
+                                        $method
+                                    );
+                                    if ($stopResponse !== null) {
+                                        return $stopResponse;
+                                    }
                                 }
                             }
                             if ($fpcBuildLock === null && $canBuild) {
@@ -2104,7 +2170,14 @@ class Core
         
         # 方法体方法和请求方法不匹配时 禁止访问
         # HEAD 请求应该被允许访问 GET 方法的路由（HTTP 规范：HEAD 返回与 GET 相同的响应头）
-        $routeProfile['fpc'] = $fpcCoordinator === null ? 'disabled' : ($fpcBuildLock === null ? 'wait_miss' : 'build_lock');
+        if ($fpcWaitTimeoutFallback) {
+            // 保留回退渲染结局（含等待时长）供 A4 观测与压测统计；不能被下面的
+            // wait_miss/build_lock 默认值覆盖，否则回退次数在日志里不可见。
+            $routeProfile['fpc'] = 'render_fallback';
+            $routeProfile['fpc_wait_ms'] = $fpcWaitMs;
+        } else {
+            $routeProfile['fpc'] = $fpcCoordinator === null ? 'disabled' : ($fpcBuildLock === null ? 'wait_miss' : 'build_lock');
+        }
         $routeProfileMark('fpc_probe');
         // Shareable FPC SSR is the anonymous shell (login does not opt out): never Set-Cookie.
         // Non-shareable wait_miss still keeps normal Session/route cookies.
@@ -2338,12 +2411,16 @@ class Core
                 $publishRouter = $this->router;
                 $publishParams = $this->routerGeneratedGetParams;
                 $publishMethod = $this->request->getMethod() ?: 'GET';
+                // Fencing token：构建租约的 token 随发布任务传递；租约过期被接管后，
+                // 迟到发布者在写缓存前会被拒绝，绝不覆盖新代内容。
+                $publishFence = (string)($fpcBuildLock['token'] ?? '');
+                $publishFence = $publishFence !== '' ? $publishFence : null;
                 $publishKey = 'fpc_publish|'
                     . \substr(\sha1($publishUrl . '|' . $publishMethod), 0, 24);
                 // D-FW-21：必须在锁释放（外层 finally）之前写入发布在途标记——
                 // 覆盖「入队 → drain 启动」的间隔；publishResponse 入口的写覆盖
                 // drain 启动后的整个发布执行。两点合起来发布全程无标记真空。
-                $fpcCoordinator->markPublishInFlight($publishMethod);
+                $fpcCoordinator->markPublishInFlight($publishMethod, $publishFence);
                 try {
                     FpcDiag::event('fpc_publish_enqueue', [
                         'key' => \substr($publishKey, 0, 40),
@@ -2358,7 +2435,8 @@ class Core
                             $publishRule,
                             $publishRouter,
                             $publishParams,
-                            $publishMethod
+                            $publishMethod,
+                            $publishFence
                         ): void {
                             try {
                                 FpcDiag::event('fpc_publish_task_run', [
@@ -2371,7 +2449,8 @@ class Core
                                     $publishRule,
                                     $publishRouter,
                                     $publishParams,
-                                    $publishMethod
+                                    $publishMethod,
+                                    $publishFence
                                 );
                             } catch (\Throwable $publishError) {
                                 // A failed publish is a cache miss, never a request error.
@@ -2400,7 +2479,8 @@ class Core
                     // 标记：队列满 → 发布丢失，follower 应能接管重建；同键重复
                     // → 已有同键任务在队且其标记在位，解除多余写无害（同键幂等）。
                     if (!\Weline\Framework\Runtime\PostResponseTaskQueue::hasPending($publishKey)) {
-                        $fpcCoordinator->clearPublishInFlight($publishMethod);
+                        // 带 fence：只清自己的标记，接管者的标记不得误删。
+                        $fpcCoordinator->clearPublishInFlight($publishMethod, $publishFence);
                     }
                 } catch (\Throwable) {
                     // Queue refused the task: fall back to an inline publish so the
@@ -2411,7 +2491,8 @@ class Core
                         $this->request->getRule(),
                         $this->router,
                         $this->routerGeneratedGetParams,
-                        $this->request->getMethod() ?: 'GET'
+                        $this->request->getMethod() ?: 'GET',
+                        $publishFence
                     );
                 }
             } else {
@@ -2421,7 +2502,8 @@ class Core
                     $this->request->getRule(),
                     $this->router,
                     $this->routerGeneratedGetParams,
-                    $this->request->getMethod() ?: 'GET'
+                    $this->request->getMethod() ?: 'GET',
+                    (string)($fpcBuildLock['token'] ?? '') !== '' ? (string)$fpcBuildLock['token'] : null
                 );
             }
         }
@@ -2443,14 +2525,132 @@ class Core
         return $response ?? $this->resolveRequestScopedResponse(!empty($result) ? $result : $fpcHtml, '');
         } finally {
             if ($fpcCoordinator !== null) {
+                $fpcCoordinator->releaseRenderPermit($fpcPermitMethod, $fpcRenderPermit);
                 $fpcCoordinator->releaseBuildLock($fpcBuildLock);
             }
         }
     }
 
     /**
+     * 宽限等待耗尽且构建锁仍被占用后的跟随者出路（全程有界，绝不无界等待）：
+     * 1) 已发布的新鲜副本 → 直接命中；
+     * 2) stale-while-revalidate → 先服务陈旧副本，刷新仍由持锁者单飞完成；
+     * 3) 尝试接管已过期租约（single-flight 锁交接）；
+     * 4) 无副本时在渲染许可（并发上限）内私有渲染；
+     * 5) 许可长时间不可得 → 熔断，交回等待壳（仅真正饱和/卡死）。
+     *
+     * @return array{response:?Response,lock:?array,permit:?int,outcome:string,waited_ms:float,circuit_open:bool}
+     */
+    private function resolveFpcFollowerFallback(
+        FullPageCacheCoordinator $fpcCoordinator,
+        string $method,
+        bool $canBuild,
+        float $waitMs
+    ): array {
+        $startedAt = \microtime(true);
+        $elapsed = static function () use ($startedAt, $waitMs): float {
+            return \round($waitMs + ((\microtime(true) - $startedAt) * 1000), 2);
+        };
+
+        $fresh = $fpcCoordinator->getCachedResponse($method);
+        if ($fresh !== null) {
+            $fpcCoordinator->noteContention('wait_hit', $waitMs);
+
+            return ['response' => $fresh, 'lock' => null, 'permit' => null, 'outcome' => 'wait_hit', 'waited_ms' => $waitMs, 'circuit_open' => false];
+        }
+
+        // stale-while-revalidate：陈旧副本立即可服务；刷新仍由持锁者单飞完成，
+        // 这里绝不生成新的构建者（不抢锁、不发布）。
+        $stale = $fpcCoordinator->getStaleCachedResponseForRebuild($method);
+        if ($stale !== null) {
+            $fpcCoordinator->noteContention('stale_hit', $waitMs);
+
+            return ['response' => $stale, 'lock' => null, 'permit' => null, 'outcome' => 'stale_after_wait', 'waited_ms' => $waitMs, 'circuit_open' => false];
+        }
+
+        if ($canBuild) {
+            $lock = $fpcCoordinator->acquireBuildLock($method);
+            if ($lock !== null) {
+                $fpcCoordinator->noteContention('takeover', $waitMs);
+
+                return ['response' => null, 'lock' => $lock, 'permit' => null, 'outcome' => 'takeover', 'waited_ms' => $waitMs, 'circuit_open' => false];
+            }
+        }
+
+        if ($fpcCoordinator->isBuildLockBusy($method)) {
+            // 构建者仍存活：只等待（租约可在等待中被接管），绝不再起第二个
+            // 重渲染——重复 SSR 会占满 Worker，把可恢复的慢构建放大成 503。
+            $maxWaitMs = \max(0, (int)Env::get('wls.performance.fpc_follower_max_wait_ms', 45000));
+            $deadline = \microtime(true) + (\max(0, $maxWaitMs - (int)$waitMs) / 1000);
+            $attempt = 0;
+            while (\microtime(true) < $deadline) {
+                \Weline\Framework\Runtime\SchedulerSystem::usleep(FullPageCacheCoordinator::nextPollDelayMs($attempt++) * 1000);
+                $fresh = $fpcCoordinator->getCachedResponse($method);
+                if ($fresh !== null) {
+                    $fpcCoordinator->noteContention('wait_hit', $elapsed());
+
+                    return ['response' => $fresh, 'lock' => null, 'permit' => null, 'outcome' => 'wait_hit', 'waited_ms' => $elapsed(), 'circuit_open' => false];
+                }
+                if ($canBuild) {
+                    $lock = $fpcCoordinator->acquireBuildLock($method);
+                    if ($lock !== null) {
+                        $fpcCoordinator->noteContention('takeover', $elapsed());
+
+                        return ['response' => null, 'lock' => $lock, 'permit' => null, 'outcome' => 'takeover', 'waited_ms' => $elapsed(), 'circuit_open' => false];
+                    }
+                }
+                if (!$fpcCoordinator->isBuildLockBusy($method)) {
+                    break;
+                }
+                $stale = $fpcCoordinator->getStaleCachedResponseForRebuild($method);
+                if ($stale !== null) {
+                    $fpcCoordinator->noteContention('stale_hit', $elapsed());
+
+                    return ['response' => $stale, 'lock' => null, 'permit' => null, 'outcome' => 'stale_after_wait', 'waited_ms' => $elapsed(), 'circuit_open' => false];
+                }
+            }
+            if ($fpcCoordinator->isBuildLockBusy($method)) {
+                // 有界等待耗尽且构建者仍存活：熔断是最后一道，不是默认结局。
+                $fpcCoordinator->noteContention('render_fallback_circuit_open', $elapsed());
+
+                return ['response' => null, 'lock' => null, 'permit' => null, 'outcome' => 'render_fallback_circuit_open', 'waited_ms' => $elapsed(), 'circuit_open' => true];
+            }
+        }
+
+        // 构建者死亡（或锁已释放）：允许私有渲染，但必须受并发许可约束。
+        $permitDeadline = \microtime(true)
+            + (\max(0, \min((int)Env::get('wls.performance.fpc_render_permit_wait_ms', 15000), 15000)) / 1000);
+        $attempt = 0;
+        while (true) {
+            $permit = $fpcCoordinator->tryAcquireRenderPermit($method);
+            if ($permit !== null) {
+                $fpcCoordinator->noteContention('render_fallback', $elapsed());
+
+                return ['response' => null, 'lock' => null, 'permit' => $permit, 'outcome' => 'render_fallback', 'waited_ms' => $elapsed(), 'circuit_open' => false];
+            }
+            $fresh = $fpcCoordinator->getCachedResponse($method);
+            if ($fresh !== null) {
+                $fpcCoordinator->noteContention('wait_hit', $elapsed());
+
+                return ['response' => $fresh, 'lock' => null, 'permit' => null, 'outcome' => 'wait_hit', 'waited_ms' => $elapsed(), 'circuit_open' => false];
+            }
+            if (\microtime(true) >= $permitDeadline) {
+                break;
+            }
+            \Weline\Framework\Runtime\SchedulerSystem::usleep(FullPageCacheCoordinator::nextPollDelayMs($attempt++) * 1000);
+        }
+
+        $permit = $fpcCoordinator->tryAcquireRenderPermit($method);
+        $outcome = $permit !== null ? 'render_fallback' : 'render_fallback_circuit_open';
+        $fpcCoordinator->noteContention($outcome, $elapsed());
+
+        return ['response' => null, 'lock' => null, 'permit' => $permit, 'outcome' => $outcome, 'waited_ms' => $elapsed(), 'circuit_open' => $permit === null];
+    }
+
+    /**
      * Followers that miss single-flight publish must not strand the browser on a
      * plain-text 503. Prefer a tiny HTML document that auto-retries once FPC lands.
+     * 只在渲染许可熔断（真正饱和/卡死）时使用，不再是等待超时的默认结局。
      */
     private function buildFpcWaitTimeoutResponse(): Response
     {

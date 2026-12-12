@@ -48,9 +48,14 @@ final class FullPageCacheCoordinatorTest extends TestCase
         if (Context::hasCurrent()) {
             Context::leave();
         }
+        RequestContext::cleanup();
         WelineEnv::getInstance()->reset();
         Runtime::setMode(Runtime::WLS);
         FullPageCacheCoordinator::clearProcessCache();
+        // The FPC policy snapshot and its resolve/match results are process
+        // statics keyed by a revision string that other test files reuse.
+        FullPageCacheCoordinator::clearProcessCaches();
+        \Weline\Framework\Controller\Extra\FpcPolicySnapshot::clearProcessCaches();
         Context::enter(new Context(['meta' => ['type' => 'request', 'mode' => 'wls']]));
         RequestContext::setId('fpc-coordinator-test');
         Context::current()->set('input.server.HTTP_HOST', 'example.test');
@@ -101,6 +106,9 @@ final class FullPageCacheCoordinatorTest extends TestCase
             ->setValue(null, $this->originalAllowedCurrencyCodeMap);
         WelineEnv::getInstance()->reset();
         FullPageCacheCoordinator::clearProcessCache();
+        // Runtime was forced to WLS; Response::setBody() region capture installs
+        // the process output handler that a real worker keeps for its lifetime.
+        \Weline\Framework\Runtime\FiberOutputBuffer::uninstall();
         Runtime::resetModeCache();
         RequestContext::cleanup();
         if (Context::hasCurrent()) {
@@ -155,7 +163,11 @@ final class FullPageCacheCoordinatorTest extends TestCase
         self::assertSame(201, $response->getStatusCode());
         self::assertSame('<html><body>cached</body></html>', $response->getBody());
         self::assertSame('text/html; charset=utf-8', $response->getHeader('Content-Type'));
-        self::assertSame('public, max-age=60', $response->getHeader('Cache-Control'));
+        // FPC HIT re-derives edge/browser freshness from payload TTL
+        // (applyFpcHitEdgeCacheHeaders) instead of replaying the origin header;
+        // a legacy payload without policy_ttl/expires_at has no provable
+        // remaining TTL, so it is not handed to CDN as fresh.
+        self::assertSame('private, no-store, max-age=0, must-revalidate', $response->getHeader('Cache-Control'));
         self::assertNull($response->getHeader('Content-Length'));
         self::assertSame('SAMEORIGIN', $response->getHeader('X-Frame-Options'));
         self::assertSame('nosniff', $response->getHeader('X-Content-Type-Options'));
@@ -428,7 +440,13 @@ final class FullPageCacheCoordinatorTest extends TestCase
         $published = $coordinator->waitForPublishedResponse('GET', 1);
         self::assertInstanceOf(Response::class, $published);
         self::assertStringContainsString('<html><body>fresh</body></html>', $published->getBody());
-        self::assertSame('public, max-age=30', $published->getHeader('Cache-Control'));
+        // Cache-Control is re-derived on every FPC HIT: browser TTL defaults to
+        // 60s and is capped by the payload's remaining/policy TTL; the stored
+        // origin header is not replayed (cf. FpcPolicyExecutionTest edge tests).
+        self::assertMatchesRegularExpression(
+            '/^public, max-age=(?:[1-9]|[1-5][0-9]|60), must-revalidate$/',
+            (string)$published->getHeader('Cache-Control'),
+        );
         self::assertSame('HIT', $published->getHeader('X-Weline-FPC'));
 
         $coordinator->releaseBuildLock($lockA);
@@ -606,14 +624,21 @@ final class FullPageCacheCoordinatorTest extends TestCase
     public function testCanPublishResponseRejectsCookiesPrivateDirectivesAndUnsafeVary(): void
     {
         $coordinator = $this->coordinator(new InMemoryCachePool());
-        $public = Response::html('<html>public</html>')->setHeader('Cache-Control', 'public, max-age=60');
-        self::assertTrue($coordinator->canPublishResponse($public, 'GET'));
-
+        // Build the cookie-bearing response before the first publish probe:
+        // a publishable anonymous shell arms SharedFpcSetCookieSuppress, after
+        // which setCookie is a deliberate no-op (a535cfe4af).
         $managedCookie = Response::html('<html>cookie</html>')->setHeader('Cache-Control', 'public');
         $managedCookie->setCookie('customer', 'secret');
         self::assertNull($managedCookie->getHeader('Set-Cookie'));
         self::assertNotSame([], $managedCookie->getCookies());
-        self::assertFalse($coordinator->canPublishResponse($managedCookie, 'GET'));
+
+        $public = Response::html('<html>public</html>')->setHeader('Cache-Control', 'public, max-age=60');
+        self::assertTrue($coordinator->canPublishResponse($public, 'GET'));
+
+        // Shareable anonymous shells never publish Set-Cookie: the gate drops
+        // queued cookies instead of rejecting the whole page.
+        self::assertTrue($coordinator->canPublishResponse($managedCookie, 'GET'));
+        self::assertSame([], $managedCookie->getCookies());
 
         $missingContentType = new Response(true);
         $missingContentType->setHttpResponseCode(200);
@@ -965,7 +990,12 @@ final class FullPageCacheCoordinatorTest extends TestCase
             [],
             'GET',
         );
-        self::assertNull($coordinator->resolveRootHomepageProcessReceipt($queryFullUri));
+        // Non-allowlisted query is canonicalized away for cache identity, so the
+        // receipt resolves for the same root identity rather than a distinct
+        // "query homepage" (canonicalizeFullUriForCacheKey since 8e91822cbb).
+        $queryReceipt = $coordinator->resolveRootHomepageProcessReceipt($queryFullUri);
+        self::assertIsArray($queryReceipt);
+        self::assertSame('https://example.test/', $queryReceipt['full_uri']);
     }
 
     public function testPreviousGenerationHomepageReceiptSoftServesStaleDuringRebuild(): void
@@ -997,14 +1027,10 @@ final class FullPageCacheCoordinatorTest extends TestCase
         $authority->fingerprint = str_repeat('c', 64);
         $identity = RequestContext::scopeIdentity();
         self::assertInstanceOf(ScopeIdentity::class, $identity);
-        StorefrontCacheKeyContext::install(new StorefrontCacheKeyContext(
-            $identity,
-            'zh_Hans_CN',
-            'CNY',
-            str_repeat('c', 64),
-            str_repeat('c', 64),
-            true,
-        ));
+        // 请求内代次快照是设计（StorefrontCacheKeyContextResolver 按 request id
+        // memo 指纹），新一代次只能由后续请求读取：换一份请求上下文再断言。
+        $this->replaceFrozenScope($identity, str_repeat('c', 64));
+        $this->setCurrentFpcUri($fullUri, '/');
 
         $freshKey = $this->buildCurrentUnifiedFpcCacheKey($coordinator, 'GET');
         self::assertNotSame($previousCacheKey, $freshKey);
@@ -1097,17 +1123,24 @@ final class FullPageCacheCoordinatorTest extends TestCase
 
         $pool = new InMemoryCachePool();
         $coordinator = $this->coordinator($pool);
-        $plain = \str_repeat('<section class="storefront-critical">layout</section>', 40);
+        // Complete document: publish/admission gates reject bare fragments.
+        $plain = '<!doctype html><html><head><title>br authority</title></head><body>'
+            . \str_repeat('<section class="storefront-critical">layout</section>', 40)
+            . '</body></html>';
         self::assertGreaterThanOrEqual(1024, \strlen($plain));
 
+        $response = Response::html($plain, 200)->setHeader('Cache-Control', 'public, max-age=60');
         $coordinator->publishResponse(
-            Response::html($plain, 200)->setHeader('Cache-Control', 'public, max-age=60'),
+            $response,
             '/',
             ['id' => 'home'],
             ['module' => 'Test_Module'],
             [],
             'GET',
         );
+        // Production publication decorates HTML (global regions + CSP meta):
+        // the stored body is the response's final body, not the input string.
+        $publishedBody = $response->getBody();
 
         $cacheKey = $this->buildCurrentUnifiedFpcCacheKey($coordinator, 'GET');
         $payload = $pool->get($cacheKey);
@@ -1127,7 +1160,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
             self::assertIsArray($cached);
             [$body, $encoding] = $resolve->invoke($coordinator, $cached, 'gzip', $cacheKey);
             self::assertSame('gzip', $encoding);
-            self::assertSame($plain, \gzdecode($body));
+            self::assertSame($publishedBody, \gzdecode($body));
             $after = $processGet->invoke($coordinator, $cacheKey);
             self::assertIsArray($after);
             self::assertSame('', (string)($after['fpc_gzip_b64'] ?? ''), 'below threshold keeps gzip ephemeral');
@@ -1137,7 +1170,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
         self::assertIsArray($cached);
         [$body, $encoding] = $resolve->invoke($coordinator, $cached, 'gzip', $cacheKey);
         self::assertSame('gzip', $encoding);
-        self::assertSame($plain, \gzdecode($body));
+        self::assertSame($publishedBody, \gzdecode($body));
 
         $materialized = $processGet->invoke($coordinator, $cacheKey);
         self::assertIsArray($materialized);
@@ -1156,7 +1189,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
             $coordinator,
             $cacheKey,
             $materialized,
-            $plain,
+            $publishedBody,
             false,
             false,
         );
@@ -1214,7 +1247,8 @@ final class FullPageCacheCoordinatorTest extends TestCase
 
         \Weline\Framework\App\Env::set('wls.performance.fpc_shared_file_body_min_bytes', 1024);
         $coordinator = $this->coordinator(new InMemoryCachePool());
-        $plain = \str_repeat('<section>external-br</section>', 80);
+        // Complete document: html-disk publish refuses fragments.
+        $plain = '<html><body>' . \str_repeat('<section>external-br</section>', 80) . '</body></html>';
         self::assertGreaterThanOrEqual(1024, \strlen($plain));
         $br = \brotli_compress($plain, \Weline\Framework\Http\ContentEncodingNegotiator::BROTLI_QUALITY);
         self::assertIsString($br);
@@ -1478,6 +1512,16 @@ final class FullPageCacheCoordinatorTest extends TestCase
         WelineEnv::setServer('WELINE_FULL_REQUEST_URI', $fullUri, 'unit-test');
         WelineEnv::set('request.uri', $requestUri, 'unit-test');
         Context::current()?->set('input.server.REQUEST_URI', $requestUri);
+        // Real request Context carries the public authority including a
+        // non-default port; keep the fixture authority equal to $fullUri.
+        $parts = \parse_url($fullUri);
+        $port = \is_array($parts) ? (int)($parts['port'] ?? 0) : 0;
+        if ($port > 0) {
+            Context::current()?->set(
+                'input.server.HTTP_HOST',
+                (string)($parts['host'] ?? 'example.test') . ':' . $port,
+            );
+        }
     }
 
     private function setFrozenLocaleCurrency(string $language, string $currency): void

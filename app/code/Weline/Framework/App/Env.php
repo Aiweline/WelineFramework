@@ -9,15 +9,21 @@
 
 namespace Weline\Framework\App;
 
-use Weline\Framework\Cache\Contract\CacheStatusProviderInterface;
-use Weline\Framework\Runtime\RuntimeControlBroadcasterInterface;
-use Weline\Framework\Runtime\RuntimeProviderResolver;
+use Weline\Framework\App\Env\AreaRoutes;
+use Weline\Framework\App\Env\CacheStatus;
+use Weline\Framework\App\Env\Commands;
+use Weline\Framework\App\Env\ConfigStore;
+use Weline\Framework\App\Env\DbConfig;
+use Weline\Framework\App\Env\FileWriter;
+use Weline\Framework\App\Env\LogWriter;
+use Weline\Framework\App\Env\MaintenanceGate;
+use Weline\Framework\App\Env\ModuleRegistry;
+use Weline\Framework\App\Env\Paths;
+use Weline\Framework\App\Env\ProcessIdentity;
 
 use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Framework\Output\Cli\Printing;
 use Weline\Framework\Output\PrintInterface;
-use Weline\Framework\System\File\Io\File;
 
 class Env extends DataObject
 {
@@ -36,7 +42,44 @@ class Env extends DataObject
     public const path_framework_generated_complicate = self::path_framework_generated . 'complicate' . DS;
 
     // -----------------路径--------------------
+    /**
+     * 环境配置文件路径。
+     *
+     * 默认 app/etc/env.php。FPC 协助预热需要「用 bootstrap 再启动一个独立环境」
+     * （连线上只读库、Host=线上域名），由子进程在启动前通过 useEnvFile() 指向
+     * 另一份配置；主进程从不调用，行为与常量时代完全一致。
+     * 写入方（system:install / 部署配置回写）应先读 envFile()，主进程下它就是默认路径。
+     */
     public const path_ENV_FILE = APP_ETC_PATH . 'env.php';
+
+    /** 日志写入协作对象（无状态；var 目录经回调传入）。 */
+    private static ?LogWriter $logWriter = null;
+
+    /** 配置存储协作对象（进程级单例：bootstrap 早期 useEnvFile 必须先于 Env 实例可用）。 */
+    private static ?ConfigStore $configStore = null;
+
+    private static function configStore(): ConfigStore
+    {
+        return self::$configStore ??= new ConfigStore(self::path_ENV_FILE, self::default_CONFIG);
+    }
+
+    /** 当前进程实际使用的 env 文件路径。 */
+    public static function envFile(): string
+    {
+        return self::configStore()->envFile();
+    }
+
+    /** 让本进程改用另一份 env 配置（仅限子进程启动早期调用）。 */
+    public static function useEnvFile(string $path): void
+    {
+        self::configStore()->useEnvFile($path);
+    }
+
+    /** 清除覆盖，回到默认 app/etc/env.php。 */
+    public static function resetEnvFile(): void
+    {
+        self::configStore()->resetEnvFile();
+    }
 
     public const path_SYSTEM_META_DATA = self::path_framework_generated . 'configs.php'; //FIXME 元数据等待开发
 
@@ -94,6 +137,7 @@ class Env extends DataObject
     public const path_TRANSLATE_FILES_PATH = self::GENERATED_DIR . DS . 'language' . DS;
 
     public const default_LANGUAGE_CODE = 'zh_Hans_CN';
+    public const default_CURRENCY_CODE = 'CNY';
     // BUG-253：union 袋退役——默认袋锚到 shared 区袋（仅存引用点是化石观察者 GetWordsFile 的 meta 路径）。
     public const path_TRANSLATE_DEFAULT_FILE = self::GENERATED_DIR . DS . 'language' . DS . self::default_LANGUAGE_CODE . '.shared.php';
 
@@ -122,17 +166,7 @@ class Env extends DataObject
      */
     public static function varDir(): string
     {
-        if (\defined('VAR_DIR')) {
-            return (string)\constant('VAR_DIR');
-        }
-        // Worker/sidecar early boot may call this before bootstrap defines VAR_DIR.
-        // Never use bare VAR_DIR here: inside this namespace it resolves to
-        // Weline\Framework\App\VAR_DIR and fatals.
-        if (\defined('BP')) {
-            return DirectoryList::bootstrapFromEnvFile((string)\constant('BP'))->getVar();
-        }
-
-        throw new \RuntimeException('VAR_DIR is not defined and BP is unavailable.');
+        return Paths::varDir();
     }
 
     /**
@@ -140,7 +174,7 @@ class Env extends DataObject
      */
     public static function backupDir(): string
     {
-        return \rtrim(self::varDir(), '/\\') . DS . 'backup' . DS;
+        return Paths::backupDir();
     }
 
     /**
@@ -148,8 +182,7 @@ class Env extends DataObject
      */
     public static function uploadDir(): string
     {
-        $pub = self::pubDir();
-        return \rtrim($pub, '/\\') . DS . 'upload' . DS;
+        return Paths::uploadDir();
     }
 
     /**
@@ -157,11 +190,7 @@ class Env extends DataObject
      */
     public static function mediaDir(): string
     {
-        if (\defined('MEDIA_DIR')) {
-            return (string)\constant('MEDIA_DIR');
-        }
-        $pub = self::pubDir();
-        return \rtrim($pub, '/\\') . DS . 'media' . DS;
+        return Paths::mediaDir();
     }
 
     /**
@@ -169,14 +198,7 @@ class Env extends DataObject
      */
     private static function pubDir(): string
     {
-        if (\defined('PUB')) {
-            return (string)\constant('PUB');
-        }
-        if (\defined('BP')) {
-            return \rtrim((string)\constant('BP'), '/\\') . \DIRECTORY_SEPARATOR . 'pub' . \DIRECTORY_SEPARATOR;
-        }
-
-        throw new \RuntimeException('PUB is not defined and BP is unavailable.');
+        return Paths::pubDir();
     }
 
     // 变量
@@ -185,10 +207,6 @@ class Env extends DataObject
      * @var Env
      */
     private static Env $instance;
-    /**
-     * 是否由业务逻辑强制开启沙盒模式
-     */
-    private bool $sandboxOverride = false;
 
     public const default_CONFIG = [
         'seo' => true,
@@ -348,24 +366,19 @@ class Env extends DataObject
         ],
     ];
 
-    private array $config = [];
-    private array $persistentConfig = [];
-    private array $runtimeConfig = [];
-    private ?bool $runtimeMaintenanceModeOverride = null;
-    private float $runtimeMaintenanceModeOverrideUntil = 0.0;
+    /** 维护模式协作对象（实例级覆盖状态）。 */
+    private ?MaintenanceGate $maintenanceGate = null;
 
-    private array $module_list = [];
-    private static array $module_configs = [];
-    private array $active_module_list = [];
+    /** 模块元数据协作对象。 */
+    private ?ModuleRegistry $moduleRegistry = null;
 
-    private array $hasGetConfig;
+    /** 数据库配置协作对象（沙盒覆盖状态）。 */
+    private ?DbConfig $dbConfig = null;
+
+    /** 区域路由解析器（持有前缀索引），配置重建时失效。 */
+    private static ?AreaRoutes $areaRoutes = null;
 
     private array $dependencies = [];
-
-    private static $user = '';
-
-    /** 合并 DB 后的 cache 配置缓存，进程/请求内只合并一次，setConfig('cache') 时清空；WLS 下由 StateManager 按请求重置 */
-    private static $mergedCacheConfig = null;
 
     /**
      * @DESC         |私有化克隆函数
@@ -391,34 +404,7 @@ class Env extends DataObject
 
     public static function check_user(): void
     {
-        $current_user = Env::user();
-        if (empty(Env::get('user'))) {
-            $etc = str_replace(BP, '', Env::path_ENV_FILE);
-            $msg = '[' . PHP_OS . ']' . __('env.php 缺少 user 配置，请在 %{1} 中添加 \'user\' => \'www\'。', $etc);
-            if (CLI) {
-                /** @var Printing $printing */
-                $printing = ObjectManager::getInstance(Printing::class);
-                $printing->error($msg);
-                exit(1);
-            } else {
-                die($msg);
-            }
-        }
-        if ($current_user !== Env::get('user')) {
-            if (CLI) {
-                /** @var Printing $printing */
-                $printing = ObjectManager::getInstance(Printing::class);
-                $msg = '[' . PHP_OS . ']' . __('当前系统用户与 env.php 配置 user 不一致：当前=%{1}，配置=%{2}。', [
-                        $current_user, Env::get('user'),
-                    ]);
-                $printing->error($msg);
-                exit(1);
-            } else {
-                die('[' . PHP_OS . ']' . __('当前系统用户与 env.php 配置 user 不一致：当前=%{1}，配置=%{2}。', [
-                        $current_user, Env::get('user'),
-                    ]));
-            }
-        }
+        (new ProcessIdentity(self::envFile(), self::get('user')))->check();
     }
 
     /**
@@ -427,70 +413,12 @@ class Env extends DataObject
      */
     public static function isElevatedPrivilegedProcess(): bool
     {
-        if (\function_exists('posix_geteuid') && \posix_geteuid() === 0) {
-            return true;
-        }
-        if (DIRECTORY_SEPARATOR !== '\\') {
-            return false;
-        }
-
-        $out = [];
-        $code = 1;
-        @\exec('whoami /groups /fo csv 2>NUL', $out, $code);
-        if ($code === 0 && $out !== []) {
-            $blob = \strtolower(\implode("\n", $out));
-
-            return \str_contains($blob, 's-1-16-12288')
-                || \str_contains($blob, 's-1-16-16384');
-        }
-        $netCode = 1;
-        @\exec('net session >NUL 2>&1', $out, $netCode);
-
-        return $netCode === 0;
+        return ProcessIdentity::isElevated();
     }
 
     public static function user(): string
     {
-        if (self::$user !== '') {
-            return self::$user;
-        }
-        // 必须用进程有效用户，禁止 get_current_user()/getmyuid()（二者是脚本文件属主）。
-        // 否则 root 执行属主为部署用户的 bin/w 时，check_user 会误放行并把 crontab/var 写成 root。
-        self::$user = self::resolveProcessUserName();
-        return self::$user;
-    }
-
-    /**
-     * Resolve the OS account that owns the current process (effective uid).
-     * Never use script-file ownership APIs for CLI/runtime identity gates.
-     */
-    private static function resolveProcessUserName(): string
-    {
-        if (\function_exists('posix_geteuid') && \function_exists('posix_getpwuid')) {
-            $info = @\posix_getpwuid((int) \posix_geteuid());
-            if (\is_array($info)) {
-                $name = $info['name'] ?? null;
-                if (\is_string($name) && $name !== '') {
-                    return $name;
-                }
-            }
-        }
-
-        // Windows / environments without posix: prefer process environment identity.
-        foreach (['USERNAME', 'USER', 'LOGNAME'] as $key) {
-            $value = \getenv($key);
-            if (\is_string($value)) {
-                $trimmed = \trim($value);
-                if ($trimmed !== '') {
-                    return $trimmed;
-                }
-            }
-        }
-
-        // Last resort only: script-file owner is intentionally weaker and must not
-        // be preferred over process identity when posix/env identity is available.
-        $fallback = \get_current_user();
-        return \is_string($fallback) ? $fallback : '';
+        return ProcessIdentity::user();
     }
 
     static function real_config(string $key, mixed $value = null): string|null
@@ -498,35 +426,32 @@ class Env extends DataObject
         if (null !== $value) {
             self::set($key, $value);
         }
-        return ((array)include self::path_ENV_FILE)[$key] ?? null;
+        return ((array)include self::envFile())[$key] ?? null;
     }
 
     public function reload(): static
     {
         // 清空依赖本实例的缓存，保证后续 getModuleList/getActiveModules/getDependencies/module_env 读取到最新文件
-        $this->module_list = [];
-        $this->active_module_list = [];
-        $this->dependencies = [];
-        self::$module_configs = [];
+        $this->moduleRegistry?->clear();
 
         // 检查环境配置文件是否存在，不存在则原子创建
-        if (!is_file(self::path_ENV_FILE)) {
-            if (!$this->writeConfigFileAtomically([], self::path_ENV_FILE)) {
-                throw new Exception(__('无法创建环境配置文件：%{1}', self::path_ENV_FILE));
+        if (!is_file(self::envFile())) {
+            if (!$this->configStore()->writeConfigFileAtomically([], self::envFile())) {
+                throw new Exception(__('无法创建环境配置文件：%{1}', self::envFile()));
             }
         }
         // 合并默认配置与环境配置文件内容
         $envConfig = [];
-        $envFile = self::path_ENV_FILE;
+        $envFile = self::envFile();
         if (is_file($envFile)) {
             $envConfig = include $envFile;
             if (!is_array($envConfig)) {
                 $envConfig = [];
             }
         }
-        $this->persistentConfig = array_replace_recursive(self::default_CONFIG, $envConfig);
-        $this->runtimeConfig = [];
-        $this->runtimeMaintenanceModeOverride = null;
+        $this->configStore()->setPersistent(array_replace_recursive(self::default_CONFIG, $envConfig));
+        $this->configStore()->clearRuntime();
+        $this->maintenanceGate?->clearOverride();
         $this->rebuildEffectiveConfig();
         return $this;
     }
@@ -571,34 +496,7 @@ class Env extends DataObject
 
     public static function module_env(string $module, string $name = ''): mixed
     {
-        if (isset(self::$module_configs[$module]) and $module_env = self::$module_configs[$module]) {
-            if (empty($name)) {
-                return $module_env;
-            }
-            return $module_env[$name] ?? null;
-        }
-        $moduleInfo = Env::getInstance()->getModuleInfo($module);
-        if (!is_array($moduleInfo)) {
-            return empty($name) ? [] : null;
-        }
-        $moduleBasePath = $moduleInfo['base_path'] ?? null;
-        $moduleName = $moduleInfo['name'] ?? $module;
-        if (!is_string($moduleBasePath) || '' === $moduleBasePath) {
-            self::$module_configs[$moduleName] = [];
-            return empty($name) ? [] : null;
-        }
-        $local_env = [];
-        if (is_file($moduleBasePath . 'etc' . DS . 'env.php')) {
-            $local_env = include $moduleBasePath . 'etc' . DS . 'env.php';
-            if (!is_array($local_env)) {
-                return [];
-            }
-        }
-        self::$module_configs[$moduleName] = $local_env;
-        if (empty($name)) {
-            return $local_env;
-        }
-        return $local_env[$name] ?? null;
+        return self::getInstance()->moduleRegistry()->moduleEnv($module, $name);
     }
 
     public static function set(string $name, $value): bool
@@ -625,113 +523,12 @@ class Env extends DataObject
         bool $append = true,
         int $debug_level = 0
     ): bool {
-        // Normalize line endings
-        $content = str_replace("\r\n", "\n", $content);
-        $content = str_replace("\r", "\n", $content);
-        
-        if (function_exists('w_log') && $append) {
-            $channel = self::normalizeLogChannel($filename);
-            w_log(strtolower($level), $content, [], $channel);
-            return true;
-        }
-
-        $timestamp = date('Y-m-d H:i:s');
-        
-        if ($compact) {
-            // Standard compact format: [timestamp] [LEVEL] source - message
-            $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, $debug_level + 2);
-            $caller = $backtrace[$debug_level + 1] ?? $backtrace[0];
-            $sourceFile = basename($caller['file'] ?? 'unknown');
-            $sourceLine = $caller['line'] ?? 0;
-            
-            // For multi-line content, make it single line or format as JSON
-            if (str_contains($content, "\n")) {
-                // Multi-line content: compress whitespace
-                $content = preg_replace('/\s+/', ' ', trim($content));
-            }
-            
-            $logEntry = "[{$timestamp}] [{$level}] {$sourceFile}:{$sourceLine} - {$content}\n";
-        } else {
-            // Verbose format for backward compatibility
-            $header_line = '-------------------------' . $timestamp . ' ' . __('start') . '------------------' . "\n";
-            $end_line = '-------------------------' . $timestamp . ' ' . __('end') . '------------------' . "\n";
-            
-            $backtrace = debug_backtrace();
-            $caller = $backtrace[$debug_level];
-            $file = $caller['file'] ?? 'unknown';
-            $line = $caller['line'] ?? 0;
-            $header_line .= '-------------------' . $file . ' line ' . $line . '------------------------' . "\n" . $header_line;
-            $end_line .= '-------------------' . $file . ' line ' . $line . '------------------------' . "\n" . $end_line;
-            
-            $logEntry = $header_line . "\n" . $content . "\n" . $end_line . "\n\n";
-        }
-        
-        $targetFile = self::normalizeLogTargetFile($filename);
-        if (!is_dir(dirname($targetFile))) {
-            @mkdir(dirname($targetFile), 0777, true);
-        }
-
-        if ($append) {
-            return file_put_contents($targetFile, $logEntry, FILE_APPEND) !== false;
-        }
-        return file_put_contents($targetFile, $logEntry) !== false;
+        return self::logWriter()->log($filename, $content, $level, $compact, $append, $debug_level);
     }
 
-    private static function normalizeLogChannel(string $filename): string
+    private static function logWriter(): LogWriter
     {
-        $value = trim($filename);
-        if ($value === '') {
-            return 'app';
-        }
-
-        $normalized = str_replace('\\', '/', $value);
-        if (defined('BP')) {
-            $projectRoot = str_replace('\\', '/', rtrim(BP, '\\/')) . '/';
-            if (str_starts_with($normalized, $projectRoot)) {
-                $normalized = substr($normalized, strlen($projectRoot));
-            }
-        }
-
-        $normalized = ltrim($normalized, '/');
-        if (str_starts_with($normalized, 'var/log/')) {
-            $normalized = substr($normalized, strlen('var/log/'));
-        }
-
-        if ($normalized === '' || $normalized === '.') {
-            return 'app';
-        }
-
-        $leaf = basename($normalized);
-        if (in_array($leaf, ['exception.log', 'php_error.log', 'error.log', 'warning.log', 'notice.log', 'debug.log'], true)) {
-            return substr($leaf, 0, -4);
-        }
-
-        return preg_replace('/\s+/', '_', $normalized) ?: 'app';
-    }
-
-    private static function normalizeLogTargetFile(string $filename): string
-    {
-        $value = trim($filename);
-        if ($value === '') {
-            return Env::varDir() . 'log' . DS . 'app.log';
-        }
-
-        $normalized = str_replace('\\', '/', $value);
-        if (preg_match('/^[A-Za-z]:\//', $normalized) === 1 || str_starts_with($normalized, '/')) {
-            return str_replace('/', DS, $normalized);
-        }
-
-        $normalized = ltrim($normalized, '/');
-        if (str_starts_with($normalized, 'var/log/')) {
-            return BP . str_replace('/', DS, $normalized);
-        }
-
-        $safe = preg_replace('/[\\\\\/:\*\?"<>\|]+/', '_', $normalized) ?: 'app';
-        if (!str_ends_with(strtolower($safe), '.log')) {
-            $safe .= '.log';
-        }
-
-        return Env::varDir() . 'log' . DS . $safe;
+        return self::$logWriter ??= new LogWriter(static fn(): string => self::varDir());
     }
 
     /**
@@ -744,11 +541,7 @@ class Env extends DataObject
      */
     public static function sql_log(string $filename, string $sql, bool $compact = true): bool
     {
-        // Format SQL for readability if verbose mode
-        if (!$compact) {
-            $sql = \SqlFormatter::format($sql);
-        }
-        return self::log($filename, $sql, 'QUERY', $compact, true, 1);
+        return self::logWriter()->sqlLog($filename, $sql, $compact);
     }
 
     /**
@@ -759,67 +552,29 @@ class Env extends DataObject
      */
     public static function log_error(string $filename, string $message): bool
     {
-        if (function_exists('w_log_error')) {
-            w_log_error($message, [], $filename);
-            return true;
-        }
-        return self::log($filename, $message, 'ERROR', true, true, 0);
+        return self::logWriter()->error($filename, $message);
     }
 
     public static function log_warning(string $filename, string $message): bool
     {
-        if (function_exists('w_log_warning')) {
-            w_log_warning($message, [], $filename);
-            return true;
-        }
-        return self::log($filename, $message, 'WARNING', true, true, 0);
+        return self::logWriter()->warning($filename, $message);
     }
 
     public static function log_info(string $filename, string $message): bool
     {
-        if (function_exists('w_log_info')) {
-            w_log_info($message, [], $filename);
-            return true;
-        }
-        return self::log($filename, $message, 'INFO', true, true, 0);
+        return self::logWriter()->info($filename, $message);
     }
 
     public static function log_debug(string $filename, string $message): bool
     {
-        if (function_exists('w_log_debug')) {
-            w_log_debug($message, [], $filename);
-            return true;
-        }
-        return self::log($filename, $message, 'DEBUG', true, true, 0);
+        return self::logWriter()->debug($filename, $message);
     }
 
     public static function log_notice(string $filename, string $message): bool
     {
-        if (function_exists('w_log_notice')) {
-            w_log_notice($message, [], $filename);
-            return true;
-        }
-        return self::log($filename, $message, 'NOTICE', true, true, 0);
+        return self::logWriter()->notice($filename, $message);
     }
 
-    /**
-     * WLS 维护模式缓存（进程内缓存，避免每次请求都检查文件）
-     * @var bool|null
-     */
-    private static ?bool $maintenanceCached = null;
-    
-    /**
-     * 维护模式缓存的最后检查时间
-     * @var float
-     */
-    private static float $maintenanceLastCheck = 0.0;
-    
-    /**
-     * 维护模式缓存刷新间隔（秒）
-     * 默认 1 秒，可通过 wls.maintenance_check_interval 配置
-     */
-    private const MAINTENANCE_CHECK_INTERVAL = 1.0;
-    
     /**
      * 检查维护模式状态（带缓存优化）
      * 
@@ -828,71 +583,28 @@ class Env extends DataObject
      * 性能说明：
      * - 使用进程内缓存，每秒最多只检查一次 IPC 查询
      * - 在 10000 QPS 场景下，从 10000 次/秒降至 1 次/秒的检查
-     * 
-     * @return bool
      */
     private function checkMaintenanceMode(): bool
     {
-        $now = \microtime(true);
-
-        if ($this->runtimeMaintenanceModeOverride !== null) {
-            if ($this->runtimeMaintenanceModeOverride && $this->runtimeMaintenanceModeOverrideUntil > 0.0 && $now > $this->runtimeMaintenanceModeOverrideUntil) {
-                $this->runtimeMaintenanceModeOverride = null;
-                $this->runtimeMaintenanceModeOverrideUntil = 0.0;
-                $this->runtimeConfig['system']['maintenance'] = false;
-                $this->rebuildEffectiveConfig();
-            } else {
-                self::$maintenanceCached = $this->runtimeMaintenanceModeOverride;
-                self::$maintenanceLastCheck = $now;
-                return self::$maintenanceCached;
-            }
-        }
-
-        $interval = ($this->config['wls'] ?? [])['maintenance_check_interval']
-                    ?? self::MAINTENANCE_CHECK_INTERVAL;
-
-        if (self::$maintenanceCached !== null
-            && ($now - self::$maintenanceLastCheck) < $interval
-        ) {
-            return self::$maintenanceCached;
-        }
-
-        self::$maintenanceLastCheck = $now;
-
-        if (\Weline\Framework\Runtime\Runtime::isPersistent()) {
-            try {
-                $maintenanceMode = $this->runtimeControlBroadcaster()?->maintenanceMode();
-            } catch (\Throwable) {
-                $maintenanceMode = null;
-            }
-            if (\is_bool($maintenanceMode)) {
-                self::$maintenanceCached = $maintenanceMode;
-                return self::$maintenanceCached;
-            }
-        }
-
-        // IPC 查询失败时，不再使用文件标志，退回到当前配置值（通常来自 env.php）
-        $configValue = $this->config['system']['maintenance'] ?? $this->config['maintenance'] ?? false;
-        self::$maintenanceCached = (bool)$configValue;
-        return self::$maintenanceCached;
+        return $this->maintenanceGate()->isMaintenance();
     }
 
-    private function runtimeControlBroadcaster(): ?RuntimeControlBroadcasterInterface
+    private function maintenanceGate(): MaintenanceGate
     {
-        $provider = ObjectManager::getInstance(RuntimeProviderResolver::class)
-            ->resolve(RuntimeControlBroadcasterInterface::class);
-        return $provider instanceof RuntimeControlBroadcasterInterface ? $provider : null;
+        return $this->maintenanceGate ??= new MaintenanceGate(
+            fn(): array => $this->configStore()->effective(),
+            function (): void {
+                $this->applyRuntimeConfig(['system' => ['maintenance' => false]]);
+            },
+        );
     }
-    
+
     /**
      * 强制刷新维护模式缓存（用于接收到 SIGUSR2 信号时）
-     * 
-     * @return void
      */
     public static function refreshMaintenanceCache(): void
     {
-        self::$maintenanceCached = null;
-        self::$maintenanceLastCheck = 0.0;
+        MaintenanceGate::refresh();
     }
 
     /**
@@ -903,15 +615,11 @@ class Env extends DataObject
      */
     public function setRuntimeMaintenanceMode(bool $enabled): void
     {
-        $this->runtimeMaintenanceModeOverride = $enabled;
-        $now = \microtime(true);
         // 仅短时间覆盖本进程，避免旧 Worker 在维护关闭后长期返回维护页。
-        $this->runtimeMaintenanceModeOverrideUntil = $enabled ? ($now + 120.0) : 0.0;
+        $this->maintenanceGate()->setOverride($enabled);
         $this->applyRuntimeConfig([
             'system' => ['maintenance' => $enabled],
         ]);
-        self::$maintenanceCached = $enabled;
-        self::$maintenanceLastCheck = $now;
     }
     
     /**
@@ -933,7 +641,7 @@ class Env extends DataObject
         
         # 使用.获取数组数据
         if (str_contains($name, '.')) {
-            $config = $this->config;
+            $config = $this->configStore()->effective();
             $name = explode('.', $name);
             foreach ($name as $key) {
                 if (isset($config[$key])) {
@@ -944,52 +652,20 @@ class Env extends DataObject
             }
             return $config;
         }
-        if (isset($this->hasGetConfig[$name])) {
-            return $this->hasGetConfig[$name];
+        $remembered = $this->configStore()->remembered($name);
+        if ($remembered !== null) {
+            return $remembered;
         }
         if ('' === $name) {
-            return $this->config;
+            return $this->configStore()->effective();
         }
 
-        $value = $this->config[$name] ?? $default;
+        $value = $this->configStore()->effective()[$name] ?? $default;
         // 缓存配置以数据库为准：一次性合并 DB 后缓存，避免重复读取（reload 等场景会多次 getConfig('cache')）
         if ($name === 'cache' && is_array($value)) {
-            if (self::$mergedCacheConfig !== null) {
-                return self::$mergedCacheConfig;
-            }
-            self::$mergedCacheConfig = $this->mergeCacheStatusFromDb($value);
-            return self::$mergedCacheConfig;
+            return CacheStatus::merged($value);
         }
         return $value;
-    }
-
-    /**
-     * 从数据库合并缓存开关状态（后台 admin/system/cache 配置为准）
-     * 仅当 CacheManager 模块存在且表可读时合并，避免强依赖
-     *
-     * @param array $cacheConfig 当前 cache 配置（来自 env.php）
-     * @return array 合并后的 cache 配置，status 以 DB 为准
-     */
-    private function mergeCacheStatusFromDb(array $cacheConfig): array
-    {
-        static $merging = false;
-        if ($merging) {
-            return $cacheConfig;
-        }
-        $merging = true;
-        try {
-            $provider = $this->cacheStatusProvider();
-            $databaseStatus = $provider?->all() ?? [];
-            if ($databaseStatus === []) {
-                return $cacheConfig;
-            }
-            $cacheConfig['status'] = array_replace($cacheConfig['status'] ?? [], $databaseStatus);
-        } catch (\Throwable $e) {
-            // 表不存在或未安装时忽略，继续使用 env 配置
-        } finally {
-            $merging = false;
-        }
-        return $cacheConfig;
     }
 
     /**
@@ -1000,39 +676,18 @@ class Env extends DataObject
         if ($key !== '' && str_starts_with($key, 'cache/status/')) {
             $identity = substr($key, strlen('cache/status/'));
             if ($identity !== '') {
-                if (self::$mergedCacheConfig !== null && array_key_exists($identity, self::$mergedCacheConfig['status'] ?? [])) {
-                    $v = (int)self::$mergedCacheConfig['status'][$identity];
+                $mergedStatus = CacheStatus::mergedStatus();
+                if ($mergedStatus !== null && array_key_exists($identity, $mergedStatus['status'] ?? [])) {
+                    $v = (int)$mergedStatus['status'][$identity];
                     return $index !== null ? [$v][$index] ?? null : $v;
                 }
-                $fromDb = $this->getCacheStatusByIdentityFromDb($identity);
+                $fromDb = CacheStatus::statusByIdentity($identity);
                 if ($fromDb !== null) {
                     return $index !== null ? [$fromDb][$index] ?? null : $fromDb;
                 }
             }
         }
         return parent::getData($key, $index);
-    }
-
-    /**
-     * 从数据库读取单个 identity 的缓存开关状态
-     *
-     * @return int|null 1 启用 0 禁用，不存在或未安装时返回 null
-     */
-    private function getCacheStatusByIdentityFromDb(string $identity): ?int
-    {
-        try {
-            return $this->cacheStatusProvider()?->get($identity);
-        } catch (\Throwable $e) {
-            // 表不存在或未安装时忽略
-        }
-        return null;
-    }
-
-    private function cacheStatusProvider(): ?CacheStatusProviderInterface
-    {
-        $provider = ObjectManager::getInstance(RuntimeProviderResolver::class)
-            ->resolve(CacheStatusProviderInterface::class);
-        return $provider instanceof CacheStatusProviderInterface ? $provider : null;
     }
 
     /**
@@ -1083,34 +738,33 @@ class Env extends DataObject
                     $result = null;
                 }
                 if (\is_array($result) && !empty($result['success'])) {
-                    self::$maintenanceCached = $enabled;
-                    self::$maintenanceLastCheck = \microtime(true);
+                    $this->maintenanceGate()->noteExternalState($enabled);
                     // 已由 IPC 通知 Orchestrator，后续状态以 Orchestrator 为准
                 }
             }
         }
         if ($key === 'cache') {
-            self::$mergedCacheConfig = null;
+            CacheStatus::reset();
         }
 
-        $lock = $this->acquireConfigWriteLock();
+        $lock = $this->configStore()->acquireWriteLock();
         if (!\is_resource($lock)) {
             return false;
         }
 
         try {
-            $diskConfig = $this->readPersistentConfigForWrite();
+            $diskConfig = $this->configStore()->readPersistentConfigForWrite();
             if ($diskConfig === null) {
                 return false;
             }
 
             $nextConfig = \array_replace_recursive(self::default_CONFIG, $diskConfig);
-            $this->assignConfigValue($nextConfig, $key, $value);
-            if (!$this->writeConfigFileAtomically($nextConfig, self::path_ENV_FILE)) {
+            $this->configStore()->assignValue($nextConfig, $key, $value);
+            if (!$this->configStore()->writeConfigFileAtomically($nextConfig, self::envFile())) {
                 return false;
             }
 
-            $this->persistentConfig = $nextConfig;
+            $this->configStore()->setPersistent($nextConfig);
             $this->rebuildEffectiveConfig();
             return true;
         } finally {
@@ -1126,18 +780,18 @@ class Env extends DataObject
      */
     public function replacePersistentConfig(array $config): bool
     {
-        $lock = $this->acquireConfigWriteLock();
+        $lock = $this->configStore()->acquireWriteLock();
         if (!\is_resource($lock)) {
             return false;
         }
 
         try {
             $nextConfig = \array_replace_recursive(self::default_CONFIG, $config);
-            if (!$this->writeConfigFileAtomically($nextConfig, self::path_ENV_FILE)) {
+            if (!$this->configStore()->writeConfigFileAtomically($nextConfig, self::envFile())) {
                 return false;
             }
 
-            $this->persistentConfig = $nextConfig;
+            $this->configStore()->setPersistent($nextConfig);
             $this->rebuildEffectiveConfig();
             return true;
         } finally {
@@ -1152,195 +806,24 @@ class Env extends DataObject
      */
     public function reloadPersistentConfigFromDisk(): bool
     {
-        if (!\is_file(self::path_ENV_FILE)) {
+        if (!\is_file(self::envFile())) {
             return false;
         }
 
         if (\function_exists('opcache_invalidate')) {
-            @\opcache_invalidate(self::path_ENV_FILE, true);
+            @\opcache_invalidate(self::envFile(), true);
         }
-        \clearstatcache(true, self::path_ENV_FILE);
+        \clearstatcache(true, self::envFile());
 
-        $envConfig = $this->includeEnvFileFresh(self::path_ENV_FILE);
+        $envConfig = $this->configStore()->includeEnvFileFresh(self::envFile());
         if (!\is_array($envConfig)) {
             return false;
         }
 
-        $this->persistentConfig = \array_replace_recursive(self::default_CONFIG, $envConfig);
-        $this->hasGetConfig = [];
-        self::$mergedCacheConfig = null;
+        $this->configStore()->setPersistent(\array_replace_recursive(self::default_CONFIG, $envConfig));
+        $this->configStore()->clearRemembered();
+        CacheStatus::reset();
         $this->rebuildEffectiveConfig();
-
-        return true;
-    }
-
-    /**
-     * Include env.php avoiding sticky OPcache entries that survive a peer process rewrite.
-     *
-     * @return array<string, mixed>|null
-     */
-    private function includeEnvFileFresh(string $path): ?array
-    {
-        $real = \realpath($path) ?: $path;
-        if (\function_exists('opcache_invalidate')) {
-            @\opcache_invalidate($real, true);
-        }
-        \clearstatcache(true, $real);
-
-        $tmpDir = \dirname($real);
-        $tmp = $tmpDir . \DIRECTORY_SEPARATOR . '.env.reload.' . \getmypid() . '.' . \str_replace('.', '', (string)\microtime(true)) . '.php';
-        if (!@\copy($real, $tmp)) {
-            $included = include $real;
-            return \is_array($included) ? $included : null;
-        }
-
-        try {
-            if (\function_exists('opcache_invalidate')) {
-                @\opcache_invalidate($tmp, true);
-            }
-            $included = include $tmp;
-            return \is_array($included) ? $included : null;
-        } finally {
-            @\unlink($tmp);
-        }
-    }
-
-    /**
-     * @return resource|false
-     */
-    private function acquireConfigWriteLock()
-    {
-        $lock = @\fopen(self::path_ENV_FILE . '.lock', 'c+b');
-        if (!\is_resource($lock)) {
-            return false;
-        }
-        if (!@\flock($lock, \LOCK_EX)) {
-            \fclose($lock);
-            return false;
-        }
-        return $lock;
-    }
-
-    /**
-     * Return null for an existing empty/invalid file so a writer cannot silently
-     * replace local deployment settings with framework defaults.
-     *
-     * @return array<string, mixed>|null
-     */
-    private function readPersistentConfigForWrite(): ?array
-    {
-        if (!\is_file(self::path_ENV_FILE)) {
-            return [];
-        }
-        if ((int) @\filesize(self::path_ENV_FILE) <= 0) {
-            return null;
-        }
-
-        try {
-            $config = include self::path_ENV_FILE;
-        } catch (\Throwable) {
-            return null;
-        }
-
-        return \is_array($config) ? $config : null;
-    }
-
-    /**
-     * @param array<string, mixed> $config
-     */
-    private function assignConfigValue(array &$config, string $key, mixed $value): void
-    {
-        if (!\str_contains($key, '.')) {
-            $config[$key] = $value;
-            return;
-        }
-
-        $keys = \explode('.', $key);
-        $lastKey = \array_pop($keys);
-        $cursor = &$config;
-        foreach ($keys as $segment) {
-            if (!isset($cursor[$segment]) || !\is_array($cursor[$segment])) {
-                $cursor[$segment] = [];
-            }
-            $cursor = &$cursor[$segment];
-        }
-        $cursor[$lastKey] = $value;
-    }
-
-    /**
-     * Stage a complete PHP config next to the target, flush it, then atomically
-     * replace the target. Readers therefore observe either the old or new file,
-     * never a file truncated by an opening "w" mode.
-     *
-     * @param array<string, mixed> $config
-     */
-    private function writeConfigFileAtomically(array $config, string $targetPath): bool
-    {
-        $directory = \dirname($targetPath);
-        $permissions = @\fileperms($targetPath);
-        $owner = @\fileowner($targetPath);
-        $group = @\filegroup($targetPath);
-
-        $temporaryPath = @\tempnam($directory, '.env.php.');
-        if (!\is_string($temporaryPath) || $temporaryPath === '') {
-            return false;
-        }
-
-        $handle = @\fopen($temporaryPath, 'wb');
-        if (!\is_resource($handle)) {
-            @\unlink($temporaryPath);
-            return false;
-        }
-
-        $text = '<?php return ' . w_var_export($config, true) . ';';
-        $written = 0;
-        $length = \strlen($text);
-        $writeSucceeded = true;
-        try {
-            while ($written < $length) {
-                $bytes = @\fwrite($handle, \substr($text, $written));
-                if (!\is_int($bytes) || $bytes <= 0) {
-                    $writeSucceeded = false;
-                    break;
-                }
-                $written += $bytes;
-            }
-            if ($writeSucceeded && !@\fflush($handle)) {
-                $writeSucceeded = false;
-            }
-            if ($writeSucceeded && \function_exists('fsync') && !@\fsync($handle)) {
-                $writeSucceeded = false;
-            }
-        } finally {
-            \fclose($handle);
-        }
-
-        if (!$writeSucceeded) {
-            @\unlink($temporaryPath);
-            return false;
-        }
-
-        if (\is_int($owner)) {
-            @\chown($temporaryPath, $owner);
-        }
-        if (\is_int($group)) {
-            @\chgrp($temporaryPath, $group);
-        }
-        if (\is_int($permissions)) {
-            @\chmod($temporaryPath, $permissions & 0777);
-        }
-        if (!@\rename($temporaryPath, $targetPath)) {
-            @\unlink($temporaryPath);
-            return false;
-        }
-
-        // Atomic replacement changes the inode while retaining the same path.
-        // Long-lived workers and CLI test processes may otherwise keep serving
-        // the previously compiled env.php from OPcache immediately after write.
-        \clearstatcache(true, $targetPath);
-        if (\function_exists('opcache_invalidate')) {
-            @\opcache_invalidate($targetPath, true);
-        }
 
         return true;
     }
@@ -1356,21 +839,19 @@ class Env extends DataObject
             return;
         }
 
-        $this->runtimeConfig = \array_replace_recursive($this->runtimeConfig, $config);
+        $this->configStore()->mergeRuntime($config);
         $this->rebuildEffectiveConfig();
 
         if (isset($config['cache'])) {
-            self::$mergedCacheConfig = null;
+            CacheStatus::reset();
         }
     }
 
     private function rebuildEffectiveConfig(): void
     {
-        $baseConfig = $this->persistentConfig ?: self::default_CONFIG;
-        $this->config = $this->runtimeConfig === []
-            ? $baseConfig
-            : \array_replace_recursive($baseConfig, $this->runtimeConfig);
-        $this->setData($this->config);
+        // 配置是 area_routes 的唯一来源；重建即让区域路由解析器失效。
+        self::$areaRoutes = null;
+        $this->setData($this->configStore()->rebuild());
     }
     
     /**
@@ -1384,8 +865,7 @@ class Env extends DataObject
      */
     public function getLogPath(string $type): string
     {
-        $configured = (string)($this->config['log'][$type] ?? '');
-        return DirectoryList::resolveConfiguredDataPathStatic($configured);
+        return self::logWriter()->logPath($type, (string)($this->configStore()->effective()['log'][$type] ?? ''));
     }
 
     /**
@@ -1397,27 +877,15 @@ class Env extends DataObject
      */
     public function getDbConfig(): array
     {
-        $sandboxEnabled = $this->isSandboxMode();
-        if ($sandboxEnabled) {
-            $sandbox_db = $this->config['sandbox_db'] ?? [];
-            if ($sandbox_db) {
-                return $sandbox_db;
-            } else {
-                # 仅显式沙盒隔离开发允许回退 SQLite
-                $driver_type = 'sqlite';
-                $path = BP . 'sandbox.db.sqlite';
-                $db_conf['type'] = $driver_type;
-                $db_conf['path'] = $path;
-                return $db_conf;
-            }
-        }
-        $db_conf = $this->config['db'] ?? [];
-        if ($db_conf) {
-            return $db_conf;
-        }
+        return $this->dbConfig()->getDbConfig();
+    }
 
-        # 主运行时默认 PostgreSQL；SQLite 只能由 sandbox_db 或显式配置启用
-        return self::default_CONFIG['db'];
+    private function dbConfig(): DbConfig
+    {
+        return $this->dbConfig ??= new DbConfig(
+            fn(): array => $this->configStore()->effective(),
+            self::default_CONFIG['db'] ?? [],
+        );
     }
 
     /**
@@ -1425,7 +893,7 @@ class Env extends DataObject
      */
     public function enableSandboxMode(?string $source = null): void
     {
-        $this->sandboxOverride = true;
+        $this->dbConfig()->enableSandboxMode();
         if ($source) {
             $this->setData('sandbox_source', $source);
         }
@@ -1436,7 +904,7 @@ class Env extends DataObject
      */
     public function disableSandboxMode(): void
     {
-        $this->sandboxOverride = false;
+        $this->dbConfig()->disableSandboxMode();
         $this->unsetData('sandbox_source');
     }
 
@@ -1445,7 +913,7 @@ class Env extends DataObject
      */
     public function isSandboxMode(): bool
     {
-        return $this->sandboxOverride || (defined('SANDBOX') && SANDBOX);
+        return $this->dbConfig()->isSandboxMode();
     }
 
     /**
@@ -1459,55 +927,16 @@ class Env extends DataObject
      */
     public function getModuleList(bool $reget = false): array
     {
-        if (!$reget && $this->module_list) {
-            return $this->module_list;
-        }
-        if (!is_file(Env::path_MODULES_FILE)) {
-            return [];
-        }
+        return $this->moduleRegistry()->modules($reget);
+    }
 
-        // 检查文件是否可读
-        if (!is_readable(Env::path_MODULES_FILE)) {
-            $error = error_get_last();
-            throw new \Weline\Framework\Exception\Core(
-                __('模块列表文件不可读：%{1}，系统错误：%{2}', [
-                    Env::path_MODULES_FILE,
-                    $error['message'] ?? 'Permission denied (errno=13)',
-                ])
-            );
-        }
-        try {
-            $this->module_list = (array)(\Weline\Framework\Compilation\CompiledPhpRegistry::load(Env::path_MODULES_FILE) ?? []);
-            foreach ($this->module_list as &$module) {
-                if (!is_array($module)) {
-                    continue;
-                }
-                $module['base_path'] = self::resolveModuleBasePath(
-                    (string)($module['base_path'] ?? ''),
-                    (string)($module['path'] ?? '')
-                );
-            }
-            unset($module);
-            $this->module_list = $this->ensureFrameworkFirstInModuleList($this->module_list);
-        } catch (\Throwable $e) {
-            // 如果是权限错误，提供更友好的提示
-            if (strpos($e->getMessage(), 'Permission denied') !== false
-                || strpos($e->getMessage(), 'errno=13') !== false
-            ) {
-                throw new \Weline\Framework\Exception\Core(
-                    __('读取模块列表失败：%{1}。请检查文件权限，并确认 Web 与 CLI 运行用户一致。', [
-                        Env::path_MODULES_FILE,
-                    ])
-                );
-            }
-            throw $e;
-        }
-
-        // 重载模块列表时一并清理依赖模块的缓存，避免新模块/卸载模块在 Env 侧仍为旧状态
-        $this->active_module_list = [];
-        self::$module_configs = [];
-
-        return $this->module_list;
+    private function moduleRegistry(): ModuleRegistry
+    {
+        return $this->moduleRegistry ??= new ModuleRegistry(
+            self::path_MODULES_FILE,
+            self::path_MODULE_DEPENDENCIES_FILE,
+            self::MODULE_FRAMEWORK,
+        );
     }
 
     /**
@@ -1519,105 +948,32 @@ class Env extends DataObject
      */
     public static function resolveModuleBasePath(string $basePath, string $modulePath = ''): string
     {
-        $basePath = trim($basePath);
-        $modulePath = trim(str_replace('\\', '/', $modulePath), '/');
-        $normalizedBasePath = $basePath === ''
-            ? ''
-            : rtrim(str_replace(['/', '\\'], DS, $basePath), DS) . DS;
-
-        if ($modulePath === ''
-            || str_contains($modulePath, "\0")
-            || preg_match('#(?:^|/)\.\.(?:/|$)#', $modulePath)
-        ) {
-            return $normalizedBasePath;
-        }
-
-        $candidate = rtrim((string)BP, '/\\')
-            . DS . 'app' . DS . 'code' . DS
-            . str_replace('/', DS, $modulePath) . DS;
-
-        $isForeignPlatformPath = PHP_OS_FAMILY === 'Windows'
-            ? (str_starts_with($basePath, '/') && !str_starts_with($basePath, '//'))
-            : (preg_match('#^[A-Za-z]:[\\\\/]#', $basePath) === 1
-                || str_starts_with($basePath, '\\\\'));
-
-        if ($basePath !== '' && !$isForeignPlatformPath && is_dir($basePath)) {
-            return $normalizedBasePath;
-        }
-
-        return is_dir($candidate) ? $candidate : $normalizedBasePath;
-    }
-
-    /**
-     * 保证 Weline_Framework 在模块列表中始终排第一，便于先注册、先执行 Model/建表等。
-     *
-     * @param array<string, array> $list 模块列表 [ module_name => module_data ]
-     * @return array<string, array>
-     */
-    private function ensureFrameworkFirstInModuleList(array $list): array
-    {
-        if ($list === [] || !isset($list[self::MODULE_FRAMEWORK])) {
-            return $list;
-        }
-        $framework = $list[self::MODULE_FRAMEWORK];
-        unset($list[self::MODULE_FRAMEWORK]);
-        return [self::MODULE_FRAMEWORK => $framework] + $list;
+        return ModuleRegistry::resolveBasePath($basePath, $modulePath);
     }
 
     public function getDependencies(bool $reget = false): array
     {
-        if (!$reget && $this->dependencies) {
-            return $this->dependencies;
-        }
-        if (!\is_file(self::path_MODULE_DEPENDENCIES_FILE)) {
-            $this->dependencies = [];
-
-            return $this->dependencies;
-        }
-        $this->dependencies = (array)(\Weline\Framework\Compilation\CompiledPhpRegistry::load(
-            self::path_MODULE_DEPENDENCIES_FILE
-        ) ?? []);
-
-        return $this->dependencies;
+        return $this->moduleRegistry()->dependencies($reget);
     }
 
     public function saveDependencies(array $dependencies): bool
     {
-        (new \Weline\Framework\Compilation\CompiledPhpArrayWriter())->write(
-            self::path_MODULE_DEPENDENCIES_FILE,
-            $dependencies
-        );
-        $this->dependencies = $dependencies;
-
-        return true;
+        return $this->moduleRegistry()->saveDependencies($dependencies);
     }
 
     public function getActiveModules(bool $reget = false): array
     {
-        if (!$reget && $this->active_module_list) {
-            return $this->active_module_list;
-        }
-        $modules = $this->getModuleList($reget);
-        $active_modules = [];
-        foreach ($modules as $module) {
-            if ($module['status']) {
-                $active_modules[$module['name']] = $module;
-            }
-        }
-        $this->active_module_list = $active_modules;
-        return $active_modules;
+        return $this->moduleRegistry()->activeModules($reget);
     }
 
     public function getModuleByName(string $name): array
     {
-        $modules = $this->getModuleList();
-        return $modules[$name] ?? [];
+        return $this->moduleRegistry()->byName($name);
     }
 
     public function getModuleStatus(string $module)
     {
-        $module = $this->getModuleByName($module);
-        return $module['status'] ?? false;
+        return $this->moduleRegistry()->status($module);
     }
 
     /**
@@ -1634,26 +990,12 @@ class Env extends DataObject
      */
     public function getModuleInfo(string $module_name): mixed
     {
-        if ($modules = $this->getModuleList()) {
-            if (isset($modules[$module_name])) {
-                return $modules[$module_name];
-            }
-        }
-        return null;
+        return $this->moduleRegistry()->info($module_name);
     }
 
     public static function getCommands(): array
     {
-        $commands = [];
-        if (file_exists(Env::path_COMMANDS_FILE)) {
-            // Process-once via CompiledPhpRegistry — CLI may call getCommands() many times.
-            $loaded = \Weline\Framework\Compilation\CompiledPhpRegistry::load(self::path_COMMANDS_FILE);
-            $commands = \is_array($loaded) ? $loaded : [];
-        }
-        if (isset($commands[0]) && $commands[0] === 1) {
-            return [];
-        }
-        return $commands;
+        return (new Commands(self::path_COMMANDS_FILE))->all();
     }
 
     /**
@@ -1661,31 +1003,12 @@ class Env extends DataObject
      */
     public static function write(string $filename, string $content): bool
     {
-        try {
-            $file = new File();
-            $file->open($filename, $file::mode_w);
-            $file->write($content);
-            $file->close();
-            return true;
-        } catch (Exception $exception) {
-            if (DEV) {
-                throw $exception;
-            }
-            return false;
-        }
+        return (new FileWriter())->write($filename, $content);
     }
 
     public static function open(string $filename, string $content): bool
     {
-        try {
-            $file = new File();
-            $file->open($filename, $file::mode_w);
-            $file->write($content);
-            $file->close();
-            return true;
-        } catch (Exception $exception) {
-            return false;
-        }
+        return (new FileWriter())->open($filename, $content);
     }
 
     // ==================== 配置分组便捷方法 ====================
@@ -1755,8 +1078,7 @@ class Env extends DataObject
      */
     public static function getAreaRoutePrefix(string $area): ?string
     {
-        $areaRoutes = self::getAreaRoutes();
-        return $areaRoutes[$area]['prefix'] ?? null;
+        return self::areaRoutes()->prefix($area);
     }
 
     /**
@@ -1765,13 +1087,10 @@ class Env extends DataObject
     public static function getFrontendQueryBinPath(): string
     {
         try {
-            $prefix = \trim((string)(self::getAreaRoutePrefix('rest_frontend') ?: 'api'), '/');
+            return self::areaRoutes()->frontendQueryBinPath();
         } catch (\Throwable) {
-            $prefix = 'api';
+            return '/api/framework/query-bin';
         }
-        $prefix = \strtolower($prefix !== '' ? $prefix : 'api');
-
-        return '/' . $prefix . '/framework/query-bin';
     }
     
     /**
@@ -1782,13 +1101,7 @@ class Env extends DataObject
      */
     public static function getAreaByRoutePrefix(string $prefix): ?string
     {
-        $areaRoutes = self::getAreaRoutes();
-        foreach ($areaRoutes as $area => $config) {
-            if (($config['prefix'] ?? '') === $prefix) {
-                return $area;
-            }
-        }
-        return null;
+        return self::areaRoutes()->areaByPrefix($prefix);
     }
     
     /**
@@ -1799,7 +1112,7 @@ class Env extends DataObject
      */
     public static function isAreaRoutePrefix(string $prefix): bool
     {
-        return self::getAreaByRoutePrefix($prefix) !== null;
+        return self::areaRoutes()->isPrefix($prefix);
     }
 
     /**
@@ -1809,24 +1122,22 @@ class Env extends DataObject
      */
     public static function isAreaRoutePathSegment(string $segment): bool
     {
-        $normalized = strtolower(trim($segment));
-        if ($normalized === '') {
-            return false;
-        }
+        return self::areaRoutes()->isPathSegment($segment);
+    }
 
-        foreach (self::getAreaRoutes() as $areaConfig) {
-            $prefix = strtolower(trim((string)($areaConfig['prefix'] ?? '')));
-            if ($prefix !== '' && $prefix === $normalized) {
-                return true;
-            }
-        }
+    /**
+     * 区域路由前缀索引的驻留统计（优化对照用）。
+     *
+     * @return array{builds:int, size:int}
+     */
+    public static function areaRouteSegmentMemoStats(): array
+    {
+        return self::$areaRoutes?->memoStats() ?? ['builds' => AreaRoutes::indexBuilds(), 'size' => 0];
+    }
 
-        // 前台 REST 常用语义前缀 api；即 area_routes 配置为 api123，裸 /api/ 也不应被当作货币码
-        if ($normalized === 'api' && self::getAreaRoutePrefix('rest_frontend') !== null) {
-            return true;
-        }
-
-        return false;
+    private static function areaRoutes(): AreaRoutes
+    {
+        return self::$areaRoutes ??= new AreaRoutes(self::getAreaRoutes());
     }
     
     // ==================== 其他工具方法 ====================

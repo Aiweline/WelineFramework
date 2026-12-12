@@ -66,6 +66,16 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      */
     private const PUBLISH_IN_FLIGHT_TTL_SECONDS = 60;
     private const LOCK_WAIT_TIMEOUT_MS = 50;
+    /**
+     * 跟随者渲染许可（render permit）的租约 TTL：无副本、无 stale、构建者仍占用
+     * 单飞锁时，私有 SSR 必须受并发上限约束（防止 FPC 击穿）；许可槽位由 CAS
+     * 计数维护，worker 中途死亡时靠该 TTL 自愈归零。
+     */
+    private const RENDER_PERMIT_TTL_SECONDS = 30;
+    /** 构建租约心跳最小间隔（CAS 锁形态；flock 形态租约随进程存亡，无需心跳）。 */
+    private const LEASE_HEARTBEAT_INTERVAL_SECONDS = 15.0;
+    /** 等待时长样本环上限：snapshot 的 p50/p99 只用最近 N 次。 */
+    private const CONTENTION_WAIT_SAMPLE_LIMIT = 512;
     private const UNIFIED_CACHE_FPC_GZIP_B64_KEY = 'fpc_gzip_b64';
     private const UNIFIED_CACHE_FPC_BROTLI_B64_KEY = 'fpc_br_b64';
     private const UNIFIED_CACHE_FPC_BODY_FILE_KEY = 'fpc_body_file';
@@ -97,6 +107,10 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      */
     private const DEFAULT_FPC_EDGE_MAX_AGE_SECONDS = 300;
     private const MAX_FPC_EDGE_MAX_AGE_SECONDS = 86400;
+    /** stable 带默认边缘上限：policy > 3600 的页面边缘最多活一天（purge 失败兜底预算）。 */
+    private const DEFAULT_FPC_EDGE_STABLE_CAP_SECONDS = 86400;
+    /** short/stable 分界：policy ≤ 该值的页面边缘 TTL 与 policy 精确同步。 */
+    private const FPC_EDGE_SHORT_BAND_MAX_POLICY_SECONDS = 3600;
     /**
      * Anonymous storefront Shared store TTL for CachePool.
      * Negative = forever at adapter (CachePool maps <0 → adapter ttl 0).
@@ -270,6 +284,28 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      */
     private static array $gzipDemandByCacheKey = [];
 
+    /**
+     * FPC 争用结局计数（hit/stale-hit/miss/wait/wait-hit/timeout/takeover/
+     * render-fallback/bypass）。进程内聚合，供 contentionMetricsSnapshot()
+     * 输出；跨进程汇总由 RouterPerf 行（fpc 结局 + fpc_wait_ms）承载。
+     *
+     * @var array<string, int>
+     */
+    private static array $contentionCounters = [];
+
+    /** @var list<float> */
+    private static array $contentionWaitSamples = [];
+
+    /**
+     * 当前 Fiber 持有的构建租约（用于长构建期间续租心跳）。
+     *
+     * @var \WeakMap<\Fiber, array{owner:self, lock:array, at:float}>|null
+     */
+    private static ?\WeakMap $activeBuildLocks = null;
+
+    /** 无原子适配器时的进程内渲染许可计数（弱化形态：仅本 worker 生效）。 @var array<string,int> */
+    private static array $processRenderPermits = [];
+
     public function __construct(
         ?CacheManager $cacheManager = null,
         ?CachePoolInterface $cachePool = null,
@@ -370,11 +406,14 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                     'adapter' => \get_class($adapter),
                 ], static fn(): array => ['key_sha' => \substr(\sha1($lockKey), 0, 12)]);
 
-                return [
+                $lock = [
                     'driver' => 'shared',
                     'key' => $lockKey,
                     'token' => $token,
                 ];
+                $this->rememberActiveBuildLock($lock);
+
+                return $lock;
             }
 
             FpcDiag::event('fpc_lock', [
@@ -397,11 +436,14 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
 
         $this->canonicalizeCurrentRequestForCacheBuild();
-        return [
+        $lock = [
             'driver' => 'file',
             'key' => $lockKey,
             'handle' => $handle,
         ];
+        $this->rememberActiveBuildLock($lock);
+
+        return $lock;
     }
 
     public function waitForPublishedResponse(string $method = 'GET', int $timeoutMs = self::LOCK_WAIT_TIMEOUT_MS): ?Response
@@ -443,27 +485,109 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      */
     public function pollForPublishedResponse(string $method = 'GET', int $timeoutMs = 10000): ?Response
     {
+        return $this->pollForPublishedResponseOrBuildLock($method, $timeoutMs, false)['response'];
+    }
+
+    /**
+     * 有界等待发布，同时允许等待者在租约过期后**接手构建**（single-flight
+     * 锁交接）。
+     *
+     * 与 no-peer-wait（2026-11-04）不冲突：只在调用点显式要求宽限时进入，
+     * 最长 15s，且每轮都先检查「是否已有发布 / 锁是否仍被占用」。退避是指数
+     * 增长 + 全抖动（50ms→500ms 上限），避免所有 follower 同刻重试；租约
+     * （锁 TTL / publish-in-flight TTL）过期后，恰好一个等待者能 CAS 到锁，
+     * 其余继续等待或走 stale/fallback。绝不做无界等待。
+     *
+     * @return array{response:?Response,lock:?array,outcome:string,waited_ms:float}
+     */
+    public function pollForPublishedResponseOrBuildLock(
+        string $method = 'GET',
+        int $timeoutMs = 10000,
+        bool $canBuild = true,
+    ): array {
         $method = $this->normalizeBuildMethod($method);
-        $deadline = \microtime(true) + (\max(500, \min(15000, $timeoutMs)) / 1000);
+        $budgetMs = \max(500, \min(15000, $timeoutMs));
+        $deadline = \microtime(true) + ($budgetMs / 1000);
+        $startedAt = \microtime(true);
+        $sawBusy = $this->isBuildLockBusy($method);
+
         // 进入前先读一次：多数情况是发布恰好已完成，一次读直接命中零等待。
         $response = $this->getCachedResponse($method);
         if ($response !== null) {
-            return $response;
-        }
-        while (\microtime(true) < $deadline) {
-            SchedulerSystem::usleep(100000);
-            $response = $this->getCachedResponse($method);
-            if ($response !== null) {
-                return $response;
-            }
-            // 锁已释放但无发布 → 重建者死亡/放弃：立即退出让调用方接管，
-            // 陪跑到死线只是浪费 fiber 并延迟自愈。
-            if (!$this->isBuildLockBusy($method)) {
-                return null;
-            }
+            $waitedMs = (\microtime(true) - $startedAt) * 1000;
+            self::recordContention('wait', $waitedMs);
+            self::recordContention('wait_hit');
+
+            return ['response' => $response, 'lock' => null, 'outcome' => 'wait_hit', 'waited_ms' => \round($waitedMs, 2)];
         }
 
-        return null;
+        $attempt = 0;
+        while (true) {
+            if ($canBuild) {
+                $lock = $this->acquireBuildLock($method);
+                if ($lock !== null) {
+                    // 获锁后再读一次：发布可能刚好落盘，别做冗余重建。
+                    $response = $this->getCachedResponse($method);
+                    $waitedMs = (\microtime(true) - $startedAt) * 1000;
+                    self::recordContention('wait', $waitedMs);
+                    if ($response !== null) {
+                        $this->releaseBuildLock($lock);
+                        self::recordContention('wait_hit');
+
+                        return ['response' => $response, 'lock' => null, 'outcome' => 'wait_hit', 'waited_ms' => \round($waitedMs, 2)];
+                    }
+                    $outcome = $sawBusy ? 'takeover' : 'build_lock';
+                    self::recordContention($outcome);
+
+                    return ['response' => null, 'lock' => $lock, 'outcome' => $outcome, 'waited_ms' => \round($waitedMs, 2)];
+                }
+                // 获锁失败也可能因为锁刚好易手：把 busy 观测记进 takeover 判定。
+                $sawBusy = $sawBusy || $this->isBuildLockBusy($method);
+            }
+
+            // 锁与发布标记同时缺席 = 构建者真死亡：立即交还重建权，不陪跑。
+            if (!$this->isBuildLockBusy($method)) {
+                $waitedMs = (\microtime(true) - $startedAt) * 1000;
+                self::recordContention('wait', $waitedMs);
+                self::recordContention('peer_dead');
+
+                return ['response' => null, 'lock' => null, 'outcome' => 'peer_dead', 'waited_ms' => \round($waitedMs, 2)];
+            }
+
+            if (\microtime(true) >= $deadline) {
+                $waitedMs = (\microtime(true) - $startedAt) * 1000;
+                self::recordContention('wait', $waitedMs);
+                self::recordContention('wait_timeout');
+
+                return ['response' => null, 'lock' => null, 'outcome' => 'wait_timeout', 'waited_ms' => \round($waitedMs, 2)];
+            }
+
+            SchedulerSystem::usleep(self::nextPollDelayMs($attempt++) * 1000);
+            $response = $this->getCachedResponse($method);
+            if ($response !== null) {
+                $waitedMs = (\microtime(true) - $startedAt) * 1000;
+                self::recordContention('wait', $waitedMs);
+                self::recordContention('wait_hit');
+
+                return ['response' => $response, 'lock' => null, 'outcome' => 'wait_hit', 'waited_ms' => \round($waitedMs, 2)];
+            }
+        }
+    }
+
+    /**
+     * 指数退避 + 全抖动：base 50ms 起翻倍、500ms 封顶，实际值落在
+     * [base/2, base] 区间。抖动避免所有 follower 同刻醒来造成惊群。
+     */
+    public static function nextPollDelayMs(int $attempt): int
+    {
+        $attempt = \max(0, $attempt);
+        $base = \min(500, 50 * (2 ** \min($attempt, 4)));
+        $floor = \max(1, (int)\ceil($base / 2));
+        try {
+            return \random_int($floor, $base);
+        } catch (\Throwable) {
+            return $base;
+        }
     }
 
     /**
@@ -589,20 +713,30 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      * 2) publishResponse 入口（覆盖 drain 启动后的整个发布执行，兼作 TTL 刷新）。
      * 幂等覆盖写——重复写无害；值无语义，presence-only。
      */
-    public function markPublishInFlight(string $method = 'GET'): void
+    public function markPublishInFlight(string $method = 'GET', ?string $fence = null): bool
     {
+        $value = $fence ?? '1';
         try {
             $key = $this->getPublishInFlightKey($method);
             $adapter = $this->resolveAtomicCacheAdapter('single_flight');
             if ($adapter !== null) {
-                $adapter->set($key, 1, self::PUBLISH_IN_FLIGHT_TTL_SECONDS);
-
-                return;
+                if ($adapter->compareAndSet($key, null, $value, self::PUBLISH_IN_FLIGHT_TTL_SECONDS)) {
+                    return true;
+                }
+                // 已有标记：只有同一 fence 才能刷新 TTL；不同 fence = 已被更年轻的
+                // 构建者接管，迟到者不得覆盖（fencing token）。
+                return $adapter->compareAndSet($key, $value, $value, self::PUBLISH_IN_FLIGHT_TTL_SECONDS);
             }
-            $this->cacheManager()->pool('single_flight')
-                ->set($key, 1, self::PUBLISH_IN_FLIGHT_TTL_SECONDS);
+            $pool = $this->cacheManager()->pool('single_flight');
+            $current = $pool->get($key);
+            if ($current !== null && $current !== false && $current !== '' && (string)$current !== $value) {
+                return false;
+            }
+
+            return (bool)$pool->set($key, $value, self::PUBLISH_IN_FLIGHT_TTL_SECONDS);
         } catch (\Throwable) {
             // 标记是加速优化——写入失败绝不能打挂请求或发布主链。
+            return false;
         }
     }
 
@@ -610,19 +744,52 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      * D-FW-21：清除 publish-in-flight 标记（publishResponse finally——成功失败都清：
      * 失败发布不得毒害后续 follower 宽限；锁此刻本已释放，follower 应接管重建）。
      */
-    public function clearPublishInFlight(string $method = 'GET'): void
+    public function clearPublishInFlight(string $method = 'GET', ?string $fence = null): void
     {
         try {
             $key = $this->getPublishInFlightKey($method);
             $adapter = $this->resolveAtomicCacheAdapter('single_flight');
-            if ($adapter !== null) {
-                $adapter->delete($key);
+            if ($fence === null) {
+                if ($adapter !== null) {
+                    $adapter->delete($key);
+
+                    return;
+                }
+                $this->cacheManager()->pool('single_flight')->delete($key);
 
                 return;
             }
-            $this->cacheManager()->pool('single_flight')->delete($key);
+            // 带 fence 的清除：只清自己的标记，绝不误删接管者的标记。
+            if ($adapter !== null) {
+                $adapter->compareAndSet($key, $fence, null, 1);
+
+                return;
+            }
+            $pool = $this->cacheManager()->pool('single_flight');
+            $current = $pool->get($key);
+            if ($current !== null && $current !== false && $current !== '' && (string)$current === $fence) {
+                $pool->delete($key);
+            }
         } catch (\Throwable) {
             // 清除失败由 TTL 兜底（≤60s 自然过期），不得抛出。
+        }
+    }
+
+    /**
+     * 标记是否仍属于该 fencing token（迟到发布者在写缓存前必须复核）。
+     */
+    public function isPublishInFlightOwnedBy(string $method, string $fence): bool
+    {
+        try {
+            $key = $this->getPublishInFlightKey($method);
+            $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+            $value = $adapter !== null && \method_exists($adapter, 'get')
+                ? $adapter->get($key)
+                : $this->cacheManager()->pool('single_flight')->get($key);
+
+            return $value !== null && $value !== false && $value !== '' && (string)$value === $fence;
+        } catch (\Throwable) {
+            return false;
         }
     }
 
@@ -667,6 +834,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return;
         }
 
+        $this->forgetActiveBuildLock($lock);
+
         if (($lock['driver'] ?? '') === 'shared') {
             $adapter = $this->resolveAtomicCacheAdapter('single_flight');
             $token = (string)($lock['token'] ?? '');
@@ -685,13 +854,85 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
     }
 
+    /**
+     * 租约续租（心跳）：CAS 锁形态下以 token→token 重写 TTL，fencing token
+     * 不变，只有仍持有该 token 的构建者能续租；flock 形态租约随进程存亡，
+     * 无需续租。
+     */
+    public function refreshBuildLock(?array $lock): bool
+    {
+        if ($lock === null) {
+            return false;
+        }
+        if (($lock['driver'] ?? '') !== 'shared') {
+            return true;
+        }
+        $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+        $key = (string)($lock['key'] ?? '');
+        $token = (string)($lock['token'] ?? '');
+        if ($adapter === null || $key === '' || $token === '') {
+            return false;
+        }
+        try {
+            return $adapter->compareAndSet($key, $token, $token, self::LOCK_TTL_SECONDS);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function rememberActiveBuildLock(array $lock): void
+    {
+        $fiber = \Fiber::getCurrent();
+        if (!$fiber instanceof \Fiber) {
+            return;
+        }
+        self::$activeBuildLocks ??= new \WeakMap();
+        self::$activeBuildLocks[$fiber] = ['owner' => $this, 'lock' => $lock, 'at' => \microtime(true)];
+    }
+
+    private function forgetActiveBuildLock(array $lock): void
+    {
+        unset($lock);
+        $fiber = \Fiber::getCurrent();
+        if (!$fiber instanceof \Fiber || self::$activeBuildLocks === null) {
+            return;
+        }
+        unset(self::$activeBuildLocks[$fiber]);
+    }
+
+    private static function heartbeatActiveBuildLock(): void
+    {
+        $fiber = \Fiber::getCurrent();
+        if (!$fiber instanceof \Fiber || self::$activeBuildLocks === null) {
+            return;
+        }
+        $entry = self::$activeBuildLocks[$fiber] ?? null;
+        if (!\is_array($entry)) {
+            return;
+        }
+        $now = \microtime(true);
+        if (($now - (float)($entry['at'] ?? 0.0)) < self::LEASE_HEARTBEAT_INTERVAL_SECONDS) {
+            return;
+        }
+        $owner = $entry['owner'] ?? null;
+        $lock = $entry['lock'] ?? null;
+        if ($owner instanceof self && \is_array($lock) && $owner->refreshBuildLock($lock)) {
+            self::$activeBuildLocks[$fiber] = ['owner' => $owner, 'lock' => $lock, 'at' => $now];
+        }
+    }
+
+    /**
+     * @param string|null $fence 构建租约的 fencing token：迟到发布者（租约已过期
+     *        并被接管）在写缓存前会被拒绝，绝不覆盖新代内容。
+     */
     public function publishResponse(
         Response $response,
         string $url,
         array $rule,
         array $router,
         array $generatedParams,
-        string $method = 'GET'
+        string $method = 'GET',
+        ?string $fence = null
     ): void {
         $method = $this->normalizeBuildMethod($method);
         // 异步发布（PostResponseTaskQueue，Scope 模式）在请求上下文清理后执行：
@@ -713,13 +954,19 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         // 此处起算，正常发布秒级完成，远低于 60s 兜底）。Core 入队点的标记覆盖
         // 「入队 → drain 启动」间隔；两点合起来发布全程无标记真空。身份回写必须
         // 先于标记——标记键由 getCacheKeyFullUri() 派生，与发布键同一身份。
-        $this->markPublishInFlight($method);
+        if (!$this->markPublishInFlight($method, $fence)) {
+            // 更年轻的构建者已接管该租约：迟到发布直接放弃，缓存保持新代内容。
+            self::recordContention('publish_fenced_out');
+
+            return;
+        }
         try {
             $this->executePublishResponse($response, $method);
         } finally {
             // 成功失败都清：失败发布不得毒害 follower 宽限（锁此刻本已释放，
             // follower 应立即接管重建而非陪跑）。清除失败由 TTL 兜底自愈。
-            $this->clearPublishInFlight($method);
+            // 带 fence 清除只删自己的标记，绝不误删接管者。
+            $this->clearPublishInFlight($method, $fence);
         }
     }
 
@@ -960,6 +1207,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
 
     private static function cooperativeBuildYield(): void
     {
+        // 长构建在协作让出点顺带续租（CAS 锁形态），flock 形态为空操作。
+        self::heartbeatActiveBuildLock();
         // 协作让出是 WLS 必需行为，不设开关（用户 2026-10-30 指定：必须开，关着没意义）。
         if (!Runtime::isPersistent() || !SchedulerSystem::isSchedulerActive() || !\Fiber::getCurrent()) {
             return;
@@ -1519,11 +1768,18 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if ($requestedGen['present'] && $requestedGen['token'] === null) {
             return null;
         }
-        $fullUri = $this->canonicalizeFullUriForCacheKey(\trim($fullUri));
+        // Bypass must see the wire URI: canonicalization drops non-allowlisted
+        // query params (including the FPC pierce stamp), which would make a
+        // preview request look like an ordinary one.
+        $fullUri = \trim($fullUri);
+        if ($this->isEditorOrPreviewRequest($fullUri)) {
+            return null;
+        }
+        $fullUri = $this->canonicalizeFullUriForCacheKey($fullUri);
         if ($fullUri === '' || !KeyBuilder::isValidFullPageCacheKey($fullUri)) {
             return null;
         }
-        if ($this->isEditorOrPreviewRequest($fullUri) || $this->isExcludedFrontendPath($fullUri)) {
+        if ($this->isExcludedFrontendPath($fullUri)) {
             return null;
         }
         // Anonymous shared HTML only on disk: logged-in shoppers may still HIT the
@@ -4973,28 +5229,19 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
 
     /**
      * FPC HIT/STALE 出站：
-     * - CDN：policy_ttl / remaining，再按 fpc_edge_max_age_seconds 封顶（默认 300s）
+     * - CDN：policy_ttl / remaining，再按 band 封顶（分组同步，见 resolveEdgeMaxAgeSeconds）
      * - 浏览器：短 TTL（默认 60s），避免语种/货币 Cookie 变体被长缓存；Vary: Cookie 仍由调用方保证
      *
-     * 源站 FPC 仍可按年保存；边缘 HTML 的 TTL 是独立的“发版传播上限”，
-     * 不能与 purge 能力强绑定。没有 CDN 令牌时，最坏情况是旧 HTML 多活
-     * 一个短窗口，而不是一年。
+     * 新鲜度主力是 namespace 事件失效链（purge 双向）；边缘 TTL 只是 purge 失败时的
+     * 兜底预算——stable 带最坏 24h 自愈，short 带最坏 1h，不再出现
+     * 「源站名义一年 vs 边缘实际 300s」的两层皮。
      */
     private function applyFpcHitEdgeCacheHeaders(Response $response, bool $stale = false, array $payload = []): void
     {
         $remaining = $this->payloadRemainingTtlSeconds($payload) ?? 0;
-        $edgeMaxAge = self::DEFAULT_FPC_EDGE_MAX_AGE_SECONDS;
-        if (\defined('BP') && \defined('DS') && \defined('APP_CODE_PATH')) {
-            $configured = Env::get(
-                'wls.performance.fpc_edge_max_age_seconds',
-                self::DEFAULT_FPC_EDGE_MAX_AGE_SECONDS,
-            );
-            if (\is_numeric($configured)) {
-                $edgeMaxAge = (int)$configured;
-            }
-        }
-        $edgeMaxAge = max(0, min($edgeMaxAge, self::MAX_FPC_EDGE_MAX_AGE_SECONDS));
-        $maxAge = max(0, min((int)($payload['policy_ttl'] ?? 3600), $remaining, $edgeMaxAge));
+        $policyTtl = (int)($payload['policy_ttl'] ?? 3600);
+        $edgeMaxAge = $this->resolveEdgeMaxAgeSeconds($policyTtl);
+        $maxAge = max(0, min($policyTtl, $remaining, $edgeMaxAge));
         $directive = $stale || $maxAge <= 0 ? 'no-store' : 'public, max-age=' . $maxAge;
         // Transport fast path serializes this Response directly and never
         // reaches WlsRuntime::currentFpcStatus. Stamp the WLS status here so
@@ -5022,6 +5269,40 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
         $this->applyDeployGenerationResponseHeaders($response);
         GuardHeaders::writeCacheStatus($response, GuardHeaders::STATUS_HIT);
+    }
+
+    /**
+     * 边缘 TTL 上限（分组带）：
+     * - 显式配置 wls.performance.fpc_edge_max_age_seconds → 全局硬顶（旧语义保留）
+     * - 未配置时按 policy 分带：
+     *   - policy ≤ 3600（short：搜索/促销/RSS）→ 上限 = policy 自身（同步到分毫不差）
+     *   - policy > 3600（stable：PDP/PLP/博客/CMS）→ 上限 = wls.performance.fpc_edge_stable_cap_seconds（默认 86400）
+     * 与 ManagedNginxConfigWriter 的 per-band html-disk location 同构：两条出站通道
+     * 必须发出一致的边缘 TTL，否则 CDN 在同一 URL 的 HIT/MISS 路径间看到互相矛盾的寿命。
+     */
+    private function resolveEdgeMaxAgeSeconds(int $policyTtl): int
+    {
+        $explicit = null;
+        $stableCap = self::DEFAULT_FPC_EDGE_STABLE_CAP_SECONDS;
+        if (\defined('BP') && \defined('DS') && \defined('APP_CODE_PATH')) {
+            // 不传默认值：区分「显式配置」与「未配置」——未配置走 band，显式配置保留旧全局封顶语义。
+            $configured = Env::get('wls.performance.fpc_edge_max_age_seconds', null);
+            if (\is_numeric($configured)) {
+                $explicit = (int)$configured;
+            }
+            $cap = Env::get('wls.performance.fpc_edge_stable_cap_seconds', self::DEFAULT_FPC_EDGE_STABLE_CAP_SECONDS);
+            if (\is_numeric($cap)) {
+                $stableCap = (int)$cap;
+            }
+        }
+        if ($explicit !== null) {
+            return max(0, min($explicit, self::MAX_FPC_EDGE_MAX_AGE_SECONDS));
+        }
+        $stableCap = max(0, min($stableCap, self::MAX_FPC_EDGE_MAX_AGE_SECONDS));
+
+        return $policyTtl <= self::FPC_EDGE_SHORT_BAND_MAX_POLICY_SECONDS
+            ? max(0, $policyTtl)
+            : $stableCap;
     }
 
     /**
@@ -5726,8 +6007,133 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
 
     private function staleTtlSeconds(): int
     {
+        // TTL 抖动已由 CachePool::set()->applyJitter() 统一施加（防同刻过期雪崩），
+        // 此处保持策略值本身可断言（测试与运维口径一致）。
         $configured = (int)Env::get('wls.performance.fpc_stale_ttl_seconds', self::DEFAULT_STALE_TTL_SECONDS);
         return \max(60, \min($configured, self::MAX_STALE_TTL_SECONDS));
+    }
+
+    /**
+     * 渲染许可：无副本、无 stale、构建者仍占用单飞锁时，私有 SSR 的并发上限
+     * （防 FPC 击穿）。原子适配器形态用 CAS 计数（跨 worker 生效）；文件锁形态
+     * 退化为进程内计数（每 worker 上限，仍能挡住单 worker 内的惊群）。
+     */
+    public function tryAcquireRenderPermit(
+        string $method = 'GET',
+        ?int $limit = null,
+        int $ttlSeconds = self::RENDER_PERMIT_TTL_SECONDS,
+    ): ?int {
+        $limit = $limit ?? \max(1, (int)Env::get('wls.performance.fpc_render_fallback_max_concurrency', 4));
+        $key = $this->getBuildLockKey($this->normalizeBuildMethod($method)) . ':render';
+        $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+        if ($adapter !== null) {
+            for ($i = 0; $i < 8; $i++) {
+                $current = $adapter->get($key);
+                $count = \is_numeric($current) ? (int)$current : 0;
+                if ($count >= $limit) {
+                    return null;
+                }
+                if ($adapter->compareAndSet($key, $current, $count + 1, $ttlSeconds)) {
+                    self::recordContention('render_permit_acquired');
+
+                    return $count + 1;
+                }
+            }
+
+            return null;
+        }
+
+        $count = self::$processRenderPermits[$key] ?? 0;
+        if ($count >= $limit) {
+            return null;
+        }
+        self::$processRenderPermits[$key] = $count + 1;
+        self::recordContention('render_permit_acquired');
+
+        return $count + 1;
+    }
+
+    public function releaseRenderPermit(string $method = 'GET', ?int $permit = null): void
+    {
+        if ($permit === null) {
+            return;
+        }
+        $key = $this->getBuildLockKey($this->normalizeBuildMethod($method)) . ':render';
+        $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+        if ($adapter !== null) {
+            for ($i = 0; $i < 8; $i++) {
+                $current = $adapter->get($key);
+                $count = \is_numeric($current) ? (int)$current : 0;
+                if ($count <= 0) {
+                    return;
+                }
+                $next = $count === 1 ? null : $count - 1;
+                if ($adapter->compareAndSet($key, $current, $next, $next === null ? 1 : self::RENDER_PERMIT_TTL_SECONDS)) {
+                    return;
+                }
+            }
+
+            return;
+        }
+
+        $count = self::$processRenderPermits[$key] ?? 0;
+        if ($count <= 1) {
+            unset(self::$processRenderPermits[$key]);
+        } else {
+            self::$processRenderPermits[$key] = $count - 1;
+        }
+    }
+
+    /** Core 争用结局也要进同一份指标（进程内聚合）。 */
+    public function noteContention(string $outcome, float $waitMs = 0.0): void
+    {
+        self::recordContention($outcome, $waitMs);
+    }
+
+    private static function recordContention(string $outcome, float $waitMs = 0.0): void
+    {
+        self::$contentionCounters[$outcome] = (self::$contentionCounters[$outcome] ?? 0) + 1;
+        if ($waitMs <= 0) {
+            return;
+        }
+        self::$contentionWaitSamples[] = $waitMs;
+        if (\count(self::$contentionWaitSamples) > self::CONTENTION_WAIT_SAMPLE_LIMIT) {
+            \array_shift(self::$contentionWaitSamples);
+        }
+    }
+
+    /**
+     * @return array{counters:array<string,int>,wait_ms:array{count:int,p50:float,p99:float,max:float}}
+     */
+    public static function contentionMetricsSnapshot(): array
+    {
+        $samples = self::$contentionWaitSamples;
+        \sort($samples);
+        $count = \count($samples);
+        $percentile = static function (float $q) use ($samples, $count): float {
+            if ($count === 0) {
+                return 0.0;
+            }
+            $index = \min($count - 1, \max(0, (int)\ceil($q * $count) - 1));
+
+            return \round((float)$samples[$index], 2);
+        };
+
+        return [
+            'counters' => self::$contentionCounters,
+            'wait_ms' => [
+                'count' => $count,
+                'p50' => $percentile(0.50),
+                'p99' => $percentile(0.99),
+                'max' => $count > 0 ? \round((float)\max($samples), 2) : 0.0,
+            ],
+        ];
+    }
+
+    public static function resetContentionMetrics(): void
+    {
+        self::$contentionCounters = [];
+        self::$contentionWaitSamples = [];
     }
 
     /**
@@ -7103,25 +7509,40 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return $memo['val'];
         }
 
+        // Main-thread persistent bootstrap (WLS warmup / CLI probes) has no
+        // request Fiber; WelineEnv deliberately refuses its Context fallback
+        // there. Read the active Context's server snapshot directly in that
+        // exact case (same rule as InternalHomepagePrime::serverValue()).
+        $mainThreadServer = \Fiber::getCurrent() === null
+            ? (Context::getCurrent()?->server() ?? [])
+            : [];
+        $serverValue = static fn(string $key): string =>
+            \is_array($mainThreadServer) && \array_key_exists($key, $mainThreadServer)
+                ? (string)$mainThreadServer[$key]
+                : '';
+
         $full = \trim((string)(\w_env('full_request_uri', '') ?? ''));
         // Prefer visitor-facing pretty path (pre url_rewrite). Otherwise
         // /destinations and /routes both become /guide?view=* and cold-disk
         // / Shared collide after query stripping or rewrite.
         $originPath = \Weline\Framework\Http\Fpc\FpcEngineIdentity::preferVisitorUri(
-            (string)(
-                WelineEnv::server('WELINE_VISITOR_REQUEST_URI', '')
-                ?: WelineEnv::serverOrGlobal('WELINE_VISITOR_REQUEST_URI', '')
-            ),
-            (string)(
-                WelineEnv::server('WELINE_ORIGIN_REQUEST_URI', '')
-                ?: WelineEnv::serverOrGlobal('WELINE_ORIGIN_REQUEST_URI', '')
-                ?: WelineEnv::server('ORIGIN_REQUEST_URI', '')
-                ?: WelineEnv::serverOrGlobal('ORIGIN_REQUEST_URI', '')
-            ),
-            (string)(
-                WelineEnv::server('REQUEST_URI', '')
-                ?: WelineEnv::serverOrGlobal('REQUEST_URI', '')
-            ),
+            $serverValue('WELINE_VISITOR_REQUEST_URI')
+                ?: (string)(
+                    WelineEnv::server('WELINE_VISITOR_REQUEST_URI', '')
+                    ?: WelineEnv::serverOrGlobal('WELINE_VISITOR_REQUEST_URI', '')
+                ),
+            $serverValue('WELINE_ORIGIN_REQUEST_URI')
+                ?: (string)(
+                    WelineEnv::server('WELINE_ORIGIN_REQUEST_URI', '')
+                    ?: WelineEnv::serverOrGlobal('WELINE_ORIGIN_REQUEST_URI', '')
+                    ?: WelineEnv::server('ORIGIN_REQUEST_URI', '')
+                    ?: WelineEnv::serverOrGlobal('ORIGIN_REQUEST_URI', '')
+                ),
+            $serverValue('REQUEST_URI')
+                ?: (string)(
+                    WelineEnv::server('REQUEST_URI', '')
+                    ?: WelineEnv::serverOrGlobal('REQUEST_URI', '')
+                ),
         );
         $value = '';
         if ($originPath !== '' && \str_starts_with($originPath, '/')) {
@@ -7143,7 +7564,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             }
             if ($scheme === '') {
                 $scheme = \strtolower((string)(
-                    WelineEnv::server('REQUEST_SCHEME', '')
+                    $serverValue('REQUEST_SCHEME')
+                    ?: WelineEnv::server('REQUEST_SCHEME', '')
                     ?: WelineEnv::serverOrGlobal('REQUEST_SCHEME', '')
                     ?: 'https'
                 ));
@@ -7153,7 +7575,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             }
             if ($host === '') {
                 $host = \strtolower((string)(
-                    WelineEnv::server('HTTP_HOST', '')
+                    $serverValue('HTTP_HOST')
+                    ?: WelineEnv::server('HTTP_HOST', '')
                     ?: WelineEnv::serverOrGlobal('HTTP_HOST', '')
                 ));
             }

@@ -33,9 +33,18 @@ final class UrlUtf8RequestGuardTest extends TestCase
     public function testParserRejectsInvalidUtf8UriWith400(): void
     {
         $invalid = '/' . \pack('H*', 'efbc5f');
-        $_SERVER['REQUEST_URI'] = $invalid;
-        $_SERVER['REQUEST_SCHEME'] = 'https';
-        $_SERVER['HTTP_HOST'] = 'p05113ef3.test.weline.com:9555';
+        // CLI harness injects a default origin (/test); this guard owns the wire
+        // facts and the request Context must not shadow them.
+        $serverBackup = $_SERVER;
+        $contextBackup = \Weline\Framework\Context::getCurrent();
+        if ($contextBackup !== null) {
+            \Weline\Framework\Context::leave();
+        }
+        $_SERVER = [
+            'REQUEST_URI' => $invalid,
+            'REQUEST_SCHEME' => 'https',
+            'HTTP_HOST' => 'p05113ef3.test.weline.com:9555',
+        ];
 
         Url::resetParserRequestCaches();
         try {
@@ -44,7 +53,10 @@ final class UrlUtf8RequestGuardTest extends TestCase
         } catch (NoRouterException $e) {
             self::assertSame(400, $e->getCode());
         } finally {
-            unset($_SERVER['REQUEST_URI'], $_SERVER['REQUEST_SCHEME'], $_SERVER['HTTP_HOST']);
+            $_SERVER = $serverBackup;
+            if ($contextBackup !== null) {
+                \Weline\Framework\Context::enter($contextBackup);
+            }
             Url::resetParserRequestCaches();
         }
     }

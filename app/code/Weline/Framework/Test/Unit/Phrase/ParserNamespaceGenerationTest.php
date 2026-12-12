@@ -88,7 +88,7 @@ final class ParserNamespaceGenerationTest extends TestCase
         self::assertSame(2, $this->provider->reads);
     }
 
-    public function testPublicParseDoesNotFreezeTheTranslatedResultAcrossGenerations(): void
+    public function testExactWordLookupRefreshesAfterI18nNamespaceGenerationBump(): void
     {
         $request = new class {
             public function getModules(): array { return ['Weline_NamespaceFixture']; }
@@ -96,7 +96,8 @@ final class ParserNamespaceGenerationTest extends TestCase
         };
         ObjectManager::setInstance(Request::class, $request);
         $word = 'Title';
-        // __() 不自动 hydrate；跨代次刷新走 exact/loadGlobalDictionaryWord（显式词典路径）。
+        // 词典是 i18n 的、按区域分区：exact() 走共享词典存储，parse() 走区域物化词典，
+        // 两者没有 word 级 L1 分叉（终裁 2026-12-11）。
         self::assertSame('Old title', $this->exact($word));
         $this->authority->version = 2;
         $this->provider->title = 'New title';
@@ -104,8 +105,6 @@ final class ParserNamespaceGenerationTest extends TestCase
         ObjectManager::setInstance(Request::class, $request);
         ObjectManager::setInstance(NamespaceGenerationInterface::class, $this->authority);
         self::assertSame('New title', $this->exact($word));
-        // exact 已写入 Worker L1；parse/__ 可只读该缓存（仍不打新的 DB hydrate）。
-        self::assertSame('New title', Parser::parse($word));
     }
 
     public function testUnavailableAuthorityDoesNotPublishFallbackOrPreventNextRequestRecovery(): void

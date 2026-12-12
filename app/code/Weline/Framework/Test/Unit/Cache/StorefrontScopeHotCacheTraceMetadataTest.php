@@ -52,7 +52,8 @@ final class StorefrontScopeHotCacheTraceMetadataTest extends TestCase
         self::assertSame(hash('sha256', 'private-key-a'), $builders[0]['meta']['logical_key_hash']);
         self::assertNotSame($builders[0]['meta']['scoped_key_hash'], $builders[1]['meta']['scoped_key_hash']);
         self::assertSame('generation-test-7', $builders[0]['meta']['dependency_fingerprint']);
-        self::assertSame(['global/i18n'], $builders[0]['meta']['namespace_paths']);
+        // i18n dependency expands to its content namespace path.
+        self::assertSame(['global/i18n/content'], $builders[0]['meta']['namespace_paths']);
         self::assertSame(CachePool::class, $builders[0]['meta']['pool_class']);
         self::assertSame(TraceCountingAdapter::class, $builders[0]['meta']['adapter_class']);
         self::assertSame('absent', $builders[0]['meta']['l1_status']);
@@ -85,6 +86,8 @@ final class StorefrontScopeHotCacheTraceMetadataTest extends TestCase
         }
         unset($entry);
         RequestLifecycleTrace::reset();
+        // reset() clears the armed latch; re-arm so the rebuild span is observed.
+        RequestLifecycleTrace::installPanelTraceOn();
         self::assertSame('new', $service->rememberPolicy($policy, 'expired', static fn(): string => 'new'));
         $builders = $this->spans('storefront.cache.builder');
         self::assertCount(1, $builders);
@@ -107,8 +110,10 @@ final class StorefrontScopeHotCacheTraceMetadataTest extends TestCase
         $manager->method('pool')->willReturn($pool);
         $manager->method('registerPolicy')->willReturnArgument(0);
         $generation = $this->createMock(NamespaceGenerationInterface::class);
+        // The i18n dependency expands into per-locale namespace paths; the
+        // contract under test is the number of generation reads, not one path.
         $generation->expects(self::exactly($expectedGenerationReads))->method('fingerprint')
-            ->with(['global/i18n'])->willReturn('generation-test-7');
+            ->with(self::isType('array'))->willReturn('generation-test-7');
         $flight = $this->createMock(SingleFlightInterface::class);
         $flight->method('acquire')->willReturn('test-token');
         return [new StorefrontScopeHotCache($manager, $generation, $flight), $adapter];

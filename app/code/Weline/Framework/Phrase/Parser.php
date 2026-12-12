@@ -166,6 +166,12 @@ class Parser
             return;
         }
         $requestState->pinnedRegions[$region] = true;
+        // 合成请求（如 process-l1-hydrate）不走 StateManager::reset，只走
+        // RequestContext::cleanup：把归还动作挂到 Context 清理上，pin 才不会随
+        // 请求态被整体丢弃而永久驻留（同 locale 重复注册按名覆盖，不随区数增长）。
+        RequestContext::onCleanup(static function (): void {
+            self::unpinRequestRegions();
+        }, 'Parser::unpinRequestRegions');
         [$lang] = \explode('|', $region, 2);
         try {
             DictionaryCacheNamespace::pinLocaleBucket($lang);
@@ -537,7 +543,12 @@ class Parser
             }
             foreach ($areas as $area) {
                 try {
-                    self::lazyLoadRegion($lang . '|' . $area);
+                    $region = $lang . '|' . $area;
+                    self::lazyLoadRegion($region);
+                    // 预热只加载不渲染，不享有请求级 pin 保护：不归还 pin 时
+                    // enforceRegionResidency 会跳过全部区，48MB/6 区预算失效
+                    // （实测 48 locale × 2 area = 96 区全驻留 634.6MB，进程峰值 ~669MB）。
+                    self::releaseWarmupRegionPin($region);
                     ++$loaded;
                 } catch (\Throwable) {
                     // 单区失败不阻断 boot——运行时 miss 路径会按退避账自然重试。
@@ -553,6 +564,30 @@ class Parser
             \w_log_info('[PhraseParser] resident dictionary region preload done locales='
                 . \count($locales) . ' regions_loaded=' . $loaded);
         }
+    }
+
+    /**
+     * 预热加载后归还本区 pin，让 LRU/字节预算照常执法。
+     *
+     * pin 是请求级保护（活跃 Fiber 正在渲染该区）；预热是单线程顺序加载、
+     * 不渲染，持有 pin 只会让 {@see enforceRegionResidency()} 跳过全部区，
+     * 使 48MB/6 区预算形同虚设。只归还本区那一次 pin，其它 Fiber 的 pin 不受影响；
+     * 后续真实使用会在 {@see pinRequestRegion()} 重新建立保护。
+     */
+    private static function releaseWarmupRegionPin(string $region): void
+    {
+        $state = self::requestState();
+        if (!isset($state->pinnedRegions[$region])) {
+            return;
+        }
+        unset($state->pinnedRegions[$region]);
+        [$lang] = \explode('|', $region, 2);
+        try {
+            DictionaryCacheNamespace::unpinLocaleBucket($lang);
+        } catch (\Throwable) {
+        }
+        // 以本区为保护者执法：刚加载的区不被自己这一轮逐出，更冷的先走。
+        self::enforceRegionResidency($region);
     }
 
     /**

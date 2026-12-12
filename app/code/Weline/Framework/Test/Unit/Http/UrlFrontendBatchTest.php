@@ -10,6 +10,7 @@ require_once BP . 'app/bootstrap.php';
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Weline\Framework\App\Env;
+use Weline\Framework\App\Env\ConfigStore;
 use Weline\Framework\Cache\StorefrontCacheKeyContext;
 use Weline\Framework\Context;
 use Weline\Framework\Env\WelineEnv;
@@ -29,13 +30,14 @@ final class UrlFrontendBatchTest extends TestCase
     private ?Context $previousContext;
     private Url $url;
     private UrlFrontendBatchEventsSpy $events;
+    private string $localizationRegistryFile = '';
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->serverBackup = $_SERVER;
         $this->envSnapshot = WelineEnv::getInstance()->capture();
-        $this->runtimeConfig = (new ReflectionClass(Env::class))->getProperty('runtimeConfig')->getValue(Env::getInstance());
+        $this->runtimeConfig = (new ReflectionClass(ConfigStore::class))->getProperty('runtime')->getValue((new \ReflectionProperty(Env::class, 'configStore'))->getValue());
         $this->instances = ObjectManager::getInstances();
         $this->previousContext = Context::getCurrent();
         Context::enter(new Context());
@@ -49,6 +51,10 @@ final class UrlFrontendBatchTest extends TestCase
         WelineEnv::set('website_url', 'https://fixture.test/shop', 'URL batch fixture');
         WelineEnv::set('website.currency', 'CNY', 'URL batch fixture');
         WelineEnv::set('website.language', 'zh_Hans_CN', 'URL batch fixture');
+        // Current request locale (matches the installed Storefront context);
+        // prefix rules compare it against the website defaults above.
+        WelineEnv::setLang('en_US');
+        WelineEnv::setCurrency('CNY');
         Env::getInstance()->applyRuntimeConfig(['seo' => true, 'currency' => 'CNY', 'locale' => 'zh_Hans_CN']);
         RequestContext::setId('url-frontend-batch-fixture');
         StorefrontCacheKeyContext::install(new StorefrontCacheKeyContext(
@@ -59,6 +65,28 @@ final class UrlFrontendBatchTest extends TestCase
             hash('sha256', 'fixture-scope'),
             true,
         ));
+
+        // 站点默认语言/货币来自 LocalizationProviderRegistry：装入确定目录，
+        // 避免依赖本机站点数据（tearDown 由 ObjectManager 实例备份还原）。
+        $this->localizationRegistryFile = \sys_get_temp_dir() . '/weline-url-batch-loc-' . \bin2hex(\random_bytes(6)) . '.php';
+        \file_put_contents($this->localizationRegistryFile, '<?php return ' . \var_export([
+            'format' => 1,
+            'order' => ['Module_UrlBatchFixture'],
+            'modules' => [
+                'Module_UrlBatchFixture' => [
+                    'provides' => [
+                        'localization_provider.url_batch_fixture' => UrlBatchLocalizationProvider::class,
+                    ],
+                ],
+            ],
+        ], true) . ';');
+        ObjectManager::setInstance(
+            \Weline\Framework\App\Localization\LocalizationProviderRegistry::class,
+            new \Weline\Framework\App\Localization\LocalizationProviderRegistry(
+                new \Weline\Framework\Compilation\ServiceProviderRegistry($this->localizationRegistryFile)
+            ),
+        );
+        \Weline\Framework\App\State::resetLangLocalCache();
 
         $request = $this->createMock(Request::class);
         $request->method('getBaseHost')->willReturn('https://fixture.test/shop');
@@ -73,8 +101,14 @@ final class UrlFrontendBatchTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->localizationRegistryFile !== '' && \is_file($this->localizationRegistryFile)) {
+            \unlink($this->localizationRegistryFile);
+        }
         $reflection = new ReflectionClass(Env::class);
-        $reflection->getProperty('runtimeConfig')->setValue(Env::getInstance(), $this->runtimeConfig);
+        (new ReflectionClass(ConfigStore::class))->getProperty('runtime')->setValue(
+            (new \ReflectionProperty(Env::class, 'configStore'))->getValue(),
+            $this->runtimeConfig
+        );
         $reflection->getMethod('rebuildEffectiveConfig')->invoke(Env::getInstance());
         (new ReflectionClass(ObjectManager::class))->getMethod('setScopedInstances')->invoke(null, $this->instances);
         $_SERVER = $this->serverBackup;
@@ -188,5 +222,53 @@ final class UrlFrontendBatchEventsSpy extends EventsManager
             $data = str_replace('/category/men', '/men-fashion', (string)$data);
         }
         return $this;
+    }
+}
+
+/**
+ * Deterministic localization catalogue for UrlFrontendBatchTest.
+ *
+ * @internal
+ */
+final class UrlBatchLocalizationProvider implements \Weline\Framework\App\Localization\LocalizationProviderInterface
+{
+    public function priority(): int
+    {
+        return 100;
+    }
+
+    public function languageCodes(): array
+    {
+        return ['zh_Hans_CN', 'en_US'];
+    }
+
+    public function currencyCodes(): array
+    {
+        return ['CNY', 'USD'];
+    }
+
+    public function defaultLanguage(): ?string
+    {
+        return 'zh_Hans_CN';
+    }
+
+    public function defaultCurrency(): ?string
+    {
+        return 'CNY';
+    }
+
+    public function supportsLanguage(string $code): ?bool
+    {
+        return \in_array(\str_replace('-', '_', $code), ['zh_Hans_CN', 'en_US'], true) ? true : null;
+    }
+
+    public function supportsCurrency(string $code): ?bool
+    {
+        return \in_array(\strtoupper($code), ['CNY', 'USD'], true) ? true : null;
+    }
+
+    public function installedLanguageCodes(): ?array
+    {
+        return ['zh_Hans_CN', 'en_US'];
     }
 }

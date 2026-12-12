@@ -22,6 +22,7 @@ use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Http\Fpc\FpcMode;
 use Weline\Framework\Http\Fpc\FpcPierceStamp;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\ProcessBagMetrics;
 
 final class UrlParserRequestState
 {
@@ -52,7 +53,7 @@ final class UrlParserRequestState
     }
 }
 
-class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterface
+class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterface
 {
     private const PARSER_SITES_VERSION_CACHE_KEY = 'websites.url.parser_sites_version.v1';
     // Website/Store writes update a shared version file after commit. WLS workers
@@ -89,6 +90,17 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
     private static int $fiberScratchWindowDepth = 0;
     private static string $parserSitesVersion = '';
     private static float $parserSitesVersionCheckedAt = 0.0;
+    /**
+     * 请求级本地化前缀 memo：失效键 = State::localizationGeneration()。
+     * 同一代次内输入被视为不变（所有写入入口都会 bump 代次），代次变化即整袋失效。
+     *
+     * @var array<string, string>
+     */
+    private static array $localePrefixMemo = [];
+    private static int $localePrefixMemoGeneration = -1;
+    /** @var array{currency: string, language: string, websiteCurrency: string, websiteLanguage: string} */
+    private static array $localePrefixMemoInputs = [];
+    private const LOCALE_PREFIX_MEMO_MAX = 64;
     
     /**
      * 获取当前请求对象
@@ -963,13 +975,36 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
 
     static function getPrefix()
     {
+        // 请求级 memo：本地化代次是唯一失效键（WelineEnv 写入与 State 重置都会递增）。
+        // 同一代次内输入只读一次（P7：w_env 合并读取），代次变化后整袋重建。
+        $generation = State::localizationGeneration();
+        if ($generation !== self::$localePrefixMemoGeneration) {
+            self::$localePrefixMemoGeneration = $generation;
+            self::$localePrefixMemoInputs = [
+                'currency' => WelineEnv::getCurrency(),
+                'language' => WelineEnv::getLang(),
+                'websiteCurrency' => (string)w_env('website.currency', ''),
+                'websiteLanguage' => (string)w_env('website.language', ''),
+            ];
+            self::$localePrefixMemo = [];
+        }
+
+        $currency = self::$localePrefixMemoInputs['currency'];
+        $language = self::$localePrefixMemoInputs['language'];
+        $websiteCurrency = self::$localePrefixMemoInputs['websiteCurrency'];
+        $websiteLanguage = self::$localePrefixMemoInputs['websiteLanguage'];
+        $memoKey = $currency . '|' . $language . '|' . $websiteCurrency . '|' . $websiteLanguage;
+        if (\array_key_exists($memoKey, self::$localePrefixMemo)) {
+            return self::$localePrefixMemo[$memoKey];
+        }
+
         $prefix = '';
 
         // Env / RequestContext authority so getUrl() keeps the same non-default
         // currency/lang the switchers and runtime already show.
-        $currency = self::normalizeCurrency(WelineEnv::getCurrency());
-        $language = self::normalizeLanguage(WelineEnv::getLang());
-        $websiteCurrency = self::normalizeCurrency(w_env('website.currency'));
+        $currency = self::normalizeCurrency($currency);
+        $language = self::normalizeLanguage($language);
+        $websiteCurrency = self::normalizeCurrency($websiteCurrency);
         if ($websiteCurrency === '') {
             try {
                 $websiteCurrency = self::normalizeCurrency(State::resolveWebsiteDefaultCurrency());
@@ -980,7 +1015,7 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
         if ($websiteCurrency === '') {
             $websiteCurrency = self::getFrameworkDefaultCurrency();
         }
-        $websiteLanguage = self::normalizeLanguage(w_env('website.language'));
+        $websiteLanguage = self::normalizeLanguage($websiteLanguage);
         if ($websiteLanguage === '') {
             try {
                 $websiteLanguage = self::normalizeLanguage(State::resolveWebsiteDefaultLanguage());
@@ -1010,7 +1045,11 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
             $prefix .= '/' . $language;
         }
 
-        return $prefix;
+        if (\count(self::$localePrefixMemo) >= self::LOCALE_PREFIX_MEMO_MAX) {
+            self::$localePrefixMemo = [];
+        }
+
+        return self::$localePrefixMemo[$memoKey] = $prefix;
     }
 
     private static function getLocalePrefix(): string
@@ -1501,14 +1540,9 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
     }
 
     public static $parserServer = [];
-    public static $parserSites = [];
-    public static $parserCurrencies = [];
-    public static $parserLanguages = [];
-    private static bool $parserValidationMetadataLoaded = false;
-    /** @var array<string, bool> */
-    private static array $knownParserCurrencyCodes = [];
-    /** @var array<string, bool> */
-    private static array $knownParserLanguageCodes = [];
+    // P10：parserSites / parserCurrencies / parserLanguages / knownParser* /
+    // parserValidationMetadataLoaded 已收敛到父类 {@see UrlProcessParserBags}，
+    // 静态存储由本类共享，访问面不变。
     public static $parserMatchs = [];
     public static array $parserSiteMatchs = [];
     private static array $parserSiteMatchUrlCache = [];
@@ -2436,22 +2470,26 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
         }
         # 新增逻辑：去除区域、货币、语言前缀，得到纯路由部分
         $pure_uri = $uri;
-        # 去除区域
-        $area_route = $data['area_route'] ?? '';
-        if ($area_route && str_starts_with(ltrim($pure_uri, '/'), $area_route)) {
-            $pure_uri = substr(ltrim($pure_uri, '/'), strlen($area_route));
+        # 去除区域、货币、语言前缀：解析器支持任意先后顺序，逐个类型剥离一次；
+        # 单项按固定顺序只能剥一层，/zh_Hans_CN/CNY/... 会把货币留在纯路由里。
+        $localizationPrefixes = \array_values(\array_filter([
+            (string)($data['area_route'] ?? ''),
+            (string)($data['currency'] ?? ''),
+            (string)($data['language'] ?? ''),
+        ], static fn(string $segment): bool => $segment !== ''));
+        $pure_uri = \ltrim($pure_uri, '/');
+        $prefixStripped = true;
+        while ($prefixStripped && $localizationPrefixes !== []) {
+            $prefixStripped = false;
+            foreach ($localizationPrefixes as $index => $segment) {
+                if ($pure_uri === $segment || \str_starts_with($pure_uri, $segment . '/')) {
+                    $pure_uri = \ltrim(\substr($pure_uri, \strlen($segment)), '/');
+                    unset($localizationPrefixes[$index]);
+                    $prefixStripped = true;
+                    break;
+                }
+            }
         }
-        # 去除货币
-        $currency = $data['currency'] ?? '';
-        if ($currency && str_starts_with(ltrim($pure_uri, '/'), $currency)) {
-            $pure_uri = substr(ltrim($pure_uri, '/'), strlen($currency));
-        }
-        # 去除语言
-        $language = $data['language'] ?? '';
-        if ($language && str_starts_with(ltrim($pure_uri, '/'), $language)) {
-            $pure_uri = substr(ltrim($pure_uri, '/'), strlen($language));
-        }
-        $pure_uri = ltrim($pure_uri, '/');
         $data['uri'] = $pure_uri;
         # 新增逻辑结束
 
@@ -2789,13 +2827,30 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
         $localization = State::resolveLocalizationFromPathSegments(\array_slice($segments, 0, 4));
         $currency = \strtoupper(\trim((string)($localization['currency'] ?? '')));
         $language = \trim((string)($localization['language'] ?? ''));
-        if ($currency !== '' && isset($segments[0]) && \strtoupper((string)$segments[0]) === $currency) {
-            \array_shift($segments);
-        }
-        if ($language !== '' && isset($segments[0])
-            && \strcasecmp((string)$segments[0], $language) === 0
-        ) {
-            \array_shift($segments);
+        // 任意先后顺序都要归一：/USD/en_US 与 /en_US/USD 的 lookup path
+        // 必须同为剩余路由，否则 SEO decode 缓存会跨 URL 串味。
+        $pending = [
+            'currency' => $currency !== '',
+            'language' => $language !== '',
+        ];
+        $stripped = true;
+        while ($stripped && ($pending['currency'] || $pending['language'])) {
+            $stripped = false;
+            if ($pending['currency'] && isset($segments[0])
+                && \strtoupper((string)$segments[0]) === $currency
+            ) {
+                \array_shift($segments);
+                $pending['currency'] = false;
+                $stripped = true;
+                continue;
+            }
+            if ($pending['language'] && isset($segments[0])
+                && \strcasecmp((string)$segments[0], $language) === 0
+            ) {
+                \array_shift($segments);
+                $pending['language'] = false;
+                $stripped = true;
+            }
         }
 
         return [
@@ -2811,13 +2866,16 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
         // Request + process L1 share lookup-path identity (not raw URL / lang).
         $decodeCacheKey = self::buildUrlProcessDecodeCacheKey($url, $websiteId);
         if (isset(self::$decode_urls[$decodeCacheKey])) {
+            ProcessBagMetrics::hit('url.decode_request');
             return self::$decode_urls[$decodeCacheKey];
         }
+        ProcessBagMetrics::miss('url.decode_request');
         # decode seo url
         if (Env::get('seo')) {
             $processCacheKey = $decodeCacheKey;
             $expiresAt = self::$processDecodeUrlExpiresAt[$processCacheKey] ?? 0;
             if ($expiresAt >= \time() && \array_key_exists($processCacheKey, self::$processDecodeUrls)) {
+                ProcessBagMetrics::hit('url.decode_process');
                 $cachedUrl = (string)self::$processDecodeUrls[$processCacheKey];
                 self::$decode_urls[$decodeCacheKey] = $cachedUrl;
                 // Alias decoded form → self so applyParsedUrl re-entry hits L1.
@@ -2828,6 +2886,7 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
                 return $cachedUrl;
             }
             unset(self::$processDecodeUrls[$processCacheKey], self::$processDecodeUrlExpiresAt[$processCacheKey]);
+            ProcessBagMetrics::miss('url.decode_process');
 
             /**@var EventsManager $event */
             $event = ObjectManager::getInstance(EventsManager::class);
@@ -2862,10 +2921,12 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
                 $oldest = \array_key_first(self::$processDecodeUrls);
                 if ($oldest !== null) {
                     unset(self::$processDecodeUrls[$oldest], self::$processDecodeUrlExpiresAt[$oldest]);
+                    ProcessBagMetrics::evict('url.decode_process');
                 }
             }
             self::$processDecodeUrls[$processCacheKey] = $url;
             self::$processDecodeUrlExpiresAt[$processCacheKey] = \time() + self::PROCESS_DECODE_CACHE_TTL;
+            ProcessBagMetrics::setSize('url.decode_process', \count(self::$processDecodeUrls));
             return $url;
         }
         return $url;
@@ -2881,8 +2942,35 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
      */
     public static function clearProcessDecodeCache(): void
     {
+        self::resetProcessDecodeBag();
+    }
+
+    /**
+     * 进程级 SEO decode 袋的唯一重置点。
+     */
+    private static function resetProcessDecodeBag(): void
+    {
         self::$processDecodeUrls = [];
         self::$processDecodeUrlExpiresAt = [];
+        ProcessBagMetrics::setSize('url.decode_process', 0);
+    }
+
+    /**
+     * P10：进程级解析袋的唯一重置点（存储见父类 UrlProcessParserBags，不改算法）。
+     * 站点 / 语种 / 币种 / 已知码 / 元数据 / SEO decode 一次清空；
+     * 新增进程袋必须加到这里，避免「清一个忘一个」。
+     */
+    private static function resetProcessParserBags(): void
+    {
+        self::$parserSites = [];
+        self::$parserCurrencies = [];
+        self::$parserLanguages = [];
+        self::$knownParserCurrencyCodes = [];
+        self::$knownParserLanguageCodes = [];
+        self::$parserValidationMetadataLoaded = false;
+        self::$parserSiteMatchUrlCache = [];
+        self::$parserSitesVersion = '';
+        self::resetProcessDecodeBag();
     }
     
     /**
@@ -2936,19 +3024,12 @@ class Url implements UrlInterface, \Weline\Framework\Runtime\ProcessSharedInterf
 
     public static function resetWebsiteParserSites(): void
     {
-        self::$parserSites = [];
-        self::$parserCurrencies = [];
-        self::$parserLanguages = [];
-        self::$parserValidationMetadataLoaded = false;
-        self::$knownParserCurrencyCodes = [];
-        self::$knownParserLanguageCodes = [];
+        self::resetProcessParserBags();
         self::$parserSiteMatchs = [];
-        self::$parserSiteMatchUrlCache = [];
         self::$parserMatchs = [];
         self::$parserCache = [];
         self::$parserUrlCache = [];
         self::$splitUrlCache = [];
-        self::$parserSitesVersion = '';
         self::clearAllFiberParserRequestScratch();
     }
 

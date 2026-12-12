@@ -10,7 +10,10 @@
 namespace Weline\Framework\App\test;
 
 use Weline\Framework\App\Env;
+use Weline\Framework\App\Localization\LocalizationProviderInterface;
+use Weline\Framework\App\Localization\LocalizationProviderRegistry;
 use Weline\Framework\App\State;
+use Weline\Framework\Compilation\ServiceProviderRegistry;
 use Weline\Framework\Context;
 use Weline\Framework\Cache\StorefrontCacheKeyContext;
 use Weline\Framework\Runtime\ScopeIdentity;
@@ -20,6 +23,42 @@ use Weline\Framework\Test\TestCore;
 
 class StateTest extends TestCore
 {
+    private array $currencyMapBackup = [];
+    private array $languageMapBackup = [];
+    private ?object $localizationRegistryBackup = null;
+    private string $localizationRegistryFile = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // 语言目录同样是进程袋：别的用例可能替换 LocalizationProviderRegistry
+        // （甚至装入一个指向临时编译文件的 registry 后把文件删掉）。
+        // 本文件装一份自带的确定目录，不读全局进程袋；tearDown 原样还原。
+        $this->installDeterministicLocalizationCatalog();
+        // 允许表是进程袋：全套件里恰好被别的用例种过，单独跑就是空的。
+        // 本文件自己种、自己还原，才能不依赖执行顺序。
+        $this->currencyMapBackup = (array)(new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))->getValue();
+        $this->languageMapBackup = (array)(new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope'))->getValue();
+        $currencyMap = $this->currencyMapBackup;
+        $languageMap = $this->languageMapBackup;
+        foreach (['none', 'id:0', 'website:0', 'global'] as $scope) {
+            $currencyMap[$scope] = ['CNY' => true];
+            $languageMap[$scope] = ['zh_hans_cn' => true];
+        }
+        (new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))->setValue(null, $currencyMap);
+        (new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope'))->setValue(null, $languageMap);
+        State::resetLangLocalCache();
+    }
+
+    protected function tearDown(): void
+    {
+        (new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))->setValue(null, $this->currencyMapBackup);
+        (new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope'))->setValue(null, $this->languageMapBackup);
+        State::resetLangLocalCache();
+        $this->restoreLocalizationRegistry();
+        parent::tearDown();
+    }
+
     public function testResolvedScopeLocalizationIsReusedAfterRouting(): void
     {
         $previous = Context::getCurrent();
@@ -691,6 +730,45 @@ class StateTest extends TestCore
         self::assertSame('fr_FR', $fr['language']);
     }
 
+    /**
+     * 装入确定的语言/货币目录（不查库、不读全局进程袋），并记住原 registry 以便还原。
+     */
+    private function installDeterministicLocalizationCatalog(): void
+    {
+        // _getInstance 只读不建；registry 是 ProcessSharedInterface，Fiber 内也读 worker 袋。
+        $this->localizationRegistryBackup = ObjectManager::_getInstance(LocalizationProviderRegistry::class);
+        $this->localizationRegistryFile = sys_get_temp_dir()
+            . '/weline-state-test-localization-' . bin2hex(random_bytes(6)) . '.php';
+        $compiled = [
+            'format' => 1,
+            'order' => ['Module_StateTestLocalization'],
+            'modules' => [
+                'Module_StateTestLocalization' => [
+                    'provides' => [
+                        'localization_provider.state_test' => StateTestLocalizationProvider::class,
+                    ],
+                ],
+            ],
+        ];
+        file_put_contents($this->localizationRegistryFile, '<?php return ' . var_export($compiled, true) . ';');
+        $registry = new LocalizationProviderRegistry(new ServiceProviderRegistry($this->localizationRegistryFile));
+        ObjectManager::setInstance(LocalizationProviderRegistry::class, $registry);
+    }
+
+    private function restoreLocalizationRegistry(): void
+    {
+        ObjectManager::removeInstance(LocalizationProviderRegistry::class);
+        if ($this->localizationRegistryBackup !== null) {
+            $backup = $this->localizationRegistryBackup;
+            ObjectManager::setInstance(LocalizationProviderRegistry::class, $backup);
+            $this->localizationRegistryBackup = null;
+        }
+        if ($this->localizationRegistryFile !== '' && is_file($this->localizationRegistryFile)) {
+            unlink($this->localizationRegistryFile);
+        }
+        $this->localizationRegistryFile = '';
+    }
+
     /** @param list<string> $codes */
     private static function seedAllowedLanguageCodes(array $codes): void
     {
@@ -732,5 +810,71 @@ class StateTest extends TestCore
         $method = new \ReflectionMethod(State::class, 'currentWebsiteScopeKey');
 
         return (string)$method->invoke(null);
+    }
+}
+
+/**
+ * StateTest 自带的确定语言目录：覆盖简体/繁体中文、英文、日文、法文与常用货币。
+ * 与真实站点目录无关，只为让本文件的断言不依赖进程袋里恰好装了什么。
+ *
+ * @internal
+ */
+final class StateTestLocalizationProvider implements LocalizationProviderInterface
+{
+    public const LANGUAGE_CODES = ['zh_Hans_CN', 'zh_Hant_TW', 'en_US', 'ja_JP', 'fr_FR'];
+    public const CURRENCY_CODES = ['CNY', 'USD', 'EUR', 'JPY'];
+
+    public function priority(): int
+    {
+        return 100;
+    }
+
+    public function languageCodes(): array
+    {
+        return self::LANGUAGE_CODES;
+    }
+
+    public function currencyCodes(): array
+    {
+        return self::CURRENCY_CODES;
+    }
+
+    public function defaultLanguage(): ?string
+    {
+        return 'zh_Hans_CN';
+    }
+
+    public function defaultCurrency(): ?string
+    {
+        return 'CNY';
+    }
+
+    public function supportsLanguage(string $code): ?bool
+    {
+        $code = str_replace('-', '_', trim($code));
+        foreach (self::LANGUAGE_CODES as $known) {
+            if (strcasecmp($known, $code) === 0) {
+                return true;
+            }
+        }
+
+        return null;
+    }
+
+    public function supportsCurrency(string $code): ?bool
+    {
+        $code = strtoupper(trim($code));
+        foreach (self::CURRENCY_CODES as $known) {
+            if ($known === $code) {
+                return true;
+            }
+        }
+
+        return null;
+    }
+
+    public function installedLanguageCodes(): ?array
+    {
+        return self::LANGUAGE_CODES;
     }
 }

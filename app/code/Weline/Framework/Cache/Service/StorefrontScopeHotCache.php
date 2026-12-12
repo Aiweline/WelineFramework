@@ -14,6 +14,7 @@ use Weline\Framework\Cache\Namespace\NamespaceKeyDecorator;
 use Weline\Framework\Cache\Contract\CachePoolInterface;
 use Weline\Framework\Cache\KeyBuilder;
 use Weline\Framework\Cache\Pool\CachePool;
+use Weline\Framework\Runtime\ProcessBagMetrics;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\PostResponseCaptureMode;
 use Weline\Framework\Runtime\PostResponseTaskQueue;
@@ -462,10 +463,12 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
                 }
 
                 $this->maybeStoreProcessEntry($processKey, $entry, $storeProcessL1);
+                ProcessBagMetrics::hit('storefront.hot');
                 return $entry['payload'];
             }
             self::dropProcessEntry($processKey);
         }
+        ProcessBagMetrics::miss('storefront.hot');
 
         $pool = $this->pool($poolIdentity);
         $phaseMeta = ['pool' => $poolIdentity, 'custom_dimensions' => $explicitDimensions];
@@ -547,6 +550,12 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
                     }
                     $entry = $this->makeEnvelope($payload, $freshTtlSeconds, $staleTtlSeconds);
                     $wrote = false;
+                    if ($traceMeta !== null) {
+                        // measurePhase snapshots meta before the callback runs:
+                        // the deadlines being written must be in the span up front.
+                        $phaseMeta['write_fresh_until'] = $entry['fresh_until'];
+                        $phaseMeta['write_stale_until'] = $entry['stale_until'];
+                    }
                     TraceGate::measurePhase(
                         'storefront.cache.shared_write',
                         function () use ($pool, $scopedKey, $entry, $freshTtlSeconds, $staleTtlSeconds, $explicitDimensions, &$wrote): void {
@@ -556,10 +565,6 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
                     );
                     if ($traceMeta !== null) {
                         $phaseMeta['shared_write_ok'] = $wrote;
-                        if ($wrote) {
-                            $phaseMeta['write_fresh_until'] = $entry['fresh_until'];
-                            $phaseMeta['write_stale_until'] = $entry['stale_until'];
-                        }
                     }
                     // L1 仅在策略允许时写入；L2 失败时下一请求会再 miss（shared_write_ok=false）。
                     $this->maybeStoreProcessEntry($processKey, $entry, $storeProcessL1);
@@ -661,6 +666,12 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
             }
             $entry = $this->makeEnvelope($payload, $freshTtlSeconds, $staleTtlSeconds);
             $wrote = false;
+            if ($traceMeta !== null) {
+                // measurePhase snapshots meta before the callback runs: the
+                // deadlines being written must be in the span up front.
+                $phaseMeta['write_fresh_until'] = $entry['fresh_until'];
+                $phaseMeta['write_stale_until'] = $entry['stale_until'];
+            }
             TraceGate::measurePhase(
                 'storefront.cache.shared_write',
                 function () use ($pool, $scopedKey, $entry, $freshTtlSeconds, $staleTtlSeconds, $explicitDimensions, &$wrote): void {
@@ -670,10 +681,6 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
             );
             if ($traceMeta !== null) {
                 $phaseMeta['shared_write_ok'] = $wrote;
-                if ($wrote) {
-                    $phaseMeta['write_fresh_until'] = $entry['fresh_until'];
-                    $phaseMeta['write_stale_until'] = $entry['stale_until'];
-                }
             }
             $this->maybeStoreProcessEntry($processKey, $entry, $storeProcessL1);
             return $payload;
@@ -910,6 +917,8 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
         if (self::$processCacheBytes < 0) {
             self::$processCacheBytes = self::recountProcessCacheBytes();
         }
+        ProcessBagMetrics::setBytes('storefront.hot', self::$processCacheBytes);
+        ProcessBagMetrics::setSize('storefront.hot', \count(self::$processCache));
     }
 
     private static function dropProcessEntry(string $key): void
@@ -922,6 +931,9 @@ final class StorefrontScopeHotCache implements ProcessSharedInterface
         if (self::$processCacheBytes < 0) {
             self::$processCacheBytes = self::recountProcessCacheBytes();
         }
+        ProcessBagMetrics::evict('storefront.hot');
+        ProcessBagMetrics::setBytes('storefront.hot', self::$processCacheBytes);
+        ProcessBagMetrics::setSize('storefront.hot', \count(self::$processCache));
     }
 
     /**

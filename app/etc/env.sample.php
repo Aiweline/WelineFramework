@@ -281,6 +281,15 @@ return [
             'fpc_build_wait_timeout_ms' => 15000,
             // Publish-only grace only while the per-URI build lock is still held.
             'fpc_publish_grace_wait_ms' => 10000,
+            // Bounded follower lease wait (includes the grace above): while a builder
+            // is alive followers park and poll instead of starting duplicate SSR.
+            // Keep the total below Nginx/client ~60s upstream timeouts.
+            'fpc_follower_max_wait_ms' => 45000,
+            // No-copy follower private render cap (anti-stampede) and the bounded
+            // wait for a render permit before the circuit breaker hands back the
+            // wait shell. Only reached once the builder lease is gone.
+            'fpc_render_fallback_max_concurrency' => 4,
+            'fpc_render_permit_wait_ms' => 15000,
             // Soft-stale window (Process / grace). Cap 31536000 (1y). Anonymous Shared store uses CachePool ttl=-1 (forever until purge).
             'fpc_stale_ttl_seconds' => 86400,
             // 边缘 HTML TTL 上限（秒）。与源站 FPC policy TTL 解耦：默认 300，

@@ -5,13 +5,41 @@ declare(strict_types=1);
 namespace Weline\Framework\Test\Unit\Router;
 
 use PHPUnit\Framework\TestCase;
+use Weline\Framework\Cache\StorefrontCacheKeyContext;
 use Weline\Framework\Http\Fpc\FpcPayloadPathIndex;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Router\FullPageCacheCoordinator;
+use Weline\Framework\Runtime\RequestContext;
+use Weline\Framework\Runtime\ScopeIdentity;
 use Weline\Framework\Test\ProjectRoot;
 
 final class FpcPersistUntilPurgeColdDiskTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // The formatted fast path composes the path-Extra namespace fingerprint,
+        // which requires a complete frozen Channel scope like a real request.
+        RequestContext::setId('fpc-cold-disk-test');
+        RequestContext::installScopeIdentity(
+            ScopeIdentity::channel(0, 'default', 'default', 'default', ScopeIdentity::MODE_NORMAL),
+        );
+        StorefrontCacheKeyContext::install(new StorefrontCacheKeyContext(
+            RequestContext::scopeIdentity(),
+            'zh_Hans_CN',
+            'CNY',
+            \str_repeat('b', 64),
+            \str_repeat('b', 64),
+            true,
+        ));
+    }
+
+    protected function tearDown(): void
+    {
+        RequestContext::cleanup();
+        parent::tearDown();
+    }
+
     public function testDurableHitFromColdDiskWhenSharedMissing(): void
     {
         ProjectRoot::defineBp(__DIR__);
