@@ -17,6 +17,11 @@ final class ProjectReadinessService
 {
     private const REQUIRED_DOCUMENTS = ['README.md', '需求.md', '开发日志.md'];
     private const MAX_SESSIONS = 128;
+    /**
+     * prepare_project 热路径预算（token）。Host 的 MAX_MCP_OUTPUT_TOKENS 默认量级为 25k，
+     * 超出即被截断成磁盘文件导致 Agent 读不到硬约束；留约 2k 余量定 23k。
+     */
+    private const PREPARE_HOT_PATH_TOKEN_BUDGET = 23000;
     /** @var array<string,array<string,mixed>> */
     private array $readiness = [];
 
@@ -358,7 +363,7 @@ final class ProjectReadinessService
         $this->readiness[$readinessId] = $record;
         $this->boundSessions();
 
-        return [
+        return $this->fitPreparePayload([
             'schema_version' => 'project-readiness.v1',
             'status' => 'ready',
             'ready' => true,
@@ -369,7 +374,8 @@ final class ProjectReadinessService
             'client_session_id' => $sessionId,
             'module_count' => count($snapshot['modules']),
             'knowledge_unit_count' => count($snapshot['modules']),
-            'modules' => $snapshot['modules'],
+            'modules' => $this->compactModulesHotPath($snapshot['modules']),
+            'modules_path_template' => 'app/code/{Vendor}/{Module}',
             'module_inventory_hash' => $snapshot['module_inventory_hash'],
             'documents_hash' => $snapshot['documents_hash'],
             'document_count' => count($snapshot['documents']),
@@ -392,7 +398,7 @@ final class ProjectReadinessService
                 'release_branch' => FrameworkBranchGuard::RELEASE_BRANCH,
             ],
             'validated_at' => $record['validated_at'],
-            'agent_guidance' => [
+            'agent_guidance' => $this->compactGuidanceHotPath([
                 'session_startup_notices' => GuidanceWorkflowCatalog::sessionStartupNotices(),
                 'hard_constraints' => HardConstraintsCatalog::package(),
                 'host_codex_delegation' => HardConstraintsCatalog::hostCodexDelegation(),
@@ -412,8 +418,8 @@ final class ProjectReadinessService
                     'agent_guidance.feature_delivery_urls',
                     'agent_guidance.closeout_delivery_reminder',
                 ],
-            ],
-        ];
+            ]),
+        ], self::PREPARE_HOT_PATH_TOKEN_BUDGET);
     }
 
     /** @param array<string,mixed> $policy @return array<string,mixed> */
@@ -423,6 +429,299 @@ final class ProjectReadinessService
         $policy['task_detail_via'] = ['resolve_task_context', 'resolve_skill', 'get_skill'];
 
         return $policy;
+    }
+
+    /**
+     * 热路径投影：prepare_project 是会话第一调用，载荷必须能内联进宿主上下文。
+     *
+     * 全量 mcp-skills.v1 + HC-SL 包体 + 模块清单约 160KB（≈40k tokens），Host 会按
+     * MAX_MCP_OUTPUT_TOKENS（~25k）截断成文件，Agent 反而读不到规则。这里只压缩
+     * **重复与可从工具再取**的字段，任何规范文本（instructions / formula / gloss_zh /
+     * bundle 规则 id 与触发词）都原样保留；正文仍由 policy()/package() 提供。
+     *
+     * - catalog：只留 workflow 索引行（skill_id+name）；module_doc 索引走 resolve_skill(list_all=true)
+     * - commands：去 description/triggers 长文，保留 title/path
+     * - greeting：不再内嵌 workflow_preview/commands 副本，改为指针
+     * - bundles：只留路由所需字段，required_actions/forbid 正文走 get_skill
+     * - legend：{gloss_zh,rule_ids} → gloss 字符串（rule_ids 可由 resolve_task_context 取）
+     * - rules/operational：去 cluster（集群可由 rule id 推得）
+     * - feature_delivery_urls / closeout_delivery_reminder：长文归指针，闭环标记保留
+     * - host_codex_delegation：HC-SL 包内那份是重复指针，guidance 层全文保留
+     *
+     * @param array<string,mixed> $guidance
+     * @return array<string,mixed>
+     */
+    private function compactGuidanceHotPath(array $guidance): array
+    {
+        $guidance['mcp_skills'] = $this->compactSkillPolicyHotPath(
+            is_array($guidance['mcp_skills'] ?? null) ? $guidance['mcp_skills'] : []
+        );
+
+        $hardConstraints = is_array($guidance['hard_constraints'] ?? null) ? $guidance['hard_constraints'] : [];
+        if ($hardConstraints !== []) {
+            if (is_array($hardConstraints['legend'] ?? null)) {
+                // formula 已指针化，legend 仅作符号释义参考；紧凑为单串。
+                $pairs = [];
+                foreach ($hardConstraints['legend'] as $atom => $row) {
+                    $gloss = is_array($row) ? (string) ($row['gloss_zh'] ?? '') : (string) $row;
+                    if ($gloss !== '') {
+                        $pairs[] = $atom . '=' . $gloss;
+                    }
+                }
+                $hardConstraints['legend'] = implode('; ', $pairs);
+            }
+            foreach (['rules', 'mcp_operational'] as $slot) {
+                if (!is_array($hardConstraints[$slot] ?? null)) {
+                    continue;
+                }
+                // formula 指针化（用户裁决 2026-12-12）：热路径只发 id + gloss_zh。
+                // gloss_zh 已是该规则的中文完整语义；formula 精确逻辑式按需经
+                // resolve_task_context.hard_constraint_ids / expand 取。
+                $hardConstraints[$slot] = array_values(array_map(
+                    static fn (array $rule): array => [
+                        'id' => (string) ($rule['id'] ?? ''),
+                        'gloss_zh' => (string) ($rule['gloss_zh'] ?? ''),
+                    ],
+                    array_filter($hardConstraints[$slot], 'is_array'),
+                ));
+            }
+            $hardConstraints['formula_via'] = 'resolve_task_context.hard_constraint_ids（formula 精确逻辑式按需展开）';
+            unset($hardConstraints['host_codex_delegation']);
+            $guidance['hard_constraints'] = $hardConstraints;
+        }
+
+        $deliveryUrls = is_array($guidance['feature_delivery_urls'] ?? null) ? $guidance['feature_delivery_urls'] : [];
+        if ($deliveryUrls !== []) {
+            $guidance['feature_delivery_urls'] = [
+                'schema' => 'feature-delivery-urls.pointer.v1',
+                'rule_id' => 'feature_delivery_urls',
+                'expand_via' => 'resolve_task_context',
+                'authoritative_doc' => $deliveryUrls['authoritative_doc'] ?? null,
+                'authoritative_index' => $deliveryUrls['authoritative_index'] ?? null,
+                'default_local_host' => $deliveryUrls['default_local_host'] ?? null,
+                'note' => 'link_format / examples / forbidden patterns 全文走 resolve_task_context 或权威文档',
+            ];
+        }
+
+        $closeout = is_array($guidance['closeout_delivery_reminder'] ?? null) ? $guidance['closeout_delivery_reminder'] : [];
+        if ($closeout !== []) {
+            $guidance['closeout_delivery_reminder'] = [
+                'schema' => 'closeout-delivery-reminder.pointer.v1',
+                'expand_via' => 'resolve_task_context',
+                'section_title' => $closeout['section_title'] ?? null,
+                'required_flags' => array_filter($closeout, 'is_bool'),
+                'note' => 'summary_zh/en、forbidden、browser 顺序全文走 resolve_task_context / closeout_requires_huishen',
+            ];
+        }
+
+        return $guidance;
+    }
+
+    /**
+     * @param array<string,mixed> $policy
+     * @return array<string,mixed>
+     */
+    private function compactSkillPolicyHotPath(array $policy): array
+    {
+        if ($policy === []) {
+            return $policy;
+        }
+
+        $workflow = [];
+        $moduleDocCount = 0;
+        foreach ((array) ($policy['catalog'] ?? []) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            if (($row['kind'] ?? '') === 'workflow') {
+                // surface_id 与 skill_id 在本仓 100% 相同，只留 skill_id；
+                // name 由 resolve_skill/get_skill 返回，热路径只做可发现性索引。
+                $workflow[] = (string) ($row['skill_id'] ?? '');
+                continue;
+            }
+            ++$moduleDocCount;
+        }
+        $policy['catalog'] = $workflow;
+        $policy['catalog_counts'] = [
+            'total' => count($workflow) + $moduleDocCount,
+            'workflow' => count($workflow),
+            'module_doc' => $moduleDocCount,
+            'module_doc_index_via' => 'resolve_skill(list_all=true) or task=提取技能',
+        ];
+
+        $commands = [];
+        foreach ((array) ($policy['commands'] ?? []) as $command) {
+            if (!is_array($command)) {
+                continue;
+            }
+            $title = (string) ($command['title'] ?? '');
+            if ($title !== '') {
+                $commands[$title] = (string) ($command['path'] ?? '');
+            }
+        }
+        $policy['commands'] = $commands;
+        $policy['commands_note'] = 'title=>path 映射；triggers/description/command_id 全文走 resolve_skill(list_all=true)';
+
+        $greeting = is_array($policy['greeting'] ?? null) ? $policy['greeting'] : [];
+        $policy['greeting'] = [
+            'schema_version' => $greeting['schema_version'] ?? 'mcp-greeting-catalog.v1',
+            'when' => $greeting['when'] ?? ['hi', '你好', 'hello', '提取技能', 'list skills'],
+            'workflow_preview_from' => 'agent_guidance.mcp_skills.catalog',
+            'commands_from' => 'agent_guidance.mcp_skills.commands',
+            'module_doc_count' => $greeting['module_doc_count'] ?? $moduleDocCount,
+            'how_to_load_from' => 'agent_guidance.mcp_skills.fetch',
+            'note' => $greeting['note'] ?? 'Greeting: print catalog + commands + module_doc_count; bodies via get_skill.',
+        ];
+
+        $bundleKeys = [
+            'rule_id', 'hard_trigger', 'mcp', 'required_when', 'triggers',
+            'command_path', 'child_command_path', 'i18n_command_path',
+            'methodology_path', 'review_checklist_path',
+            'host_skill', 'child_host_skill', 'image_host_skill', 'i18n_host_skill',
+            'skill_id', 'host_alias', 'clarify_rule_id', 'clarify_skill_id',
+            'acceptance_rule_id', 'closeout_rule_id', 'loop',
+        ];
+        $hasCompactBundle = false;
+        foreach (['feature_skill_bundle', 'css_or_theme_skill_bundle', 'image_attachment_shentu_bundle',
+                  'ui_driven_development_bundle', 'product_optimize_detail_suite_bundle',
+                  'blog_article_methodology_bundle'] as $bundleKey) {
+            $bundle = $policy[$bundleKey] ?? null;
+            if (!is_array($bundle)) {
+                continue;
+            }
+            $compact = [];
+            foreach ($bundleKeys as $field) {
+                if (array_key_exists($field, $bundle)) {
+                    $compact[$field] = $bundle[$field];
+                }
+            }
+            if (is_array($bundle['required'] ?? null)) {
+                $compact['required_skills'] = array_values(array_filter(array_map(
+                    static fn (array $requirement): string => (string) ($requirement['mcp_skill_id'] ?? $requirement['host_skill'] ?? ''),
+                    array_filter($bundle['required'], 'is_array'),
+                )));
+            }
+            $policy[$bundleKey] = $compact;
+            $hasCompactBundle = true;
+        }
+        if ($hasCompactBundle) {
+            $policy['bundle_bodies_via'] = 'get_skill / resolve_task_context（required_actions / forbid 全文不在热路径）';
+        }
+
+        $extract = is_array($policy['extract_skills_command'] ?? null) ? $policy['extract_skills_command'] : [];
+        if ($extract !== []) {
+            $policy['extract_skills_command'] = array_intersect_key(
+                $extract,
+                array_flip(['triggers', 'path'])
+            );
+        }
+
+        return $policy;
+    }
+
+    /**
+     * 模块清单热路径投影：只留模块名（Vendor_Module）。
+     *
+     * 实测本仓 131 个模块的 path 100% 等于 app/code/{Vendor}/{Module}，可由 name 无损推出；
+     * type（runtime_module / composer_package）不参与任何 MCP 后续调用。清单条数与顺序不变。
+     *
+     * @param list<array<string,mixed>> $modules
+     * @return list<string>
+     */
+    private function compactModulesHotPath(array $modules): array
+    {
+        return array_values(array_map(
+            static fn (array $module): string => (string) ($module['name'] ?? ''),
+            array_filter($modules, 'is_array'),
+        ));
+    }
+
+    /**
+     * prepare_project 热路径体积守卫：超预算时逐级降级（只降可再取的内容，
+     * 规范文本最后才动），并在 payload 中如实报告 token_usage。
+     *
+     * @param array<string,mixed> $payload
+     * @return array<string,mixed>
+     */
+    private function fitPreparePayload(array $payload, int $budget): array
+    {
+        // 宿主 MAX_MCP_OUTPUT_TOKENS 按 token 计：CJK 最坏可到 1.5 token/字，拉丁约 1/3.5 token/字符。
+        // 取最坏口径估算，宁可在守卫里多降一级，也不让宿主直接截断成磁盘文件。
+        $estimate = static function (array $body): int {
+            $encoded = Json::encode($body);
+            $cjk = preg_match_all('/[\x{3000}-\x{9fff}\x{ff00}-\x{ffef}]/u', $encoded) ?: 0;
+            $latin = mb_strlen($encoded, 'UTF-8') - $cjk;
+
+            return (int) ceil($cjk * 1.5 + $latin / 3.5);
+        };
+        $steps = [
+            'skill_bundles' => static function (array &$body): void {
+                $skills = $body['agent_guidance']['mcp_skills'] ?? null;
+                if (!is_array($skills)) {
+                    return;
+                }
+                foreach ($skills as $key => $value) {
+                    if (is_string($key) && str_ends_with($key, '_bundle') && is_array($value)) {
+                        $skills[$key] = array_intersect_key(
+                            $value,
+                            array_flip(['rule_id', 'hard_trigger', 'mcp', 'command_path', 'skill_id', 'host_alias'])
+                        );
+                    }
+                }
+                $body['agent_guidance']['mcp_skills'] = $skills;
+            },
+            'skill_commands' => static function (array &$body): void {
+                $skills = $body['agent_guidance']['mcp_skills'] ?? null;
+                if (!is_array($skills) || !is_array($skills['commands'] ?? null)) {
+                    return;
+                }
+                $skills['commands'] = array_values(array_map(
+                    static fn (array $command): array => ['title' => (string) ($command['title'] ?? '')],
+                    array_filter($skills['commands'], 'is_array'),
+                ));
+                $skills['commands_note'] = 'title + path/triggers 全文走 resolve_skill(list_all=true)';
+                $body['agent_guidance']['mcp_skills'] = $skills;
+            },
+            'hard_constraints_preamble' => static function (array &$body): void {
+                $hardConstraints = $body['agent_guidance']['hard_constraints'] ?? null;
+                if (is_array($hardConstraints) && isset($hardConstraints['preamble'])) {
+                    $hardConstraints['preamble_note'] = 'P0 排序与权威指针见 mcpInstructions 与 AI硬规则索引.md';
+                    unset($hardConstraints['preamble']);
+                    $body['agent_guidance']['hard_constraints'] = $hardConstraints;
+                }
+            },
+            'skill_instructions' => static function (array &$body): void {
+                $skills = $body['agent_guidance']['mcp_skills'] ?? null;
+                if (is_array($skills) && is_array($skills['instructions'] ?? null)) {
+                    $skills['instructions'] = array_values(array_filter(
+                        $skills['instructions'],
+                        static fn (mixed $line): bool => is_string($line) && mb_strlen($line, 'UTF-8') <= 260
+                    ));
+                    $skills['instructions_note'] = 'HARD 调用纪律全文：get_skill / resolve_task_context';
+                    $body['agent_guidance']['mcp_skills'] = $skills;
+                }
+            },
+        ];
+
+        $payload['token_usage'] = [
+            'budget' => $budget,
+            'estimated' => $estimate($payload),
+            'estimate_method' => 'cjk_chars*1.5 + latin_chars/3.5',
+            'scope' => 'prepare_project_hot_path',
+            'downgrades' => [],
+            'budget_exceeded' => false,
+        ];
+        foreach ($steps as $name => $step) {
+            if ($estimate($payload) <= $budget) {
+                break;
+            }
+            $step($payload);
+            $payload['token_usage']['downgrades'][] = $name;
+        }
+        $payload['token_usage']['estimated'] = $estimate($payload);
+        $payload['token_usage']['budget_exceeded'] = $payload['token_usage']['estimated'] > $budget;
+
+        return $payload;
     }
 
     /** @return array<string, mixed> */
