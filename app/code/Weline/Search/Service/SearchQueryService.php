@@ -223,8 +223,17 @@ final class SearchQueryService
     private function shouldUseIndex(array $query): bool
     {
         $websiteId = $query['website_id'];
-        $alias = $this->alias->state($websiteId);
-        $watermark = $this->store->watermark($websiteId);
+        try {
+            $alias = $this->alias->state($websiteId);
+            $watermark = $this->store->watermark($websiteId);
+        } catch (\Throwable) {
+            // Per-Website shard (w_search_ws_<id>_*) may be unprovisioned (fresh
+            // Website / clone without a Search index / index outage). A readiness
+            // gate that cannot confirm the index must answer "do not use it" so the
+            // request falls through to product_direct (the rollout-gate default for
+            // every Website) instead of leaking a storage exception up as search_failed.
+            return false;
+        }
         if ($alias['alias'] !== SearchAliasStore::ALIAS_INDEX
             || $alias['generation'] < 1
             || $alias['generation'] !== (int)($watermark['active_generation'] ?? 0)
