@@ -14,6 +14,9 @@ use Weline\Framework\Context;
 use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\ProcessBagMetrics;
+use Weline\Framework\Runtime\RequestContext;
+use Weline\Framework\Runtime\ScopeIdentity;
 
 class State extends DataObject
 {
@@ -53,13 +56,46 @@ class State extends DataObject
 
     private const PROCESS_LOCALIZATION_MAP_MAX = 64;
 
+    /**
+     * 本地化代次：语言/币种被覆盖、切换、请求重新初始化或进程袋清空时递增。
+     * 派生缓存（如 Url::getPrefix() 请求级 memo）只以此代次 + 输入值作失效键。
+     */
+    private static int $localizationGeneration = 0;
+
     public static bool $is_backend = false;
 
     private const LANG_LOCAL_CONTEXT_CACHE = 'state.lang_local_cache';
+    private const LANG_CONTEXT_CACHE = 'state.lang_cache';
+    private const CURRENCY_CONTEXT_CACHE = 'state.currency_cache';
+
+    /**
+     * State 自有请求级本地化缓存的唯一袋（Context 内单键）。
+     * 字段一律经 {@see self::requestMemoGet()} / {@see self::requestMemoSet()} 读写，
+     * 禁止再散落 `Context::get/set('state.*')`。
+     */
+    private const REQUEST_LOCALIZATION_MEMO = 'state.localization_memo';
+    private const MEMO_AREA_DEFAULT_LANGUAGE = 'area_default_language';
+    private const MEMO_BACKEND_DEFAULT_LANGUAGE = 'backend_default_language';
+    private const MEMO_LANG_ALLOWED_PROBE = 'lang_allowed_probe';
+
+    /**
+     * 本地化事实变化时必须失效的请求级键（唯一失效表）。
+     * State 自有缓存只有 {@see self::REQUEST_LOCALIZATION_MEMO} 一个袋；
+     * 其余键的读写归 WelineEnv，但失效点归 State，故在此统一登记。
+     *
+     * @var list<string>
+     */
+    private const REQUEST_LOCALIZATION_INVALIDATION_KEYS = [
+        self::REQUEST_LOCALIZATION_MEMO,
+        self::LANG_LOCAL_CONTEXT_CACHE,
+        self::LANG_CONTEXT_CACHE,
+        self::CURRENCY_CONTEXT_CACHE,
+    ];
 
     /**
      * Request-scoped language override (e.g. theme editor preview locale).
      * Takes priority over Cookie for this request only; never writes cookies.
+     * 是请求事实而非派生缓存，故意不随 resetLangLocalCache() 失效。
      */
     private const REQUEST_LANGUAGE_OVERRIDE = 'state.request_language_override';
 
@@ -113,13 +149,13 @@ class State extends DataObject
         // 区域判定 + 网站/后台默认语言的完整链路。
         $context = Context::getCurrent();
         if ($context !== null) {
-            $cached = $context->get('state.area_default_language', null);
+            $cached = self::requestMemoGet(self::MEMO_AREA_DEFAULT_LANGUAGE);
             if (\is_string($cached) && $cached !== '') {
                 return $cached;
             }
             $routeLang = (string)$context->get('route.language', '');
             if ($routeLang !== '' && self::isLanguageSegmentCandidate(self::normalizeLanguageSegment($routeLang))) {
-                $context->set('state.area_default_language', $routeLang);
+                self::requestMemoSet(self::MEMO_AREA_DEFAULT_LANGUAGE, $routeLang);
 
                 return $routeLang;
             }
@@ -139,7 +175,7 @@ class State extends DataObject
     {
         $context = Context::getCurrent();
         if ($context !== null) {
-            $cached = $context->get('state.backend_default_language', null);
+            $cached = self::requestMemoGet(self::MEMO_BACKEND_DEFAULT_LANGUAGE);
             if (\is_string($cached) && $cached !== '') {
                 return $cached;
             }
@@ -155,7 +191,7 @@ class State extends DataObject
             );
             if (\is_string($personal) && $personal !== '') {
                 if ($context !== null) {
-                    $context->set('state.backend_default_language', $personal);
+                    self::requestMemoSet(self::MEMO_BACKEND_DEFAULT_LANGUAGE, $personal);
                 }
 
                 return $personal;
@@ -165,7 +201,7 @@ class State extends DataObject
 
         $resolved = self::resolveBackendDefaultLanguage();
         if ($context !== null) {
-            $context->set('state.backend_default_language', $resolved);
+            self::requestMemoSet(self::MEMO_BACKEND_DEFAULT_LANGUAGE, $resolved);
         }
 
         return $resolved;
@@ -604,10 +640,31 @@ class State extends DataObject
      */
     public static function clearProcessLocalizationCaches(): void
     {
+        self::$localizationGeneration++;
         self::$allowedLanguageCodeMapsByScope = [];
         self::$allowedCurrencyCodeMapsByScope = [];
         self::$websiteDefaultLanguageByScope = [];
         self::$websiteDefaultCurrencyByScope = [];
+        ProcessBagMetrics::setSize('state.website_default_language', 0);
+        ProcessBagMetrics::setSize('state.website_default_currency', 0);
+        ProcessBagMetrics::setSize('state.allowed_language_codes', 0);
+        ProcessBagMetrics::setSize('state.allowed_currency_codes', 0);
+    }
+
+    /**
+     * 本地化代次（单调递增）。任何本地化事实变化都必须递增它。
+     */
+    public static function localizationGeneration(): int
+    {
+        return self::$localizationGeneration;
+    }
+
+    /**
+     * 写入入口专用：标记本地化事实已变化（WelineEnv::set 等）。
+     */
+    public static function bumpLocalizationGeneration(): void
+    {
+        self::$localizationGeneration++;
     }
 
     /**
@@ -618,8 +675,11 @@ class State extends DataObject
     {
         $scope = self::currentWebsiteScopeKey();
         if (isset(self::$websiteDefaultLanguageByScope[$scope])) {
+            ProcessBagMetrics::hit('state.website_default_language');
+
             return self::$websiteDefaultLanguageByScope[$scope];
         }
+        ProcessBagMetrics::miss('state.website_default_language');
 
         $allowedMap = self::resolveAllowedLanguageCodeMap();
         try {
@@ -664,7 +724,7 @@ class State extends DataObject
         // 兜底禁止「取允许列表第一个当默认语言」：允许列表是排序后的全集，
         // 首项只是字母序（实测 sv_SE），不是站点默认。站点没配默认语言时，
         // 应回落到框架默认语言，而不是随机某个允许语言。
-        return self::rememberWebsiteDefaultLanguage($scope, 'zh_Hans_CN');
+        return self::rememberWebsiteDefaultLanguage($scope, Env::default_LANGUAGE_CODE);
     }
 
     /**
@@ -675,8 +735,11 @@ class State extends DataObject
     {
         $scope = self::currentWebsiteScopeKey();
         if (isset(self::$websiteDefaultCurrencyByScope[$scope])) {
+            ProcessBagMetrics::hit('state.website_default_currency');
+
             return self::$websiteDefaultCurrencyByScope[$scope];
         }
+        ProcessBagMetrics::miss('state.website_default_currency');
 
         $allowedMap = self::resolveAllowedCurrencyCodeMap();
         try {
@@ -730,7 +793,7 @@ class State extends DataObject
             return self::rememberWebsiteDefaultCurrency($scope, (string)array_key_first($allowedMap));
         }
 
-        return self::rememberWebsiteDefaultCurrency($scope, 'CNY');
+        return self::rememberWebsiteDefaultCurrency($scope, Env::default_CURRENCY_CODE);
     }
 
     /**
@@ -739,16 +802,48 @@ class State extends DataObject
     public static function resetLangLocalCache(): void
     {
         // 唯一的「显示语言已变化」信号：语言/币种被覆盖、切换或请求重新初始化时调用。
-        // WelineEnv::getLangLocal() 与 Phrase\Parser 的区域词典都挂在这个信号上。
+        // WelineEnv::getLangLocal() 与 Phrase\Parser 的区域词典都挂在这个信号上；
+        // 派生缓存（Url::getPrefix() memo）以代次为失效键。
+        self::$localizationGeneration++;
         $context = Context::getCurrent();
         if ($context !== null) {
-            $context->remove(self::LANG_LOCAL_CONTEXT_CACHE);
-            $context->remove('state.lang_cache');
-            $context->remove('state.currency_cache');
-            $context->remove('state.area_default_language');
-            $context->remove('state.backend_default_language');
-            $context->remove('state.lang_allowed_probe');
+            foreach (self::REQUEST_LOCALIZATION_INVALIDATION_KEYS as $key) {
+                $context->remove($key);
+            }
         }
+    }
+
+    /**
+     * 请求级本地化 memo 读口（唯一入口）。
+     */
+    private static function requestMemoGet(string $field, mixed $default = null): mixed
+    {
+        $context = Context::getCurrent();
+        if ($context === null) {
+            return $default;
+        }
+        $memo = $context->get(self::REQUEST_LOCALIZATION_MEMO, []);
+        if (!\is_array($memo) || !\array_key_exists($field, $memo)) {
+            return $default;
+        }
+
+        return $memo[$field];
+    }
+
+    /**
+     * 请求级本地化 memo 写口（唯一入口）。无请求 Context 时保持无缓存直算，
+     * 与历史 raw Context 写入的守卫一致。
+     */
+    private static function requestMemoSet(string $field, mixed $value): void
+    {
+        $context = Context::getCurrent();
+        if ($context === null) {
+            return;
+        }
+        $memo = $context->get(self::REQUEST_LOCALIZATION_MEMO, []);
+        $memo = \is_array($memo) ? $memo : [];
+        $memo[$field] = $value;
+        $context->set(self::REQUEST_LOCALIZATION_MEMO, $memo);
     }
 
     /**
@@ -774,7 +869,7 @@ class State extends DataObject
         // 无允许表时按请求记忆一次：同一请求里同一个语言码的探测结果不变。
         $context = Context::getCurrent();
         if ($context !== null) {
-            $known = $context->get('state.lang_allowed_probe', null);
+            $known = self::requestMemoGet(self::MEMO_LANG_ALLOWED_PROBE, null);
             $known = \is_array($known) ? $known : [];
             $key = \strtolower($code);
             if (\array_key_exists($key, $known)) {
@@ -782,7 +877,7 @@ class State extends DataObject
             }
             $allowed = self::probeLanguageExistsInStore($code);
             $known[$key] = $allowed;
-            $context->set('state.lang_allowed_probe', $known);
+            self::requestMemoSet(self::MEMO_LANG_ALLOWED_PROBE, $known);
 
             return $allowed;
         }
@@ -1006,10 +1101,36 @@ class State extends DataObject
     }
 
     /**
-     * 进程级网站 scope：优先 website_id，其次 website.code。
+     * 已冻结的站点 scope 键；无请求身份或 Global 身份时返回 null。
+     *
+     * Global 不携带站点三段，按历史口径继续回落 env 推导
+     * （StateScopeIdentityTest 钉住该行为）。
+     */
+    private static function frozenWebsiteScopeKey(?ScopeIdentity $identity): ?string
+    {
+        if ($identity === null || $identity->isGlobal()) {
+            return null;
+        }
+        if ($identity->websiteId !== null) {
+            return 'id:' . $identity->websiteId;
+        }
+        $websiteCode = (string)$identity->websiteCode;
+
+        return $websiteCode !== '' ? 'code:' . $websiteCode : null;
+    }
+
+    /**
+     * 进程级网站 scope：请求事实只认 Context 里冻结的 ScopeIdentity（请求初始化时写入），
+     * 无请求身份（CLI / 单测）时才回落到 env 推导。State 只读，不持有自己的身份缓存。
      */
     private static function currentWebsiteScopeKey(): string
     {
+        $identity = RequestContext::scopeIdentity();
+        $frozenScope = self::frozenWebsiteScopeKey($identity);
+        if ($frozenScope !== null) {
+            return $frozenScope;
+        }
+
         $websiteId = '';
         try {
             $websiteId = \trim((string)\w_env('website_id', ''));
@@ -1022,6 +1143,8 @@ class State extends DataObject
             }
         }
         if ($websiteId !== '') {
+            self::assertScopeIdentityConsistency($identity, 'id:' . $websiteId);
+
             return 'id:' . $websiteId;
         }
 
@@ -1037,15 +1160,40 @@ class State extends DataObject
             }
         }
         if ($code !== '') {
+            self::assertScopeIdentityConsistency($identity, 'code:' . $code);
+
             return 'code:' . $code;
         }
 
         return 'none';
     }
 
+    /**
+     * DEBUG 一致性断言：Context 身份推导的 scope 与 env 兼容投影推导的 scope 必须一致。
+     * 只记录日志、不改变行为（迁移期测量装置）。
+     */
+    private static function assertScopeIdentityConsistency(?ScopeIdentity $identity, string $legacyScope): void
+    {
+        if (!\defined('DEBUG') || !DEBUG || $identity === null || $identity->isGlobal()) {
+            return;
+        }
+        $identityScope = $identity->websiteId !== null
+            ? 'id:' . $identity->websiteId
+            : 'code:' . (string)$identity->websiteCode;
+        if ($identityScope === $legacyScope) {
+            return;
+        }
+        Env::log(
+            'weline_localization.log',
+            'Localization scope identity mismatch: context=' . $identityScope . ' env=' . $legacyScope,
+            'WARNING'
+        );
+    }
+
     private static function rememberWebsiteDefaultLanguage(string $scope, string $language): string
     {
         self::rememberProcessScopeScalar(self::$websiteDefaultLanguageByScope, $scope, $language);
+        ProcessBagMetrics::setSize('state.website_default_language', \count(self::$websiteDefaultLanguageByScope));
 
         return $language;
     }
@@ -1053,6 +1201,7 @@ class State extends DataObject
     private static function rememberWebsiteDefaultCurrency(string $scope, string $currency): string
     {
         self::rememberProcessScopeScalar(self::$websiteDefaultCurrencyByScope, $scope, $currency);
+        ProcessBagMetrics::setSize('state.website_default_currency', \count(self::$websiteDefaultCurrencyByScope));
 
         return $currency;
     }

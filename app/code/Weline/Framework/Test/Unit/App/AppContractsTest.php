@@ -120,16 +120,27 @@ private function assert_DefaultDatabase_testDebugRuntimeStillUsesPrimaryPostgreS
     \exec(\escapeshellarg(PHP_BINARY) . ' -r ' . \escapeshellarg($script), $output, $exitCode);
     self::assertSame(0, $exitCode);
     self::assertSame('pgsql', \implode("\n", $output));
+
+    // PHPUnit bootstrap fixes SANDBOX=true for the whole process, so the
+    // in-process Env cannot prove the "sandbox must be off by default" half;
+    // the clean subprocess above owns that assertion. Here only the explicit
+    // enable/disable override is observable and must keep working.
     $env = Env::getInstance()->reload();
-    self::assertFalse($env->isSandboxMode());
-    self::assertSame('pgsql', $env->getDbConfig()['master']['type'] ?? null);
+    if (!\defined('SANDBOX') || !SANDBOX) {
+        self::assertFalse($env->isSandboxMode());
+        self::assertSame('pgsql', $env->getDbConfig()['master']['type'] ?? null);
+    }
     $env->enableSandboxMode(__METHOD__);
     try {
+        self::assertTrue($env->isSandboxMode());
         self::assertSame('sqlite', $env->getDbConfig()['master']['type'] ?? null);
     } finally {
         $env->disableSandboxMode();
     }
-    self::assertSame('pgsql', $env->getDbConfig()['master']['type'] ?? null);
+    if (!\defined('SANDBOX') || !SANDBOX) {
+        self::assertFalse($env->isSandboxMode());
+        self::assertSame('pgsql', $env->getDbConfig()['master']['type'] ?? null);
+    }
 }
 
 private function assert_DefaultDatabase_testInstallHelpPublishesPostgreSqlDefaultAndSqliteBoundary(): void
@@ -169,7 +180,7 @@ private function assert_EnvProcessUser_testResolveProcessUserNameDoesNotPreferSc
     if (!\function_exists('posix_geteuid') || !\function_exists('posix_getpwuid')) {
         self::markTestSkipped('posix identity APIs unavailable');
     }
-    $method = new ReflectionMethod(Env::class, 'resolveProcessUserName');
+    $method = new ReflectionMethod(\Weline\Framework\App\Env\ProcessIdentity::class, 'resolveProcessUserName');
     $method->setAccessible(true);
     $resolved = $method->invoke(null);
     $posixName = (string) (\posix_getpwuid((int) \posix_geteuid())['name'] ?? '');
@@ -179,9 +190,9 @@ private function assert_EnvProcessUser_testResolveProcessUserNameDoesNotPreferSc
 
 private function assert_EnvProcessUser_testUserImplementationRejectsGetCurrentUserAsPrimaryIdentitySource(): void
 {
-    $source = \file_get_contents(BP . 'app/code/Weline/Framework/App/Env.php');
+    $source = \file_get_contents(BP . 'app/code/Weline/Framework/App/Env/ProcessIdentity.php');
     self::assertIsString($source);
-    self::assertMatchesRegularExpression('/function user\(\): string\s*\{.*?resolveProcessUserName\(\)/s', $source, 'Env::user() must resolve via resolveProcessUserName()');
+    self::assertMatchesRegularExpression('/function user\(\): string\s*\{.*?resolveProcessUserName\(\)/s', $source, 'ProcessIdentity::user() must resolve via resolveProcessUserName()');
     self::assertDoesNotMatchRegularExpression('/function user\(\): string\s*\{[^}]*get_current_user\s*\(/s', $source);
     self::assertStringContainsString('posix_geteuid', $source);
 }
@@ -190,13 +201,16 @@ private function assert_EnvProcessUser_testCheckUserSourceDoesNotHardRefuseWindo
 {
     $source = \file_get_contents(BP . 'app/code/Weline/Framework/App/Env.php');
     self::assertIsString($source);
-    self::assertStringContainsString('isElevatedPrivilegedProcess', $source);
-    self::assertDoesNotMatchRegularExpression('/function check_user\(\): void\s*\{[^}]*isElevatedPrivilegedProcess\(\)/s', $source, 'Env::check_user() must not hard-refuse Windows elevation; Cli/DeployUserCommandRunner drops privileges instead');
+    self::assertMatchesRegularExpression('/function check_user\(\): void\s*\{[^}]*ProcessIdentity/s', $source);
+    $identitySource = \file_get_contents(BP . 'app/code/Weline/Framework/App/Env/ProcessIdentity.php');
+    self::assertIsString($identitySource);
+    self::assertStringContainsString('function isElevated', $identitySource);
+    self::assertDoesNotMatchRegularExpression('/function check\(\): void\s*\{[^}]*isElevated\(\)/s', $identitySource, 'ProcessIdentity::check() must not hard-refuse Windows elevation; Cli/DeployUserCommandRunner drops privileges instead');
 }
 
 private function clearCachedUser_EnvProcessUser(): void
 {
-    $property = new ReflectionProperty(Env::class, 'user');
+    $property = new ReflectionProperty(\Weline\Framework\App\Env\ProcessIdentity::class, 'user');
     $property->setAccessible(true);
     $property->setValue(null, '');
 }

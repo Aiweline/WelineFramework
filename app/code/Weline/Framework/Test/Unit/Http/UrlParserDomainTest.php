@@ -72,10 +72,16 @@ class UrlParserDomainTest extends TestCore
         $_SERVER['SERVER_PORT'] = '80';
         $_SERVER['HTTPS'] = '';
         $_SERVER['SERVER_NAME'] = $host;
-        // 清空可能影响测试的变量
+        // 清空可能影响测试的变量。Origin/full URI keys are written back to
+        // $_SERVER by Url::parser(); leaving them in place makes the next
+        // simulateServer() parse the previous test's path.
         unset($_SERVER['WELINE_WEBSITE_URL']);
         unset($_SERVER['WELINE_WEBSITE_ID']);
         unset($_SERVER['WELINE_WEBSITE_CODE']);
+        unset($_SERVER['WELINE_ORIGIN_REQUEST_URI']);
+        unset($_SERVER['ORIGIN_REQUEST_URI']);
+        unset($_SERVER['WELINE_VISITOR_REQUEST_URI']);
+        unset($_SERVER['WELINE_FULL_REQUEST_URI']);
         $this->enterParserRequestContext();
     }
 
@@ -224,12 +230,26 @@ class UrlParserDomainTest extends TestCore
 
     public function testWebsiteBaseUrlRequiresACompletePathBoundary(): void
     {
-        $method = new \ReflectionMethod(Url::class, 'stripAbsoluteUrlBase');
+        // Parser now peels the mount through tryConsumeWebsiteBaseUrl(), which
+        // returns matched/remainder instead of a nullable string.
+        $method = new \ReflectionMethod(Url::class, 'tryConsumeWebsiteBaseUrl');
 
-        self::assertNull($method->invoke(null, 'https://example.test/shopper', 'https://example.test/shop'));
-        self::assertSame('/item', $method->invoke(null, 'https://example.test/shop/item', 'https://example.test/shop'));
-        self::assertSame('?q=1', $method->invoke(null, 'https://example.test/shop?q=1', 'https://example.test/shop/'));
-        self::assertSame('/shopper', $method->invoke(null, 'https://example.test/shopper', 'https://example.test/'));
+        self::assertSame(
+            ['matched' => false, 'remainder' => 'https://example.test/shopper'],
+            $method->invoke(null, 'https://example.test/shopper', 'https://example.test/shop')
+        );
+        self::assertSame(
+            ['matched' => true, 'remainder' => '/item'],
+            $method->invoke(null, 'https://example.test/shop/item', 'https://example.test/shop')
+        );
+        self::assertSame(
+            ['matched' => true, 'remainder' => '?q=1'],
+            $method->invoke(null, 'https://example.test/shop?q=1', 'https://example.test/shop')
+        );
+        self::assertSame(
+            ['matched' => true, 'remainder' => '/shopper'],
+            $method->invoke(null, 'https://example.test/shopper', 'https://example.test')
+        );
     }
 
     /**
@@ -343,6 +363,12 @@ class UrlParserDomainTest extends TestCore
         unset($_SERVER['WELINE_WEBSITE_URL']);
         unset($_SERVER['WELINE_WEBSITE_ID']);
         unset($_SERVER['WELINE_WEBSITE_CODE']);
+        // Full-suite order can leave a prior test's origin/full URI in $_SERVER;
+        // Url::parser() would then parse that path instead of REQUEST_URI above.
+        unset($_SERVER['WELINE_ORIGIN_REQUEST_URI']);
+        unset($_SERVER['ORIGIN_REQUEST_URI']);
+        unset($_SERVER['WELINE_VISITOR_REQUEST_URI']);
+        unset($_SERVER['WELINE_FULL_REQUEST_URI']);
         
         // 清空缓存
         Url::$parserCache = [];
@@ -408,6 +434,11 @@ class UrlParserDomainTest extends TestCore
         unset($_SERVER['WELINE_WEBSITE_URL']);
         unset($_SERVER['WELINE_WEBSITE_ID']);
         unset($_SERVER['WELINE_WEBSITE_CODE']);
+        // Same guard as testDomainWithPort: clear stale origin/full URI keys.
+        unset($_SERVER['WELINE_ORIGIN_REQUEST_URI']);
+        unset($_SERVER['ORIGIN_REQUEST_URI']);
+        unset($_SERVER['WELINE_VISITOR_REQUEST_URI']);
+        unset($_SERVER['WELINE_FULL_REQUEST_URI']);
         
         // 清空缓存
         Url::$parserCache = [];

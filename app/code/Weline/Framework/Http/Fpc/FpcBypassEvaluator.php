@@ -32,6 +32,13 @@ final class FpcBypassEvaluator
     public static function shouldBypass(array $facts, ?array $rules = null): bool
     {
         $env = \is_array($facts['env'] ?? null) ? $facts['env'] : [];
+        $pierceOk = (bool)($facts['pierce_stamp_valid'] ?? false)
+            || \in_array(\strtolower(\trim((string)($env['fpc_pierce_stamp'] ?? ''))), ['1', 'true', 'yes', 'on'], true);
+        // 用户裁决 2026-12-10：有效穿章是通用旁路（预览/调试必须真实渲染），
+        // 不依赖 query key 白名单，也不依赖规则表是否命中。
+        if ($pierceOk) {
+            return true;
+        }
         // Install opt-in: admin「链接自带签章」开启期间必须打穿 FPC，否则 HIT 旧 HTML
         // 永远不会走到 Url::getUrl 的 append 路径（与面板文案一致）。
         if (self::envFlagOn($env, 'dev_auto_pierce')) {
@@ -48,9 +55,6 @@ final class FpcBypassEvaluator
         foreach ((\is_array($facts['headers'] ?? null) ? $facts['headers'] : []) as $name => $value) {
             $headers[\strtolower((string)$name)] = (string)$value;
         }
-
-        $pierceOk = (bool)($facts['pierce_stamp_valid'] ?? false)
-            || \in_array(\strtolower(\trim((string)($env['fpc_pierce_stamp'] ?? ''))), ['1', 'true', 'yes', 'on'], true);
 
         foreach ($rules as $rule) {
             if (!\is_array($rule)) {

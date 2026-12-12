@@ -7,10 +7,14 @@ use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use Weline\Framework\App;
 use Weline\Framework\App\Env as AppEnv;
+use Weline\Framework\App\Localization\LocalizationProviderInterface;
+use Weline\Framework\App\Localization\LocalizationProviderRegistry;
 use Weline\Framework\App\State;
+use Weline\Framework\Compilation\ServiceProviderRegistry;
 use Weline\Framework\Context;
 use Weline\Framework\Env\WelineEnv;
 use Weline\Framework\Http\HeaderCollector;
+use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
 
 require_once APP_CODE_PATH . 'Weline/Framework/Common/functions.php';
@@ -22,9 +26,14 @@ final class AppRequestRuntimeContextTest extends TestCase
     private array $originalPost = [];
     private array $originalCookie = [];
     private array $originalFiles = [];
+    private ?object $localizationRegistryBackup = null;
+    private string $localizationRegistryFile = '';
 
     protected function setUp(): void
     {
+        // The live language provider comes from site data and leaks between
+        // tests; pin a deterministic catalogue for this file's assertions.
+        $this->installDeterministicLocalizationCatalog();
         $this->originalServer = $_SERVER;
         $this->originalGet = $_GET;
         $this->originalPost = $_POST;
@@ -57,10 +66,55 @@ final class AppRequestRuntimeContextTest extends TestCase
         $_POST = $this->originalPost;
         $_COOKIE = $this->originalCookie;
         $_FILES = $this->originalFiles;
+        $this->restoreLocalizationRegistry();
+    }
+
+    private function installDeterministicLocalizationCatalog(): void
+    {
+        $this->localizationRegistryBackup = ObjectManager::_getInstance(LocalizationProviderRegistry::class);
+        $this->localizationRegistryFile = \sys_get_temp_dir()
+            . '/weline-app-request-localization-' . \bin2hex(\random_bytes(6)) . '.php';
+        \file_put_contents($this->localizationRegistryFile, '<?php return ' . \var_export([
+            'format' => 1,
+            'order' => ['Module_AppRequestTestLocalization'],
+            'modules' => [
+                'Module_AppRequestTestLocalization' => [
+                    'provides' => [
+                        'localization_provider.app_request_test' => AppRequestLocalizationProvider::class,
+                    ],
+                ],
+            ],
+        ], true) . ';');
+        $registry = new LocalizationProviderRegistry(
+            new ServiceProviderRegistry($this->localizationRegistryFile),
+        );
+        ObjectManager::setInstance(LocalizationProviderRegistry::class, $registry);
+    }
+
+    private function restoreLocalizationRegistry(): void
+    {
+        ObjectManager::removeInstance(LocalizationProviderRegistry::class);
+        if ($this->localizationRegistryBackup !== null) {
+            $backup = $this->localizationRegistryBackup;
+            ObjectManager::setInstance(LocalizationProviderRegistry::class, $backup);
+            $this->localizationRegistryBackup = null;
+        }
+        if ($this->localizationRegistryFile !== '' && \is_file($this->localizationRegistryFile)) {
+            \unlink($this->localizationRegistryFile);
+        }
+        $this->localizationRegistryFile = '';
     }
 
     public function testInitKeepsRequestUriFactsForCliRequestContext(): void
     {
+        $server = [
+            'REQUEST_URI' => '/pagebuilder/backend/ai-site-agent/index?legacy=1',
+            'REQUEST_SCHEME' => 'https',
+            'HTTP_HOST' => 'p11005ce4.test.weline.com',
+            'SERVER_PORT' => '443',
+        ];
+        $_SERVER = $server;
+
         Context::enter(new Context([
             'meta' => [
                 'type' => 'request',
@@ -71,15 +125,12 @@ final class AppRequestRuntimeContextTest extends TestCase
                 'origin_request_uri' => '/pagebuilder/backend/ai-site-agent/index?legacy=1',
                 'scheme' => 'https',
                 'host' => 'p11005ce4.test.weline.com',
+                // The transport snapshot lives in Context (as Context::fromGlobals
+                // builds it); App::init must not reconstruct the public authority
+                // from input.host / SERVER_NAME / SERVER_PORT.
+                'server' => $server,
             ],
         ]));
-
-        $_SERVER = [
-            'REQUEST_URI' => '/pagebuilder/backend/ai-site-agent/index?legacy=1',
-            'REQUEST_SCHEME' => 'https',
-            'HTTP_HOST' => 'p11005ce4.test.weline.com',
-            'SERVER_PORT' => '443',
-        ];
 
         App::init();
 
@@ -219,10 +270,11 @@ final class AppRequestRuntimeContextTest extends TestCase
                 RequestContext::init();
 
                 $scope = $this->currentWebsiteScopeKey();
-                // URL currency is an authoritative route dimension even when
-                // the current Website selector only exposes its default CNY.
-                // It must not collapse /USD/... onto the CNY cache context.
-                $this->seedAllowedCurrencyMap($scope, ['CNY' => true]);
+                // Prefix ORDER matrix: every path currency it visits must be a
+                // supported code. Allow-list rejection (unsupported path currency
+                // stays on the URL, prices use the website default) is covered by
+                // testUnsupportedPathCurrencyUsesWebsiteDefaultAndKeepsFlag.
+                $this->seedAllowedCurrencyMap($scope, ['CNY' => true, 'USD' => true, 'EUR' => true]);
                 $this->seedAllowedLanguageMap($scope, ['zh_hans_cn' => true, 'en_us' => true]);
 
                 $parse = [
@@ -737,5 +789,71 @@ final class AppRequestRuntimeContextTest extends TestCase
         $method->setAccessible(true);
 
         return (bool)$method->invoke($app);
+    }
+}
+
+/**
+ * Deterministic localization catalogue for AppRequestRuntimeContextTest:
+ * no DB site data, fixed default language/currency.
+ *
+ * @internal
+ */
+final class AppRequestLocalizationProvider implements LocalizationProviderInterface
+{
+    public const LANGUAGE_CODES = ['zh_Hans_CN', 'en_US', 'ja_JP', 'fr_FR'];
+    public const CURRENCY_CODES = ['CNY', 'USD', 'EUR', 'JPY'];
+
+    public function priority(): int
+    {
+        return 100;
+    }
+
+    public function languageCodes(): array
+    {
+        return self::LANGUAGE_CODES;
+    }
+
+    public function currencyCodes(): array
+    {
+        return self::CURRENCY_CODES;
+    }
+
+    public function defaultLanguage(): ?string
+    {
+        return 'zh_Hans_CN';
+    }
+
+    public function defaultCurrency(): ?string
+    {
+        return 'CNY';
+    }
+
+    public function supportsLanguage(string $code): ?bool
+    {
+        $code = \str_replace('-', '_', \trim($code));
+        foreach (self::LANGUAGE_CODES as $known) {
+            if (\strcasecmp($known, $code) === 0) {
+                return true;
+            }
+        }
+
+        return null;
+    }
+
+    public function supportsCurrency(string $code): ?bool
+    {
+        $code = \strtoupper(\trim($code));
+        foreach (self::CURRENCY_CODES as $known) {
+            if ($known === $code) {
+                return true;
+            }
+        }
+
+        return null;
+    }
+
+    public function installedLanguageCodes(): ?array
+    {
+        return self::LANGUAGE_CODES;
     }
 }

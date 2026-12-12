@@ -70,16 +70,32 @@ final class FpcAlwaysOnlineColdDiskTest extends TestCase
 
         /** @var FullPageCacheCoordinator $coordinator */
         $coordinator = ObjectManager::getInstance(FullPageCacheCoordinator::class);
-        // Any non-empty frontend session cookie name triggers login bypass heuristics
-        // when session store marks it logged-in; empty cookie is the anonymous path.
-        // Here we assert editor/preview URLs are rejected even with a body on disk.
-        $preview = $coordinator->tryServeColdDiskOnOriginError(
-            $fullUri . '?weline_preview_token=x',
-            'GET',
-            '',
-            '',
-        );
-        self::assertNull($preview);
+        // 用户裁决 2026-12-10：预览带有效穿章就真实渲染（直接旁路 FPC），
+        // 不依赖 query key 白名单表；无章维持冷盘读取。
+        $secret = \str_repeat('ab', 32);
+        $previousSecret = \Weline\Framework\App\Env::get('wls.fpc_pierce_secret', null);
+        \Weline\Framework\App\Env::set('wls.fpc_pierce_secret', $secret);
+        \Weline\Framework\Http\Fpc\FpcPierceStamp::clearMemo();
+        try {
+            $suffix = \Weline\Framework\Http\Fpc\FpcPierceStamp::buildQuerySuffix($secret);
+            $withStamp = $fullUri . '?weline_preview_token=x&' . $suffix;
+
+            $facts = \Weline\Framework\Http\Fpc\FpcBypassFactsBuilder::build($withStamp);
+            self::assertTrue(
+                \Weline\Framework\Http\Fpc\FpcBypassEvaluator::shouldBypass($facts, []),
+                '有效穿章必须直接旁路，不依赖 query key 规则表',
+            );
+            self::assertNull($coordinator->tryServeColdDiskOnOriginError($withStamp, 'GET', '', ''));
+
+            $noStampFacts = \Weline\Framework\Http\Fpc\FpcBypassFactsBuilder::build($fullUri . '?weline_preview_token=x');
+            self::assertFalse(
+                \Weline\Framework\Http\Fpc\FpcBypassEvaluator::shouldBypass($noStampFacts, []),
+                '无穿章不是旁路条件',
+            );
+        } finally {
+            \Weline\Framework\Http\Fpc\FpcPierceStamp::clearMemo();
+            \Weline\Framework\App\Env::set('wls.fpc_pierce_secret', $previousSecret ?? '');
+        }
         FpcPayloadPathIndex::purgePaths([$fullUri]);
         unset($html);
         // Keep ContentEncodingNegotiator referenced so static analysis sees the import path used by Coordinator.

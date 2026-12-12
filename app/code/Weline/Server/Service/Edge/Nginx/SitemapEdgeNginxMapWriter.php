@@ -134,7 +134,11 @@ final class SitemapEdgeNginxMapWriter
         // Agent/AI discovery documents are fetched by Lighthouse and crawlers with a
         // short timeout. They must not wait for a PHP render or worker admission:
         // serve the published static copies from pub/ before location / falls through
-        // to the FPC/WLS origin.
+        // to the FPC/WLS origin. When no pub copy has been published yet, fall back
+        // to @wls_html_origin (the PHP FPC/WLS path) instead of a hard edge 404 —
+        // the origin controllers (Geo/Seo protocol routes) render these documents
+        // 200, and a missing static copy must never turn a linked discovery URL
+        // into a dead link on the page that links it.
         $agentDocuments = [
             '/robots.txt' => 'text/plain',
             '/llms.txt' => 'text/plain',
@@ -156,7 +160,9 @@ final class SitemapEdgeNginxMapWriter
             $locLines[] = '    add_header CDN-Cache-Control "public, max-age=300" always;';
             $locLines[] = '    add_header Cloudflare-CDN-Cache-Control "public, max-age=300" always;';
             $locLines[] = '    add_header X-Wls-Agent-Doc "1" always;';
-            $locLines[] = '    try_files ' . $agentDocPath . ' =404;';
+            // Named-location fallback lives in the managed nginx.conf template
+            // (ManagedNginxConfigWriter, emitted unconditionally next to location /).
+            $locLines[] = '    try_files ' . $agentDocPath . ' @wls_html_origin;';
             $locLines[] = '}';
             $locLines[] = '';
         }

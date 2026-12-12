@@ -55,8 +55,19 @@ final class HttpContractsTest extends TestCase
         foreach ($this->contractChecks() as $name => $fn) {
             try {
                 $fn();
+            } catch (\PHPUnit\Framework\SkippedWithMessageException) {
+                // A sub-contract that cannot observe its environment is a skip,
+                // not a failure of the aggregate.
+                continue;
             } catch (\Throwable $e) {
-                $failures[] = $name . ": " . $e->getMessage();
+                $originLine = 0;
+                foreach ($e->getTrace() as $frame) {
+                    if (\str_contains((string)($frame['file'] ?? ''), 'HttpContractsTest.php')) {
+                        $originLine = (int)($frame['line'] ?? 0);
+                        break;
+                    }
+                }
+                $failures[] = $name . ": " . $e->getMessage() . ' @line ' . $originLine;
             }
         }
         self::assertSame([], $failures, implode("\n", $failures));
@@ -672,6 +683,9 @@ private function assert_BackendUrlLocalePrefix_testGetBackendUrlKeepsNonDefaultL
     self::assertNotSame('', $backendPrefix);
     $parsed = $this->parsePath_BackendUrlLocalePrefix('/' . $backendPrefix . '/en_US/admin');
     WelineEnv::getInstance()->initFromSnapshot([], [], [], [], $parsed['server']);
+    // Unit under test is URL generation given the current locale: pin the request
+    // locale explicitly (Context defaults would answer the bootstrap language).
+    \Weline\Framework\Context::current()->set('route.language', 'en_US');
     WelineEnv::set('website.currency', 'CNY', 'backend url locale contract');
     WelineEnv::set('website.language', 'zh_Hans_CN', 'backend url locale contract');
     self::assertSame('en_US', WelineEnv::getLang());
@@ -985,6 +999,12 @@ private string $fixtureHost_FpcHtmlDiskStore = '';
 
 private function setUp_FpcHtmlDiskStore(): void
 {
+    // A prior contract may have left a staging marker behind; publishes would
+    // then land in staging while readers follow live.
+    try {
+        FpcHtmlDiskStore::abandonStagingGeneration();
+    } catch (\Throwable) {
+    }
     $this->fixtureHost_FpcHtmlDiskStore = 'fpc-html-disk-test-' . \bin2hex(\random_bytes(4)) . '.example.test';
 }
 
@@ -1011,10 +1031,25 @@ private function fpcFullDocument(string $marker = 'ok', string $lang = ''): stri
     return '<!doctype html><html' . $langAttr . '><head><meta charset="utf-8"><title>fpc fixture</title></head><body><div class="fixture">' . $marker . '</div>' . $filler . '</body></html>';
 }
 
+/**
+ * Full fixture document whose body language matches the URL's path language.
+ *
+ * The path-locale admission gate is catalogue-dependent: `/en/...` resolves to
+ * an installed en_* code only when the process has an i18n catalogue. Deriving
+ * the lang from the same URL keeps the fixture valid in both states.
+ */
+private function fpcDocumentForUrl(string $url, string $marker = 'ok'): string
+{
+    return $this->fpcFullDocument(
+        $marker,
+        \Weline\Framework\View\Helper\HtmlCacheAdmission::extractPathLanguage($url),
+    );
+}
+
 private function assert_FpcHtmlDiskStore_testPublishReadAndPurgeUrls(): void
 {
     $url = 'https://' . $this->fixtureHost_FpcHtmlDiskStore . '/en/demo-product';
-    $html = $this->fpcFullDocument('ok');
+    $html = $this->fpcDocumentForUrl($url, 'ok');
     self::assertTrue(FpcHtmlDiskStore::publish($url, $html, ''));
     $path = FpcHtmlDiskStore::htmlPath($url);
     self::assertIsString($path);
@@ -1051,14 +1086,14 @@ private function assert_FpcHtmlDiskStore_testPublishFailClosedWithoutBrotliBytes
     self::assertFalse(FpcHtmlDiskStore::publish($url, '', ''), 'empty payload must fail');
     if (!ContentEncodingNegotiator::brotliAvailable()) {
         self::assertFalse(
-            FpcHtmlDiskStore::publish($url, $this->fpcFullDocument('no-br'), ''),
+            FpcHtmlDiskStore::publish($url, $this->fpcDocumentForUrl($url, 'no-br'), ''),
             'without brotli extension plaintext-only publish must fail-closed'
         );
         self::assertNull(FpcHtmlDiskStore::read($url, ''));
         return;
     }
     // With brotli present, plaintext-only authority is still not written — .br is.
-    self::assertTrue(FpcHtmlDiskStore::publish($url, $this->fpcFullDocument('with-br'), ''));
+    self::assertTrue(FpcHtmlDiskStore::publish($url, $this->fpcDocumentForUrl($url, 'with-br'), ''));
     $htmlPath = FpcHtmlDiskStore::htmlPath($url);
     self::assertIsString($htmlPath);
     self::assertFileExists($htmlPath . '.br');
@@ -1072,7 +1107,7 @@ private function assert_FpcHtmlDiskStore_testBrotliPublishIsBrOnlyAndReadableWit
         self::markTestSkipped('brotli extension is not loaded');
     }
     $url = 'https://' . $this->fixtureHost_FpcHtmlDiskStore . '/en/demo-product';
-    $html = $this->fpcFullDocument('br-only');
+    $html = $this->fpcDocumentForUrl($url, 'br-only');
     $br = \brotli_compress($html, \Weline\Framework\Http\ContentEncodingNegotiator::BROTLI_QUALITY);
     self::assertIsString($br);
     self::assertNotSame('', $br);
@@ -1105,8 +1140,8 @@ private function assert_FpcHtmlDiskStore_testAllowlistedQueryUsesQVariantLeaf():
 {
     $canonical = 'https://' . $this->fixtureHost_FpcHtmlDiskStore . '/en/path';
     $withQuery = $canonical . '?price=0-99';
-    $pathOnlyHtml = $this->fpcFullDocument('path-only');
-    $variantHtml = $this->fpcFullDocument('price-variant');
+    $pathOnlyHtml = $this->fpcDocumentForUrl($canonical, 'path-only');
+    $variantHtml = $this->fpcDocumentForUrl($withQuery, 'price-variant');
     self::assertTrue(FpcHtmlDiskStore::publish($canonical, $pathOnlyHtml, ''));
     self::assertTrue(FpcHtmlDiskStore::publish($withQuery, $variantHtml, ''));
     $pathOnly = FpcHtmlDiskStore::htmlPath($canonical);
@@ -1183,7 +1218,7 @@ private function assert_FpcHtmlDiskStore_testExpiredGenerationsKeepThreeAndSeven
 private function assert_FpcHtmlDiskStore_testSoftPurgeAllKeepsPreviousAndRollbackRestores(): void
 {
     $url = 'https://' . $this->fixtureHost_FpcHtmlDiskStore . '/en/demo-product';
-    $html = $this->fpcFullDocument('gen-a');
+    $html = $this->fpcDocumentForUrl($url, 'gen-a');
     self::assertTrue(FpcHtmlDiskStore::publish($url, $html, ''));
     $beforeGen = FpcHtmlDiskStore::currentGenerationId();
     self::assertNotSame('', $beforeGen);
@@ -1201,8 +1236,8 @@ private function assert_FpcHtmlDiskStore_testSoftPurgeAllKeepsPreviousAndRollbac
 private function assert_FpcHtmlDiskStore_testStagingSeedWarmWritesDoNotFlipLiveUntilPromote(): void
 {
     $url = 'https://' . $this->fixtureHost_FpcHtmlDiskStore . '/en/demo-product';
-    $old = $this->fpcFullDocument('live-old');
-    $neu = $this->fpcFullDocument('staging-new');
+    $old = $this->fpcDocumentForUrl($url, 'live-old');
+    $neu = $this->fpcDocumentForUrl($url, 'staging-new');
     self::assertTrue(FpcHtmlDiskStore::publish($url, $old, ''));
     $liveBefore = FpcHtmlDiskStore::currentGenerationId();
     $stagingId = FpcHtmlDiskStore::beginStagingGeneration(true);
@@ -1223,10 +1258,10 @@ private function assert_FpcHtmlDiskStore_testStagingSeedWarmWritesDoNotFlipLiveU
 private function assert_FpcHtmlDiskStore_testAbandonStagingKeepsLive(): void
 {
     $url = 'https://' . $this->fixtureHost_FpcHtmlDiskStore . '/en/demo-product';
-    $old = $this->fpcFullDocument('keep-live');
+    $old = $this->fpcDocumentForUrl($url, 'keep-live');
     self::assertTrue(FpcHtmlDiskStore::publish($url, $old, ''));
     FpcHtmlDiskStore::beginStagingGeneration(true);
-    self::assertTrue(FpcHtmlDiskStore::publish($url, $this->fpcFullDocument('discard'), ''));
+    self::assertTrue(FpcHtmlDiskStore::publish($url, $this->fpcDocumentForUrl($url, 'discard'), ''));
     FpcHtmlDiskStore::abandonStagingGeneration();
     $hit = FpcHtmlDiskStore::read($url, '');
     self::assertIsArray($hit);
@@ -1780,7 +1815,7 @@ private function assert_FpcOfflineBakeGates_testSchemaRejectsPathOnlyAndCrossWeb
 {
     $manifest = ['schema' => FpcOfflineBakeSchema::SCHEMA, 'website_code' => 'hanfu', 'primary_origin' => 'https://changanhanfu.com'];
     self::assertSame([], FpcOfflineBakeSchema::validateManifest($manifest));
-    $good = ['full_uri' => 'https://changanhanfu.com/', 'index_key' => 'https://changanhanfu.com/', 'website_code' => 'hanfu', 'lang' => 'zh_Hans_CN', 'currency' => 'CNY', 'body_relpath' => 'payloads/ab/abcd.html', 'encoding' => 'identity'];
+    $good = ['full_uri' => 'https://changanhanfu.com/', 'index_key' => 'https://changanhanfu.com/', 'website_code' => 'hanfu', 'lang' => 'zh_Hans_CN', 'currency' => 'CNY', 'body_relpath' => 'payloads/ab/abcd.html', 'encoding' => 'identity', 'content_sha256' => \str_repeat('a', 64), 'bytes' => 1234];
     self::assertSame([], FpcOfflineBakeSchema::validateEntry($good, 'hanfu', 'https://changanhanfu.com'));
     $pathOnly = $good;
     $pathOnly['full_uri'] = '/';

@@ -46,17 +46,16 @@ class RequestContext
     /** Max request memo scopes kept when cleanup did not run (worker crash safety). */
     private const SHARED_MEMO_MAX_SCOPES = 8;
 
-    /** @var array<string, array<string, mixed>> requestId => shared memo (cross-Fiber) */
-    private static array $sharedMemo = [];
-
-    /** @var array<string, int> requestId => approximate bytes held */
-    private static array $sharedMemoBytes = [];
-
-    /** @var array<string, array<string, int>> requestId => counters */
-    private static array $sharedStats = [];
-
-    /** @var array<string, array<string, int>> requestId => generation counters */
-    private static array $sharedGeneration = [];
+    /**
+     * 请求级共享 memo 的唯一袋（cross-Fiber）：一个请求一条记录。
+     *
+     * 值、字节、计数、代次曾是四条按 requestId 平行的静态数组，
+     * 清理/溢出/淘汰时必须同时记得四条；现在只有这一个键，
+     * {@see self::sharedClear()} 与 {@see self::pruneSharedMemoScopes()} 不可能漏删。
+     *
+     * @var array<string, array{values: array<string, mixed>, bytes: int, stats: array<string, int>, generations: array<string, int>}>
+     */
+    private static array $sharedRequests = [];
 
     /** @var bool|null diagnostics/test override for the request-memo kill switch */
     private static ?bool $sharedMemoEnabledOverride = null;
@@ -260,7 +259,7 @@ class RequestContext
         if ($requestId === null) {
             return false;
         }
-        $hit = \array_key_exists($key, self::$sharedMemo[$requestId] ?? []);
+        $hit = \array_key_exists($key, self::$sharedRequests[$requestId]['values'] ?? []);
         self::sharedCount($requestId, $hit ? 'hits' : 'misses');
 
         return $hit;
@@ -272,9 +271,9 @@ class RequestContext
         if ($requestId === null) {
             return $default;
         }
-        $memo = self::$sharedMemo[$requestId] ?? [];
+        $values = self::$sharedRequests[$requestId]['values'] ?? [];
 
-        return \array_key_exists($key, $memo) ? $memo[$key] : $default;
+        return \array_key_exists($key, $values) ? $values[$key] : $default;
     }
 
     public static function sharedSet(string $key, mixed $value): void
@@ -290,17 +289,21 @@ class RequestContext
 
             return;
         }
-        $bytes = (self::$sharedMemoBytes[$requestId] ?? 0) + $size;
-        if ($bytes > self::SHARED_MEMO_MAX_BYTES || \count(self::$sharedMemo[$requestId] ?? []) >= self::SHARED_MEMO_MAX_ENTRIES) {
+        $bytes = (int)(self::$sharedRequests[$requestId]['bytes'] ?? 0) + $size;
+        if ($bytes > self::SHARED_MEMO_MAX_BYTES
+            || \count(self::$sharedRequests[$requestId]['values'] ?? []) >= self::SHARED_MEMO_MAX_ENTRIES
+        ) {
             // Safety valve: a runaway key/value space must not grow a worker's
-            // request memory without bound. Dropping the memo is always safe.
-            unset(self::$sharedMemo[$requestId], self::$sharedMemoBytes[$requestId]);
+            // request memory without bound. Dropping the memo is always safe;
+            // stats and generations stay so counters do not restart at zero.
+            self::$sharedRequests[$requestId]['values'] = [];
+            self::$sharedRequests[$requestId]['bytes'] = 0;
             self::sharedCount($requestId, 'overflow_drop');
 
             return;
         }
-        self::$sharedMemo[$requestId][$key] = $value;
-        self::$sharedMemoBytes[$requestId] = $bytes;
+        self::$sharedRequests[$requestId]['values'][$key] = $value;
+        self::$sharedRequests[$requestId]['bytes'] = $bytes;
         self::sharedCount($requestId, 'sets');
         self::pruneSharedMemoScopes($requestId);
     }
@@ -311,11 +314,14 @@ class RequestContext
         if ($requestId === null) {
             return;
         }
-        if (isset(self::$sharedMemo[$requestId][$key])) {
-            $size = self::sharedValueSize(self::$sharedMemo[$requestId][$key]);
-            self::$sharedMemoBytes[$requestId] = \max(0, (self::$sharedMemoBytes[$requestId] ?? 0) - $size);
+        if (isset(self::$sharedRequests[$requestId]['values'][$key])) {
+            $size = self::sharedValueSize(self::$sharedRequests[$requestId]['values'][$key]);
+            self::$sharedRequests[$requestId]['bytes'] = \max(
+                0,
+                (int)(self::$sharedRequests[$requestId]['bytes'] ?? 0) - $size
+            );
         }
-        unset(self::$sharedMemo[$requestId][$key]);
+        unset(self::$sharedRequests[$requestId]['values'][$key]);
     }
 
     /**
@@ -331,7 +337,7 @@ class RequestContext
             return 0;
         }
 
-        return (int)(self::$sharedGeneration[$requestId][$generationKey] ?? 0);
+        return (int)(self::$sharedRequests[$requestId]['generations'][$generationKey] ?? 0);
     }
 
     /** Bump a request-scoped generation counter; returns the new value. */
@@ -341,8 +347,8 @@ class RequestContext
         if ($requestId === null) {
             return 0;
         }
-        $next = self::sharedGeneration($generationKey) + 1;
-        self::$sharedGeneration[$requestId][$generationKey] = $next;
+        $next = (int)(self::$sharedRequests[$requestId]['generations'][$generationKey] ?? 0) + 1;
+        self::$sharedRequests[$requestId]['generations'][$generationKey] = $next;
         self::pruneSharedMemoScopes($requestId);
 
         return $next;
@@ -356,12 +362,7 @@ class RequestContext
             return;
         }
         self::logSharedMemoStats($requestId);
-        unset(
-            self::$sharedMemo[$requestId],
-            self::$sharedGeneration[$requestId],
-            self::$sharedMemoBytes[$requestId],
-            self::$sharedStats[$requestId],
-        );
+        unset(self::$sharedRequests[$requestId]);
     }
 
     /**
@@ -379,9 +380,9 @@ class RequestContext
             return [];
         }
 
-        return (self::$sharedStats[$requestId] ?? []) + [
-            'bytes' => (int)(self::$sharedMemoBytes[$requestId] ?? 0),
-            'entries' => \count(self::$sharedMemo[$requestId] ?? []),
+        return (self::$sharedRequests[$requestId]['stats'] ?? []) + [
+            'bytes' => (int)(self::$sharedRequests[$requestId]['bytes'] ?? 0),
+            'entries' => \count(self::$sharedRequests[$requestId]['values'] ?? []),
         ];
     }
 
@@ -467,7 +468,8 @@ class RequestContext
 
     private static function sharedCount(string $requestId, string $counter): void
     {
-        self::$sharedStats[$requestId][$counter] = (int)(self::$sharedStats[$requestId][$counter] ?? 0) + 1;
+        self::$sharedRequests[$requestId]['stats'][$counter] =
+            (int)(self::$sharedRequests[$requestId]['stats'][$counter] ?? 0) + 1;
     }
 
     private static function sharedValueSize(mixed $value): int
@@ -485,7 +487,7 @@ class RequestContext
 
     private static function logSharedMemoStats(string $requestId): void
     {
-        $stats = self::$sharedStats[$requestId] ?? [];
+        $stats = self::$sharedRequests[$requestId]['stats'] ?? [];
         if ($stats === []) {
             return;
         }
@@ -494,8 +496,8 @@ class RequestContext
                 return;
             }
             $line = '[request-memo] ' . \json_encode($stats + [
-                'bytes' => (int)(self::$sharedMemoBytes[$requestId] ?? 0),
-                'entries' => \count(self::$sharedMemo[$requestId] ?? []),
+                'bytes' => (int)(self::$sharedRequests[$requestId]['bytes'] ?? 0),
+                'entries' => \count(self::$sharedRequests[$requestId]['values'] ?? []),
             ], JSON_UNESCAPED_SLASHES);
             if (\function_exists('w_log')) {
                 \w_log($line);
@@ -510,20 +512,15 @@ class RequestContext
     /** Keep at most SHARED_MEMO_MAX_SCOPES request scopes (crash without cleanup). */
     private static function pruneSharedMemoScopes(string $currentRequestId): void
     {
-        if (\count(self::$sharedMemo) <= self::SHARED_MEMO_MAX_SCOPES) {
+        if (\count(self::$sharedRequests) <= self::SHARED_MEMO_MAX_SCOPES) {
             return;
         }
-        foreach (\array_keys(self::$sharedMemo) as $requestId) {
+        foreach (\array_keys(self::$sharedRequests) as $requestId) {
             if ($requestId === $currentRequestId) {
                 continue;
             }
-            unset(
-                self::$sharedMemo[$requestId],
-                self::$sharedGeneration[$requestId],
-                self::$sharedMemoBytes[$requestId],
-                self::$sharedStats[$requestId],
-            );
-            if (\count(self::$sharedMemo) <= self::SHARED_MEMO_MAX_SCOPES) {
+            unset(self::$sharedRequests[$requestId]);
+            if (\count(self::$sharedRequests) <= self::SHARED_MEMO_MAX_SCOPES) {
                 return;
             }
         }

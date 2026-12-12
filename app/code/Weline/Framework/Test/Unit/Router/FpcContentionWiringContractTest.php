@@ -111,20 +111,20 @@ final class FpcContentionWiringContractTest extends TestCase
         $wrapperPos = \strpos(self::$coordinatorSource, 'public function publishResponse(');
         self::assertNotFalse($wrapperPos);
         $wrapper = \substr(self::$coordinatorSource, $wrapperPos, 3000);
-        self::assertStringContainsString('markPublishInFlight($method)', $wrapper,
-            'drain 启动的标记写入（TTL 刷新点）必须在 wrapper 内');
+        self::assertStringContainsString('markPublishInFlight($method, $fence)', $wrapper,
+            'drain 启动的标记写入（TTL 刷新点 + fencing token）必须在 wrapper 内');
         self::assertStringContainsString('finally', $wrapper);
-        self::assertStringContainsString('clearPublishInFlight($method)', $wrapper,
-            'finally 清除缺失 = 失败发布毒害 follower 宽限');
+        self::assertStringContainsString('clearPublishInFlight($method, $fence)', $wrapper,
+            'finally 清除缺失 = 失败发布毒害 follower 宽限；带 fence 清除不得误删接管者标记');
     }
 
     public function testCoreEnqueueSiteWritesMarkerBeforeLockRelease(): void
     {
         // D-FW-21：入队点标记必须在锁释放（finally）之前——覆盖「入队 → drain 启动」
         // 间隔；hasPending 入队确认必须存在（enqueue 静默丢弃时解除标记防泄漏）。
-        self::assertStringContainsString('markPublishInFlight($publishMethod)', self::$coreSource);
+        self::assertStringContainsString('markPublishInFlight($publishMethod, $publishFence)', self::$coreSource);
         self::assertStringContainsString('PostResponseTaskQueue::hasPending($publishKey)', self::$coreSource);
-        self::assertStringContainsString('clearPublishInFlight($publishMethod)', self::$coreSource);
+        self::assertStringContainsString('clearPublishInFlight($publishMethod, $publishFence)', self::$coreSource);
     }
 
     public function testBuildLockTtlCoversHeavySsr(): void

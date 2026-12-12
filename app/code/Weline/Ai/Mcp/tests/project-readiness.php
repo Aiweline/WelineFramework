@@ -107,6 +107,42 @@ try {
     $ready = $prepared;
     readinessCheck(is_string($ready['readiness_id'] ?? null) && $ready['readiness_id'] !== '', 'ready response binds a readiness id');
 
+    // 热路径体积守卫：prepare_project 必须能内联进宿主上下文（否则 Agent 读不到硬约束）。
+    readinessCheck(
+        is_array($ready['token_usage'] ?? null)
+            && (int) ($ready['token_usage']['budget'] ?? 0) > 0
+            && array_key_exists('estimated', $ready['token_usage'])
+            && ($ready['token_usage']['budget_exceeded'] ?? true) === false
+            && (int) $ready['token_usage']['estimated'] <= (int) $ready['token_usage']['budget'],
+        'prepare_project hot path stays within its token budget',
+    );
+    // 规范文本不得为省体积而丢失：HC-SL 热路径按用户裁决只带 id+gloss_zh（中文完整语义），
+    // formula 精确逻辑式经 formula_via 指路 resolve_task_context 展开。
+    $readyRules = $ready['agent_guidance']['hard_constraints']['rules'] ?? [];
+    readinessCheck(
+        is_array($readyRules) && $readyRules !== []
+            && isset($readyRules[0]['id'], $readyRules[0]['gloss_zh'])
+            && !isset($readyRules[0]['summary']),
+        'prepare_project keeps HC-SL id+gloss on the hot path',
+    );
+    readinessCheck(
+        ($ready['agent_guidance']['hard_constraints']['formula_via'] ?? '') !== ''
+            && !isset($readyRules[0]['formula']),
+        'prepare_project pointers formula expansion via formula_via',
+    );
+    $readyInstructions = $ready['agent_guidance']['mcp_skills']['instructions'] ?? [];
+    readinessCheck(
+        is_array($readyInstructions) && $readyInstructions !== []
+            && array_filter($readyInstructions, static fn (mixed $line): bool => is_string($line) && mb_strlen($line, 'UTF-8') > 500) !== [],
+        'prepare_project keeps full HARD skill instructions when within budget',
+    );
+    readinessCheck(
+        is_array($ready['modules'] ?? null) && $ready['modules'] !== []
+            && is_string($ready['modules'][0] ?? null)
+            && ($ready['modules_path_template'] ?? '') === 'app/code/{Vendor}/{Module}',
+        'prepare_project projects module inventory to names + path template',
+    );
+
     $sessionMismatchRejected = false;
     try {
         $service->assertReady($index, [
@@ -380,7 +416,8 @@ try {
     readinessCheck(($pseudoPrepare['status'] ?? '') === 'ready', 'pseudo app/code/var/process still allows ready prepare');
     $pseudoListed = false;
     foreach ($pseudoPrepare['modules'] ?? [] as $moduleRow) {
-        if (($moduleRow['path'] ?? '') === 'app/code/var/process' || ($moduleRow['name'] ?? '') === 'var_process') {
+        $moduleName = is_array($moduleRow) ? (string) ($moduleRow['name'] ?? '') : (string) $moduleRow;
+        if ($moduleName === 'var_process') {
             $pseudoListed = true;
             break;
         }
