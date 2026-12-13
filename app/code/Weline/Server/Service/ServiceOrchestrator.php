@@ -334,6 +334,7 @@ class ServiceOrchestrator
     private float $memoryPressureShrinkFenceUntil = 0.0;
     private float $lastMemoryPressureTickAt = 0.0;
     private float $lastTelemetryFlushAt = 0.0;
+    private float $lastConnectionReapAt = 0.0;
     private float $lastCapacityAdviseTickAt = 0.0;
     private float $lastCapacityScaleUpAt = 0.0;
     private float $capacityIdleSince = 0.0;
@@ -14397,6 +14398,23 @@ class ServiceOrchestrator
                     }
                 })) {
                     continue;
+                }
+            }
+
+            // Master 主循环无请求边界：fiber 任务的 finally cleanup 只覆盖 happy path，
+            // 超时/异常终止的 fiber owner、process owner（主循环内联触库代码）的连接
+            // 此前无人结算，靠时间驱动单调泄漏（2026-12-14 fcdcmotor 实测 master
+            // ~115条/小时，击穿 MySQL max_connections=160 致全站 500）。worker.php
+            // 启动收尾已有 releaseProcessOwnerConnections 同款调用，master 侧按
+            // 60s 节奏补齐三件套：回收死 fiber owner + 结算 process owner + 清过期空闲。
+            if (($now - $this->lastConnectionReapAt) >= 60.0) {
+                $this->lastConnectionReapAt = $now;
+                try {
+                    \Weline\Framework\Database\Connection\Pool\ConnectionPool::reapAbandonedOwnersForAllPools();
+                    \Weline\Framework\Database\Connection\Pool\ConnectionPool::releaseProcessOwnerConnections();
+                    \Weline\Framework\Database\Connection\Pool\ConnectionPool::sweepExpiredIdleConnections();
+                } catch (\Throwable) {
+                    // 回收失败绝不影响主循环
                 }
             }
 

@@ -20,14 +20,25 @@ final class ConnectionLease
 
     private int $state = self::STATE_ACTIVE;
 
+    /** @var \WeakReference|null WeakReference<\Fiber> */
+    private readonly ?\WeakReference $ownerFiberRef;
+
     /** @internal Construct leases through ConnectionPool::acquire(). */
     public function __construct(
         private readonly PDO $connection,
         private readonly string $poolKey,
         private readonly string $ownerKey,
         private readonly int $leaseToken,
-        private readonly ?\Fiber $ownerFiber = null,
+        ?\Fiber $ownerFiber = null,
     ) {
+        // 必须弱引用：ConnectionFactory 以 Fiber 为键把 connector 存进静态
+        // WeakMap，而 connector 持有本 lease——若 lease 强引用回 Fiber，
+        // 静态 WeakMap 根到 Fiber 形成强可达链，Fiber 终止后永不 GC，
+        // connector/PDO 随之永生，连接池 reapAbandonedOwners 兜底整体失效
+        // （WLS master MySQL 连接泄漏根因，2026-12-14 fcdcmotor 实测击穿
+        // max_connections=160）。弱引用后 Fiber 终止即被 GC，connector 释放、
+        // lease 析构自然归还连接，形成自愈闭环。
+        $this->ownerFiberRef = $ownerFiber instanceof \Fiber ? \WeakReference::create($ownerFiber) : null;
     }
 
     /**
@@ -37,11 +48,17 @@ final class ConnectionLease
      */
     public function isOwnerFiberDead(): bool
     {
-        if ($this->ownerFiber === null) {
+        if ($this->ownerFiberRef === null) {
             return false;
         }
 
-        return $this->ownerFiber->isTerminated();
+        $fiber = $this->ownerFiberRef->get();
+        // Fiber 已被 GC 等同已死：它不可能再被调度，名下连接必须允许接管。
+        if (!$fiber instanceof \Fiber) {
+            return true;
+        }
+
+        return $fiber->isTerminated();
     }
 
     public function getConnection(): PDO

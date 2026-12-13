@@ -1120,14 +1120,27 @@ class ConnectionPool
 
         $reapable = [];
         foreach ($owners as $ownerKey => $owner) {
+            // process owner 由 releaseProcessOwnerConnections() 周期结算（含事务护栏），
+            // 本收割器只管 fiber owner——process owner 在 $ownerFibers 无登记，
+            // 原先会被第一条判定无条件跳过，语义上讲不属于这里。
+            if (self::ownerType((string) $ownerKey) === 'process') {
+                continue;
+            }
             $fiberRef = self::$ownerFibers[$poolKey][$ownerKey] ?? null;
-            if (!$fiberRef instanceof \WeakReference || $fiberRef->get() instanceof \Fiber) {
+            $fiber = $fiberRef instanceof \WeakReference ? $fiberRef->get() : null;
+            // 挂起/运行中的活 fiber 仍合法持有连接，绝不收割；
+            // 已终止（isTerminated）或已被 GC（WeakReference 失效）的 fiber
+            // 不可能再归还连接，其 owner 条目即「滞留」，必须回收。
+            if ($fiber instanceof \Fiber && !$fiber->isTerminated()) {
                 continue;
             }
             $hasLiveLease = false;
             foreach (\array_keys($owner['lease_tokens'] ?? []) as $leaseToken) {
                 $leaseRef = self::$activeLeases[$poolKey][$leaseToken] ?? null;
-                if ($leaseRef instanceof \WeakReference && $leaseRef->get() instanceof ConnectionLease) {
+                $lease = $leaseRef instanceof \WeakReference ? $leaseRef->get() : null;
+                // lease 对象活着不算数：owner fiber 已死的 lease 永远不会被使用，
+                // 只是被残留引用（如旧 fiber 连接器缓存）钉住，不能因此挡住回收。
+                if ($lease instanceof ConnectionLease && !$lease->isOwnerFiberDead()) {
                     $hasLiveLease = true;
                     break;
                 }
