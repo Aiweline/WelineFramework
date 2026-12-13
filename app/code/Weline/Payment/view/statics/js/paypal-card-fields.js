@@ -383,6 +383,8 @@
           }
           // 经典 CardFields 必须显式 render 三个字段 iframe，否则容器为空、
           // submit() 无卡信息可提交（D11：此前只建实例从不挂载，卡字段面板永远空白）。
+          // render() 只接受 CSS 选择器字符串，传元素会静默不挂载（D11b 实测）——
+          // 因此给槽位补唯一 id 再以 '#id' 形式挂载。
           try {
             var fieldMounts = [
               ['NumberField', 'number'],
@@ -401,7 +403,9 @@
                 continue;
               }
               slot.innerHTML = '';
-              cfInstance[factoryName]().render(slot);
+              var slotId = 'weline-pcf-' + slotKey;
+              slot.id = slotId;
+              cfInstance[factoryName]().render('#' + slotId);
               mountedCount++;
             }
             if (mountedCount === 0) {
