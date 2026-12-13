@@ -115,6 +115,27 @@ class RuleManager
     }
 
     /**
+     * 页世代恢复探针（w_pg）Bypass 规则。
+     *
+     * w_pg 是客户端世代恢复车道，不是可缓存内容身份：边缘一旦缓存该 URL，
+     * 后续「更新到最新版本」只会反复取回同一份旧世代 HTML。该规则无站点/密钥
+     * 差异，但每次 plan/push 都现算，禁止靠手工 Cloudflare 配置漂移维持。
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getPageGenerationProbeBypassRules(): array
+    {
+        return [[
+            'ref' => 'weline_cdn_page_generation_probe_bypass',
+            'description' => 'Weline page generation probe bypass (w_pg recovery lane)',
+            'expression' => 'http.request.uri.query contains "w_pg="',
+            'action' => 'set_cache_settings',
+            'action_parameters' => ['cache' => false],
+            'enabled' => true,
+        ]];
+    }
+
+    /**
      * 库内展开视图（inventory）——非边缘推送真相。
      *
      * 双视图契约：
@@ -141,6 +162,7 @@ class RuleManager
         // 注意：这是库内展开，不等于 planRulesForEdgePush 推送结果。
         return array_merge(
             $this->getPierceBypassRules(),
+            $this->getPageGenerationProbeBypassRules(),
             $apiRules,
             $overrideRules,
             $defaultRules
@@ -300,19 +322,25 @@ class RuleManager
             foreach ($pierce as $index => &$rule) { $rule['_weline_identity'] = 'pierce:' . $index; }
             unset($rule);
         }
+        $pageGenerationProbe = $this->getPageGenerationProbeBypassRules();
+        if ($includeIdentity) {
+            foreach ($pageGenerationProbe as $index => &$rule) { $rule['_weline_identity'] = 'page-generation-probe:' . $index; }
+            unset($rule);
+        }
+        $recoveryBypass = \array_merge($pierce, $pageGenerationProbe);
         $defaults = $this->getDefaultRules();
         if ($includeIdentity) {
             foreach ($defaults as $index => &$rule) { $rule['_weline_identity'] = 'default:' . $index; }
             unset($rule);
         }
         if (!$this->annotationsAllowedOnEdge($domain)) {
-            return \array_merge($pierce, $defaults);
+            return \array_merge($recoveryBypass, $defaults);
         }
 
         $capacity = $this->getCacheRulesCapacity($domain);
-        $budget = \max(0, $capacity - \count($defaults) - \count($pierce));
+        $budget = \max(0, $capacity - \count($defaults) - \count($recoveryBypass));
         if ($budget === 0) {
-            return \array_merge($pierce, $defaults);
+            return \array_merge($recoveryBypass, $defaults);
         }
 
         $overrides = $domain->getRulesOverrideArray();
@@ -356,7 +384,7 @@ class RuleManager
             }
         }
 
-        return \array_merge($pierce, $accepted, $defaults);
+        return \array_merge($recoveryBypass, $accepted, $defaults);
     }
 
     public function isAnnotationPackEnabled(): bool

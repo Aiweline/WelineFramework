@@ -64,6 +64,52 @@ final class RuleManagerPierceRuleTest extends TestCase
         self::assertSame($pierce, \array_slice($inventory, 0, \count($pierce)));
     }
 
+    public function testPageGenerationProbeBypassesEdgeCacheInPlanAndInventory(): void
+    {
+        $manager = $this->manager();
+        $domain = $this->domain();
+        $expected = $this->pageGenerationProbeRule();
+
+        foreach ([$manager->planRulesForEdgePush($domain), $manager->getMergedRules($domain)] as $rules) {
+            $found = null;
+            foreach ($rules as $rule) {
+                if (($rule['ref'] ?? '') === 'weline_cdn_page_generation_probe_bypass') {
+                    $found = $rule;
+                    break;
+                }
+            }
+            self::assertSame($expected, $found, 'w_pg 世代恢复探针必须在 CDN 边缘 Bypass，否则旧世代 HTML 会被边缘长缓存毒化');
+        }
+    }
+
+    public function testRecoveryBypassRulesPrecedeDefaultRules(): void
+    {
+        $manager = $this->manager();
+        $planned = $manager->planRulesForEdgePush($this->domain());
+        $recovery = \array_merge($manager->getPierceBypassRules(), [$this->pageGenerationProbeRule()]);
+
+        self::assertSame(
+            $recovery,
+            \array_slice($planned, 0, \count($recovery)),
+            '穿章与 w_pg 恢复车道都必须先于可缓存 defaults 匹配'
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function pageGenerationProbeRule(): array
+    {
+        return [
+            'ref' => 'weline_cdn_page_generation_probe_bypass',
+            'description' => 'Weline page generation probe bypass (w_pg recovery lane)',
+            'expression' => 'http.request.uri.query contains "w_pg="',
+            'action' => 'set_cache_settings',
+            'action_parameters' => ['cache' => false],
+            'enabled' => true,
+        ];
+    }
+
     public function testSecretIsNotPersistedInDefaultRules(): void
     {
         $file = BP . 'app/code/Weline/Cdn/etc/default-rules.json';
