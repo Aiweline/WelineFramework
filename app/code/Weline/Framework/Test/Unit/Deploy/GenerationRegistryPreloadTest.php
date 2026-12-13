@@ -122,6 +122,41 @@ final class GenerationRegistryPreloadTest extends TestCase
         self::assertFalse(GenerationRegistry::isSupported('0|3|frontend', ''));
     }
 
+    public function testPageTokenFollowsGenerationUidWhenStoredTokenDrifts(): void
+    {
+        $stateFile = \sys_get_temp_dir() . '/reg_page_token_drift_' . \uniqid('', true) . '.json';
+        PublishStateStore::overrideStateFile($stateFile);
+        try {
+            $uid = '8f0a02a9798a~hanfu/v3';
+            PublishStateStore::persist(['chains' => [
+                '0|2|frontend' => [
+                    'hosts' => [],
+                    'active' => [
+                        'generation_uid' => $uid,
+                        'page_token' => '05f696bf31d18a46',
+                        'deploy_build' => '8f0a02a9798a',
+                        'theme_generation' => 'hanfu/v3',
+                        'kind' => 'system',
+                        'created_at' => \time(),
+                    ],
+                    'target' => null,
+                    'supported' => [],
+                ],
+            ]]);
+            GenerationRegistry::reset();
+
+            self::assertSame(
+                \substr(\hash('sha256', $uid), 0, 16),
+                GenerationRegistry::pageToken('0|2|frontend'),
+                'publish_state 里的 page_token 漂移时必须回到 generation_uid 推导值；否则前端会被导航到旧世代桶'
+            );
+        } finally {
+            PublishStateStore::overrideStateFile(null);
+            GenerationRegistry::reset();
+            @\unlink($stateFile);
+        }
+    }
+
     public function testLegacyFallbackNeverReturnsEmptyGlobal(): void
     {
         GenerationRegistry::preload();

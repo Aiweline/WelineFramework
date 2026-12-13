@@ -102,6 +102,13 @@ final class GenerationRegistry
     public static function pageToken(string $chainKey = ''): string
     {
         $active = self::active($chainKey);
+        $uid = \trim((string)($active['generation_uid'] ?? ''));
+        if ($uid !== '') {
+            // 页桶名本来就是 hash(page_generation)：运行时 pageGenerationValue()
+            // 读同一个 active.generation_uid。state 里的 page_token 只是历史快照，
+            // 一旦漂移绝不能把前端导航回不存在/旧世代桶。
+            return \substr(\hash('sha256', $uid), 0, 16);
+        }
         $token = \strtolower(\trim((string)($active['page_token'] ?? '')));
         if ($token !== '' && \preg_match('/^[a-f0-9]{16}$/', $token) === 1) {
             return $token;

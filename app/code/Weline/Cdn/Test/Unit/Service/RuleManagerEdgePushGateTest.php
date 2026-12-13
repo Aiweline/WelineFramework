@@ -37,7 +37,11 @@ final class RuleManagerEdgePushGateTest extends TestCase
         self::assertNotEmpty($planned);
         // 穿章 Bypass 恒在 defaults 之前（有 secret 时 1 条，无 secret 时 0 条）。
         self::assertSame(
-            \array_merge($manager->getPierceBypassRules(), $manager->getDefaultRules()),
+            \array_merge(
+                $manager->getPierceBypassRules(),
+                $manager->getPageGenerationProbeBypassRules(),
+                $manager->getDefaultRules(),
+            ),
             $planned
         );
         foreach ($planned as $rule) {
