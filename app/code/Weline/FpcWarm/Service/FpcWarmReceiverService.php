@@ -1,0 +1,422 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\FpcWarm\Service;
+
+use Weline\Framework\Http\Fpc\FpcHtmlDiskStore;
+use Weline\Framework\Http\Fpc\OfflineBake\FpcOfflineBakeImporter;
+use Weline\Framework\Http\Fpc\OfflineBake\FpcOfflineBakeSchema;
+use Weline\Framework\Manager\ObjectManager;
+
+/**
+ * 线上侧（被协助方）：把收到的烤包导入 staging 世代 → 版本/完整性断言 → promote 原子切换
+ * → 回写「已预热」标记 → 恢复线上预热池。
+ */
+final class FpcWarmReceiverService
+{
+    /** 分片协助：同一 deploy 的 staging 复用标记（activate 后清除）。 */
+    private const STAGING_DEPLOY_MARKER = 'staging-deploy.txt';
+
+    /**
+     * 导入到 staging（对边缘不可见），返回可激活的世代信息。
+     *
+     * 分片协助：同一 deploy_id 的后续分片复用同一个 staging 世代（不重新 begin），
+     * 逐片累积；不同 deploy 或首次分片才新开 staging（从 live 硬链接播种）。
+     *
+     * @return array{ok:bool,reason?:string,generation?:string,imported?:int,reused?:bool}
+     */
+    public function stage(string $packageDir): array
+    {
+        $manifest = $this->readManifest($packageDir);
+        if ($manifest === null) {
+            return ['ok' => false, 'reason' => 'manifest_missing_or_invalid'];
+        }
+        $websiteCode = (string)$manifest['website_code'];
+        $origin = (string)$manifest['primary_origin'];
+        $deployId = (string)($manifest['deploy_id'] ?? '');
+
+        $markerPath = $this->stagingMarkerPath();
+        $activeDeploy = \is_file($markerPath) ? \trim((string)@\file_get_contents($markerPath)) : '';
+        $reused = $deployId !== ''
+            && $activeDeploy === $deployId
+            && FpcHtmlDiskStore::stagingGenerationId() !== null;
+
+        if ($reused) {
+            $genId = (string)FpcHtmlDiskStore::stagingGenerationId();
+        } else {
+            if (FpcHtmlDiskStore::stagingGenerationId() !== null) {
+                // 上一位协助方的暂存作废，避免把两个 deploy 的页混进同一世代。
+                FpcHtmlDiskStore::abandonStagingGeneration();
+            }
+            try {
+                $genId = FpcHtmlDiskStore::beginStagingGeneration(true);
+            } catch (\Throwable $e) {
+                return ['ok' => false, 'reason' => 'staging_begin_failed:' . $e->getMessage()];
+            }
+            $dir = \dirname($markerPath);
+            if (!\is_dir($dir)) {
+                @\mkdir($dir, 0775, true);
+            }
+            @\file_put_contents($markerPath, $deployId . "\n", \LOCK_EX);
+            // 新 staging 世代：已预热清单从零开始（与世代内容保持一致）
+            if ($deployId !== '') {
+                @\unlink($this->warmedUrlsPath($deployId));
+            }
+        }
+
+        /** @var FpcOfflineBakeImporter $importer */
+        $importer = ObjectManager::getInstance(FpcOfflineBakeImporter::class);
+        $result = $importer->import($packageDir, $websiteCode, $origin, false);
+        if (empty($result['ok'])) {
+            if (!$reused) {
+                FpcHtmlDiskStore::abandonStagingGeneration();
+                @\unlink($markerPath);
+            }
+
+            return ['ok' => false, 'reason' => 'import_failed:' . (string)($result['reason'] ?? '')];
+        }
+        // 完整性判定：并发 purge 竞态跳过的叶（publish_lost_to_purge）不算缺失——
+        // 那些 URL 正在被编辑作废，语义上本就该留给重新渲染，不该让整个 deploy 陪葬
+        //（2026-12-13 长安汉服实测：密集编辑期同包同命令连败/连赢不定）。
+        $skipped = (int)($result['skipped_missing'] ?? 0);
+        if ((int)($result['imported'] ?? 0) + $skipped < (int)($manifest['entry_count'] ?? 0)) {
+            if (!$reused) {
+                FpcHtmlDiskStore::abandonStagingGeneration();
+                @\unlink($markerPath);
+            }
+
+            return ['ok' => false, 'reason' => 'import_incomplete'];
+        }
+
+        // 累积已导入 URL，activate 时回写 fpc_warm 元数据
+        $this->appendWarmedUrls($deployId, $packageDir);
+
+        return ['ok' => true, 'generation' => $genId, 'imported' => (int)$result['imported'], 'reused' => $reused];
+    }
+
+    private function stagingMarkerPath(): string
+    {
+        return \rtrim((string)\BP, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR
+            . 'fpc-warm' . \DIRECTORY_SEPARATOR . self::STAGING_DEPLOY_MARKER;
+    }
+
+    private function warmedUrlsPath(string $deployId): string
+    {
+        $safe = (string)\preg_replace('/[^A-Za-z0-9._-]/', '_', $deployId);
+
+        return \rtrim((string)\BP, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR
+            . 'fpc-warm' . \DIRECTORY_SEPARATOR . 'warmed-' . $safe . '.jsonl';
+    }
+
+    /** 把本分片包的 full_uri 追加到 deploy 的已预热清单（去重）。 */
+    private function appendWarmedUrls(string $deployId, string $packageDir): void
+    {
+        if ($deployId === '') {
+            return;
+        }
+        $path = $this->warmedUrlsPath($deployId);
+        $seen = [];
+        if (\is_file($path)) {
+            foreach ((array)\file($path, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) as $line) {
+                $seen[(string)$line] = true;
+            }
+        }
+        $fh = @\fopen($path, 'ab');
+        if ($fh === false) {
+            return;
+        }
+        foreach ($this->readEntries($packageDir) as $e) {
+            $url = (string)($e['full_uri'] ?? '');
+            if ($url === '' || isset($seen[$url])) {
+                continue;
+            }
+            $seen[$url] = true;
+            \fwrite($fh, $url . "\n");
+        }
+        \fclose($fh);
+    }
+
+    /**
+     * 激活：三断言（commit / theme_build_id / 站点身份）通过才 promote。
+     *
+     * @param array{code_commit:string,theme_build_id:string,website_code:string,origin:string} $expected 线上当前值
+     * @return array{ok:bool,reason?:string}
+     */
+    public function activate(string $packageDir, array $expected): array
+    {
+        $manifest = $this->readManifest($packageDir);
+        if ($manifest === null) {
+            return ['ok' => false, 'reason' => 'manifest_missing_or_invalid'];
+        }
+
+        if ((string)($manifest['code_commit'] ?? '') !== (string)($expected['code_commit'] ?? '')) {
+            return ['ok' => false, 'reason' => 'version_mismatch:code_commit'];
+        }
+        if ((string)($manifest['theme_build_id'] ?? '') !== (string)($expected['theme_build_id'] ?? '')) {
+            return ['ok' => false, 'reason' => 'version_mismatch:theme_build_id'];
+        }
+        if ((string)($manifest['website_code'] ?? '') !== (string)($expected['website_code'] ?? '')
+            || (string)($manifest['primary_origin'] ?? '') !== (string)($expected['origin'] ?? '')
+        ) {
+            return ['ok' => false, 'reason' => 'identity_mismatch'];
+        }
+
+        if (FpcHtmlDiskStore::stagingGenerationId() === null) {
+            return ['ok' => false, 'reason' => 'no_staging_generation'];
+        }
+        if (!FpcHtmlDiskStore::promoteStagingGeneration()) {
+            return ['ok' => false, 'reason' => 'promote_failed'];
+        }
+
+        // 已激活：回写预热事实 + 推进线上预热池账本（池子续跑不重复）
+        $this->writeWarmMetadata($packageDir, $manifest);
+        $this->resumeWarmPool((string)$manifest['website_code']);
+
+        return ['ok' => true, 'generation' => FpcHtmlDiskStore::currentGenerationId()];
+    }
+
+    /**
+     * 按 deploy 激活（分片协助）：断言线上当前版本与协助方出发时钉住的值一致，
+     * 再 promote staging → 回写 fpc_warm → 恢复预热池。
+     *
+     * @param array{code_commit:string,theme_build_id:string,website_code:string,origin:string,expected_count?:int} $expected
+     * @return array{ok:bool,reason?:string,generation?:string,warmed?:int}
+     */
+    public function activateDeploy(string $deployId, array $expected): array
+    {
+        $markerPath = $this->stagingMarkerPath();
+        $activeDeploy = \is_file($markerPath) ? \trim((string)@\file_get_contents($markerPath)) : '';
+        if ($deployId === '' || $activeDeploy !== $deployId) {
+            return ['ok' => false, 'reason' => 'no_staging_for_deploy'];
+        }
+
+        // 版本断言：线上当前值必须等于协助方出发时钉住的值（按线上的版本来）
+        $currentCommit = $this->currentCommit();
+        if ($currentCommit !== '' && (string)($expected['code_commit'] ?? '') !== ''
+            && $currentCommit !== (string)$expected['code_commit']) {
+            return ['ok' => false, 'reason' => 'version_mismatch:code_commit'];
+        }
+        $currentTheme = $this->currentThemeBuildId();
+        if ($currentTheme !== '' && (string)($expected['theme_build_id'] ?? '') !== ''
+            && $currentTheme !== (string)$expected['theme_build_id']) {
+            return ['ok' => false, 'reason' => 'version_mismatch:theme_build_id'];
+        }
+
+        $urls = $this->warmedUrls($deployId);
+        $expectedCount = (int)($expected['expected_count'] ?? 0);
+        if ($expectedCount > 0 && \count($urls) < $expectedCount) {
+            return ['ok' => false, 'reason' => 'incomplete:' . \count($urls) . '/' . $expectedCount];
+        }
+
+        if (FpcHtmlDiskStore::stagingGenerationId() === null) {
+            return ['ok' => false, 'reason' => 'no_staging_generation'];
+        }
+        if (!FpcHtmlDiskStore::promoteStagingGeneration()) {
+            return ['ok' => false, 'reason' => 'promote_failed'];
+        }
+
+        $urlSet = [];
+        foreach ($urls as $u) {
+            $urlSet[$u] = true;
+        }
+        $this->writeWarmMetadataForUrls(
+            $urlSet,
+            $deployId,
+            (string)($expected['website_code'] ?? ''),
+            (string)($expected['code_commit'] ?? ''),
+            (string)($expected['theme_build_id'] ?? '')
+        );
+        $this->resumeWarmPool((string)($expected['website_code'] ?? ''));
+        @\unlink($markerPath);
+
+        return ['ok' => true, 'generation' => (string)FpcHtmlDiskStore::currentGenerationId(), 'warmed' => \count($urls)];
+    }
+
+    /** @return list<string> */
+    private function warmedUrls(string $deployId): array
+    {
+        $path = $this->warmedUrlsPath($deployId);
+        if (!\is_file($path)) {
+            return [];
+        }
+        $out = [];
+        foreach ((array)\file($path, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) as $line) {
+            $line = \trim((string)$line);
+            if ($line !== '') {
+                $out[$line] = true;
+            }
+        }
+
+        return \array_keys($out);
+    }
+
+    private function currentCommit(): string
+    {
+        try {
+            $svc = ObjectManager::getInstance(\Weline\Deploy\Service\DeployGitMetadataService::class);
+
+            return (string)$svc->getShortCommit();
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private function currentThemeBuildId(): string
+    {
+        try {
+            return (string)\Weline\Framework\Deploy\StaticBuildId::current();
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    public function rollback(): array
+    {
+        FpcHtmlDiskStore::abandonStagingGeneration();
+        $ok = FpcHtmlDiskStore::rollbackToPrevious();
+
+        return ['ok' => $ok, 'reason' => $ok ? '' : 'no_previous_generation'];
+    }
+
+    /** @return array<string,mixed>|null */
+    private function readManifest(string $packageDir): ?array
+    {
+        $path = \rtrim($packageDir, '\\/') . \DIRECTORY_SEPARATOR . FpcOfflineBakeSchema::MANIFEST_FILE;
+        if (!\is_file($path)) {
+            return null;
+        }
+        $raw = (string)@\file_get_contents($path);
+        $manifest = \json_decode($raw, true);
+        if (!\is_array($manifest) || FpcOfflineBakeSchema::validateManifest($manifest) !== []) {
+            return null;
+        }
+
+        return $manifest;
+    }
+
+    /** 回写 weline_sitemap_url.metadata.fpc_warm（不新增列）。 */
+    private function writeWarmMetadata(string $packageDir, array $manifest): void
+    {
+        $urls = [];
+        foreach ($this->readEntries($packageDir) as $e) {
+            $url = (string)($e['full_uri'] ?? '');
+            if ($url !== '') {
+                $urls[$url] = true;
+            }
+        }
+        $this->writeWarmMetadataForUrls(
+            $urls,
+            (string)($manifest['deploy_id'] ?? ''),
+            (string)($manifest['website_code'] ?? ''),
+            (string)($manifest['code_commit'] ?? ''),
+            (string)($manifest['theme_build_id'] ?? '')
+        );
+    }
+
+    /** @param array<string,true> $urls */
+    private function writeWarmMetadataForUrls(array $urls, string $deployId, string $websiteCode, string $codeCommit, string $themeBuildId): void
+    {
+        if ($urls === []) {
+            return;
+        }
+        $fp = $this->fingerprint($websiteCode, $codeCommit, $themeBuildId);
+        $payload = \json_encode([
+            'deploy_id' => $deployId,
+            'fingerprint' => $fp,
+            'warmed_at' => \date('c'),
+            'warmed_by' => 'assist',
+            'http_status' => 200,
+        ], \JSON_UNESCAPED_SLASHES);
+        try {
+            // 走 SitemapUrl 模型自己的连接（站点数据同一条连接），而不是 DbManager 默认连接——
+            // 实测两者不是同一个库：ORM 能看到 sitemap 行，裸连接查同一 website_id 为 0 行。
+            // 另：ORM 的 where(field, array) 不生成 IN，按站点一次取全量再在 PHP 侧按 URL 匹配。
+            /** @var \Weline\Seo\Model\SitemapUrl $model */
+            $model = ObjectManager::getInstance(\Weline\Seo\Model\SitemapUrl::class);
+            $websiteId = $this->websiteIdByCode($websiteCode);
+            // website_id=0 是合法的默认站，只有「查不到站」(-1) 才跳过。
+            if ($websiteId < 0) {
+                return;
+            }
+            $rows = $model->reset()
+                ->where(\Weline\Seo\Model\SitemapUrl::schema_fields_WEBSITE_ID, $websiteId)
+                ->where(\Weline\Seo\Model\SitemapUrl::schema_fields_STATUS, 1)
+                ->select()
+                ->fetchArray();
+            $warm = \json_decode($payload, true);
+            foreach ((array)$rows as $row) {
+                $url = (string)($row[\Weline\Seo\Model\SitemapUrl::schema_fields_URL] ?? '');
+                if ($url === '' || !isset($urls[$url])) {
+                    continue;
+                }
+                $id = (int)($row[\Weline\Seo\Model\SitemapUrl::schema_fields_ID] ?? 0);
+                if ($id <= 0) {
+                    continue;
+                }
+                $meta = (string)($row[\Weline\Seo\Model\SitemapUrl::schema_fields_METADATA] ?? '');
+                $decoded = $meta !== '' ? \json_decode($meta, true) : [];
+                $decoded = \is_array($decoded) ? $decoded : [];
+                $decoded['fpc_warm'] = $warm;
+                $model->reset()->load($id)
+                    ->setData(\Weline\Seo\Model\SitemapUrl::schema_fields_METADATA, \json_encode($decoded, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE))
+                    ->save();
+            }
+        } catch (\Throwable) {
+            // 回写失败不影响已激活世代；预热池兜底走指纹检查
+        }
+    }
+
+    private function websiteIdByCode(string $code): int
+    {
+        $code = \trim($code);
+        if ($code === '') {
+            return 0;
+        }
+        try {
+            $website = ObjectManager::getInstance(\Weline\Websites\Model\Website::class);
+            $row = $website->reset()
+                ->where(\Weline\Websites\Model\Website::schema_fields_CODE, $code)
+                ->limit(1)
+                ->select()
+                ->fetchArray();
+
+            return (int)($row[0][\Weline\Websites\Model\Website::schema_fields_ID] ?? -1);
+        } catch (\Throwable) {
+            return -1;
+        }
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function readEntries(string $packageDir): array
+    {
+        if ($packageDir === '') {
+            return [];
+        }
+        $path = $packageDir . \DIRECTORY_SEPARATOR . FpcOfflineBakeSchema::ENTRIES_FILE;
+        if (!\is_file($path)) {
+            return [];
+        }
+        $lines = \file($path, \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES) ?: [];
+        $out = [];
+        foreach ($lines as $line) {
+            $e = \json_decode((string)$line, true);
+            if (\is_array($e)) {
+                $out[] = $e;
+            }
+        }
+
+        return $out;
+    }
+
+    /** 线上预热池恢复：清 assist_pause，让 runSlice 下一 tick 自然继续。 */
+    private function resumeWarmPool(string $websiteCode): void
+    {
+        (new FpcWarmPoolGate())->resume($websiteCode);
+    }
+
+    public function fingerprint(string $websiteCode, string $commit, string $themeBuildId): string
+    {
+        return \hash('sha256', $themeBuildId . '|' . $commit . '|' . $websiteCode);
+    }
+}

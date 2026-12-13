@@ -1,0 +1,412 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\FpcWarm\Controller\Backend;
+
+use Weline\FpcWarm\Model\FpcWarmJob;
+use Weline\FpcWarm\Service\FpcWarmAssistService;
+use Weline\FpcWarm\Service\FpcWarmGrantService;
+use Weline\Framework\Acl\Acl;
+use Weline\Framework\App\Controller\BackendController;
+use Weline\Framework\Manager\MessageManager;
+use Weline\Framework\Manager\ObjectManager;
+
+/**
+ * FPC 协助预热后台：两个 Tab。
+ *  Tab1 让别人协助预热 —— 选站点/域名，生成 token+同步地址
+ *  Tab2 帮别人预热     —— 填 token 登记，立即/中断预热，看本地与线上进度
+ */
+#[Acl('Weline_FpcWarm::fpc_warm', 'FPC 协助预热', 'fire', 'FPC 协助预热管理', 'Weline_Backend::system')]
+class FpcWarm extends BackendController
+{
+    public function __construct(
+        private readonly FpcWarmGrantService $grantService,
+        private readonly FpcWarmAssistService $assistService,
+    ) {
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_index', '查看协助预热', 'fire', '查看两个 Tab')]
+    public function index(): string
+    {
+        return $this->getIndex();
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_index', '查看协助预热', 'fire', '查看两个 Tab')]
+    public function getIndex(): string
+    {
+        $tab = (string)($this->request->getParam('tab') ?: 'assist');
+        $this->assign('activeTab', \in_array($tab, ['grant', 'assist'], true) ? $tab : 'assist');
+        $this->assign('grants', $this->grantService->listAll(100));
+        $this->assign('assists', $this->withJobs($this->assistService->listAll(100)));
+        $this->assign('websites', $this->websiteOptions());
+        $this->assign('syncUrl', $this->defaultSyncUrl());
+        $this->assign('baseUrl', $this->_url->getBackendUrl('fpcwarm/backend/fpcwarm'));
+
+        return (string)$this->fetch();
+    }
+
+    /** Tab1：生成授权（token 只展示一次）。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_grant_create', '生成协助授权', 'store', '生成 token 与同步地址')]
+    public function postCreateGrant(): string
+    {
+        $post = (array)$this->request->getPost();
+        $websiteCode = \trim((string)($post['website_code'] ?? ''));
+        $domains = \array_values(\array_filter(\array_map('strval', (array)($post['domains'] ?? []))));
+        $modes = \array_values(\array_filter(\array_map('strval', (array)($post['modes'] ?? [])), static fn (string $m): bool => $m !== ''));
+        if ($modes === []) {
+            $modes = ['online'];
+        }
+        $origin = '';
+        foreach ($this->websiteOptions() as $w) {
+            if ($w['code'] === $websiteCode) {
+                $origin = $w['url'];
+                break;
+            }
+        }
+        $result = $this->grantService->create($websiteCode, $origin, $domains, $this->defaultSyncUrl(), $modes);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('生成失败：%{1}', [(string)($result['reason'] ?? '')]));
+        } else {
+            MessageManager::success((string)__('已生成。token 只显示一次，请立即交给协助方：%{1}', [(string)$result['token']]));
+        }
+
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_grant_rotate', '轮换 token', 'store', '作废旧 token 并签发新的')]
+    public function postRotateGrant(): string
+    {
+        $grantId = (int)($this->request->getPost('grant_id') ?? 0);
+        $result = $this->grantService->rotate($grantId);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('轮换失败。'));
+        } else {
+            MessageManager::success((string)__('已轮换，旧 token 立即失效。新 token：%{1}', [(string)$result['token']]));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_grant_revoke', '停用授权', 'store', '停用协助授权')]
+    public function postRevokeGrant(): string
+    {
+        $grantId = (int)($this->request->getPost('grant_id') ?? 0);
+        MessageManager::success($this->grantService->revoke($grantId) ? (string)__('已停用。') : (string)__('未找到授权。'));
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
+
+        return '';
+    }
+
+    /** Tab2 第一步：只填地址+token，拉取线上站点身份（弹窗第二步用）。 */
+    public function postPreviewAssist(): string
+    {
+        $post = (array)$this->request->getPost();
+        $res = $this->assistService->preview(
+            \trim((string)($post['sync_url'] ?? '')),
+            \trim((string)($post['token'] ?? '')),
+            \trim((string)($post['sync_host'] ?? ''))
+        );
+
+        return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+
+    /** Tab2 第二步：确认域名与模式后保存（身份仍由线上回告，不允许自报）。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_register', '登记协助预热', 'store', '填 token 登记目标站')]
+    public function postRegisterAssist(): string
+    {
+        $post = (array)$this->request->getPost();
+        $syncUrl = \trim((string)($post['sync_url'] ?? ''));
+        $token = \trim((string)($post['token'] ?? ''));
+        $domains = \array_values(\array_filter(\array_map('strval', (array)($post['domains'] ?? []))));
+        $mode = \trim((string)($post['mode'] ?? ''));
+        if ($syncUrl === '' || $token === '') {
+            MessageManager::error((string)__('同步地址和 token 必填。'));
+            $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+            return '';
+        }
+        $result = $this->assistService->registerFromToken($syncUrl, $token);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('登记失败：%{1}', [(string)($result['reason'] ?? '')]));
+        } else {
+            $sshTarget = \trim((string)($post['ssh_target'] ?? ''));
+            $this->assistService->applySelection((int)$result['assist_id'], $domains, $mode, $sshTarget);
+            MessageManager::success((string)__('已登记：%{1}', [
+                (string)($result['identity']['website_code'] ?? ''),
+            ]));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    /** 已登记条目切换模式（只允许 token 支持的模式）。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_mode', '切换协助模式', 'store', '切换已登记条目的协助模式')]
+    public function postSwitchMode(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $mode = \trim((string)($this->request->getPost('mode') ?? ''));
+        $allowed = ['online', 'ssh', 'replica'];
+        $sshTarget = $this->request->getPost('ssh_target');
+        if ($assistId <= 0 || !\in_array($mode, $allowed, true)) {
+            MessageManager::error((string)__('参数无效。'));
+        } elseif ($this->assistService->applySelection($assistId, [], $mode, $sshTarget === null ? null : \trim((string)$sshTarget))) {
+            MessageManager::success((string)__('已切换为 %{1} 模式。', [$mode]));
+        } else {
+            MessageManager::error((string)__('未找到登记。'));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '立即预热', 'store', '对已登记目标立即预热')]
+    public function postWarm(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $categories = $this->postCategories();
+        $scope = \strtolower(\trim((string)($this->request->getPost('scope') ?? '')));
+        if ($scope === '') {
+            $scope = 'missing_expired';
+        }
+        $result = $this->assistService->warm($assistId, null, null, [
+            'scope' => $scope,
+            'categories' => $categories,
+            'fresh' => (int)($this->request->getPost('fresh') ?? 0),
+            'dry_run' => (int)($this->request->getPost('dry_run') ?? 0),
+            'limit' => (int)($this->request->getPost('limit') ?? 0),
+        ]);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('预热失败：%{1}', [(string)($result['reason'] ?? '')]));
+        } elseif (($result['reason'] ?? '') === 'dry_run') {
+            MessageManager::success((string)__('试运行：将预热 %{1} 条（范围 %{2}）。', [
+                (string)($result['total'] ?? 0),
+                $scope,
+            ]));
+        } else {
+            MessageManager::success((string)__('预热完成：渲染 %{1}，推送 %{2}，失败 %{3}', [
+                (string)($result['rendered'] ?? 0),
+                (string)($result['pushed'] ?? 0),
+                (string)($result['failed'] ?? 0),
+            ]));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '失败重试', 'store', '按分类重试失败页')]
+    public function postRetryFailed(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $result = $this->assistService->retryFailed($assistId, $this->postCategories());
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('失败重试未完成：%{1}', [(string)($result['reason'] ?? '')]));
+        } elseif (($result['reason'] ?? '') === 'nothing_failed') {
+            MessageManager::success((string)__('没有待重试的失败页。'));
+        } else {
+            MessageManager::success((string)__('失败重试完成：渲染 %{1}，失败 %{2}', [
+                (string)($result['rendered'] ?? 0),
+                (string)($result['failed'] ?? 0),
+            ]));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '传输并激活', 'store', '回传 outbox 并激活线上世代')]
+    public function postPush(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $result = $this->assistService->push($assistId);
+        if (empty($result['ok'])) {
+            if (($result['reason'] ?? '') === 'nothing_to_push') {
+                MessageManager::success((string)__('没有待传输的页面。'));
+            } else {
+                MessageManager::error((string)__('传输失败：%{1}', [(string)($result['reason'] ?? '')]));
+            }
+        } else {
+            MessageManager::success((string)__('已传输 %{1} 页并激活。', [(string)($result['pushed'] ?? 0)]));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_purge', '清理缓存', 'delete', '按分类清理线上 FPC 与 CDN')]
+    public function postPurge(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $result = $this->assistService->purge($assistId, [
+            'categories' => $this->postCategories(),
+            'cdn' => (string)($this->request->getPost('cdn') ?? '1') !== '0',
+        ]);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('清理失败：%{1}', [(string)($result['reason'] ?? '')]));
+        } else {
+            MessageManager::success((string)__('已清理 %{1} 条（分类 %{2}）', [
+                (string)($result['purged'] ?? 0),
+                \implode(',', (array)($result['categories'] ?? [])) ?: '全部',
+            ]));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    /** 盘点（AJAX）：线上总数/已预热/未预热/过期/失败分类。 */
+    public function getInventory(): string
+    {
+        $assistId = (int)($this->request->getParam('assist_id') ?? 0);
+        $force = (string)($this->request->getParam('force', '') ?? '') !== '';
+        $res = $this->assistService->inventory($assistId, [], $force);
+
+        return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+
+    /** @return list<string> */
+    private function postCategories(): array
+    {
+        $raw = $this->request->getPost('categories');
+        if (\is_string($raw)) {
+            $raw = \explode(',', $raw);
+        }
+        $out = [];
+        foreach ((array)$raw as $c) {
+            $c = \strtolower(\trim((string)$c));
+            if ($c !== '') {
+                $out[$c] = true;
+            }
+        }
+
+        return \array_keys($out);
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_stop', '中断预热', 'store', '中断正在进行的预热')]
+    public function postStop(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        MessageManager::success($this->assistService->stop($assistId) ? (string)__('已中断。') : (string)__('未找到登记。'));
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    /** 进度轮询接口（两个 Tab 都用）。 */
+    public function getProgress(): string
+    {
+        $assistId = (int)($this->request->getParam('assist_id') ?? 0);
+        $jobs = $this->jobsForAssist($assistId);
+        $this->assign('jobs', $jobs);
+
+        return \json_encode(['ok' => true, 'jobs' => $jobs], \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function withJobs(array $assists): array
+    {
+        foreach ($assists as &$a) {
+            $a['jobs'] = $this->jobsForAssist((int)$a['assist_id']);
+            $a['outbox_pending'] = $this->assistService->outboxPending((int)$a['assist_id']);
+            $a['failed_pending'] = $this->assistService->failurePendingCount((int)$a['assist_id']);
+        }
+        unset($a);
+
+        return $assists;
+    }
+
+    /** 回传队列里还没传出去的页数（进度展示用；队列行传完即删）。 */
+    private function outboxPending(int $assistId): int
+    {
+        return $this->assistService->outboxPending($assistId);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function jobsForAssist(int $assistId): array
+    {
+        if ($assistId <= 0) {
+            return [];
+        }
+        /** @var FpcWarmJob $job */
+        $job = ObjectManager::getInstance(FpcWarmJob::class);
+        $rows = $job->reset()
+            ->where(FpcWarmJob::schema_fields_ASSIST_ID, $assistId)
+            ->order(FpcWarmJob::schema_fields_ID, 'DESC')
+            ->limit(10)
+            ->select()
+            ->fetchArray();
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'deploy_id' => (string)($r[FpcWarmJob::schema_fields_DEPLOY_ID] ?? ''),
+                'status' => (string)($r[FpcWarmJob::schema_fields_STATUS] ?? ''),
+                'total' => (int)($r[FpcWarmJob::schema_fields_TOTAL] ?? 0),
+                'rendered' => (int)($r[FpcWarmJob::schema_fields_RENDERED] ?? 0),
+                'pushed' => (int)($r[FpcWarmJob::schema_fields_PUSHED] ?? 0),
+                'failed' => (int)($r[FpcWarmJob::schema_fields_FAILED] ?? 0),
+                'created_at' => (string)($r[FpcWarmJob::schema_fields_CREATED_AT] ?? ''),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** @return list<array{code:string,name:string,url:string}> */
+    private function websiteOptions(): array
+    {
+        try {
+            $website = ObjectManager::getInstance(\Weline\Websites\Model\Website::class);
+            $rows = $website->reset()->select()->fetchArray();
+        } catch (\Throwable) {
+            return [];
+        }
+        $out = [];
+        try {
+            $domainModel = ObjectManager::getInstance(\Weline\Websites\Model\WebsiteDomain::class);
+        } catch (\Throwable) {
+            $domainModel = null;
+        }
+        foreach ($rows as $r) {
+            $websiteId = (int)($r[\Weline\Websites\Model\Website::schema_fields_ID] ?? 0);
+            $domains = [];
+            if ($domainModel !== null) {
+                try {
+                    foreach ((array)$domainModel->reset()
+                        ->where('website_id', $websiteId)
+                        ->select()
+                        ->fetchArray() as $d) {
+                        $domain = (string)($d['domain'] ?? '');
+                        if ($domain !== '') {
+                            $domains[] = ['domain' => $domain, 'primary' => (int)($d['is_primary'] ?? 0) === 1];
+                        }
+                    }
+                } catch (\Throwable) {
+                    $domains = [];
+                }
+            }
+            $out[] = [
+                'code' => (string)($r[\Weline\Websites\Model\Website::schema_fields_CODE] ?? ''),
+                'name' => (string)($r[\Weline\Websites\Model\Website::schema_fields_NAME] ?? ''),
+                'url' => (string)($r[\Weline\Websites\Model\Website::schema_fields_URL] ?? ''),
+                'domains' => $domains,
+            ];
+        }
+
+        return $out;
+    }
+
+    private function defaultSyncUrl(): string
+    {
+        try {
+            // 私密同步端点走后台前缀（与前端路由隔离）。
+            return (string)$this->_url->getBackendUrl('fpcwarm/backend/sync');
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+}

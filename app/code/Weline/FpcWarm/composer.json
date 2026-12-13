@@ -1,0 +1,14 @@
+{
+    "name": "weline/fpc-warm",
+    "description": "FPC assist warm: render storefront pages locally against the production read-only database and ship the baked leaves to the production staging generation.",
+    "type": "library",
+    "license": "MIT",
+    "autoload": {
+        "psr-4": {
+            "Weline\\FpcWarm\\": ""
+        }
+    },
+    "require": {
+        "php": ">=8.2"
+    }
+}

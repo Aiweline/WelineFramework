@@ -1,0 +1,576 @@
+<?php
+/** @var \Weline\FpcWarm\Controller\Backend\FpcWarm $this */
+$activeTab = (string)($this->getData('activeTab') ?: 'assist');
+$grants = (array)($this->getData('grants') ?: []);
+$assists = (array)($this->getData('assists') ?: []);
+$websites = (array)($this->getData('websites') ?: []);
+$syncUrl = (string)($this->getData('syncUrl') ?: '');
+$baseUrl = (string)($this->getData('baseUrl') ?: '');
+$attr = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+$tone = static function (string $status): string {
+    return match (strtolower($status)) {
+        'active', 'done', 'received' => 'success',
+        'running', 'pushing', 'rendering', 'registered', 'queued' => 'warning',
+        'failed' => 'danger',
+        default => 'secondary',
+    };
+};
+?>
+<header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between" style="--w-mb:var(--weline-space-4);">
+  <div>
+    <h1 class="w-text" data-size="xl" data-weight="strong" style="--w-mb:0;"><?= __('FPC 协助预热') ?></h1>
+    <p class="w-text" data-tone="muted" data-size="sm" style="--w-mb:0;">
+      <?= __('按线上域名渲染整站 FPC 叶面，推送到线上暂存世代后原子切换；协助期间线上预热池暂停。') ?>
+    </p>
+  </div>
+</header>
+
+<nav class="w-tabs__list" role="tablist" style="--w-mb:var(--weline-space-4);">
+  <a class="w-tabs__tab<?= $activeTab === 'grant' ? ' active' : '' ?>" role="tab"
+     aria-selected="<?= $activeTab === 'grant' ? 'true' : 'false' ?>"
+     href="<?= $attr($baseUrl) ?>?tab=grant"><?= __('让别人协助预热') ?></a>
+  <a class="w-tabs__tab<?= $activeTab === 'assist' ? ' active' : '' ?>" role="tab"
+     aria-selected="<?= $activeTab === 'assist' ? 'true' : 'false' ?>"
+     href="<?= $attr($baseUrl) ?>?tab=assist"><?= __('帮别人预热') ?></a>
+</nav>
+
+<?php if ($activeTab === 'grant'): ?>
+  <article class="w-card" style="--w-mb:var(--weline-space-5);">
+    <div class="w-card__header">
+      <h2 class="w-card__title"><?= __('已生成的授权') ?></h2>
+      <button type="button" class="w-button" data-size="sm" data-tone="primary"
+              data-fw-open="fw-grant-dialog"><?= __('添加授权') ?></button>
+    </div>
+    <div class="w-card__body">
+      <?php if ($grants === []): ?>
+        <p class="w-text" data-tone="muted"><?= __('暂无授权') ?></p>
+      <?php else: ?>
+        <div class="w-table-wrap">
+          <table class="w-table">
+            <thead><tr>
+              <th><?= __('站点') ?></th><th><?= __('域名') ?></th><th><?= __('同步地址') ?></th>
+              <th><?= __('token 末位') ?></th><th><?= __('状态') ?></th><th><?= __('最后使用') ?></th><th></th>
+            </tr></thead>
+            <tbody>
+            <?php foreach ($grants as $g): ?>
+              <tr>
+                <td><code><?= $attr((string)$g['website_code']) ?></code></td>
+                <td><?= $attr(implode(', ', (array)$g['domains'])) ?></td>
+                <td><code class="w-text" data-size="sm"><?= $attr((string)$g['sync_url']) ?></code></td>
+                <td><code>****<?= $attr((string)$g['token_hint']) ?></code></td>
+                <td><span class="w-badge" data-tone="<?= $tone((string)$g['status']) ?>"><?= $attr((string)$g['status']) ?></span></td>
+                <td><?= $attr((string)($g['last_used_at'] ?: '-')) ?></td>
+                <td>
+                  <div class="w-cluster" data-gap="sm" data-justify="end">
+                    <form method="post" action="<?= $attr($baseUrl) ?>/rotategrant">
+                      <input type="hidden" name="grant_id" value="<?= (int)$g['grant_id'] ?>">
+                      <button class="w-button" data-size="sm" data-variant="outline"><?= __('轮换') ?></button>
+                    </form>
+                    <form method="post" action="<?= $attr($baseUrl) ?>/revokegrant">
+                      <input type="hidden" name="grant_id" value="<?= (int)$g['grant_id'] ?>">
+                      <button class="w-button" data-size="sm" data-tone="danger" data-variant="outline"><?= __('停用') ?></button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </article>
+
+  <dialog class="fw-dialog" id="fw-grant-dialog">
+    <form method="post" action="<?= $attr($baseUrl) ?>/creategrant" class="w-stack" data-gap="md" data-fw-grant-form>
+      <h3 class="w-card__title"><?= __('生成协助授权') ?></h3>
+      <p class="w-alert" data-tone="info" role="note"><?= __('选站点与域名生成 token；token 只显示一次，轮换后旧 token 立即失效。') ?></p>
+      <div class="w-field">
+        <label class="w-field__label" for="fw-grant-website"><?= __('站点') ?></label>
+        <select class="w-select" id="fw-grant-website" name="website_code" data-fw-grant-website>
+          <?php foreach ($websites as $w): ?>
+            <option value="<?= $attr((string)$w['code']) ?>"><?= $attr((string)$w['name']) ?>（<?= $attr((string)$w['url']) ?>）</option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="w-field">
+        <span class="w-field__label"><?= __('协助域名（默认全选）') ?></span>
+        <div class="w-stack" data-gap="sm">
+          <?php foreach ($websites as $w): foreach ((array)$w['domains'] as $d): ?>
+            <label class="w-check" data-fw-grant-domain data-website="<?= $attr((string)$w['code']) ?>">
+              <input type="checkbox" name="domains[]" value="<?= $attr((string)$d['domain']) ?>" <?= !empty($d['primary']) ? 'checked' : '' ?>>
+              <?= $attr((string)$d['domain']) ?><?= !empty($d['primary']) ? '（' . __('主域') . '）' : '' ?>
+            </label>
+          <?php endforeach; endforeach; ?>
+        </div>
+      </div>
+      <div class="w-field">
+        <span class="w-field__label"><?= __('允许的模式') ?></span>
+        <div class="w-cluster" data-gap="md">
+          <label class="w-check"><input type="checkbox" name="modes[]" value="online" checked> online</label>
+          <label class="w-check"><input type="checkbox" name="modes[]" value="ssh"> ssh</label>
+          <label class="w-check"><input type="checkbox" name="modes[]" value="replica"> replica</label>
+        </div>
+      </div>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('取消') ?></button>
+        <button class="w-button" data-tone="primary"><?= __('生成 token') ?></button>
+      </div>
+    </form>
+  </dialog>
+<?php else: ?>
+  <article class="w-card" style="--w-mb:var(--weline-space-5);">
+    <div class="w-card__header">
+      <h2 class="w-card__title"><?= __('已登记的站点') ?></h2>
+      <button type="button" class="w-button" data-size="sm" data-tone="primary"
+              data-fw-open="fw-assist-dialog"><?= __('添加协助') ?></button>
+    </div>
+    <div class="w-card__body">
+      <?php if ($assists === []): ?>
+        <p class="w-text" data-tone="muted"><?= __('暂无登记') ?></p>
+      <?php else: ?>
+        <div class="w-table-wrap">
+          <table class="w-table">
+            <thead><tr>
+              <th><?= __('目标') ?></th><th><?= __('域名') ?></th><th><?= __('版本') ?></th>
+              <th><?= __('模式') ?></th><th><?= __('状态') ?></th><th><?= __('进度（渲染/推送/失败）') ?></th><th></th>
+            </tr></thead>
+            <tbody>
+            <?php foreach ($assists as $a): $last = $a['jobs'][0] ?? null; ?>
+              <tr>
+                <td>
+                  <code><?= $attr((string)$a['target_website']) ?></code><br>
+                  <small class="w-text" data-tone="muted"><?= $attr((string)$a['target_origin']) ?></small>
+                </td>
+                <td><?= $attr(implode(', ', (array)$a['target_domains'])) ?></td>
+                <td>
+                  <code class="w-text" data-size="sm"><?= $attr(substr((string)$a['code_commit'], 0, 8)) ?></code><br>
+                  <small class="w-text" data-tone="muted"><?= $attr(substr((string)$a['theme_build_id'], 0, 12)) ?></small>
+                </td>
+                <td>
+                  <form method="post" action="<?= $attr($baseUrl) ?>/switchmode" class="w-cluster" data-gap="xs" style="inline-size:10.5rem;">
+                    <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
+                    <select class="w-select" data-size="sm" name="mode" onchange="this.form.submit()">
+                      <?php foreach (['online' => __('在线（HTTP 分片）'), 'ssh' => __('上传（SSH 直传）'), 'replica' => __('从库')] as $mk => $mlabel): ?>
+                        <option value="<?= $attr($mk) ?>" <?= (string)($a['mode'] ?? 'online') === $mk ? 'selected' : '' ?>><?= $attr($mlabel) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </form>
+                  <?php if ((string)($a['ssh_target'] ?? '') !== ''): ?>
+                    <small class="w-text" data-tone="muted">ssh: <code><?= $attr((string)$a['ssh_target']) ?></code></small>
+                  <?php endif; ?>
+                </td>
+                <td><span class="w-badge" data-tone="<?= $tone((string)$a['status']) ?>"><?= $attr((string)$a['status']) ?></span></td>
+                <td>
+                  <?php if ($last): ?>
+                    <strong><?= (int)$last['rendered'] ?></strong>/<?= (int)$last['total'] ?>
+                    · <?= __('推') ?> <?= (int)$last['pushed'] ?>
+                    · <span class="w-text" data-tone="danger" data-size="sm"><?= __('败') ?> <?= (int)$last['failed'] ?></span>
+                    · <span class="w-text" data-size="sm"><?= __('待传') ?> <?= (int)($a['outbox_pending'] ?? 0) ?></span>
+                    <br><small class="w-text" data-tone="muted"><?= $attr((string)$last['status']) ?> · <?= $attr((string)$last['deploy_id']) ?></small>
+                  <?php else: ?>
+                    <span class="w-text" data-tone="muted">-</span>
+                  <?php endif; ?>
+                </td>
+                <td>
+                  <div class="w-cluster" data-gap="sm" data-justify="end">
+                    <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                            data-fw-inventory="<?= (int)$a['assist_id'] ?>"><?= __('盘点') ?></button>
+                    <button type="button" class="w-button" data-size="sm" data-tone="primary"
+                            data-fw-warm="<?= (int)$a['assist_id'] ?>"><?= __('预热') ?></button>
+                    <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
+                            data-fw-retry="<?= (int)$a['assist_id'] ?>" <?= ((int)($a['failed_pending'] ?? 0)) <= 0 ? 'disabled' : '' ?>>
+                      <?= __('失败重试') ?><?= ((int)($a['failed_pending'] ?? 0)) > 0 ? '（' . (int)$a['failed_pending'] . '）' : '' ?>
+                    </button>
+                    <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                            data-fw-push="<?= (int)$a['assist_id'] ?>"><?= __('传输') ?></button>
+                    <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
+                            data-fw-purge="<?= (int)$a['assist_id'] ?>"><?= __('清理') ?></button>
+                    <form method="post" action="<?= $attr($baseUrl) ?>/stop">
+                      <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
+                      <button class="w-button" data-size="sm" data-tone="warning" data-variant="outline"><?= __('中断') ?></button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </article>
+
+  <dialog class="fw-dialog" id="fw-assist-dialog">
+    <form method="post" action="<?= $attr($baseUrl) ?>/registerassist" class="w-stack" data-gap="md" data-fw-assist-form>
+      <h3 class="w-card__title"><?= __('添加协助目标') ?></h3>
+      <div data-fw-step1 class="w-stack" data-gap="md">
+        <div class="w-field">
+          <label class="w-field__label" for="fw-sync-url"><?= __('同步地址') ?></label>
+          <input class="w-input" id="fw-sync-url" name="sync_url" value="<?= $attr($syncUrl) ?>" required>
+        </div>
+        <div class="w-field">
+          <label class="w-field__label" for="fw-token"><?= __('token') ?></label>
+          <input class="w-input" id="fw-token" name="token" required autocomplete="off">
+        </div>
+        <div class="w-cluster" data-justify="end" data-gap="sm">
+          <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('取消') ?></button>
+          <button type="button" class="w-button" data-tone="primary" data-fw-preview><?= __('下一步') ?></button>
+        </div>
+      </div>
+      <div data-fw-step2 hidden class="w-stack" data-gap="md">
+        <p class="w-alert" data-tone="info" data-fw-summary></p>
+        <div class="w-field">
+          <span class="w-field__label"><?= __('协助域名（默认全选）') ?></span>
+          <div class="w-stack" data-gap="sm" data-fw-domains></div>
+        </div>
+        <div class="w-field">
+          <label class="w-field__label" for="fw-mode"><?= __('模式') ?></label>
+          <select class="w-select" id="fw-mode" name="mode" data-fw-modes></select>
+        </div>
+        <div class="w-field">
+          <label class="w-field__label" for="fw-ssh-target"><?= __('SSH 目标（可选）') ?></label>
+          <input class="w-input" id="fw-ssh-target" name="ssh_target" placeholder="<?= $attr(__('ssh config 别名或 user@host，如 changanhanfu')) ?>" autocomplete="off">
+          <p class="w-field__hint"><?= __('配置后：online 模式 HTTP 通道失败时自动降级 SSH 直传；ssh 模式直接使用。') ?></p>
+        </div>
+        <div class="w-cluster" data-justify="end" data-gap="sm">
+          <button type="button" class="w-button" data-variant="outline" data-fw-back><?= __('上一步') ?></button>
+          <button class="w-button" data-tone="primary"><?= __('保存') ?></button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="fw-dialog fw-dialog--wide" id="fw-inventory-dialog">
+    <div class="w-stack" data-gap="md">
+      <h3 class="w-card__title"><?= __('盘点线上增量') ?></h3>
+      <p class="w-alert" data-tone="info" data-fw-inv-summary><?= __('正在拉取线上清单…') ?></p>
+      <div class="w-table-wrap">
+        <table class="w-table">
+          <thead><tr>
+            <th><?= __('分类') ?></th><th><?= __('总数') ?></th><th><?= __('已预热') ?></th>
+            <th><?= __('未预热') ?></th><th><?= __('过期') ?></th><th><?= __('失败') ?></th><th><?= __('永久拒绝') ?></th>
+          </tr></thead>
+          <tbody data-fw-inv-rows></tbody>
+        </table>
+      </div>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('关闭') ?></button>
+        <button type="button" class="w-button" data-variant="outline" data-fw-inv-action="missing"><?= __('只烤未预热') ?></button>
+        <button type="button" class="w-button" data-variant="outline" data-fw-inv-action="expired"><?= __('只烤过期') ?></button>
+        <button type="button" class="w-button" data-variant="outline" data-fw-inv-action="failed"><?= __('重试失败') ?></button>
+        <button type="button" class="w-button" data-tone="primary" data-fw-inv-action="missing_expired"><?= __('补缺失 + 过期') ?></button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="fw-dialog" id="fw-warm-dialog">
+    <form method="post" action="<?= $attr($baseUrl) ?>/warm" class="w-stack" data-gap="md" data-fw-warm-form>
+      <h3 class="w-card__title"><?= __('立即预热') ?></h3>
+      <input type="hidden" name="assist_id" value="" data-fw-assist-id>
+      <div class="w-field">
+        <span class="w-field__label"><?= __('预热范围') ?></span>
+        <div class="w-stack" data-gap="sm">
+          <label class="w-check"><input type="radio" name="scope" value="missing_expired" checked> <?= __('缺失 + 过期（推荐）') ?></label>
+          <label class="w-check"><input type="radio" name="scope" value="missing"> <?= __('只烤未预热') ?></label>
+          <label class="w-check"><input type="radio" name="scope" value="expired"> <?= __('只烤已过期') ?></label>
+          <label class="w-check"><input type="radio" name="scope" value="all"> <?= __('全量重烤（不推荐）') ?></label>
+        </div>
+      </div>
+      <div class="w-field">
+        <span class="w-field__label"><?= __('分类（不选 = 全部分类）') ?></span>
+        <div class="w-cluster" data-gap="sm" data-fw-warm-cats></div>
+      </div>
+      <div class="w-cluster" data-gap="lg" data-align="center">
+        <label class="w-check"><input type="checkbox" name="dry_run" value="1"> <?= __('只试算（不渲染）') ?></label>
+        <label class="w-check"><input type="checkbox" name="fresh" value="1"> <?= __('丢弃断点重新开始') ?></label>
+        <label class="w-check"><?= __('条数上限') ?>
+          <input class="w-input" data-size="sm" type="number" name="limit" min="0" step="1" placeholder="0" style="inline-size:6rem;">
+        </label>
+      </div>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('取消') ?></button>
+        <button class="w-button" data-tone="primary"><?= __('开始预热') ?></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="fw-dialog" id="fw-retry-dialog">
+    <form method="post" action="<?= $attr($baseUrl) ?>/retryfailed" class="w-stack" data-gap="md" data-fw-retry-form>
+      <h3 class="w-card__title"><?= __('失败重试') ?></h3>
+      <input type="hidden" name="assist_id" value="" data-fw-assist-id>
+      <p class="w-alert" data-tone="warning" data-fw-retry-summary></p>
+      <div class="w-field">
+        <span class="w-field__label"><?= __('失败分类（不选 = 全部可重试）') ?></span>
+        <div class="w-cluster" data-gap="sm" data-fw-retry-cats></div>
+      </div>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('取消') ?></button>
+        <button class="w-button" data-tone="danger"><?= __('重试所选') ?></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="fw-dialog" id="fw-push-dialog">
+    <form method="post" action="<?= $attr($baseUrl) ?>/push" class="w-stack" data-gap="md">
+      <h3 class="w-card__title"><?= __('传输并激活') ?></h3>
+      <input type="hidden" name="assist_id" value="" data-fw-assist-id>
+      <p class="w-alert" data-tone="info" data-fw-push-summary></p>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('取消') ?></button>
+        <button class="w-button" data-tone="primary"><?= __('开始传输并激活') ?></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="fw-dialog" id="fw-purge-dialog">
+    <form method="post" action="<?= $attr($baseUrl) ?>/purge" class="w-stack" data-gap="md" data-fw-purge-form>
+      <h3 class="w-card__title"><?= __('清理线上缓存') ?></h3>
+      <input type="hidden" name="assist_id" value="" data-fw-assist-id>
+      <p class="w-alert" data-tone="warning" data-fw-purge-summary></p>
+      <div class="w-field">
+        <span class="w-field__label"><?= __('清理分类（不选 = 全部页面）') ?></span>
+        <div class="w-cluster" data-gap="sm" data-fw-purge-cats></div>
+      </div>
+      <label class="w-check"><input type="checkbox" name="cdn" value="1" checked> <?= __('同时清理 CDN 边缘缓存') ?></label>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('取消') ?></button>
+        <button class="w-button" data-tone="danger"><?= __('清理所选') ?></button>
+      </div>
+    </form>
+  </dialog>
+<?php endif; ?>
+
+<style>
+  .fw-dialog { border: 0; border-radius: var(--weline-radius-lg, 12px); padding: var(--weline-space-5, 20px); max-width: 560px; width: 92vw; background: var(--weline-theme-surface, #fff); color: var(--weline-theme-text, #111); }
+  .fw-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  .fw-dialog--wide { max-width: 860px; }
+  .fw-cat-check { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .55rem; border: 1px solid var(--weline-theme-border-strong, #d6d6d6); border-radius: 999px; font-size: 12px; }
+  .fw-muted { color: var(--weline-theme-text-muted, #6b7280); font-size: 12px; }
+</style>
+
+<script>
+(() => {
+  const BASE = <?= json_encode($baseUrl, JSON_UNESCAPED_SLASHES) ?>;
+  document.querySelectorAll('[data-fw-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const d = document.getElementById(btn.getAttribute('data-fw-open'));
+      if (d && typeof d.showModal === 'function') { d.showModal(); }
+    });
+  });
+  document.querySelectorAll('.fw-dialog').forEach((d) => {
+    d.querySelectorAll('[data-fw-close]').forEach((b) => b.addEventListener('click', () => d.close()));
+  });
+
+  // Tab1：站点切换时只显示该站域名
+  const grantForm = document.querySelector('[data-fw-grant-form]');
+  if (grantForm) {
+    const sel = grantForm.querySelector('[data-fw-grant-website]');
+    const syncDomains = () => {
+      const code = sel ? sel.value : '';
+      grantForm.querySelectorAll('[data-fw-grant-domain]').forEach((el) => {
+        const show = el.getAttribute('data-website') === code;
+        el.hidden = !show;
+      });
+    };
+    if (sel) { sel.addEventListener('change', syncDomains); syncDomains(); }
+  }
+
+  // Tab2：地址+token → 拉取线上身份 → 确认域名/模式
+  const form = document.querySelector('[data-fw-assist-form]');
+  if (form) {
+    const step1 = form.querySelector('[data-fw-step1]');
+    const step2 = form.querySelector('[data-fw-step2]');
+    const summary = form.querySelector('[data-fw-summary]');
+    const domainsBox = form.querySelector('[data-fw-domains]');
+    const modesSel = form.querySelector('[data-fw-modes]');
+    form.querySelector('[data-fw-preview]').addEventListener('click', async () => {
+      const fd = new FormData(form);
+      const res = await fetch(BASE + '/previewassist', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (!data.ok) { summary.textContent = '<?= __('拉取失败：') ?>' + (data.reason || ''); step2.hidden = false; step1.hidden = true; return; }
+      const id = data.identity || {};
+      summary.textContent = (id.website_code || '') + ' · ' + (id.origin || '') + ' · ' + (id.code_commit || '').slice(0, 8) + ' / ' + (id.theme_build_id || '').slice(0, 12);
+      domainsBox.innerHTML = '';
+      (id.domains || []).forEach((d) => {
+        const label = document.createElement('label');
+        label.className = 'w-check';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.name = 'domains[]'; cb.value = d; cb.checked = true;
+        label.appendChild(cb); label.appendChild(document.createTextNode(' ' + d));
+        domainsBox.appendChild(label);
+      });
+      modesSel.innerHTML = '';
+      const modes = data.modes && data.modes.length ? data.modes : ['online'];
+      modes.forEach((m, i) => {
+        const o = document.createElement('option');
+        o.value = m; o.textContent = m;
+        if (m === 'ssh' || (modes.indexOf('ssh') === -1 && i === 0)) { o.selected = true; }
+        modesSel.appendChild(o);
+      });
+      step1.hidden = true; step2.hidden = false;
+    });
+    form.querySelector('[data-fw-back]').addEventListener('click', () => { step2.hidden = true; step1.hidden = false; });
+  }
+
+  // ---- 协助管控：盘点 / 预热 / 失败重试 / 传输 / 清理 ----
+  const invCache = new Map();
+  const invCacheTtl = 60000;
+  const getInventory = async (assistId, force) => {
+    const key = String(assistId);
+    const hit = invCache.get(key);
+    if (!force && hit && Date.now() - hit.ts < invCacheTtl) { return hit.data; }
+    try {
+      const res = await fetch(BASE + '/inventory?assist_id=' + encodeURIComponent(key), {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const data = await res.json().catch(() => ({ ok: false, reason: 'bad_json' }));
+      invCache.set(key, { ts: Date.now(), data: data });
+      return data;
+    } catch (e) {
+      return { ok: false, reason: 'network' };
+    }
+  };
+  const openDialog = (id) => {
+    const d = document.getElementById(id);
+    if (d && typeof d.showModal === 'function') { d.showModal(); }
+  };
+  const setAssistId = (dialog, id) => {
+    const input = dialog ? dialog.querySelector('[data-fw-assist-id]') : null;
+    if (input) { input.value = String(id); }
+  };
+  const catChecks = (box, categories) => {
+    box.innerHTML = '';
+    (categories || []).forEach((c) => {
+      const label = document.createElement('label');
+      label.className = 'w-check fw-cat-check';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.name = 'categories[]'; cb.value = c.key;
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(' ' + c.key + ' · ' + c.total + ' 页'));
+      box.appendChild(label);
+    });
+  };
+  const summarize = (data) => {
+    if (!data || !data.ok) { return '盘点失败：' + ((data && data.reason) || 'unknown'); }
+    return '线上 ' + data.total + ' 页 · 已预热 ' + data.warmed + ' · 未预热 ' + data.missing
+      + ' · 过期 ' + data.expired + ' · 待重试失败 ' + data.failed + ' · 永久拒绝 ' + data.permanent
+      + ' · 待传 ' + (data.outbox_pending || 0);
+  };
+
+  const invDialog = document.getElementById('fw-inventory-dialog');
+  let invAssistId = 0;
+  const showInventory = async (assistId) => {
+    if (!invDialog) { return; }
+    invAssistId = assistId;
+    const sum = invDialog.querySelector('[data-fw-inv-summary]');
+    const rows = invDialog.querySelector('[data-fw-inv-rows]');
+    sum.textContent = '正在拉取线上清单…';
+    rows.innerHTML = '';
+    openDialog('fw-inventory-dialog');
+    const data = await getInventory(assistId);
+    sum.textContent = summarize(data);
+    if (data && data.ok) {
+      (data.categories || []).forEach((c) => {
+        const tr = document.createElement('tr');
+        [c.key, c.total, c.warmed, c.missing, c.expired, c.failed, c.permanent].forEach((v) => {
+          const td = document.createElement('td');
+          td.textContent = String(v);
+          tr.appendChild(td);
+        });
+        rows.appendChild(tr);
+      });
+    }
+  };
+
+  const warmDialog = document.getElementById('fw-warm-dialog');
+  const showWarm = async (assistId, scope) => {
+    if (!warmDialog) { return; }
+    setAssistId(warmDialog, assistId);
+    if (scope) {
+      const radio = warmDialog.querySelector('input[name="scope"][value="' + scope + '"]');
+      if (radio) { radio.checked = true; }
+    }
+    const cats = warmDialog.querySelector('[data-fw-warm-cats]');
+    cats.innerHTML = '<span class="fw-muted">加载分类…</span>';
+    openDialog('fw-warm-dialog');
+    const data = await getInventory(assistId);
+    if (!data || !data.ok) {
+      cats.innerHTML = '<span class="fw-muted">分类加载失败：' + ((data && data.reason) || '') + '</span>';
+      return;
+    }
+    catChecks(cats, data.categories);
+  };
+
+  const retryDialog = document.getElementById('fw-retry-dialog');
+  const showRetry = async (assistId) => {
+    if (!retryDialog) { return; }
+    setAssistId(retryDialog, assistId);
+    const sum = retryDialog.querySelector('[data-fw-retry-summary]');
+    const cats = retryDialog.querySelector('[data-fw-retry-cats]');
+    sum.textContent = '正在读取失败台账…';
+    cats.innerHTML = '';
+    openDialog('fw-retry-dialog');
+    const data = await getInventory(assistId);
+    if (!data || !data.ok) { sum.textContent = '读取失败：' + ((data && data.reason) || ''); return; }
+    sum.textContent = '待重试 ' + data.failed + ' 条，永久拒绝 ' + data.permanent + ' 条（永久拒绝不会重试）。';
+    catChecks(cats, (data.categories || []).filter((c) => c.failed > 0));
+    if (!cats.children.length) { cats.innerHTML = '<span class="fw-muted">没有可重试的失败分类。</span>'; }
+  };
+
+  const pushDialog = document.getElementById('fw-push-dialog');
+  const showPush = async (assistId) => {
+    if (!pushDialog) { return; }
+    setAssistId(pushDialog, assistId);
+    const sum = pushDialog.querySelector('[data-fw-push-summary]');
+    sum.textContent = '正在读取回传队列…';
+    openDialog('fw-push-dialog');
+    const data = await getInventory(assistId);
+    if (!data || !data.ok) { sum.textContent = '读取失败：' + ((data && data.reason) || ''); return; }
+    const job = data.last_job || {};
+    sum.textContent = '待传 ' + (data.outbox_pending || 0) + ' 页 · 最近任务 ' + (job.status || '-')
+      + '（渲染 ' + (job.rendered || 0) + '/' + (job.total || 0) + '，失败 ' + (job.failed || 0) + '）';
+  };
+
+  const purgeDialog = document.getElementById('fw-purge-dialog');
+  const showPurge = async (assistId) => {
+    if (!purgeDialog) { return; }
+    setAssistId(purgeDialog, assistId);
+    const sum = purgeDialog.querySelector('[data-fw-purge-summary]');
+    const cats = purgeDialog.querySelector('[data-fw-purge-cats]');
+    sum.textContent = '正在读取线上清单…';
+    cats.innerHTML = '';
+    openDialog('fw-purge-dialog');
+    const data = await getInventory(assistId);
+    if (!data || !data.ok) { sum.textContent = '读取失败：' + ((data && data.reason) || ''); return; }
+    sum.textContent = '将清理所选分类的 FPC 盘叶；不选 = 清理全部 ' + data.total + ' 页。';
+    catChecks(cats, data.categories);
+  };
+
+  document.querySelectorAll('[data-fw-inventory]').forEach((b) => {
+    b.addEventListener('click', () => showInventory(Number(b.getAttribute('data-fw-inventory'))));
+  });
+  document.querySelectorAll('[data-fw-warm]').forEach((b) => {
+    b.addEventListener('click', () => showWarm(Number(b.getAttribute('data-fw-warm'))));
+  });
+  document.querySelectorAll('[data-fw-retry]').forEach((b) => {
+    b.addEventListener('click', () => showRetry(Number(b.getAttribute('data-fw-retry'))));
+  });
+  document.querySelectorAll('[data-fw-push]').forEach((b) => {
+    b.addEventListener('click', () => showPush(Number(b.getAttribute('data-fw-push'))));
+  });
+  document.querySelectorAll('[data-fw-purge]').forEach((b) => {
+    b.addEventListener('click', () => showPurge(Number(b.getAttribute('data-fw-purge'))));
+  });
+  if (invDialog) {
+    invDialog.querySelectorAll('[data-fw-inv-action]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const action = b.getAttribute('data-fw-inv-action');
+        invDialog.close();
+        if (action === 'failed') { showRetry(invAssistId); return; }
+        showWarm(invAssistId, action);
+      });
+    });
+  }
+})();
+</script>

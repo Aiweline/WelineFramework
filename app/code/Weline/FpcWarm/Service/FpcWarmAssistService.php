@@ -1,0 +1,674 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\FpcWarm\Service;
+
+use Weline\Framework\Manager\ObjectManager;
+use Weline\FpcWarm\Model\FpcWarmAssist;
+use Weline\FpcWarm\Model\FpcWarmJob;
+
+/**
+ * 「帮别人预热」：填 token → register 解析目标身份 → 生成本地烘焙 env → 立即/中断预热。
+ *
+ * 不维护绑定状态机：填了 token+地址就是能力，token 轮换即旧接入失效。
+ */
+final class FpcWarmAssistService
+{
+    private readonly string $bp;
+    private readonly FpcWarmEnvProfile $envProfile;
+
+    public function __construct(?string $bp = null, ?FpcWarmEnvProfile $envProfile = null)
+    {
+        $this->bp = $bp ?? (string)\BP;
+        $this->envProfile = $envProfile ?? new FpcWarmEnvProfile($this->bp);
+    }
+
+    /**
+     * 登记一条协助关系。
+     *
+     * @param array{website_code:string,origin:string,domains:list<string>,code_commit:string,theme_build_id:string} $identity
+     *        目标身份（线上 register 回告，或本地直连线上库时从库中解析）
+     * @param array{database:array{host:string,port:int,name:string,user:string,password:string}} $database 线上只读库
+     * @return array{ok:bool,assist_id?:int,reason?:string}
+     */
+    public function register(string $syncUrl, string $token, array $identity, array $database, string $syncHost = ''): array
+    {
+        $syncUrl = \rtrim(\trim($syncUrl), '/');
+        $websiteCode = \trim((string)($identity['website_code'] ?? ''));
+        $origin = \rtrim(\trim((string)($identity['origin'] ?? '')), '/');
+        $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
+        if ($syncUrl === '' || $token === '' || $websiteCode === '' || $host === '') {
+            return ['ok' => false, 'reason' => 'register_input_incomplete'];
+        }
+
+        // 本地烘焙环境（连线上只读库 + Host=线上域名），主 env.php 绝不写。
+        // 兼容两种入参形状：{host,port,name,user,password} 或 {database:{...}}（嵌套时自动展开）。
+        $dbConn = isset($database['database']) && \is_array($database['database'])
+            ? $database['database']
+            : $database;
+        $dbConn = [
+            'host' => (string)($dbConn['host'] ?? $dbConn['hostname'] ?? ''),
+            'port' => (int)($dbConn['port'] ?? $dbConn['hostport'] ?? 5432),
+            'name' => (string)($dbConn['name'] ?? $dbConn['database'] ?? ''),
+            'user' => (string)($dbConn['user'] ?? $dbConn['username'] ?? ''),
+            'password' => (string)($dbConn['password'] ?? ''),
+            'type' => (string)($dbConn['type'] ?? 'pgsql'),
+            'prefix' => (string)($dbConn['prefix'] ?? 'w_'),
+        ];
+        if ($dbConn['host'] === '' || $dbConn['name'] === '') {
+            return ['ok' => false, 'reason' => 'database_incomplete'];
+        }
+
+        $envOk = $this->envProfile->write($websiteCode, [
+            'host' => $host,
+            'origin' => $origin,
+            'database' => $dbConn,
+        ]);
+        if (!$envOk) {
+            return ['ok' => false, 'reason' => 'env_profile_write_failed'];
+        }
+
+        /** @var FpcWarmAssist $assist */
+        $assist = ObjectManager::getInstance(FpcWarmAssist::class);
+        $existing = $assist->reset()
+            ->where(FpcWarmAssist::schema_fields_TARGET_ORIGIN, $origin)
+            ->limit(1)
+            ->select()
+            ->fetchArray();
+
+        $now = \date('Y-m-d H:i:s');
+        if (!empty($existing[0])) {
+            $assist->reset()->load((int)$existing[0][FpcWarmAssist::schema_fields_ID]);
+        } else {
+            $assist->clearData()->setData(FpcWarmAssist::schema_fields_CREATED_AT, $now);
+        }
+        $assist->setData(FpcWarmAssist::schema_fields_TARGET_WEBSITE, $websiteCode)
+            ->setData(FpcWarmAssist::schema_fields_TARGET_ORIGIN, $origin)
+            ->setData(FpcWarmAssist::schema_fields_TARGET_DOMAINS, \json_encode(
+                \array_values((array)($identity['domains'] ?? [$host])),
+                \JSON_UNESCAPED_SLASHES
+            ))
+            ->setData(FpcWarmAssist::schema_fields_SYNC_URL, $syncUrl)
+            ->setData(FpcWarmAssist::schema_fields_TOKEN_SECRET, $this->sealToken($token))
+            ->setData(FpcWarmAssist::schema_fields_CODE_COMMIT, (string)($identity['code_commit'] ?? ''))
+            ->setData(FpcWarmAssist::schema_fields_THEME_BUILD_ID, (string)($identity['theme_build_id'] ?? ''))
+            ->setData(FpcWarmAssist::schema_fields_SSH_APP_ROOT, \rtrim((string)($identity['app_root'] ?? ''), '\\/'))
+            ->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_REGISTERED)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, $now)
+            ->save();
+
+        return ['ok' => true, 'assist_id' => (int)$assist->getId()];
+    }
+
+    /**
+     * 一键登记：只给「同步地址 + token」，身份与库配置全部由线上 register 回告获取。
+     * 协助方无需手填站点/域名/库参数——这正是 token 的用途。
+     *
+     * @return array{ok:bool,assist_id?:int,reason?:string,identity?:array<string,mixed>}
+     */
+    public function registerFromToken(string $syncUrl, string $token, string $syncHost = '', array $dbOverride = []): array
+    {
+        $syncUrl = \rtrim(\trim($syncUrl), '/');
+        $token = \trim($token);
+        if ($syncUrl === '' || $token === '') {
+            return ['ok' => false, 'reason' => 'sync_url_or_token_empty'];
+        }
+
+        $handshake = $this->handshake($syncUrl, $token, $syncHost);
+        if (empty($handshake['ok'])) {
+            return ['ok' => false, 'reason' => 'handshake_failed:' . (string)($handshake['error'] ?? '')];
+        }
+
+        $dbConfig = (array)($handshake['db_config'] ?? []);
+        if ($dbConfig === []) {
+            return ['ok' => false, 'reason' => 'handshake_missing_db_config'];
+        }
+        $database = ['database' => [
+            'host' => (string)($dbConfig['host'] ?? '127.0.0.1'),
+            'port' => (int)($dbConfig['port'] ?? 5432),
+            'name' => (string)($dbConfig['name'] ?? ''),
+            'user' => (string)($dbConfig['user'] ?? ''),
+            'password' => (string)($dbConfig['password'] ?? ''),
+            'prefix' => (string)($dbConfig['prefix'] ?? 'w_'),
+            'type' => (string)($dbConfig['type'] ?? 'pgsql'),
+        ]];
+        // 本机协助线上：允许用隧道地址/只读账号覆盖回告的库连接（如 127.0.0.1:13306 + weline_fpc_ro）。
+        foreach (['host', 'port', 'name', 'user', 'password', 'type', 'prefix'] as $field) {
+            if (!isset($dbOverride[$field]) || \trim((string)$dbOverride[$field]) === '') {
+                continue;
+            }
+            $database['database'][$field] = $field === 'port' ? (int)$dbOverride[$field] : (string)$dbOverride[$field];
+        }
+
+        $identity = [
+            'website_code' => (string)($handshake['website_code'] ?? ''),
+            'origin' => (string)($handshake['primary_origin'] ?? ''),
+            'domains' => (array)($handshake['domains'] ?? []),
+            'code_commit' => (string)($handshake['code_commit'] ?? ''),
+            'theme_build_id' => (string)($handshake['theme_build_id'] ?? ''),
+            'app_root' => (string)($handshake['app_root'] ?? ''),
+        ];
+
+        $result = $this->register($syncUrl, $token, $identity, $database);
+        // 回环 sync 时记录 Host 供后续 push 使用（存到 assist 的 target_origin 已有，无需额外）
+        if (!empty($result['ok'])) {
+            $result['identity'] = $identity;
+        }
+
+        return $result;
+    }
+
+    /**
+     * 调线上 register 端点，取回站点身份 + 完整库差异配置。
+     *
+     * @return array<string,mixed>
+     */
+    private function handshake(string $syncUrl, string $token, string $host = ''): array
+    {
+        $url = \rtrim($syncUrl, '/') . '?action=register';
+        $ch = \curl_init($url);
+        if ($ch === false) {
+            return ['ok' => false, 'error' => 'curl_init_failed'];
+        }
+        $headers = ['Authorization: Bearer ' . $token, 'Accept: application/json'];
+        // WLS attack_guard 拦默认 curl UA（server.request.attack_guard 403），显式声明调用方。
+        $headers[] = 'User-Agent: WelineFpcWarm/1.0';
+        if ($host !== '') {
+            $headers[] = 'Host: ' . $host;
+        }
+        \curl_setopt_array($ch, [
+            \CURLOPT_RETURNTRANSFER => true,
+            \CURLOPT_HTTPHEADER => $headers,
+            \CURLOPT_TIMEOUT => 30,
+            \CURLOPT_CONNECTTIMEOUT => 10,
+            \CURLOPT_SSL_VERIFYPEER => false,
+            \CURLOPT_SSL_VERIFYHOST => 0,
+        ]);
+        $resp = (string)\curl_exec($ch);
+        $status = (int)\curl_getinfo($ch, \CURLINFO_RESPONSE_CODE);
+        $err = (string)\curl_error($ch);
+        \curl_close($ch);
+        if ($resp === '' && $err !== '') {
+            return ['ok' => false, 'error' => 'curl:' . $err];
+        }
+        $json = \json_decode($resp, true);
+        if ($status < 200 || $status >= 300 || !\is_array($json)) {
+            return ['ok' => false, 'error' => 'http_' . $status];
+        }
+        if (empty($json['ok'])) {
+            return ['ok' => false, 'error' => (string)($json['error'] ?? 'register_refused')];
+        }
+
+        return $json;
+    }
+
+    /**
+     * 立即预热：解析目标 → 调用 SenderService。
+     *
+     * @return array<string,mixed>
+     */
+    public function warm(int $assistId, ?callable $onProgress = null, ?callable $shouldStop = null, array $options = []): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $origin = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN);
+        $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
+        $prevStatus = (string)$assist->getData(FpcWarmAssist::schema_fields_STATUS);
+        $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_RUNNING)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+            ->save();
+
+        // 协助期间暂停线上预热池（账本 assist_pause）；activate 成功或中断时恢复。
+        $poolGate = new FpcWarmPoolGate($this->bp);
+        $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $poolGate->pause($websiteCode, 'assist-' . $assistId . '-' . \date('YmdHis'));
+
+        $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
+        try {
+            $result = $sender->run([
+                'assist_id' => $assistId,
+                'website_code' => $websiteCode,
+                'origin' => $origin,
+                'host' => $host,
+                'limit' => (int)($options['limit'] ?? 0),
+                'concurrency' => (int)($options['concurrency'] ?? 0),
+                'timeout' => (int)($options['timeout'] ?? 0),
+                'batch' => (int)($options['batch'] ?? 0),
+                'category' => (string)($options['category'] ?? ''),
+                'categories' => (array)($options['categories'] ?? []),
+                'scope' => (string)($options['scope'] ?? ''),
+                'retry_paths' => (array)($options['retry_paths'] ?? []),
+                'fresh' => (int)($options['fresh'] ?? 0),
+                'push_only' => (int)($options['push_only'] ?? 0),
+                'missing_only' => (int)($options['missing_only'] ?? 0),
+                'dry_run' => (int)($options['dry_run'] ?? 0),
+            ], $onProgress, $shouldStop);
+        } finally {
+            // 预热完成（成功或失败）即恢复预热池：池子续跑时会跳过已标 fpc_warm 的 loc。
+            $poolGate->resume($websiteCode);
+            $this->releaseWarmHeapInHostWorker();
+        }
+
+        // 渲染完成只代表「待回传」：真正 done 要等 push+activate；失败态才置 failed。
+        $reason = (string)($result['reason'] ?? '');
+        if (!empty($result['ok'])) {
+            $nextStatus = match (true) {
+                $reason === 'render_complete_pending_push' => FpcWarmAssist::STATUS_PUSHING,
+                \in_array($reason, ['dry_run', 'nothing_missing', 'nothing_failed'], true) => $prevStatus,
+                default => FpcWarmAssist::STATUS_DONE,
+            };
+        } else {
+            $nextStatus = $reason === 'interrupted' ? FpcWarmAssist::STATUS_STOPPED : FpcWarmAssist::STATUS_FAILED;
+        }
+        $assist->setData(FpcWarmAssist::schema_fields_STATUS, $nextStatus)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))->save();
+        $this->invalidateInventory($assistId);
+
+        return $result;
+    }
+
+    /**
+     * 盘点线上增量：总页数/已预热/未预热/过期/失败（按分类）。
+     *
+     * @param list<string> $categories
+     * @return array<string,mixed>
+     */
+    public function inventory(int $assistId, array $categories = [], bool $force = false): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $cacheFile = $this->inventoryCachePath($assistId, $categories);
+        if (!$force && \is_file($cacheFile) && (\time() - (int)@\filemtime($cacheFile)) < 60) {
+            $cached = \json_decode((string)@\file_get_contents($cacheFile), true);
+            if (\is_array($cached) && !empty($cached['ok'])) {
+                return $cached;
+            }
+        }
+        $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $inventory = $sender->inventory($assist, $categories);
+        if (empty($inventory['ok'])) {
+            return $inventory;
+        }
+        $inventory['outbox_pending'] = $this->outboxPending($assistId);
+        $inventory['assist_status'] = (string)$assist->getData(FpcWarmAssist::schema_fields_STATUS);
+        $inventory['last_job'] = $this->lastJob($assistId);
+        $dir = \dirname($cacheFile);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        @\file_put_contents($cacheFile, \json_encode($inventory, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES), \LOCK_EX);
+
+        return $inventory;
+    }
+
+    /** 清掉盘点缓存（预热/回传/清理后数据已变）。 */
+    public function invalidateInventory(int $assistId): void
+    {
+        foreach ((array)\glob($this->inventoryCachePath($assistId, []) . '*') as $file) {
+            if (\is_file((string)$file)) {
+                @\unlink((string)$file);
+            }
+        }
+    }
+
+    /** @param list<string> $categories */
+    private function inventoryCachePath(int $assistId, array $categories): string
+    {
+        $suffix = $categories === [] ? '' : '-' . \substr(\sha1(\implode(',', $categories)), 0, 8);
+
+        return \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'cache'
+            . \DIRECTORY_SEPARATOR . 'fpcwarm' . \DIRECTORY_SEPARATOR . 'inventory-' . $assistId . $suffix . '.json';
+    }
+
+    /**
+     * 失败重试：台账 pending 且可重试的页，按分类选择性重烤。
+     *
+     * @param list<string> $categories
+     * @return array<string,mixed>
+     */
+    public function retryFailed(int $assistId, array $categories = []): array
+    {
+        return $this->warm($assistId, null, null, [
+            'scope' => 'failed',
+            'categories' => $categories,
+        ]);
+    }
+
+    /**
+     * 预热是单个 HTTP 请求内的重任务：整站 loc 清单（十万级）常驻数组 + 渲染 HTML 流，
+     * 实测 Worker 峰值可达 memory_limit 的近九成（完整 READY 预热约 900MB）。
+     * Worker 是常驻进程，请求结束不会把 Zend 竞技场页归还给系统；不主动退役时，
+     * 该进程会长期停在「准入拒绝带」里对新请求回 503，直到内存 tick 把它推过 drain 带。
+     *
+     * 这里在预热收尾（成功/失败/中断都走 finally）显式申请 planned recycle：
+     * 响应照常回给后台页，共享监听由 Master 新优先接管，峰值堆随旧进程消亡。
+     * CLI 预热（非持久运行时）不做任何事；Server 模块未加载时静默跳过。
+     */
+    private function releaseWarmHeapInHostWorker(): void
+    {
+        try {
+            if (!\class_exists(\Weline\Framework\Runtime\Runtime::class)
+                || !\Weline\Framework\Runtime\Runtime::isPersistent()
+            ) {
+                return;
+            }
+            if (!\class_exists(\Weline\Server\Service\WorkerResponseMemoryGuard::class)) {
+                return;
+            }
+            // memory_pressure_ 前缀 = 内存类退役族：Master 走「新优先」planned recycle，
+            // 不会立即掐断在途兄弟请求。
+            \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
+                'memory_pressure_warm_release'
+            );
+        } catch (\Throwable) {
+            // 退役申请只是资源回收，绝不能影响预热结果。
+        }
+    }
+
+    /** 持续回传 outbox 并在完成后激活线上（传一批清一批）。 */
+    public function push(int $assistId, array $options = []): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $origin = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN);
+        $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
+        $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $prevStatus = (string)$assist->getData(FpcWarmAssist::schema_fields_STATUS);
+        $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_PUSHING)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+            ->save();
+        $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $res = $sender->drainOutboxAndActivate(
+            $assist,
+            $websiteCode,
+            $origin,
+            $host,
+            $options['should_stop'] ?? null,
+            null,
+            (int)($options['throttle'] ?? 0),
+            (bool)($options['wait_for_renderer'] ?? false)
+        );
+        if (!empty($res['ok'])) {
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_DONE)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+        } elseif (($res['reason'] ?? '') !== 'nothing_to_push') {
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+        } else {
+            // 没有待传页：恢复原状态，不把正常登记误标成失败。
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, $prevStatus)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+        }
+        $this->invalidateInventory($assistId);
+
+        return $res;
+    }
+
+    /** 按分类清理线上 FPC/CDN（触发线上 purge 端点）。 */
+    public function purge(int $assistId, array $options = []): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $categories = (array)($options['categories'] ?? []);
+        if ($categories === [] && (string)($options['category'] ?? '') !== '') {
+            $categories = [(string)$options['category']];
+        }
+        $cdn = !isset($options['cdn']) || (bool)$options['cdn'];
+        $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $result = $sender->remotePurge($assist, $categories, $cdn);
+        $this->invalidateInventory($assistId);
+
+        return $result;
+    }
+
+    /** 回传队列里还没传出去的页数（队列行传完即删）。 */
+    public function outboxPending(int $assistId): int
+    {
+        if ($assistId <= 0) {
+            return 0;
+        }
+        try {
+            /** @var \Weline\FpcWarm\Model\FpcWarmOutbox $outbox */
+            $outbox = ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmOutbox::class);
+            $rows = $outbox->reset()
+                ->where(\Weline\FpcWarm\Model\FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+                ->where(\Weline\FpcWarm\Model\FpcWarmOutbox::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmOutbox::STATUS_PENDING)
+                ->select()
+                ->fetchArray();
+
+            return \count((array)$rows);
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /** @return array<string,mixed>|null */
+    public function lastJob(int $assistId): ?array
+    {
+        if ($assistId <= 0) {
+            return null;
+        }
+        try {
+            /** @var FpcWarmJob $job */
+            $job = ObjectManager::getInstance(FpcWarmJob::class);
+            $rows = $job->reset()
+                ->where(FpcWarmJob::schema_fields_ASSIST_ID, $assistId)
+                ->order(FpcWarmJob::schema_fields_ID, 'DESC')
+                ->limit(1)
+                ->select()
+                ->fetchArray();
+        } catch (\Throwable) {
+            return null;
+        }
+        if (empty($rows[0])) {
+            return null;
+        }
+        $r = $rows[0];
+
+        return [
+            'job_id' => (int)($r[FpcWarmJob::schema_fields_ID] ?? 0),
+            'deploy_id' => (string)($r[FpcWarmJob::schema_fields_DEPLOY_ID] ?? ''),
+            'status' => (string)($r[FpcWarmJob::schema_fields_STATUS] ?? ''),
+            'total' => (int)($r[FpcWarmJob::schema_fields_TOTAL] ?? 0),
+            'rendered' => (int)($r[FpcWarmJob::schema_fields_RENDERED] ?? 0),
+            'pushed' => (int)($r[FpcWarmJob::schema_fields_PUSHED] ?? 0),
+            'failed' => (int)($r[FpcWarmJob::schema_fields_FAILED] ?? 0),
+            'created_at' => (string)($r[FpcWarmJob::schema_fields_CREATED_AT] ?? ''),
+        ];
+    }
+
+    /** 每个 assist 的待重试失败数（列表页展示/按钮可见性用）。 */
+    public function failurePendingCount(int $assistId): int
+    {
+        if ($assistId <= 0) {
+            return 0;
+        }
+        try {
+            /** @var \Weline\FpcWarm\Model\FpcWarmFailure $model */
+            $model = ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmFailure::class);
+            $rows = $model->reset()
+                ->where(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_ASSIST_ID, $assistId)
+                ->where(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmFailure::STATUS_PENDING)
+                ->select()
+                ->fetchArray();
+
+            return \count((array)$rows);
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /**
+     * 只握手不登记：用地址+token 拉取线上站点身份（与支持的模式）供确认弹窗使用。
+     *
+     * @return array{ok:bool,reason?:string,identity?:array<string,mixed>,modes?:list<string>}
+     */
+    public function preview(string $syncUrl, string $token, string $syncHost = ''): array
+    {
+        $syncUrl = \rtrim(\trim($syncUrl), '/');
+        $token = \trim($token);
+        if ($syncUrl === '' || $token === '') {
+            return ['ok' => false, 'reason' => 'sync_url_or_token_empty'];
+        }
+        $handshake = $this->handshake($syncUrl, $token, $syncHost);
+        if (empty($handshake['ok'])) {
+            return ['ok' => false, 'reason' => 'handshake_failed:' . (string)($handshake['error'] ?? '')];
+        }
+
+        return [
+            'ok' => true,
+            'identity' => [
+                'website_code' => (string)($handshake['website_code'] ?? ''),
+                'origin' => (string)($handshake['primary_origin'] ?? ''),
+                'domains' => \array_values((array)($handshake['domains'] ?? [])),
+                'code_commit' => (string)($handshake['code_commit'] ?? ''),
+                'theme_build_id' => (string)($handshake['theme_build_id'] ?? ''),
+            ],
+            'modes' => \array_values((array)($handshake['modes'] ?? ['online'])),
+        ];
+    }
+
+    /**
+     * 登记后按用户在确认弹窗里的选择落库（域名集合 + 模式）。
+     *
+     * @param list<string> $domains
+     */
+    public function applySelection(int $assistId, array $domains, string $mode, ?string $sshTarget = null): bool
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return false;
+        }
+        $domains = \array_values(\array_filter(\array_unique(\array_map(
+            static fn ($d): string => \strtolower(\trim((string)$d)),
+            $domains
+        )), static fn (string $d): bool => $d !== ''));
+        if ($domains !== []) {
+            $assist->setData(FpcWarmAssist::schema_fields_TARGET_DOMAINS, \json_encode($domains, \JSON_UNESCAPED_SLASHES));
+        }
+        if ($mode !== '') {
+            $assist->setData(FpcWarmAssist::schema_fields_MODE, $mode);
+        }
+        if ($sshTarget !== null) {
+            // null=不动；''=清空（切回纯 online）；非空=设置 ssh 通道目标
+            $sshTarget = \trim($sshTarget);
+            if ($sshTarget === '' || \preg_match('/^[A-Za-z0-9._@-]{1,120}$/', $sshTarget) === 1) {
+                $assist->setData(FpcWarmAssist::schema_fields_SSH_TARGET, $sshTarget);
+            }
+        }
+        $assist->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))->save();
+
+        return true;
+    }
+
+    public function stop(int $assistId): bool    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return false;
+        }
+        $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_STOPPED)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+            ->save();
+        // 任务级中断：当前 running 的 job 置 stopped（进程池由 shouldStop 回调感知）
+        /** @var FpcWarmJob $job */
+        $job = ObjectManager::getInstance(FpcWarmJob::class);
+        $rows = $job->reset()
+            ->where(FpcWarmJob::schema_fields_ASSIST_ID, $assistId)
+            ->where(FpcWarmJob::schema_fields_STATUS, FpcWarmJob::STATUS_RENDERING)
+            ->select()
+            ->fetchArray();
+        foreach ($rows as $r) {
+            $job->reset()->load((int)$r[FpcWarmJob::schema_fields_ID])
+                ->setData(FpcWarmJob::schema_fields_STATUS, FpcWarmJob::STATUS_STOPPED)
+                ->save();
+        }
+        (new FpcWarmPoolGate($this->bp))->resume(
+            (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE)
+        );
+        $this->invalidateInventory($assistId);
+
+        return true;
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function listAll(int $limit = 100): array
+    {
+        /** @var FpcWarmAssist $assist */
+        $assist = ObjectManager::getInstance(FpcWarmAssist::class);
+        $rows = $assist->reset()->order(FpcWarmAssist::schema_fields_ID, 'DESC')->limit($limit)->select()->fetchArray();
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'assist_id' => (int)($r[FpcWarmAssist::schema_fields_ID] ?? 0),
+                'target_website' => (string)($r[FpcWarmAssist::schema_fields_TARGET_WEBSITE] ?? ''),
+                'target_origin' => (string)($r[FpcWarmAssist::schema_fields_TARGET_ORIGIN] ?? ''),
+                'target_domains' => \json_decode((string)($r[FpcWarmAssist::schema_fields_TARGET_DOMAINS] ?? '[]'), true) ?: [],
+                'sync_url' => (string)($r[FpcWarmAssist::schema_fields_SYNC_URL] ?? ''),
+                'code_commit' => (string)($r[FpcWarmAssist::schema_fields_CODE_COMMIT] ?? ''),
+                'theme_build_id' => (string)($r[FpcWarmAssist::schema_fields_THEME_BUILD_ID] ?? ''),
+                'status' => (string)($r[FpcWarmAssist::schema_fields_STATUS] ?? ''),
+                'mode' => (string)($r[FpcWarmAssist::schema_fields_MODE] ?? 'online'),
+                'ssh_target' => (string)($r[FpcWarmAssist::schema_fields_SSH_TARGET] ?? ''),
+                'ssh_app_root' => (string)($r[FpcWarmAssist::schema_fields_SSH_APP_ROOT] ?? ''),
+                'updated_at' => (string)($r[FpcWarmAssist::schema_fields_UPDATED_AT] ?? ''),
+            ];
+        }
+
+        return $out;
+    }
+
+    private function load(int $assistId): FpcWarmAssist
+    {
+        /** @var FpcWarmAssist $assist */
+        $assist = ObjectManager::getInstance(FpcWarmAssist::class);
+        $assist->reset()->load($assistId);
+
+        return $assist;
+    }
+
+    /**
+     * token 本地保存：不落明文。用 var/fpc-warm/.key 做密钥流（HKDF 派生）异或后 base64，
+     * 无需 IV/补位，seal/unseal 严格对称；本地 .key 0600 且不随包外传。
+     */
+    private function sealToken(string $token): string
+    {
+        $key = $this->localKey();
+        $stream = \hash_hkdf('sha256', $key, \strlen($token), 'fpcwarm-token-v1');
+        $xored = $token ^ \substr($stream, 0, \strlen($token));
+
+        return 'sealed:' . \base64_encode($xored);
+    }
+
+    private function localKey(): string
+    {
+        $path = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm'
+            . \DIRECTORY_SEPARATOR . '.key';
+        if (\is_file($path)) {
+            $raw = (string)@\file_get_contents($path);
+            if (\strlen($raw) >= 32) {
+                return \substr($raw, 0, 32);
+            }
+        }
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0700, true);
+        }
+        $key = \bin2hex(\random_bytes(32));
+        @\file_put_contents($path, $key, \LOCK_EX);
+        @\chmod($path, 0600);
+
+        return \substr($key, 0, 32);
+    }
+}

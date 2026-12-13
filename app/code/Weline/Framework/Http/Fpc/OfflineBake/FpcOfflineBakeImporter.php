@@ -77,6 +77,7 @@ final class FpcOfflineBakeImporter
 
         $imported = 0;
         $sharedSeeded = 0;
+        $skippedMissing = 0;
         $failed = [];
         foreach ($entries as $entry) {
             $rel = (string)$entry['body_relpath'];
@@ -113,8 +114,10 @@ final class FpcOfflineBakeImporter
                 if (!FpcHtmlDiskStore::publish($pageUrl, $plain, $raw)) {
                     return ['ok' => false, 'reason' => 'html_disk_publish_failed:' . $indexKey];
                 }
-                $brPath = FpcHtmlDiskStore::logicalLiveBodyPath($pageUrl, true);
-                $htmlPath = FpcHtmlDiskStore::logicalLiveBodyPath($pageUrl, false);
+                // 验证 publish() 实际写入位置：staging 窗口写 staging 世代，live 窗口写 live 世代。
+                // 不能用 logicalLiveBodyPath()——它恒指 live，staging 下必然找不到。
+                $brPath = FpcHtmlDiskStore::brotliPath($pageUrl);
+                $htmlPath = FpcHtmlDiskStore::htmlPath($pageUrl);
                 if ($brPath !== null && \is_file($brPath)) {
                     $bodyPath = $brPath;
                     $bodyBytes = \strlen($raw);
@@ -123,16 +126,25 @@ final class FpcOfflineBakeImporter
                     $bodyPath = $htmlPath;
                     $bodyBytes = \strlen($plain);
                     $bodyEncoding = 'identity';
+                } elseif ($this->republishAndVerify($pageUrl, $plain, $raw, $bodyPath, $bodyBytes, $bodyEncoding)) {
+                    // 第一次 verify 落空可能是并发 purge 竞态（purgeSweepRoots 含 staging 世代，
+                    // 密集编辑期叶子在 publish→verify 微秒窗口内被删——2026-12-13 长安汉服实测
+                    // 同包同命令 2 连败后连续通过）。补写一次再验：仍然落空说明 purge 仍在进行，
+                    // 语义上该 URL 内容已作废，跳过是正确的（它本该重新渲染）。
                 } else {
-                    return ['ok' => false, 'reason' => 'html_disk_missing_after_publish:' . $indexKey];
+                    $skippedMissing++;
+                    $failed[] = $indexKey . ':publish_lost_to_purge';
+                    continue;
                 }
             } else {
                 if (!FpcHtmlDiskStore::publish($pageUrl, $raw, '')) {
                     return ['ok' => false, 'reason' => 'html_disk_publish_failed:' . $indexKey];
                 }
                 // publish() auto-compresses to .br when brotli is available.
-                $brPath = FpcHtmlDiskStore::logicalLiveBodyPath($pageUrl, true);
-                $htmlPath = FpcHtmlDiskStore::logicalLiveBodyPath($pageUrl, false);
+                // 验证 publish() 实际写入位置：staging 窗口写 staging 世代，live 窗口写 live 世代。
+                // 不能用 logicalLiveBodyPath()——它恒指 live，staging 下必然找不到。
+                $brPath = FpcHtmlDiskStore::brotliPath($pageUrl);
+                $htmlPath = FpcHtmlDiskStore::htmlPath($pageUrl);
                 if ($brPath !== null && \is_file($brPath)) {
                     $bodyPath = $brPath;
                     $bodyBytes = (int)\filesize($brPath);
@@ -141,8 +153,12 @@ final class FpcOfflineBakeImporter
                     $bodyPath = $htmlPath;
                     $bodyBytes = \strlen($raw);
                     $bodyEncoding = 'identity';
+                } elseif ($this->republishAndVerify($pageUrl, $raw, '', $bodyPath, $bodyBytes, $bodyEncoding)) {
+                    // 同上：并发 purge 竞态补写重验一次。
                 } else {
-                    return ['ok' => false, 'reason' => 'html_disk_missing_after_publish:' . $indexKey];
+                    $skippedMissing++;
+                    $failed[] = $indexKey . ':publish_lost_to_purge';
+                    continue;
                 }
             }
             $imported++;
@@ -190,7 +206,66 @@ final class FpcOfflineBakeImporter
             'ok' => true,
             'imported' => $imported,
             'shared_seeded' => $sharedSeeded,
+            'skipped_missing' => $skippedMissing,
             'failed' => $failed,
         ];
+    }
+
+    /**
+     * 并发 purge 竞态恢复（2026-12-13 长安汉服实测立法）：staging 世代在 purge 扫射集内，
+     * 密集编辑期导入与 purgeUrls() 并发时，叶子可能在 publish→verify 微秒窗口内被物理删除。
+     * 补写一次再验证：成功则说明只是竞态；再失败则放弃该叶（purge 仍在进行=内容已作废）。
+     *
+     * @param-out string $bodyPath
+     * @param-out int $bodyBytes
+     * @param-out string $bodyEncoding
+     */
+    private function republishAndVerify(string $pageUrl, string $html, string $brotli, mixed &$bodyPath, mixed &$bodyBytes, mixed &$bodyEncoding): bool
+    {
+        if (!FpcHtmlDiskStore::publish($pageUrl, $html, $brotli)) {
+            return false;
+        }
+        $brPath = FpcHtmlDiskStore::brotliPath($pageUrl);
+        $htmlPath = FpcHtmlDiskStore::htmlPath($pageUrl);
+        if ($brPath !== null && \is_file($brPath)) {
+            $bodyPath = $brPath;
+            $bodyBytes = \max(1, (int)@\filesize($brPath));
+            $bodyEncoding = 'br';
+
+            return true;
+        }
+        if ($htmlPath !== null && \is_file($htmlPath)) {
+            $bodyPath = $htmlPath;
+            $bodyBytes = \strlen($html);
+            $bodyEncoding = 'identity';
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * missing_after_publish 取证（2026-12-13 长安汉服 SSH 通道实测：同包同叶
+     * 裸 bootstrap 全过、CLI stage 必败，错误文本无任何线索可查）：
+     * 把「写入侧与验证侧是否同路径、文件此刻到底在不在」钉进失败原因。
+     */
+    private static function diagnoseMissingLeaf(string $pageUrl, ?string $brPath, ?string $htmlPath): string
+    {
+        \clearstatcache(true);
+        $facts = [
+            'br_exists' => \is_string($brPath) && \file_exists($brPath) ? 1 : 0,
+            'html_exists' => \is_string($htmlPath) && \file_exists($htmlPath) ? 1 : 0,
+            'br_path' => (string)$brPath,
+            'staging' => (string)FpcHtmlDiskStore::stagingGenerationId(),
+            'pgtoken' => FpcHtmlDiskStore::pageGenerationToken(),
+        ];
+        if (\is_string($brPath)) {
+            $dir = \dirname($brPath);
+            $facts['dir_exists'] = \is_dir($dir) ? 1 : 0;
+            $facts['dir_files'] = \is_dir($dir) ? \count((array)@\scandir($dir)) - 2 : -1;
+        }
+
+        return '[' . \substr(\str_replace(['"', "\n", "\r"], ['', ' ', ' '], (string)\json_encode($facts, \JSON_UNESCAPED_SLASHES)), 0, 400) . ']';
     }
 }

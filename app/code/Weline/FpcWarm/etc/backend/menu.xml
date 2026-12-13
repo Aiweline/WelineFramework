@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<menus xmlns:xs="http://www.w3.org/2001/XMLSchema-instance"
+       xs:noNamespaceSchemaLocation="urn:weline:module:Weline_Backend::etc/xsd/menu.xsd">
+    <menu source="Weline_FpcWarm::fpc_warm"
+          name="fpc_warm"
+          title="FPC 协助预热"
+          action="fpcwarm/backend/fpcwarm"
+          parent="Weline_Backend::system_maintenance"
+          icon="fire"
+          order="72"/>
+</menus>

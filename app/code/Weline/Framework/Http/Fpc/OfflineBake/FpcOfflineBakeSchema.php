@@ -32,6 +32,14 @@ final class FpcOfflineBakeSchema
         if ($origin === '') {
             $errors[] = 'primary_origin_invalid';
         }
+        // 协助预热（warm_mode=assist）必须钉住线上代码版本与主题构建，activate 时逐项断言。
+        if (($manifest['warm_mode'] ?? '') === 'assist') {
+            foreach (['deploy_id', 'code_commit', 'theme_build_id'] as $required) {
+                if (\trim((string)($manifest[$required] ?? '')) === '') {
+                    $errors[] = $required . '_missing';
+                }
+            }
+        }
 
         return $errors;
     }
@@ -70,6 +78,14 @@ final class FpcOfflineBakeSchema
         $currency = \trim((string)($entry['currency'] ?? ''));
         if ($lang === '' || $currency === '') {
             $errors[] = 'lang_currency_missing';
+        }
+        // 协助预热按 sha 去重与断点续传：sha256 与字节数必须齐全且格式正确。
+        $sha = \strtolower(\trim((string)($entry['content_sha256'] ?? '')));
+        if (\preg_match('/^[0-9a-f]{64}$/', $sha) !== 1) {
+            $errors[] = 'content_sha256_invalid';
+        }
+        if (!isset($entry['bytes']) || (int)$entry['bytes'] <= 0) {
+            $errors[] = 'bytes_invalid';
         }
 
         return $errors;
