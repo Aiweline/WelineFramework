@@ -381,6 +381,35 @@
           if (!eligible) {
             return false;
           }
+          // 经典 CardFields 必须显式 render 三个字段 iframe，否则容器为空、
+          // submit() 无卡信息可提交（D11：此前只建实例从不挂载，卡字段面板永远空白）。
+          try {
+            var fieldMounts = [
+              ['NumberField', 'number'],
+              ['ExpiryField', 'expiry'],
+              ['CVVField', 'cvv']
+            ];
+            var mountedCount = 0;
+            for (var fi = 0; fi < fieldMounts.length; fi++) {
+              var factoryName = fieldMounts[fi][0];
+              var slotKey = fieldMounts[fi][1];
+              if (typeof cfInstance[factoryName] !== 'function') {
+                continue;
+              }
+              var slot = container.querySelector('[data-card-field="' + slotKey + '"]');
+              if (!slot) {
+                continue;
+              }
+              slot.innerHTML = '';
+              cfInstance[factoryName]().render(slot);
+              mountedCount++;
+            }
+            if (mountedCount === 0) {
+              return false;
+            }
+          } catch (eRender) {
+            return false;
+          }
           state.sdk = paypal;
           state.cardSession = cfInstance;
           state.mounted = true;
