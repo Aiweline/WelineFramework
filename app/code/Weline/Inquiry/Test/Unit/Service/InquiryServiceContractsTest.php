@@ -175,7 +175,7 @@ private function assert_InquirySubmissionCaptchaGuard_testRendererInjectsLazyCap
     self::assertStringContainsString('LazyCaptchaClientRuntime::resolveScriptUrl', $src);
     self::assertStringContainsString('Weline.load(moduleName,modulePath||null)', $src);
     self::assertStringContainsString('data-weline-captcha-lazy', $src);
-    self::assertStringContainsString('data-prefer","local_image', $src);
+    self::assertStringNotContainsString('data-prefer","local_image', $src); // 2026-12-13: 询盘挑战强制降级已移除，路由器动态判定
     self::assertStringContainsString('captchaPayload(dataForm)', $src);
     self::assertStringContainsString('inquiry.submit', $src);
 }

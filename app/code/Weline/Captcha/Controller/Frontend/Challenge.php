@@ -35,12 +35,9 @@ class Challenge extends FrontendController
         if ($prefer !== 'local_image') {
             $prefer = '';
         }
-        // Contact/inquiry submissions must never advertise host-bound Google Enterprise
-        // while this site has no Google allowed-domain allowlist. This endpoint can
-        // switch directly; otherwise a stale cached Google challenge remains.
-        if ($intent === 'inquiry.submit' && $prefer === '') {
-            $prefer = 'local_image';
-        }
+        // 2026-12-13: 询盘强制 local_image 的历史降级已移除。域名白名单缺失时路由器
+        // （CaptchaProviderRouter::resolve/googleHostAllowed）本来就回落 local_image，
+        // 硬编码强制反而让已正确配置 Google Enterprise 的站点永远吃不到评分验证。
 
         /** @var CaptchaManagerInterface $captcha */
         $captcha = ObjectManager::getInstance(CaptchaManagerInterface::class);

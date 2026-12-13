@@ -262,9 +262,8 @@ function addCaptchaHost(form){
   host.setAttribute("data-form-id",form.id||((c.id||"inquiry")+"-form"));
   host.setAttribute("data-intent",c.captchaIntent||"inquiry.submit");
   host.setAttribute("data-captcha-mode","lazy");
-  // Host-bound Google Enterprise is only usable if the key allowlist authorizes
-  // this host. Until that is configured, inquiry contact stays on local image CAPTCHA.
-  host.setAttribute("data-prefer","local_image");
+  // 2026-12-13: 不再硬编码 data-prefer=local_image。域名白名单未配置时服务端路由器
+  // 自行回落 local_image；已正确配置 Google Enterprise 的站点应拿到评分验证挑战。
   form.appendChild(host);
   return host;
 }
