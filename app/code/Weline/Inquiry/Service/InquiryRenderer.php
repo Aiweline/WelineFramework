@@ -326,6 +326,25 @@ function render(data){
   form.addEventListener("submit",function(e){
     e.preventDefault();
     if(c.captchaEnabled&&form.dataset.welineCaptchaPending==="1")return;
+    // 2026-12-13 D9 fix: XHR submissions never pass through Weline.Form's native-submit
+    // pipeline, so nothing dispatched weline:form:prepare-submit and remote captcha
+    // providers (google_enterprise/tencent) never got a chance to mint their token —
+    // every inquiry XHR went out with an empty captcha_response and failed server-side
+    // with google_empty_token. Mirror customer-service.js ensureRemoteBindCaptchaToken:
+    // dispatch prepare-submit ourselves; when a provider intercepts (sets pending and
+    // preventDefaults), it will mint the token async and re-requestSubmit the form.
+    if(c.captchaEnabled){
+      var providerNode=form.querySelector("[data-weline-captcha-provider]");
+      var provider=providerNode?String(providerNode.getAttribute("data-weline-captcha-provider")||""):"";
+      var tokenInput=providerNode?providerNode.querySelector("[name=captcha_response]"):null;
+      var hasToken=!!(tokenInput&&String(tokenInput.value||"").trim());
+      var needsRemoteMint=(provider==="google_enterprise"||provider==="tencent_captcha")&&!hasToken;
+      if(needsRemoteMint){
+        var prepare=new CustomEvent("weline:form:prepare-submit",{bubbles:true,cancelable:true,detail:{form:form,intent:form.getAttribute("data-weline-form-intent")||c.captchaIntent||"inquiry.submit"}});
+        form.dispatchEvent(prepare);
+        if(form.dataset.welineCaptchaPending==="1"){return;}
+      }
+    }
     var countryWraps=form.querySelectorAll('[data-inquiry-country-required="1"]');
     for(var i=0;i<countryWraps.length;i++){
       var hidden=countryWraps[i].querySelector('input[name="values[country]"]')||countryWraps[i].querySelector('input[name^="values["]');
