@@ -3971,7 +3971,7 @@ class ServiceOrchestrator
             }
             $defaultBaseTimeoutSec = \PHP_OS_FAMILY === 'Windows'
                 ? ($windowsUncProject ? 150.0 : 90.0)
-                : 30.0;
+                : $this->posixStartupBaseTimeoutSec();
             $timeoutSec = $defaultBaseTimeoutSec
                 + \max(0, $workerCount - 1) * 4.0
                 + ($dispatcherEnabled ? 8.0 : 0.0)
@@ -3992,6 +3992,52 @@ class ServiceOrchestrator
             . \number_format($this->startupMaxDuration, 1, '.', '')
             . 's'
         );
+    }
+
+    /**
+     * POSIX 启动确认基线按 CPU 核心数分层。
+     *
+     * worker 冷启动是全量框架 bootstrap（127 模块 opcache 冷编译），耗时与核心数
+     * 近似反比：fcdc 2 核 VPS 实测单 worker READY 11-27s，两 worker 并发互挤后
+     * 30s 基线 + 4s 尾差 = 34s 直接整代被杀（specpartssupply 2026-12-15 连续两代
+     * 灭门定罪）。8 核以上开发机 10s 内 READY，基线 30s 无压力。超时偏大的代价
+     * 仅是卡死实例晚几秒被杀，远小于误杀健康一代。显式配置 startup_timeout_sec
+     * 的部署不受影响（本函数只在无配置路径调用）。
+     */
+    protected function posixStartupBaseTimeoutSec(): float
+    {
+        $cores = $this->detectCpuCoreCount();
+        if ($cores <= 2) {
+            return 60.0;
+        }
+        if ($cores <= 4) {
+            return 45.0;
+        }
+
+        return 30.0;
+    }
+
+    /**
+     * 与 LoadTargetConcurrencyController::cpuCount 同源的轻量探针；
+     * 独立实现避免跨模块耦合（orchestrator 启动期 FPC bake 组件未必可用）。
+     */
+    protected function detectCpuCoreCount(): int
+    {
+        $n = 0;
+        if (\is_readable('/proc/cpuinfo')) {
+            $raw = @\file_get_contents('/proc/cpuinfo');
+            if (\is_string($raw) && $raw !== '') {
+                $n = \substr_count($raw, 'processor');
+            }
+        }
+        if ($n <= 0 && \function_exists('shell_exec')) {
+            $out = @\shell_exec('sysctl -n hw.ncpu 2>/dev/null');
+            if (\is_string($out) && \ctype_digit(\trim($out))) {
+                $n = (int)\trim($out);
+            }
+        }
+
+        return \max(1, $n);
     }
 
     /**
