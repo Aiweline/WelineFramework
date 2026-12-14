@@ -423,6 +423,42 @@ class DetectWebsite implements
         }
     }
 
+    /**
+     * Whether the given port fragment (":21520" or "") is this worker's internal
+     * listen socket. WLS does not export WLS_PORT into worker environments, so
+     * fall back to SERVER_PORT — in the worker runtime both describe the same H1
+     * upstream socket, never the public edge port.
+     */
+    private function isWorkerListenPort(string $requestPort): bool
+    {
+        $port = trim($requestPort, ':');
+        if ($port === '' || !ctype_digit($port) || $port === '80' || $port === '443') {
+            return false;
+        }
+        $candidates = array_filter([
+            (string)(getenv('WLS_PORT') ?: ''),
+            (string)($_SERVER['WLS_PORT'] ?? ''),
+            (string)(w_env('server.server_port', '') ?: ($_SERVER['SERVER_PORT'] ?? '')),
+        ]);
+        // WLS worker H1 upstream sockets: even when the environment carries no
+        // listen-port hint (CLI hydration, warmup fibers, stale fiber context),
+        // the 21500-21699 worker listen band is never a public storefront port.
+        // A public site on such a port would be unreachable by design in WLS
+        // production topologies (dispatcher forwards to these sockets internally).
+        if (((int)$port >= 21500 && (int)$port <= 21699)
+            || ((int)$port >= 9000 && (int)$port <= 9999)) {
+            return true;
+        }
+
+        return in_array($port, $candidates, true);
+    }
+
+    private function isLoopbackHost(string $host): bool
+    {
+        $host = \strtolower(\trim($host));
+        return $host === 'localhost' || $host === '127.0.0.1' || $host === '::1';
+    }
+
     private function isHostMatch(string $host1, string $host2): bool
     {
         if ($host1 === $host2) {
@@ -560,7 +596,20 @@ class DetectWebsite implements
                 $bestHostExact = $hostExact;
                 $ambiguous = false;
                 $matchedSite = $siteData;
-                $matchedSite['url'] = $requestScheme . '://' . $requestHost . $requestPort . ($sitePath === '/' ? '' : $sitePath);
+                // Canonical-first: the configured row URL that the request matched
+                // IS the public base — keep it verbatim. Request-aware rewrite is
+                // only valid for hosts that legitimately differ from the configured
+                // host (www↔bare normalization is handled by matching, not rewrite):
+                // internal H1 upstream hits arrive on plain http with a worker
+                // listen port or no port, and rewriting with that origin poisons
+                // WebsiteData's cross-worker shared snapshot — canonical/sitemap/
+                // robots renders then leak wrong scheme/port into FPC leaves.
+                $configuredHost = \strtolower((string)(\parse_url((string)($siteData['url'] ?? ''), PHP_URL_HOST) ?: ''));
+                $rewriteAllowed = !$this->isWorkerListenPort($requestPort)
+                    && ($configuredHost === '' || $this->isLoopbackHost($configuredHost));
+                if ($rewriteAllowed) {
+                    $matchedSite['url'] = $requestScheme . '://' . $requestHost . $requestPort . ($sitePath === '/' ? '' : $sitePath);
+                }
                 continue;
             }
 
@@ -797,13 +846,36 @@ class DetectWebsite implements
             return null;
         }
 
-        $matchedBaseUrl = $requestScheme . '://' . $hostNorm . $requestPort;
         $matchedSubPath = (string)($chosen['sub_path'] ?? '');
-        if ($matchedSubPath !== '' && $matchedSubPath !== '/') {
-            $matchedBaseUrl .= $matchedSubPath;
+        $data = $websiteRowsById[$websiteId];
+        // The configured website row URL is the canonical public base for every
+        // host it owns. The request wire origin is NOT authoritative: internal
+        // H1 upstream hits (nginx/dispatcher → 127.0.0.1:WLS_PORT) arrive with
+        // plain http and either a listen port or no port at all; baking that
+        // into the matched row poisons WebsiteData's cross-worker shared
+        // snapshot, and canonical/sitemap/robots renders leak wrong scheme/port
+        // into FPC leaves served to crawlers. Fall back to the request origin
+        // only when the row carries no usable configured URL.
+        $configuredUrl = rtrim(trim((string)($data['url'] ?? '')), '/');
+        $configuredParts = $configuredUrl !== '' ? \parse_url($configuredUrl) : [];
+        $configuredHost = \is_array($configuredParts) ? \strtolower((string)($configuredParts['host'] ?? '')) : '';
+        $configuredPathPart = \is_array($configuredParts) ? trim((string)($configuredParts['path'] ?? ''), '/') : '';
+        $useConfigured = $configuredUrl !== ''
+            && $configuredHost !== ''
+            && $this->isHostMatch($hostNorm, $configuredHost)
+            && !$this->isLoopbackHost($configuredHost);
+        if ($useConfigured) {
+            $matchedBaseUrl = $configuredUrl;
+            if ($matchedSubPath !== '' && $matchedSubPath !== '/' && $configuredPathPart === '') {
+                $matchedBaseUrl .= $matchedSubPath;
+            }
+        } else {
+            $matchedBaseUrl = $requestScheme . '://' . $hostNorm . $requestPort;
+            if ($matchedSubPath !== '' && $matchedSubPath !== '/') {
+                $matchedBaseUrl .= $matchedSubPath;
+            }
         }
 
-        $data = $websiteRowsById[$websiteId];
         $data['url'] = $matchedBaseUrl;
         $data[self::MATCH_META_KEY] = [
             'host_exact' => (bool)($chosen['host_exact'] ?? false),
@@ -1199,12 +1271,30 @@ class DetectWebsite implements
                 continue;
             }
 
-            $matchedBaseUrl = $requestScheme . '://' . $hostNorm . $requestPort;
-            if ($chosenPath !== '/') {
-                $matchedBaseUrl .= $chosenPath;
+            $data = $website->getData();
+            // Same canonical-first rule as findSiteByWebsiteDomain rows path:
+            // the configured row URL is the public base; the request wire origin
+            // (internal upstream http / listen port) is never authoritative.
+            $configuredUrl = rtrim(trim((string)($data['url'] ?? '')), '/');
+            $configuredParts = $configuredUrl !== '' ? \parse_url($configuredUrl) : [];
+            $configuredHost = \is_array($configuredParts) ? \strtolower((string)($configuredParts['host'] ?? '')) : '';
+            $configuredPathPart = \is_array($configuredParts) ? trim((string)($configuredParts['path'] ?? ''), '/') : '';
+            $useConfigured = $configuredUrl !== ''
+                && $configuredHost !== ''
+                && $this->isHostMatch($hostNorm, $configuredHost)
+                && !$this->isLoopbackHost($configuredHost);
+            if ($useConfigured) {
+                $matchedBaseUrl = $configuredUrl;
+                if ($chosenPath !== '/' && $configuredPathPart === '') {
+                    $matchedBaseUrl .= $chosenPath;
+                }
+            } else {
+                $matchedBaseUrl = $requestScheme . '://' . $hostNorm . $requestPort;
+                if ($chosenPath !== '/') {
+                    $matchedBaseUrl .= $chosenPath;
+                }
             }
 
-            $data = $website->getData();
             $data['url'] = $matchedBaseUrl;
             $data[self::MATCH_META_KEY] = [
                 'host_exact' => $candidateHost === $hostNorm,

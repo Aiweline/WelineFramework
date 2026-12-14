@@ -790,7 +790,22 @@ class WlsRequest extends Request
         }
         
         $isDefaultPort = (($serverPort == 80 && !$isHttps) || ($serverPort == 443 && $isHttps));
-        $normalizedHost = $hostName . ($isDefaultPort ? '' : ':' . $serverPort);
+        // Internal listen sockets (Worker H1 upstream :215xx etc.) are transport
+        // addresses, not public authority. When the port was NOT explicitly in
+        // the client Host/:authority header, baking it into HTTP_HOST leaks the
+        // internal port into every absolute URL built downstream — canonical,
+        // sitemap, robots, og:url — which then freeze into FPC leaves served to
+        // crawlers. Exception: local-dev sites whose public origin genuinely IS
+        // a non-default port (WLS_PUBLIC_ORIGIN=https://host:9555) must keep it.
+        // SERVER_PORT stays as-is (session-cookie keys depend on it).
+        $portFromListenSocket = $hostPort === null && !$isDefaultPort;
+        if ($portFromListenSocket) {
+            $publicPort = WlsPublicOriginPort::nonDefaultListenPort($serverInfo);
+            if ($publicPort !== null && (string)$serverPort === $publicPort) {
+                $portFromListenSocket = false;
+            }
+        }
+        $normalizedHost = $hostName . (($isDefaultPort || $portFromListenSocket) ? '' : ':' . $serverPort);
         $server['HTTP_HOST'] = $normalizedHost;
         $this->parsedHost = $normalizedHost;
 

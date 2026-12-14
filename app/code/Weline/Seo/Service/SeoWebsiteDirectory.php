@@ -620,9 +620,24 @@ class SeoWebsiteDirectory
     private function withCurrentRequestUrl(array $website): array
     {
         $requestBaseUrl = $this->currentRequestBaseUrl();
+        $configured = rtrim(trim((string)($website['url'] ?? '')), '/');
         if ($requestBaseUrl !== '') {
+            // Same host but different port: the request arrived through an internal
+            // worker/loopback listener (e.g. FPC prewarm hitting host:21520). The
+            // configured URL is the canonical public origin — never leak the internal
+            // port into sitemap/robots/canonical output, which gets frozen into FPC
+            // leaves and served to crawlers.
+            if ($configured !== '') {
+                $configuredParts = $this->urlParts($configured);
+                $requestParts = $this->urlParts($requestBaseUrl);
+                if ($configuredParts['host'] !== '' && $configuredParts['host'] === $requestParts['host']
+                    && $configuredParts['port'] !== $requestParts['port']) {
+                    $website['url'] = $configured;
+                    return $website;
+                }
+            }
             $website['url'] = $requestBaseUrl;
-        } elseif ((string)($website['url'] ?? '') === '') {
+        } elseif ($configured === '') {
             $website['url'] = $this->currentBaseUrl();
         }
 

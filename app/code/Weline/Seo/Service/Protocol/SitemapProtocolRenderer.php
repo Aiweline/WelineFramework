@@ -265,7 +265,20 @@ final class SitemapProtocolRenderer
         $configuredHost = strtolower((string)(parse_url($configured, PHP_URL_HOST) ?: ''));
         $requestHost = strtolower((string)(parse_url($request, PHP_URL_HOST) ?: ''));
         if ($configuredHost !== '' && $configuredHost === $requestHost) {
-            return $request;
+            // Same host alone is not enough to prefer the request origin: internal
+            // H1 upstream hits (prewarm / dispatcher → worker socket) arrive on
+            // plain http while the public site is https. Using the wire scheme
+            // would freeze http:// <loc> entries into sitemap XML served to
+            // crawlers. Request origin wins only when scheme and effective port
+            // also match the configured public base (the project Host:port dev
+            // case this branch exists for).
+            $configuredScheme = strtolower((string)(parse_url($configured, PHP_URL_SCHEME) ?: 'https'));
+            $requestScheme = strtolower((string)(parse_url($request, PHP_URL_SCHEME) ?: 'https'));
+            $configuredPort = (int)(parse_url($configured, PHP_URL_PORT) ?: ($configuredScheme === 'https' ? 443 : 80));
+            $requestPort = (int)(parse_url($request, PHP_URL_PORT) ?: ($requestScheme === 'https' ? 443 : 80));
+            if ($configuredScheme === $requestScheme && $configuredPort === $requestPort) {
+                return $request;
+            }
         }
 
         return $configured;

@@ -73,6 +73,15 @@ class WebsiteData
         // an independent request snapshot so later mutations cannot rewrite the
         // Website already selected for this request.
         $state['website'] = clone $website;
+        // Canonical snapshot sanitation: this is the single chokepoint feeding the
+        // cross-worker shared snapshot AND every `websites` query read. Detection
+        // rewrites matched rows with the request wire origin for legitimate reasons
+        // (multi-host bindings), but internal H1 upstream hits arrive on plain http
+        // — historically freezing http:// and even worker listen ports into canonical/
+        // sitemap/robots output via this snapshot. The DB row is the only canonical
+        // base for production hosts; never persist a downgrade for a host whose
+        // registered URL is https.
+        self::sanitizeSnapshotUrl($state['website']);
         $websiteId = $website->hasData(Website::schema_fields_ID)
             ? (int)$website->getWebsiteId()
             : -1;
@@ -100,6 +109,52 @@ class WebsiteData
         self::writeState($state);
         if ($shared === null || !self::snapshotMatchesWebsite($shared, $website)) {
             self::publishSharedSnapshot($state);
+        }
+    }
+
+    /**
+     * Strip internal listen-port and downgrade artifacts from a matched website row
+     * before it enters request/shared snapshots. Rules:
+     *  - worker listen band 21500-21699 and internal 9000-9999 ports are transport
+     *    addresses, never public — strip them;
+     *  - in production, non-loopback hosts whose URL scheme is plain http are
+     *    upgraded to https (edge terminates TLS; canonical output must never
+     *    advertise http for a registered production site).
+     * Loopback hosts (localhost/127.0.0.1/::1) are exempt — they are legitimate
+     * dev entries.
+     */
+    private static function sanitizeSnapshotUrl(Website $website): void
+    {
+        $url = trim((string)$website->getData('url'));
+        if ($url === '' || !preg_match('/^https?:\/\//i', $url)) {
+            return;
+        }
+        $parts = \parse_url($url);
+        if (!\is_array($parts)) {
+            return;
+        }
+        $host = \strtolower((string)($parts['host'] ?? ''));
+        if ($host === '' || \in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+            return;
+        }
+        $scheme = \strtolower((string)($parts['scheme'] ?? 'https'));
+        $port = isset($parts['port']) ? (int)$parts['port'] : null;
+        $path = (string)($parts['path'] ?? '');
+
+        $isInternalPort = $port !== null
+            && (($port >= 21500 && $port <= 21699) || ($port >= 9000 && $port <= 9999));
+        if ($isInternalPort) {
+            $port = null;
+        }
+        if (\defined('PROD') && PROD && $scheme === 'http') {
+            $scheme = 'https';
+        }
+
+        $sanitized = $scheme . '://' . $host
+            . ($port !== null && $port !== 80 && $port !== 443 ? ':' . $port : '')
+            . $path;
+        if ($sanitized !== $url) {
+            $website->setData('url', $sanitized);
         }
     }
 

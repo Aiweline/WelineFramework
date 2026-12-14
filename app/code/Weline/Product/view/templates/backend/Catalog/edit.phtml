@@ -323,9 +323,42 @@ $metaDescription = $basicFields['meta_description'];
 $metaKeywords = $basicFields['meta_keywords'];
 $showProductBasicsLocal = $productEntityId > 0;
 $localTriggerLabelEsc = $escape((string)__('多语言'));
-$priceByOffer = [];
+// 编辑器币种：站点默认币（w_weline_websites_website.default_currency）优先，
+// 其次复用该 offer 现存显式价行的币种，最后 CNY 兜底。此前硬编码 CNY 导致
+// USD 站点后台保存的价格全部落到 CNY 行、前台 USD 价永不更新（D21 实测 fcdc）。
+$editorCurrency = '';
+try {
+    if (function_exists('w_query') && (int)$website_id >= 0) {
+        $websiteRow = w_query('websites', 'getWebsiteById', ['website_id' => (int)$website_id, 'force_reload' => false]);
+        if (is_array($websiteRow)) {
+            $editorCurrency = strtoupper(trim((string)($websiteRow['default_currency'] ?? '')));
+        }
+    }
+} catch (\Throwable) {
+    $editorCurrency = '';
+}
+$priceRowsStoreZero = [];
 foreach ($prices as $priceRow) {
     if ((int)($priceRow['store_id'] ?? 0) !== 0) {
+        continue;
+    }
+    $priceRowsStoreZero[] = $priceRow;
+}
+if ($editorCurrency === '') {
+    foreach ($priceRowsStoreZero as $priceRow) {
+        $candidate = strtoupper(trim((string)($priceRow['currency'] ?? '')));
+        if ($candidate !== '' && empty($priceRow['cleared'])) {
+            $editorCurrency = $candidate;
+            break;
+        }
+    }
+}
+if ($editorCurrency === '') {
+    $editorCurrency = 'CNY';
+}
+$priceByOffer = [];
+foreach ($priceRowsStoreZero as $priceRow) {
+    if (strtoupper(trim((string)($priceRow['currency'] ?? ''))) !== $editorCurrency) {
         continue;
     }
     $priceByOffer[(string)($priceRow['global_offer_uuid'] ?? '')] = $priceRow;
@@ -531,7 +564,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                 </div>
                 <div class="w-field">
                     <label class="w-field__label" for="product-edit-currency"><lang>币种</lang></label>
-                    <input class="w-input" id="product-edit-currency" name="currency" value="CNY" maxlength="8" required>
+                    <input class="w-input" id="product-edit-currency" name="currency" value="<?= $escape($editorCurrency) ?>" maxlength="8" required>
                 </div>
                 <div class="w-field w-product-form-grid__wide">
                     <div class="w-field__label-row w-cluster" data-align="center" data-justify="between" data-gap="sm">
@@ -1737,7 +1770,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                 \Weline\Tax\Model\TaxClass::class,
                             );
                             $taxRows = $taxClassModel->clear()
-                                ->where(\Weline\Tax\Model\TaxClass::schema_fields_WEBSITE_ID, (int)$websiteId)
+                                ->where(\Weline\Tax\Model\TaxClass::schema_fields_WEBSITE_ID, (int)$website_id)
                                 ->where(\Weline\Tax\Model\TaxClass::schema_fields_ENABLED, 1)
                                 ->order(\Weline\Tax\Model\TaxClass::schema_fields_CLASS_CODE, 'ASC')
                                 ->select()

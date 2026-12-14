@@ -473,6 +473,12 @@ final class RequiredDefaultInjectionContract
             $module = (string)$item['widget_module'];
             $code = (string)$item['widget_code'];
             if (self::isOmitted($omissions, $slotId, $module, $code)) {
+                // Omitted required injections must not only block re-injection:
+                // payload copies frozen into the nodes by an earlier merge are
+                // injection lineage too, and leaving them in place makes the
+                // uninstall decision unobservable. Strip those copies from every
+                // slot unless the node is an explicit user install.
+                $slots = self::stripOmittedInjectionNodes($slots, $module, $code);
                 continue;
             }
             $identityKey = strtolower(trim($module)) . '|' . strtolower(trim($code));
@@ -512,6 +518,45 @@ final class RequiredDefaultInjectionContract
 
             $slots[$slotId][] = $item['node'];
             self::sortSlotWidgets($slots[$slotId]);
+        }
+
+        return $slots;
+    }
+
+    /**
+     * Remove injection-lineage copies of an omitted identity from every slot.
+     * Explicit user installs (`user_installed` / `user_deleted` tombstones / any
+     * non-injection provenance) are never stripped — an uninstall decision only
+     * governs the automatic default_injection copy.
+     *
+     * @param array<string, list<array<string, mixed>>> $slots
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private static function stripOmittedInjectionNodes(array $slots, string $module, string $code): array
+    {
+        foreach ($slots as $slotId => $widgets) {
+            if (!\is_array($widgets)) {
+                continue;
+            }
+            $kept = [];
+            $dirty = false;
+            foreach ($widgets as $widget) {
+                if (\is_array($widget) && self::widgetIdentityMatches($widget, $module, $code)) {
+                    $source = trim((string)($widget['source'] ?? $widget['config']['_source'] ?? ''));
+                    $injectionLineage = $source === ''
+                        || $source === 'default_injection'
+                        || str_starts_with($source, 'default_injection@')
+                        || str_starts_with($source, 'inherited');
+                    if ($injectionLineage) {
+                        $dirty = true;
+                        continue;
+                    }
+                }
+                $kept[] = $widget;
+            }
+            if ($dirty) {
+                $slots[$slotId] = $kept;
+            }
         }
 
         return $slots;

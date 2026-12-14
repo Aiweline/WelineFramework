@@ -213,18 +213,65 @@
     });
   }
 
+  // 两代 SDK 的就绪判定：新式挂 createInstance，经典 components=card-fields 挂 CardFields。
+  // 只测 createInstance 会把已就绪的经典 SDK 误判为未加载（D10 缺陷的诱因之一）。
+  function paypalGlobalReady() {
+    var p = global.paypal;
+    if (!p) {
+      return null;
+    }
+    if (typeof p.createInstance === 'function' || typeof p.CardFields === 'function') {
+      return p;
+    }
+    return null;
+  }
+
   function loadPayPalSdk(src) {
-    if (global.paypal && typeof global.paypal.createInstance === 'function') {
-      return Promise.resolve(global.paypal);
+    var ready = paypalGlobalReady();
+    if (ready) {
+      return Promise.resolve(ready);
     }
     if (!text(src).trim()) {
       return Promise.reject(new Error('missing_paypal_sdk_src'));
     }
     var existing = document.querySelector('script[data-weline-paypal-card-fields-sdk="1"]');
     if (existing) {
+      // D10 修复：脚本可能在本函数被调用前已经加载完成（软刷新二次水合/首 load 竞态），
+      // 此后 'load' 事件永不再触发，promise 悬挂 → init() 卡死 → 提交按钮永久
+      // "Submitting order..."。必须 1) 先按全局对象判定是否已就绪；2) 挂上监听后
+      // 再复核一次全局对象，覆盖「查询脚本节点」与「挂监听」之间的加载完成窗口。
+      var already = paypalGlobalReady();
+      if (already) {
+        return Promise.resolve(already);
+      }
       return new Promise(function (resolve, reject) {
-        existing.addEventListener('load', function () { resolve(global.paypal); });
-        existing.addEventListener('error', function () { reject(new Error('paypal_sdk_load_failed')); });
+        var settled = false;
+        function settleWithGlobal() {
+          if (settled) {
+            return true;
+          }
+          var p = paypalGlobalReady();
+          if (p) {
+            settled = true;
+            resolve(p);
+            return true;
+          }
+          return false;
+        }
+        existing.addEventListener('load', function () {
+          if (!settleWithGlobal()) {
+            settled = true;
+            resolve(global.paypal);
+          }
+        });
+        existing.addEventListener('error', function () {
+          if (!settled) {
+            settled = true;
+            reject(new Error('paypal_sdk_load_failed'));
+          }
+        });
+        // 复核：监挂好后若脚本恰在挂监听前完成加载，全局对象已经可用。
+        settleWithGlobal();
       });
     }
     return new Promise(function (resolve, reject) {
@@ -332,6 +379,39 @@
           var eligible = false;
           try { eligible = cfInstance.isEligible() === true; } catch (eElig) { eligible = false; }
           if (!eligible) {
+            return false;
+          }
+          // 经典 CardFields 必须显式 render 三个字段 iframe，否则容器为空、
+          // submit() 无卡信息可提交（D11：此前只建实例从不挂载，卡字段面板永远空白）。
+          // render() 只接受 CSS 选择器字符串，传元素会静默不挂载（D11b 实测）——
+          // 因此给槽位补唯一 id 再以 '#id' 形式挂载。
+          try {
+            var fieldMounts = [
+              ['NumberField', 'number'],
+              ['ExpiryField', 'expiry'],
+              ['CVVField', 'cvv']
+            ];
+            var mountedCount = 0;
+            for (var fi = 0; fi < fieldMounts.length; fi++) {
+              var factoryName = fieldMounts[fi][0];
+              var slotKey = fieldMounts[fi][1];
+              if (typeof cfInstance[factoryName] !== 'function') {
+                continue;
+              }
+              var slot = container.querySelector('[data-card-field="' + slotKey + '"]');
+              if (!slot) {
+                continue;
+              }
+              slot.innerHTML = '';
+              var slotId = 'weline-pcf-' + slotKey;
+              slot.id = slotId;
+              cfInstance[factoryName]().render('#' + slotId);
+              mountedCount++;
+            }
+            if (mountedCount === 0) {
+              return false;
+            }
+          } catch (eRender) {
             return false;
           }
           state.sdk = paypal;
