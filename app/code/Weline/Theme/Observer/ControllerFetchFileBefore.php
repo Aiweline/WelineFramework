@@ -542,6 +542,20 @@ class ControllerFetchFileBefore implements ObserverInterface
                     if (str_starts_with($e->getMessage(), 'historical_')) {
                         throw $e;
                     }
+                    // fail-open 本意是不 500 店面，但全静默会让「发布成功却回退源模板」
+                    // 成为零证据幽灵故障（fcdcmotor 实测：产物 identity 失配被丢弃后
+                    // 内存重建异常在此被吞，店面持续渲染模板 fallback 而无任何日志）。
+                    // 代价可控：该路径本身只在产物缺失/异常时命中，正常渲染不会刷屏。
+                    try {
+                        Env::log_error(
+                            'theme/solidified_resolve_fallback',
+                            'layout=' . $layoutType . '/' . $layoutOption . ' theme=' . $layoutEntityThemeId
+                            . ' target=' . ($sourceTarget['target_type'] ?? 'global') . ':' . (int)($sourceTarget['target_id'] ?? 0)
+                            . ' error=' . get_class($e) . ': ' . $e->getMessage(),
+                        );
+                    } catch (\Throwable) {
+                        // logging must never break the request path
+                    }
                     $solidifiedExecutablePath = null;
                     $usedSolidifiedControllerTemplate = false;
                 }

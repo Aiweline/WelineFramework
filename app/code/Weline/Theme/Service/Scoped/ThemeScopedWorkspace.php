@@ -2453,10 +2453,19 @@ final class ThemeScopedWorkspace implements ThemeScopedWorkspaceInterface, Theme
     private function bumpScopeThemeGeneration(ThemeEditorContext $context): void
     {
         try {
+            // ThemeContentScope 不携带 ScopeIdentity（该属性早已被移除），
+            // 直接读 $context->scope->identity 会命中 readonly 类的未定义属性 Error，
+            // 又被下方 catch 静默吞掉——代次永不推进、进程快照永不过期
+            // （fcdcmotor 实测：发布落库但店面按旧进程快照渲染，不重启 worker 不刷新）。
+            // 与文件校验同一条路径：从 storageScope 再水化 websites 身份。
+            $identity = $this->fileValidationScopeIdentity($context);
             $namespace = ObjectManager::getInstance(ThemeRuntimeCacheCleaner::class)
-                ->scopeThemeNamespace(ObjectManager::getInstance(NamespacePath::class), $context->scope->identity);
+                ->scopeThemeNamespace(ObjectManager::getInstance(NamespacePath::class), $identity);
             ObjectManager::getInstance(NamespaceGenerationInterface::class)->bump($namespace);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            // 代次推进失败不回滚业务写入，但必须留痕——静默失败会让
+            // 「发布落库但店面不刷新」成为无迹可查的幽灵故障。
+            error_log('theme_scope_generation_bump_failed: ' . $error->getMessage());
         }
     }
 
