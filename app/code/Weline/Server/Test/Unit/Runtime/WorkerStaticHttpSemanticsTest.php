@@ -166,16 +166,16 @@ final class WorkerStaticHttpSemanticsTest extends TestCase
         try {
             $id = (int)$server;
             $raw = "GET /_wls/health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
-            $active = $longLived = $buffers = $activity = $logged = $writes = $writable = $close = $trusted = $sent = [];
+            $active = $longLived = $buffers = $activity = $logged = $writes = $writable = $close = $trusted = $sent = $fiberResults = [];
             $connections = [$id => $server];
             $peers = [$id => '127.0.0.1'];
             $count = $requests = 0;
             $scheduler = new \Weline\Server\Scheduler\FiberScheduler();
             $read = static function () use ($namespace, $server, $id, $scheduler, &$active, &$longLived, &$connections,
-                &$buffers, &$activity, &$logged, &$count, &$requests, &$writes, &$writable, &$close, &$peers, &$trusted, &$sent): array {
+                &$buffers, &$activity, &$logged, &$count, &$requests, &$writes, &$writable, &$close, &$peers, &$trusted, &$sent, &$fiberResults): array {
                 return ($namespace . '\\wlsHttpReadStep')($server, $id, false, $scheduler, $active, $longLived,
                     $connections, $buffers, $activity, $logged, $count, $requests, $writes, $writable, $close,
-                    $peers, $trusted, 8192, 1024, 9216, 'pure', '', $sent);
+                    $peers, $trusted, 8192, 1024, 9216, 'pure', '', $sent, 0, $fiberResults);
             };
             \fwrite($client, $raw);
             self::assertFalse($read()['request_ready']);
