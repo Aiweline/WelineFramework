@@ -501,8 +501,8 @@
             description: "订阅买家屏：订阅/续订/取消表单 API 提交与消息提示"
         },
         b2bSellingMode: {
-            origin_paths: ["app/code/Weline/B2B/view/statics/js/selling-mode.js?v=20261014-extras-boot-preserve1"],
-            paths: ["Weline_B2B::js/selling-mode.js?v=20261014-extras-boot-preserve1"],
+            origin_paths: ["app/code/Weline/B2B/view/statics/js/selling-mode.js?v=20261210-tiers-hydrate1"],
+            paths: ["Weline_B2B::js/selling-mode.js?v=20261210-tiers-hydrate1"],
             globalVar: "WelineB2BSellingMode",
             description: "B2B ToC/ToB selling mode + mini-cart/cart dual-type injection"
         },

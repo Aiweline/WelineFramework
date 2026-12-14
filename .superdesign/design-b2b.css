@@ -1,0 +1,224 @@
+/* 长安汉服 · 跨境 B2B/B2C · 批发层组件（在 _design-v2.css 之后加载） */
+
+/* ── 零售 / 批发 分段控件（PDP 买区第一道分流） ── */
+.modeswitch { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r-1); overflow: hidden; background: var(--raised); }
+.modeswitch button {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 44px; padding: 0 var(--sp-4);
+  font-size: var(--fs-2); letter-spacing: 0.06em; color: var(--ink-2);
+  border-right: 1px solid var(--line-2);
+}
+.modeswitch button:last-child { border-right: 0; }
+.modeswitch button b { font-weight: 600; color: var(--ink); }
+.modeswitch button small { color: var(--ink-3); font-size: var(--fs-1); letter-spacing: 0.04em; }
+.modeswitch button.is-on { background: var(--ink); color: var(--white); }
+.modeswitch button.is-on b { color: var(--white); }
+.modeswitch button.is-on small { color: #cfc6b5; }
+.modeswitch button:hover:not(.is-on) { background: var(--paper-2); color: var(--ink); }
+
+/* ── 批发身份徽标（当前档位 + 授信余额） ── */
+.vipbadge {
+  display: inline-flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--cinnabar); border-radius: var(--r-1);
+  background: var(--sale-bg); font-size: var(--fs-2);
+}
+.vipbadge .tier {
+  font-family: var(--display-cn); font-size: var(--fs-3); font-weight: 600;
+  color: var(--cinnabar-d); letter-spacing: 0.06em;
+}
+.vipbadge .sep { width: 1px; height: 18px; background: rgba(125, 31, 32, 0.28); }
+.vipbadge .cred { color: var(--ink-2); }
+.vipbadge .cred b { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* ── VIP 阶梯卡（13 档） ── */
+.vipgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); margin-top: var(--sp-6); }
+.vipcard {
+  position: relative; display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-4); border: 1px solid var(--line); background: var(--raised);
+}
+.vipcard.is-current { border-color: var(--cinnabar); box-shadow: inset 0 0 0 1px var(--cinnabar); }
+.vipcard.is-current::after {
+  content: "当前档位"; position: absolute; top: -1px; right: -1px;
+  background: var(--cinnabar); color: var(--white);
+  font-size: 10px; letter-spacing: 0.06em; padding: 3px 8px;
+}
+.vipcard .hd { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); position: static; padding: 0; background: none; border: 0; }
+.vipcard .tname { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; letter-spacing: 0.04em; }
+.vipcard .code { font-size: var(--fs-1); color: var(--ink-3); letter-spacing: 0.08em; }
+.vipcard .badge {
+  position: static; top: auto; right: auto; min-width: 0; height: auto; padding: 2px 7px;
+  background: var(--paper-2); border: 1px solid var(--line); color: var(--ink-3);
+  border-radius: var(--r-1); font-size: 10px; font-weight: 500; letter-spacing: 0.04em;
+  display: inline-block;
+}
+.vipcard .desc { font-size: var(--fs-2); line-height: 1.7; color: var(--ink-2); min-height: 3.4em; }
+.vipcard .m { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.vipcard .m span { font-size: var(--fs-1); color: var(--ink-3); letter-spacing: 0.03em; }
+.vipcard .m b { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; font-variant-numeric: tabular-nums; }
+.vipcard .m.credit b { color: var(--cinnabar-d); }
+.vipcard .gap { font-size: var(--fs-1); color: var(--ink-3); }
+.vipcard .gap b { color: var(--cinnabar-d); font-weight: 600; }
+
+/* ── 定金拆分面板（结算 / 批发购物袋） ── */
+.depositsplit { border: 1px solid var(--line); background: var(--raised); }
+.depositsplit .hd {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: var(--sp-4); border-bottom: 1px solid var(--line); position: static; background: none;
+}
+.depositsplit .hd h3 { margin: 0; font-family: var(--serif); font-size: var(--fs-5); }
+.depositsplit .hd .pct { font-family: var(--serif); font-size: var(--fs-6); font-weight: 600; color: var(--cinnabar-d); }
+.depositsplit .body { padding: var(--sp-4); }
+.depositsplit .srow { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 8px 0; font-size: var(--fs-2); color: var(--ink-2); }
+.depositsplit .srow b { font-family: var(--serif); font-size: var(--fs-3); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.depositsplit .srow.deposit { border-top: 1px solid var(--line); margin-top: var(--sp-2); padding-top: var(--sp-3); }
+.depositsplit .srow.balance { color: var(--ink); font-weight: 600; }
+.depositsplit .srow.credit b { color: var(--cinnabar-d); }
+.depositsplit .srow.cash b { color: var(--cinnabar-d); }
+.depositsplit .meter { height: 8px; background: var(--line); margin: var(--sp-3) 0 var(--sp-2); display: flex; }
+.depositsplit .meter i { display: block; height: 100%; }
+.depositsplit .meter i.dep { background: var(--cinnabar); }
+.depositsplit .meter i.cr { background: var(--gold); }
+.depositsplit .meter i.cash { background: var(--ink); }
+.depositsplit .legend { display: flex; flex-wrap: wrap; gap: var(--sp-3); font-size: var(--fs-1); color: var(--ink-3); }
+.depositsplit .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.depositsplit .legend i { width: 10px; height: 10px; display: inline-block; }
+.depositsplit .legend i.dep { background: var(--cinnabar); }
+.depositsplit .legend i.cr { background: var(--gold); }
+.depositsplit .legend i.cash { background: var(--ink); }
+.depositsplit .foot { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); background: var(--paper); font-size: var(--fs-1); color: var(--ink-3); line-height: 1.7; }
+.depositsplit .foot b { color: var(--cinnabar-d); }
+
+/* ── 授信抵扣输入行 ── */
+.creditinput { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.creditinput .lbl { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-2); color: var(--ink-2); font-weight: 600; }
+.creditinput .lbl span { font-weight: 400; color: var(--ink-3); font-size: var(--fs-1); }
+.creditinput .box { display: flex; gap: var(--sp-2); }
+.creditinput input {
+  flex: 1; min-width: 0; height: 44px; padding: 0 var(--sp-3);
+  border: 1px solid var(--line-2); border-radius: var(--r-1);
+  background: var(--raised); font: inherit; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.creditinput input:focus { outline: 2px solid var(--cinnabar); outline-offset: 1px; }
+.creditinput .cap { font-size: var(--fs-1); color: var(--ink-3); line-height: 1.7; }
+.creditinput .cap b { color: var(--cinnabar-d); }
+
+/* ── 定金流程图解（批发计划页） ── */
+.flowsteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-4); margin-top: var(--sp-6); }
+.flowstep { position: relative; padding-top: var(--sp-4); border-top: 2px solid var(--line); }
+.flowstep::before {
+  content: attr(data-n); position: absolute; top: -13px; left: 0;
+  width: 24px; height: 24px; display: grid; place-items: center;
+  background: var(--ink); color: var(--white);
+  font-size: 11px; font-weight: 600; border-radius: 50%;
+}
+.flowstep .t { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; margin-bottom: var(--sp-2); }
+.flowstep .d { font-size: var(--fs-2); line-height: 1.8; color: var(--ink-2); }
+.flowstep .amt { font-family: var(--serif); font-size: var(--fs-5); font-weight: 600; color: var(--cinnabar-d); margin-top: var(--sp-2); }
+
+/* ── 双通道段（首页：零售 / 批发） ── */
+.channels { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); background: var(--raised); }
+.channel { padding: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-3); }
+.channel + .channel { border-left: 1px solid var(--line); }
+.channel .tag { font-size: var(--fs-2); letter-spacing: 0.18em; color: var(--cinnabar-d); }
+.channel h3 { margin: 0; font-family: var(--serif); font-size: var(--fs-6); font-weight: 600; }
+.channel p { margin: 0; font-size: var(--fs-3); line-height: 1.85; color: var(--ink-2); max-width: 40ch; }
+.channel .points { margin: var(--sp-2) 0 0; padding: 0; list-style: none; font-size: var(--fs-2); color: var(--ink-2); }
+.channel .points li { display: flex; gap: var(--sp-2); padding: 5px 0; border-top: 1px solid var(--hair); }
+.channel .points li b { font-family: var(--serif); color: var(--ink); font-weight: 600; }
+.channel .cta { margin-top: var(--sp-3); align-self: flex-start; }
+.channel--b2b { background: var(--ink); color: #efe8d8; }
+.channel--b2b h3 { color: #fffcf5; }
+.channel--b2b p { color: #cfc6b5; }
+.channel--b2b .tag { color: var(--gold); }
+.channel--b2b .points li { border-top-color: rgba(255,255,255,0.16); color: #c9c0ae; }
+.channel--b2b .points li b { color: #fffcf5; }
+.channel--b2b .cta { background: none; border: 1px solid rgba(253,249,239,0.4); color: #fdf9ef; font-weight: 600; }
+.channel--b2b .cta:hover { border-color: #fdf9ef; background: rgba(253,249,239,0.12); }
+.channel .stat { display: flex; gap: var(--sp-6); margin-top: var(--sp-2); }
+.channel .stat dt { font-family: var(--serif); font-size: var(--fs-6); color: var(--gold); line-height: 1; }
+.channel .stat dd { margin: var(--sp-1) 0 0; font-size: var(--fs-1); color: #c9c0ad; }
+
+/* ── 待确认占位（MOQ / 交期 / 批发单价 一律不编造） ── */
+.tbc {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 8px; border: 1px dashed var(--line-2); border-radius: var(--r-1);
+  font-size: var(--fs-1); color: var(--ink-3); letter-spacing: 0.04em; background: var(--paper);
+}
+.tbc::before { content: "待确认"; color: var(--cinnabar-d); font-weight: 600; }
+.tbc--inline { padding: 0; border: 0; background: none; }
+
+/* ── 询价篮 / RFQ 行 ── */
+.rfqline { display: grid; grid-template-columns: 64px minmax(0,1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.rfqline img { width: 64px; height: 80px; object-fit: cover; border: 1px solid var(--line); }
+.rfqline .nm { font-family: var(--serif); font-size: var(--fs-3); }
+.rfqline .mt { font-size: var(--fs-1); color: var(--ink-3); margin-top: 2px; }
+
+/* ── 批发目录工具条 ── */
+.wtoolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-3) var(--gutter); border-bottom: 1px solid var(--line); background: var(--paper-2); }
+.wtoolbar .left { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.wtoolbar .right { display: flex; align-items: center; gap: var(--sp-3); }
+
+/* ── 规则条目（授信 / 退货 / 清关） ── */
+.rules { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-5); margin-top: var(--sp-6); }
+.rule { border-left: 1px solid var(--hair-2); padding-left: var(--sp-4); }
+.rule .t { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; margin-bottom: var(--sp-2); }
+.rule ul { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-2); line-height: 1.9; color: var(--ink-2); }
+.rule li { margin-bottom: var(--sp-1); }
+.rule .note { margin-top: var(--sp-2); font-size: var(--fs-1); color: var(--ink-3); }
+.rule--warn .t { color: var(--cinnabar-d); }
+
+/* ── 询盘表单 ── */
+.inquiry { border: 1px solid var(--line); background: var(--raised); padding: var(--sp-6); }
+.inquiry .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+
+/* ── 工厂卡（批发计划页 / 关于页） ── */
+.factorygrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-4); margin-top: var(--sp-6); }
+.factory { border: 1px solid var(--line); background: var(--raised); padding: var(--sp-4); }
+.factory .nm { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; }
+.factory .meta { font-size: var(--fs-1); color: var(--ink-3); margin-top: 4px; letter-spacing: 0.04em; }
+.factory .spec { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.factory .spec span { font-size: var(--fs-1); color: var(--ink-2); border: 1px solid var(--line); padding: 2px 8px; }
+
+/* ── 出口链路 ── */
+.exportchain { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin-top: var(--sp-6); border: 1px solid var(--line); }
+.exportchain > div { padding: var(--sp-4); border-right: 1px solid var(--line); background: var(--raised); }
+.exportchain > div:last-child { border-right: 0; }
+.exportchain .n { font-size: var(--fs-1); color: var(--cinnabar-d); letter-spacing: 0.14em; }
+.exportchain .t { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; margin: var(--sp-2) 0; }
+.exportchain .d { font-size: var(--fs-1); color: var(--ink-3); line-height: 1.7; }
+
+/* ── 批发尺码配比表 ── */
+.ratiobox { border: 1px solid var(--line); background: var(--raised); padding: var(--sp-5); margin-top: var(--sp-5); }
+.ratiobox table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); margin-top: var(--sp-3); }
+.ratiobox th, .ratiobox td { padding: 9px var(--sp-3); border-bottom: 1px solid var(--line); text-align: left; }
+.ratiobox th { font-size: var(--fs-1); color: var(--ink-3); font-weight: 600; letter-spacing: 0.04em; }
+.ratiobox td { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.ratiobox .bar-cell { width: 38%; }
+.ratiobox .bar-cell i { display: block; height: 6px; background: var(--cinnabar); }
+
+/* ── 响应式 ── */
+@media (max-width: 1180px) {
+  .vipgrid { grid-template-columns: repeat(3, 1fr); }
+  .factorygrid { grid-template-columns: repeat(2, 1fr); }
+  .exportchain { grid-template-columns: repeat(3, 1fr); }
+  .exportchain > div:nth-child(3) { border-right: 0; }
+}
+@media (max-width: 960px) {
+  .channels { grid-template-columns: 1fr; }
+  .channel + .channel { border-left: 0; border-top: 1px solid var(--line); }
+  .vipgrid { grid-template-columns: repeat(2, 1fr); }
+  .flowsteps { grid-template-columns: repeat(2, 1fr); }
+  .rules { grid-template-columns: 1fr; }
+  .inquiry .grid2 { grid-template-columns: 1fr; }
+  .exportchain { grid-template-columns: 1fr 1fr; }
+  .exportchain > div { border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 560px) {
+  .vipgrid { grid-template-columns: 1fr; }
+  .factorygrid { grid-template-columns: 1fr; }
+  .flowsteps { grid-template-columns: 1fr; }
+  .exportchain { grid-template-columns: 1fr; }
+  .modeswitch { width: 100%; }
+  .modeswitch button { flex: 1; justify-content: center; padding: 0 var(--sp-2); }
+}

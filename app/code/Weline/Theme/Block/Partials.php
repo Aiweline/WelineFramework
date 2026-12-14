@@ -1058,7 +1058,7 @@ class Partials extends Block
             $q = '';
         }
         if ($q === '') {
-            $q = \trim((string)($_GET['q'] ?? $this->request->getParam('q', '') ?? ''));
+            $q = \trim((string)($this->request->getParam('q', '') ?? ''));
         }
 
         $selectedType = '';
@@ -1067,12 +1067,6 @@ class Partials extends Block
             $selectedType = \trim((string)($this->request->getParam('type') ?? ''));
             $selectedCategoryId = (int)($this->request->getParam('category_id') ?? 0);
         } catch (\Throwable) {
-        }
-        if ($selectedType === '' && isset($_GET['type'])) {
-            $selectedType = \trim((string)$_GET['type']);
-        }
-        if ($selectedCategoryId <= 0 && isset($_GET['category_id'])) {
-            $selectedCategoryId = (int)$_GET['category_id'];
         }
 
         $placeholderSource = \trim((string)($placeholderSource ?? ''));
@@ -3289,7 +3283,7 @@ class Partials extends Block
         }
         try {
             $requestId = RequestContext::getId() ?? '';
-            $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+            $uri = (string)(\Weline\Framework\Env\WelineEnv::server('REQUEST_URI', '') ?? '');
             \w_log_warning(
                 '[WLS] template_fiber_hog source=partial'
                 . ' elapsed_ms=' . \round($elapsedMs, 2)

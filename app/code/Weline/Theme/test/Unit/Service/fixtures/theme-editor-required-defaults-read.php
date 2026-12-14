@@ -60,6 +60,28 @@ namespace {
     ObjectManager::$instances[ThemeLayoutScopeNormalizer::class] = new class {
         public function encodeStorageScope(string $scope, string $mode): string { return $scope; }
     };
+    // The controller resolves the typed editor scope boundary before acting; the
+    // fixture replaces it like the other external boundaries (identity unchanged).
+    ObjectManager::$instances[\Weline\Theme\Service\Scoped\ThemeAssetEditorRequestContext::class] = new class($context) {
+        public function __construct(private ThemeEditorContext $context) {}
+        public function prepare(array $input, callable $defaultLocaleForIdentity): array { return $input; }
+        public function resolve(array $input, callable $defaultLocaleForIdentity): array
+        {
+            return ['input' => $input, 'application' => new \Weline\Framework\Runtime\ThemeApplicationContext(
+                provider: $this->context->scope->provider,
+                scopeKey: $this->context->scope->scopeKey,
+                storeMode: $this->context->scope->storeMode,
+                area: 'frontend',
+                themeId: 1,
+                versionOwnerScope: $this->context->scope->storageScope,
+                versionOwnerStoreMode: $this->context->scope->storeMode,
+                themeVersionId: 7,
+                contentRevision: 3,
+                defaultLocale: 'default',
+                purpose: 'asset',
+            )];
+        }
+    };
     ObjectManager::$instances[ThemeScopedWorkspaceRequestService::class] = new class($workspace) {
         public function __construct(private object $workspace) {}
         public function load(array $input): array { return $this->workspace->load(); }
@@ -76,6 +98,10 @@ namespace {
         }
     };
     ObjectManager::$instances[SlotRendererService::class] = new class { public function clearCache(): void {} };
+    // Optional logging boundary: generation preload failures are swallowed but logged.
+    ObjectManager::$instances[\Weline\Framework\Log\FpmLogger::class] = new class {
+        public function __call(string $name, array $args): void {}
+    };
     $input = ['theme_id' => 1, 'page_type' => 'homepage', 'editor_context' => $context->toArray()];
     $controller = (new ReflectionClass(ThemeEditor::class))->newInstanceWithoutConstructor();
     $controller->request = new class($input) {

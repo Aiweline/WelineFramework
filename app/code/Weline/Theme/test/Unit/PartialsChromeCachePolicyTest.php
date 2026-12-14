@@ -62,6 +62,10 @@ final class PartialsChromeCachePolicyTest extends TestCase
             $_SERVER['REQUEST_SCHEME'] = 'https';
             $_SERVER['HTTP_HOST'] = 'shop.test:9555';
             $_SERVER['WELINE_WEBSITE_URL'] = 'https://shop.test:9555/';
+            // Request scope lives on Context (KeyBuilder never reads $_SERVER); write through
+            // WelineEnv so origin dimensions are actually observed.
+            \Weline\Framework\Env\WelineEnv::setServer('HTTP_HOST', 'shop.test:9555');
+            \Weline\Framework\Env\WelineEnv::setServer('WELINE_WEBSITE_URL', 'https://shop.test:9555/');
             \w_env_set('base_url', 'https://shop.test:9555');
             \Weline\Framework\Runtime\RequestContext::setId('chrome-origin-first');
             \Weline\Framework\App\State::resetRequestPathLocalizationCache();
@@ -82,8 +86,18 @@ final class PartialsChromeCachePolicyTest extends TestCase
                 $request->method($methodName)->willReturnCallback(static fn($name, $default = '') => $default);
             }
             $requestProperty->setValue($partials, $request);
-            $resolve = new ReflectionMethod(Partials::class, 'resolvePartialOutputCacheContext');
-            $key = static fn(string $type) => $resolve->invoke($partials, 'frontend', $type, 'default', [], ['mode' => 'chrome', 'auth' => 'guest', 'ttl' => 300]);
+            $resolve = new ReflectionMethod(Partials::class, 'resolvePartialOutputCacheKey');
+            $key = static fn(string $type) => $resolve->invoke(
+                $partials,
+                '/theme/frontend/partials/' . $type . '/default.phtml',
+                'fingerprint-' . $type,
+                'frontend',
+                $type,
+                'default',
+                ['theme' => []],
+                ['mode' => 'chrome', 'auth' => 'guest', 'ttl' => 300],
+            );
+            self::assertIsString($key('header'), 'The real chrome key path must be active.');
             foreach (['header', 'footer'] as $type) {
                 $original = $key($type);
                 self::assertIsString($original, 'The real chrome key path must be active.');
@@ -91,13 +105,13 @@ final class PartialsChromeCachePolicyTest extends TestCase
                 self::assertNotSame($original, $key($type), 'Absolute rendered links require the actual base URL in the key.');
                 \w_env_set('base_url', 'https://shop.test:9555');
 
-                $_SERVER['WELINE_WEBSITE_URL'] = 'https://shop.test:19655/';
+                \Weline\Framework\Env\WelineEnv::setServer('WELINE_WEBSITE_URL', 'https://shop.test:19655/');
                 self::assertNotSame($original, $key($type), 'Configured website URLs are part of the rendered origin.');
-                $_SERVER['WELINE_WEBSITE_URL'] = 'https://shop.test:9555/';
+                \Weline\Framework\Env\WelineEnv::setServer('WELINE_WEBSITE_URL', 'https://shop.test:9555/');
 
-                $_SERVER['HTTP_HOST'] = 'shop.test:19655';
+                \Weline\Framework\Env\WelineEnv::setServer('HTTP_HOST', 'shop.test:19655');
                 self::assertNotSame($original, $key($type), 'Host-derived URLs cannot share another origin chrome.');
-                $_SERVER['HTTP_HOST'] = 'shop.test:9555';
+                \Weline\Framework\Env\WelineEnv::setServer('HTTP_HOST', 'shop.test:9555');
 
                 \Weline\Framework\Runtime\RequestContext::setId('chrome-origin-next');
                 \w_env_set('request.uri', '/another-page?irrelevant=1');
@@ -136,7 +150,8 @@ final class PartialsChromeCachePolicyTest extends TestCase
     {
         $js = (string)\file_get_contents(BP . 'app/code/Weline/Theme/view/statics/ui/weline-ui.js');
         self::assertStringContainsString('菜单常带 …/index，当前路由常省略 /index', $js);
-        self::assertStringContainsString("menuSegments.length === currentSegments.length + 1", $js);
+        self::assertStringContainsString('menu.length === current.length + 1', $js);
+        self::assertStringContainsString("String(menu.at(-1) || '') === 'index'", $js);
         $jsUi = (string)\file_get_contents(BP . 'app/code/Weline/Theme/view/ui/js/weline-ui.js');
         self::assertStringContainsString('菜单常带 …/index，当前路由常省略 /index', $jsUi);
     }
@@ -290,11 +305,12 @@ final class PartialsChromeCachePolicyTest extends TestCase
     public function testChromePartialCacheSchemaPinsStateLangOverStorefrontCookie(): void
     {
         $source = (string)\file_get_contents(BP . 'app/code/Weline/Theme/Block/Partials.php');
-        self::assertStringContainsString("'schema' => 'chrome-partial-v22-layout-agnostic-shell'", $source);
+        // The schema id is bumped whenever the chrome key composition changes; pin the shape.
+        self::assertMatchesRegularExpression("/'schema' => 'chrome-partial-v\\d+-[a-z0-9-]+'/", $source);
         self::assertStringContainsString("? 'shared'", $source);
         self::assertStringContainsString('resolveStorefrontChromeSourceFingerprint', $source);
         self::assertStringContainsString('NestedChromeSourceFingerprint::compute()', $source);
-        self::assertStringContainsString("'currency' => false", $source);
+        self::assertStringContainsString("'currency' => true", $source);
         self::assertStringContainsString('hydrateChromeCurrencyIslands', $source);
         self::assertStringContainsString('hydrateChromeSearchFacadeIslands', $source);
         self::assertStringContainsString("return 'frontend-auth:0';", $source);

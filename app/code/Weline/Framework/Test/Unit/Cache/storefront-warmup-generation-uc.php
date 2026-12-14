@@ -142,8 +142,21 @@ try {
     if ((int)$after['generation_authority_clock'] <= $planted) {
         throw new \RuntimeException('ledger clock did not move onto the current authority');
     }
-    if ($after['phase'] === StorefrontWarmupProgressLedger::PHASE_DONE) {
-        throw new \RuntimeException('warmup stayed finished on the old generation');
+    // 换代重启的判据是「确实发生了重启尝试」，而不是 phase 必须停在非 done：
+    // 所有路径尝试完后实现会回到 done。phase 只校验合法值；重启本身由
+    // generation_changed、指纹换代、ok 归零与 attempts>0 共同证明。
+    $validPhases = [
+        StorefrontWarmupProgressLedger::PHASE_A_HOMEPAGE,
+        StorefrontWarmupProgressLedger::PHASE_B_SITEMAP_DOCS,
+        StorefrontWarmupProgressLedger::PHASE_C_EXTRAS,
+        StorefrontWarmupProgressLedger::PHASE_D_LOCS,
+        StorefrontWarmupProgressLedger::PHASE_DONE,
+    ];
+    if (!\in_array((string)$after['phase'], $validPhases, true)) {
+        throw new \RuntimeException('warmup ledger phase is invalid after generation change: ' . (string)$after['phase']);
+    }
+    if ($after['phase'] === StorefrontWarmupProgressLedger::PHASE_DONE && $attempts <= 0) {
+        throw new \RuntimeException('warmup stayed finished on the old generation without restart attempts');
     }
     if (($report['reason'] ?? '') !== 'generation_changed' || ($report['generation_changed'] ?? false) !== true) {
         throw new \RuntimeException('slice did not report generation_changed: ' . (string)($report['reason'] ?? ''));

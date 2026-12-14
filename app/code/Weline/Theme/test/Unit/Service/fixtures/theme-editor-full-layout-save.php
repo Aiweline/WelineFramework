@@ -14,7 +14,12 @@ namespace Weline\Framework\App\Controller {
 namespace Weline\Framework\Manager {
     class ObjectManager {
         public static array $instances = [];
-        public static function getInstance(string $class): object { return self::$instances[$class]; }
+        public static function getInstance(string $class): object {
+            // Unregistered collaborators are optional boundaries (logging, FPC purge):
+            // callers guard them with try/catch, an empty object keeps the failure local
+            // instead of leaking an undefined-key warning into the JSON output.
+            return self::$instances[$class] ?? new class {};
+        }
     }
 }
 namespace Weline\Theme\Service {
@@ -120,6 +125,28 @@ namespace {
             public function getVersionId(): int { return 7; }
             public function getContentRevision(): int { return $GLOBALS['fixture_content_revision']; }
         }; }
+    };
+    // The controller resolves the typed editor scope boundary before saving; the
+    // fixture replaces it like the other external boundaries (identity unchanged).
+    ObjectManager::$instances[\Weline\Theme\Service\Scoped\ThemeAssetEditorRequestContext::class] = new class($context) {
+        public function __construct(private ThemeEditorContext $context) {}
+        public function prepare(array $input, callable $defaultLocaleForIdentity): array { return $input; }
+        public function resolve(array $input, callable $defaultLocaleForIdentity): array
+        {
+            return ['input' => $input, 'application' => new \Weline\Framework\Runtime\ThemeApplicationContext(
+                provider: $this->context->scope->provider,
+                scopeKey: $this->context->scope->scopeKey,
+                storeMode: $this->context->scope->storeMode,
+                area: 'frontend',
+                themeId: 1,
+                versionOwnerScope: $this->context->scope->storageScope,
+                versionOwnerStoreMode: $this->context->scope->storeMode,
+                themeVersionId: 7,
+                contentRevision: 3,
+                defaultLocale: 'default',
+                purpose: 'asset',
+            )];
+        }
     };
     $form = [];
     if (!in_array($scenario, ['empty', 'empty_then_nonempty'], true)) {

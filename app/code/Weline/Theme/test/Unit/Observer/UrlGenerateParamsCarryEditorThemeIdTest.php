@@ -17,6 +17,45 @@ use Weline\Theme\Service\PreviewTokenService;
 
 final class UrlGenerateParamsCarryEditorThemeIdTest extends TestCase
 {
+    /** @var array{has_context: bool, had_uri: bool, uri: mixed} */
+    private array $ambientUri = ['has_context' => false, 'had_uri' => false, 'uri' => null];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // PreviewContextService reads the raw URI through WelineEnv (Context first).
+        // An ambient Context leaked by another test must not shadow $_SERVER, so
+        // remember it and let each test publish its URI into both carriers.
+        if (\Weline\Framework\Context::hasCurrent()) {
+            $context = \Weline\Framework\Context::getCurrent();
+            $this->ambientUri = [
+                'has_context' => true,
+                'had_uri' => $context->has('input.server.REQUEST_URI'),
+                'uri' => $context->server('REQUEST_URI'),
+            ];
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->ambientUri['has_context'] && \Weline\Framework\Context::hasCurrent()) {
+            if ($this->ambientUri['had_uri']) {
+                \Weline\Framework\Env\WelineEnv::setServer('REQUEST_URI', $this->ambientUri['uri'], 'UrlGenerateParamsCarryEditorThemeIdTest restore');
+            } else {
+                \Weline\Framework\Env\WelineEnv::removeServer('REQUEST_URI');
+            }
+        }
+        parent::tearDown();
+    }
+
+    private function publishRequestUri(string $uri): void
+    {
+        $_SERVER['REQUEST_URI'] = $uri;
+        if (\Weline\Framework\Context::hasCurrent()) {
+            \Weline\Framework\Env\WelineEnv::setServer('REQUEST_URI', $uri, 'UrlGenerateParamsCarryEditorThemeIdTest');
+        }
+    }
+
     public function testInjectsMinimalEditorIdentityOnSameHostAbsoluteUrl(): void
     {
         $preview = $this->makePreviewContext(
@@ -185,7 +224,7 @@ final class UrlGenerateParamsCarryEditorThemeIdTest extends TestCase
             $query['frontend_theme_id'] = (string)$frontendThemeId;
         }
         // Carry gate reads RAW query — syncRequest-injected GET alone must not enable it.
-        $_SERVER['REQUEST_URI'] = '/products' . ($query !== [] ? '?' . \http_build_query($query) : '');
+        $this->publishRequestUri('/products' . ($query !== [] ? '?' . \http_build_query($query) : ''));
 
         $request = $this->createMock(Request::class);
         $request->method('getParam')->willReturnCallback(
@@ -215,7 +254,7 @@ final class UrlGenerateParamsCarryEditorThemeIdTest extends TestCase
 
     public function testGateRejectsSyncRequestInjectedShellWithoutRawCanvasMarkers(): void
     {
-        $_SERVER['REQUEST_URI'] = '/~site/grocery/about';
+        $this->publishRequestUri('/~site/grocery/about');
         $request = $this->createMock(Request::class);
         $request->method('getParam')->willReturnCallback(
             static function (string $key, mixed $default = null) {

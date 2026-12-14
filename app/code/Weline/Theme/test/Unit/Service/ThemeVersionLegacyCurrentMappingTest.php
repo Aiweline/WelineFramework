@@ -3,8 +3,7 @@ declare(strict_types=1);
 namespace Weline\Theme\Test\Unit\Service;
 
 use PHPUnit\Framework\TestCase;
-use Weline\Framework\Runtime\ScopeIdentity;
-use Weline\SystemConfig\Api\Scope\ScopeContext;
+use Weline\Theme\Api\Scoped\ThemeContentScope;
 use Weline\Theme\Api\Scoped\ThemeEditorContext;
 use Weline\Theme\Api\Version\ThemeVersionIdentity;
 use Weline\Theme\Service\Version\ThemeVersionResourceSnapshotService;
@@ -50,7 +49,7 @@ final class ThemeVersionLegacyCurrentMappingTest extends TestCase
 
     private function inputs(string $mode): array
     {
-        $scope=new ScopeContext(ScopeIdentity::website(0,'default'),'default.default.default','normal',['default.default.default']);
+        $scope=new ThemeContentScope('websites','default.default.default','normal','','en_US');
         $context=new ThemeEditorContext($scope,'frontend','layout',1,'homepage','default');
         $identity=new ThemeVersionIdentity(1,'default.default.default','normal','frontend',1,$mode,5);
         $row=['workspace_id'=>2,'identity_hash'=>$context->identityHash(),'resource_type'=>'layout','layout_type'=>'homepage',

@@ -29,8 +29,10 @@ final class MiniCartDrawerStackingContractTest extends TestCase
         );
         self::assertSame($header[1], $wrapper[1]);
 
-        $host = (string) \file_get_contents(BP . 'app/code/Weline/Theme/Service/LayoutEntity/StorefrontFloatLayerHost.php');
-        self::assertSame(1, \preg_match('/#w-storefront-float-layer\{[^}]*z-index:(\d+)/', $host, $float));
+        // The float layer's stacking level lives on its CSS class now (the host markup
+        // only carries the slot skeleton), so read the authoritative stylesheet.
+        $floatCss = (string) \file_get_contents(BP . 'app/code/Weline/Theme/view/statics/css/storefront-float-layer.css');
+        self::assertSame(1, \preg_match('/\.w-storefront-float-layer\s*\{[^}]*z-index:\s*(\d+)/', $floatCss, $float));
         self::assertGreaterThan((int) $float[1], (int) $wrapper[1]);
         self::assertLessThan(2147483100, (int) $wrapper[1], 'must stay below theme editor / preview tooling');
     }

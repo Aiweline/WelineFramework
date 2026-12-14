@@ -4667,17 +4667,26 @@
         }
         url.searchParams.set('_t', String(overrides._t || Date.now()));
         if (layoutTypeForContext === 'blank' && layoutOption === 'full' && getEffectiveEditorArea() === 'frontend') {
-            const canvasUrl = new URL(config.apiCompileLayout, window.location.origin);
-            canvasUrl.pathname = '/' + buildCanvasLocalizedStorefrontPath(canvasUrl.pathname, previewLocale);
-            url.searchParams.forEach((value, key) => canvasUrl.searchParams.set(key, value));
-            canvasUrl.searchParams.set('render', 'html');
-            canvasUrl.searchParams.set('include_html', '1');
-            canvasUrl.searchParams.set('layout_type', 'blank');
-            canvasUrl.searchParams.set('layout_option', 'full');
-            canvasUrl.searchParams.set('locale', previewLocale || 'default');
-            return canvasUrl.toString();
+            return buildBlankFullCompileUrl(url, previewLocale);
         }
         return url.toString();
+    }
+
+    /**
+     * Blank/full canvas renders through the compile API, not the storefront visitor URL:
+     * the API takes an explicit ?locale= (same as fetchLayoutSlots), while visitor language
+     * stays path-only inside buildCanvasStorefrontPreviewUrl.
+     */
+    function buildBlankFullCompileUrl(storefrontUrl, previewLocale) {
+        const canvasUrl = new URL(config.apiCompileLayout, window.location.origin);
+        canvasUrl.pathname = '/' + buildCanvasLocalizedStorefrontPath(canvasUrl.pathname, previewLocale);
+        storefrontUrl.searchParams.forEach((value, key) => canvasUrl.searchParams.set(key, value));
+        canvasUrl.searchParams.set('render', 'html');
+        canvasUrl.searchParams.set('include_html', '1');
+        canvasUrl.searchParams.set('layout_type', 'blank');
+        canvasUrl.searchParams.set('layout_option', 'full');
+        canvasUrl.searchParams.set('locale', previewLocale || 'default');
+        return canvasUrl.toString();
     }
 
     /**

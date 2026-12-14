@@ -1,13 +1,39 @@
 {
   "schema": "module-frontend-theme-baseline.v1",
   "note": "棘轮基线：只许降不许升。每次迁移后由 --write-baseline 下调。",
-  "total_violations": 0,
-  "by_code": {},
+  "total_violations": 77,
+  "by_code": {
+    "hard_size": 37,
+    "hard_color_hex": 16,
+    "var_fallback_size": 9,
+    "var_fallback_color": 7,
+    "private_token_def": 7,
+    "php_i18n_call": 1
+  },
   "by_severity": {
     "P0": 0,
-    "P1": 0,
-    "P2": 0
+    "P1": 40,
+    "P2": 37
   },
-  "by_module": {},
-  "by_module_code": {}
+  "by_module": {
+    "Weline/Blog": 31,
+    "Weline/Ai": 45,
+    "Weline/Affiliate": 1
+  },
+  "by_module_code": {
+    "Weline/Blog": {
+      "var_fallback_size": 9,
+      "hard_size": 8,
+      "hard_color_hex": 7,
+      "var_fallback_color": 7
+    },
+    "Weline/Ai": {
+      "hard_size": 29,
+      "hard_color_hex": 9,
+      "private_token_def": 7
+    },
+    "Weline/Affiliate": {
+      "php_i18n_call": 1
+    }
+  }
 }

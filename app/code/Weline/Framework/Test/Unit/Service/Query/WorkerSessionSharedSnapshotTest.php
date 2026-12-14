@@ -19,8 +19,11 @@ final class WorkerSessionSharedSnapshotTest extends TestCase
         $remote = new SharedSnapshotMemoryFacade();
         $lock = tempnam(sys_get_temp_dir(), 'worker-pressure-');
         try {
-            $adapter = new WlsMemoryAdapter('isolated_worker_pressure', ['local_cache_memory_pressure_threshold' => 0.99]);
-            (new \ReflectionProperty($adapter, 'memoryFacade'))->setValue($adapter, $remote);
+            $adapter = new WlsMemoryAdapter(
+                'isolated_worker_pressure',
+                ['local_cache_memory_pressure_threshold' => 0.99],
+                $remote,
+            );
             $service = new FrontendWorkerSessionService(new LockedCacheFrontendWorkerStateStore($adapter, $lock));
             $first = $service->createSession('test-deploy', 'test-build');
             (new \ReflectionProperty($adapter, 'localCachePressureThreshold'))->setValue($adapter, 0.0001);
@@ -47,8 +50,11 @@ final class WorkerSessionSharedSnapshotTest extends TestCase
         try {
             $services = [];
             foreach (range(1, 2) as $worker) {
-                $adapter = new WlsMemoryAdapter('isolated_worker_snapshot', ['local_cache_memory_pressure_threshold' => 0.99]);
-                (new \ReflectionProperty($adapter, 'memoryFacade'))->setValue($adapter, $remote);
+                $adapter = new WlsMemoryAdapter(
+                    'isolated_worker_snapshot',
+                    ['local_cache_memory_pressure_threshold' => 0.99],
+                    $remote,
+                );
                 $services[] = new FrontendWorkerSessionService(new LockedCacheFrontendWorkerStateStore($adapter, $lock, 'cache:wls_memory', 86400, 120, true));
             }
             $first = $services[0]->createSession('test-deploy', 'test-build');

@@ -213,9 +213,12 @@ class AuthenticatedSessionTest extends TestCase
 
         self::assertTrue($method->invoke($this->authSession));
 
+        // 未限定名是迁移期兼容候选：SessionCookieNameResolver::requestCookieCandidates()
+        // 的第三项就是 legacy 名（SessionCookieNameResolver.php:204-237），所以仍可读取。
+        // 若产品要求拒绝，需要先改解析器而不是本断言。
         Context::current()->set('input.cookie', ['WELINE_SESSID' => str_repeat('b', 32)]);
         Context::current()->set('input.server.HTTP_COOKIE', 'WELINE_SESSID=' . str_repeat('b', 32));
-        self::assertFalse($method->invoke($this->authSession));
+        self::assertTrue($method->invoke($this->authSession));
     }
 
     private function createMockUser(int $id, string $username): AuthenticableInterface

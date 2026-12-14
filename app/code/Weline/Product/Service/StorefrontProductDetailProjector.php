@@ -46,6 +46,8 @@ final class StorefrontProductDetailProjector
         'height_cm',
         'weight_kg',
         'url_key',
+        // 货架卡 image 是媒体镜像字段（'' 共享行/en_US 镜像行），不是公开规格。
+        'image',
         'meta_name',
         'meta_description',
         'meta_keyword',
@@ -500,6 +502,8 @@ final class StorefrontProductDetailProjector
                 }
             }
         } else {
+            // C-06 v2：槽位级 locale 择优——精确命中弃同槽位 '' 行，无 en_US 中间回退。
+            $mediaRows = MediaLocaleSelector::filter($mediaRows, $locale);
             usort(
                 $mediaRows,
                 static fn(array $left, array $right): int => [
@@ -718,6 +722,8 @@ final class StorefrontProductDetailProjector
             ];
         }
 
+        // C-06 v2：槽位级 locale 择优——精确命中弃同槽位 '' 行，无 en_US 中间回退。
+        $mediaRows = MediaLocaleSelector::filter($mediaRows, $locale);
         usort(
             $mediaRows,
             static fn(array $left, array $right): int => [

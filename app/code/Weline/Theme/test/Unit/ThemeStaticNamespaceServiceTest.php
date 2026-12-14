@@ -294,12 +294,28 @@ class ThemeStaticNamespaceServiceTest extends TestCase
      */
     private function createService(bool $shouldUseStoredContext, array $context): ThemeStaticNamespaceService
     {
+        // CLI runners may leave an unrelated REQUEST_URI (observed '/test') in
+        // $_SERVER; the inspector must see only the mocked request path.
+        $_SERVER['REQUEST_URI'] = '';
         $request = $this->createMock(Request::class);
         $request->method('getUrlPath')->willReturn(
             $shouldUseStoredContext ? '/theme/frontend/theme-preview/gateway' : '/'
         );
-        $request->method('getParam')->willReturnCallback(
+        // No raw REQUEST_URI: the inspector must derive the path from getUrlPath(),
+        // not from whatever the CLI process environment happens to carry.
+        $request->method('getServer')->willReturnCallback(
             static fn(string $key, mixed $default = null): mixed => $default
+        );
+        $request->method('getParam')->willReturnCallback(
+            static function (string $key, mixed $default = null) use ($context): mixed {
+                // The authoritative preview token rides the request; returning a
+                // default '' would wipe the stored token during context merge.
+                if ($key === PreviewTokenService::TOKEN_KEY && ($context['preview_token'] ?? '') !== '') {
+                    return (string)$context['preview_token'];
+                }
+
+                return $default;
+            }
         );
         $request->method('getHeader')->willReturn(null);
         $request->method('setGet')->willReturnSelf();
@@ -317,7 +333,11 @@ class ThemeStaticNamespaceServiceTest extends TestCase
         $session->method('getId')->willReturn('test-session-id');
 
         $previewTokenService = $this->createMock(PreviewTokenService::class);
-        $previewTokenService->method('getCurrentPreviewData')->willReturn(null);
+        // Preview namespace requires an authoritative context: stored preview data
+        // (validated token) or a logged-in backend user.
+        $previewTokenService->method('getCurrentPreviewData')->willReturn(
+            $shouldUseStoredContext ? ['token' => (string)($context['preview_token'] ?? '')] : null
+        );
         $previewTokenService->method('getTokenFromRequest')->willReturn(null);
 
         $previewContextService = new PreviewContextService(

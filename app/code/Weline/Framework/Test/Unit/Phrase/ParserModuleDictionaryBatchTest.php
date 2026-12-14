@@ -36,8 +36,10 @@ final class ParserModuleDictionaryBatchTest extends TestCase
         ]);
         $this->directory = sys_get_temp_dir() . '/weline-phrase-module-' . bin2hex(random_bytes(6));
         $env = Env::getInstance();
-        $property = new ReflectionProperty(Env::class, 'module_list');
-        $this->originalModules = $property->getValue($env);
+        $env->getModuleList();
+        $registry = (new ReflectionProperty(Env::class, 'moduleRegistry'))->getValue($env);
+        $property = new ReflectionProperty(\Weline\Framework\App\Env\ModuleRegistry::class, 'moduleList');
+        $this->originalModules = $property->getValue($registry);
         $modules = $this->originalModules;
         foreach (['A', 'B', 'C'] as $name) {
             $base = $this->directory . '/' . $name;
@@ -46,7 +48,7 @@ final class ParserModuleDictionaryBatchTest extends TestCase
             file_put_contents($base . '/i18n/fr_FR.csv', "Source,{$name} French\n");
             $modules['Weline_PhraseBatch' . $name] = ['name' => 'Weline_PhraseBatch' . $name, 'base_path' => $base];
         }
-        $property->setValue($env, $modules);
+        $property->setValue($registry, $modules);
         $this->pool = $this->createMock(CachePoolInterface::class);
         $this->pool->method('get')->willReturnCallback(function (string $key): mixed {
             ++$this->singleReads;
@@ -69,7 +71,8 @@ final class ParserModuleDictionaryBatchTest extends TestCase
 
     protected function tearDown(): void
     {
-        (new ReflectionProperty(Env::class, 'module_list'))->setValue(Env::getInstance(), $this->originalModules);
+        $registry = (new \ReflectionProperty(Env::class, 'moduleRegistry'))->getValue(Env::getInstance());
+        (new \ReflectionProperty(\Weline\Framework\App\Env\ModuleRegistry::class, 'moduleList'))->setValue($registry, $this->originalModules);
         Parser::clearWorkerCaches();
         RequestContext::cleanup();
         Runtime::resetModeCache();

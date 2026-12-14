@@ -215,10 +215,11 @@ class AppPackager
         if (is_string($env) && trim($env) !== '') {
             return trim($env);
         }
-        $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+        $host = (string)(\Weline\Framework\Env\WelineEnv::server('HTTP_HOST', '') ?? '');
         if ($host !== '') {
-            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+            $httpsFlag = (string)(\Weline\Framework\Env\WelineEnv::server('HTTPS', '') ?? '');
+            $https = ($httpsFlag !== '' && $httpsFlag !== 'off')
+                || ((\Weline\Framework\Env\WelineEnv::server('HTTP_X_FORWARDED_PROTO', '') ?? '') === 'https');
             return ($https ? 'https' : 'http') . '://' . $host . '/downloads/agent-app/latest.json';
         }
         return '';

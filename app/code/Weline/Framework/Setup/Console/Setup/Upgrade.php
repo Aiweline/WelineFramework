@@ -1522,6 +1522,24 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
             $this->pruneStaleVarLogs();
         }
 
+        // 收尾：把 worker 启动预热产物算好落盘（worker 启动只读，不再各自组装）。
+        try {
+            \Weline\Framework\Service\Warmup\WarmupTaskRegistry::discover();
+            $warmupTasks = \Weline\Framework\Service\Warmup\WarmupTaskRegistry::all();
+            if ($warmupTasks !== []) {
+                $warmupResolver = \Weline\Framework\Service\Warmup\WarmupResolver::createDefault();
+                foreach ($warmupTasks as $warmupTask) {
+                    try {
+                        $warmupResolver->prime($warmupTask);
+                        $this->printing->note(\sprintf('%s: %s', (string)__('预热产物'), $warmupTask->name()));
+                    } catch (\Throwable) {
+                        // 单个任务失败不影响升级结果
+                    }
+                }
+            }
+        } catch (\Throwable) {
+        }
+
         $this->printing->success(__('系统升级完成！'));
     }
 

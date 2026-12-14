@@ -23,8 +23,8 @@ class Material extends FrontendController
 {
     public function getList()
     {
-        $projectId = max(0, (int)($_GET['project_id'] ?? 0));
-        $keyword = trim((string)($_GET['keyword'] ?? ''));
+        $projectId = max(0, (int)(\Weline\Framework\Env\WelineEnv::getGet('project_id', 0) ?? 0));
+        $keyword = trim((string)(\Weline\Framework\Env\WelineEnv::getGet('keyword', '') ?? ''));
         $service = ObjectManager::getInstance(MaterialService::class);
         return $this->fetchJson([
             'success' => true,

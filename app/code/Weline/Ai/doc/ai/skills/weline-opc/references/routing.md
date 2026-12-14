@@ -25,12 +25,14 @@
 | 要真实关键词数据 | 派 R_data（`seo-keyword-miner` enrich + 浏览器 Trends/SERP/GSC）；拿不到留 null+Unknown，写 `data_coverage`，禁经验补数 |
 | 技术 SEO / 抓取 / CWV | `seo/seo-technical-doctor` |
 | 单页 on-page / 掉量 | `seo/seo-onpage-doctor` 或 `seo/on-page-seo-auditor` |
-| 结构化数据 / JSON-LD | `seo/seo-schema-doctor` |
+| 结构化数据 / JSON-LD / 富结果 | `seo/seo-schema-doctor` |
 | 外链 / 站外信号 / backlink | `seo/seo-backlinks-doctor`（含原 offsite-signal-analyzer/quality-link-prospect） |
 | AI Overview / GEO | `seo/seo-geo-doctor` |
+| AI agent 能不能用我的站 / llms.txt / WebMCP / agentic | `seo/seo-agentic-doctor` |
 | 程序化 SEO / pSEO | `seo/seo-programmatic`（optional；B2B 慎薄页） |
 | SEO 验收 / 词有没有落地 | `seo/seo-verifier`（机器断言） |
-| SEO 复盘 / 回归 | `seo/seo-ops-reporter` + `seo/seo-drift-watcher` |
+| SEO 回归 / 上线前后对比 / 改了有没有坏 | `seo/seo-drift-watcher`（基线 diff） |
+| SEO 复盘 / 周月报 | `seo/seo-ops-reporter` |
 | SEO（FCDC / fcdcmotor.com） | 台账 playbook `~/.weline-ops/sites/fcdcmotor.com/playbook/fcdc-seo-operations`（优先于通用 seo 链） |
 | 写博客 / 写文 | `content/blog-writer`（全流程）或 `content/seo-writer`（SEO 长文） |
 | 写营销文案 | `content/copywriter`（原 copywriting） |

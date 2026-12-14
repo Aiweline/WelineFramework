@@ -22,6 +22,22 @@ final class ThemeHeadChromeJsPack
     public const PACK_EARLY = 'early';
     public const PACK_AFTER_CSS = 'after-css';
 
+    /**
+     * 本进程已发布的 JS pack 索引（cacheKey → {url,path}），供启动预热产物固化。
+     *
+     * @var array<string, array{url:string,path:string}>
+     */
+    private array $publishedPackIndex = [];
+
+    /** 取走并清空已发布索引（启动预热产物用）。 @return array<string,array{url:string,path:string}> */
+    public function drainPublishedPackIndex(): array
+    {
+        $index = $this->publishedPackIndex;
+        $this->publishedPackIndex = [];
+
+        return $index;
+    }
+
     public function __construct(
         private readonly ThemeResourceConfig $resourceConfig,
         private readonly ThemeContextService $themeContext,
@@ -164,6 +180,17 @@ final class ThemeHeadChromeJsPack
             $scopeFp,
             array_column($sources, 'hash'),
         ], JSON_THROW_ON_ERROR));
+        // 已发布产物按内容寻址 key 缓存：worker 启动产物可把索引写回长 TTL，避免每 worker 重算。
+        $cacheKey = 'theme.head_js_pack.' . \substr($key, 0, 24);
+        try {
+            $cached = \w_cache('theme')->get($cacheKey);
+            if (\is_array($cached) && !empty($cached['url']) && !empty($cached['path']) && \is_file((string)$cached['path'])) {
+                $this->publishedPackIndex[$cacheKey] = ['url' => (string)$cached['url'], 'path' => (string)$cached['path']];
+
+                return (string)$cached['url'];
+            }
+        } catch (\Throwable) {
+        }
         // Pin artifact namespace to the same theme used for source collection.
         $target = $this->gateway->buildHeadChromeArtifact($key, $area, 'js', $theme);
         if ($target === null) {
@@ -175,6 +202,12 @@ final class ThemeHeadChromeJsPack
                 return '';
             }
             $this->atomicPublisher->publish($target['path'], $body);
+        }
+        $published = ['url' => (string)$target['url'], 'path' => (string)$target['path']];
+        $this->publishedPackIndex[$cacheKey] = $published;
+        try {
+            \w_cache('theme')->set($cacheKey, $published, 120);
+        } catch (\Throwable) {
         }
 
         return $target['url'];

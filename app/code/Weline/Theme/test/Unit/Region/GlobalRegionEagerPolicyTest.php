@@ -31,9 +31,9 @@ class GlobalRegionEagerPolicyTest extends TestCase
         }
 
         self::assertSame(
-            ['base.head.analytics.01-pixel'],
+            ['base.head.analytics.01-pixel', 'base.body_end.consent.01-banner'],
             $eager,
-            '只有事件像素允许 eager 内联；新增 eager 必须显式改这条测试'
+            '只有事件像素与显式声明 eager 的同意条允许 eager 内联；新增 eager 必须显式改这条测试'
         );
         self::assertGreaterThanOrEqual(8, \count($async), '其余全局组件必须走异步水合');
     }

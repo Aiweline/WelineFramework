@@ -434,7 +434,50 @@ tree:
           produce: [artifacts/tech-tickets.json, "{local_path}/opc/tech/ledger.json"]
           hard: 同根因合并不重复开票；修复回检必须生产 loopback 实测取证才许 verified_closed
 
-    # ---------------- P4 有据优化 ----------------
+    # ---------------- P3c 全销售运营扩展（收录修复闭环 / 50词台账 / CTA / 客户线索） ----------------
+    # 合同：references/full-sales-ops-loop.md。各节点由真实子智能体执行（禁宿主自扮）。
+    - id: SD_P3C_FULL_SALES
+      title: 网络销售运营全职责扩展（六模块闭环）
+      kind: stage
+      notes: >
+        用户 2026-12-07 要求 OPC 是多职责网络销售运营，不只是发文。六模块：
+        ①收录修复闭环 ②GA4/CTA 洞察 ③社媒50词/天台账 ④热点行业词 ⑤用词/热点写文章 ⑥客户线索(人工外发)。
+        各节点 = 真实子智能体产出落盘；OPC 只调度+验收。
+      children:
+        - id: SD_P3C_INDEXING
+          role: R6_seo
+          skills: [seo-technical-doctor, verifying]
+          action: indexing_repair_loop
+          produce: [artifacts/indexing-repair.json, artifacts/tech-tickets.json]
+          hard: "闭环七步：GSC取证→抽样≥10条loopback诊断→根因分类出票→R_obc_pm改码→scp/部署上线→生产复验→GSC重新验证回执。
+                禁报问题不修不验；app/code 改动一律 R_obc_pm；loopback 不打公网域名。"
+          not: [report_only_no_fix, auto_edit_app_code]
+
+        - id: SD_P3C_CTA
+          role: R8_growth
+          skills: [sales-enablement, website-audit]
+          action: audit_cta_layouts
+          produce: [artifacts/cta-audit.json]
+          hard: "GA4 不可用(本站 n/a)时改用页面结构审计：首页/分类/PDP/博客尾/询盘页的 CTA 有无、位置、文案、目标 200、
+                移动可见性；出内容级/模板级改进提案。"
+
+        - id: SD_P3C_SOCIAL50
+          role: R3_demand
+          skills: [reddit, last30days]
+          action: mine_social_words_daily
+          produce: [artifacts/social-words-day.json]
+          hard: "合同 references/social-demand-mining.md §1：当日 ≥50 去重真词，每条五证齐全；按 (keyword,source_url) 去重
+                追加进 opc/seo/social-words-ledger.json（日增不覆盖）；blocked 源记 reason 用 anysearch/Mastodon/ego 降级。"
+
+        - id: SD_P3C_LEADS
+          role: R8_growth
+          skills: [cold-email, community-marketing]
+          action: collect_b2b_leads
+          produce: [artifacts/lead-list.json, artifacts/lead-outreach-pack.md]
+          hard: "仅公开合法渠道；出公司/渠道/公开联系方式/匹配度/证据URL + 分发包(带disclosure)；外发永不自动，人工发。"
+          not: [auto_send_outreach, scrape_private_data]
+
+
     - id: SD_P4_OPTIMIZE
       title: 有数据启发才优化
       kind: stage

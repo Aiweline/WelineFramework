@@ -10,7 +10,6 @@ use Weline\Framework\Event\ObserverInterface;
 use Weline\Framework\Http\NoRouterException;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Http\ScopeRateLimiter;
-use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\ScopeIdentity;
 
@@ -20,6 +19,12 @@ use Weline\Framework\Runtime\ScopeIdentity;
 final class ScopeRateLimitObserver implements ObserverInterface
 {
     private const APPLIED_CONTEXT_KEY = 'scope.rate_limit.applied';
+
+    public function __construct(
+        private readonly Request $request,
+        private readonly ScopeRateLimiter $limiter,
+    ) {
+    }
 
     public function execute(Event &$event): void
     {
@@ -48,10 +53,9 @@ final class ScopeRateLimitObserver implements ObserverInterface
                 $scope = ScopeIdentity::website(\max(0, $websiteId), $websiteCode !== '' ? $websiteCode : 'default');
             }
             /** @var Request $request */
-            $request = ObjectManager::getInstance(Request::class);
+            $request = $this->request;
             $subject = $request->getClientIp();
-            /** @var ScopeRateLimiter $limiter */
-            $limiter = ObjectManager::getInstance(ScopeRateLimiter::class);
+            $limiter = $this->limiter;
             if (!$limiter->allow($scope, $bucket, $limit, $window, $subject)) {
                 throw new NoRouterException(429, 'scope_rate_limited');
             }

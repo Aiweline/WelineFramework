@@ -74,4 +74,37 @@ final class HanfuQuickLoginPhoneVisibilityTest extends TestCase
             );
         }
     }
+
+    /**
+     * 2026-12-10 实测定罪「有声无控件」：停靠规则（高权重 :not 链）排在播放例外之后，
+     * 且选择器命中 .w-store-music 本体 → 播放中的音乐元素 display:none，音频照播、控件隐形。
+     * 防回归：播放例外必须排在「停靠非音乐子元素」之后，且停靠必须排除含播放中音乐的链。
+     */
+    public function testStoreMusicPlayExceptionComesAfterDockAndExcludesPlayingChain(): void
+    {
+        $css = (string)\file_get_contents(
+            $this->appPath('design/Weline/hanfu/frontend/assets/css/hanfu-float-anchors.css')
+        );
+        if ($css === '') {
+            self::markTestSkipped('本机无 hanfu 设计主题（/app/design 不入 Framework Git）');
+        }
+        self::assertStringContainsString('hanfu-store-music-phone-exception-v2', $css);
+        // 停靠规则与播放例外规则定位：停靠必须先出现，例外必须更靠后。
+        $dockPos = \strpos($css, '[data-float-edge-body] > :not(.w-store-music-host[data-store-music-host]');
+        $exceptPos = \strpos($css, '/* 播放例外必须排在停靠之后');
+        self::assertNotFalse($dockPos, '停靠规则缺失');
+        self::assertNotFalse($exceptPos, '播放例外缺失');
+        self::assertGreaterThan($dockPos, $exceptPos, '播放例外必须排在停靠规则之后（同层权重压制链）');
+        // 停靠必须排除含播放中音乐的壳/链，否则异步水合壳（无 class 直子 div）连同音乐一起被藏。
+        self::assertStringContainsString(
+            ':has(.w-store-music[data-store-music]:is(.is-playing, .is-remote-playing))',
+            $css
+        );
+        // 播放例外必须覆盖到 music 本体（audio 播起来时控件才是活的）。
+        self::assertMatchesRegularExpression(
+            '/\.w-store-music\[data-store-music\]:is\(\.is-playing, \.is-remote-playing\)[^}]*display:\s*block\s*!important/s',
+            $css,
+            '播放中的音乐本体必须被显式 display:block（音频节点存活与渲染无关）'
+        );
+    }
 }

@@ -97,11 +97,21 @@ final class DarwinProcessDriverTest extends TestCase
     {
         $this->requireProbe();
         $pid = $this->forkImmediateExitChild();
+        $driver = $this->driverWithUnusableExternalCommands();
 
-        self::assertSame(
-            LinuxProcessDriver::PROCESS_STATE_EXITED,
-            $this->driverWithUnusableExternalCommands()->probeProcessState($pid, true),
-        );
+        // The child's exit is asynchronous: poll until the kernel reports the
+        // zombie instead of asserting on one racy probe.
+        $deadline = \microtime(true) + 2.0;
+        $state = '';
+        do {
+            $state = $driver->probeProcessState($pid, true);
+            if ($state === LinuxProcessDriver::PROCESS_STATE_EXITED) {
+                break;
+            }
+            \usleep(10000);
+        } while (\microtime(true) < $deadline);
+
+        self::assertSame(LinuxProcessDriver::PROCESS_STATE_EXITED, $state);
 
         @\pcntl_waitpid($pid, $status);
     }

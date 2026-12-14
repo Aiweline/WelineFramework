@@ -35,10 +35,22 @@ class CustomVendorService
                 'description' => '本机 LM Studio OpenAI 兼容接口',
             ],
             [
+                'code' => 'splash',
+                'name' => 'Splash',
+                'base_url' => 'http://127.0.0.1:8000/v1',
+                'description' => '本机 Splash 桌面客户端 OpenAI 兼容接口',
+            ],
+            [
                 'code' => 'vllm',
                 'name' => 'vLLM',
                 'base_url' => 'http://127.0.0.1:8000/v1',
                 'description' => '本机/内网 vLLM OpenAI 兼容接口',
+            ],
+            [
+                'code' => 'strata',
+                'name' => 'Strata',
+                'base_url' => 'http://127.0.0.1:8080/v1',
+                'description' => '本机 Strata 桌面客户端 OpenAI 兼容接口（默认端口 8080）',
             ],
         ];
     }

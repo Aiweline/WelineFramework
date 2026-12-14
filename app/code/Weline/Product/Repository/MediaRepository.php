@@ -177,6 +177,9 @@ final class MediaRepository extends AbstractWebsiteShardRepository
             $assetId = strtolower(trim((string)($row[Media::schema_fields_ASSET_ID] ?? '')));
             $role = strtolower(trim((string)($row[Media::schema_fields_ROLE] ?? 'gallery')));
             $combinationKey = trim((string)($row[Media::schema_fields_COMBINATION_KEY] ?? ''));
+            $locale = \Weline\Product\Service\MediaLocaleSelector::normalize(
+                (string)($row[Media::schema_fields_LOCALE] ?? ''),
+            );
             $path = trim((string)($row[Media::schema_fields_PATH] ?? ''));
             $isExternalVideo = $role === 'video' && $assetId === '';
             if ($isExternalVideo) {
@@ -194,9 +197,10 @@ final class MediaRepository extends AbstractWebsiteShardRepository
             ) !== 1) {
                 throw new \InvalidArgumentException('product_media_asset_id_invalid');
             }
-            $identity = $isExternalVideo
+            // locale 参与行身份：同槽位 ''/en_US/zh_Hans_CN 是不同展示行，不互相覆盖。
+            $identity = ($isExternalVideo
                 ? "video\0" . $path
-                : $combinationKey . "\0" . $assetId;
+                : $combinationKey . "\0" . $assetId) . "\0" . $locale;
             if (isset($desired[$identity])) {
                 throw new \InvalidArgumentException('product_media_asset_duplicate');
             }
@@ -237,6 +241,7 @@ final class MediaRepository extends AbstractWebsiteShardRepository
                 Media::schema_fields_MIME_TYPE => $mimeType,
                 Media::schema_fields_ACCESS_POLICY_JSON => $policy,
                 Media::schema_fields_POSITION => $position,
+                Media::schema_fields_LOCALE => $locale,
                 Media::schema_fields_PATH => $isExternalVideo
                     ? $path
                     : ('asset://' . $assetId),
@@ -251,17 +256,20 @@ final class MediaRepository extends AbstractWebsiteShardRepository
             $role = strtolower(trim((string)($row[Media::schema_fields_ROLE] ?? '')));
             $path = trim((string)($row[Media::schema_fields_PATH] ?? ''));
             $combinationKey = trim((string)($row[Media::schema_fields_COMBINATION_KEY] ?? ''));
+            $rowLocale = \Weline\Product\Service\MediaLocaleSelector::normalize(
+                (string)($row[Media::schema_fields_LOCALE] ?? ''),
+            );
             if ($role === 'video' && $assetId === '') {
                 if ($path === '') {
                     $duplicates[] = (int)($row[Media::schema_fields_ID] ?? 0);
                     continue;
                 }
-                $identity = "video\0" . $path;
+                $identity = "video\0" . $path . "\0" . $rowLocale;
             } else {
                 if ($assetId === '') {
                     continue;
                 }
-                $identity = $combinationKey . "\0" . $assetId;
+                $identity = $combinationKey . "\0" . $assetId . "\0" . $rowLocale;
             }
             if (isset($byIdentity[$identity])) {
                 $duplicates[] = (int)($row[Media::schema_fields_ID] ?? 0);
@@ -472,6 +480,10 @@ final class MediaRepository extends AbstractWebsiteShardRepository
                                 ),
                                 Media::schema_fields_BLOB_KEY => $blobKey,
                                 Media::schema_fields_POSITION => $position,
+                                // C-06 v2：复制行继承源行 locale——共享拷贝不改变语种归属。
+                                Media::schema_fields_LOCALE => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                                    (string)$source->getData(Media::schema_fields_LOCALE),
+                                ),
                             ],
                             (int)$claimed->getId(),
                         );

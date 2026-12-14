@@ -108,21 +108,32 @@ final class WidgetAssetOptimizationTest extends TestCase
         $publisher = new class extends WidgetAssetArtifactPublisher {
             public function canMerge(array $asset): bool { return true; }
             public function publish(array $assets, bool $minify, $theme = null): ?string {
-                return '/static/late-source.css';
+                return '/static/merged-' . count($assets) . '.css';
             }
         };
-        // N=25 → index 25 is still early; index 26 is late deferred.
-        $result = (new WidgetAssetOptimizer($publisher))->transform([[
-            'url' => '/late.css',
-            'tag' => '<link rel="stylesheet" href="/late.css">',
-            'position' => 'head',
-            'kind' => 'source',
-            'first_widget_index' => 26,
-        ]], ['css_merge' => true, 'css_merge_start_widget' => 25]);
-        self::assertCount(1, $result);
-        self::assertStringContainsString('media="print"', $result[0]['tag']);
-        self::assertStringContainsString("onload=\"this.media='all'\"", $result[0]['tag']);
-        self::assertStringContainsString('<noscript>', $result[0]['tag']);
+        // N=25 → index 25 is still early; index 26 is late deferred. The first CSS pack of
+        // the stream is always treated as first-screen (critical, inlined), so a late pack
+        // is only deferrable once an earlier CSS pack exists.
+        $result = (new WidgetAssetOptimizer($publisher))->transform([
+            [
+                'url' => '/early.css',
+                'tag' => '<link rel="stylesheet" href="/early.css">',
+                'position' => 'head',
+                'kind' => 'source',
+                'first_widget_index' => 1,
+            ],
+            [
+                'url' => '/late.css',
+                'tag' => '<link rel="stylesheet" href="/late.css">',
+                'position' => 'head',
+                'kind' => 'source',
+                'first_widget_index' => 26,
+            ],
+        ], ['css_merge' => true, 'css_merge_start_widget' => 25]);
+        self::assertCount(2, $result);
+        self::assertStringContainsString('media="print"', $result[1]['tag']);
+        self::assertStringContainsString("onload=\"this.media='all'\"", $result[1]['tag']);
+        self::assertStringContainsString('<noscript>', $result[1]['tag']);
     }
 
     public function testEarlySourceCssMergesBlockingWithoutPrintDefer(): void
@@ -203,14 +214,20 @@ final class WidgetAssetOptimizationTest extends TestCase
 
     public function testCssUrlTargetsCarryBuildGeneration(): void
     {
-        $publisher = new WidgetAssetArtifactPublisher();
-        $css = '.x{background:url("../images/ink/shanshui-paper.webp")}';
-        $base = 'https://shop.test/static/Weline/hanfu/Weline/Theme/view/theme/frontend/assets/css/hanfu-ink.css';
-        $rewritten = $publisher->rewriteCssUrls($css, $base, 'abc123def456');
-        self::assertStringContainsString(
-            'url("https://shop.test/static/abc123def456/Weline/hanfu/frontend/assets/images/ink/shanshui-paper.webp")',
-            $rewritten,
-        );
+        // 路径段世代是 flat 契约（dev.static_flat_urls）关闭时的回滚形态；本用例验证该分支。
+        \Weline\Framework\Deploy\StaticBuildId::setFlatUrlsOverride(false);
+        try {
+            $publisher = new WidgetAssetArtifactPublisher();
+            $css = '.x{background:url("../images/ink/shanshui-paper.webp")}';
+            $base = 'https://shop.test/static/Weline/hanfu/Weline/Theme/view/theme/frontend/assets/css/hanfu-ink.css';
+            $rewritten = $publisher->rewriteCssUrls($css, $base, 'abc123def456');
+            self::assertStringContainsString(
+                'url("https://shop.test/static/abc123def456/Weline/hanfu/frontend/assets/images/ink/shanshui-paper.webp")',
+                $rewritten,
+            );
+        } finally {
+            \Weline\Framework\Deploy\StaticBuildId::setFlatUrlsOverride(null);
+        }
     }
 
     public function testCssAbsoluteModuleThemeImageUrlsRemapToDesignArea(): void

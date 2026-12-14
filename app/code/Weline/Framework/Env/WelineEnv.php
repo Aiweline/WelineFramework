@@ -150,6 +150,10 @@ class WelineEnv
 
     public static function set(string $key, mixed $value, string $reason = ''): void
     {
+        // 任何环境覆盖都是本地化事实的潜在变化：递增代次让派生缓存（Url::getPrefix() 等）
+        // 在下次读取时重建。写入是低频 API，读取才是热路径。
+        \Weline\Framework\App\State::bumpLocalizationGeneration();
+
         $context = Context::getCurrent();
         if ($context === null) {
             $context = new Context();

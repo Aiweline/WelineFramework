@@ -493,14 +493,9 @@ class DetectWebsite implements
 
     private function isHostMatch(string $host1, string $host2): bool
     {
-        if ($host1 === $host2) {
-            return true;
-        }
-
-        $host1WithoutWww = preg_replace('/^www\./', '', $host1);
-        $host2WithoutWww = preg_replace('/^www\./', '', $host2);
-
-        return $host1WithoutWww === $host2WithoutWww;
+        // www/非 www 是不同域名：归并由站点多域名配置完成，匹配口不自动合并
+        // （用户裁决 2026-12-10）。
+        return \strtolower(\trim($host1)) === \strtolower(\trim($host2));
     }
 
     private function isReservedProjectHost(string $host): bool
@@ -548,10 +543,9 @@ class DetectWebsite implements
         // so the map key matches what the Worker actually parses.
         $port = isset($parsed['port']) ? ':' . $parsed['port'] : '';
 
+        // www/非 www 是不同域名：只发布站点显式配置的 Host，
+        // 不再自动生成对偶变体（用户裁决 2026-12-10）。
         $hosts = [$host];
-        if (!\filter_var($host, FILTER_VALIDATE_IP) && \str_contains($host, '.')) {
-            $hosts[] = \str_starts_with($host, 'www.') ? (string)\substr($host, 4) : 'www.' . $host;
-        }
 
         foreach (\array_unique($hosts) as $candidateHost) {
             $url = $scheme . '://' . $candidateHost . $port . $path;

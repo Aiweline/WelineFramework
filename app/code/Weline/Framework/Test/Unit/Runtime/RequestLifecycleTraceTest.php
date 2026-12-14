@@ -46,13 +46,27 @@ class RequestLifecycleTraceTest extends TestCase
 
     public function testShouldSkipForAiWorkbenchRoutesInWlsMode(): void
     {
-        Runtime::setMode(RuntimeInterface::MODE_WLS);
-        Context::enter(new Context([
-            'input' => ['uri' => '/pagebuilder/backend/ai-site-agent/workspace'],
-            'runtime' => ['request_context' => ['initialized' => true]],
-        ]));
+        // Dev checkout may enable tracing of heavy routes; this contract asserts
+        // the default skip decision, so pin the debug override off.
+        $env = \Weline\Framework\App\Env::getInstance();
+        $previous = $env->getConfig('wls.debug.trace_heavy_routes');
+        $env->setConfig('wls.debug.trace_heavy_routes', false);
+        try {
+            Runtime::setMode(RuntimeInterface::MODE_WLS);
+            Context::enter(new Context([
+                'input' => ['uri' => '/websites/backend/site-builder-agent/workspace'],
+                'runtime' => ['request_context' => ['initialized' => true]],
+            ]));
 
-        self::assertTrue(RequestLifecycleTrace::shouldSkipForCurrentRequest());
+            self::assertTrue(RequestLifecycleTrace::shouldSkipForCurrentRequest());
+        } finally {
+            $env->setConfig('wls.debug.trace_heavy_routes', $previous);
+            if (Context::hasCurrent()) {
+                Context::leave();
+            }
+            RequestLifecycleTrace::reset();
+            Runtime::resetModeCache();
+        }
     }
 
     public function testShouldNotSkipForRegularBackendRouteInWlsMode(): void

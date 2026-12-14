@@ -118,16 +118,18 @@ final class StreamTest extends TestCase
 
     public function testRuntimeStreamSourceEmitsRotateInsteadOfDoneOnSubscriptionEnd(): void
     {
+        // Framework\Api\Stream is a deprecated forwarding shell; the runtime
+        // stream source lives in Weline\Frontend\Controller\Api\Stream.
         $source = (string)\file_get_contents(
-            BP . 'app/code/Weline/Framework/Controller/Api/Stream.php'
+            BP . 'app/code/Weline/Frontend/Controller/Api/Stream.php'
         );
         self::assertStringContainsString("sendControlEvent('runtime_rotate'", $source);
         self::assertMatchesRegularExpression(
-            "/if \(\\\$isRuntimeTaskStream\) \{[^}]*runtime_rotate/s",
+            "/if \(\\\$isRotatingObservation\) \{[^}]*runtime_rotate/s",
             $source,
         );
         self::assertDoesNotMatchRegularExpression(
-            "/if \(\\\$isRuntimeTaskStream\) \{[^}]*sendControlEvent\('done'/s",
+            "/if \(\\\$isRotatingObservation\) \{[^}]*sendControlEvent\('done'/s",
             $source,
         );
     }

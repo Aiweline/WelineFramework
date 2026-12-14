@@ -883,16 +883,18 @@ FAQ/常见问题,FAQ
 参数配置,"Parameter configuration"
 参数保存成功,"Parameters saved successfully"
 参数保存失败,"Failed to save parameters"
-面包屑,"bread crumbs"
 分类,Classification
 分类展示图,"Category showcase image"
 查看全部,"View all"
+"浏览 %{1} 相关商品与配件","Browse %{1} products and accessories"
+打开所有类别菜单,"Open all categories menu"
 回到顶部,"Back to top"
 站点偏好,"Site preferences"
 法律与政策,"Law and Policy"
 展开社交媒体,"Expand social media"
 收起社交媒体,"Collapse social media"
 官方社交媒体,"Official social media"
+保留所有权利,"All rights reserved."
 商品,Products
 查看商品图,"View product image"
 查看规格图,"View spec images"
@@ -925,8 +927,78 @@ FAQ/常见问题,FAQ
 已享包邮,"You've unlocked free shipping"
 展开明细,"Expand details"
 零售,Retail
-关闭通知,"Close notification"
+…,…
+登录,"Log in"
+注册,Register
+您好,Hello
+"您好, %{1}","Hello, %{1}"
+我的账户,"My account"
+我的订单,"My orders"
+地址管理,"Address Management"
+退出登录,"Log out"
+欢迎回来,"Welcome back"
+面包屑,"bread crumbs"
 查看更多,"View more"
+推荐产品,"Recommended product"
+"Path lost in the mist","Path lost in the mist"
+"This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path.","This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path."
+"页不在 · 园仍在","Page gone · garden remains"
+"Back to Home →","Back to Home →"
+"Browse Shop","Browse Shop"
+Shop,Shop
+"New arrivals & sets","New arrivals & sets"
+Forms,Forms
+"Ruqun · Mamian · Plus","Ruqun · Mamian · Plus"
+"Size Guide","Size Guide"
+"CM tables & fit tips","CM tables & fit tips"
+Journal,Journal
+"Essays on silhouette","Essays on silhouette"
+返回上一页,"Go back"
+捷径,捷径
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
+抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
+您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
+请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
+SORRY,SORRY
+前往首页继续购物,"Continue shopping on the home page"
+收起悬浮,"Collapse float"
+展开悬浮,"Expand float"
+帮助中心,"Help Center"
+关闭通知,"Close notification"
+订单跟踪,"Order Tracking"
+精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。,精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。
+"周一至周五 9:00 - 18:00（法定节假日除外）","Monday to Friday 9:00 AM - 6:00 PM (excluding public holidays)"
+长安汉服,长安汉服
+即刻寻衣,即刻寻衣
+品牌概览,"Brand snapshot"
+为什么选择长安,为什么选择长安
+快捷入口,"Quick links"
+加入我们,"Join Us"
+前往帮助中心,"Go to help center"
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+同意,同意
+稍后,稍后
+"周一至周五，9:00 - 18:00","Monday to Friday, 9:00 - 18:00"
+客户支持,"Customer support"
+打开在线客服,打开在线客服
+发送邮件,"Send email"
+查看我的账户,"View my account"
+联系方式,"Contact information"
+邮箱,Email
+电话,Phone
+服务时间,"Service hours"
+公司地址,公司地址
+提交前请确认,"Please confirm before submitting"
+订单与物流,"Orders and shipping"
+请提供订单号和下单邮箱，便于核对发货与签收进度。,"Please share the order number and the email used at checkout so we can check shipping and delivery."
+尺码与形制,"Size and cut"
+说明身高、体重、胸围/腰围，以及明制、宋制或唐制偏好，可减少试穿往返。,"Height, weight, bust or waist, and a Ming, Song, or Tang cut preference help us reduce fitting back-and-forth."
+退换货,"Returns & exchanges"
+商品照片、包装照片和物流凭证可以帮助团队更快处理退换货请求。,"Photos of the garment, the packaging, and the shipping receipt help the team process a return faster."
+留言咨询,留言咨询
+留下姓名、邮箱和问题描述，支持团队会尽快回复。也可以直接邮件联系页面公布的企业邮箱。,留下姓名、邮箱和问题描述，支持团队会尽快回复。也可以直接邮件联系页面公布的企业邮箱。
 "Page %{1} of %{2}","Page %{1} of %{2}"
 卡片内容,"Card content"
 拖入表单、表格、文本或按钮,"Drag in a form, table, text or button"
@@ -934,6 +1006,16 @@ FAQ/常见问题,FAQ
 拖入按钮或操作区,"Drag into button or action area"
 加载中,loading
 "WelineFramework Admin","WelineFramework Admin"
+件商品,"items of goods"
+设备选型提示,"Equipment selection tips"
+提交工况询盘,"Submit operating condition inquiry"
+指南,Guide
+"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
+"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
+距离结束,"Ends in"
+时,Hour
+分,Minute
+秒,Second
 数据卡片,"data card"
 "近 7 日访问量 +18%","Number of visits in the past 7 days +18%"
 概览,Overview
@@ -981,16 +1063,65 @@ NEW,NEW
 上一页,"Previous page"
 下一页,"Next page"
 末页,"Last page"
-指南,Guide
-抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
-您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
-请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
-SORRY,SORRY
-前往首页继续购物,"Continue shopping on the home page"
-返回上一页,"Go back"
-推荐产品,"Recommended product"
+需要订单支持？,"Need order support?"
+请附上订单号、邮箱和简短问题描述，方便团队快速分派处理。,"Please include your order number, email address and a brief problem description so the team can route it quickly."
+进入支持中心,"Enter the support center"
+订单问题,"Order issues"
+请提供订单号和下单时使用的邮箱。,"Please provide the order number and the email address used when placing the order."
+商品照片和物流信息可以帮助团队更快处理退换货请求。,"Product photos and logistics information help the team process return and exchange requests faster."
+发送消息,"Send message"
+请尽量提供完整背景，减少客服再次确认基础信息的等待时间。,"Please provide as complete a background as possible to reduce wait time for basic reconfirmation."
+按分类浏览，或进入全部商品列表继续选购。,按分类浏览，或进入全部商品列表继续选购。
+浏览全部商品,"Shop All"
+按分类选购,"Shop by category"
+购物与浏览,购物与浏览
+全部商品,"Shop All"
+搜索,Search
+博客,Blog
+关于与支持,关于与支持
+常见问题,FAQ
+政策与条款,政策与条款
+配送政策,"Shipping policy"
+无障碍声明,"Accessibility statement"
+免责声明,Disclaimer
+导航,Navigation
+"按分组浏览本站主要页面。机器可读的 XML 站点地图请访问 /sitemap.xml。","按分组浏览本站主要页面。机器可读的 XML 站点地图请访问 /sitemap.xml。"
+需要机器可读索引时，请使用,需要机器可读索引时，请使用
 问答,Q&A
 7×24,24/7
+精选优质商品与可靠服务，覆盖日常选购与礼赠场景。,"Curated quality products and reliable service for everyday shopping and gifting."
+精选货架,精选货架
+日常品类,日常品类
+真实可售,真实可售
+在售商品,在售商品
+安心售后,安心售后
+退换指引,退换指引
+选品有据,选品有据
+先看清规格与场景，再下单，让每一次选购都踏实可依。,先看清规格与场景，再下单，让每一次选购都踏实可依。
+描述可信,描述可信
+标题、卖点与详情对齐真实可售商品，不堆砌空洞口号。,标题、卖点与详情对齐真实可售商品，不堆砌空洞口号。
+日常可用,日常可用
+覆盖居家、礼赠与刚需补给等多种场景，买得到、用得上。,覆盖居家、礼赠与刚需补给等多种场景，买得到、用得上。
+履约可靠,履约可靠
+订单可追踪、售后有指引，独立站多语言与本地配送并行。,订单可追踪、售后有指引，独立站多语言与本地配送并行。
+从品类整理起步，建立清晰的入门选购标准。,从品类整理起步，建立清晰的入门选购标准。
+扩展主力货架与日用矩阵，覆盖更多日常场景。,扩展主力货架与日用矩阵，覆盖更多日常场景。
+完善规格、养护与退换指引，服务独立站顾客。,完善规格、养护与退换指引，服务独立站顾客。
+打磨可上线的多站店面体验，让品牌故事与货架一致。,打磨可上线的多站店面体验，让品牌故事与货架一致。
+浏览商品,"Browse products"
+我们的承诺,"Our promise"
+规格清晰、价格真实、售后有指引——让每一次选购都踏实从容。,规格清晰、价格真实、售后有指引——让每一次选购都踏实从容。
+我们的故事,"Our story"
+从货架整理到日常可用，我们把顾客的疑问沉淀成更清晰的选购路径与更可靠的履约体验。,从货架整理到日常可用，我们把顾客的疑问沉淀成更清晰的选购路径与更可靠的履约体验。
+为什么选择我们,"Why shop with us"
+好的购物体验不靠运气：规格标注清楚、材质说明可信、尺码有据、物流可追踪。,好的购物体验不靠运气：规格标注清楚、材质说明可信、尺码有据、物流可追踪。
+团队围绕「买得到、用得上」打磨每一个关键路径——从首页发现到订单完成。,团队围绕「买得到、用得上」打磨每一个关键路径——从首页发现到订单完成。
+我们的价值观,"Our values"
+这些原则指导我们如何选品上架、如何服务顾客，以及如何持续打磨独立站体验。,这些原则指导我们如何选品上架、如何服务顾客，以及如何持续打磨独立站体验。
+发展历程,"Our journey"
+关键节点记录我们如何把兴趣走进可上线的国际化商城。,"Key milestones of how we turned a neighborhood idea into a live international storefront."
+准备好挑选第一件心仪商品了吗？,准备好挑选第一件心仪商品了吗？
+从热销爆款到日常精选，挑选适合你的商品，或联系我们了解尺码与售后。,从热销爆款到日常精选，挑选适合你的商品，或联系我们了解尺码与售后。
 服务暂时不可用,"Service temporarily unavailable"
 我们正在处理问题，请稍后再试。,"We are working on the issue; please try again later."
 您可以返回首页继续浏览，或稍后刷新本页。,"You can return home to keep browsing, or refresh this page later."
@@ -1009,23 +1140,18 @@ ERROR,ERROR
 我的,mine
 账户及心愿单,"Accounts and Wishlists"
 账户,Account
-我的订单,"My orders"
-帮助中心,"Help Center"
 账户设置,"Account settings"
-退出登录,"Log out"
 语言,language
 货币,currency
 Weline,Weline
 网站Logo,"Site Logo"
 搜索商品...,"Search products..."
-搜索,Search
 切换语言,"Switch Language"
 切换货币,"Switch Currency"
+"打开 %{1} 页面","Open the %{1} page"
 导航菜单,"Navigation menu"
-我的账户,"My account"
 我的收藏,"My Favorites"
 浏览历史,"Browsing History"
-地址管理,"Address Management"
 账户安全,"Account security"
 "示例商品 1","Example Item 1"
 "示例商品 2","Example Item 2"
@@ -1066,7 +1192,6 @@ Weline,Weline
 "YouTube 视频","YouTube video"
 "Vimeo 视频","Vimeo video"
 "在左侧「视频地址」填入 YouTube / Vimeo 链接后即可预览","Enter a YouTube / Vimeo link in “Video URL” on the left to preview"
-欢迎回来,"Welcome back"
 登录后继续浏览优惠与订单,"Continue browsing deals and orders after signing in"
 "安全登录 · 订单与优惠同步","Secure sign-in · Orders and offers stay in sync"
 登录品牌文案,"Sign-in brand copy"
@@ -1075,7 +1200,6 @@ Weline,Weline
 完成两步验证后继续购物与订单,"Complete two-factor verification to continue shopping and orders"
 "验证码仅本次登录有效 · 隐私受保护","Code is valid for this sign-in only · privacy protected"
 两步验证品牌文案,"Two-factor brand copy"
-加入我们,"Join Us"
 创建账户，同步订单与优惠,"Create an account to sync orders and offers"
 "安全注册 · 隐私受保护","Secure registration · Privacy protected"
 注册品牌文案,"Registration brand copy"
@@ -1100,7 +1224,6 @@ Weline,Weline
 婚礼与礼服,"Wedding & Ceremonial"
 节庆活动,"Holiday campaigns"
 日常通勤,"Everyday commute"
-件商品,"items of goods"
 暂无匹配的问题,"No matching questions"
 搜索问题,"Search questions"
 今日特价,"Today's Deals"
@@ -1112,9 +1235,6 @@ Weline,Weline
 限时活动,"Limited-Time Event"
 活动已结束,"Event Ended"
 天,Day(s)
-时,Hour
-分,Minute
-秒,Second
 内容标题,"Section title"
 请选择真实图片,"Choose an authentic image"
 图文标题,"Image and text"
@@ -1132,7 +1252,6 @@ Weline,Weline
 全部加入购物车,"Add All to Cart"
 请至少选择一个商品,"Please select at least one product"
 已添加,Added
-距离结束,"Ends in"
 精选轮播,"Featured Carousel"
 在线留言,"Leave a message"
 "Hero 轮播区域","Hero Carousel Area"
@@ -1154,16 +1273,14 @@ Logo,Logo
 请使用微信扫描二维码分享,"Please scan the QR code with WeChat to share"
 上一条,Previous
 下一条,Next
-全部商品,"Shop All"
+评分：%{1}/5,"Rating: %{1}/5"
 面包屑导航,Breadcrumbs
 国际配送，售后有保障,"International shipping with reliable after-sales support"
-订单跟踪,"Order Tracking"
 收藏,Favorite
 热门分类,"Popular Categories"
 热卖精选,"Bestsellers picks"
 特色推荐,"Featured Recommendations"
 限时特惠,"Limited-Time Offer"
-博客,Blog
 热卖,"Hot selling."
 新品,"New Product"
 促销活动,Promotions
@@ -1857,8 +1974,6 @@ AI目录加载失败,"AI directory loading failed"
 "保存主题盘失败：配置值过长（%{len}/%{max}），请减少变更 Token 或缩短取值","Failed to save theme disk: configuration value is too long (%{len}/%{max}), please reduce the change token or shorten the value"
 "Theme 布局类型化值超过运行时解析上限。","Theme layout typed value exceeds the runtime resolution limit."
 "file-image 运行时适配器不可用。","The file-image runtime adapter is unavailable."
-收起悬浮,"Collapse float"
-展开悬浮,"Expand float"
 布局固化已关闭（setup.layout_solidify=never）,"Layout solidification is disabled (setup.layout_solidify=never)"
 布局版本与模板源未变化，跳过布局固化,"Layout version and template source unchanged, skipping layout solidification"
 "无站点绑定主题可预固化（websites_theme_application 为空）。","No website-bound themes to solidify (websites_theme_application is empty)."
@@ -1927,8 +2042,6 @@ AI目录加载失败,"AI directory loading failed"
 加入对比,"Add to Compare"
 快速查看,"Quick View"
 官方商城帮助与客户服务,"Official mall help and customer service"
-精选优质商品与可靠服务，覆盖日常选购与礼赠场景。,"Curated quality products and reliable service for everyday shopping and gifting."
-保留所有权利,"All rights reserved."
 "© %{1} %{2}","© %{1} %{2}"
 "严重错误：在 after_render 事件中检测到PHP代码\n\n位置信息：\n  源文件: %{1}\n  来源标识: %{2}\n\n错误说明：\n  在 after_render 事件中，PHP代码应该已经执行，渲染后的HTML中不应该再包含PHP标签。\n  如果仍然看到PHP代码，说明提取的内容来自编译后的模板文件，而不是渲染后的HTML。\n\n解决方案：\n  1. 确保在 after_render 事件中只处理渲染后的HTML内容\n  2. 不要从文件系统读取编译后的模板文件\n  3. 如果 script 标签包含PHP代码，请添加 data-no-extract=""true"" 属性，不提取该标签","Serious error: PHP code detected in the after_render event\n\nLocation information:\n Source file: %{1}\n Source identifier: %{2}\n\nError description:\n In the after_render event, the PHP code should have been executed, and the rendered HTML should no longer contain PHP tags. \n If you still see PHP code, it means that the extracted content comes from the compiled template file, not the rendered HTML. \n\nSolution:\n 1. Make sure to process only the rendered HTML content in the after_render event\n 2. Do not read the compiled template file from the file system\n 3. If the script tag contains PHP code, add the data-no-extract=""true"" attribute to not extract the tag"
 "严重错误：发现内联样式或脚本残留\n\n位置信息：\n  源文件: %{1}\n  标签类型: <%{2}>\n  行号: 第 %{3} 行，第 %{4} 列\n  字符位置: %{5}\n\n问题代码片段：\n%{6}\n\n错误说明：\n  所有内联样式和脚本都应该被提取到外部文件中。\n  如果某些脚本需要保留在HTML中，请添加 data-no-extract=""true"" 属性。\n\n解决方案：\n  1. 检查为什么该标签没有被提取（可能是提取逻辑问题）\n  2. 如果确实需要保留在HTML中，添加 data-no-extract=""true"" 属性\n  3. 确保标签格式正确，可以被正则表达式匹配","Serious error: Found inline style or script residue\n\nPosition information:\n Source file: %{1}\n Tag type: <%{2}>\n Line number: Line %{3}, Column %{4}\n Character position: %{5}\n\nProblem code snippet:\n%{6}\n\nError description:\n All inline styles and scripts should be extracted into external files. \n If some script needs to remain in the HTML, add the data-no-extract=""true"" attribute. \n\nSolution:\n 1. Check why the tag is not extracted (maybe an extraction logic problem)\n 2. If it really needs to be retained in the HTML, add the data-no-extract=""true"" attribute\n 3. Make sure the tag is in the correct format and can be matched by the regular expression"
@@ -1973,13 +2086,18 @@ AI目录加载失败,"AI directory loading failed"
 没有可回收的历史代次（keep=%{1}）,"No recyclable history generations (keep=%{1})"
 "dry-run：将删除 %{1}","dry-run: would delete %{1}"
 "已回收 %{1} 个代次：%{2}","Reclaimed %{1} generations: %{2}"
+未知子命令：,"Unknown subcommand:"
 已有更新在进行，本次已并入最后一次，不会并行再做一份。,"An update is already in progress; this one has been merged into the last one and will not run in parallel."
 "dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）","dry-run: would rebuild and switch update generation of theme #%{1} (dirty=%{2} force=%{3})"
 "主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。","Theme #%{1} last build failed, backing off (retry at %{2}), skipped this run."
 "系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。","A system update (setup:upgrade) is running; skipping this run. The dirty flag is kept; run theme:update after the upgrade finishes."
 构建校验未通过，未切换：,"Build validation failed; not switched:"
 "已切到代次 %{1}（epoch=%{2}）","Switched to generation %{1} (epoch=%{2})"
-未知子命令：,"Unknown subcommand:"
+"无脏标记主题：fleet-wide 收敛无需动作。","无脏标记主题：fleet-wide 收敛无需动作。"
+"主题 #%{1} 在库中不存在（脏标记残留），跳过；可人工清理 var/theme-update/dirty/%{1}.json。","主题 #%{1} 在库中不存在（脏标记残留），跳过；可人工清理 var/theme-update/dirty/%{1}.json。"
+"dry-run：共 %{1} 个脏标记主题待收敛（未执行）。","dry-run：共 %{1} 个脏标记主题待收敛（未执行）。"
+"fleet-wide 收敛完成：%{1}/%{2} 个主题切换新代次，%{3} 个跳过。","fleet-wide 收敛完成：%{1}/%{2} 个主题切换新代次，%{3} 个跳过。"
+"fleet-wide 收敛存在失败主题（%{1}）：%{2}——部署播种硬步骤未落袋，逐主题修复后重跑 theme:update auto。","fleet-wide 收敛存在失败主题（%{1}）：%{2}——部署播种硬步骤未落袋，逐主题修复后重跑 theme:update auto。"
 "构建并切换主题更新代次；status 只查看（不 purge、不需要维护模式）","Build and switch to a new theme update generation; status is view-only (no purge, no maintenance mode required)"
 "dry-run：-f 将删除主题 %{1} 的全部存量代次并完整重建、切换","dry-run: -f will delete all existing generations of theme %{1} and fully rebuild and switch"
 "dry-run：将完整构建并切换主题 %{1}","dry-run: would fully build and switch to theme %{1}"
@@ -1995,6 +2113,7 @@ AI目录加载失败,"AI directory loading failed"
 预热完成：,"Warm-up complete:"
 预热失败：,"Warm-up failed:"
 预热跳过：,"Warm-up skipped:"
+预热产物已生成：,预热产物已生成：
 切换后清理失败：%{1},"Post-switch cleanup failed: %{1}"
 代次已切换，但缓存/边缘清理失败；旧页面可能仍在缓存中，请按上方原因修复后重跑。,"Generation switched, but cache/edge purge failed; old pages may still be cached. Fix the issues above and rerun."
 头部皮肤包检查跳过（%{1}），不能算通过。,"Header skin package check skipped (%{1}); this does not count as passing."
@@ -2340,7 +2459,7 @@ AI翻译服务调用失败：%{1},"AI translation service call failed: %{1}"
 "按变更文件执行 CDN 渐进失效（默认 dry-run；--live 才真发请求）","Run progressive CDN purge by changed file (dry-run by default; --live sends real requests)"
 "--live 需要站点配置 cdn.purge.zones 里对应 host 的 endpoint/token","--live requires the endpoint/token configured for the corresponding host in the site's cdn.purge.zones"
 请给出至少一个变更文件路径,"Please provide at least one changed file path"
-"请用 --sites=a.test,b.test 给出目标站点","Please specify target sites with --sites=a.test,b.test"
+"请用 --sites=a.test,b.test 给出目标站点（CDN Domain 注册表为空或未启用任何域）","请用 --sites=a.test,b.test 给出目标站点（CDN Domain 注册表为空或未启用任何域）"
 共享失效（全站）,"Shared Invalid (Site-wide)"
 "无需 HTML 失效","No HTML invalidation needed"
 影响面：,"Impact scope:"
@@ -2413,10 +2532,7 @@ zone,zone
 "把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！","Sync the auto-materialized copies of layout-critical files for each design theme to the current baseline (forked themes are skipped)!"
 "主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！","Theme spec validation (head budget / above-the-fold image / fonts / SEO single entry)!"
 编译主题资源（less、weline.modules.js等）,"Compile Theme Resources (less, weline.modules.js, etc.)"
-收起悬浮层,收起悬浮层
-展开悬浮层,展开悬浮层
-设备选型提示,"Equipment selection tips"
-提交工况询盘,"Submit operating condition inquiry"
+"请用 --sites=a.test,b.test 给出目标站点","Please specify target sites with --sites=a.test,b.test"
 尺码,Size
 US,US
 EU,EU
@@ -2446,7 +2562,6 @@ EU,EU
 "包容 Inclusive",Inclusive
 大码区间沿用同一形制语法——比例，而非强行拉伸。,"Plus sizes keep the same silhouette grammar—proportion, not forced stretch."
 "Fit · 尺码","Fit · Size"
-"Size Guide","Size Guide"
 "量体 · 形制 · 从容入袖","Measure · Silhouette · Ease into the sleeve"
 量一次，穿得从容。请以厘米为准。层叠唐制襦裙与魏晋飘逸套装，介于两码之间时建议选大一码。,"Measure once, wear with ease. Use centimeters. For layered Tang ruqun and flowing Wei-Jin sets, size up when between sizes."
 "How to measure","How to measure"
@@ -2482,9 +2597,7 @@ Form,Form
 Search…,Search…
 搜索筛选,"Search and filter"
 迷你购物车,"Mini cart"
-注册,Register
 登录页工具,"Login page tools"
-登录,"Log in"
 尺码指南,"Size Guide"
 旅行攻略,"Travel Guide"
 "Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
@@ -2514,8 +2627,6 @@ Search…,Search…
 "开始发布前台 404 静态页（website×locale，Fiber 协作）…","Publishing storefront 404 static pages (website×locale, Fiber coop)…"
 "前台 404 静态页发布完成：共 %{count} 个快照","Storefront 404 static publish completed: %{count} snapshots"
 "前台 404 静态页发布失败：%{msg}","Storefront 404 static publish failed: %{msg}"
-"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
-"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
 订单确认,"Order Confirmation"
 订单提交成功！,"Order submitted successfully!"
 订单号：,"Order number:"
@@ -2868,7 +2979,6 @@ history,history
 "更新主题静态资源（设计覆盖 + 模块 view/theme 继承发布到 /static/{主题}/...）","Update theme static resources (design coverage + module view/theme inheritance published to /static/{theme}/...)"
 "已更新前台回退标记。各网站店面主题请在「网站信息 → 店面主题」绑定；全局 binding 仅 Default 可改。","Frontend fallback flag updated. Bind each website’s storefront theme in Website Info → Storefront theme; only Default may change the global binding."
 选择前台与后台各自激活的主题。,"Select the themes to be activated in the foreground and backend respectively."
-"周一至周五 9:00 - 18:00（法定节假日除外）","Monday to Friday 9:00 AM - 6:00 PM (excluding public holidays)"
 "Version saved: %{name}","Version saved: %{name}"
 "Switch version failed","Switch version failed"
 "Restored selected version","Restored selected version"
@@ -3004,7 +3114,6 @@ Copied,Copied
 返回首页,"Return to home page"
 选购答疑,"Shopping Q&A"
 商品问答,"Product Q&A"
-按分类选购,"Shop by category"
 联系客户服务,"Contact customer service"
 问答使用说明,"How Q&A works"
 商品问题,"Product questions"
@@ -3042,7 +3151,6 @@ SSL安全,"SSL security"
 订单列表,"order list"
 时令新章,"Seasonal new chapter"
 新的活动正在筹备,"A new campaign is being prepared"
-浏览全部商品,"Shop All"
 查看购物帮助,"View shopping help"
 拖拽部件或容器到此处,"Drag a component or container here"
 "空白布局不会渲染 header、footer 或面包屑","Empty layout will not render header, footer or breadcrumbs"
@@ -3113,24 +3221,6 @@ Product,Product
 "前台 404 静态页生成为空，跳过：%{lang}","Storefront 404 static generation empty; skipped: %{lang}"
 已改为本布局独立页头/页脚,"Switched this layout to an independent header/footer"
 告诉我们你需要什么，支持团队会将请求分派给合适的处理人。,"Tell us what you need and the support team will route the request to the appropriate handler."
-"周一至周五，9:00 - 18:00","Monday to Friday, 9:00 - 18:00"
-客户支持,"Customer support"
-发送邮件,"Send email"
-查看我的账户,"View my account"
-需要订单支持？,"Need order support?"
-请附上订单号、邮箱和简短问题描述，方便团队快速分派处理。,"Please include your order number, email address and a brief problem description so the team can route it quickly."
-进入支持中心,"Enter the support center"
-联系方式,"Contact information"
-邮箱,Email
-电话,Phone
-服务时间,"Service hours"
-提交前请确认,"Please confirm before submitting"
-订单问题,"Order issues"
-请提供订单号和下单时使用的邮箱。,"Please provide the order number and the email address used when placing the order."
-退换货,"Returns & exchanges"
-商品照片和物流信息可以帮助团队更快处理退换货请求。,"Product photos and logistics information help the team process return and exchange requests faster."
-发送消息,"Send message"
-请尽量提供完整背景，减少客服再次确认基础信息的等待时间。,"Please provide as complete a background as possible to reduce wait time for basic reconfirmation."
 姓名,Name
 消息内容,"Message content"
 提交请求,"Submit a request"
@@ -3190,10 +3280,8 @@ Product,Product
 官方商城常见问题与客户服务,"Official store FAQs and customer service"
 查找订单、配送、退换、支付与账户问题的自助指南。也可搜索关键词，或从下方主题快速进入。,"Self-service guides for orders, shipping, returns, payments, and account issues. Search by keyword or jump in from the topics below."
 "FAQ 支持","FAQ support"
-快捷入口,"Quick links"
 搜索常见问题,"Search FAQs"
 搜索常见问题，例如：退货、运费、发票,"Search FAQs, e.g. returns, shipping, invoices"
-常见问题,FAQ
 前往联系我们页,"Go to contact page"
 隐私政策目录,"Privacy policy contents"
 隐私政策正文,"Privacy policy body"
@@ -3216,7 +3304,6 @@ Product,Product
 五、运费与责任,"5. Shipping costs and liability"
 六、特殊商品说明,"6. Special product notes"
 七、联系我们,"7. Contact us"
-免责声明,Disclaimer
 免责声明目录,"Disclaimer contents"
 免责声明正文,"Disclaimer body"
 一、服务中断与数据丢失,"1. Service interruption and data loss"
@@ -3241,13 +3328,7 @@ Product,Product
 全球履约,"Global fulfillment"
 独立站多语言与跨境履约并行，让海外穿搭者也能安心下单。,"Multilingual storefronts and cross-border fulfillment for overseas dressers."
 完善尺码、养护与退换指引，服务海外独立站顾客。,"Refined sizing, care, and returns guidance for overseas shoppers."
-我们的承诺,"Our promise"
-品牌概览,"Brand snapshot"
-我们的故事,"Our story"
 团队围绕「可穿的传统美学」打磨每一个关键路径——从首页发现到订单完成。,"Our team crafts every journey around wearable tradition—from discovery to order complete."
-我们的价值观,"Our values"
-发展历程,"Our journey"
-前往帮助中心,"Go to help center"
 我们非常重视您的隐私保护。本隐私政策说明我们如何收集、使用、存储和保护您的个人信息。请仔细阅读，以了解我们对个人信息的处理方式。,"We take your privacy seriously. This privacy policy explains how we collect, use, store, and protect your personal information. Please read carefully to understand how we process personal data."
 本政策构成您与本网站之间关于个人信息处理的重要说明。请结合目录逐章阅读；如有疑问，可通过帮助中心或联系入口与我们沟通。,"This policy is an important statement between you and this website about personal information processing. Read it chapter by chapter with the table of contents; contact us via the help center or contact entry if you have questions."
 "1.1 我们会在合法、正当、必要的前提下收集您的个人信息。我们可能收集的信息包括：","1.1 We will collect your personal information under the premise of legal, proper and necessary. The information we may collect includes:"
@@ -3440,8 +3521,6 @@ Product,Product
 （5）安全与性能：识别异常流量、提升页面加载与可用性。,"(5) Security and performance: detect abnormal traffic and improve page load and usability."
 "Cookie 及相关技术属于个人信息处理的一部分，补充说明见「隐私政策」。若本页与隐私政策就同一事项表述不一致，以对您权益保护更有利且符合现行法律的解释为准。","Cookies and related technologies are part of personal-information processing; see the “Privacy Policy” for more. If this page conflicts with the privacy policy on the same matter, the interpretation that better protects your rights and complies with applicable law prevails."
 "如对 Cookie 使用有疑问，请先查阅隐私政策，或通过帮助中心联系支持团队。","If you have questions about Cookie use, read the privacy policy first or contact support via the help center."
-"浏览 %{1} 相关商品与配件","Browse %{1} products and accessories"
-"打开 %{1} 页面","Open the %{1} page"
 "在商品详情常显区渲染猜你喜欢内容。默认由 Theme you-may-like 经 default_injections 注入 product-you-may-like。","Renders you-may-like content in the product-detail always-on area. Default injected by Theme you-may-like via default_injections as product-you-may-like."
 根据您的浏览记录推荐,"Recommended based on your browsing history"
 在产品推荐区渲染最近浏览内容。,"Render recently viewed content in the product recommendation area."
@@ -3546,14 +3625,12 @@ Product,Product
 开始购物,"Start shopping"
 透明选品、可靠配送、可预期的售后——让购物像在熟悉的大店一样省心。,"Transparent assortment, dependable delivery, and predictable support—shopping as easy as a trusted store."
 从一家线上商店起步，我们不断把顾客反馈转化为更清晰的浏览、更稳定的履约与更友好的售后。,"Starting as an online store, we turn customer feedback into clearer browsing, steadier fulfillment, and friendlier support."
-为什么选择我们,"Why shop with us"
 我们相信好的购物体验不该依赖运气：价格清晰、库存可信、物流可追踪、问题有回音。,"Great shopping should not rely on luck: clear pricing, trustworthy stock, trackable shipping, and responsive support."
 团队围绕「顾客成功」打磨每一个关键路径——从首页发现到订单完成。,"Our team crafts every key path around customer success—from discovery to order completion."
 这些原则指导我们如何做产品决策、如何对待顾客，以及如何持续改进。,"These principles guide product decisions, how we treat customers, and how we improve."
 关键节点记录我们如何一步步把商店做成顾客信赖的购物目的地。,"Milestones that show how we became a shopping destination customers trust."
 准备好体验更好的购物了吗？,"Ready for a better shopping experience?"
 浏览精选商品，或联系支持团队了解更多合作与服务。,"Browse featured products, or contact support to learn about services and partnerships."
-浏览商品,"Browse products"
 博客分类页布局,"Blog Category Page"
 指南文档布局,"Guide Page"
 支付方式指南布局,"Payment Guide Page"
@@ -3613,8 +3690,6 @@ CNY,CNY
 搜索类型,"Search type"
 全部%{1},"All %{1}"
 热搜,"Hot search."
-您好,Hello
-"您好, %{1}","Hello, %{1}"
 我们非常重视您的隐私保护。本隐私政策说明了我们如何收集、使用、存储和保护您的个人信息。请您仔细阅读本政策，以了解我们对您个人信息的处理方式。,"We take your privacy very seriously. This Privacy Policy explains how we collect, use, store, and protect your personal information. Please read this policy carefully to understand how we handle your personal information."
 "6.1 我们非常重视未成年人的个人信息保护。如果您是未满18周岁的未成年人，请在您的父母或监护人的陪同下阅读本政策，并在征得您的父母或监护人同意后使用我们的服务。","6.1 We attach great importance to the protection of minors’ personal information. If you are a minor under the age of 18, please read this policy accompanied by your parents or guardians, and use our services with the consent of your parents or guardians."
 广告偏好是指根据您在本网站上的浏览、搜索、互动等信息，为您展示更相关广告或内容推荐的兴趣设置。这些偏好有助于减少无关广告，同时保持网站服务的可持续运营。,"Advertising preferences are interest settings derived from browsing, search, and interactions on this site to show more relevant ads or content. They help reduce irrelevant ads while supporting sustainable service operation."
@@ -3916,7 +3991,6 @@ Polo衫,"Polo shirt"
 搜索建议,"Search suggestions"
 选择分类,"Select category."
 "欢迎光临！满 $49 包邮 · 新客首单立减","Welcome! Free shipping over $49 · New customer discount"
-打开所有类别菜单,"Open all categories menu"
 菜单,menu
 没有匹配的变量,"No matching variables"
 "推荐产品区域 - 拖拽推荐部件到此处","Recommended product area - Drag recommended widgets here"
@@ -3987,7 +4061,6 @@ Polo衫,"Polo shirt"
 返回顶部,"Back to top"
 搜索…,search…
 打开导航,"Open navigation"
-导航,Navigation
 关闭导航,"Close navigation"
 移动导航,"mobile navigation"
 公司简介,"Company Profile"
@@ -4345,7 +4418,6 @@ Chiffon,Chiffon
 价格与方案,"Plans and pricing"
 公告内容,Announcement
 评价与引言,"Testimonials and quotes"
-评分：%{1}/5,"Rating: %{1}/5"
 标题与简介,"Heading and introduction"
 按钮与行动号召,"Buttons and call to action"
 间距与分隔线,"Spacing and divider"
@@ -4425,8 +4497,6 @@ Chiffon,Chiffon
 配送与售后,"Shipping & After-sales"
 政策与关于,"Policies & About"
 其他政策,"Other policies"
-无障碍声明,"Accessibility statement"
-配送政策,"Shipping policy"
 部件库加载失败，请稍后重试,"Widget library failed to load. Please try again."
 发货工作台,"Shipping desk"
 浏览我们的商品分类,"Browse our categories"
@@ -4974,7 +5044,6 @@ Chiffon,Chiffon
 围绕身边补给场景：早餐、备菜、清洁与居家小件，买得到、送得到。,"Built for nearby needs: breakfast, meal prep, cleaning, and home basics—buyable and deliverable."
 售后省心,"Easy after-sales"
 品质问题协助退换，订单可追踪，客服时段对齐邻里营业习惯。,"We help with quality returns/exchanges, trackable orders, and support hours aligned with neighborhood store hours."
-关键节点记录我们如何把兴趣走进可上线的国际化商城。,"Key milestones of how we turned a neighborhood idea into a live international storefront."
 梳理邻里刚需清单，搭起生鲜、粮油与日用货架骨架。,"Mapped neighborhood essentials and built the produce, pantry, and household shelf skeleton."
 上线「今日货架」与分类磁贴，让首页一眼看懂补什么。,"Launched “Today’s shelf” and category tiles so the homepage shows what to restock at a glance."
 打磨邻里杂货铺店面主题与关于页叙事，货架与品牌故事对齐。,"Polished the Neighborhood Grocery theme and About narrative so shelves and brand story align."
@@ -5049,11 +5118,5 @@ cookie政策,"Cookie Policy"
 查找订单进度、物流配送、退换货、支付发票与账户问题的自助指南，快速解决购物常见疑问，支持中英文浏览。,"Self-service guides for order tracking, shipping, returns, payments, invoices, and account issues—quick answers for shopping, with multilingual browsing."
 "7.1 个性化商品的撤回权例外仅适用于满足法定条件的实际定制。普通服饰、标准尺码选项或手工工艺不自动属于该例外；任何适用例外均不取消瑕疵、描述不符或其他法定救济。","7.1 An exception to withdrawal rights for personalised goods applies only to actual personalisation that meets the legal conditions. Ordinary apparel, standard size options or handcrafting do not automatically qualify. No applicable exception removes remedies for defects, misdescription or other statutory claims."
 "7.2 服饰类请关注尺码表与养护说明，降低因尺码或穿着不当导致的退换争议。","7.2 For apparel, please check the size chart and care guide to reduce disputes from sizing or improper wear."
-"页不在 · 园仍在","Page gone · garden remains"
 长安志,"Chang'an Chronicle"
 形制、尺码、订单与退换货问题，都可从这里联系支持团队。请优先说明订单号或穿着场景，便于客服更快定位。,"Questions about cut, size, orders, and returns can reach the support team from here. Please mention the order number or how you plan to wear it."
-订单与物流,"Orders and shipping"
-请提供订单号和下单邮箱，便于核对发货与签收进度。,"Please share the order number and the email used at checkout so we can check shipping and delivery."
-尺码与形制,"Size and cut"
-说明身高、体重、胸围/腰围，以及明制、宋制或唐制偏好，可减少试穿往返。,"Height, weight, bust or waist, and a Ming, Song, or Tang cut preference help us reduce fitting back-and-forth."
-商品照片、包装照片和物流凭证可以帮助团队更快处理退换货请求。,"Photos of the garment, the packaging, and the shipping receipt help the team process a return faster."

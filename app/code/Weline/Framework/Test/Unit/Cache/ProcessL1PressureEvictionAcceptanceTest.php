@@ -170,9 +170,10 @@ final class ProcessL1PressureEvictionAcceptanceTest extends TestCase
     public function testUc4ExplicitCacheClearEmptiesStoreUnlikePressureReason(): void
     {
         $cache = [];
-        $bag = &DictionaryCacheNamespace::requestBag($cache, 1024, ['zh_Hans_CN']);
-        $bag['fp|zh_Hans_CN|k'] = 'v';
-        DictionaryCacheNamespace::touchLocaleBucket('zh_Hans_CN');
+        // 不用默认语种：启动期可能已 pin 默认 locale，pin 桶按设计活过逐出（UC-5）。
+        $bag = &DictionaryCacheNamespace::requestBag($cache, 1024, ['ja_JP']);
+        $bag['fp|ja_JP|k'] = 'v';
+        DictionaryCacheNamespace::touchLocaleBucket('ja_JP');
         self::assertGreaterThan(0, DictionaryCacheNamespace::processMemoryStore()->getItemCount());
 
         $resetter = new I18nProcessCacheResetter();
@@ -180,15 +181,25 @@ final class ProcessL1PressureEvictionAcceptanceTest extends TestCase
             ProcessCacheResetContext::REASON_MEMORY_PRESSURE,
             false
         ));
-        self::assertSame(0, $pressureOnly);
+        // 内存压力（非 aggressive）是 soft-content：只清语言选择器缓存，返回 2。
+        self::assertSame(2, $pressureOnly);
         self::assertGreaterThan(0, DictionaryCacheNamespace::processMemoryStore()->getItemCount());
 
-        $cleared = $resetter->resetProcessCaches(new ProcessCacheResetContext(
-            ProcessCacheResetContext::REASON_CACHE_CLEAR,
-            true
-        ));
+        // 显式清缓存走生产聚合路径：词典 Store 由 registry 编排的 resetter 清理。
+        $beforeCount = DictionaryCacheNamespace::processMemoryStore()->getItemCount();
+        $cleared = \Weline\Framework\Manager\ObjectManager::getInstance(ModuleProcessCacheResetterRegistry::class)
+            ->reset(new ProcessCacheResetContext(
+                ProcessCacheResetContext::REASON_CACHE_CLEAR,
+                true
+            ));
         self::assertGreaterThan(0, $cleared);
-        self::assertSame(0, DictionaryCacheNamespace::processMemoryStore()->getItemCount());
+        // 请求 pin 的语种桶按设计存活；本用例的未 pin 语种必须被逐出。
+        self::assertNotContains('ja_JP', DictionaryCacheNamespace::localeBucketResidents());
+        self::assertLessThan(
+            $beforeCount,
+            DictionaryCacheNamespace::processMemoryStore()->getItemCount(),
+            '显式清缓存必须减少驻留条目'
+        );
     }
 
     /** UC-4: registry cache_clear path also empties Store. */

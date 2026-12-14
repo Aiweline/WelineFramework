@@ -318,4 +318,73 @@ final class FlowResilienceContractTest extends TestCase
         self::assertFileExists($path, 'missing ' . $rel);
         return (string)file_get_contents($path);
     }
+
+    /* ---------------- 源码契约级：巡检到失败必须让失败节点再次工作（2026-12-09 用户要求） ---------------- */
+
+    public function testPatrolAutoResumesFailedRunDeterministically(): void
+    {
+        $src = $this->src('Service/PatrolService.php');
+        // 失败证据 → 直接调 FlowResumeService 续跑（origin=patrol），不等 LLM 输出标记
+        self::assertStringContainsString('failed_run', $src);
+        self::assertStringContainsString("->resume(\$failedRunId, 'patrol')", $src);
+        self::assertStringContainsString("stats['auto_resumed']", $src);
+        // 失败翻牌必须先对齐状态 hash：否则下一拍把 unchanged 归零、翻牌当场作废（run#174 实证）
+        self::assertStringContainsString(
+            'schema_fields_LAST_STATE_HASH, $this->flowStateHash((string)$flowId)',
+            $src
+        );
+        // 无可用模型时不续跑也不深检（保留证据等模型恢复），不得无模型空转
+        self::assertStringContainsString('hasUsableModel()', $src);
+        self::assertStringContainsString("deep_gated_no_model", $src);
+    }
+
+    /* ---------------- 源码契约级：发布终态必须有回执证据（2026-12-10） ---------------- */
+
+    public function testPublishFinalizeRequiresReceiptEvidence(): void
+    {
+        $src = $this->src('Service/DeliverableService.php');
+        self::assertStringContainsString('无回执不得记已发布', $src);
+        self::assertStringContainsString('preg_match(\'#https?://\S+#u\', $note)', $src);
+        self::assertStringContainsString('无回执证据（无 URL/凭证）', $src);
+    }
+
+    /* ---------------- 源码契约级：产物状态必须自校验（2026-12-10 用户立法） ---------------- */
+
+    public function testDeliverableStateSelfVerificationContract(): void
+    {
+        $ctx = $this->src('Service/ContextBuilder.php');
+        self::assertStringContainsString('【发布产物·工具化·硬】', $ctx);
+        self::assertStringContainsString('deliverable_platform_set', $ctx);
+        self::assertStringContainsString('deliverable_publish_gate', $ctx);
+        $pub = $this->src('Service/DeliverablePublishService.php');
+        self::assertStringContainsString('【门禁·硬】', $pub);
+        self::assertStringContainsString('deliverable_platform_set', $pub);
+        // 工具优先：系统功能只走 tool，不走 REST 直调
+        self::assertStringContainsString('【工具优先·硬】', $ctx);
+        self::assertStringContainsString('禁止用 curl/wget/HTTP 客户端直调本系统的 REST 接口', $ctx);
+        // 平台工具约束写在工具 schema 里（唯一写通道 / 证据必填 / 终态不可回退）
+        $skill = $this->src('Skill/OrgRouteSkill.php');
+        self::assertStringContainsString('平台状态的唯一写通道', $skill);
+        self::assertStringContainsString('published 是终态不可回退', $skill);
+    }
+
+    /* ---------------- 源码契约级：平台门禁必须接在全部 published 路径上（2026-12-10） ---------------- */
+
+    public function testDeliverablePublishGateWiredIntoAllPublishedPaths(): void
+    {
+        $del = $this->src('Service/DeliverableService.php');
+        self::assertStringContainsString('assertGate($deliverableId)', $del);
+        self::assertGreaterThanOrEqual(2, substr_count($del, 'assertGate('), 'setStatus 与 finalizePublish 两条路径都必须过门禁');
+        self::assertStringContainsString('PlatformPublishService', $del);
+
+        $skill = $this->src('Skill/OrgRouteSkill.php');
+        foreach (['deliverable_platform_set', 'deliverable_platform_list', 'deliverable_publish_gate', 'deliverable_platform_require'] as $action) {
+            self::assertStringContainsString($action, $skill);
+        }
+
+        $api = $this->src('Controller/Api/V1/Deliverable.php');
+        foreach (['postPlatform', 'getPlatformList', 'getPublishGate', 'postPlatformRequire'] as $method) {
+            self::assertStringContainsString($method, $api);
+        }
+    }
 }

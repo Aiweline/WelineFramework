@@ -90,6 +90,14 @@ button { font-family: inherit; }
 }
 .af-brand-name { font-size: 14px; font-weight: 650; }
 .af-brand-sub { font-size: 11px; color: var(--af-text-3); margin-top: 1px; }
+/* 执行模式常驻徽标（与聊天页同一个 localStorage 键 ac.execMode，全局一致） */
+.af-exec-mode {
+    margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px;
+    height: 24px; padding: 0 9px; border: 1px solid var(--af-border); border-radius: 12px;
+    font-size: 11.5px; color: var(--af-text-2); cursor: pointer; user-select: none; white-space: nowrap;
+}
+.af-exec-mode:hover { border-color: var(--af-accent); color: var(--af-text); }
+.af-exec-mode[data-mode="detached"] { color: #fff; background: var(--af-accent); border-color: var(--af-accent); }
 .af-side-actions { padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
 .af-btn {
     display: flex; align-items: center; justify-content: center; gap: 7px;
@@ -747,7 +755,16 @@ button { font-family: inherit; }
     font-size: 10.5px; color: var(--af-text-3); margin-top: 3px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.af-sessrow-l2.err { color: var(--af-err); }
+.af-sessrow-l2.err {
+    color: var(--af-err);
+    /* 错误信息按会话正文换行完整显示：此前 nowrap+ellipsis 会一路向右冲出面板被遮挡 */
+    white-space: pre-wrap;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.45;
+}
 .af-proc-line.err { color: var(--af-err); }
 .af-proc-line.info { color: var(--af-text-3); }
 /* 抽屉审批卡（2026-12-01 立法）：此前审批只有一行文字无任何按钮必死等 120s */
@@ -1030,6 +1047,7 @@ button { font-family: inherit; }
                 <div class="af-brand-name"><?= $e(__('角色流程', 'Role Flows')) ?></div>
                 <div class="af-brand-sub">Weline_Agent</div>
             </div>
+            <span class="af-exec-mode" id="afExecMode" role="button" tabindex="0" data-mode="detached" title="<?= $e(__('执行模式：点击切换 服务器 / 脱壳', 'Execution mode: click to switch server / detached')) ?>">⚡ <?= $e(__('脱壳模式', 'Detached mode')) ?></span>
         </div>
         <div class="af-side-actions">
             <button type="button" class="af-btn af-btn--primary" id="flowNewBtn"><?= $e(__('＋ 新建流程', '+ New flow')) ?></button>

@@ -633,6 +633,16 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
                 // 🔧 支持子查询：如果 $value 是 QueryInterface 实例，将其作为子查询处理
                 if ($value instanceof QueryInterface) {
                     $this->addSubqueryToWhere($field, $value, $condition, $where_logic);
+                } elseif ($value === null && self::isRawWhereExpression($field)) {
+                    // where('a.id=1') / where("DATE(x)=DATE(NOW())"): a single
+                    // string containing SQL syntax is a raw predicate. Plain
+                    // identifiers keep the documented "omitted value = IS NULL"
+                    // behaviour below.
+                    $where_array = [self::parserFiled($field)];
+                    $this->checkWhereArray($where_array, 0);
+                    $this->wheres[] = $where_array;
+                    // 更新 AST
+                    $this->updateAstWhere($where_array);
                 } else {
                     $where_array = [self::parserFiled($field), $condition, $value, $where_logic];
                     # 检测条件数组 下角标 必须为数字
@@ -646,6 +656,16 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
             }
         }
         return $this;
+    }
+
+    /**
+     * A single-string where() argument that contains SQL syntax is a raw
+     * predicate, not a column reference. Keep plain identifiers on the
+     * documented parser path so `where('status', null)` still means IS NULL.
+     */
+    private static function isRawWhereExpression(mixed $field): bool
+    {
+        return \is_string($field) && \preg_match('/[()<>=!]|\s/', $field) === 1;
     }
 
     /**
@@ -970,7 +990,7 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
         # 调试环境信息
         if (DEV && Debug::target('pre_fetch')) {
             $sensitiveDiagnostic = TraceGate::containsAuthenticationPersistence($this->sql);
-            $msg = __('即将执行信息：') . PHP_EOL;
+            $msg = '即将执行信息：' . PHP_EOL;
             $msg .= '$this->batch:' . ($this->batch ? 'true' : 'false') . PHP_EOL;
             $msg .= '$this->fetch_type:' . $this->fetch_type . PHP_EOL;
             $msg .= '$this->sql:' . TraceGate::redactDatabaseSql($this->sql) . PHP_EOL;

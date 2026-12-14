@@ -15,6 +15,10 @@ final class HeaderCollectorHttpsCookieTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // A previous test may leave an armed SharedFpcSetCookieSuppress in the
+        // process request bag, which makes setCookie a deliberate no-op.
+        \Weline\Framework\Runtime\RequestContext::cleanup();
+        \Weline\Framework\Env\WelineEnv::getInstance()->reset();
         HeaderCollector::reset();
         $_SERVER['HTTPS'] = 'on';
     }

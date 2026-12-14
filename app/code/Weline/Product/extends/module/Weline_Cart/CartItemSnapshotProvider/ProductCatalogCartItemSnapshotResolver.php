@@ -757,6 +757,8 @@ final class ProductCatalogCartItemSnapshotResolver
             'product.catalog.snapshot.media_rows',
             fn() => $this->media->listByProductIds($websiteId, $productIds),
         );
+        // C-06 v2：槽位级 locale 择优（精确命中弃 '' 行，无 en_US 中间回退）。
+        $mediaRows = \Weline\Product\Service\MediaLocaleSelector::filter($mediaRows, $locale);
         foreach ($mediaRows as $mediaRow) {
             $productId = (int)($mediaRow[Media::schema_fields_PRODUCT_ID] ?? 0);
             if ($productId > 0 && !isset($firstMediaByProduct[$productId])) {

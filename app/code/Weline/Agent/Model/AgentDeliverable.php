@@ -91,6 +91,12 @@ class AgentDeliverable extends Model
     #[Col('text', comment: '发布核验说明（探测 URL/状态码/判据）')]
     public const schema_fields_PUBLISH_VERIFY_NOTE = 'publish_verify_note';
 
+    // 2026-12-10 平台门禁（用户立法「没这些规则就不行，不让通过」）：
+    // 本次发布要求覆盖的平台清单（JSON 数组）。非空时，产物置 published 前
+    // 每个平台都必须在 weline_agent_deliverable_platform 里落到 published/submitted。
+    #[Col('text', comment: '本次发布要求的平台清单 JSON（空=不做平台门禁）')]
+    public const schema_fields_PUBLISH_PLATFORMS = 'publish_platforms';
+
     #[Col('int', comment: '创建时间')]
     public const schema_fields_CREATED_TIME = 'created_time';
 

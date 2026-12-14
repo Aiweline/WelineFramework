@@ -26,7 +26,15 @@ final class TimezoneTest extends TestCase
     public function testResolveWebsiteTimezonePrefersExplicitThenFallsBackToUtc(): void
     {
         self::assertSame('Asia/Shanghai', Timezone::resolveWebsiteTimezone('Asia/Shanghai'));
-        self::assertSame('UTC', Timezone::resolveWebsiteTimezone('Not/AZone'));
+        // Invalid explicit falls back to the request/PHP default timezone; pin it
+        // so the assertion does not depend on the developer machine's timezone.
+        $previous = \date_default_timezone_get();
+        \date_default_timezone_set('UTC');
+        try {
+            self::assertSame('UTC', Timezone::resolveWebsiteTimezone('Not/AZone'));
+        } finally {
+            \date_default_timezone_set($previous);
+        }
     }
 
     public function testLocalInputToUtcSqlUsesWebsiteTimezone(): void

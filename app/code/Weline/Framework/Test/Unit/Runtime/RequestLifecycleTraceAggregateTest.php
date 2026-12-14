@@ -185,11 +185,12 @@ final class RequestLifecycleTraceAggregateTest extends TestCase
 
     public function testCompletedPhasesSurviveDetailCapWithBoundedNamesAndRequestReset(): void
     {
+        $phaseCap = (int)(new \ReflectionClassConstant(RequestLifecycleTrace::class, 'MAX_SUMMARY_PHASES'))->getValue();
         self::assertSame([], RequestLifecycleTrace::getAggregateSummary()['phases'] ?? null);
         RequestLifecycleTrace::recordSpan('first_detail', 1.0);
         RequestLifecycleTrace::recordSpan('second_detail', 1.0);
         RequestLifecycleTrace::recordPhase('product.catalog.projection', 90.0, ['products' => 79]);
-        for ($i = 0; $i < 47; ++$i) {
+        for ($i = 0; $i < $phaseCap - 1; ++$i) {
             RequestLifecycleTrace::recordPhase('phase.' . $i, 1.0);
         }
         RequestLifecycleTrace::recordPhase('over_phase_limit', 100.0);
@@ -200,12 +201,14 @@ final class RequestLifecycleTraceAggregateTest extends TestCase
 
         $payload = RequestLifecycleTrace::exportCompactPayload();
         $summary = $payload['summary'];
-        self::assertCount(48, $summary['phases']);
+        self::assertCount($phaseCap, $summary['phases']);
         self::assertArrayNotHasKey('over_phase_limit', $summary['phases']);
         self::assertSame(95.0, $summary['phases']['product.catalog.projection']['duration_ms']);
         self::assertSame(80, $summary['phases']['product.catalog.projection']['meta']['products']);
         self::assertSame('[REDACTED: authentication persistence statement]', $summary['phases']['product.catalog.projection']['meta']['sql']);
-        self::assertSame(50, $summary['dropped_span_count']);
+        // Every phase attempt beyond the kept detail budget is counted as a
+        // dropped span: the phase cap + over_phase_limit + the re-recorded projection.
+        self::assertSame($phaseCap + 2, $summary['dropped_span_count']);
         self::assertSame(0, $summary['db_span_count']);
         self::assertCount(2, RequestLifecycleTrace::getSpans());
         self::assertCount(2, $payload['dict']['names']);
@@ -398,12 +401,13 @@ final class RequestLifecycleTraceAggregateTest extends TestCase
         self::assertSame(1, $phase['wls_span_count']);
         self::assertSame(7.0, $phase['wls_duration_ms']);
         self::assertSame(1, $phase['calls']);
-        for ($i = 0; $i < 47; ++$i) {
+        $phaseCap = (int)(new \ReflectionClassConstant(RequestLifecycleTrace::class, 'MAX_SUMMARY_PHASES'))->getValue();
+        for ($i = 0; $i < $phaseCap - 1; ++$i) {
             RequestLifecycleTrace::recordPhase('bounded.' . $i, 1.0);
         }
         self::assertSame('executed', RequestLifecycleTrace::measurePhase('beyond_phase_limit', static fn(): string => 'executed'));
         $summary = RequestLifecycleTrace::getAggregateSummary();
-        self::assertCount(48, $summary['phases']);
+        self::assertCount($phaseCap, $summary['phases']);
         self::assertArrayNotHasKey('beyond_phase_limit', $summary['phases']);
 
         RequestLifecycleTrace::reset();

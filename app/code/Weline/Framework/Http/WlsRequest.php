@@ -471,6 +471,19 @@ class WlsRequest extends Request
                 $uri = $matches[2];
                 $protocol = $matches[3] ?? 'HTTP/1.1';
             }
+            // Absolute-form target with a malformed authority (e.g. :bad port)
+            // is not a routing path: fail closed to root without letting PHP
+            // parse_url's ValueError escape (the splitter only extracts a path).
+            if (\preg_match('#^[a-z][a-z0-9+.-]*://#i', $uri) === 1) {
+                try {
+                    $absoluteParts = \parse_url($uri);
+                } catch (\ValueError) {
+                    $absoluteParts = false;
+                }
+                if (!\is_array($absoluteParts) || empty($absoluteParts['host'])) {
+                    $uri = '/';
+                }
+            }
 
             // 解析头部
             $headers = [];
@@ -500,6 +513,9 @@ class WlsRequest extends Request
         $uriSplit = Url::splitRequestTargetPathQuery($uri);
         if (isset($uriSplit['error'])) {
             $uriParts = [];
+            // A malformed target is not a routing path: fail closed to root
+            // instead of exposing 'https://host:bad/...' as REQUEST_URI.
+            $this->parsedUri = '/';
             if (\function_exists('w_log_warning')) {
                 \w_log_warning('[WlsRequest] splitRequestTargetPathQuery failed for malformed request URI');
             }
@@ -1940,6 +1956,9 @@ class WlsRequest extends Request
             return true;
         }
 
-        return false;
+        // Verbose WLS log mode is the historical dev-dump switch; the 2.0
+        // runtime refactor dropped it here while keeping it elsewhere.
+        return \class_exists(\Weline\Server\Log\LogConfig::class)
+            && \Weline\Server\Log\LogConfig::isVerboseWlsLog();
     }
 }

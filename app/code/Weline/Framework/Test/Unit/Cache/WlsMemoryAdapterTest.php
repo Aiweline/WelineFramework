@@ -77,16 +77,20 @@ class WlsMemoryAdapterTest extends TestCase
         $previousLimit = \ini_get('memory_limit');
         @\ini_set('memory_limit', '512M');
 
-        try {
-            $adapter = new WlsMemoryAdapter('unit_wls_memory_pressure', [
-                'local_cache_memory_pressure_threshold' => 0.0001,
-            ]);
+        $adapter = new WlsMemoryAdapter('unit_wls_memory_pressure', [
+            'local_cache_memory_pressure_threshold' => 0.0001,
+        ]);
+        // 共享内存跨进程存活：先清掉上一次运行写入的值，断言才不会被历史残留污染。
+        $adapter->delete('remote_key');
 
+        try {
             $this->assertNull($adapter->get('remote_key'));
             $this->assertTrue($adapter->set('remote_key', 'value'));
             $this->assertSame(1, $adapter->getMisses());
             $this->assertSame(0, $adapter->getMemoryItemCount());
         } finally {
+            // 本用例写入的键由本用例清理，不把残留留给下一次运行。
+            $adapter->delete('remote_key');
             if ($previousLimit !== false) {
                 @\ini_set('memory_limit', $previousLimit);
             }

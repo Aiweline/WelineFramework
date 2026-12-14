@@ -80,6 +80,12 @@ final class ThemeLayoutEntityPaths
      */
     public function stateRoot(): string
     {
+        // Explicit injection (tests / e2e probes) isolates coordination state.
+        // Generation switching (tu-* batch root) must NOT move jobs/leases/stamps.
+        if ($this->rootOverride !== null && $this->rootOverride !== '') {
+            return \rtrim($this->rootOverride, '/\\') . \DIRECTORY_SEPARATOR;
+        }
+
         $generated = \defined('\Weline\Framework\App\Env::GENERATED_DIR')
             ? (string)\Weline\Framework\App\Env::GENERATED_DIR
             : (\rtrim((string)BP, '/\\') . \DIRECTORY_SEPARATOR . 'generated');

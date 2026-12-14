@@ -420,11 +420,18 @@ private function assert_ThemeStandardLayoutPublish_testRunStandardLayoutPublishG
 private function assert_ThemeStandardLayoutPublish_testPublishEntrypointsUseStandardKernel(): void
 {
     $source = $this->themeEditorSource_ThemeStandardLayoutPublish();
-    foreach (['postPublish', 'postPublishAndExit'] as $name) {
-        $fn = $this->extractMethod_ThemeStandardLayoutPublish($source, $name);
-        self::assertStringContainsString('runStandardLayoutPublish(', $fn, $name . ' must call runStandardLayoutPublish');
-        self::assertStringNotContainsString('createAndPublishScopedLayoutVersion(', $fn, $name);
-    }
+    // SSE is the only publish shape: postPublish hands off to the stream kernel,
+    // which is the single caller of runStandardLayoutPublish.
+    $postPublish = $this->extractMethod_ThemeStandardLayoutPublish($source, 'postPublish');
+    self::assertStringContainsString('streamStandardLayoutPublish(', $postPublish, 'postPublish must call the stream standard publish kernel');
+    self::assertStringNotContainsString('createAndPublishScopedLayoutVersion(', $postPublish, 'postPublish');
+    $postPublishAndExit = $this->extractMethod_ThemeStandardLayoutPublish($source, 'postPublishAndExit');
+    self::assertStringContainsString('streamStandardLayoutPublish(', $postPublishAndExit, 'postPublishAndExit must call streamStandardLayoutPublish');
+    self::assertStringContainsString('runStandardLayoutPublish(', $postPublishAndExit, 'postPublishAndExit must call runStandardLayoutPublish');
+    self::assertStringNotContainsString('createAndPublishScopedLayoutVersion(', $postPublishAndExit, 'postPublishAndExit');
+    $stream = $this->extractMethod_ThemeStandardLayoutPublish($source, 'streamStandardLayoutPublish');
+    self::assertStringContainsString('runStandardLayoutPublish(', $stream);
+    self::assertStringContainsString('finalizeStandardLayoutPublish(', $stream);
     $scopePublish = $this->extractMethod_ThemeStandardLayoutPublish($source, 'publishScopeVersionPayload');
     self::assertStringContainsString('publishScopeVersionPayloadLocked', $scopePublish);
     self::assertStringContainsString('ThemeVersionPublicationService', $this->extractMethod_ThemeStandardLayoutPublish($source, 'publishScopeVersionPayloadLocked'));
@@ -477,8 +484,8 @@ private function assert_ThemeStandardLayoutPublish_testPublishScopeVersionStream
 {
     $source = $this->themeEditorSource_ThemeStandardLayoutPublish();
     $post = $this->extractMethod_ThemeStandardLayoutPublish($source, 'postPublishScopeVersion');
-    self::assertStringContainsString('wantsStandardPublishStream($data)', $post);
-    self::assertStringContainsString('streamPublishScopeVersion(', $post);
+    // SSE is the only publish shape; the stream method owns the progress frames.
+    self::assertStringContainsString('streamPublishScopeVersion($data)', $post);
     $stream = $this->extractMethod_ThemeStandardLayoutPublish($source, 'streamPublishScopeVersion');
     self::assertStringContainsString('SseWriter', $stream);
     self::assertStringContainsString("sendEvent('progress'", $stream);
@@ -586,10 +593,11 @@ private function assert_ThemeStandardLayoutPublish_testPublishFinalizesBakeAndCa
     self::assertStringContainsString('exit_preview', $source);
     foreach (['postPublish', 'postPublishAndExit'] as $name) {
         $fn = $this->extractMethod_ThemeStandardLayoutPublish($source, $name);
-        self::assertStringContainsString('wantsStandardPublishStream(', $fn, $name);
         self::assertStringContainsString('streamStandardLayoutPublish(', $fn, $name);
-        self::assertStringContainsString('finalizeStandardLayoutPublish(', $fn, $name);
     }
+    $exit = $this->extractMethod_ThemeStandardLayoutPublish($source, 'postPublishAndExit');
+    self::assertStringContainsString('wantsStandardPublishStream(', $exit);
+    self::assertStringContainsString('finalizeStandardLayoutPublish(', $exit);
     self::assertStringNotContainsString('function postPublishVersion(', $source);
     self::assertStringNotContainsString('function publishVersionPayload(', $source);
     $workspace = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/Service/Scoped/ThemeScopedWorkspace.php');
@@ -770,16 +778,28 @@ private function assert_RouterLegalPublicRoutes_testFooterLegalLinksHaveDiscover
 {
     $layoutsRoot = '/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/view/theme/frontend/layouts';
     self::assertDirectoryExists($layoutsRoot);
+    // Legacy short public paths are 301 redirects to a canonical layout hub before
+    // layout resolution (Router::LEGACY_POLICY_REDIRECTS), e.g. /size-guide → /guide.
+    $routerSource = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/Controller/Router.php');
     foreach (FooterDefaultLinksHelper::legalLinks() as $link) {
         $path = trim((string) ($link['url'] ?? ''), '/');
         self::assertNotSame('', $path, 'legal link url must not be empty');
+        $candidates = [];
         if (!str_contains($path, '/')) {
-            $file = $layoutsRoot . '/' . $path . '/default.phtml';
+            $candidates[] = $layoutsRoot . '/' . $path . '/default.phtml';
+            if (preg_match("/'" . preg_quote($path, '/') . "'\s*=>\s*'([^']+)'/", $routerSource, $alias) === 1) {
+                $candidates[] = $layoutsRoot . '/' . $alias[1] . '/default.phtml';
+            }
         } else {
             [$layoutType, $layoutOption] = explode('/', $path, 2);
-            $file = $layoutsRoot . '/' . $layoutType . '/' . $layoutOption . '.phtml';
+            $candidates[] = $layoutsRoot . '/' . $layoutType . '/' . $layoutOption . '.phtml';
         }
-        self::assertFileExists($file, 'missing Theme layout for legal link /' . $path . ' (expected ' . $file . ')');
+        $existing = array_values(array_filter($candidates, 'is_file'));
+        self::assertNotSame(
+            [],
+            $existing,
+            'missing Theme layout for legal link /' . $path . ' (candidates: ' . implode(', ', $candidates) . ')'
+        );
     }
     self::assertFileExists($layoutsRoot . '/policy/accessibility.phtml');
     self::assertFileExists($layoutsRoot . '/policy/shipping.phtml');

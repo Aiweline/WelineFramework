@@ -69,6 +69,10 @@ class Flow extends FrontendController
         if ($requestId === '' || preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{7,95}$/', $requestId) !== 1) {
             $requestId = 'flow_ui_' . substr(bin2hex(random_bytes(10)), 0, 18);
         }
+        // 执行模式（2026-12-11）：流程页徽标 server/detached 随启动请求传入，
+        // 冻结进运行任务输入；FlowRunner 以它覆盖进程环境变量。
+        $execMode = strtolower(trim((string)($data['exec_mode'] ?? '')));
+        $execMode = in_array($execMode, ['server', 'detached'], true) ? $execMode : '';
 
         $flow = $this->flowModel->clearData()->load($flowId)->fetch();
         if (!$flow->getId()) {
@@ -177,6 +181,7 @@ class Flow extends FrontendController
                     'input_text' => $inputText,
                     'project_id' => $projectId,
                     'request_id' => $requestId,
+                    'exec_mode' => $execMode,
                 ],
                 new \Weline\Framework\Runtime\Resumable\TaskOwner('system', 'system:ui:' . substr(preg_replace('/[^A-Za-z0-9._:-]/', '_', $principal), 0, 100)),
                 \Weline\Framework\Runtime\Resumable\TaskPolicy::systemDefaults(),

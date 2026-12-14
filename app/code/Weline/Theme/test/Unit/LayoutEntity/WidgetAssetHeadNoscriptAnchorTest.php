@@ -37,7 +37,10 @@ final class WidgetAssetHeadNoscriptAnchorTest extends TestCase
         $noscriptClose = strpos($out, '</noscript>');
 
         self::assertNotFalse($packAt, 'layout pack must be placed');
-        self::assertSame(1, substr_count($out, 'data-weline-layout-pack'));
+        // Deferred widget CSS is emitted as preload + <noscript> fallback, so the tag
+        // (and its marker) appears exactly twice; more than that means double injection.
+        self::assertSame(2, substr_count($out, 'data-weline-layout-pack'));
+        self::assertSame(1, substr_count($out, '<noscript><link data-weline-layout-pack'));
         self::assertNotFalse($noscriptOpen);
         self::assertNotFalse($noscriptClose);
         self::assertFalse(

@@ -923,10 +923,7 @@ class Upgrade extends CommandAbstract
         }
 
         $normalized = str_replace('\\', '/', $filePath);
-        $baseName = basename($normalized);
-        if (preg_match('/Test\.php$/D', $baseName) === 1
-            || preg_match('#/(tests?|Test)/#', $normalized) === 1
-        ) {
+        if (preg_match('#/(tests?|Test)/#', $normalized) === 1) {
             return true;
         }
 
@@ -935,6 +932,8 @@ class Upgrade extends CommandAbstract
             return false;
         }
 
+        // Only PHPUnit-backed sources are skipped by content: a production
+        // command may legitimately be named Test.php (cron:test, sitemap:test).
         return preg_match('/\bextends\s+\\\\?PHPUnit\\\\Framework\\\\TestCase\b/', $source) === 1
             || preg_match('/\bextends\s+\\\\?TestCore\b/', $source) === 1
             || preg_match('/\buse\s+PHPUnit\\\\Framework\\\\TestCase\b/', $source) === 1

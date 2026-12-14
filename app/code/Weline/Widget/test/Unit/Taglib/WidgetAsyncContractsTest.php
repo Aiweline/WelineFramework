@@ -76,20 +76,18 @@ final class WidgetAsyncContractsTest extends TestCase
 
     public function testEditorAndPreviewRequestsForceSyncSsr(): void
     {
-        self::assertFalse(Widget::asyncStubSuppressed());
-
-        $_GET['editor_mode'] = '1';
+        $previousGet = \Weline\Framework\Env\WelineEnv::getGet(null, []);
         try {
+            self::assertFalse(Widget::asyncStubSuppressed());
+
+            // Context 是请求 query 权威：用公共入口注入，而不是裸改 $_GET。
+            \Weline\Framework\Env\WelineEnv::replaceGet(['editor_mode' => '1']);
             self::assertTrue(Widget::asyncStubSuppressed(), '编辑器模式必须回退同步 SSR');
-        } finally {
-            unset($_GET['editor_mode']);
-        }
 
-        $_GET['preview_mode'] = 'live';
-        try {
+            \Weline\Framework\Env\WelineEnv::replaceGet(['preview_mode' => 'live']);
             self::assertTrue(Widget::asyncStubSuppressed(), '预览模式必须回退同步 SSR');
         } finally {
-            unset($_GET['preview_mode']);
+            \Weline\Framework\Env\WelineEnv::replaceGet($previousGet);
         }
     }
 

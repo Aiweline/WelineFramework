@@ -143,6 +143,12 @@ final class DetachedTurnQueue
         return $this->finish($turnId, AgentDetachedTurn::STATUS_DONE);
     }
 
+    /** 回合作废（如节点已回退服务器执行，防止迟到的 worker 再执行一遍造成双重副作用）。 */
+    public function markCancelled(string $turnId): bool
+    {
+        return $this->finish($turnId, AgentDetachedTurn::STATUS_CANCELLED);
+    }
+
     public function markFailed(string $turnId, string $error = ''): bool
     {
         $ok = $this->finish($turnId, AgentDetachedTurn::STATUS_FAILED);

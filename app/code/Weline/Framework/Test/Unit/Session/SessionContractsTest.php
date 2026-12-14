@@ -46,7 +46,9 @@ final class SessionContractsTest extends TestCase
             }
         },
             'SessionSecretLogging::testSessionSecretsAreNeverIncludedInLogs' => function () {
-            $this->assert_SessionSecretLogging_testSessionSecretsAreNeverIncludedInLogs();
+            foreach ($this->sessionRuntimeSources_SessionSecretLogging() as $case) {
+                $this->assert_SessionSecretLogging_testSessionSecretsAreNeverIncludedInLogs($case[0]);
+            }
         },
         ];
     }

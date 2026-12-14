@@ -250,13 +250,17 @@ class DeliverableService
     /**
      * BUG-302：计数专用轻量通道——徽标只需一个数字，不该拉 326KB 全条目载荷。
      */
-    public function countByStatus(string $status = '', int $projectId = 0): int
+    public function countByStatus(string $status = '', int $projectId = 0, int $sessionId = 0): int
     {
         $model = ObjectManager::getInstance(AgentDeliverable::class);
         $query = clone $model;
         $query->reset()->clearQuery();
         if ($projectId > 0) {
             $query->where(AgentDeliverable::schema_fields_PROJECT_ID, $projectId);
+        }
+        // 产物角标按会话口径：面板默认「本会话」，角标数字必须同源，否则「本会话暂无产物」旁边挂着 39
+        if ($sessionId > 0) {
+            $query->where(AgentDeliverable::schema_fields_SESSION_ID, $sessionId);
         }
         if ($status !== '' && in_array($status, self::STATUSES, true)) {
             $query->where(AgentDeliverable::schema_fields_STATUS, $status);
@@ -338,6 +342,9 @@ class DeliverableService
                 'session_title' => '',
                 'publish_task_id' => (int)($row[AgentDeliverable::schema_fields_PUBLISH_TASK_ID] ?? 0),
                 'publish_state' => (string)($row[AgentDeliverable::schema_fields_PUBLISH_STATE] ?? AgentDeliverable::PUBLISH_IDLE),
+                // 门禁摘要（平台 n/m · 门禁未过）依赖必需平台清单；漏投此列会让
+                // PlatformPublishService::summarize 永远 total=0，界面门禁态静默消失。
+                'publish_platforms' => (string)($row[AgentDeliverable::schema_fields_PUBLISH_PLATFORMS] ?? ''),
                 'publish_note' => (string)($row[AgentDeliverable::schema_fields_PUBLISH_NOTE] ?? ''),
                 'publish_verify' => (string)($row[AgentDeliverable::schema_fields_PUBLISH_VERIFY] ?? AgentDeliverable::VERIFY_NONE),
                 'publish_verify_note' => (string)($row[AgentDeliverable::schema_fields_PUBLISH_VERIFY_NOTE] ?? ''),
@@ -540,6 +547,7 @@ class DeliverableService
             'updated_time' => (int)$row->getData(AgentDeliverable::schema_fields_UPDATED_TIME),
             'publish_task_id' => (int)$row->getData(AgentDeliverable::schema_fields_PUBLISH_TASK_ID),
             'publish_state' => (string)$row->getData(AgentDeliverable::schema_fields_PUBLISH_STATE),
+            'publish_platforms' => (string)$row->getData(AgentDeliverable::schema_fields_PUBLISH_PLATFORMS),
             'publish_note' => (string)$row->getData(AgentDeliverable::schema_fields_PUBLISH_NOTE),
             'publish_verify' => (string)($row->getData(AgentDeliverable::schema_fields_PUBLISH_VERIFY) ?: AgentDeliverable::VERIFY_NONE),
             'publish_verify_note' => (string)$row->getData(AgentDeliverable::schema_fields_PUBLISH_VERIFY_NOTE),
@@ -657,6 +665,11 @@ class DeliverableService
             return false;
         }
         $row->setData(AgentDeliverable::schema_fields_STATUS, $status);
+        // 平台门禁（2026-12-10 用户立法）：publish_platforms 非空时，
+        // 每个平台必须有 published/submitted 记录才允许置 published。
+        if ($status === AgentDeliverable::STATUS_PUBLISHED) {
+            ObjectManager::getInstance(PlatformPublishService::class)->assertGate($deliverableId);
+        }
         // 状态机是「已发布」的权威来源：即使角色忘了打标签，published 也自动补
         // 「已发布」标签（提示词仍要求发布节点显式打标签，这里是兜底不是替代）。
         if ($status === AgentDeliverable::STATUS_PUBLISHED) {
@@ -680,16 +693,26 @@ class DeliverableService
             return;
         }
         try {
-            (clone ObjectManager::getInstance(AgentDeliverable::class))->getQuery()
-                ->clearQuery()
+            $row = (clone ObjectManager::getInstance(AgentDeliverable::class))
+                ->reset()->clearQuery()
                 ->where(AgentDeliverable::schema_fields_DELIVERABLE_ID, $deliverableId)
-                ->update([
-                    'publish_task_id' => $taskId,
-                    'publish_state' => AgentDeliverable::PUBLISH_DISPATCHED,
-                    'publish_note' => '已派单，等待发布者执行',
-                    'updated_time' => time(),
-                ])
-                ->fetch();
+                ->find()->fetch();
+            if (!$row->getId()) {
+                return;
+            }
+            // 新一轮派单开始：清掉上一轮终态发布标签（失败/成功/部分/阻塞/发布中），
+            // 否则「发布失败」会和当前的「发布中」并排显示，用户无法判断到底在发还是已失败。
+            $tags = DeliverableTagCodec::decode($row->getData(AgentDeliverable::schema_fields_TAGS));
+            $tags = array_values(array_filter(
+                $tags,
+                static fn(array $t): bool => !in_array((string)($t['label'] ?? ''), ['已发布', '发布失败', '发布部分', '发布阻塞', '发布中'], true)
+            ));
+            $row->setData(AgentDeliverable::schema_fields_TAGS, DeliverableTagCodec::encode($tags));
+            $row->setData(AgentDeliverable::schema_fields_PUBLISH_TASK_ID, $taskId);
+            $row->setData(AgentDeliverable::schema_fields_PUBLISH_STATE, AgentDeliverable::PUBLISH_DISPATCHED);
+            $row->setData(AgentDeliverable::schema_fields_PUBLISH_NOTE, '已派单，等待发布者执行');
+            $row->setData(AgentDeliverable::schema_fields_UPDATED_TIME, time());
+            $row->save();
         } catch (\Throwable) {
         }
     }
@@ -776,6 +799,26 @@ class DeliverableService
             // 角色已回写 published 时不降级（成功终态优先）
             if ($curState === AgentDeliverable::PUBLISH_PUBLISHED && !$ok) {
                 return;
+            }
+            if ($ok) {
+                // 2026-12-10：无回执不得记已发布（系统级判据，不靠智能体自觉）。
+                // 发布任务的成功契约是「线上可访问 URL 或平台回执 ID」；两者皆无时
+                // 只能按失败处理，交给巡检续跑/用户重试，禁止用一句「已完成」换已发布。
+                $hasReceipt = preg_match('#https?://\S+#u', $note) === 1
+                    || trim((string)$row->getData(AgentDeliverable::schema_fields_URL)) !== '';
+                if (!$hasReceipt) {
+                    $ok = false;
+                    $note = '发布任务结束但无回执证据（无 URL/凭证）' . ($note !== '' ? '：' . $note : '');
+                }
+            }
+            if ($ok) {
+                // 平台门禁（2026-12-10）：要求覆盖的平台必须逐个达成，否则按失败记。
+                try {
+                    ObjectManager::getInstance(PlatformPublishService::class)->assertGate($deliverableId);
+                } catch (\Throwable $gateEx) {
+                    $ok = false;
+                    $note = $gateEx->getMessage();
+                }
             }
             if ($ok) {
                 $row->setData(AgentDeliverable::schema_fields_PUBLISH_STATE, AgentDeliverable::PUBLISH_PUBLISHED);

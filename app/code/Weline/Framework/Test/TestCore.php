@@ -134,12 +134,29 @@ class TestCore extends TestCase
         # 初始化请求
         /** @var CoreUnit $route */
         $route = ObjectManager::getInstance(CoreUnit::class);
+        // 404/错误渲染会把 layout 路由键写进进程 Request 袋；初始化请求不是被测语义，
+        // 结束后还原，避免污染同进程的后续用例。
+        $processRequest = ObjectManager::_getInstance(\Weline\Framework\Http\Request::class);
+        $requestData = null;
+        $requestBag = null;
+        if ($processRequest !== null) {
+            $requestData = (array)(new \ReflectionProperty(\Weline\Framework\DataObject\DataObject::class, '_data'))->getValue($processRequest);
+            // The ParameterBag object is shared and mutated in place: snapshot a
+            // copy, otherwise restoring the same reference restores the mutation.
+            $bagValue = (new \ReflectionProperty(\Weline\Framework\Http\Request::class, 'parameterBag'))->getValue($processRequest);
+            $requestBag = $bagValue instanceof \Weline\Framework\Http\Request\ParameterBag ? clone $bagValue : $bagValue;
+        }
         # 初始化路由
         try {
             $route->start();
         } catch (\Throwable $e) {
             // Some view/unit tests only need request/url initialization and do not
             // require a resolvable runtime route.
+        } finally {
+            if ($processRequest !== null) {
+                (new \ReflectionProperty(\Weline\Framework\DataObject\DataObject::class, '_data'))->setValue($processRequest, $requestData);
+                (new \ReflectionProperty(\Weline\Framework\Http\Request::class, 'parameterBag'))->setValue($processRequest, $requestBag);
+            }
         }
     }
 }

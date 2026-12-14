@@ -129,7 +129,9 @@ class Clear extends CommandAbstract
         $targets = \array_values(\array_unique($targets));
         $hosts = \array_values(\array_unique($hosts));
         $slugs = \array_values(\array_unique(\array_filter($slugs, static fn(string $s): bool => $s !== '')));
-        if ($targets === [] || $hosts === [] || $slugs === []) {
+        // 根路径 '/' 不产生 slug（purgeSlugsAnySlot 无 slug 即跳过），
+        // 但根页桶叶仍可由 purgeUrls 按 URL 精确清除——这里不能因 slug 空而拒清。
+        if ($targets === [] || $hosts === []) {
             $this->printer->error(__('没有可清理的地址。'));
 
             return 1;

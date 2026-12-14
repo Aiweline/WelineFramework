@@ -98,10 +98,6 @@ settings,settings
 复制,Copy
 分享,Share
 分享到社交平台,"Share to social platforms"
-我要推广,"Advertise with us"
-分销计划,"Affiliate program"
-进入分销中心需要登录。,"Sign in to open the affiliate center."
-进入分销中心,"Open affiliate center"
 我的分销,"My Affiliate"
 分销等级,"Affiliate level"
 佣金比例,"Commission rate"
@@ -110,11 +106,15 @@ settings,settings
 待结算佣金,"Pending commission"
 专属推广链接,"Referral link"
 复制链接,"Copy link"
+进入分销中心需要登录。,"Sign in to open the affiliate center."
+进入分销中心,"Open affiliate center"
 启用中,Active
 已停用,Disabled
 分销数据暂时无法加载,"Affiliate data is temporarily unavailable."
 分销员,Affiliate
 分销面板,"Affiliate panel"
+我要推广,"Advertise with us"
+分销计划,"Affiliate program"
 分享、转化与佣金,"Shares, conversions, and commission"
 Affiliate,Affiliate
 分销中心,"Affiliate Center"

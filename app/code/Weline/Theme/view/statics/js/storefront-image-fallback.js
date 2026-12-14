@@ -196,18 +196,73 @@
       if (img.getAttribute('data-failed') === '1') {
         return;
       }
+      // 换占位前先把真实 src 存档，供入视口一次性自愈重试。
+      if (!img.getAttribute('data-orig-src')) {
+        var live = (img.getAttribute('src') || '').trim();
+        if (live && live !== fallback && live.indexOf('data:image/') !== 0) {
+          img.setAttribute('data-orig-src', live);
+        }
+      }
       img.setAttribute('data-failed', '1');
       img.removeAttribute('srcset');
       img.alt = '';
       img.src = fallback;
+      scheduleFallbackRetry(img);
     }
     img.addEventListener('error', useFallback);
     if (!current) {
       useFallback();
     } else if (img.complete && img.naturalWidth === 0) {
+      // 竞态守卫：lazy/未解码图 complete=false，此处不会误伤；
+      // 但偶发瞬时失败（并发 admission reject/网络抖动）会把 src 永久换成占位图，
+      // 原 src 已存 data-fallback-retry，进入视口时有一次自愈重试。
       useFallback();
     }
     img.setAttribute('data-storefront-img-ready', '1');
+  }
+
+  var fallbackRetryObserver = null;
+  function ensureFallbackRetryObserver() {
+    if (fallbackRetryObserver || !window.IntersectionObserver) {
+      return fallbackRetryObserver;
+    }
+    fallbackRetryObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) {
+          return;
+        }
+        var img = entry.target;
+        fallbackRetryObserver.unobserve(img);
+        var orig = img.getAttribute('data-fallback-retry') || '';
+        if (!orig) {
+          return;
+        }
+        img.removeAttribute('data-fallback-retry');
+        img.removeAttribute('data-failed');
+        img.src = orig;
+      });
+    }, { root: null, rootMargin: '200px 0px', threshold: 0.01 });
+    return fallbackRetryObserver;
+  }
+  function scheduleFallbackRetry(img) {
+    // 瞬时失败自愈：占位图入视口后把真实 src 装回重试一次（error 监听仍在，
+    // 真失败会再次落占位图；不再排第二轮重试，防环路）。原 src 由 useFallback
+    // 在覆盖前存入 data-orig-src。
+    var orig = '';
+    try {
+      orig = img.getAttribute('data-orig-src') || '';
+    } catch (e) {}
+    if (!orig) {
+      return;
+    }
+    if (img.getAttribute('data-fallback-retry')) {
+      return;
+    }
+    img.setAttribute('data-fallback-retry', orig);
+    var obs = ensureFallbackRetryObserver();
+    if (obs) {
+      obs.observe(img);
+    }
   }
 
   function applyLoadingPolicy(img) {

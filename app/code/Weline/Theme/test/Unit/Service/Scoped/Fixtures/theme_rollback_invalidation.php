@@ -14,6 +14,7 @@ namespace Weline\Framework\Database {
         public function getConnection(): ConnectionFactory { return self::$connection; }
         public function clearData(bool $withQuery = true): static { $this->row = []; return $this; }
         public function clearQuery(): static { $this->conditions = []; return $this; }
+        public function reset(): static { return $this->clearQuery(); }
         public function setData(array|string $key, mixed $value = null): static
         {
             $this->row = array_replace($this->row, is_array($key) ? $key : [$key => $value]);
@@ -31,6 +32,7 @@ namespace Weline\Framework\Database {
         public function find(): static { return $this; }
         public function select(): static { return $this; }
         public function order(string $field, string $direction = 'ASC'): static { return $this; }
+        public function limit(int $offset, ?int $count = null): static { return $this; }
         public function fetch(): static { $this->row = $this->fetchArray()[0] ?? []; return $this; }
         public function load(string|int $field_or_pk_value, mixed $value = null, bool $forceReload = false)
         {
@@ -113,8 +115,10 @@ namespace {
     define('APP_CODE_PATH', APP_PATH . 'code/');
     define('APP_ETC_PATH', APP_PATH . 'etc/');
     define('VENDOR_PATH', $root . '/vendor/');
-    define('VAR_DIR', VAR_DIR);
-    define('PUB', PUB);
+    define('VAR_DIR', BP . 'var' . DS);
+    define('PUB', BP . 'pub' . DS);
+    is_dir(VAR_DIR) || mkdir(VAR_DIR, 0700, true);
+    is_dir(PUB) || mkdir(PUB, 0700, true);
     define('DEV', false);
     define('DEBUG', false);
     define('CLI', true);
@@ -134,6 +138,7 @@ namespace {
     use Weline\Framework\Manager\ObjectManager;
     use Weline\Framework\Runtime\ScopeIdentity;
     use Weline\SystemConfig\Api\Scope\ScopeContext;
+    use Weline\Theme\Api\Scoped\ThemeContentScope;
     use Weline\Theme\Api\Scoped\ThemeEditorContext;
     use Weline\Theme\Model\ThemeScopeWorkspace;
     use Weline\Theme\Model\ThemeScopeRelease;
@@ -148,12 +153,25 @@ namespace {
     }
     final class FixtureScopes implements \Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface
     {
+        /** @var array<string,string> storage scope => identity scope kind (for seeded workspace rows) */
+        public static array $scopeKinds = [];
         public function contextFromIdentity(ScopeIdentity $identity): ScopeContext
         {
             $scope = $this->toStorageScope($identity);
+            self::$scopeKinds[$scope] = $identity->scopeKind;
             return new ScopeContext($identity, $scope, ScopeIdentity::MODE_NORMAL, $this->chainFromIdentity($identity));
         }
         public function contextFromClaims(array $claims, ScopeIdentity $identity): ScopeContext { return $this->contextFromIdentity($identity); }
+        /** Theme editor content identity projected from the same fixture scope. */
+        public function contentFromIdentity(ScopeIdentity $identity): ThemeContentScope
+        {
+            $context = $this->contextFromIdentity($identity);
+            $parent = null;
+            foreach (array_reverse($context->fallbackStorageScopes) as $storageScope) {
+                $parent = new ThemeContentScope('websites', $storageScope, $context->storeMode, '', 'en_US', $parent);
+            }
+            return $parent;
+        }
         public function parentIdentity(ScopeIdentity $identity): ?ScopeIdentity
         {
             return match ($identity->scopeKind) {
@@ -285,7 +303,7 @@ namespace {
         ])->save();
         (new ThemeScopeWorkspace())->setData([
             'identity_hash' => $hash, 'scope' => $item->scope->storageScope,
-            'scope_kind' => $item->scope->identity->scopeKind, 'website_id' => 7, 'store_mode' => ScopeIdentity::MODE_NORMAL,
+            'scope_kind' => FixtureScopes::$scopeKinds[$item->scope->storageScope] ?? 'website', 'website_id' => 7, 'store_mode' => ScopeIdentity::MODE_NORMAL,
             'area' => $item->area, 'resource_type' => $item->resourceType, 'theme_id' => $item->identityThemeId(),
             'layout_type' => $item->identityLayoutType(), 'layout_option' => $item->identityLayoutOption(),
             'locale' => $item->identityLocale(), 'target_type' => $item->identityTargetType(), 'target_id' => $item->identityTargetId(),
@@ -319,11 +337,14 @@ namespace {
     $GLOBALS['events'] = [];
     $GLOBALS['transactions'] = $transactions = new TransactionCoordinator();
     $scopes = new FixtureScopes();
-    $context = new ThemeEditorContext($scopes->contextFromIdentity(ScopeIdentity::website(7, 'shop')), 'frontend', themeId: 19, locale: 'en_US');
+    ObjectManager::setInstance(\Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface::class, $scopes);
+    $context = new ThemeEditorContext($scopes->contentFromIdentity(ScopeIdentity::website(7, 'shop')), 'frontend', themeId: 19, locale: 'en_US');
     $sourceResources = [];
+    $childContexts = [];
     foreach (ThemeEditorContext::RESOURCES as $resource) {
         $parent = $context->withResource($resource);
-        $child = $parent->withScope($scopes->contextFromIdentity(ScopeIdentity::store(7, 'shop', 'cn', ScopeIdentity::MODE_NORMAL)));
+        $child = $parent->withScope($scopes->contentFromIdentity(ScopeIdentity::store(7, 'shop', 'cn', ScopeIdentity::MODE_NORMAL)));
+        $childContexts[] = $child;
         foreach ([$parent, $child] as $item) {
             $seedPayload = ['nodes' => [], 'brand' => ['favicon' => '/' . $item->scope->storageScope . '.png']];
             if ($GLOBALS['mode'] === 'snapshot') { $seedPayload['resource_marker'] = $resource; }
@@ -335,6 +356,34 @@ namespace {
             'descendants' => [['identity_hash' => $child->identityHash(), 'release_id' => null]],
         ];
     }
+    // 回滚冻结的 descendant 快照只能来自使用方显式提供的 affectedContentContexts
+    // （ThemeScopedWorkspace::descendantContexts），不再从范围层级反查。
+    $context = new ThemeEditorContext(
+        $context->scope,
+        'frontend',
+        ThemeEditorContext::RESOURCE_LAYOUT,
+        19,
+        locale: 'en_US',
+        application: new \Weline\Framework\Runtime\ThemeApplicationContext(
+            provider: 'websites',
+            scopeKey: $context->scope->storageScope,
+            storeMode: $context->scope->storeMode,
+            area: 'frontend',
+            themeId: 19,
+            versionOwnerScope: $context->scope->storageScope,
+            versionOwnerStoreMode: $context->scope->storeMode,
+            themeVersionId: 0,
+            contentRevision: 0,
+            defaultLocale: 'en_US',
+            contentScopes: [[
+                'provider' => 'websites',
+                'store_mode' => $context->scope->storeMode,
+                'scope_key' => $context->scope->storageScope,
+            ]],
+            affectedContentContexts: array_map(static fn(ThemeEditorContext $child): array => $child->toArray(), $childContexts),
+            invalidationNamespaces: ['global/storefront/theme', 'website/shop/theme'],
+        ),
+    );
     (new ThemeScopeReleaseBatch())->setData([
         'scope' => $context->scope->storageScope, 'store_mode' => ScopeIdentity::MODE_NORMAL,
         'area' => 'frontend', 'theme_id' => 19, 'layout_type' => 'default', 'layout_option' => 'default',
@@ -346,7 +395,7 @@ namespace {
     (new ReflectionProperty($validators, 'validatorImplementations'))->setValue($validators, []);
     $workspace = new ThemeScopedWorkspace(
         new ThemeScopeWorkspace(), new \Weline\Theme\Model\ThemeScopeRevision(), new \Weline\Theme\Model\ThemeScopePatch(),
-        new ThemeScopeRelease(), $scopes, new FixtureAdapter(), new \Weline\Theme\Service\Scoped\ThemePatchEngine(),
+        new ThemeScopeRelease(), new FixtureAdapter(), new \Weline\Theme\Service\Scoped\ThemePatchEngine(),
         new \Weline\Theme\Service\Scoped\ThemeLayoutPayloadDiffer(), $transactions, $validators,
         new \Weline\Theme\Service\Scoped\ThemeLayoutSnapshotNormalizer(new \Weline\Theme\Service\Scoped\ThemeNodePlacementResolver()),
         new ThemeScopeReleaseBatch(),
@@ -374,7 +423,7 @@ namespace {
         installPublishedFixtureCarrier(ScopeIdentity::channel(7, 'shop', 'cn', 'web', ScopeIdentity::MODE_NORMAL));
         // 同一生产服务、SQLite 事务：轻量读取、请求复用、事务内更新与回滚后读取。
         $brandContext = $context->withResource(ThemeEditorContext::RESOURCE_APPEARANCE)
-            ->withScope($scopes->contextFromIdentity(ScopeIdentity::store(7, 'shop', 'cn', ScopeIdentity::MODE_NORMAL)));
+            ->withScope($scopes->contentFromIdentity(ScopeIdentity::store(7, 'shop', 'cn', ScopeIdentity::MODE_NORMAL)));
         $read = static fn(ThemeEditorContext $item): array => $workspace instanceof \Weline\Theme\Api\Scoped\ThemePublishedSnapshotReaderInterface
             ? $workspace->readPublishedSnapshot($item)
             : $workspace->load($item, false);

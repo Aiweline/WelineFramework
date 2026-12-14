@@ -26,6 +26,15 @@ try {
     // Early DB gate lock paths need global VAR_DIR before app/bootstrap.php.
     require_once BP . 'app/code/Weline/Framework/App/DirectoryList.php';
     \Weline\Framework\App\DirectoryList::defineBootstrapConstants(BP);
+    // 外部 env 配置预检：FPC 协助预热的子进程用它连线上只读库。
+    // 未设置 WELINE_ENV_FILE 时本块完全不生效，行为与默认一致。
+    // 实际切换在 app/bootstrap.php 加载 autoload 之后（Env.php 依赖 DataObject 等类），
+    // 这里只做文件存在性检查，让配置错误尽早以退出码 78 暴露。
+    $welineEnvFile = (string)(\getenv('WELINE_ENV_FILE') ?: '');
+    if ($welineEnvFile !== '' && !\is_file($welineEnvFile)) {
+        \fwrite(\STDERR, '[WELINE_ENV_FILE] env 文件不存在: ' . $welineEnvFile . \PHP_EOL);
+        exit(78);
+    }
     require_once BP . 'app/code/Weline/Framework/Setup/Lock/SetupDatabaseAccessLock.php';
     require_once BP . 'app/code/Weline/Framework/Setup/Lock/SetupUpgradeIntent.php';
     require_once BP . 'app/code/Weline/Framework/Phrase/DatabaseFreeTranslator.php';

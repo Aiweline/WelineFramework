@@ -39,6 +39,18 @@ namespace Weline\Framework\Runtime {
         ) {}
     }
 }
+namespace Weline\Framework\Output\Cli {
+    class Printing {
+        public function note($text): void {}
+        public function warning($text): void {}
+        public function success($text): void {}
+        public function finishProgressLine(): void {}
+        public function progressBar(int $current, int $total, string $message = '', int $width = 28): void {}
+    }
+}
+namespace Weline\Framework\View {
+    interface GlobalRegionContractInterface { public function applyContract(string $originPath, string $sourceBytes): string; }
+}
 namespace Weline\Theme\Api\Scoped {
     class ThemeContentScope {
         public string $provider = 'websites';
@@ -136,6 +148,7 @@ namespace Weline\Theme\Service\Version {
     }
 }
 namespace Weline\Theme\Service\LayoutEntity {
+    class StorefrontFloatLayerHost { public const MARKUP_REVISION = 'fixture'; }
     class RequiredDefaultInjectionBakeMerger {
         public function loadDeclarations(): array { return []; }
         public function mergeIntoNodes(array $nodes, ...$args): array { return $nodes; }
@@ -180,10 +193,10 @@ namespace {
     mkdir($parent, 0770, true);
     define('BP', $parent);
     foreach (['Api/Version/ThemeVersionIdentity.php', 'Service/LayoutEntity/ThemeLayoutEntityPaths.php',
-        'Service/LayoutEntity/ThemeLayoutEntityOwnerLock.php', 'Service/LayoutEntity/ThemeLayoutEntityBatchPublisher.php',
+        'Service/LayoutEntity/ThemeLayoutEntityOwnerLock.php', 'Service/LayoutEntity/ThemeLayoutEntityPageInputDigest.php', 'Region/GlobalRegionSourceRewriter.php', 'Service/LayoutEntity/ThemeLayoutEntityBatchPublisher.php',
         'Service/LayoutEntity/ThemeLayoutTemplateDependencies.php',
         'Service/LayoutEntity/ThemeLayoutEntityInputResolver.php', 'Service/LayoutEntity/ThemeLayoutSourceSnapshot.php',
-        'Service/LayoutEntity/ThemeLayoutEntityInjectionTargets.php', 'Service/LayoutEntity/ThemeLayoutDesignOverride.php', 'Service/LayoutEntity/ThemeLayoutEntityFormalLocaleCompileService.php', 'Service/LayoutEntity/ThemeLayoutEntityBakeCoordinator.php'] as $file) { require $theme . '/' . $file; }
+        'Service/LayoutEntity/ThemeLayoutEntityInjectionTargets.php', 'Service/LayoutEntity/ThemeLayoutDesignOverride.php', 'Service/LayoutEntity/ThemeLayoutEntityFormalLocaleCompileService.php', 'Service/LayoutEntity/ThemeLayoutEntitySolidifyCompilePipeline.php', 'Service/LayoutEntity/ThemeLayoutEntityBakeCoordinator.php'] as $file) { require $theme . '/' . $file; }
     \Weline\Theme\Model\ThemeScopeVersion::$rows = [
         1121 => ['version_id' => 1121, 'lifecycle' => 'draft', 'content_revision' => 1],
         1116 => ['version_id' => 1116, 'lifecycle' => 'sealed', 'content_revision' => 8],
@@ -200,6 +213,31 @@ namespace {
         new \Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityPointerResolver(),
         new \Weline\Theme\Service\LayoutEntity\ThemeLayoutSlotTreeBuilder(),
         new \Weline\Theme\Service\SharedChromeService());
+    // 固化/编译流水线在夹具中退化为串行固化：本夹具验证的是 BakeCoordinator 的发布语义，
+    // 并发流水线有独立单测；真实 Pipeline 需要 4 层运行态依赖，不在本夹具范围内。
+    \Weline\Framework\Manager\ObjectManager::$instances[\Weline\Theme\Service\LayoutEntity\ThemeLayoutEntitySolidifyCompilePipeline::class] =
+        new class($coordinator) {
+            public function __construct(
+                private readonly \Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityBakeCoordinator $coordinator,
+            ) {
+            }
+
+            public function run(array $workItems, ?callable $progress = null, array $options = []): array
+            {
+                $migrated = 0;
+                foreach ($workItems as $item) {
+                    $result = $this->coordinator->solidifyPendingIdentity(
+                        $item['identity'],
+                        $item['pending'],
+                        $item['changes'] ?? [],
+                        true,
+                    );
+                    $migrated += (int)($result['migrated'] ?? 0);
+                }
+
+                return ['migrated' => $migrated, 'compiled' => 0];
+            }
+        };
     try {
         if (($argv[1] ?? '') === 'inherited-layout-write') {
             \Weline\Theme\Model\ThemeScopeVersion::$ownerScope = $argv[3] ?? 'default.default.default';
@@ -245,7 +283,11 @@ namespace {
         $result = ['shared_draft' => is_file($draftPath) ? file_get_contents($draftPath) : '',
             'sealed_version' => file_get_contents($paths->pageLayoutPhtml($sealed, 'homepage')),
             'historical_sealed_path' => $paths->pageLayoutPhtml($historicalSealed, 'homepage'),
-            'historical_sealed_exists' => is_file($paths->pageLayoutPhtml($historicalSealed, 'homepage')),
+            // Formal artifacts are keyed by owner+mode, not version: a historical
+            // sealed version must not overwrite the selected sealed artifact.
+            'historical_sealed_artifact' => is_file($paths->pageLayoutPhtml($historicalSealed, 'homepage'))
+                ? file_get_contents($paths->pageLayoutPhtml($historicalSealed, 'homepage'))
+                : '',
             'rebake_generated_versions' => array_values(array_unique($materializer->generatedVersions))];
         $candidates = $coordinator->candidateForIdentity($old, 'homepage');
         $result['historical_candidate'] = $candidates[$draftPath];
@@ -255,6 +297,13 @@ namespace {
         echo json_encode($result, JSON_THROW_ON_ERROR), "\n";
     } finally {
         $paths->purgeAllEntities();
-        rmdir($parent);
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($parent, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iterator as $entry) {
+            $entry->isDir() ? @\rmdir($entry->getPathname()) : @\unlink($entry->getPathname());
+        }
+        @\rmdir($parent);
     }
 }

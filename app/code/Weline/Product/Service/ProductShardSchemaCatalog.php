@@ -16,7 +16,7 @@ use Weline\Product\Model\ProductShardKey;
 final class ProductShardSchemaCatalog
 {
     /** Schema generation for overlay/cleared/COW, media CAS, brand/supplier images, attribute lookup indexes. */
-    public const SCHEMA_VERSION = '4.13.0';
+    public const SCHEMA_VERSION = '4.14.0';
 
     /** @var list<string> */
     public const ENTITIES = ProductShardKey::ENTITY_CODES;
@@ -319,6 +319,9 @@ final class ProductShardSchemaCatalog
                     new ColumnDefinition('cow_source_media_id', 'bigint', 20, true, false, false, null, 'COW source media'),
                     new ColumnDefinition('cas_token', 'varchar', 64, false, false, false, '', 'Blob owner CAS token'),
                     new ColumnDefinition('position', 'int', 11, false, false, false, 0, 'Position'),
+                    // C-06 v2：'' = 全语种共享默认行；en_US/zh_Hans_CN 等 = 特定语种行。
+                    // 读链按槽位（store/role/combination_key/position）分组：精确命中优先，否则回退 ''。
+                    new ColumnDefinition('locale', 'varchar', 32, false, false, false, '', 'Media locale (empty = shared)'),
                 ],
                 indexes: [
                     new IndexDefinition('idx_product_position', ['store_id', 'product_id', 'position']),

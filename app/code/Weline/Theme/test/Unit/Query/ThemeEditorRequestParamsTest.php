@@ -109,14 +109,12 @@ class ThemeEditorRequestParamsTest extends TestCore
 
     public function testSyntheticEditorParamsOverrideOuterWlsPacket(): void
     {
+        // The typed-scope branch (editor_context.scope) resolves through the real
+        // ThemeAssetEditorContextProducer and needs an authenticated backend actor
+        // plus a live scope catalog; that path is covered by backend runtime
+        // acceptance, not this unit test. Here we pin the synthetic-inner-payload
+        // precedence, which is what the marker exists for.
         $editorContext = json_encode([
-            'scope' => [
-                'identity' => [
-                    'scope_kind' => 'store',
-                    'website_code' => 'default',
-                    'store_code' => 'default',
-                ],
-            ],
             'area' => 'frontend',
             'resource_type' => 'layout',
         ], JSON_THROW_ON_ERROR);

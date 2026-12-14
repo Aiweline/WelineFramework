@@ -15,7 +15,10 @@ use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Test\TestCore;
 use Weline\Theme\Helper\LayoutAssetsManager;
 use Weline\Theme\Model\WelineTheme;
+use Weline\Theme\Service\PreviewContextService;
 use Weline\Theme\Service\PreviewTokenService;
+use Weline\Theme\Service\ThemeResourceGateway;
+use Weline\Theme\Service\ThemeStaticNamespaceService;
 
 /**
  * 布局资源管理器测试
@@ -169,21 +172,21 @@ class LayoutAssetsManagerTest extends TestCore
         /** @var WelineTheme $theme */
         $theme = ObjectManager::getInstance(WelineTheme::class);
         $theme = $theme->getActiveTheme();
-        
+
         $cssPath = $this->manager->getGeneratedCssPath(
             'frontend',
             'test',
             'test',
             $theme
         );
-        
-        // 验证目录被创建
+
+        // Read-only locator: resolving a path must not create directories during
+        // a request (asset generation belongs exclusively to resource compilers).
         $dir = dirname($cssPath);
-        $this->assertTrue(is_dir($dir) || is_dir(dirname($dir)));
-        
-        // 清理测试目录（如果创建了）
-        if (is_dir($dir) && strpos($dir, 'test') !== false) {
-            // 可以在这里清理，但通常测试环境会自动清理
+        $this->assertStringContainsString('test', str_replace('\\', '/', $cssPath));
+        $this->assertStringEndsWith('.css', $cssPath);
+        if (!is_dir($dir)) {
+            $this->assertDirectoryDoesNotExist($dir, 'read-only locator must not create directories');
         }
     }
 
@@ -194,21 +197,46 @@ class LayoutAssetsManagerTest extends TestCore
 
         /** @var Request $request */
         $request = ObjectManager::getInstance(Request::class);
-        $request->setServer('REQUEST_URI', '/?editor_mode=1&shell=theme-editor');
-        $request->setGet('frontend_theme_id', (int)$theme->getId());
+        // State 2 real preview (not the raw editor canvas, which deliberately
+        // clears the preview token): the token carrier is the authoritative one.
+        $request->setServer('REQUEST_URI', '/?preview_mode=live&status=draft');
+        $request->setGet('frontend_theme_id', 1);
         $request->setGet('editor_area', 'frontend');
-        $request->setGet('shell', 'theme-editor');
         $request->setGet('preview_mode', 'live');
         $request->setGet('status', 'draft');
         $request->setGet(PreviewTokenService::TOKEN_KEY, 'pv_layout_assets');
 
-        $cssPath = $this->manager->getGeneratedCssPath('frontend', 'homepage', 'default', $theme);
-        $cssUrl = $this->manager->getCssUrl('frontend', 'homepage', 'default', $theme);
+        // Preview namespace requires an authoritative preview context: a validated
+        // token (DB) or a backend login. Unit bootstrap has neither, so pin the
+        // token service's request-scoped preview data and rebuild the chain.
+        $tokenService = $this->createMock(PreviewTokenService::class);
+        $tokenService->method('getCurrentPreviewData')->willReturn([
+            'token' => 'pv_layout_assets',
+            'preview_token' => 'pv_layout_assets',
+            'frontend_theme_id' => 1,
+            'editor_area' => 'frontend',
+            'shell' => 'theme-preview',
+            'preview_mode' => 'live',
+            'status' => 'draft',
+        ]);
+        ObjectManager::setInstance(PreviewTokenService::class, $tokenService);
+        foreach ([
+            PreviewContextService::class,
+            ThemeStaticNamespaceService::class,
+            ThemeResourceGateway::class,
+            LayoutAssetsManager::class,
+        ] as $service) {
+            ObjectManager::removeInstance($service);
+        }
+        $manager = ObjectManager::getInstance(LayoutAssetsManager::class);
+
+        $cssPath = $manager->getGeneratedCssPath('frontend', 'homepage', 'default', $theme);
+        $cssUrl = $manager->getCssUrl('frontend', 'homepage', 'default', $theme);
 
         $this->assertStringContainsString('__preview', str_replace('\\', '/', $cssPath));
         $this->assertStringContainsString('/static/__preview/', $cssUrl);
         $this->assertStringContainsString('weline_preview_token=pv_layout_assets', $cssUrl);
-        $this->assertStringContainsString('frontend_theme_id=' . (int)$theme->getId(), $cssUrl);
+        $this->assertStringContainsString('frontend_theme_id=1', $cssUrl);
     }
 }
 

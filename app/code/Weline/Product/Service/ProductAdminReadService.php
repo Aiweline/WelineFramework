@@ -934,6 +934,10 @@ final class ProductAdminReadService implements ProductAdminReadInterface, \Welin
             'access_policy_json' => $row['access_policy_json'] ?? null,
             'path' => trim((string)($row['path'] ?? '')),
             'position' => (int)($row['position'] ?? 0),
+            // C-06 v2：语种透传到后台编辑表单的语种列。
+            'locale' => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                (string)($row['locale'] ?? ''),
+            ),
             'legacy' => trim((string)($row['asset_id'] ?? '')) === '',
         ], $websiteId);
     }

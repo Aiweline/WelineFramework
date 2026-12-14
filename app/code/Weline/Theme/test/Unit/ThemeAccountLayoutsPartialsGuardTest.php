@@ -55,8 +55,10 @@ final class ThemeAccountLayoutsPartialsGuardTest extends TestCase
         $this->assertStringContainsString('type="header"', $content);
         $this->assertStringContainsString('type="footer"', $content);
         $this->assertStringContainsString('Weline\\Theme\\Block\\Partials', $content);
+        // The challenge stage is embedded through the Customer template (which carries
+        // data-w-component="account-challenge"), not a literal <w:widget> tag.
         $this->assertMatchesRegularExpression(
-            '/<w:widget\\s+type="form"\\s+name="account-challenge"\\s*\\/>/',
+            '/fetch\(\s*[\'"]Weline_Customer::templates\/frontend\/account\/challenge\.phtml[\'"]\s*\)/',
             $content
         );
         $this->assertStringNotContainsString('#232f3e', $content);
@@ -86,14 +88,9 @@ final class ThemeAccountLayoutsPartialsGuardTest extends TestCase
             'Weline_Theme::frontend::layouts::base::body-end',
             $content
         );
-        $this->assertMatchesRegularExpression(
-            '/<w:widget\\s+type="form"\\s+name="account-login"\\s*\\/>/',
-            $content
-        );
-        $this->assertMatchesRegularExpression(
-            '/<w:widget\\s+type="form"\\s+name="account-register"\\s*\\/>/',
-            $content
-        );
+        // Slot-driven auth stage: login/register arrive via the slot accept protocol.
+        $this->assertMatchesRegularExpression('/accept="[^"]*account-login/', $content);
+        $this->assertMatchesRegularExpression('/accept="[^"]*account-register/', $content);
         $this->assertStringNotContainsString('account-auth-layout__placeholder', $content);
         $this->assertDoesNotMatchRegularExpression('/default_injections\\s*=>/', $content);
         $this->assertStringNotContainsString('Weline_Frontend::templates/public/header.phtml', $content);

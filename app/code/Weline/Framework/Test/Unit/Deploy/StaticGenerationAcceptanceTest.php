@@ -29,6 +29,8 @@ final class StaticGenerationAcceptanceTest extends TestCase
 
     protected function setUp(): void
     {
+        // 世代目录验收契约只在非 flat 模式存在。
+        StaticBuildId::setFlatUrlsOverride(false);
         $this->root = \sys_get_temp_dir() . '/weline-static-acceptance-' . \bin2hex(\random_bytes(6));
         \mkdir($this->root . '/Weline/Frontend/js', 0775, true);
         \mkdir($this->root . '/Weline/Theme/widget-assets', 0775, true);
@@ -41,6 +43,7 @@ final class StaticGenerationAcceptanceTest extends TestCase
 
     protected function tearDown(): void
     {
+        StaticBuildId::setFlatUrlsOverride(null);
         if ($this->root !== '' && \is_dir($this->root)) {
             $iterator = new \RecursiveIteratorIterator(
                 new \RecursiveDirectoryIterator($this->root, \FilesystemIterator::SKIP_DOTS),
@@ -60,9 +63,9 @@ final class StaticGenerationAcceptanceTest extends TestCase
         self::assertSame($id1, StaticBuildId::current($this->root));
         self::assertSame('console.log("v1");', \file_get_contents($this->root . '/' . $id1 . '/Weline/Frontend/js/app.js'));
         self::assertSame(
-            '/static/' . $id1 . '/Weline/Frontend/js/app.js',
+            '/static/Weline/Frontend/js/app.js',
             StaticBuildId::versionedPath('/static/Weline/Frontend/js/app.js', $id1),
-            '普通模块静态必须带构建代次',
+            '模块静态真实落盘在 pub/static/{module}/，不得加构建代次段',
         );
 
         // 2) 改静态 → 再发布（按发布器约定：临时文件 + 原子替换，不能原地截断硬链接）

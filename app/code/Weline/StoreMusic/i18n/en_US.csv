@@ -3,6 +3,35 @@ settings,Settings
 进店音乐与氛围播放配置,"Store music and ambiance playback settings"
 查看进店音乐配置,"View store music settings"
 查看进店音乐曲目与播放配置,"View store music tracks and playback settings"
+"请先同意营销 Cookie 后再播放","Accept marketing cookies before playing"
+点击开启音乐,"Tap to play music"
+点击开启声音,"Tap to unmute"
+波形不可用,"Waveform unavailable"
+开启波形,"Enable waveform"
+关闭波形,"Disable waveform"
+播放中,Playing
+选择曲目聆听,"Choose a track to listen"
+当前浏览器暂不支持此音频格式,"This browser does not support this audio format"
+音频加载失败，请换一首曲目或格式,"Audio failed to load. Try another track or format."
+已关闭自动播放，点击播放可重新开启,"Autoplay is off. Press play to resume."
+已在其他页面播放,"Playing on another page"
+播放列表,Playlist
+"共 {n} 首","{n} tracks"
+展开简介,"Show intro"
+收起简介,"Hide intro"
+搜索歌曲…,"Search songs…"
+未找到匹配曲目,"No matching tracks"
+搜索播放列表,"Search playlist"
+关闭选曲,"Close track picker"
+播放控制,"Playback controls"
+上一首,Previous
+播放,Play
+停止,Stop
+停止播放,"Stop playback"
+下一首,Next
+音量,Volume
+进店氛围音乐,"Store ambiance music"
+点开选曲,"Open track picker"
 "优先在主题编辑器「部件配置」中编辑进店音乐。本页写入当前作用范围的系统配置，作 Hook 兜底；部件曲目为空时店面回退读取此处。可多选曲目、拖拽排序，并为简介按语言填写。","Prefer editing store entrance music in the theme editor ""Widget config"". This page writes system config for current scope as Hook fallback; when widget tracks are empty, storefront falls back here. Multi-select tracks, drag to sort, and fill intros per language."
 在统一配置中心打开,"Open in unified config center"
 作用范围,Scope
@@ -21,32 +50,3 @@ settings,Settings
 折叠,Collapse
 展开,Expand
 未找到匹配作用范围,"No matching scopes found"
-播放控制,"Playback controls"
-上一首,Previous
-播放,Play
-停止,Stop
-停止播放,"Stop playback"
-下一首,Next
-"请先同意营销 Cookie 后再播放","Accept marketing cookies before playing"
-点击开启音乐,"Tap to play music"
-点击开启声音,"Tap to unmute"
-波形不可用,"Waveform unavailable"
-开启波形,"Enable waveform"
-关闭波形,"Disable waveform"
-播放中,Playing
-当前浏览器暂不支持此音频格式,"This browser does not support this audio format"
-音频加载失败，请换一首曲目或格式,"Audio failed to load. Try another track or format."
-已关闭自动播放，点击播放可重新开启,"Autoplay is off. Press play to resume."
-已在其他页面播放,"Playing on another page"
-播放列表,Playlist
-"共 {n} 首","{n} tracks"
-展开简介,"Show intro"
-收起简介,"Hide intro"
-点开选曲,"Open track picker"
-选择曲目聆听,"Choose a track to listen"
-音量,Volume
-进店氛围音乐,"Store ambiance music"
-关闭选曲,"Close track picker"
-搜索歌曲…,"Search songs…"
-未找到匹配曲目,"No matching tracks"
-搜索播放列表,"Search playlist"

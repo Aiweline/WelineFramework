@@ -12,9 +12,8 @@ use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Phrase\EventDictionary;
 use Weline\Framework\Runtime\RequestContext;
-use Weline\Framework\Runtime\ScopeIdentity;
-use Weline\SystemConfig\Api\Scope\ScopeContext;
 use Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface;
+use Weline\Theme\Api\Scoped\ThemeContentScope;
 use Weline\Theme\Api\Scoped\ThemeEditorContext;
 use Weline\Theme\Api\Scoped\ThemePublishedSnapshotReaderInterface;
 use Weline\Theme\Api\Scoped\ThemeScopedWorkspaceInterface;
@@ -169,12 +168,7 @@ final class ThemePublishedPreviewReadEfficiencyTest extends TestCase
     private function context(): ThemeEditorContext
     {
         return new ThemeEditorContext(
-            scope: new ScopeContext(
-                ScopeIdentity::global(),
-                'default.default.default',
-                ScopeIdentity::MODE_NORMAL,
-                ['default.default.default'],
-            ),
+            scope: new ThemeContentScope('websites', 'default.default.default', 'normal', '', 'en_US'),
             area: 'frontend',
             resourceType: ThemeEditorContext::RESOURCE_LAYOUT,
             themeId: 1,

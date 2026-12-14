@@ -8,6 +8,7 @@ use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
 use Weline\Framework\App\Env;
+use Weline\Framework\App\Env\ConfigStore;
 use Weline\Framework\Database\Connection\Pool\ConnectionPool;
 use Weline\Framework\Database\DbManager\ConfigProviderInterface;
 
@@ -53,17 +54,17 @@ final class ConnectionPoolValidateOnAcquireTest extends TestCase
 
     protected function setUp(): void
     {
-        $property = new \ReflectionProperty(Env::class, 'config');
+        $property = new \ReflectionProperty(ConfigStore::class, 'effective');
         $property->setAccessible(true);
-        $this->originalEnvConfig = $property->getValue(Env::getInstance());
+        $this->originalEnvConfig = $property->getValue($this->configStore());
     }
 
     protected function tearDown(): void
     {
         if ($this->originalEnvConfig !== null) {
-            $property = new \ReflectionProperty(Env::class, 'config');
+            $property = new \ReflectionProperty(ConfigStore::class, 'effective');
             $property->setAccessible(true);
-            $property->setValue(Env::getInstance(), $this->originalEnvConfig);
+            $property->setValue($this->configStore(), $this->originalEnvConfig);
         }
         ConnectionPool::closePool();
     }
@@ -202,11 +203,16 @@ final class ConnectionPoolValidateOnAcquireTest extends TestCase
 
     private function overridePoolEnv(string $key, mixed $value): void
     {
-        $property = new \ReflectionProperty(Env::class, 'config');
+        $property = new \ReflectionProperty(ConfigStore::class, 'effective');
         $property->setAccessible(true);
-        $config = $property->getValue(Env::getInstance());
+        $config = $property->getValue($this->configStore());
         $config['db']['pool'][$key] = $value;
-        $property->setValue(Env::getInstance(), $config);
+        $property->setValue($this->configStore(), $config);
+    }
+
+    private function configStore(): ConfigStore
+    {
+        return (new \ReflectionProperty(Env::class, 'configStore'))->getValue();
     }
 
     private function ageIdleConnection(ConfigProviderInterface $config, float $seconds): void

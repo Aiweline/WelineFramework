@@ -3253,6 +3253,9 @@ while (true) {
             ? (float)(1.0 - ($adaptiveRestartBytes / $maxMemoryBytes))
             : $memoryDrainPercentThreshold;
         $memoryRealPercent = $maxMemoryBytes > 0 ? $currentMemory / $maxMemoryBytes : 0.0;
+        // 准入死带自愈：余量低于 admission 阈且近期确实拒绝过 → 已无自愈可能，
+        // 必须按退役处理（否则永久 503 且永远到不了 drain 带）。
+        $memoryAdmissionStall = \Weline\Server\Service\WorkerResponseMemoryGuard::shouldDrainForAdmissionStall($currentMemory);
         // D-FW-27b 阶段二件套三：闸内冻结——退役意向已发/DRAIN 在途等待/排水中三态任一时，
         // 整体跳过本轮 drain/restart 评估。worker 已判死，real 涨到哪都不再改变退役决策，
         // restart 升级在语义上无对象（缺陷③病根：升级 DRAIN 坍缩在途优雅窗）。
@@ -3280,13 +3283,13 @@ while (true) {
             $currentMemoryUsed = \memory_get_usage(false);
             $memoryRealPercent = $maxMemoryBytes > 0 ? $currentMemory / $maxMemoryBytes : 0.0;
         }
-        if ($memoryRealPercent < $memoryDrainPercentThreshold) {
+        if ($memoryRealPercent < $memoryDrainPercentThreshold && !$memoryAdmissionStall) {
             // 压力已回落（compact 见效或请求结束）：清掉忙态暂缓起点，
             // 避免下次超阈时立刻命中 defer_ceiling 提前回收。
             $pendingMemoryDrainSince = 0.0;
         }
 
-        if (!$memoryGateFrozen && $memoryRealPercent >= $memoryDrainPercentThreshold) {
+        if (!$memoryGateFrozen && ($memoryRealPercent >= $memoryDrainPercentThreshold || $memoryAdmissionStall)) {
             $beforeMb = \round($currentMemoryUsed / 1024 / 1024, 1);
             $beforeAllocatedMb = \round($currentMemory / 1024 / 1024, 1);
             $compaction = wlsCompactWorkerMemoryCaches('drain_threshold', $maxMemoryBytes, 0.0, 0, true);
@@ -3296,12 +3299,13 @@ while (true) {
             $memoryRealPercent = $maxMemoryBytes > 0 ? $currentMemory / $maxMemoryBytes : 0.0;
             $afterMb = \round($currentMemoryUsed / 1024 / 1024, 1);
             $afterAllocatedMb = \round($currentMemory / 1024 / 1024, 1);
-            if ($memoryRealPercent < $memoryDrainPercentThreshold) {
+            $memoryAdmissionStall = \Weline\Server\Service\WorkerResponseMemoryGuard::shouldDrainForAdmissionStall($currentMemory);
+            if ($memoryRealPercent < $memoryDrainPercentThreshold && !$memoryAdmissionStall) {
                 // compact 已把压力压回阈值下：清掉忙态暂缓起点。
                 $pendingMemoryDrainSince = 0.0;
             }
 
-            if ($memoryRealPercent >= $memoryDrainPercentThreshold) {
+            if ($memoryRealPercent >= $memoryDrainPercentThreshold || $memoryAdmissionStall) {
                 $memoryDrainBusy = wlsWorkerHasPendingRequestWork(
                     $activeRequests,
                     $requestBuffers,
@@ -3310,7 +3314,9 @@ while (true) {
                 ) || $activeFibers !== [];
                 $memoryDrainForceRatio = (float)($memoryRecyclePolicy['force_ratio'] ?? 0.97);
                 $memoryDrainDeferMaxSec = (float)($memoryRecyclePolicy['recycle_defer_max_sec'] ?? 20.0);
-                $memoryDrainValve = 'idle';
+                $memoryDrainValve = ($memoryAdmissionStall && $memoryRealPercent < $memoryDrainPercentThreshold)
+                    ? 'admission_stall'
+                    : 'idle';
                 $memoryDrainAllowed = !$memoryDrainBusy;
                 // 2026-11-11 memory headroom policy: tighter band (remaining ≤ restart
                 // headroom) schedules a Worker restart instead of waiting for drain.

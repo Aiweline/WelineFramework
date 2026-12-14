@@ -57,7 +57,9 @@ class UrlGenerateParamsCarryEditorThemeId implements ObserverInterface
             return false;
         }
 
-        $current = \strtolower((string)(\Weline\Framework\Env\WelineEnv::server('HTTP_HOST', '') ?: ''));
+        // Context-first with superglobal fallback: CLI/tests may only publish HTTP_HOST
+        // in $_SERVER, while a request Context exists for other facts.
+        $current = \strtolower((string)(\Weline\Framework\Env\WelineEnv::serverOrGlobal('HTTP_HOST', '') ?: ''));
         if ($current === '') {
             $websiteUrl = (string)(\Weline\Framework\Env\WelineEnv::get('website_url', '') ?: '');
             $current = \strtolower((string)(\parse_url($websiteUrl, \PHP_URL_HOST) ?: ''));

@@ -6,6 +6,8 @@ namespace Weline\Agent\Controller\Api\V1;
 use Weline\Framework\App\Controller\FrontendController;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentFlow;
+use Weline\Agent\Model\AgentFlowRun;
 use Weline\Agent\Model\AgentToolApproval;
 use Weline\Agent\Service\AgentEngine;
 use Weline\Agent\Service\AgentRuntimeService;
@@ -575,6 +577,8 @@ class Chat extends FrontendController
             'success' => true,
             'data' => [
                 'session' => $session->getData(),
+                // 上游创建者（流程/节点）：聊天页据此渲染「返回流程并高亮」入口
+                'origin' => $this->resolveSessionOrigin($session),
                 'messages' => array_map(function ($m) {
                     $data = $m->getData();
                     // 反思标记剥除（2026-11-28 BUG-16 立法）：<!--SOP:/-->
@@ -591,6 +595,84 @@ class Chat extends FrontendController
                 'pending_approvals' => $pendingApprovals,
             ],
         ]);
+    }
+
+    /**
+     * 会话来源（上游创建者）：流程运行会话 / 画布节点派单会话 → 可回到流程并高亮。
+     *
+     * @return array{type:string,flow_id:int,flow_name:string,run_id:int,node_key:string}|array{}
+     */
+    private function resolveSessionOrigin(AgentChatSession $session): array
+    {
+        $flowId = 0;
+        $runId = 0;
+        $nodeKey = '';
+        $contextId = (string)$session->getData(AgentChatSession::schema_fields_CONTEXT_ID);
+        // 1) 画布节点任务会话：context_id = flow_canvas:task:<flowId>:<nodeKey>（getNodeSessions 同口径）
+        if (preg_match('/^flow_canvas:task:(\d+):(.+)$/', $contextId, $m)) {
+            $flowId = (int)$m[1];
+            $nodeKey = trim((string)$m[2]);
+        }
+        // 2) 运行会话：context_id = flow_run_<runId> 或 metadata.flow_run_id（FlowRunner::resolveRunSession）
+        if ($flowId <= 0 && $runId <= 0 && preg_match('/^flow_run_(\d+)$/', $contextId, $m)) {
+            $runId = (int)$m[1];
+        }
+        if ($runId <= 0) {
+            try {
+                $meta = $session->getMetadata();
+                $runId = (int)($meta['flow_run_id'] ?? 0);
+            } catch (\Throwable) {
+            }
+        }
+        if ($runId > 0) {
+            try {
+                $run = ObjectManager::getInstance(AgentFlowRun::class);
+                $run->clearData()->load($runId);
+                if ($run->getId()) {
+                    $flowId = $flowId > 0 ? $flowId : (int)$run->getData(AgentFlowRun::schema_fields_FLOW_ID);
+                }
+            } catch (\Throwable) {
+            }
+        }
+        if ($flowId <= 0) {
+            return [];
+        }
+        // 3) 节点：会话内最新一条带 meta_json 的消息（{flow_run_id, node_key}），run 对得上才采信
+        if ($nodeKey === '') {
+            try {
+                $msgModel = ObjectManager::getInstance(\Weline\Agent\Model\AgentChatMessage::class);
+                $msg = (clone $msgModel)->reset()->clearQuery()
+                    ->where(\Weline\Agent\Model\AgentChatMessage::schema_fields_SESSION_ID, (int)$session->getId())
+                    ->where(\Weline\Agent\Model\AgentChatMessage::schema_fields_META_JSON, '%"node_key"%', 'LIKE')
+                    ->order(\Weline\Agent\Model\AgentChatMessage::schema_fields_MESSAGE_ID, 'DESC')
+                    ->limit(1)->find()->fetch();
+                if ($msg && $msg->getId()) {
+                    $meta = json_decode((string)$msg->getData(\Weline\Agent\Model\AgentChatMessage::schema_fields_META_JSON), true);
+                    if (is_array($meta)
+                        && ($runId <= 0 || (int)($meta['flow_run_id'] ?? 0) === $runId)
+                        && trim((string)($meta['node_key'] ?? '')) !== '') {
+                        $nodeKey = trim((string)$meta['node_key']);
+                    }
+                }
+            } catch (\Throwable) {
+            }
+        }
+        try {
+            $flow = ObjectManager::getInstance(AgentFlow::class);
+            $flow->clearData()->load($flowId);
+            if (!$flow->getId()) {
+                return [];
+            }
+            return [
+                'type' => 'flow',
+                'flow_id' => $flowId,
+                'flow_name' => (string)$flow->getData(AgentFlow::schema_fields_NAME),
+                'run_id' => $runId,
+                'node_key' => $nodeKey,
+            ];
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**
@@ -1337,6 +1419,22 @@ class Chat extends FrontendController
                 'ctx' => $ctx,
                 'ctx_label' => $mc->fmtCtx($ctx),
             ];
+            // 脱壳回合的工具广告面：客户端 worker 必须拿到与角色同源的技能工具表，
+            // 否则「脱壳」只剩聊天、不能执行任何工具（用户 2026-12-11 指出）。
+            $tools = [];
+            try {
+                $role = $session->getRole();
+                if ($role && $role->getId()) {
+                    $skillManager = ObjectManager::getInstance(\Weline\Agent\Service\SkillPackageManager::class);
+                    $validator = ObjectManager::getInstance(\Weline\Agent\Service\PermissionValidator::class);
+                    $tools = \array_values(\array_filter(
+                        $skillManager->getToolsForRole($role, []),
+                        static fn (array $t): bool => $validator->canEverUse((string)($t['name'] ?? ''), $role)
+                    ));
+                }
+            } catch (\Throwable) {
+            }
+            $payload['tools'] = $tools;
         } catch (\Throwable $e) {
             return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('读取会话上下文'))]);
         }
@@ -1424,6 +1522,75 @@ class Chat extends FrontendController
             return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('语音转写'))]);
         }
         return $this->fetchJson(['success' => true, 'data' => ['text' => $text]]);
+    }
+
+    /**
+     * 配置用户自定义模型（聊天界面「添加自定义模型」）
+     * POST /agent/api/v1/chat/custom-model {name, model_code, base_url, api_key?}
+     *
+     * 落库为「自定义供应商 + 供应商账户 + 模型」三件套，与 Ai 后台同源：
+     * 创建后 is_active=1 / text2text，立刻出现在模型选择器目录。
+     */
+    public function postCustomModel()
+    {
+        $data = $this->bodyParams();
+        try {
+            $result = ObjectManager::getInstance(\Weline\Ai\Service\Provider\UserCustomModelService::class)->upsert(
+                (string)($data['name'] ?? ''),
+                (string)($data['model_code'] ?? ''),
+                (string)($data['base_url'] ?? ''),
+                (string)($data['api_key'] ?? '')
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('保存自定义模型'))]);
+        }
+        return $this->fetchJson(['success' => true, 'msg' => __('模型已保存，可直接选择'), 'data' => $result]);
+    }
+
+    /**
+     * 列出聊天界面创建的自定义模型
+     * GET /agent/api/v1/chat/custom-models
+     */
+    public function getCustomModels()
+    {
+        $models = ObjectManager::getInstance(\Weline\Ai\Service\Provider\UserCustomModelService::class)->list();
+        return $this->fetchJson(['success' => true, 'data' => ['models' => $models]]);
+    }
+
+    /**
+     * 脱壳回合消息落账（只记录，不触发服务端智能体）
+     * POST /agent/api/v1/chat/append {session_id, role, content}
+     *
+     * 客户端 worker 执行回合后把 user/assistant 消息写回会话台账，
+     * 与 DetachedAgentBridge 的轨迹记录互补（内容 vs 事件）。
+     */
+    public function postAppend()
+    {
+        $data = $this->bodyParams();
+        $sessionId = (int)($data['session_id'] ?? 0);
+        $role = strtolower(trim((string)($data['role'] ?? '')));
+        $content = (string)($data['content'] ?? '');
+        if ($sessionId <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('会话不存在')]);
+        }
+        if (!in_array($role, ['user', 'assistant'], true)) {
+            return $this->fetchJson(['success' => false, 'msg' => __('role 只允许 user/assistant')]);
+        }
+        if (trim($content) === '' || strlen($content) > 1048576) {
+            return $this->fetchJson(['success' => false, 'msg' => __('内容为空或过大')]);
+        }
+        $session = $this->sessionManager->getSession($sessionId);
+        if (!$session) {
+            return $this->fetchJson(['success' => false, 'msg' => __('会话不存在')]);
+        }
+        try {
+            $msg = $this->sessionManager->addMessage($session, $role, $content);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => __('写入失败：%{1}', [$e->getMessage()])]);
+        }
+        return $this->fetchJson(['success' => true, 'data' => ['message_id' => (int)$msg->getId()]]);
     }
 
     /** 解析 JSON body（postSend/postStream 同款容错） */

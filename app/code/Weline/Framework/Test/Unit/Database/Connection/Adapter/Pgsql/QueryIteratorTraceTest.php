@@ -54,7 +54,7 @@ final class QueryIteratorTraceTest extends TestCase
             return $id;
         }, 1);
         foreach ([1, 2] as $batchSize) {
-            RequestLifecycleTrace::reset();
+            $this->resetTraceWindow();
             $query = $this->query('SELECT fixture_read(id) AS id, label FROM trace_fixture WHERE label = :wanted ORDER BY id', [':wanted' => 'fixture bound value']);
             self::assertTrue(TraceGate::isArmed(), 'The actual Query iterator must run inside an enabled request trace.');
             $rows = [];
@@ -91,7 +91,7 @@ final class QueryIteratorTraceTest extends TestCase
 
         // A non-SELECT iterator delegates to fetchArray()/fetch(); only that
         // existing execution may emit a span, never a second iterator span.
-        RequestLifecycleTrace::reset();
+        $this->resetTraceWindow();
         $update = $this->query('UPDATE trace_fixture SET label = :replacement WHERE id = :id', [':replacement' => 'updated', ':id' => 1], 'update');
         $delegatedFailure = null;
         try {
@@ -136,7 +136,7 @@ final class QueryIteratorTraceTest extends TestCase
         self::assertSame('', $query->sql);
         self::assertFalse($statement->fetch(PDO::FETCH_ASSOC), 'The actual PDO cursor has been closed.');
 
-        RequestLifecycleTrace::reset();
+        $this->resetTraceWindow();
         $query = $this->query('SELECT id FROM trace_fixture');
         $iterator = $query->fetchIterator();
         $consumerFailure = new \RuntimeException('consumer fixture failure');
@@ -154,7 +154,7 @@ final class QueryIteratorTraceTest extends TestCase
         self::assertNull($query->PDOStatement);
         self::assertSame('', $query->sql);
 
-        RequestLifecycleTrace::reset();
+        $this->resetTraceWindow();
         $query = $this->query('SELECT nonexistent_column FROM trace_fixture');
         $this->pdo->beginTransaction();
         try {
@@ -180,7 +180,20 @@ final class QueryIteratorTraceTest extends TestCase
 
     private function databaseSpans(): array
     {
-        return array_values(array_filter(RequestLifecycleTrace::getSpans(), static fn(array $span): bool => $span['category'] === 'db'));
+        // Only spans produced by the fixture SQL: exception/i18n handling can
+        // issue unrelated dictionary namespace reads in the same window.
+        return array_values(array_filter(
+            RequestLifecycleTrace::getSpans(),
+            static fn(array $span): bool => $span['category'] === 'db'
+                && \str_contains((string)$span['name'], 'trace_fixture'),
+        ));
+    }
+
+    /** Start a fresh measurement window: reset() also drops the armed latch. */
+    private function resetTraceWindow(): void
+    {
+        RequestLifecycleTrace::reset();
+        RequestLifecycleTrace::installPanelTraceOn();
     }
 
     private function query(string $sql, array $bindings = [], string $operation = 'select'): IteratorTraceSqliteQueryFixture

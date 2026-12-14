@@ -82,17 +82,20 @@ private function assert_AppSynchronizeLivePreviewCurrency_testLivePreviewPathCur
         $scopeMethod = new ReflectionMethod(State::class, 'currentWebsiteScopeKey');
         $scopeMethod->setAccessible(true);
         $scope = (string) $scopeMethod->invoke(null);
-        // Grocery selector only advertises CNY — path EUR must still win.
+        // Grocery selector only advertises CNY — path EUR is rejected as a price
+        // currency and the website default (CNY) stays; the language segment en_US
+        // is allowed and still wins.
         $currencyMaps->setValue(null, [$scope => ['CNY' => true]]);
         $languageMaps->setValue(null, [$scope => ['zh_hans_cn' => true, 'en_us' => true]]);
         $parse = ['currency' => 'CNY', 'language' => 'zh_Hans_CN', 'area' => 'frontend', 'server' => ['WELINE_USER_CURRENCY' => 'CNY', 'WELINE_USER_LANG' => 'zh_Hans_CN', 'WELINE_WEBSITE_URL' => 'https://p05113ef3.test.weline.com/~site/grocery', 'WELINE_WEBSITE_CURRENCY' => 'CNY', 'WELINE_WEBSITE_LANGUAGE' => 'zh_Hans_CN']];
         $method = new ReflectionMethod(App::class, 'synchronizeParsedLocalization');
         $method->setAccessible(true);
         $method->invokeArgs(new App(), [&$parse, $origin]);
-        self::assertSame('EUR', $parse['currency'], $origin);
+        self::assertSame('CNY', $parse['currency'], $origin);
         self::assertSame('en_US', $parse['language'], $origin);
-        self::assertSame('EUR', $parse['server']['WELINE_USER_CURRENCY']);
+        self::assertSame('CNY', $parse['server']['WELINE_USER_CURRENCY']);
         self::assertSame('en_US', $parse['server']['WELINE_USER_LANG']);
+        self::assertSame('EUR', (string) RequestContext::get('route.rejected_path_currency', ''));
     } finally {
         $currencyMaps->setValue(null, $originalCurrency);
         $languageMaps->setValue(null, $originalLanguage);
@@ -134,8 +137,9 @@ private function assert_AppSynchronizeLivePreviewCurrency_testVisibleLivePreview
         $method = new ReflectionMethod(App::class, 'synchronizeParsedLocalization');
         $method->setAccessible(true);
         $method->invokeArgs(new App(), [&$parse, $origin]);
-        self::assertSame('EUR', $parse['currency'], 'routing=' . $normalized['routing_uri']);
+        self::assertSame('CNY', $parse['currency'], 'routing=' . $normalized['routing_uri']);
         self::assertSame('en_US', $parse['language'], 'routing=' . $normalized['routing_uri']);
+        self::assertSame('EUR', (string) RequestContext::get('route.rejected_path_currency', ''));
     } finally {
         $currencyMaps->setValue(null, $originalCurrency);
         $languageMaps->setValue(null, $originalLanguage);

@@ -1,6 +1,6 @@
 ---
 name: weline-ops-seo-geo-doctor
-description: When the user wants to optimize content for AI search engines and LLM answer engines — ChatGPT, Perplexity, Claude, Google AI Overviews, Gemini. Covers GEO (Generative Engine Optimization), AEO (Answer Engine Optimization), LLMO, and AI visibility as one discipline. Also trigger on "AI SEO", "GEO", "AEO", "LLM optimization", "AI Overviews optimization", "optimize for ChatGPT", "optimize for Perplexity", "AI citations", "AI visibility", "zero-click search". For traditional Google SEO, see seo-audit. For structured data, see schema-markup.
+description: When the user wants to optimize content for AI search engines and LLM answer engines — ChatGPT, Perplexity, Claude, Google AI Overviews, Gemini. Covers GEO (Generative Engine Optimization), AEO (Answer Engine Optimization), LLMO, and AI visibility as one discipline. Also trigger on "AI SEO", "GEO", "AEO", "LLM optimization", "AI Overviews optimization", "optimize for ChatGPT", "optimize for Perplexity", "AI citations", "AI visibility", "zero-click search". For traditional Google SEO, see seo-technical-doctor / seo-onpage-doctor. For structured data, see seo-schema-doctor. For agent browsability (llms.txt/WebMCP), see seo-agentic-doctor.
 metadata:
   version: 1.0.0
   author: Sudhakar
@@ -21,7 +21,7 @@ Use this skill when the user asks about any of:
 - Whether to block AI bots in `robots.txt`
 - Why their blog traffic collapsed in 2025–2026 (hint: AIO)
 
-If the request is "why am I not ranking on Google" with no mention of AI, route to **seo-audit** first. Traditional SEO is still the foundation — AI search correlates with it.
+If the request is "why am I not ranking on Google" with no mention of AI, route to **seo-technical-doctor / seo-onpage-doctor** first. Traditional SEO is still the foundation — AI search correlates with it.
 
 ## Check for Context First
 
@@ -153,22 +153,32 @@ If a chunk would not make sense pasted into a ChatGPT response by itself, rewrit
 
 ## Technical Layer
 
+> **2026-12 校订（合并 claude-seo v2.7.1 事实层）**：本节旧口径有 3 处已过期，以下为准：
+> ①**FAQPage 2026-05-07 全站退休**，不再为 Google 富结果推荐；结构化数据优先级改为 `Product / Article / Organization / QAPage`，
+> HowTo 2023 已退休、不推荐（详见 `seo-schema-doctor`）。
+> ②**`Google-Extended` 只控制 Gemini 训练/grounding，不影响 Googlebot 索引与 AI Overviews**——旧表「Blocking risks AIO signals」是错的。
+> ③`llms.txt` 仍判定为「无平台消费」，但**不阻挠**生成（成本 ~5 分钟），见 `seo-agentic-doctor` 的诚实口径。
+
 ### Schema / structured data
-Strong signal for AIO entity recognition and Perplexity knowledge-graph alignment. Priority: `FAQPage`, `Product`, `Article`, `HowTo`, `Organization`. Route to the **schema-markup** skill for implementation.
+强信号用于 AIO 实体识别与 Perplexity 知识图谱对齐。现行优先级：`Product`、`Article`、`Organization`、`QAPage`（真用户问答）。
+**不要**再推荐 FAQPage/HowTo（已退休，见 `seo-schema-doctor`）。实现交给 `seo-schema-doctor`。
 
 ### robots.txt for AI bots
-2026 state — you now have granular control. Opinionated defaults:
+2026 状态——AI 爬虫要**按用途**分开决策（training / search / 用户触发），完整表见 `seo-technical-doctor/references/llm-crawler-handling.md`。
 
-| Bot | Allow? | Why |
+| Bot | 用途 | 建议 |
 |---|---|---|
-| `OAI-SearchBot` | **Yes** | This is ChatGPT citation retrieval. Block = removal from ChatGPT. |
-| `GPTBot` | Case-by-case | Training crawler. Blocking does not affect ChatGPT Search. |
-| `PerplexityBot` | Yes | Known to bypass blocks anyway (Cloudflare). |
-| `ClaudeBot` | Case-by-case | Training. Referral:crawl ratio 1:38,065 (takes a lot, sends nothing). |
-| `Claude-SearchBot` | Yes | Needed to appear in Claude web search. |
-| `Google-Extended` | Yes | Gemini training. Blocking risks AIO signals. |
+| `OAI-SearchBot` | ChatGPT 搜索引用 | 建议放行——拦了就退出 ChatGPT 检索 |
+| `GPTBot` | OpenAI 训练 | 按训练策略定；拦它**不影响** ChatGPT 搜索引用 |
+| `PerplexityBot` | Perplexity 检索索引 | 建议放行（可见度目标） |
+| `Claude-SearchBot` | Claude 搜索引用 | 建议放行 |
+| `ClaudeBot` | Anthropic 训练 | 按训练策略定；拦它**不影响** Claude 搜索引用 |
+| `Google-Extended` | Gemini 训练/grounding | 只控训练；**不影响** Google 搜索索引与 AI Overviews |
+| `CCBot` | Common Crawl 数据集 | 不愿数据被广泛复用就拦 |
 
-Blanket blocking AI bots is often a mistake: **Superlines found AI-referred traffic converts 4.4x organic.** The visitors that do arrive are high-intent.
+用户触发的 fetcher（`ChatGPT-User`/`Claude-User`/Google-Agent 等）常忽略 robots.txt → 私有路径用鉴权，不是 robots。
+
+一键体检（含 Content-Signal 与分组分析）：`python3 <_vendor/claude-seo/scripts>/agentic_check.py https://<站点> --json`，深度交给 `seo-agentic-doctor`。
 
 ### `llms.txt` — the April 2026 reality check
 
@@ -182,7 +192,9 @@ Blanket blocking AI bots is often a mistake: **Superlines found AI-referred traf
 ### SSR / pre-rendered HTML
 Non-negotiable. AI crawlers render JS poorly or not at all. If your content only appears after client-side hydration, it is invisible. Use SSR, SSG, or pre-rendering.
 
-Quick check: `curl -A "PerplexityBot" https://yourdomain.com/your-page` — if the response body does not contain your headline and answer paragraph as plain HTML text, you have a problem.
+Quick check: `python3 <_vendor/claude-seo/scripts>/fetch_page.py https://<站点>/<path> --json`（SSRF 防护内建；
+本机代理把 DNS 解析到保留段会被拒——走服务器 loopback 或离线 `--file`）——若返回正文不含你的 headline 与答案段纯文本，就有问题。
+也可 `page_checks.py --url …` 看 `facts.word_count` 与 `findings` 有无 `thin-content`。
 
 ### Entity clarity
 LLMs match you to an entity, not a string. For every brand / product / person:
@@ -343,8 +355,8 @@ Repeat quarterly. Do not run this more often than monthly — the noise-to-signa
 
 ## Related Skills
 
-- **seo-audit** — traditional Google SEO; still the foundation, still correlates with AI citation
-- **schema-markup** — structured data implementation (FAQ, Product, Article)
+- **seo-technical-doctor / seo-onpage-doctor** — traditional Google SEO; still the foundation, still correlates with AI citation
+- **seo-schema-doctor** — structured data implementation（Product/Article/Organization/QAPage）
 - **content-strategy** — what to write about
 - **copywriting** — how to write it (including BLUF structure)
 - **site-architecture** — how pages are organized and internally linked

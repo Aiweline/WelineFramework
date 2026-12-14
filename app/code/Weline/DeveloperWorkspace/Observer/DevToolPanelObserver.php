@@ -849,6 +849,11 @@ HTML;
 
     private function isHtmlResponse(string $output): bool
     {
+        // WQB1 is the QueryBin wire packet: embedded preview HTML is payload,
+        // not a document to decorate (same guard as the Response decorators).
+        if (\strncmp($output, 'WQB1', 4) === 0) {
+            return false;
+        }
         // Telemetry observers receive the wire body after compression. Binary
         // bytes may coincidentally look like an HTML tag; appending a raw panel
         // script then corrupts the encoded response.

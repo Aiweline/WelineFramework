@@ -28,10 +28,12 @@ final class WidgetScannerCoverageTest extends TestCase
         $base = sys_get_temp_dir() . '/widget-scan-coverage-' . bin2hex(random_bytes(5));
         $directory = $base . '/extends/module/Weline_Widget/Weline_CoverageTest';
         mkdir($directory, 0700, true);
-        $property = new ReflectionProperty(Env::class, 'module_list');
         $env = Env::getInstance();
-        $original = $property->getValue($env);
-        $property->setValue($env, ['Weline_CoverageTest' => ['status' => true, 'base_path' => $base]]);
+        $env->getModuleList();
+        $registry = (new ReflectionProperty(Env::class, 'moduleRegistry'))->getValue($env);
+        $property = new ReflectionProperty(\Weline\Framework\App\Env\ModuleRegistry::class, 'moduleList');
+        $original = $property->getValue($registry);
+        $property->setValue($registry, ['Weline_CoverageTest' => ['status' => true, 'base_path' => $base]]);
         try {
             $scanner = new WidgetScanner();
             self::assertSame([], iterator_to_array($scanner->scanAllWidgetsGenerator()));
@@ -48,7 +50,7 @@ final class WidgetScannerCoverageTest extends TestCase
             iterator_to_array($scanner->scanAllWidgetsGenerator());
             self::assertFalse($scanner->getScanCoverage()['complete']);
         } finally {
-            $property->setValue($env, $original);
+            $property->setValue($registry, $original);
             @unlink($directory . '/widget.php');
             foreach ([$directory, dirname($directory), dirname($directory, 2), dirname($directory, 3), $base] as $path) { rmdir($path); }
         }

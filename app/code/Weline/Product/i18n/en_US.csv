@@ -382,12 +382,6 @@ check,check
 "0 件结果","0 results"
 "0 件商品","0 products"
 "（筛选自 %{1} 件）","(filtered from %{1})"
-我的询价,"My quotes"
-"Cookie 同意","Cookie 同意"
-"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
-"Cookie 政策","Cookie 政策"
-同意,同意
-稍后,稍后
 商品类型,"Product type"
 属性集,"Attribute set"
 品牌,Brand
@@ -456,8 +450,43 @@ DPI,DPI
 提交成功，我们会尽快联系您。,"Submitted successfully. We will contact you soon."
 SKU,SKU
 根据当前商品为你推荐,"Recommended for you based on this product"
+"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
+"Size Guide","Size Guide"
+"Size Education","Size Education"
+"How to measure","How to measure"
+Size,Size
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"Quality-guaranteed returns","Quality-guaranteed returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
+全部商品,"All products"
+浏览当前网站已发布的商品，可按分类与价格筛选。,"You can browse the products currently listed on the website and filter them by category and price."
+默认排序,Default
+价格从低到高,"Price: Low to High"
+价格从高到低,"Price: High to Low"
+"名称 A-Z","Name: A-Z"
+分页,Pagination
+上一页,"Previous page"
+下一页,"Next page"
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+"Cookie 政策","Cookie 政策"
+同意,同意
+稍后,稍后
+面包屑,Breadcrumb
+排序,Sort
+该分类下暂无已发布商品。,"No products have been published in this category yet."
+襦裙系列,襦裙系列
+层叠永恒，廓形优雅——汉服形制的精髓。,层叠永恒，廓形优雅——汉服形制的精髓。
+精品精选,精品精选
+"Page %{1} of %{2}","Page %{1} of %{2}"
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
+我的询价,"My quotes"
 抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
 您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
 请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
@@ -467,14 +496,16 @@ SORRY,SORRY
 推荐产品,"Recommended Products"
 "Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
 "Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
+品类浏览,"Browse categories"
+按款式探索分类，再进入商品列表选购。,"Explore categories by style, then shop the product list."
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
 "筛选器区域 - 由 Filters 部件默认注入","Filter area - injected by default from the Filters component"
 筛选,Filter
 当前网站暂无已发布商品,"No published products on this website yet"
 "分页区域 - 控制器渲染分页组件","Pagination area - the controller renders the pagination component"
 关闭筛选,"Close filter"
 筛选条件,Filters
-全部商品,"All products"
-浏览当前网站已发布的商品，可按分类与价格筛选。,"You can browse the products currently listed on the website and filter them by category and price."
 "Custom category layout","Custom category layout"
 Category,Category
 "分类筛选区域 - 由 Filters 部件默认注入","Category filter area - injected by default from the Filters component"
@@ -507,22 +538,10 @@ Product,Product
 沟通,Communication
 查看沟通,"View chat"
 "询价沟通 #%{1}","Inquiry chat #%{1}"
-排序,Sort
-该分类下暂无已发布商品。,"No products have been published in this category yet."
-面包屑,Breadcrumb
-默认排序,Default
-价格从低到高,"Price: Low to High"
-价格从高到低,"Price: High to Low"
-"名称 A-Z","Name: A-Z"
-分页,Pagination
-上一页,"Previous page"
-下一页,"Next page"
 浏览全部商品,"Browse all products"
 暂无可用分类，请先从全部商品浏览。,"No categories yet. Browse all products first."
 热门部门,"Featured departments"
 子分类,Subcategories
-品类浏览,"Browse categories"
-按款式探索分类，再进入商品列表选购。,"Explore categories by style, then shop the product list."
 当前网站暂无已发布商品。,"There are currently no products published on the website."
 查看购物车,"View cart"
 新作入藏,"New to the Collection"
@@ -1418,25 +1437,6 @@ SKU（每次新建使用唯一值）,"SKU (use a unique value for each new produ
 "cutover/rollback 必填的切换状态版本","Required switchover/rollback version status."
 "rollback 目标：dual_read（默认）或 legacy","Rollback target: dual_read (default) or legacy."
 查看买家评价,"See customer reviews"
-"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
-"Size Guide","Size Guide"
-"Size Education","Size Education"
-"How to measure","How to measure"
-Size,Size
-"Bust (CM/IN)","Bust (CM/IN)"
-"Waist (CM/IN)","Waist (CM/IN)"
-"Height (CM/IN)","Height (CM/IN)"
-"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
-"Quality-guaranteed returns","Quality-guaranteed returns"
-"Secure checkout","Secure checkout"
-"Encrypted & safe.","Encrypted & safe."
-"Accepted payment methods","Accepted payment methods"
-收起悬浮层,收起悬浮层
-展开悬浮层,展开悬浮层
-襦裙系列,襦裙系列
-层叠永恒，廓形优雅——汉服形制的精髓。,层叠永恒，廓形优雅——汉服形制的精髓。
-精品精选,精品精选
-"Page %{1} of %{2}","Page %{1} of %{2}"
 迷你购物车,"Mini cart"
 登录,"Log in"
 订单确认,"Confirm order"

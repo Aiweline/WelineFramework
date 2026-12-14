@@ -89,6 +89,10 @@ class ModelFailoverClassifier
             // （重试一万次同样的错），但对链上其他码零传染——判死等于把一个坏配置位
             // 升级成全节点死刑，必须级联到链上下一候选。
             'knows no model', 'not_found_error',
+            // 2026-12-11 run#195/n1 实证：免费池模型下架，供应商回
+            // 「Cline: {"error":"model not supported"} (HTTP 404)」——与上一族同语义
+            // （单模型粘性故障、不传染链上其他候选），必须继续级联而不是判死整节点。
+            'model not supported', 'model_not_supported', 'http 404',
         ] as $h) {
             if (str_contains($m, $h)) {
                 return true;

@@ -58,6 +58,23 @@ final class ThemeVersionSnapshotCliHeadTest extends TestCase
         $dictionary->method('getEntries')->willReturnCallback(static fn(array $words, string $locale): array =>
             array_map(static fn(string $word): \Weline\I18n\Api\Translation\DictionaryEntry => new \Weline\I18n\Api\Translation\DictionaryEntry($word, $locale, 'dictionary-fr.png'), $words));
         $this->install(\Weline\I18n\Api\Translation\DictionaryRepositoryInterface::class, $dictionary);
+        // Theme configuration translations are now read from MetaLocal
+        // (MetaTranslation::listByIdentifyPrefix), not the I18n dictionary.
+        $metaLocal = $this->getMockBuilder(\Weline\Meta\Model\MetaLocal::class)
+            ->disableOriginalConstructor()
+            ->addMethods(['reset', 'where', 'select', 'fetchArray'])
+            ->getMock();
+        $metaLocal->method('reset')->willReturnSelf();
+        $metaLocal->method('where')->willReturnSelf();
+        $metaLocal->method('select')->willReturnSelf();
+        $metaLocal->method('fetchArray')->willReturn([[
+            \Weline\Meta\Model\MetaLocal::schema_fields_META_IDENTIFY => 'theme.frontend',
+            \Weline\Meta\Model\MetaLocal::schema_fields_CONFIG_KEY => 'layouts.homepage.default.param.image.value',
+            \Weline\Meta\Model\MetaLocal::schema_fields_SCOPE => 'shop-a.__website__.default',
+            \Weline\Meta\Model\MetaLocal::schema_fields_LOCALE_CODE => 'fr_FR',
+            \Weline\Meta\Model\MetaLocal::schema_fields_CONFIG_VALUE => 'dictionary-fr.png',
+        ]]);
+        $this->install(\Weline\Meta\Model\MetaLocal::class, $metaLocal);
         $locales = $this->createStub(\Weline\I18n\Api\Localization\LocaleCatalogInterface::class);
         $locales->method('all')->willReturn([['code' => 'fr_FR', 'name' => 'French']]);
         $this->install(\Weline\I18n\Api\Localization\LocaleCatalogInterface::class, $locales);

@@ -125,7 +125,7 @@ abstract class Query extends \Weline\Framework\Database\Connection\Api\Sql\Query
         # 调试环境信息
         if (Debug::target('pre_fetch')) {
             $sensitiveDiagnostic = TraceGate::containsAuthenticationPersistence($this->sql);
-            $msg = __('即将执行信息：') . PHP_EOL;
+            $msg = '即将执行信息：' . PHP_EOL;
             $msg .= '$this->batch:' . ($this->batch ? 'true' : 'false') . PHP_EOL;
             $msg .= '$this->fetch_type:' . $this->fetch_type . PHP_EOL;
             $msg .= '$this->sql:' . TraceGate::redactDatabaseSql($this->sql) . PHP_EOL;

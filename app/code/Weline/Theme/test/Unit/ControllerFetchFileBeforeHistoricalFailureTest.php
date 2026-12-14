@@ -9,6 +9,7 @@ use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Event\Event;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\RequestContext;
 use Weline\Theme\Helper\ThemeModeResolver;
 use Weline\Theme\Model\WelineTheme;
 use Weline\Theme\Observer\ControllerFetchFileBefore;
@@ -130,7 +131,9 @@ final class ControllerFetchFileBeforeHistoricalFailureTest extends TestCase
             'layoutType' => 'account/login',
             'fileName' => 'Weline_Customer::templates/frontend/account/login.phtml',
         ])]);
-        try { $this->observer()->execute($event); }
+        $observer = $this->observer();
+        $this->seedSolidifyGateDecision('account/login', 'isolated-original');
+        try { $observer->execute($event); }
         catch (\RuntimeException $error) { self::assertSame($failure, $error); }
         self::assertSame(1, $this->sourceResolver->calls);
         self::assertSame('isolated-original', $event->getData('data')->getData('layoutOption'));
@@ -175,6 +178,7 @@ final class ControllerFetchFileBeforeHistoricalFailureTest extends TestCase
 
     private function observer(): ControllerFetchFileBefore
     {
+        $this->seedSolidifyGateDecision('history-test');
         $theme = $this->createMock(WelineTheme::class);
         $theme->method('getId')->willReturn(391);
         $mode = $this->createMock(ThemeModeResolver::class);
@@ -194,6 +198,25 @@ final class ControllerFetchFileBeforeHistoricalFailureTest extends TestCase
             'layoutType' => 'history-test.default',
             'fileName' => 'Weline_Theme::original-content.phtml',
         ])]);
+    }
+
+    /**
+     * Pin the async solidify gate to its non-forcing branch through the gate's
+     * own documented per-request decision memo. The gate class is final, so a
+     * PHPUnit double is impossible; these checks cover the source/virtual
+     * fallback chain below the gate.
+     */
+    private function seedSolidifyGateDecision(string $layoutType, string $layoutOption = 'default'): void
+    {
+        RequestContext::set(
+            \Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityRequestSolidifyGate::CTX_DECISION,
+            [
+                'serial_key' => 'unit',
+                'use_original_template' => false,
+                'reason' => 'fresh',
+                '_eval_key' => \implode('|', ['391', 'frontend', 'history.test.default', 'normal', $layoutType, $layoutOption]),
+            ],
+        );
     }
 
     private function replaceInstance(string $class, object $instance): void

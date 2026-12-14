@@ -13,6 +13,12 @@ class Debug
      */
     private static bool $panelInjected = false;
 
+    /**
+     * 调试渲染重入锁。格式化文案里的 __() 可能查翻译表，查询又会命中
+     * pre_fetch 等 SQL 调试点，无锁时会递归到内存耗尽。
+     */
+    private static bool $renderingTarget = false;
+
     public static function env(string $env_key, bool $target_stop = true, mixed $value = null): mixed
     {
         if (isset($_ENV['w-debug'][$env_key])) {
@@ -39,30 +45,40 @@ class Debug
             $value = $value ? 'true' : 'false';
         }
         if ($value !== 'debug::skip') {
-            # 获取触发位置，限制追踪层数
-            $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
-            $file = str_replace(BP, '', $backtrace[0]['file']);
-            $line = $backtrace[0]['line'];
-            # 调用者位置，限制追踪层数
-            $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
-            $call_file = str_replace(BP, '', $backtrace[1]['file']);
-            $call_line = $backtrace[1]['line'];
-
-            $printerClass = 'Weline\Framework\Output\\' . (CLI ? 'Cli' : 'Debug') . '\Printing';
-            /**@var \Weline\Framework\Output\Debug\Printing $printer */
-            $printer = ObjectManager::getInstance($printerClass);
-            
-            // 美化输出格式
-            $debugInfo = self::formatDebugInfo($_ENV['w-debug'][$env_key], $file, $line, $call_file, $call_line);
-            $printer->printing($debugInfo);
-            
-            if (is_string($value)) {
-                $printer->printing($value);
-            } else {
-                $printer->printing(w_var_export($value, true));
+            // A nested debug render means the formatter itself issued a query
+            // that hit this target again. Do not print; the outer render wins.
+            if (self::$renderingTarget) {
+                return false;
             }
-            if (isset($_ENV['w-debug'][$env_key . '_target_stop']) && $_ENV['w-debug'][$env_key . '_target_stop']) {
-                System::exit();
+            self::$renderingTarget = true;
+            try {
+                # 获取触发位置，限制追踪层数
+                $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
+                $file = str_replace(BP, '', $backtrace[0]['file']);
+                $line = $backtrace[0]['line'];
+                # 调用者位置，限制追踪层数
+                $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
+                $call_file = str_replace(BP, '', $backtrace[1]['file']);
+                $call_line = $backtrace[1]['line'];
+
+                $printerClass = 'Weline\Framework\Output\\' . (CLI ? 'Cli' : 'Debug') . '\Printing';
+                /**@var \Weline\Framework\Output\Debug\Printing $printer */
+                $printer = ObjectManager::getInstance($printerClass);
+
+                // 美化输出格式
+                $debugInfo = self::formatDebugInfo($_ENV['w-debug'][$env_key], $file, $line, $call_file, $call_line);
+                $printer->printing($debugInfo);
+
+                if (is_string($value)) {
+                    $printer->printing($value);
+                } else {
+                    $printer->printing(w_var_export($value, true));
+                }
+                if (isset($_ENV['w-debug'][$env_key . '_target_stop']) && $_ENV['w-debug'][$env_key . '_target_stop']) {
+                    System::exit();
+                }
+            } finally {
+                self::$renderingTarget = false;
             }
         }
         
@@ -152,15 +168,15 @@ class Debug
         $formatted = '';
         
         // 添加调试标题
-        $formatted .= self::colorize('🔍 ' . __('调试信息'), 'info') . $lineBreak;
+        $formatted .= self::colorize('🔍 调试信息', 'info') . $lineBreak;
         $formatted .= str_repeat($separator, 50) . $lineBreak;
         
         // 调试位置信息
-        $formatted .= self::colorize('📍 ' . __('调试位置'), 'note') . ': ' . self::colorize($file . '(' . $line . ')', 'file') . $lineBreak;
-        $formatted .= self::colorize('📞 ' . __('调用位置'), 'note') . ': ' . self::colorize($callFile . '(' . $callLine . ')', 'file') . $lineBreak;
+        $formatted .= self::colorize('📍 调试位置', 'note') . ': ' . self::colorize($file . '(' . $line . ')', 'file') . $lineBreak;
+        $formatted .= self::colorize('📞 调用位置', 'note') . ': ' . self::colorize($callFile . '(' . $callLine . ')', 'file') . $lineBreak;
         
         // 调试值
-        $formatted .= $lineBreak . self::colorize('💡 ' . __('调试内容'), 'success') . ':' . $lineBreak;
+        $formatted .= $lineBreak . self::colorize('💡 调试内容', 'success') . ':' . $lineBreak;
         $formatted .= str_repeat($separator, 30) . $lineBreak;
         $formatted .= $debugValue . $lineBreak;
         $formatted .= str_repeat($separator, 50) . $lineBreak;

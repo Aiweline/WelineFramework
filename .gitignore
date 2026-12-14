@@ -343,3 +343,6 @@ app/code/Weline/Social/view/statics/downloads/*.zip
 *zou_wancai_resume*
 *resume_en/
 untitled
+
+# 本地备份（agent 规则 · 不入库）
+/dev/backup/

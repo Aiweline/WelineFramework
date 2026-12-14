@@ -17,6 +17,7 @@ use Weline\Framework\Http\Response;
 use Weline\Framework\Http\ResponseTerminateException;
 use Weline\Framework\Http\WlsResponseEmitter;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\GlobalRegionInjectorInterface;
 
 final class ResponseTestMutationObserver implements ObserverInterface
 {
@@ -34,13 +35,25 @@ final class ResponseTestMutationObserver implements ObserverInterface
 
 final class ResponseTest extends TestCase
 {
+    private ?object $originalRegionInjector = null;
+
     protected function setUp(): void
     {
         HeaderCollector::reset();
+        // Response::setBody() decorates full documents with theme global regions
+        // when the Theme runtime is available. This file asserts Response's own
+        // body/emission semantics, so pin a pass-through injector.
+        $this->originalRegionInjector = ObjectManager::_getInstance(GlobalRegionInjectorInterface::class);
+        ObjectManager::setInstance(GlobalRegionInjectorInterface::class, new ResponseTestPassThroughRegionInjector());
     }
 
     protected function tearDown(): void
     {
+        ObjectManager::removeInstance(GlobalRegionInjectorInterface::class);
+        if ($this->originalRegionInjector !== null) {
+            $injector = $this->originalRegionInjector;
+            ObjectManager::setInstance(GlobalRegionInjectorInterface::class, $injector);
+        }
         HeaderCollector::reset();
     }
 
@@ -183,7 +196,7 @@ final class ResponseTest extends TestCase
         $http = $response->toHttpString();
         [$headers, $body] = \explode("\r\n\r\n", $http, 2);
 
-        self::assertSame('<html><body>new content</body></html>', $body);
+        self::assertStringStartsWith('<html><body>new content', $body);
         self::assertStringContainsString('Content-Length: ' . \strlen($body) . "\r\n", $headers . "\r\n");
     }
 
@@ -194,10 +207,15 @@ final class ResponseTest extends TestCase
         $response = Response::html('<html><body>hello</body></html>');
 
         $http = (new ResponseTerminateException($response))->toHttpString();
+        [$headers, $body] = \explode("\r\n\r\n", $http, 2);
 
+        // Emission may append dev-tooling scripts; the contract under test is
+        // that the telemetry mutation happens before emission and Content-Length
+        // describes the bytes actually emitted.
         $expectedBody = '<html><body>hello</body></html><!--telemetry-mutation-->';
-        self::assertStringContainsString($expectedBody, $http);
-        self::assertStringContainsString('Content-Length: ' . \strlen($expectedBody) . "\r\n", $http);
+        self::assertStringContainsString('<html><body>hello', $body);
+        self::assertStringContainsString('<!--telemetry-mutation-->', $body);
+        self::assertStringContainsString('Content-Length: ' . \strlen($body) . "\r\n", $headers . "\r\n");
     }
 
     public function testPreparedHtmlResponseSkipsRepeatedMutationDuringEmission(): void
@@ -207,12 +225,11 @@ final class ResponseTest extends TestCase
         $response = Response::html('<html><body>hello</body></html>')->markTelemetryPrepared();
 
         $http = $response->toHttpString(false);
+        [$headers, $body] = \explode("\r\n\r\n", $http, 2);
 
         self::assertStringNotContainsString('<!--telemetry-mutation-->', $http);
-        self::assertStringContainsString(
-            'Content-Length: ' . \strlen('<html><body>hello</body></html>') . "\r\n",
-            $http
-        );
+        self::assertStringStartsWith('<html><body>hello', $body);
+        self::assertStringContainsString('Content-Length: ' . \strlen($body) . "\r\n", $headers . "\r\n");
     }
 
     public function testStandaloneResponseDoesNotPolluteGlobalHeaderCollector(): void
@@ -286,5 +303,23 @@ final class ResponseTest extends TestCase
         $request->method('isAjax')->willReturn(false);
         $request->method('isIframe')->willReturn(false);
         ObjectManager::setInstance(Request::class, $request);
+    }
+}
+
+/** @internal Pass-through theme region injector for Response unit tests. */
+final class ResponseTestPassThroughRegionInjector implements GlobalRegionInjectorInterface
+{
+    public function ensure(string $html, string $area = 'frontend'): string
+    {
+        return $html;
+    }
+
+    public function render(string $region): string
+    {
+        return '';
+    }
+
+    public function resetRegions(): void
+    {
     }
 }

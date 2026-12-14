@@ -19,6 +19,8 @@ final class StaticIntegrityGuardTest extends TestCase
 
     protected function setUp(): void
     {
+        // Version-dir healing contract; flat mode is a different (frozen) tree.
+        \Weline\Framework\Deploy\StaticBuildId::setFlatUrlsOverride(false);
         $this->root = \sys_get_temp_dir() . '/weline-static-integrity-' . \bin2hex(\random_bytes(6));
         \mkdir($this->root, 0775, true);
         foreach (StaticIntegrityGuard::REQUIRED_BUILD_FILES as $relative) {
@@ -30,6 +32,7 @@ final class StaticIntegrityGuardTest extends TestCase
 
     protected function tearDown(): void
     {
+        \Weline\Framework\Deploy\StaticBuildId::setFlatUrlsOverride(null);
         if ($this->root !== '' && \is_dir($this->root)) {
             $this->removeTree($this->root);
         }

@@ -235,12 +235,12 @@ final class ManagedNginxConfigWriterStaticEdgeCacheTest extends TestCase
             'HTML origin must turn off gzip_vary so upstream Vary is not stacked.',
         );
         self::assertStringContainsString(
-            'CDN-Cache-Control "public, max-age=300" always;',
+            'CDN-Cache-Control "public, max-age=3600" always;',
             $genericBlock,
-            'html-disk HIT must emit a short CDN-Cache-Control so a missed purge self-heals.',
+            'location / fallback 带（band 未覆盖路径）边缘 TTL=3600：短到 purge 失败可自愈，宽于旧 300s。',
         );
         self::assertStringContainsString(
-            'Cloudflare-CDN-Cache-Control "public, max-age=300" always;',
+            'Cloudflare-CDN-Cache-Control "public, max-age=3600" always;',
             $genericBlock,
         );
         self::assertStringContainsString('Cache-Control "public, max-age=', $genericBlock);
@@ -256,6 +256,11 @@ final class ManagedNginxConfigWriterStaticEdgeCacheTest extends TestCase
             'Maintenance edge.on must force 418→origin so FPM/WLS share pub/errors/maintenance pages.',
         );
         self::assertStringContainsString('X-Weline-FPC-Source html-disk', $genericBlock);
+        self::assertStringContainsString(
+            'X-Fpc-Edge nginx',
+            $genericBlock,
+            'Nginx-served FPC HIT must be distinguishable from WLS-served responses.'
+        );
         self::assertStringContainsString('location @wls_html_origin', $genericBlock);
         self::assertStringContainsString(
             'error_page 502 504 =503 @wls_origin_unavailable;',

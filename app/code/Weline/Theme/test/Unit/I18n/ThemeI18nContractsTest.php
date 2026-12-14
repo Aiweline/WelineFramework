@@ -18,14 +18,20 @@ final class ThemeI18nContractsTest extends TestCase
     public function testAllThemeI18nContractsPass(): void
     {
         $failures = [];
+        $skipped = [];
         foreach ($this->contractChecks() as $name => $fn) {
             try {
                 $fn();
+            } catch (\PHPUnit\Framework\SkippedTest $e) {
+                $skipped[] = $name . ": " . $e->getMessage();
             } catch (\Throwable $e) {
                 $failures[] = $name . ": " . $e->getMessage();
             }
         }
         self::assertSame([], $failures, implode("\n", $failures));
+        if ($skipped !== []) {
+            self::markTestSkipped(implode("\n", $skipped));
+        }
     }
 
     /** @return array<string, callable(): void> */

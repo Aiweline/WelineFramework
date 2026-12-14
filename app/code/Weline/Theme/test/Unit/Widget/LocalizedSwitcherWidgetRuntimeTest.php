@@ -26,7 +26,9 @@ final class LocalizedSwitcherWidgetRuntimeTest extends TestCore
         $html = $this->render('currency-switcher');
 
         self::assertStringContainsString('data-currency-switcher="true"', $html);
-        self::assertStringContainsString('data-hook-source="Weline_I18n"', $html);
+        // Runtime hook ownership is now expressed by the chrome-island wrapper
+        // (I18n hook output), replacing the old data-hook-source attribute.
+        self::assertStringContainsString('data-weline-chrome-island="currency-switcher"', $html);
         self::assertStringContainsString('data-currency-option="true"', $html);
         self::assertStringNotContainsString('?currency=', $html);
     }

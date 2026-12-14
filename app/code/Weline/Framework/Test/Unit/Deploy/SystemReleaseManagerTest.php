@@ -18,6 +18,9 @@ final class SystemReleaseManagerTest extends TestCase
 {
     private string $tmpFile = '';
 
+    /** Page-generation probe bucket created by makeRealPageBucket(), or null. */
+    private ?string $probePageBucketDir = null;
+
     /**
      * 用例固定的测试链键。
      *
@@ -65,6 +68,14 @@ final class SystemReleaseManagerTest extends TestCase
 
     protected function tearDown(): void
     {
+        // The probe bucket must not survive into promote-failure cases: a
+        // leftover valid bucket turns the expected failure into a success.
+        if ($this->probePageBucketDir !== null) {
+            @\unlink($this->probePageBucketDir . '/probe/index.html');
+            @\rmdir($this->probePageBucketDir . '/probe');
+            @\rmdir($this->probePageBucketDir);
+            $this->probePageBucketDir = null;
+        }
         PublishStateStore::overrideStateFile(null);
         GenerationRegistry::reset();
         if ($this->tmpFile !== '' && \is_file($this->tmpFile)) {
@@ -126,12 +137,19 @@ final class SystemReleaseManagerTest extends TestCase
             . '/' . $host . '/pg/' . $token;
         self::assertTrue(@\mkdir($dir . '/probe', 0775, true) || \is_dir($dir . '/probe'));
         @\file_put_contents($dir . '/probe/index.html', '<html>probe</html>');
+        $this->probePageBucketDir = $dir;
 
         return $token;
     }
 
     public function testPromoteFailureKeepsActive(): void
     {
+        // 让 9|9 的页桶校验必然失败：active 页代 token 指向一个不可能存在的桶，
+        // 不依赖 generated/html 里是否恰好残留同名 token 目录。
+        $absentToken = \substr(\hash('sha256', 'unit-promote-failure-' . \bin2hex(\random_bytes(8))), 0, 16);
+        $state = PublishStateStore::read();
+        $state['chains']['9|9|frontend']['active']['page_token'] = $absentToken;
+        PublishStateStore::persist($state);
         $before = PublishStateStore::chain(9, 9);
         // 伪造一个不存在的 token：页桶校验必然失败
         PublishStateStore::stageTarget(0, 0, 'frontend', 'dddddddddddd', (string)$before['active']['theme_generation'], '0123456789abcdef', 'system');

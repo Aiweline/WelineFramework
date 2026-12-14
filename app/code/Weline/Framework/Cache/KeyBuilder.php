@@ -428,10 +428,14 @@ class KeyBuilder
             }
         }
         if (!empty($dimensions['website_url'])) {
-            $environment['website_url'] = (string)self::requestScopeValue('website_url', 'WELINE_WEBSITE_URL', '');
+            $environment['website_url'] = self::stripWorkerListenPortFromUrl(
+                (string)self::requestScopeValue('website_url', 'WELINE_WEBSITE_URL', '')
+            );
         }
         if (!empty($dimensions['host'])) {
-            $environment['host'] = (string)self::requestScopeValue('server.http_host', 'HTTP_HOST', '');
+            $environment['host'] = self::normalizeCacheKeyAuthority(
+                (string)self::requestScopeValue('server.http_host', 'HTTP_HOST', '')
+            );
         }
         if (!empty($dimensions['base_url'])) {
             $environment['base_url'] = self::resolveBaseUrlForEnvironmentContext();
@@ -553,16 +557,114 @@ class KeyBuilder
     {
         $baseUrl = (string)self::requestScopeValue('base_url', '', '');
         if ($baseUrl !== '') {
-            return $baseUrl;
+            return self::stripWorkerListenPortFromUrl($baseUrl);
         }
 
         $scheme = (string)self::requestScopeValue('request.scheme', 'REQUEST_SCHEME', '');
-        $host = (string)self::requestScopeValue('server.http_host', 'HTTP_HOST', '');
+        $host = self::normalizeCacheKeyAuthority(
+            (string)self::requestScopeValue('server.http_host', 'HTTP_HOST', '')
+        );
         if ($scheme !== '' && $host !== '') {
             return $scheme . '://' . $host;
         }
 
         return $host;
+    }
+
+    /**
+     * Worker 监听口（9xxx 段，除非显式声明为公开口）永不进缓存键。
+     *
+     * 与 WlsRequest 的 public authority 语义对齐：转发来的公开 Host（含其公开端口）
+     * 原样保留，只有 Worker 自己的监听口被剥掉。
+     */
+    private static function normalizeCacheKeyAuthority(string $authority): string
+    {
+        $authority = \strtolower(\trim($authority));
+        if ($authority === '') {
+            return '';
+        }
+        $host = $authority;
+        $port = '';
+        if (\str_starts_with($authority, '[') && ($close = \strpos($authority, ']')) !== false) {
+            $host = \substr($authority, 0, $close + 1);
+            $rest = \substr($authority, $close + 1);
+            $port = \str_starts_with($rest, ':') ? \substr($rest, 1) : '';
+        } elseif (\substr_count($authority, ':') === 1) {
+            [$host, $port] = \explode(':', $authority, 2);
+        }
+        if ($port === '' || !\ctype_digit($port)) {
+            return $host . ($port !== '' ? ':' . $port : '');
+        }
+        if (self::isWorkerListenPort($port)) {
+            return $host;
+        }
+
+        return $host . ':' . $port;
+    }
+
+    private static function isWorkerListenPort(string $port): bool
+    {
+        $portNum = (int)$port;
+        $workerPort = self::workerListenPort();
+        $isWorker = ($workerPort !== '' && $port === $workerPort)
+            || ($portNum >= 9000 && $portNum <= 9999);
+        if (!$isWorker) {
+            return false;
+        }
+        try {
+            // 显式公开口（WLS_PUBLIC_ORIGIN + pure-WLS 拓扑）例外。
+            return !\Weline\Framework\Http\WlsPublicOriginPort::keepNonDefaultListenPort($port);
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    private static function workerListenPort(): string
+    {
+        $raw = \getenv('WLS_PORT');
+        if (!\is_string($raw) || $raw === '') {
+            try {
+                $raw = (string)\Weline\Framework\Env\WelineEnv::server('WLS_PORT', '');
+            } catch (\Throwable) {
+                $raw = '';
+            }
+        }
+        if ($raw === '') {
+            try {
+                $raw = (string)\Weline\Framework\Env\WelineEnv::server('SERVER_PORT', '');
+            } catch (\Throwable) {
+                $raw = '';
+            }
+        }
+
+        return \ctype_digit($raw) ? $raw : '';
+    }
+
+    private static function stripWorkerListenPortFromUrl(string $url): string
+    {
+        $url = \trim($url);
+        if ($url === '' || !\str_contains($url, '://')) {
+            return $url;
+        }
+        try {
+            $parts = \parse_url($url);
+        } catch (\ValueError) {
+            return $url;
+        }
+        if (!\is_array($parts) || empty($parts['host'])) {
+            return $url;
+        }
+        $authority = (string)$parts['host'] . (isset($parts['port']) ? ':' . (int)$parts['port'] : '');
+        $normalized = self::normalizeCacheKeyAuthority($authority);
+        if ($normalized === $authority) {
+            return $url;
+        }
+        $scheme = (string)($parts['scheme'] ?? 'https');
+
+        return $scheme . '://' . $normalized
+            . (string)($parts['path'] ?? '/')
+            . (isset($parts['query']) ? '?' . $parts['query'] : '')
+            . (isset($parts['fragment']) ? '#' . $parts['fragment'] : '');
     }
 
     private static function resolveFullRequestUri(): string

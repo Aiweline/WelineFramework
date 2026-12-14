@@ -28,7 +28,7 @@ final class ThemeEditorPreviewFlowTest extends TestCase
         self::assertStringContainsString('ThemeScopedLayoutWriteService', $body);
         self::assertStringContainsString('resolveNodeUidFromEditorRequest', $body);
         self::assertStringContainsString('缺少布局节点 UID', $body);
-        self::assertStringContainsString('buildPreviewHtmlForWidget', $body);
+        self::assertStringContainsString('tryBuildPreviewHtmlForWidget', $body);
         self::assertStringNotContainsString('getWidgetByLayoutId', $body);
         self::assertStringNotContainsString('layoutService->updateWidgetConfig', $body);
     }

@@ -8,6 +8,7 @@ use ReflectionClass;
 use ReflectionMethod;
 use ReflectionProperty;
 use Weline\Framework\App\Env;
+use Weline\Framework\App\Env\ConfigStore;
 use Weline\Framework\App\State;
 use Weline\Framework\Cache\Contract\CachePoolInterface;
 use Weline\Framework\Cache\Contract\NamespaceGenerationInterface;
@@ -47,10 +48,10 @@ final class ParserModulePrefetchTest extends TestCase
         $manager = new ReflectionProperty(ObjectManager::class, 'instance');
         $this->manager = $manager->getValue();
         $manager->setValue(null, (new ReflectionClass(ObjectManager::class))->newInstanceWithoutConstructor());
-        $this->envConfig = (new ReflectionProperty(Env::class, 'config'))->getValue(Env::getInstance());
+        $this->envConfig = (new ReflectionProperty(ConfigStore::class, 'effective'))->getValue($this->configStore());
         $config = $this->envConfig;
         $config['website']['language'] = 'zh_Hans_CN';
-        (new ReflectionProperty(Env::class, 'config'))->setValue(Env::getInstance(), $config);
+        (new ReflectionProperty(ConfigStore::class, 'effective'))->setValue($this->configStore(), $config);
         Runtime::setMode('wls');
         Parser::clearWorkerCaches();
         $this->authority = new LocaleNamespaceAuthority();
@@ -81,7 +82,7 @@ final class ParserModulePrefetchTest extends TestCase
 
     protected function tearDown(): void
     {
-        (new ReflectionProperty(Env::class, 'config'))->setValue(Env::getInstance(), $this->envConfig);
+        (new ReflectionProperty(ConfigStore::class, 'effective'))->setValue($this->configStore(), $this->envConfig);
         Parser::clearWorkerCaches();
         RequestContext::cleanup();
         State::resetRequestPathLocalizationCache();
@@ -243,6 +244,11 @@ final class ParserModulePrefetchTest extends TestCase
     {
         \Weline\Framework\Phrase\GlobalDictionaryModuleBagCache::setPoolOverrideForTests($this->pool);
         (new ReflectionProperty(Parser::class, 'globalDictionaryProviderInstance'))->setValue(null, $this->provider);
+    }
+
+    private function configStore(): ConfigStore
+    {
+        return (new ReflectionProperty(Env::class, 'configStore'))->getValue();
     }
 
     private function seedCsv(array $modules): void

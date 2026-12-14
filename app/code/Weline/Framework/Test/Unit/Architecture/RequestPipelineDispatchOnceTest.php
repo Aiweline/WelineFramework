@@ -28,7 +28,8 @@ final class RequestPipelineDispatchOnceTest extends TestCase
 
     public function testWlsPipelineDispatchesRouterExactlyOnce(): void
     {
-        $source = $this->methodSource(WlsRuntime::class, 'handle');
+        // handle() is a thin wrapper around handleInternal().
+        $source = $this->methodSource(WlsRuntime::class, 'handleInternal');
 
         self::assertSame(1, substr_count($source, '$this->requestPipeline()->execute('));
         self::assertStringNotContainsString('$app->runRouter(', $source);

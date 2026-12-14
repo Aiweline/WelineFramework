@@ -11,6 +11,26 @@ namespace Weline\Framework\Manager {
 }
 namespace Weline\Framework\Runtime {
     class RequestContext { public static function getId(): ?string { return null; } }
+    class ThemeApplicationContext {
+        public function __construct(
+            public string $provider = 'websites',
+            public string $scopeKey = 'fixture.store.channel',
+            public string $storeMode = 'normal',
+            public string $area = 'frontend',
+            public int $themeId = 999997,
+            public string $versionOwnerScope = 'fixture.store.channel',
+            public string $versionOwnerStoreMode = 'normal',
+            public int $themeVersionId = 0,
+            public int $contentRevision = 0,
+            public string $defaultLocale = 'en_US',
+            public string $displayName = '',
+            public array $contentScopes = [],
+            public string $purpose = 'runtime',
+            public array $assetAccessClaims = [],
+            public array $invalidationNamespaces = [],
+            public array $affectedContentContexts = [],
+        ) {}
+    }
 }
 namespace Weline\Theme\Api\Scoped {
     class ThemeEditorContext {
@@ -18,7 +38,28 @@ namespace Weline\Theme\Api\Scoped {
         public string $resourceType = 'layout', $area = 'frontend', $layoutType = 'homepage', $layoutOption = 'default', $locale = 'default', $targetType = 'global';
         public int $themeId = 999997, $targetId = 0;
         public object $scope;
-        public function __construct() { $this->scope = (object)['storageScope' => 'fixture.store.channel', 'storeMode' => 'normal']; }
+        public function __construct(
+            $scope = null,
+            string $area = 'frontend',
+            string $resourceType = 'layout',
+            int $themeId = 999997,
+            string $layoutType = 'homepage',
+            string $layoutOption = 'default',
+            string $locale = 'default',
+            string $targetType = 'global',
+            int $targetId = 0,
+            $application = null,
+        ) {
+            $this->scope = $scope ?? (object)['storageScope' => 'fixture.store.channel', 'storeMode' => 'normal'];
+            $this->area = $area;
+            $this->resourceType = $resourceType;
+            $this->themeId = $themeId;
+            $this->layoutType = $layoutType;
+            $this->layoutOption = $layoutOption;
+            $this->locale = $locale;
+            $this->targetType = $targetType;
+            $this->targetId = $targetId;
+        }
         public function withResource(string $resource): self { $copy = clone $this; $copy->resourceType = $resource; return $copy; }
         public function withLocale(string $locale): self { $copy = clone $this; $copy->locale = $locale; return $copy; }
         public function identityHash(): string { return hash('sha256', $this->resourceType); }
@@ -108,8 +149,9 @@ namespace Weline\Theme\Service {
 }
 namespace {
     $theme = dirname(__DIR__, 4);
-    foreach (['Api/Version/ThemeVersionIdentity.php', 'Service/LayoutEntity/ThemeLayoutEntityPaths.php',
-        'Service/LayoutEntity/ThemeLayoutEntityInputResolver.php', 'Service/LayoutEntity/ThemeLayoutEntityBakeCoordinator.php'] as $file) { require $theme . '/' . $file; }
+    define('BP', sys_get_temp_dir() . '/weline-locale-candidate-' . bin2hex(random_bytes(6)) . '/');
+    foreach (['Api/Version/ThemeVersionIdentity.php', 'Api/Scoped/ThemeContentScope.php', 'Service/LayoutEntity/ThemeLayoutEntityPaths.php',
+        'Service/LayoutEntity/ThemeLayoutEntityInputResolver.php', 'Service/LayoutEntity/ThemeLayoutDesignOverride.php', 'Service/LayoutEntity/ThemeLayoutEntityBakeCoordinator.php'] as $file) { require $theme . '/' . $file; }
     \Weline\Theme\Model\ThemeScopeVersion::$rows = [1116 => ['version_id'=>1116,'lifecycle'=>'sealed','content_revision'=>8]];
     $paths = new \Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityPaths(sys_get_temp_dir() . '/weline-locale-candidate-no-write');
     \Weline\Framework\Manager\ObjectManager::$instances[$paths::class]=$paths;

@@ -793,6 +793,9 @@
     }
     sync();
     bindCsOpenClearsEndTransform();
+    // 收起态防闪 boot style 不主动移除：其规则带 :not([data-edge-collapsed]) 自失效，
+    // sync 一落地该属性即停命中；槽位水合晚到时 boot 规则仍需在位保持收起，
+    // 提前移除会重新引入闪烁。Marker: storefront-float-collapse-boot-noflash-v1
     // 事件驱动入口：slot 内容填充由 global-region-async 派发（bubbles），
     // 这里只订阅一次 document 事件——不观察任何 attribute。
     // layer 晚建时 sync() 不 attach，由本事件回调补 attach + sync。

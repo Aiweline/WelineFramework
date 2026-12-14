@@ -58,6 +58,11 @@ final class AgentFlowRunTaskHandler implements ResumableTaskStartHandlerInterfac
             throw new \InvalidArgumentException('Flow already has an active run');
         }
 
+        // 执行模式随运行输入冻结（2026-12-11）：流程页徽标 server/detached 决定本次运行
+        // 节点执行位置；非法值丢弃，沿用进程环境变量默认。
+        $execMode = strtolower(trim((string)($input['exec_mode'] ?? '')));
+        $execMode = in_array($execMode, ['server', 'detached'], true) ? $execMode : '';
+
         return new TaskStartRequest(
             input: [
                 'flow_id' => $flowId,
@@ -65,6 +70,7 @@ final class AgentFlowRunTaskHandler implements ResumableTaskStartHandlerInterfac
                 'project_id' => (int)($input['project_id'] ?? 0),
                 'request_id' => $requestId,
                 'resume_run_id' => $resumeRunId,
+                'exec_mode' => $execMode,
             ],
             businessKey: 'agent.flow:' . hash('sha256', $owner->principal . "\0" . $requestId),
             policy: TaskPolicy::defaults(),
@@ -93,6 +99,7 @@ final class AgentFlowRunTaskHandler implements ResumableTaskStartHandlerInterfac
         $flowId = (int)($input['flow_id'] ?? 0);
         $inputText = (string)($input['input_text'] ?? '');
         $projectId = (int)($input['project_id'] ?? 0);
+        $execMode = strtolower(trim((string)($input['exec_mode'] ?? '')));
 
         $flow = clone ObjectManager::getInstance(AgentFlow::class);
         $flow->clearData()->load($flowId);
@@ -273,6 +280,10 @@ final class AgentFlowRunTaskHandler implements ResumableTaskStartHandlerInterfac
         ]);
 
         $runner = ObjectManager::getInstance(FlowRunner::class);
+        if (in_array($execMode, ['server', 'detached'], true)) {
+            // UI 模式覆盖环境变量（本次运行有效；runner 按任务进程隔离无串扰）
+            $runner->setExecModeOverride($execMode);
+        }
         $onEvent = static function (string $type, array $data = []) use ($context): void {
             $context->throwIfStopRequested();
             $context->heartbeat();

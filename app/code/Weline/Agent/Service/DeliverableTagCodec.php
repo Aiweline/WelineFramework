@@ -46,10 +46,11 @@ final class DeliverableTagCodec
     // 同一平台在产物生命周期内只会经历 发布中→已发布/发布失败 单线演进，
     // merge 时按平台维度互斥替换（同平台只留最新状态标签），不同平台并存。
     public const PLATFORM_TAG_SEP = '·';
-    public const PLATFORM_STATES = ['发布中', '已发布', '发布失败'];
+    public const PLATFORM_STATES = ['发布中', '已发布', '审核中', '发布失败'];
     public const PLATFORM_STATE_SEVERITY = [
         '发布中' => 'low',
         '已发布' => 'info',
+        '审核中' => 'low',
         '发布失败' => 'high',
     ];
 

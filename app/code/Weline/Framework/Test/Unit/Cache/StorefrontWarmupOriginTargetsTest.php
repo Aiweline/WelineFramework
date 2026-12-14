@@ -20,6 +20,8 @@ final class StorefrontWarmupOriginTargetsTest extends TestCase
 
     private array $serverBackup = [];
 
+    private string|false $previousWlsPortEnv = false;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -31,11 +33,19 @@ final class StorefrontWarmupOriginTargetsTest extends TestCase
         }
         $this->instanceFile = BP . 'var' . DS . 'server' . DS . 'instances' . DS . 'default.json';
         $this->serverBackup = $_SERVER;
+        $this->previousWlsPortEnv = \getenv('WLS_PORT');
     }
 
     protected function tearDown(): void
     {
         $_SERVER = $this->serverBackup;
+        // Tests below declare WLS_PORT=9555 for their fixture; leaving it in the
+        // process env changes later WlsRequest/Taglib host normalization.
+        if ($this->previousWlsPortEnv === false) {
+            \putenv('WLS_PORT');
+        } else {
+            \putenv('WLS_PORT=' . $this->previousWlsPortEnv);
+        }
         @\unlink($this->instanceFile);
         parent::tearDown();
     }

@@ -27,8 +27,8 @@
 | 4 | `seo-content-planner` | 词库已存在 且 `content/content-plan.json` 缺失/过期 | 排产单 |
 | 5 | `blog-writer`/`seo-writer` | 排产单有 `status=pending` 的条目 | 正文 |
 | 6 | `seo-verifier` | 有已发布内容，跑覆盖+schema 断言 | assertions（pass/fail）|
-| 7 | 修复回路 | assertions **fail** → 回对应 doctor（technical/onpage/schema）| 审计+修复建议 |
-| 8 | `seo-drift-watcher` | 有 baseline，定期回归检测 | drift 报告 |
+| 7 | 修复回路 | assertions **fail** → 回对应 doctor（technical/onpage/schema/agentic）| 审计+修复建议 |
+| 8 | `seo-drift-watcher` | 上线前无 baseline → 先拍基线；有 baseline → 上线后立即 compare；之后定期回归 | drift 报告 |
 | 9 | `seo-ops-reporter` | 距上次 `ops/weekly-*.md` `≥7 天` | 周/月复盘 |
 
 **新站冷启动**：1→2→3→4 全跑一遍（画像→盘点→挖词→排产）。

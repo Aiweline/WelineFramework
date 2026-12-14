@@ -3990,6 +3990,23 @@
         ).filter(Boolean);
     }
 
+    function normalizeMediaLocale(value) {
+        var locale = String(value || '').trim().replace(/-/g, '_');
+        if (locale === '') {
+            return '';
+        }
+        var parts = locale.split('_');
+        parts[0] = parts[0].toLowerCase();
+        var last = parts.length - 1;
+        if (last > 0 && parts[last].length === 2) {
+            parts[last] = parts[last].toUpperCase();
+        }
+        for (var i = 1; i < last; i++) {
+            parts[i] = parts[i].charAt(0).toUpperCase() + parts[i].slice(1).toLowerCase();
+        }
+        return parts.join('_');
+    }
+
     function collectMediaAssignments() {
         var container = root.querySelector('[data-product-media-assignments]');
         if (!container) {
@@ -4000,10 +4017,15 @@
             container.querySelectorAll('[data-product-media-row]'),
             function (row, index) {
                 var assetId = String(row.getAttribute('data-asset-id') || '').trim().toLowerCase();
-                if (!/^[a-f0-9-]{36}$/.test(assetId) || seen[assetId]) {
+                var localeInput = row.querySelector('[data-product-media-locale]');
+                var locale = normalizeMediaLocale(
+                    localeInput ? localeInput.value : (row.getAttribute('data-locale') || '')
+                );
+                var identity = assetId + '\0' + locale;
+                if (!/^[a-f0-9-]{36}$/.test(assetId) || seen[identity]) {
                     throw new Error('媒体资源身份无效或重复');
                 }
-                seen[assetId] = true;
+                seen[identity] = true;
                 var roleInput = row.querySelector('[data-product-media-role]');
                 var role = String(roleInput ? roleInput.value : 'gallery');
                 var positionInput = row.querySelector('[data-product-media-position]');
@@ -4017,6 +4039,7 @@
                     asset_id: assetId,
                     role: role,
                     combination_key: '',
+                    locale: locale,
                     hidden: false,
                     scope_state: 'explicit',
                     position: position
@@ -4030,20 +4053,25 @@
                 var assetId = String(row.getAttribute('data-asset-id') || '').trim().toLowerCase();
                 var externalUrl = String(row.getAttribute('data-external-url') || '').trim();
                 var path = String(row.getAttribute('data-path') || '').trim();
+                var videoLocaleInput = row.querySelector('[data-product-video-locale]');
+                var videoLocale = normalizeMediaLocale(
+                    videoLocaleInput ? videoLocaleInput.value : (row.getAttribute('data-locale') || '')
+                );
                 var positionInput = row.querySelector('[data-product-video-position]');
                 var position = parseInt(positionInput ? positionInput.value : String(index), 10);
                 if (!Number.isInteger(position) || position < 0) {
                     throw new Error('视频排序无效');
                 }
                 if (/^[a-f0-9-]{36}$/.test(assetId)) {
-                    if (seen[assetId]) {
+                    if (seen[assetId + '\0' + videoLocale]) {
                         throw new Error('视频资源身份重复');
                     }
-                    seen[assetId] = true;
+                    seen[assetId + '\0' + videoLocale] = true;
                     rows.push({
                         asset_id: assetId,
                         role: 'video',
                         combination_key: '',
+                        locale: videoLocale,
                         hidden: false,
                         scope_state: 'explicit',
                         position: position
@@ -4054,14 +4082,15 @@
                     throw new Error('视频来源无效');
                 }
                 var identity = externalUrl || path;
-                if (seen['video:' + identity]) {
+                if (seen['video:' + identity + '\0' + videoLocale]) {
                     throw new Error('视频链接重复');
                 }
-                seen['video:' + identity] = true;
+                seen['video:' + identity + '\0' + videoLocale] = true;
                 var payload = {
                     asset_id: '',
                     role: 'video',
                     combination_key: '',
+                    locale: videoLocale,
                     hidden: false,
                     scope_state: 'explicit',
                     position: position
@@ -4091,17 +4120,19 @@
                     }
                     var assetId = String(item.asset_id || '').trim().toLowerCase();
                     var combinationKey = String(item.combination_key || '').trim();
+                    var itemLocale = normalizeMediaLocale(item.locale || '');
                     if (!/^[a-f0-9-]{36}$/.test(assetId)
                         || combinationKey === ''
-                        || seen[assetId + '\0' + combinationKey]
+                        || seen[assetId + '\0' + combinationKey + '\0' + itemLocale]
                     ) {
                         return;
                     }
-                    seen[assetId + '\0' + combinationKey] = true;
+                    seen[assetId + '\0' + combinationKey + '\0' + itemLocale] = true;
                     rows.push({
                         asset_id: assetId,
                         role: 'variant',
                         combination_key: combinationKey,
+                        locale: itemLocale,
                         hidden: Boolean(item.hidden),
                         scope_state: String(item.scope_state || 'explicit'),
                         position: Number.isInteger(item.position) ? item.position : (1000 + index)
@@ -4143,6 +4174,7 @@
                     scope_state: 'explicit',
                     hidden: scopeState === 'hide',
                     role: role,
+                    locale: normalizeMediaLocale(row.getAttribute('data-locale') || ''),
                     position: position
                 };
             }
@@ -4249,6 +4281,21 @@
         });
         roleCell.appendChild(role);
         row.appendChild(roleCell);
+
+        var localeCell = document.createElement('td');
+        var localeSelect = document.createElement('select');
+        localeSelect.className = 'w-select';
+        localeSelect.setAttribute('data-product-media-locale', '');
+        localeSelect.setAttribute('aria-label', '媒体语种');
+        [['', '全语种'], ['en_US', 'en_US'], ['zh_Hans_CN', 'zh_Hans_CN']].forEach(function (optionData) {
+            var option = document.createElement('option');
+            option.value = optionData[0];
+            option.textContent = optionData[1];
+            localeSelect.appendChild(option);
+        });
+        localeCell.appendChild(localeSelect);
+        row.appendChild(localeCell);
+        row.setAttribute('data-locale', '');
 
         var positionCell = document.createElement('td');
         var position = document.createElement('input');
@@ -4483,6 +4530,7 @@
         row.setAttribute('data-asset-id', assetId);
         row.setAttribute('data-external-url', externalUrl);
         row.setAttribute('data-path', path);
+        row.setAttribute('data-locale', normalizeMediaLocale(payload.locale || ''));
         row.setAttribute('data-mime-type', mimeType);
         row.setAttribute('data-provider', provider);
         row.setAttribute('data-preview-url', preview);
@@ -4513,6 +4561,18 @@
         small.className = 'w-product-video-source';
         small.textContent = externalUrl || assetId || path;
         sourceCell.appendChild(small);
+        var videoLocaleSelect = document.createElement('select');
+        videoLocaleSelect.className = 'w-select';
+        videoLocaleSelect.setAttribute('data-product-video-locale', '');
+        videoLocaleSelect.setAttribute('aria-label', '视频语种');
+        [['', '全语种'], ['en_US', 'en_US'], ['zh_Hans_CN', 'zh_Hans_CN']].forEach(function (optionData) {
+            var option = document.createElement('option');
+            option.value = optionData[0];
+            option.textContent = optionData[1];
+            videoLocaleSelect.appendChild(option);
+        });
+        videoLocaleSelect.value = normalizeMediaLocale(payload.locale || '');
+        sourceCell.appendChild(videoLocaleSelect);
         row.appendChild(sourceCell);
 
         var positionCell = document.createElement('td');

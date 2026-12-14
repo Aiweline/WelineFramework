@@ -640,6 +640,11 @@ class ProductStorefrontQueryProvider implements QueryProviderInterface
         $websiteId = max(0, RequestContext::getWelineWebsiteId());
         $rows = ObjectManager::getInstance(MediaRepository::class)
             ->listByProductIds($websiteId, $productIds);
+        // C-06 v2：槽位级 locale 择优（精确命中弃 '' 行，无 en_US 中间回退）。
+        $rows = \Weline\Product\Service\MediaLocaleSelector::filter(
+            $rows,
+            trim((string)RequestContext::getWelineUserLang()),
+        );
         $primary = [];
         foreach ($rows as $row) {
             $productId = (int)($row[Media::schema_fields_PRODUCT_ID] ?? 0);

@@ -48,6 +48,9 @@ final class ThemeBuildSegmentGcTest extends TestCase
             @\touch($dir, \time() - (100 - $i * 10) * 3600);
         }
         try {
+            // Legacy segment GC is frozen under the flat URL contract (old generation
+            // dirs are kept read-only); exercise the GC branch explicitly.
+            \Weline\Framework\Deploy\StaticBuildId::setFlatUrlsOverride(false);
             $result = StaticBuildGc::prune($root, 0, 1, true);
             self::assertNotEmpty(
                 $result['kept'] ?? [],
@@ -57,6 +60,7 @@ final class ThemeBuildSegmentGcTest extends TestCase
             // dry-run 不得真的删除
             self::assertDirectoryExists($root . '/bbbbbbbbbbbb');
         } finally {
+            \Weline\Framework\Deploy\StaticBuildId::setFlatUrlsOverride(null);
             self::removeTree($root);
         }
     }

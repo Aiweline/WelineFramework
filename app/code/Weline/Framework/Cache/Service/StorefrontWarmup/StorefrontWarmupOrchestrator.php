@@ -87,6 +87,17 @@ final class StorefrontWarmupOrchestrator
             $scope = StorefrontWarmupProgressLedger::SCOPE_DEFAULT;
         }
         $requestedWallMs = (int)($options['wall_ms'] ?? 0);
+        // FPC 协助预热暂停门（Weline_FpcWarm）：账本 assist_pause 存在即整片返回，
+        // 不推进 cursor、不占容量；恢复只由任务完成或人工解除（不自动过期）。
+        if ($this->assistPaused($scope)) {
+            return [
+                'ok' => true,
+                'reason' => 'assist_warm_paused',
+                'source' => $source,
+                'scope' => $scope,
+                'elapsed_ms' => \round((\microtime(true) - $startedAt) * 1000, 2),
+            ];
+        }
         $lock = $this->acquireLock();
         if ($lock === null) {
             return [
@@ -153,6 +164,12 @@ final class StorefrontWarmupOrchestrator
 
             $shard = (int)$capacity['effective_shard'];
             $wallMs = self::clampWallMs((int)$capacity['effective_wall_ms'], $requestedWallMs);
+            // 换代优先（见上方注释）：繁忙带宽会把 shard/wall 压到 0，但
+            // 「新构建号必须从头开始」至少需要一次尝试与最小时间窗。
+            if ($generationChanged) {
+                $shard = \max(1, $shard);
+                $wallMs = \max(5000, $wallMs);
+            }
             // 缩容带（主机已偏忙）强制逐条预热：批大小压到 1，
             // 保证「预热完一条就复查算力」，而不是一次并发 N 条把主机压垮。
             $concurrency = \max(1, (int)$capacity['effective_concurrency']);
@@ -1074,6 +1091,22 @@ final class StorefrontWarmupOrchestrator
         }
 
         return \array_values($out);
+    }
+
+    /**
+     * FPC 协助预热暂停：读账本 assist_pause（Weline_FpcWarm 写入）。
+     * 模块未安装时恒 false，行为与原先完全一致。
+     */
+    private function assistPaused(string $scope): bool
+    {
+        if (!\class_exists(\Weline\FpcWarm\Service\FpcWarmPoolGate::class)) {
+            return false;
+        }
+        try {
+            return (new \Weline\FpcWarm\Service\FpcWarmPoolGate())->isPaused($scope);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

@@ -45,7 +45,9 @@ class ModelTest extends TestCore
 
     public function testProcessTable()
     {
-        self::assertTrue($this->model->getTable() == 'test_weline_model');
+        // 物理表名带库前缀并可能被标识符引号包裹（"w_test_weline_model"），断言逻辑表名。
+        $table = \trim($this->model->getTable(), '"');
+        self::assertStringEndsWith('test_weline_model', $table);
     }
 
     public function testLoad()

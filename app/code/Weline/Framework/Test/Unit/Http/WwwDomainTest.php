@@ -19,6 +19,9 @@ class WwwDomainTest extends TestCore
      */
     private array $originalServer = [];
 
+    /** True when simulateServer() entered the request Context this test owns. */
+    private bool $ownsParserContext = false;
+
     /**
      * 测试前准备
      */
@@ -42,6 +45,10 @@ class WwwDomainTest extends TestCore
     protected function tearDown(): void
     {
         // 恢复原始 $_SERVER
+        if ($this->ownsParserContext) {
+            Context::leave();
+            $this->ownsParserContext = false;
+        }
         $_SERVER = $this->originalServer;
         // 清空静态缓存
         Url::$parserSites = [];
@@ -64,10 +71,20 @@ class WwwDomainTest extends TestCore
         $_SERVER['SERVER_PORT'] = (string)$port;
         $_SERVER['HTTPS'] = ($scheme === 'https') ? 'on' : '';
         $_SERVER['SERVER_NAME'] = $host;
+        // The wire snapshot is owned by this fixture: CLI bootstrap injects
+        // /test origin facts that resealVisitorUriFromWire() would prefer.
+        $_SERVER['WELINE_ORIGIN_REQUEST_URI'] = $requestUri;
+        unset($_SERVER['ORIGIN_REQUEST_URI'], $_SERVER['WELINE_FULL_REQUEST_URI'], $_SERVER['WELINE_VISITOR_REQUEST_URI']);
         // 清空可能影响测试的变量
         unset($_SERVER['WELINE_WEBSITE_URL']);
         unset($_SERVER['WELINE_WEBSITE_ID']);
         unset($_SERVER['WELINE_WEBSITE_CODE']);
+
+        // Parser facts are Context authority. Re-enter with the simulated wire
+        // snapshot on every call so repeated simulateServer() stays consistent.
+        Context::enter(Context::fromGlobals());
+        $this->ownsParserContext = true;
+        Url::resetParserRequestCaches();
     }
 
     /**
@@ -120,31 +137,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://example.com';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 www.example.com
+        // www 是不同域名：未显式配置时不得自动合并（用户裁决 2026-12-10）。
         $this->simulateServer('www.example.com', '/test');
         
         $result = Url::parser();
         
-        // 验证应该能够正确匹配网站
         $this->assertIsArray($result);
-        
-        // 关键验证：应该能够匹配到网站配置
-        $this->assertArrayHasKey('website', $result, '应该能够匹配到网站配置');
-        $this->assertNotEmpty($result['website'], '网站配置不应该为空');
-        
-        // 当前 parser 契约：website_url 跟随当前请求 host 变体
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertEquals('http://www.example.com', $websiteUrl, '网站 URL 应该跟随当前请求的 host 变体');
-        
-        // 验证 REQUEST_URI 应该是路径部分
-        $requestUri = $result['server']['REQUEST_URI'] ?? '';
-        $this->assertNotEmpty($requestUri, 'REQUEST_URI 应该不为空');
-        $this->assertStringNotContainsString('www.example.com', $requestUri, 'REQUEST_URI 不应该包含域名');
-        $this->assertStringContainsString('test', $requestUri, 'REQUEST_URI 应该包含路径 test');
-        
-        // 验证网站代码已设置
-        $websiteCode = $result['server']['WELINE_WEBSITE_CODE'] ?? '';
-        $this->assertEquals('test', $websiteCode, '网站代码应该正确设置');
+        $this->assertArrayNotHasKey('website', $result, 'www 未配置时不得匹配 example.com');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
 
     /**
@@ -155,30 +155,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://www.example.com';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 example.com
+        // 非 www 是不同域名：未显式配置时不得自动合并。
         $this->simulateServer('example.com', '/test');
         
         $result = Url::parser();
         
-        // 验证应该能够正确匹配网站
         $this->assertIsArray($result);
-        
-        // 关键验证：应该能够匹配到网站配置
-        $this->assertArrayHasKey('website', $result, '应该能够匹配到网站配置');
-        $this->assertNotEmpty($result['website'], '网站配置不应该为空');
-        
-        // 当前 parser 契约：website_url 跟随当前请求 host 变体
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertEquals('http://example.com', $websiteUrl, '网站 URL 应该跟随当前请求的 host 变体');
-        
-        // 验证 REQUEST_URI 应该是路径部分
-        $requestUri = $result['server']['REQUEST_URI'] ?? '';
-        $this->assertNotEmpty($requestUri, 'REQUEST_URI 应该不为空');
-        $this->assertStringNotContainsString('example.com', $requestUri, 'REQUEST_URI 不应该包含域名');
-        
-        // 验证网站代码已设置
-        $websiteCode = $result['server']['WELINE_WEBSITE_CODE'] ?? '';
-        $this->assertEquals('test', $websiteCode, '网站代码应该正确设置');
+        $this->assertArrayNotHasKey('website', $result, 'example.com 未配置时不得匹配 www.example.com');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
 
     /**
@@ -207,14 +191,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'https://example.com';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 www.example.com (HTTPS)
+        // www 未显式配置 → 不匹配（即使是 HTTPS）。
         $this->simulateServer('www.example.com', '/test', 'https', 443);
         
         $result = Url::parser();
         
         $this->assertIsArray($result);
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertNotEmpty($websiteUrl, 'HTTPS 下应该能够匹配到网站');
+        $this->assertArrayNotHasKey('website', $result, 'HTTPS 下 www 未配置也不得自动合并');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
 
     /**
@@ -225,14 +209,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://example.com:8080';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 www.example.com:8080
+        // www 未显式配置 → 不匹配（端口一致也不行）。
         $this->simulateServer('www.example.com', '/test', 'http', 8080);
         
         $result = Url::parser();
         
         $this->assertIsArray($result);
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertNotEmpty($websiteUrl, '带端口时应该能够匹配到网站');
+        $this->assertArrayNotHasKey('website', $result, 'www 未配置时不得匹配带端口的 example.com');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
 
     /**
@@ -320,56 +304,53 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://example.com:9981';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 www.example.com:9981
+        // www 未显式配置 → 不匹配。
         $this->simulateServer('www.example.com', '/test', 'http', 9981);
         
         $result = Url::parser();
         
-        // 验证应该能够正确匹配网站
         $this->assertIsArray($result);
-        $this->assertArrayHasKey('website', $result, '应该能够匹配到网站配置');
-        
-        // 当前 parser 契约：website_url 跟随当前请求 host 变体
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertEquals('http://www.example.com:9981', $websiteUrl, '网站 URL 应该跟随当前请求的 host 变体（包含端口）');
+        $this->assertArrayNotHasKey('website', $result, 'www 未配置时不得匹配 example.com:9981');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
 
     /**
-     * 测试场景7：对比 www 和非 www 的缓存键生成
+     * 显式配置两个域名 → 归并到同一站点（用户裁决 2026-12-10）。
      */
     public function testCacheKeyGeneration(): void
     {
-        $siteUrl = 'http://example.com';
-        $this->setupWebsiteConfig($siteUrl);
-        
-        // 测试 www 域名的缓存键
+        $site = [
+            'website_id' => 1,
+            'name' => '测试网站',
+            'code' => 'test',
+            'default_currency' => 'CNY',
+            'default_language' => 'zh_Hans_CN',
+            'default_timezone' => 'Asia/Shanghai',
+        ];
+        $this->setupWebsiteConfigs([
+            'http://example.com' => $site + ['url' => 'http://example.com'],
+            'http://www.example.com' => $site + ['url' => 'http://www.example.com'],
+        ]);
+
         $this->simulateServer('www.example.com', '/test');
-        $result1 = Url::parser();
-        $cacheKey1 = $result1['server']['WELINE_WEBSITE_CODE'] ?? $result1['website_url'] ?? '';
-        
-        // 清空缓存
+        $www = Url::parser();
+
         Url::$parserCache = [];
         Url::$parserUrlCache = [];
         Url::$splitUrlCache = [];
         Url::$parserServer = [];
-        
-        // 重新设置网站配置
-        $this->setupWebsiteConfig($siteUrl);
-        
-        // 测试非 www 域名的缓存键
+
         $this->simulateServer('example.com', '/test');
-        $result2 = Url::parser();
-        $cacheKey2 = $result2['server']['WELINE_WEBSITE_CODE'] ?? $result2['website_url'] ?? '';
-        
-        // 如果网站代码相同，缓存键应该相同（或者根据业务需求不同）
-        // 这里主要验证不会因为域名格式不同而导致缓存问题
-        $this->assertNotEmpty($cacheKey1, 'www 域名的缓存键应该不为空');
-        $this->assertNotEmpty($cacheKey2, '非 www 域名的缓存键应该不为空');
-        
-        // 验证网站代码应该相同（因为匹配的是同一个网站配置）
-        $websiteCode1 = $result1['server']['WELINE_WEBSITE_CODE'] ?? '';
-        $websiteCode2 = $result2['server']['WELINE_WEBSITE_CODE'] ?? '';
-        $this->assertEquals($websiteCode1, $websiteCode2, 'www 和非 www 应该使用相同的网站代码');
+        $plain = Url::parser();
+
+        $this->assertArrayHasKey('website', $www, '显式配置的 www 域名应匹配');
+        $this->assertArrayHasKey('website', $plain, '显式配置的非 www 域名应匹配');
+        $this->assertSame('test', $www['server']['WELINE_WEBSITE_CODE'] ?? '');
+        $this->assertSame(
+            $plain['server']['WELINE_WEBSITE_CODE'] ?? '',
+            $www['server']['WELINE_WEBSITE_CODE'] ?? '',
+            '两个显式配置的域名应该归并到同一站点'
+        );
     }
     
     /**
@@ -378,11 +359,14 @@ class WwwDomainTest extends TestCore
      */
     public function testRealDomainExampleCom(): void
     {
-        $siteUrl = 'http://example.com:9981';
+        // 9981 属 9xxx Worker 监听口段，不能当公开站点口；用普通公开口验域名匹配。
+        $siteUrl = 'http://example.com:8080';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 example.com:9981
-        $this->simulateServer('example.com', '/test', 'http', 9981);
+        // 声明 Worker 监听口与站点公开口不同，端口才不会被当监听口剥掉。
+        $_SERVER['WLS_PORT'] = '9555';
+        // 模拟访问 example.com:8080
+        $this->simulateServer('example.com', '/test', 'http', 8080);
         
         $result = Url::parser();
         
@@ -404,11 +388,13 @@ class WwwDomainTest extends TestCore
      */
     public function testRealDomainTestExampleCom(): void
     {
-        $siteUrl = 'http://test.example.com:9981';
+        // 9981 属 9xxx Worker 监听口段，不能当公开站点口。
+        $siteUrl = 'http://test.example.com:8080';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 test.example.com:9981
-        $this->simulateServer('test.example.com', '/test', 'http', 9981);
+        $_SERVER['WLS_PORT'] = '9555';
+        // 模拟访问 test.example.com:8080
+        $this->simulateServer('test.example.com', '/test', 'http', 8080);
         
         $result = Url::parser();
         
@@ -433,22 +419,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://test.example.com:9981';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 www.test.example.com:9981（www 版本应该能匹配到非 www 配置）
+        // www.test.example.com 未显式配置 → 不匹配 test.example.com。
         $this->simulateServer('www.test.example.com', '/test', 'http', 9981);
         
         $result = Url::parser();
         
         $this->assertIsArray($result);
-        $this->assertArrayHasKey('website', $result, 'www.test.example.com 应该能够匹配到 test.example.com 的网站配置');
-        
-        // 当前 parser 契约：website_url 跟随当前请求 host 变体
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertEquals('http://www.test.example.com:9981', $websiteUrl, 'website_url 应该跟随当前 www 请求 host');
-        
-        // 验证 REQUEST_URI 不包含域名
-        $requestUri = $result['server']['REQUEST_URI'] ?? '';
-        $this->assertStringNotContainsString('www.test.example.com', $requestUri, 'REQUEST_URI 不应该包含域名');
-        $this->assertStringNotContainsString('test.example.com', $requestUri, 'REQUEST_URI 不应该包含域名');
+        $this->assertArrayNotHasKey('website', $result, 'www.test.example.com 未配置时不得匹配 test.example.com');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
     
     /**
@@ -460,25 +438,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://test.example.com:9981';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 www.test.example.com:9981
+        // www.test.example.com 未显式配置 → 不匹配。
         $this->simulateServer('www.test.example.com', '/test', 'http', 9981);
         
         $result = Url::parser();
         
         $this->assertIsArray($result);
-        $this->assertArrayHasKey('website', $result, 'www.test.example.com 应该能够匹配到 test.example.com 的网站配置');
-        
-        // 当前 parser 契约：website_url 跟随当前请求 host 变体
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertEquals('http://www.test.example.com:9981', $websiteUrl, '网站 URL 应该跟随当前请求的 host 变体');
-        
-        // 验证网站代码已设置
-        $websiteCode = $result['server']['WELINE_WEBSITE_CODE'] ?? '';
-        $this->assertEquals('test', $websiteCode, '网站代码应该正确设置');
-        
-        // 验证 REQUEST_URI 不包含域名
-        $requestUri = $result['server']['REQUEST_URI'] ?? '';
-        $this->assertStringNotContainsString('www.test.example.com', $requestUri, 'REQUEST_URI 不应该包含域名');
+        $this->assertArrayNotHasKey('website', $result, 'www.test.example.com 未配置时不得匹配 test.example.com');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
     
     /**
@@ -489,25 +456,14 @@ class WwwDomainTest extends TestCore
         $siteUrl = 'http://www.test.example.com:9981';
         $this->setupWebsiteConfig($siteUrl);
         
-        // 模拟访问 test.example.com:9981
+        // test.example.com 未显式配置 → 不匹配 www.test.example.com。
         $this->simulateServer('test.example.com', '/test', 'http', 9981);
         
         $result = Url::parser();
         
         $this->assertIsArray($result);
-        $this->assertArrayHasKey('website', $result, 'test.example.com 应该能够匹配到 www.test.example.com 的网站配置');
-        
-        // 当前 parser 契约：website_url 跟随当前请求 host 变体
-        $websiteUrl = $result['website_url'] ?? '';
-        $this->assertEquals('http://test.example.com:9981', $websiteUrl, '网站 URL 应该跟随当前请求的 host 变体');
-        
-        // 验证网站代码已设置
-        $websiteCode = $result['server']['WELINE_WEBSITE_CODE'] ?? '';
-        $this->assertEquals('test', $websiteCode, '网站代码应该正确设置');
-        
-        // 验证 REQUEST_URI 不包含域名
-        $requestUri = $result['server']['REQUEST_URI'] ?? '';
-        $this->assertStringNotContainsString('test.example.com', $requestUri, 'REQUEST_URI 不应该包含域名');
+        $this->assertArrayNotHasKey('website', $result, 'test.example.com 未配置时不得匹配 www.test.example.com');
+        $this->assertSame('', $result['server']['WELINE_WEBSITE_CODE'] ?? '', '未匹配不得绑定站点');
     }
 
     /**
@@ -515,39 +471,42 @@ class WwwDomainTest extends TestCore
      */
     public function testTemplateTestPagePreviewRoutes(): void
     {
+        // 9981 属 9xxx Worker 监听口段：公开站点口用普通端口，并显式声明 Worker 监听口。
+        $port = 8080;
+        $_SERVER['WLS_PORT'] = '9555';
         $this->setupWebsiteConfigs([
-            'http://127.0.0.1:9981' => [
+            'http://127.0.0.1:' . $port => [
                 'website_id' => 1,
                 'name' => '本地站点',
                 'code' => 'local',
-                'url' => 'http://127.0.0.1:9981',
+                'url' => 'http://127.0.0.1:' . $port,
                 'default_currency' => 'CNY',
                 'default_language' => 'zh_Hans_CN',
                 'default_timezone' => 'Asia/Shanghai',
             ],
-            'http://example.com:9981' => [
+            'http://example.com:' . $port => [
                 'website_id' => 2,
                 'name' => '示例站点',
                 'code' => 'example',
-                'url' => 'http://example.com:9981',
+                'url' => 'http://example.com:' . $port,
                 'default_currency' => 'CNY',
                 'default_language' => 'zh_Hans_CN',
                 'default_timezone' => 'Asia/Shanghai',
             ],
-            'http://test.example.com:9981' => [
+            'http://test.example.com:' . $port => [
                 'website_id' => 3,
                 'name' => '测试站点',
                 'code' => 'test',
-                'url' => 'http://test.example.com:9981',
+                'url' => 'http://test.example.com:' . $port,
                 'default_currency' => 'CNY',
                 'default_language' => 'zh_Hans_CN',
                 'default_timezone' => 'Asia/Shanghai',
             ],
-            'http://www.test.example.com:9981' => [
+            'http://www.test.example.com:' . $port => [
                 'website_id' => 4,
                 'name' => '测试站点 WWW',
                 'code' => 'test_www',
-                'url' => 'http://www.test.example.com:9981',
+                'url' => 'http://www.test.example.com:' . $port,
                 'default_currency' => 'CNY',
                 'default_language' => 'zh_Hans_CN',
                 'default_timezone' => 'Asia/Shanghai',
@@ -557,22 +516,22 @@ class WwwDomainTest extends TestCore
         $testCases = [
             [
                 'host' => '127.0.0.1',
-                'expectedUrl' => 'http://127.0.0.1:9981',
+                'expectedUrl' => 'http://127.0.0.1:' . $port,
                 'expectedCode' => 'local',
             ],
             [
                 'host' => 'example.com',
-                'expectedUrl' => 'http://example.com:9981',
+                'expectedUrl' => 'http://example.com:' . $port,
                 'expectedCode' => 'example',
             ],
             [
                 'host' => 'test.example.com',
-                'expectedUrl' => 'http://test.example.com:9981',
+                'expectedUrl' => 'http://test.example.com:' . $port,
                 'expectedCode' => 'test',
             ],
             [
                 'host' => 'www.test.example.com',
-                'expectedUrl' => 'http://www.test.example.com:9981',
+                'expectedUrl' => 'http://www.test.example.com:' . $port,
                 'expectedCode' => 'test_www',
             ],
         ];
@@ -584,7 +543,7 @@ class WwwDomainTest extends TestCore
             Url::$splitUrlCache = [];
             Url::$parserServer = [];
 
-            $this->simulateServer($case['host'], '/template-test-page?preview=1', 'http', 9981);
+            $this->simulateServer($case['host'], '/template-test-page?preview=1', 'http', $port);
             $result = Url::parser();
 
             $this->assertIsArray($result, sprintf('域名 %s 的解析结果应该是数组', $case['host']));
@@ -605,9 +564,9 @@ class WwwDomainTest extends TestCore
                 sprintf('域名 %s 的 REQUEST_URI 应该收敛为纯路由 path', $case['host'])
             );
             $this->assertEquals(
-                '/template-test-page',
+                '/template-test-page?preview=1',
                 $result['server']['ORIGIN_REQUEST_URI'] ?? '',
-                sprintf('域名 %s 的 ORIGIN_REQUEST_URI 当前也会收敛为纯路由 path', $case['host'])
+                sprintf('域名 %s 的 ORIGIN_REQUEST_URI 保留访客原始 path+query', $case['host'])
             );
             $this->assertEquals(
                 'template-test-page',
@@ -737,6 +696,9 @@ class WwwDomainTest extends TestCore
         ]);
 
         $this->simulateServer('example.com', '/aisite_accept_ok/en_US/about');
+        // Real site data declares its languages; preload uses the injected site
+        // catalogue + known i18n codes, so /en_US/ is detectable after mount.
+        Url::preloadWorkerRoutingMetadata();
         $this->enterParserRequestContext();
         try {
             $result = Url::parser();

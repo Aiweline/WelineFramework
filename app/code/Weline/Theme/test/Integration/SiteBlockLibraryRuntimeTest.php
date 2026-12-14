@@ -108,7 +108,7 @@ final class SiteBlockLibraryRuntimeTest extends ThemeTestCase
         self::assertStringContainsString('实际回答', $faq);
         self::assertStringContainsString('data-faq-search', $faq);
         $empty = $preview->render('Weline_Theme', 'testimonials', ['testimonials' => []]);
-        self::assertStringNotContainsString('sb-quote', $empty);
+        self::assertStringNotContainsString('<blockquote', $empty);
         $quotes = $preview->render('Weline_Theme', 'testimonials', ['testimonials' => json_encode([
             ['author' => '验收引用', 'content' => '已配置内容', 'rating' => 5],
         ])]);

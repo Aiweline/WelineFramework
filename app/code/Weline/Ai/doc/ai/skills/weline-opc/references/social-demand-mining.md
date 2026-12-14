@@ -70,11 +70,12 @@
 ### 1.3 与既有挖词的关系（不替代，是第四路）
 
 ```
-candidates.json 四路来源：
+candidates.json 五路来源：
   路1 autocomplete 扩词（既有 suggest）
   路2 SERP related/PAA（既有 serp-ingest）
   路3 GSC 夹层词（既有 enrich/gsc）
   路4 社媒需求词（本契约 · social-demand-keywords.json → 并入时标 origin=social）
+  路5 站内零付费候选发现（vendored keyword_discover.py：n-gram/可选 autocomplete，只产候选不产搜量）
 ```
 并入规则：社媒词进 candidates 带 `origin: social`、`social_evidence: {quote, source_url}`；
 demand 打分缺的（社区词常无 Trends 数据）按 `data_gap=true` + heat 折算先验（heat≥3 视同 quick-win 候选进二轮 enrich），

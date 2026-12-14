@@ -206,8 +206,10 @@ class CachePool implements CachePoolInterface, RemembererInterface
         }
 
         $token = null;
+        // 单飞锁必须跟着存储键：默认键已带店面维度，不能跨站点共享同一把锁。
+        $flightKey = $this->buildKey($key);
         if ($options->singleFlight) {
-            $token = $this->getSingleFlight()->acquire($key, $options->singleFlightTimeoutMs);
+            $token = $this->getSingleFlight()->acquire($flightKey, $options->singleFlightTimeoutMs);
 
             if ($token === null) {
                 $retry = $this->get($key);
@@ -227,7 +229,7 @@ class CachePool implements CachePoolInterface, RemembererInterface
             $value = $callback();
         } catch (\Throwable $e) {
             if ($token !== null) {
-                $this->getSingleFlight()->release($key, $token);
+                $this->getSingleFlight()->release($flightKey, $token);
             }
             throw $e;
         }
@@ -244,7 +246,7 @@ class CachePool implements CachePoolInterface, RemembererInterface
         }
 
         if ($token !== null) {
-            $this->getSingleFlight()->release($key, $token);
+            $this->getSingleFlight()->release($flightKey, $token);
         }
 
         return $value;
@@ -514,9 +516,15 @@ class CachePool implements CachePoolInterface, RemembererInterface
 
     /**
      * 构建缓存键
+     *
+     * 已安装 Storefront 上下文时默认带店面隔离维度（终裁 2026-12-11）；
+     * 可进程共享的路径必须走显式无维度的 Custom API。
      */
     protected function buildKey(string $key): string
     {
+        if (\Weline\Framework\Cache\StorefrontCacheKeyContext::current() !== null) {
+            $key = KeyBuilder::applyDimensionFlags($key, true, true, true, true);
+        }
         if ($this->environmentScoped) {
             $key = 'env:' . KeyBuilder::environmentHash(['pool' => $this->identity]) . ':' . $key;
         }

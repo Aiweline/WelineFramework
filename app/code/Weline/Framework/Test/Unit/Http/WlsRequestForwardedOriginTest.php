@@ -19,7 +19,20 @@ final class WlsRequestForwardedOriginTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Ambient request/env state from earlier tests must not promote the
+        // scheme of this file's bare transport fixtures.
+        \Weline\Framework\Runtime\RequestContext::cleanup();
+        \Weline\Framework\Env\WelineEnv::getInstance()->reset();
+        if (\Weline\Framework\Context::hasCurrent()) {
+            \Weline\Framework\Context::leave();
+        }
         $this->serverBackup = $_SERVER;
+        foreach ([
+            'HTTPS', 'REQUEST_SCHEME', 'HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_PORT',
+            'HTTP_X_FORWARDED_HOST', 'WLS_EDGE_ADAPTER', 'WLS_PUBLIC_ORIGIN', 'WLS_PORT',
+        ] as $transportKey) {
+            unset($_SERVER[$transportKey], $_ENV[$transportKey]);
+        }
         $this->getBackup = $_GET;
         $this->postBackup = $_POST;
         $this->cookieBackup = $_COOKIE;
@@ -526,6 +539,8 @@ final class WlsRequestForwardedOriginTest extends TestCase
                 'REQUEST_SCHEME' => 'https',
                 'WLS_PORT' => 9555,
                 'WLS_TRUST_FORWARDED_HEADERS' => '1',
+                // Direct local client (no Nginx edge): pure-WLS topology.
+                'WLS_EDGE_ADAPTER' => 'wls',
             ],
         );
 

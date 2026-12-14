@@ -488,7 +488,8 @@ final class SlotBoundaryScanner
         $key = \md5($fragment);
         $tags = $this->tagCache[$key] ?? null;
         if ($tags === null) {
-            return $this->scanTags($fragment, $offset);
+            yield from $this->scanTags($fragment, $offset);
+            return;
         }
 
         // Tag starts are ascending, so binary-search the first offset >= $offset and

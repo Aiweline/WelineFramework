@@ -56,10 +56,10 @@ final class LockedCacheFrontendWorkerStateStoreCooperativeWaitTest extends TestC
             $holder = null;
 
             // 调度器由本测试手动驱动：锁释放后继续 resume，直到事务结束（适配器内部还会再让出几次）。
-            $resumes = 0;
-            while ($fiber->isSuspended() && $resumes < 20) {
+            // 用截止时间而不是固定次数：内部让出次数随重试路径变化，固定 20 次会偶发不够。
+            $deadline = \microtime(true) + 5.0;
+            while ($fiber->isSuspended() && \microtime(true) < $deadline) {
                 $fiber->resume();
-                ++$resumes;
             }
 
             self::assertFalse($fiber->isSuspended(), '锁释放后应拿到锁并完成事务');

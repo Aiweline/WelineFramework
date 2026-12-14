@@ -1,4 +1,14 @@
-﻿"HelpPay 购物车/结账/商品帮我付槽默认注入失败：%{1}","HelpPay failed to seed cart/checkout/product help-pay slots: %{1}"
+﻿分享给朋友（帮选规格）,"Share with friends (help pick options)"
+与帮我付不同：朋友自己结账下单,"Unlike Help Pay: your friend checks out and places the order"
+分享,Share
+帮我付是什么,"What is Help Pay"
+如何请人付款、订单归属与出链方式,"How to ask someone to pay, who owns the order, and how to share links"
+帮我付,"Help Pay"
+帮我付隐私与地址,"Help Pay privacy and address"
+店面不展示收货地址；账单地址说明,"Shipping address is hidden on the storefront; billing address notes"
+代付人如何付款,"How the payer pays"
+打开链接、选物流与支付、不能用优惠,"Open the link, choose shipping and payment; coupons unavailable"
+"HelpPay 购物车/结账/商品帮我付槽默认注入失败：%{1}","HelpPay failed to seed cart/checkout/product help-pay slots: %{1}"
 分享链接无效,"Invalid share link"
 朋友帮你选好了,"A friend picked options for you"
 帮我付链接无效,"Invalid Help Pay link"
@@ -30,7 +40,6 @@
 填写并确认收货地址、勾选已阅读规则后，可复制链接地址或复制二维码图片发给对方。,"After confirming the shipping address and accepting the rules, copy the link or QR image to send."
 不能做什么,"What you cannot do"
 代付人不能使用优惠券/积分，不能修改收货地址，也不能把代付当成自己的购物车。,"The payer cannot use coupons or points, change the shipping address, or treat Help Pay as their own cart."
-帮我付,"Help Pay"
 付款说明,"Payment guide"
 隐私说明,"Privacy notes"
 应付金额,"Amount due"
@@ -144,7 +153,6 @@
 生成代付链接,"Create Help Pay link"
 规则,Rules
 地址,Address
-分享,Share
 付款,Pay
 快捷购买买家,"Express-buy buyer"
 无需配送,"No delivery required"
@@ -154,15 +162,7 @@
 税费（预估）,"Estimated tax"
 标准配送,"Standard shipping"
 加急配送,"Express shipping"
-分享给朋友（帮选规格）,"Share with friends (help pick options)"
-帮我付隐私与地址,"Help Pay privacy and address"
-代付人如何付款,"How the payer pays"
-帮我付是什么,"What is Help Pay"
 "本机测试支付将即时完成并进入成功页（Fake result=Paid）。","Local test payment completes immediately and opens the success page (Fake result=Paid)."
-与帮我付不同：朋友自己结账下单,"Unlike Help Pay: your friend checks out and places the order"
-如何请人付款、订单归属与出链方式,"How to ask someone to pay, who owns the order, and how to share links"
-店面不展示收货地址；账单地址说明,"Shipping address is hidden on the storefront; billing address notes"
-打开链接、选物流与支付、不能用优惠,"Open the link, choose shipping and payment; coupons unavailable"
 商品缺少重量，无法计算国际运费。请完善商品重量或更换商品后再试。,"This product is missing weight, so international shipping cannot be calculated. Add a weight or choose another product."
 请选择支付方式。,"Please choose a payment method."
 正在跳转支付…,"Redirecting to payment…"

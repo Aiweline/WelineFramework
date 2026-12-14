@@ -1,4 +1,5 @@
-﻿"AI 获客查询器不支持操作：%{1}","AI acquisition query provider does not support operation: %{1}"
+﻿新线索已入库,新线索已入库
+"AI 获客查询器不支持操作：%{1}","AI acquisition query provider does not support operation: %{1}"
 "AI 获客服务暂时不可用，请稍后重试。","AI acquisition service is temporarily unavailable. Please try again later."
 线索不存在。,"Lead does not exist."
 线索数据格式不正确。,"Invalid lead data format."
@@ -108,6 +109,8 @@ user-plus,user-plus
 收到,Received
 【%1】合作跟进,"[%1] Partnership follow-up"
 公司名,"Company Name"
+回复：%{1},回复：%{1}
+"请回复上一条客户消息（不报价、不提 MOQ/交期/库存）。客户原文已入会话账本。","请回复上一条客户消息（不报价、不提 MOQ/交期/库存）。客户原文已入会话账本。"
 "运行 ID 无效","Invalid run ID"
 票据为空或格式不正确,"Ticket is empty or malformed"
 票据无效或已过期,"Ticket is invalid or expired"

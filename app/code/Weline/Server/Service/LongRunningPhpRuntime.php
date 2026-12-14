@@ -168,7 +168,8 @@ class LongRunningPhpRuntime
                     $arguments[] = 'opcache.revalidate_freq=0';
                 }
 
-                // Tracing JIT is ON by default (user directive 2026-10-29).
+                // Tracing JIT is OFF by default since 2026-12-12 (was ON per
+                // user directive 2026-10-29 — see history below).
                 // Interaction with file_cache, measured 2026-10-29 (4-way matrix,
                 // fresh cache dir per run):
                 //   jit=on  + file_cache → cached=320 .bin=0     (does NOT write)
@@ -190,17 +191,26 @@ class LongRunningPhpRuntime
                 // 关 JIT 换取 file_cache 生效（本机 A/B：同 URI 全部 200、
                 // .bin=1450、SSR 单请求 0.10–0.62 CPU 秒，而 88MB+JIT 第 2 个页面
                 // 即 segfault）。默认保持 user directive 的 JIT=on 不变。
+                //
+                // 2026-12-12 默认翻转（PM 裁决）：PHP 8.4.27 macOS arm64 上
+                // tracing-JIT × fibers 存在堆腐败崩溃链——落点集中在
+                // zend_fiber_execute → zend_gc_collect_cycles 的 SIGSEGV
+                // （单日 17 份 DiagnosticReports）。此前靠 WLS_OPCACHE_JIT=0
+                // env 止血，但 env 仅首次 spawn 生效：自愈重生/并行会话忘带 env
+                // 即回开 tracing（2026-12-12 凌晨复发实证），止血法天然脆弱。
+                // 翻转后：缺省 jit=off 对齐 Windows 分支先例；WLS_OPCACHE_JIT
+                // 语义反转为「显式开」=1/on/true/yes 才走 tracing（实验用）。
                 $jitOverride = \strtolower(\trim((string)\getenv('WLS_OPCACHE_JIT')));
-                if (\in_array($jitOverride, ['0', 'off', 'false', 'no'], true)) {
-                    $arguments[] = '-d';
-                    $arguments[] = 'opcache.jit=off';
-                    $arguments[] = '-d';
-                    $arguments[] = 'opcache.jit_buffer_size=0';
-                } else {
+                if (\in_array($jitOverride, ['1', 'on', 'true', 'yes'], true)) {
                     $arguments[] = '-d';
                     $arguments[] = 'opcache.jit=tracing';
                     $arguments[] = '-d';
                     $arguments[] = 'opcache.jit_buffer_size=64M';
+                } else {
+                    $arguments[] = '-d';
+                    $arguments[] = 'opcache.jit=off';
+                    $arguments[] = '-d';
+                    $arguments[] = 'opcache.jit_buffer_size=0';
                 }
 
                 return $arguments;

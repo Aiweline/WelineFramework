@@ -1298,6 +1298,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                     <tr>
                                         <th><lang>预览</lang></th>
                                         <th><lang>来源</lang></th>
+                                        <th><lang>语种</lang></th>
                                         <th><lang>排序</lang></th>
                                         <th><lang>操作</lang></th>
                                     </tr>
@@ -1319,6 +1320,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                             data-asset-id="<?= $escape($assetId) ?>"
                                             data-external-url="<?= $escape($externalUrl) ?>"
                                             data-path="<?= $escape($path) ?>"
+                                            data-locale="<?= $escape(\Weline\Product\Service\MediaLocaleSelector::normalize((string)($item['locale'] ?? ''))) ?>"
                                             data-mime-type="<?= $escape($item['mime_type'] ?? '') ?>"
                                             data-provider="<?= $escape($provider) ?>"
                                             data-preview-url="<?= $escape($previewUrl) ?>">
@@ -1338,6 +1340,17 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                                 <small class="w-product-video-source">
                                                     <?= $escape($externalUrl !== '' ? $externalUrl : ($assetId !== '' ? $assetId : $path)) ?>
                                                 </small>
+                                            </td>
+                                            <td>
+                                                <?php $videoLocale = \Weline\Product\Service\MediaLocaleSelector::normalize((string)($item['locale'] ?? '')); ?>
+                                                <select class="w-select" data-product-video-locale aria-label="@lang(视频语种)">
+                                                    <option value=""<?= $videoLocale === '' ? ' selected' : '' ?>><lang>全语种</lang></option>
+                                                    <option value="en_US"<?= $videoLocale === 'en_US' ? ' selected' : '' ?>>en_US</option>
+                                                    <option value="zh_Hans_CN"<?= $videoLocale === 'zh_Hans_CN' ? ' selected' : '' ?>>zh_Hans_CN</option>
+                                                    <?php if ($videoLocale !== '' && $videoLocale !== 'en_US' && $videoLocale !== 'zh_Hans_CN'): ?>
+                                                        <option value="<?= $escape($videoLocale) ?>" selected><?= $escape($videoLocale) ?></option>
+                                                    <?php endif; ?>
+                                                </select>
                                             </td>
                                             <td>
                                                 <input class="w-input" type="number" min="0" step="1"
@@ -1366,6 +1379,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                 <tr>
                                     <th><lang>资源</lang></th>
                                     <th><lang>角色</lang></th>
+                                    <th><lang>语种</lang></th>
                                     <th><lang>排序</lang></th>
                                     <th><lang>操作</lang></th>
                                 </tr>
@@ -1382,6 +1396,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                     ?>
                                         <tr data-product-media-row
                                             data-asset-id="<?= $escape($assetId) ?>"
+                                            data-locale="<?= $escape(\Weline\Product\Service\MediaLocaleSelector::normalize((string)($item['locale'] ?? ''))) ?>"
                                             data-mime-type="<?= $escape($item['mime_type'] ?? '') ?>"
                                             data-asset-visibility="<?= $escape($item['asset_visibility'] ?? '') ?>"
                                             data-preview-url="<?= $escape($previewUrl) ?>">
@@ -1407,6 +1422,17 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                                 <select class="w-select" data-product-media-role aria-label="@lang(媒体角色)">
                                                     <option value="gallery"<?= $mediaRole === 'gallery' ? ' selected' : '' ?>><lang>图集</lang></option>
                                                     <option value="main"<?= $mediaRole === 'main' ? ' selected' : '' ?>><lang>主图</lang></option>
+                                                </select>
+                                            </td>
+                                            <td>
+                                                <?php $mediaLocale = \Weline\Product\Service\MediaLocaleSelector::normalize((string)($item['locale'] ?? '')); ?>
+                                                <select class="w-select" data-product-media-locale aria-label="@lang(媒体语种)">
+                                                    <option value=""<?= $mediaLocale === '' ? ' selected' : '' ?>><lang>全语种</lang></option>
+                                                    <option value="en_US"<?= $mediaLocale === 'en_US' ? ' selected' : '' ?>>en_US</option>
+                                                    <option value="zh_Hans_CN"<?= $mediaLocale === 'zh_Hans_CN' ? ' selected' : '' ?>>zh_Hans_CN</option>
+                                                    <?php if ($mediaLocale !== '' && $mediaLocale !== 'en_US' && $mediaLocale !== 'zh_Hans_CN'): ?>
+                                                        <option value="<?= $escape($mediaLocale) ?>" selected><?= $escape($mediaLocale) ?></option>
+                                                    <?php endif; ?>
                                                 </select>
                                             </td>
                                             <td>
@@ -1444,6 +1470,9 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                 'combination_key' => $combinationKey,
                                 'hidden' => !empty($item['hidden']),
                                 'scope_state' => (string)($item['scope_state'] ?? 'explicit'),
+                                'locale' => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                                    (string)($item['locale'] ?? ''),
+                                ),
                                 'position' => (int)($item['position'] ?? 0),
                             ];
                         }
@@ -1494,6 +1523,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                         <div class="w-product-override-row w-product-media-override-row"
                                              data-product-store-media-row
                                              data-store-id="<?= $escape($storeId) ?>"
+                                             data-locale="<?= $escape(\Weline\Product\Service\MediaLocaleSelector::normalize((string)($item['locale'] ?? ''))) ?>"
                                              data-asset-id="<?= $escape($assetId) ?>">
                                             <span>
                                                 <strong><?= $escape($assetId) ?></strong>

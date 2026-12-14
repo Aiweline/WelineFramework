@@ -351,6 +351,16 @@ class Start extends CommandAbstract
     public function execute(array $args = [], array $data = [])
     {
         $this->traceStartupPhase('(unparsed)', 'execute:enter');
+        // 启动前置：把已落盘的 worker 预热产物发布到内存服务（不构建、不阻塞；失败即跳过）。
+        try {
+            if (\class_exists(\Weline\Framework\Service\Warmup\WarmupTaskRegistry::class)) {
+                \Weline\Framework\Service\Warmup\WarmupTaskRegistry::discover();
+                if (\Weline\Framework\Service\Warmup\WarmupTaskRegistry::all() !== []) {
+                    \Weline\Framework\Service\Warmup\WarmupMemoryPublisher::createDefault()->publishExisting();
+                }
+            }
+        } catch (\Throwable) {
+        }
         $this->nativeServingManifestRebuildRequired = false;
         $this->nativeServingManifestRebuildActiveDomains = [];
 
@@ -8287,6 +8297,20 @@ class Start extends CommandAbstract
 
         $resolvedIps = $this->resolvePublicHostIps($host);
         if ($resolvedIps === []) {
+            // 全新部署必然先于 DNS 切换：域名尚未生效时解析为空，若运维已在
+            // wls.host_guard.cdn_proxied_hosts 显式登记该域名（与「解析全部
+            // 命中 Cloudflare 边缘」的既有跳过通道同一契约），登记即源站归属
+            // 声明，放行启动；未登记仍 fail-closed。
+            if ($this->isExplicitlyCdnProxiedHost($host)) {
+                return [
+                    'success' => true,
+                    'skipped' => true,
+                    'proxied' => true,
+                    'resolved_ips' => [],
+                    'server_ips' => [],
+                    'message' => __('真实 Host %{1} 已在 wls.host_guard.cdn_proxied_hosts 显式登记，当前尚无 A/AAAA 解析（全新部署先于 DNS 切换），跳过源站 IP 校验。', [$host]),
+                ];
+            }
             return [
                 'success' => false,
                 'resolved_ips' => [],

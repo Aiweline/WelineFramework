@@ -14,6 +14,11 @@
 | 写博客/文案 | capabilities/content/<对应>/SKILL.md · **proof-kb.md**（强制拉事实卡）· **social-demand-mining.md §3-4**（素材取证+布局饱和合同） | seo doctor 系列 |
 | 社媒发布/排期 | workflows/site-daily-social.yaml · ego-browser-hard-rules.md | seo/* |
 | 挖词/SEO 审计 | state/orchestration.md §1 · capabilities/seo/<对应>/SKILL.md | content/* |
+| SEO 机器取证（脚本层） | capabilities/seo/_vendor/claude-seo/scripts/ 对应脚本 `--help`（page_checks/transport_check/sitemap_discovery/content_quality/drift_*） | 一次读全部脚本 |
+| 结构化数据/富结果 | capabilities/seo/schema-doctor/SKILL.md · references/deprecated-types-2024-2026.md | 其余 |
+| SEO 回归/上线对比 | capabilities/seo/drift-watcher/SKILL.md · references/comparison-rules.md | 其余 |
+| 排产/文章布局/brief | capabilities/seo/content-planner/SKILL.md · references/page-type-templates.md · keyword-miner/references/output-contract.md | 其余 |
+| agent 可读性/llms.txt/WebMCP | capabilities/seo/agentic-doctor/SKILL.md | 上游 seo-agentic/references 全量 |
 | 社媒需求词/词库对比/gap 选题 | **social-demand-mining.md**（三合一合同全文）· sop-four-phase.md §3 · capabilities/seo/keyword-miner/SKILL.md §0.5 | 其余 |
 | 竞品/调研/市场分析 | **deep-research.md**（数据驱动标准·先读）· capabilities/research/<对应>/SKILL.md · evidence-real-web.md | 其余 |
 | 定价/变现/决策 | decision-money.md · capabilities/decision/<对应>/SKILL.md · **红队触发时 + red-team/SKILL.md** | seo/* |

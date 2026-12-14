@@ -252,7 +252,12 @@ NGINX;
             . DIRECTORY_SEPARATOR . 'live'
         ) . '/$wls_fpc_html_host/pg/$wls_fpc_page_gen"';
         $maintenanceEdgeDiskBypassSnippet = $this->buildMaintenanceEdgeDiskBypassSnippet();
-        $fpcHtmlDiskHitHeaders = $this->buildFpcHtmlDiskHitHeaderBlock();
+        // location / 是 band 编译器未覆盖路径（含无注解首页）的 fallback 带：
+        // 不再写死 300s——分组同步后兜底 3600（宽于旧 300、窄于 stable 86400）。
+        $fpcHtmlDiskTtlBandCompiler = new FpcHtmlDiskTtlBandCompiler();
+        $fpcHtmlDiskHitHeaders = $this->buildFpcHtmlDiskHitHeaderBlock(
+            $fpcHtmlDiskTtlBandCompiler->fallbackTtlSeconds()
+        );
         try {
             (new FpcPierceNginxMapWriter($this->paths))->publish();
         } catch (\Throwable) {
@@ -473,6 +478,13 @@ NGINX;
         if ($http3Configured) {
             $locationProtocolHeaders .= "\n            add_header Alt-Svc \$wls_alt_svc always;";
         }
+        // per-band 正则 location 必须在 protocol headers 定稿后编译（内嵌其文本）；
+        // 编译器异常/无 band 时为空串，全部请求落 location / 的 fallback 带。
+        $fpcTtlBandLocations = $this->buildFpcHtmlDiskTtlBandLocations(
+            $quotedFpcHtmlRoot,
+            $maintenanceEdgeDiskBypassSnippet,
+            $locationProtocolHeaders,
+        );
 
         $httpsPortSuffix = (int)$ports['https'] === 443 ? '' : ':' . (int)$ports['https'];
         $httpRedirectLocation = $ssl !== null
@@ -803,7 +815,7 @@ http {
         include {$quotedSitemapEdgeLocations};
 {$mediaDiskLocationBlock}
 {$staticCacheLocationBlock}
-        # FPC URL tree: generated/html/live/{Host}/…/index.html.br. Miss / bypass / no-br → @wls_html_origin.
+{$fpcTtlBandLocations}        # FPC URL tree: generated/html/live/{Host}/…/index.html.br. Miss / bypass / no-br → @wls_html_origin.
         # Non-HTML (/api/, /bin/query, area prefixes) already proxy above — never try_files.
         # Non-empty query / pierce / no-br / http → origin. One if only (no scheme if here).
         location / {
@@ -1405,8 +1417,19 @@ NGINX;
                 . DIRECTORY_SEPARATOR . 'live'
             ) . '/$wls_fpc_html_host/pg/$wls_fpc_page_gen"';
             $maintenanceEdgeDiskBypassSnippet = $this->buildMaintenanceEdgeDiskBypassSnippet();
-            $fpcHtmlDiskHitHeaders = $this->buildFpcHtmlDiskHitHeaderBlock();
+            // distinct-cert 主机同样分组同步：location / = fallback 带 3600，正则带先于它命中。
+            // 注意 distinct 块本就不发 protocol headers（与 location / 原文保持一致）。
+            $fpcHtmlDiskTtlBandCompilerDistinct = new FpcHtmlDiskTtlBandCompiler();
+            $fpcHtmlDiskHitHeaders = $this->buildFpcHtmlDiskHitHeaderBlock(
+                $fpcHtmlDiskTtlBandCompilerDistinct->fallbackTtlSeconds()
+            );
             $originName = $this->nginxSafeNamedLocationSuffix($host);
+            $fpcTtlBandLocationsDistinct = $this->buildFpcHtmlDiskTtlBandLocations(
+                $quotedFpcHtmlRoot,
+                $maintenanceEdgeDiskBypassSnippet,
+                '',
+                '@wls_html_origin_distinct_' . $originName,
+            );
             $nonHtmlOriginLocationBlock = $this->buildNonHtmlOriginProxyLocations(
                 '',
                 $edgeLimitLocation,
@@ -1445,7 +1468,7 @@ NGINX;
             proxy_set_header X-Forwarded-Proto \$wls_public_scheme;
         }
 {$nonHtmlOriginLocationBlock}
-        location / {
+{$fpcTtlBandLocationsDistinct}        location / {
             error_page 418 = @wls_html_origin_distinct_{$originName};
 {$maintenanceEdgeDiskBypassSnippet}            if (\$wls_fpc_html_disk_try = 0) {
                 return 418;
@@ -2244,21 +2267,34 @@ NGINX;
      * show mojibake. Same trap as static $uri.br locations. gzip_vary off also
      * prevents a second Vary: Accept-Encoding beside Vary "Accept-Encoding, Cookie".
      */
-    private function buildFpcHtmlDiskHitHeaderBlock(): string
+    private function buildFpcHtmlDiskHitHeaderBlock(?int $edgeTtlOverride = null): string
     {
-        $edgeTtl = self::FPC_HTML_DISK_CDN_MAX_AGE_DEFAULT;
-        try {
-            $configuredEdgeTtl = Env::get(
-                'wls.performance.fpc_edge_max_age_seconds',
-                self::FPC_HTML_DISK_CDN_MAX_AGE_DEFAULT,
-            );
-            if (\is_numeric($configuredEdgeTtl)) {
-                $edgeTtl = (int)$configuredEdgeTtl;
+        if ($edgeTtlOverride !== null) {
+            // band 语义：显式配置 fpc_edge_max_age_seconds 作为上限封顶（旧语义保留），
+            // 未配置则边缘 TTL 与 band 精确同步（D-FW-EDGE-TTL 分组同步的核心意图）。
+            $edgeTtl = max(0, min($edgeTtlOverride, self::FPC_HTML_DISK_CDN_MAX_AGE_LIMIT));
+            try {
+                $configuredEdgeTtl = Env::get('wls.performance.fpc_edge_max_age_seconds', null);
+                if (\is_numeric($configuredEdgeTtl)) {
+                    $edgeTtl = max(0, min($edgeTtl, (int)$configuredEdgeTtl));
+                }
+            } catch (\Throwable) {
             }
-        } catch (\Throwable) {
+        } else {
             $edgeTtl = self::FPC_HTML_DISK_CDN_MAX_AGE_DEFAULT;
+            try {
+                $configuredEdgeTtl = Env::get(
+                    'wls.performance.fpc_edge_max_age_seconds',
+                    self::FPC_HTML_DISK_CDN_MAX_AGE_DEFAULT,
+                );
+                if (\is_numeric($configuredEdgeTtl)) {
+                    $edgeTtl = (int)$configuredEdgeTtl;
+                }
+            } catch (\Throwable) {
+                $edgeTtl = self::FPC_HTML_DISK_CDN_MAX_AGE_DEFAULT;
+            }
+            $edgeTtl = max(0, min($edgeTtl, self::FPC_HTML_DISK_CDN_MAX_AGE_LIMIT));
         }
-        $edgeTtl = max(0, min($edgeTtl, self::FPC_HTML_DISK_CDN_MAX_AGE_LIMIT));
 
         $browserTtl = self::FPC_HTML_DISK_BROWSER_MAX_AGE_DEFAULT;
         try {
@@ -2286,8 +2322,66 @@ NGINX;
             add_header X-Weline-Cache-Status hit always;
             add_header X-Weline-FPC HIT always;
             add_header X-Weline-FPC-Source html-disk always;
+            add_header X-Fpc-Edge nginx always;
 
 NGINX;
+    }
+
+    /**
+     * per-band html-disk 正则 location 组（D-FW-EDGE-TTL 分组同步，2026-12-10）。
+     *
+     * 从 generated/framework/controller_extra.php 编译 @Extra type=fpc 的公开路径：
+     * short 带（policy≤3600）边缘 TTL=policy 精确同步；stable 带（>3600）= stableCap。
+     * 每个正则 location 复制 location / 的 try_files 管线，仅边缘 TTL 字面量不同。
+     * 未命中任何正则 → 落 location / 的 fallback 带（3600）。
+     *
+     * 正则 location 在 nginx 先于前缀 location 评估且先匹配先生效，故本组必须
+     * 排在 location / 之前；与静态扩展名 location（.css/.xml 等前缀匹配）的
+     * 交叉由编译器排除带扩展名 pattern 规避（RSS 不进 HTML band）。
+     */
+    private function buildFpcHtmlDiskTtlBandLocations(
+        string $quotedFpcHtmlRoot,
+        string $maintenanceEdgeDiskBypassSnippet,
+        string $locationProtocolHeaders,
+        string $originLocation = '@wls_html_origin'
+    ): string {
+        try {
+            $compiler = new FpcHtmlDiskTtlBandCompiler();
+            $bands = $compiler->compileBands();
+        } catch (\Throwable) {
+            return '';
+        }
+        if ($bands === []) {
+            return '';
+        }
+
+        $out = '';
+        foreach ($bands as $index => $band) {
+            $ttl = (int)$band['ttl'];
+            $regex = (string)$band['regex'];
+            if ($ttl <= 0 || $regex === '') {
+                continue;
+            }
+            $headers = $this->buildFpcHtmlDiskHitHeaderBlock($ttl);
+            $comment = (string)($band['comment'] ?? '');
+            $out .= <<<NGINX
+        # html-disk TTL band #{$index}: {$comment}
+        location ~ "{$regex}" {
+            error_page 418 = {$originLocation};
+{$maintenanceEdgeDiskBypassSnippet}            if (\$wls_fpc_html_disk_try = 0) {
+                return 418;
+            }
+            root {$quotedFpcHtmlRoot};
+            try_files \$uri/index.html.br =418;
+            default_type text/html;
+            charset utf-8;
+{$headers}{$locationProtocolHeaders}
+        }
+
+NGINX;
+        }
+
+        return $out;
     }
 
     /**

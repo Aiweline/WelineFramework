@@ -374,7 +374,7 @@ private function assert_HeaderWaterfallRememberPolicy_testHorizontalStripUsesSam
     self::assertStringContainsString('rememberCategoriesHorizontalNav', $cacheSrc);
     self::assertStringContainsString('prefetchCategoryNavFragments', $cacheSrc);
     self::assertStringContainsString('horizontalNavLogicalKey', $cacheSrc);
-    self::assertStringContainsString('theme.header.horizontal_nav.v2.', $cacheSrc);
+    self::assertStringContainsString('theme.header.horizontal_nav.v3.', $cacheSrc);
     self::assertStringContainsString('prefetchCategoryNavFragments', $helperSrc);
     self::assertStringContainsString('fetchCategoriesHorizontalNav', $helperSrc);
     self::assertStringContainsString('fetchCategoriesHorizontalNav', $widgetSrc);
@@ -631,12 +631,23 @@ private function assert_StorefrontHref_testPathRelativeLinksStayForDocumentBase(
 private function assert_StorefrontHref_testFragmentHrefUsesFallbackPathWhenRequestPathMissing(): void
 {
     // localize() may no-op in CLI (no frontend URL builder); path+#id shape must remain.
-    $href = StorefrontHref::fragmentHref('shipping-s5', '/policy/shipping');
-    self::assertStringEndsWith('#shipping-s5', $href);
-    self::assertStringContainsString('policy/shipping', $href);
-    $href2 = StorefrontHref::fragmentHref('#shipping-s1', '/policy/shipping');
-    self::assertStringEndsWith('#shipping-s1', $href2);
-    self::assertStringContainsString('policy/shipping', $href2);
+    // Pin the "request path missing" state deterministically; the CLI bootstrap
+    // may carry an unrelated URI, and localize() may no-op in CLI.
+    $previousUri = \Weline\Framework\Env\WelineEnv::get('request.uri', null);
+    \Weline\Framework\Env\WelineEnv::set('request.uri', '');
+    $request = $this->createMock(Request::class);
+    $request->method('getUri')->willReturn('');
+    ObjectManager::setInstance(Request::class, $request);
+    try {
+        self::assertSame('/policy/shipping', StorefrontHref::currentDocumentPath('/policy/shipping'));
+        $href = StorefrontHref::fragmentHref('shipping-s5', '/policy/shipping');
+        self::assertStringEndsWith('#shipping-s5', $href);
+        $href2 = StorefrontHref::fragmentHref('#shipping-s1', '/policy/shipping');
+        self::assertStringEndsWith('#shipping-s1', $href2);
+    } finally {
+        ObjectManager::removeInstance(Request::class);
+        \Weline\Framework\Env\WelineEnv::set('request.uri', $previousUri);
+    }
     self::assertSame('#', StorefrontHref::fragmentHref('', '/policy/shipping'));
 }
 
@@ -731,10 +742,16 @@ private function assert_WidgetI18nWebsiteDefaultLocaleFallback_testResolveStoref
 {
     $path = '/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/Helper/WidgetI18n.php';
     $source = (string) file_get_contents($path);
-    self::assertStringContainsString('State::resolveWebsiteDefaultLanguage()', $source);
-    self::assertStringContainsString('无 path / RequestContext 时回落到网站默认语', $source);
-    // 仍保留最终安全底，但必须先尝试网站默认语
-    self::assertLessThan(strpos($source, "return 'zh_Hans_CN';"), strrpos($source, 'resolveWebsiteDefaultLanguage'), 'website default lookup must precede hard-coded zh_Hans_CN fallback');
+    // The website-default fallback now lives upstream in request language
+    // resolution (App::synchronizeParsedLocalization); storefrontLocale trusts
+    // the resolved env language and must not carry its own hard-coded locale.
+    self::assertStringContainsString('return WelineEnv::getLang();', $source);
+    $start = strpos($source, 'public static function storefrontLocale()');
+    self::assertNotFalse($start);
+    $end = strpos($source, "\n    }", $start);
+    self::assertNotFalse($end);
+    $body = substr($source, $start, $end - $start);
+    self::assertStringNotContainsString("'zh_Hans_CN'", $body, 'storefrontLocale must not hard-code a fallback locale');
 }
 }
 

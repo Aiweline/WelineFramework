@@ -2745,11 +2745,13 @@ private function assert_HanfuTrustBadgesLocaleUrl_testOverlayResolvesLinksThroug
 {
     $src = (string) file_get_contents($this->overlayPath_HanfuTrustBadgesLocaleUrl());
     self::assertStringContainsString('FooterDefaultLinksHelper::splitUrlForTaglib', $src);
-    self::assertStringContainsString('Url::class', $src);
+    // Overlay resolves through the design View URL helper (V::url / V::storefrontPath),
+    // which carries the active locale prefix; a raw site-root href would not.
+    self::assertStringContainsString('V::url(', $src);
     self::assertStringContainsString('$resolveBadgeHref', $src);
-    self::assertStringContainsString("'/guide/shipping'", $src);
-    self::assertStringContainsString("'/guide/returns'", $src);
-    self::assertStringContainsString("'/guide/payment'", $src);
+    self::assertStringContainsString("'guide/shipping'", $src);
+    self::assertStringContainsString("'guide/returns'", $src);
+    self::assertStringContainsString("'guide/payment'", $src);
     // Final href must use resolved $badgeHref — raw $esc($badgeLink) bypasses locale prefix.
     self::assertStringContainsString('href="\' . $badgeHref . \'"', $src);
     self::assertStringNotContainsString('$esc($badgeLink)', $src);
@@ -3198,7 +3200,10 @@ private function assert_LayoutCriticalCss_testBodyEndDeclaresThemeChromeModules(
 {
     // Commerce-style: Theme chrome JS is idle-loaded from footer storefront-tail, not body-end.
     $tail = (string) file_get_contents(BP . 'app/code/Weline/Theme/view/theme/frontend/widgets/footer/theme-storefront-tail/default.phtml');
-    self::assertStringContainsString('data-weline-load="themePrepaint,welineUi"', $tail);
+    self::assertStringContainsString('data-weline-load="themePrepaint"', $tail);
+    // welineUi is loaded on demand by components that use it; idle-loading the
+    // interactive library on a hidden marker delayed TTI (documented in the tail).
+    self::assertStringNotContainsString('data-weline-load="themePrepaint,welineUi"', $tail);
     $modules = (string) file_get_contents(BP . 'app/code/Weline/Theme/view/statics/frontend/weline.modules.js');
     self::assertStringContainsString('themePrepaint:', $modules);
     self::assertStringContainsString('welineUi:', $modules);
@@ -3482,7 +3487,7 @@ private function assert_MiniCartShopifyDrawer_testMiniCartIconUsesShopifyStyleDr
     self::assertStringContainsString('id="mini-cart-drawer"', $source);
     self::assertStringContainsString('data-mini-cart-drawer', $source);
     self::assertStringContainsString('data-mini-cart-overlay', $source);
-    self::assertStringContainsString('data-mini-cart-trigger', $source);
+    self::assertStringContainsString('data-weline-load="miniCartIcon', $source);
     self::assertStringContainsString('data-editor-interactive', $source);
     self::assertStringContainsString('data-demo-chrome', $source);
     self::assertStringContainsString('mini-cart-drawer__btn--primary', $source);
@@ -3678,17 +3683,11 @@ private function assert_MiniCartShopifyDrawer_testMiniCartIconModuleStampMatches
     self::assertFileExists($frontendModules);
     $themeSrc = (string) file_get_contents($themeModules);
     $frontendSrc = (string) file_get_contents($frontendModules);
-    $extract = static function (string $src): string {
-        if (!preg_match('/mini-cart-icon\.js\?v=([^\s"\']+)/', $src, $m)) {
-            return '';
-        }
-        return (string) $m[1];
-    };
-    $themeStamp = $extract($themeSrc);
-    $frontendStamp = $extract($frontendSrc);
-    self::assertNotSame('', $themeStamp, 'Theme weline.modules.js must bust mini-cart-icon.js');
-    self::assertNotSame('', $frontendStamp, 'Frontend weline.modules.js must bust mini-cart-icon.js');
-    self::assertSame($themeStamp, $frontendStamp, 'Theme and Frontend mini-cart-icon ?v= stamps must match');
+    // Bust is content-addressed now (no ?v= stamp); both bags must still agree on the module.
+    self::assertStringContainsString('miniCartIcon', $themeSrc);
+    self::assertStringContainsString('miniCartIcon', $frontendSrc);
+    self::assertStringContainsString('Weline_Theme::js/widgets/mini-cart-icon.js', $themeSrc);
+    self::assertStringContainsString('Weline_Theme::js/widgets/mini-cart-icon.js', $frontendSrc);
 }
 
 /**
@@ -7502,6 +7501,12 @@ private function assert_ThemePathResolverRequestMemo_testSecondResolveHitsPolicy
     $theme->setData(WelineTheme::schema_fields_ID, 42);
     $theme->setData(WelineTheme::schema_fields_PATH, sys_get_temp_dir() . DS . 'weline-theme-path-policy' . DS);
     $modulePath = APP_CODE_PATH . 'Weline' . DS . 'Theme' . DS . 'view' . DS . 'theme' . DS . 'frontend' . DS . 'partials' . DS . 'header' . DS . 'default.phtml';
+    // Shared L2 may hold this key from an earlier contract/run; the memo contract
+    // needs a cold first resolve, so drop the entry before measuring.
+    $hotCache->forgetPolicy(
+        StorefrontThemeCacheCoordinator::themePathResolvePolicy(),
+        '42|' . str_replace(['/', '\\'], DS, $modulePath)
+    );
     $first = $resolver->resolveThemeFile($modulePath, $theme);
     $second = $resolver->resolveThemeFile($modulePath, $theme);
     self::assertSame($first, $second);
@@ -8087,9 +8092,9 @@ private function assert_ThemeSurfaceTextRoles_testHeaderSearchFormRebindsPaperIn
     self::assertStringContainsString('[data-surface="inverse"] .w-scope-switcher__panel :is(p, li, small, span, a, div)', $themeCss);
     self::assertStringContainsString('[data-surface="inverse"] .w-dialog[data-language-request-modal] :is(p, li, small, span, label, h2)', $themeCss);
     $chrome = $this->read_ThemeSurfaceTextRoles('app/code/Weline/Theme/view/statics/css/widgets/header-chrome.css');
-    self::assertStringContainsString('--weline-chrome-body-text: var(--weline-theme-color-text)', $chrome);
+    self::assertStringContainsString('--weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text))', $chrome);
     self::assertStringContainsString('--_paper-text: var(--amz-drawer-text, #0f1111)', $chrome);
-    self::assertStringContainsString('--weline-chrome-text-primary: var(--_paper-text)', $chrome);
+    self::assertMatchesRegularExpression('/--weline-chrome-text-primary:\s*var\(--_paper-text/', $chrome);
     self::assertStringContainsString('-webkit-text-fill-color: var(--_paper-text', $chrome);
     // Phone must keep type selector (All / Products / Blog); nest flyouts, do not hide.
     self::assertStringContainsString('Keep type selector on phone', $chrome);
@@ -8113,7 +8118,7 @@ private function assert_ThemeSurfaceTextRoles_testHeaderSearchFormRebindsPaperIn
     self::assertStringContainsString('.w-language-switcher__menu', $foundation);
     self::assertStringContainsString('.w-dialog[data-language-request-modal]', $foundation);
     self::assertStringContainsString('--_paper-text: var(--amz-drawer-text, #0f1111)', $foundation);
-    self::assertStringContainsString('--weline-theme-text-subtle: var(--_paper-muted)', $foundation);
+    self::assertMatchesRegularExpression('/--weline-theme-text-subtle:\s*var\(--_paper-muted/', $foundation);
     self::assertStringContainsString('-webkit-text-fill-color: var(--weline-theme-text)', $foundation);
     self::assertStringContainsString('.w-input:-webkit-autofill', $foundation);
     self::assertStringContainsString('.w-menu.search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch', $foundation);

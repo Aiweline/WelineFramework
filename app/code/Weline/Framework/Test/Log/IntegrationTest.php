@@ -150,6 +150,11 @@ class IntegrationTest extends TestCase
         }
         
         $exception = new \RuntimeException('Test exception', 500);
+        // Cross-process flood control: a recent identical exception from any
+        // earlier test/run suppresses this write. The test owns its throttle slot.
+        \Weline\Framework\Exception\ExceptionLogThrottle::resetForTests(
+            \Weline\Framework\Exception\ExceptionFingerprint::generateFloodKey($exception),
+        );
         w_log_exception($exception, 'Exception test', 'exception_test');
         
         LoggerFactory::flushAll();

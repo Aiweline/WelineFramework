@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Weline\Theme\Test\Unit\Service\Scoped;
 
 use PHPUnit\Framework\TestCase;
-use Weline\Framework\Runtime\ScopeIdentity;
-use Weline\SystemConfig\Api\Scope\ScopeContext;
+use Weline\Theme\Api\Scoped\ThemeContentScope;
 use Weline\Theme\Api\Scoped\ThemeEditorContext;
 use Weline\Theme\Api\Scoped\ThemePatchCommand;
 use Weline\Theme\Service\Scoped\ThemeLayoutPayloadDiffer;
@@ -19,12 +18,7 @@ final class ThemeResourcePayloadDifferTest extends TestCase
     {
         $uid = str_repeat('1', 32);
         $context = new ThemeEditorContext(
-            scope: new ScopeContext(
-                identity: ScopeIdentity::global(),
-                storageScope: 'default.default.default',
-                storeMode: ScopeIdentity::MODE_NORMAL,
-                fallbackStorageScopes: ['default.default.default'],
-            ),
+            scope: new ThemeContentScope('websites', 'default.default.default', 'normal', '', 'en_US'),
             area: 'frontend',
             resourceType: ThemeEditorContext::RESOURCE_I18N,
             themeId: 1,
@@ -45,12 +39,7 @@ final class ThemeResourcePayloadDifferTest extends TestCase
     public function testMapKeysUseLosslessJsonPointerEscaping(): void
     {
         $context = new ThemeEditorContext(
-            scope: new ScopeContext(
-                identity: ScopeIdentity::global(),
-                storageScope: 'default.default.default',
-                storeMode: ScopeIdentity::MODE_NORMAL,
-                fallbackStorageScopes: ['default.default.default'],
-            ),
+            scope: new ThemeContentScope('websites', 'default.default.default', 'normal', '', 'en_US'),
             area: 'frontend',
             resourceType: ThemeEditorContext::RESOURCE_META,
             themeId: 1,
@@ -75,12 +64,7 @@ final class ThemeResourcePayloadDifferTest extends TestCase
     {
         $uid = '0123456789abcdef0123456789abcdef';
         $context = new ThemeEditorContext(
-            scope: new ScopeContext(
-                identity: ScopeIdentity::global(),
-                storageScope: 'default.default.default',
-                storeMode: ScopeIdentity::MODE_NORMAL,
-                fallbackStorageScopes: ['default.default.default'],
-            ),
+            scope: new ThemeContentScope('websites', 'default.default.default', 'normal', '', 'en_US'),
             area: 'frontend',
             resourceType: ThemeEditorContext::RESOURCE_LAYOUT,
             themeId: 1,

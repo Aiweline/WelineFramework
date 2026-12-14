@@ -18,7 +18,7 @@ final class SharedSessionPrewarmOptionsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->previousRuntimeConfig = (new \ReflectionProperty(Env::class, 'runtimeConfig'))->getValue(Env::getInstance());
+        $this->previousRuntimeConfig = (new \ReflectionProperty(\Weline\Framework\App\Env\ConfigStore::class, 'runtime'))->getValue((new \ReflectionProperty(Env::class, 'configStore'))->getValue());
         $this->previousPools = (new \ReflectionProperty(ConnectionPoolManager::class, 'instances'))->getValue();
         Env::getInstance()->applyRuntimeConfig(['wls' => [
             'session' => ['connect_timeout' => 0.5, 'timeout' => 1.0, 'acquire_timeout' => 0.1],
@@ -29,7 +29,7 @@ final class SharedSessionPrewarmOptionsTest extends TestCase
     protected function tearDown(): void
     {
         (new \ReflectionProperty(ConnectionPoolManager::class, 'instances'))->setValue(null, $this->previousPools);
-        (new \ReflectionProperty(Env::class, 'runtimeConfig'))->setValue(Env::getInstance(), $this->previousRuntimeConfig);
+        (new \ReflectionProperty(\Weline\Framework\App\Env\ConfigStore::class, 'runtime'))->setValue((new \ReflectionProperty(Env::class, 'configStore'))->getValue(), $this->previousRuntimeConfig);
         (new \ReflectionMethod(Env::class, 'rebuildEffectiveConfig'))->invoke(Env::getInstance());
     }
 

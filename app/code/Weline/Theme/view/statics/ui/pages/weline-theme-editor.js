@@ -17816,7 +17816,7 @@
         });
 
         try {
-            const result = await apiJson(config.apiBase + '/update-sort', {
+            const result = await apiJson(themeEditorActionUrl('update-sort'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'

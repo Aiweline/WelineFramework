@@ -117,9 +117,12 @@ final class StaticFlatUrlContractTest extends TestCase
     {
         StaticBuildId::setFlatUrlsOverride(false);
         try {
+            // Module statics (/static/{Module}/…) are never prefixed: they really
+            // live under pub/static/{Module}/, a build segment would 404. The
+            // legacy generation segment applies to the design-theme namespace.
             self::assertSame(
-                '/static/' . self::ID . '/Weline/Frontend/js/a.js',
-                StaticBuildId::versionedPath('/static/Weline/Frontend/js/a.js', self::ID),
+                '/static/' . self::ID . '/Weline/hanfu/frontend/assets/js/a.js',
+                StaticBuildId::versionedPath('/static/Weline/hanfu/frontend/assets/js/a.js', self::ID),
             );
         } finally {
             StaticBuildId::setFlatUrlsOverride(true);

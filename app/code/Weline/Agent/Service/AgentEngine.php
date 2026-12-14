@@ -64,6 +64,10 @@ class AgentEngine
      */
     private ?array $skillCodeFuzzyMap = null;
 
+    /** 审批熔断（回合级，2026-12-11）：本回合第一次审批未获响应后，后续审批门工具
+     *  不再重复死等 120 秒。null|timeout|denied|error；每回合开始重置。 */
+    private ?string $approvalStall = null;
+
     public function __construct(
         private readonly AiService $aiService,
         private readonly ChatSessionManager $sessionManager,
@@ -92,6 +96,8 @@ class AgentEngine
         array $turnOpts = []
     ): AgentResult {
         $lockToken = '';
+        // 审批熔断按回合重置：跨工具批次延续（3316 的超时分布在同一回合的多次迭代里）
+        $this->approvalStall = null;
         try {
             if ($session === null) {
                 $session = $this->sessionManager->createSession($role);
@@ -1842,6 +1848,10 @@ class AgentEngine
             'project_id' => (int)$session->getData(AgentChatSession::schema_fields_PROJECT_ID),
         ];
 
+        // 审批熔断（2026-12-11，sess3316 实证 3 连审批超时 ×120s 烧迭代预算）：
+        // 同一回合第一次审批未获响应（超时/拒绝/通道异常）后，后续需要审批的工具
+        // 不再重复死等 120 秒，直接沿用该终局决定并给教学文案。
+        // 状态在 $this->approvalStall（回合级属性）：execute() 开始重置，跨工具批次延续。
         foreach ($toolCalls as $toolCall) {
             $skillCode = $toolCall['name'] ?? $toolCall['function']['name'] ?? '';
             $arguments = $toolCall['arguments'] ?? $toolCall['function']['arguments'] ?? [];
@@ -1987,7 +1997,11 @@ class AgentEngine
                     $interactive = $channel === AgentChatSession::CHANNEL_WEB && empty($turnOpts['unattended']);
 
                     if ($interactive) {
-                        $decision = $this->requestPermissionApproval((string)$skillCode, $arguments, $missingGrants, $session, $turnOpts);
+                        // 审批熔断：本回合已有审批未获响应 → 不再重复死等，沿用终局决定
+                        $decision = $this->approvalStall ?? $this->requestPermissionApproval((string)$skillCode, $arguments, $missingGrants, $session, $turnOpts);
+                        if ($this->approvalStall === null && !in_array($decision, ['approved', 'always'], true)) {
+                            $this->approvalStall = in_array($decision, ['timeout', 'denied'], true) ? $decision : 'error';
+                        }
                         if (in_array($decision, ['approved', 'always'], true)) {
                             // approved=授权一次（本次直放不留痕）；always=授权串已由
                             // tool-approval 端点写会话 config，后续调用经 extraGrants
@@ -2039,7 +2053,12 @@ class AgentEngine
                 // 工具级审批：requires_confirmation/is_dangerous 技能需人工批准；
                 // 会话 metadata.auto_approve_tools 命中（「始终允许」）直接放行
                 if ($this->needsToolApproval($skillModel)) {
-                    $decision = $this->requestToolApproval((string)$skillCode, $arguments, $session, $turnOpts);
+                    // 审批熔断：本回合已有审批未获响应 → 不再重复死等 120 秒
+                    $stallReused = $this->approvalStall !== null;
+                    $decision = $this->approvalStall ?? $this->requestToolApproval((string)$skillCode, $arguments, $session, $turnOpts);
+                    if ($this->approvalStall === null && !in_array($decision, ['approved', 'always'], true)) {
+                        $this->approvalStall = in_array($decision, ['timeout', 'denied'], true) ? $decision : 'error';
+                    }
                     if (!in_array($decision, ['approved', 'always'], true)) {
                         // BUG-297（2026-12-02 R179）：裸「Tool approval timeout」是
                         // 判决级失语——模型不知道用户可能离开、不知道每次重试要
@@ -2047,7 +2066,11 @@ class AgentEngine
                         // （递归 approval→timeout→approval 死亡螺旋烧迭代）。
                         // 按决定语义分流教学：timeout=在场性存疑（可能离开）+螺旋
                         // 熔断指引；denied=用户明确拒绝终局；error=审批通道异常。
-                        $approvalFailMsg = match ($decision) {
+                        $approvalFailMsg = $stallReused
+                            ? 'Tool approval skipped: 本回合已有一次审批未获响应（' . $this->approvalStall . '），'
+                                . '本次不再重复等待 120 秒（熔断）。正确出路：①改用不需要审批的替代工具/路径；'
+                                . '②停止重试，向用户输出当前进展与等待说明；③禁止换参数重发同类命令。'
+                            : match ($decision) {
                             'timeout' => 'Tool approval timeout: 用户未在 120 秒内对此操作做出批准决定'
                                 . '（可能暂时离开或正在考虑）。这是本回合内的强终局信号——同一/同类需要批准的'
                                 . '操作再次发起大概率继续超时，每次将再死等 120 秒烧掉迭代预算。'

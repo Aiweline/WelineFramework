@@ -259,9 +259,9 @@ html[data-dir="ltr"] {
     --weline-layout-border-color: var(--weline-theme-border-color);
     --weline-layout-link-color: var(--weline-theme-link);
     --weline-layout-link-hover-color: var(--weline-theme-link-hover);
-    --weline-layout-content-max-width: var(--layout-max-width, 1440px);
+    --weline-layout-content-max-width: var(--layout-max-width);
     /* 与 variables/_spacing.css 同义：内沿 gutter 恒在，禁止 ≥版心归零贴边 */
-    --weline-layout-content-padding-inline: var(--spacing-container-padding, clamp(1rem, 0.9rem + 1.5vw, 2.5rem));
+    --weline-layout-content-padding-inline: var(--spacing-container-padding);
     --weline-layout-z-index-dropdown: var(--z-index-dropdown, 1000);
     --weline-layout-z-index-modal: var(--z-index-modal, 1050);
     --weline-component-primary: var(--weline-theme-primary);
@@ -2351,8 +2351,8 @@ table.table tbody tr:hover {
 
 /* ========== Visual builder primitives ========== */
 .w-builder-section {
-    width: min(100%, var(--weline-layout-content-max-width, 1440px));
-    max-width: var(--w-builder-max-width, var(--weline-layout-content-max-width, 1440px));
+    width: min(100%, var(--weline-layout-content-max-width));
+    max-width: var(--w-builder-max-width, var(--weline-layout-content-max-width));
     min-height: var(--w-builder-min-height, 0);
     margin-inline: auto;
     padding: var(--w-builder-padding, var(--weline-layout-spacing-2xl) var(--weline-layout-content-padding-inline));

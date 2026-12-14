@@ -70,6 +70,22 @@ final class ThemeHeadChromeCssPack
      */
     private array $emittedPacks = [];
 
+    /**
+     * 本进程已发布的 pack 索引（packCacheKey → {url,path}），供启动预热产物固化。
+     *
+     * @var array<string, array{url:string,path:string}>
+     */
+    private array $publishedPackIndex = [];
+
+    /** 取走并清空已发布索引（启动预热产物用）。 @return array<string,array{url:string,path:string}> */
+    public function drainPublishedPackIndex(): array
+    {
+        $index = $this->publishedPackIndex;
+        $this->publishedPackIndex = [];
+
+        return $index;
+    }
+
     /** @var array<string, string> inline pack CSS keyed by raw-source sha (worker-safe) */
     private static array $inlineCssCache = [];
 
@@ -349,6 +365,8 @@ final class ThemeHeadChromeCssPack
             ])), 0, 24);
             $cached = \w_cache('theme')->get($packCacheKey);
             if (\is_array($cached) && !empty($cached['url']) && !empty($cached['path']) && \is_file((string)$cached['path'])) {
+                $this->publishedPackIndex[$packCacheKey] = ['url' => (string)$cached['url'], 'path' => (string)$cached['path']];
+
                 return ['url' => (string)$cached['url'], 'path' => (string)$cached['path']];
             }
         } catch (\Throwable) {
@@ -428,6 +446,7 @@ final class ThemeHeadChromeCssPack
 
         $published = ['url' => (string)$target['url'], 'path' => (string)$target['path']];
         if ($packCacheKey !== '') {
+            $this->publishedPackIndex[$packCacheKey] = $published;
             try {
                 \w_cache('theme')->set($packCacheKey, $published, 120);
             } catch (\Throwable) {

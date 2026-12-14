@@ -284,7 +284,7 @@ class ControllerFetchFileAfterTestTemplateStub extends Template
         $this->fetchResponses[$fileName] = $response;
     }
 
-    public function fetch(string $fileName, array $data = [])
+    public function fetchHtml(string $fileName, array $data = [])
     {
         $this->fetchCalls[] = [$fileName, $data];
 

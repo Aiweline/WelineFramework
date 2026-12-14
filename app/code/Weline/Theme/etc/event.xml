@@ -353,4 +353,11 @@
                   sort="30"/>
     </event>
 
+    <!-- Worker 启动预热产物注册：Theme 把 head CSS pack 任务挂到 Warmup 总线 -->
+    <event name="Weline_Framework_Warmup::register_tasks">
+        <observer name="Weline_Theme::warmup_register_tasks"
+                  instance="Weline\Theme\Observer\WarmupRegisterTasks"
+                  disabled="false" shared="true" sort="20"/>
+    </event>
+
 </config>

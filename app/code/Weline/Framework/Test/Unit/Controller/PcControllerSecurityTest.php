@@ -293,6 +293,10 @@ final class PcControllerSecurityTest extends TestCase
         $property->setAccessible(true);
         $property->setValue($controller, $request);
 
+        // 断言的是中文源文案：钉住语言，别继承 CLI 引导语言。
+        $env = \Weline\Framework\Env\WelineEnv::getInstance();
+        $snapshot = $env->capture();
+        \Weline\Framework\Env\WelineEnv::setLang('zh_Hans_CN');
         try {
             $controller->check();
             self::fail('CSRF mismatch must stop the request');
@@ -300,6 +304,8 @@ final class PcControllerSecurityTest extends TestCase
             self::assertSame(403, $exception->getStatusCode());
             self::assertStringContainsString('页面校验已失效', $exception->getBody());
             self::assertStringNotContainsString('404', $exception->getBody());
+        } finally {
+            $env->restore($snapshot);
         }
     }
 }

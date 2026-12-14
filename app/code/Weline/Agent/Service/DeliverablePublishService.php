@@ -134,6 +134,28 @@ class DeliverablePublishService
             } catch (\Throwable) {
             }
         }
+        // 2026-12-10 平台门禁：派单时登记要求覆盖的平台并把该平台置 publishing，
+        // 产物置 published 前必须逐平台达成（PlatformPublishService::assertGate）。
+        try {
+            $platformSvc = ObjectManager::getInstance(PlatformPublishService::class);
+            $required = $platform !== ''
+                ? array_merge($platformSvc->requiredPlatforms($deliverableId), [$platform])
+                : [];
+            if ($required !== []) {
+                $platformSvc->requirePlatforms($deliverableId, $required);
+                foreach (array_unique($required) as $pl) {
+                    try {
+                        $platformSvc->setState($deliverableId, $pl, PlatformPublishService::STATE_PUBLISHING, [
+                            'task_id' => $taskId,
+                            'updated_by' => 'publish_dispatch',
+                        ]);
+                    } catch (\Throwable) {
+                        // 已 published/已终止的平台不因新派单降级
+                    }
+                }
+            }
+        } catch (\Throwable) {
+        }
 
         return [
             'success' => true,
@@ -185,16 +207,16 @@ class DeliverablePublishService
             $lines[] = '①按产物类型选正确发布通道（站内内容→对应 CMS/博客管理服务；社媒图文→对应平台发布通道；站内页面→主题/内容发布链路）；';
         }
         $lines[] = '②发布成功后必须拿到线上可访问 URL 或平台回执 ID，并在回复里明确列出；';
-        if ($platform !== '') {
-            $lines[] = "③【平台标签·硬】发布终态必须用 org.route deliverable_tag 给产物 #{$id} 打平台标签："
-                . "成功=「{$platform}·已发布」（severity=info，values 附线上 URL），失败=「{$platform}·发布失败」（severity=high）；"
-                . '标签写错平台名=发布无效，必须与「' . $platform . '」逐字一致；';
-        } else {
-            $lines[] = "③发布成功后调用 org.route deliverable_set_status 把产物 #{$id} 置为 published，并用 deliverable_tag 补「已发布」及平台标签"
-                . '（平台标签 canonical 形态「平台名·已发布」，severity=info，values 附线上 URL；失败打「平台名·发布失败」severity=high）；';
-        }
-        $lines[] = '④发布成功后用 org.route report 向上级回报发布结论（含线上链接），这是正常收尾。';
-        $lines[] = '⑤【失败才上报总监】若发布失败或无法正常发布（缺登录/缺凭据/平台限制/通道故障），**不要谎报**，'
+        $lines[] = '③【平台状态·工具化·硬】先 org.route action=deliverable_platform_require 登记目标平台清单'
+            . ($platform !== '' ? '（本次至少含「' . $platform . '」）' : '（站柜渠道全集）')
+            . '；每发完一个平台用 org.route action=deliverable_platform_set 登记真实结果：'
+            . 'published 必带 url，submitted 带 url 或 receipt_id，failed 必带 reason，blocked 必带 reason+user_step。'
+            . '平台标签由服务端派生，禁止手写终态标签；';
+        $lines[] = '④【门禁·硬】收口前 org.route action=deliverable_publish_gate 查产物 #' . $id
+            . '：pass 后才可 deliverable_set_status published；未过门禁置 published 会被服务端拒绝。'
+            . '把 gate 结果与平台矩阵原文写进回复；未过门禁 = 本次发布未完成；';
+        $lines[] = '⑤发布成功后用 org.route report 向上级回报发布结论（含线上链接），这是正常收尾。';
+        $lines[] = '⑥【失败才上报总监】若发布失败或无法正常发布（缺登录/缺凭据/平台限制/通道故障），**不要谎报**，'
             . '先如实说明卡点与所需用户操作；判断需要上级决策或协调时，用 org.route escalate 向'
             . ($parentName !== '' ? '总监（' . $parentName . '）' : '上级')
             . ' 汇报失败原因、已尝试的动作、需要它决策/协调什么。发布正常则无需惊动总监。';

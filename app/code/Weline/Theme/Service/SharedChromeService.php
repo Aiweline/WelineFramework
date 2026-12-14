@@ -340,7 +340,98 @@ final class SharedChromeService
 
         return '<style data-storefront-float-layer-critical' . $attrs . '>' . "\n"
             . self::FLOAT_LAYER_CRITICAL_CSS . "\n"
-            . '</style>';
+            . '</style>'
+            . "\n" . self::emitFloatLayerCollapsedBootScript();
+    }
+
+    /**
+     * 收起态防闪 boot 脚本（与 critical CSS 同位输出，先于层内 SSR 部件解析执行）。
+     *
+     * 问题：收起偏好只存在 localStorage，SSR 永远输出展开态；水合 JS（interaction 触发）
+     * 之前用户会看到「先展开闪一下、再被 JS 收起」。本脚本同步读 localStorage，
+     * 为每个收起键直接发 `<style>` 选择器规则——层体解析到哪规则就生效到哪，
+     * 首帧即收起位。水合完成后 storefront-float-layer.js 移除该 style，
+     * 权威态接管（is-edge-collapsed class 走 critical/sheet 同值规则，视觉零跳变）。
+     *
+     * 规则与 critical CSS 的折叠态同值镜像（漂移由 parity 测试同纪律维护）；
+     * 键后缀同时兼容 data-slot-id 与 data-float-slot 两种选择器，覆盖发布层与老缓存页。
+     *
+     * Marker: storefront-float-collapse-boot-noflash-v1
+     */
+    private static function emitFloatLayerCollapsedBootScript(): string
+    {
+        return <<<'HTML'
+<script data-storefront-float-collapse-boot>
+(function () {
+    'use strict';
+    try {
+        if (!window.localStorage) {
+            return;
+        }
+        var PREFIX = 'weline.storefrontFloat.edgeCollapsed.';
+        var VERSION = 2;
+        var LEGACY = '1';
+        var collapsedIds = [];
+        for (var i = 0; i < localStorage.length; i += 1) {
+            var key = localStorage.key(i);
+            if (!key || key.indexOf(PREFIX) !== 0) {
+                continue;
+            }
+            var raw = null;
+            try {
+                raw = localStorage.getItem(key);
+            } catch (e) {
+                continue;
+            }
+            if (raw === LEGACY || !raw) {
+                continue;
+            }
+            var parsed = null;
+            try {
+                parsed = JSON.parse(raw);
+            } catch (e) {
+                continue;
+            }
+            if (parsed && parsed.v === VERSION && parsed.collapsed === true) {
+                collapsedIds.push(key.slice(PREFIX.length));
+            }
+        }
+        if (!collapsedIds.length) {
+            return;
+        }
+        var SEL_PREFIX = '#w-storefront-float-layer .w-storefront-float-layer__slot';
+        var css = '';
+        for (var j = 0; j < collapsedIds.length; j += 1) {
+            var id = collapsedIds[j];
+            if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+                continue;
+            }
+            // data-slot-id 与 data-float-slot 双选择器：发布层写 data-slot-id，
+            // 老缓存页只有 data-float-slot（裸 direction）。键后缀是哪个就匹配哪个，
+            // 两种都发覆盖两种页面形态；方向几何由 data-float-dock 属性选择器裁决。
+            // :not([data-edge-collapsed]) 自失效：水合 sync 一落地该属性（0/1 不论），
+            // boot 规则立即停止命中，权威 class 态无缝接管——不依赖移除 style，
+            // 没有「水合先跑但槽位未填充就删 style」的竞态。
+            var slots = SEL_PREFIX + '[data-slot-id="' + id + '"]:not([data-edge-collapsed]),' + SEL_PREFIX + '[data-float-slot="' + id + '"]:not([data-edge-collapsed])';
+            css += slots + '[data-float-dock="left"]{left:max(0px,env(safe-area-inset-left,0px))!important;right:auto;transform:var(--w-float-dock-base,) translateX(-100%)}'
+                + slots + '[data-float-dock="right"]{right:max(0px,env(safe-area-inset-right,0px))!important;left:auto;transform:var(--w-float-dock-base,) translateX(100%)}'
+                + slots + '[data-float-dock="up"]{transform:var(--w-float-dock-base,) translateY(-100%)}'
+                + slots + '[data-float-dock="down"]{transform:var(--w-float-dock-base,) translateY(100%)}'
+                + slots + ' > :not([data-float-edge-chrome]){visibility:hidden!important;opacity:0!important;pointer-events:none!important}';
+        }
+        if (css === '') {
+            return;
+        }
+        var style = document.createElement('style');
+        style.setAttribute('data-storefront-float-collapse-boot-style', '');
+        style.textContent = css;
+        (document.head || document.documentElement).appendChild(style);
+    } catch (e) {
+        /* 偏好读不到就保持展开——宁可闪一下，不可永久隐藏 */
+    }
+})();
+</script>
+HTML;
     }
 
     public function __construct(

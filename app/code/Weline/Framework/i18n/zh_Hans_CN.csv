@@ -31,7 +31,6 @@
 未知的索引类型：,未知的索引类型：
 数据库SQL:%{1},数据库SQL:%{1}
 "SQLite alter table failed: %{1}","SQLite 更改表失败：%{1}"
-即将执行信息：,即将执行信息：
 "PDO prepare 失败：%{1}。SQL预览：%{2}","PDO prepare 失败：%{1}。SQL预览：%{2}"
 "SQLite 变量数量超过限制（最多999个变量）。请将批量操作拆分为更小的批次。SQL预览：%{1}","SQLite 变量数量超过限制（最多999个变量）。请将批量操作拆分为更小的批次。SQL预览：%{1}"
 "PDO prepare 失败：%{1} (错误代码: %{2})。SQL预览：%{3}","PDO prepare 失败：%{1} (错误代码: %{2})。SQL预览：%{3}"
@@ -409,6 +408,8 @@ ACL分发,ACL分发
 统一查询执行后触发，可用于结果过滤和审计。,统一查询执行后触发，可用于结果过滤和审计。
 调度器等待,调度器等待
 "由 SchedulerSystem 在 WLS 模式下 dispatch，通知调度器注册定时器或 fd 等待。Observer 根据 data.type 分支处理（sleep/usleep/waitFd 等）。FPM/CLI 下无 Observer 监听，不产生副作用。","由 SchedulerSystem 在 WLS 模式下 dispatch，通知调度器注册定时器或 fd 等待。Observer 根据 data.type 分支处理（sleep/usleep/waitFd 等）。FPM/CLI 下无 Observer 监听，不产生副作用。"
+"Worker 启动预热任务注册","Worker 启动预热任务注册"
+"warmup:prime 与 server:start 前置时触发；模块观察者向 WarmupTaskRegistry 注册自己的启动预热任务（WarmupTaskInterface）。","warmup:prime 与 server:start 前置时触发；模块观察者向 WarmupTaskRegistry 注册自己的启动预热任务（WarmupTaskInterface）。"
 测试查询器不支持操作：%{1},测试查询器不支持操作：%{1}
 框架测试管理,框架测试管理
 "收集各模块测试用例，并异步运行 E2E / 单元测试。","收集各模块测试用例，并异步运行 E2E / 单元测试。"
@@ -508,21 +509,17 @@ env.php中的服务器信息:,env.php中的服务器信息:
 商城范围安装失败,商城范围安装失败
 系统错误：%{1},系统错误：%{1}
 "Env 配置重载失败：%{1}","Env 配置重载失败：%{1}"
-"env.php 缺少 user 配置，请在 %{1} 中添加 'user' => 'www'。","env.php 缺少 user 配置，请在 %{1} 中添加 'user' => 'www'。"
-"当前系统用户与 env.php 配置 user 不一致：当前=%{1}，配置=%{2}。","当前系统用户与 env.php 配置 user 不一致：当前=%{1}，配置=%{2}。"
 无法创建环境配置文件：%{1},无法创建环境配置文件：%{1}
-start,start
-end,结尾
-模块列表文件不可读：%{1}，系统错误：%{2},模块列表文件不可读：%{1}，系统错误：%{2}
-"读取模块列表失败：%{1}。请检查文件权限，并确认 Web 与 CLI 运行用户一致。","读取模块列表失败：%{1}。请检查文件权限，并确认 Web 与 CLI 运行用户一致。"
-调试信息,调试信息
-调试位置,调试位置
-调用位置,调用位置
-调试内容,调试内容
 "exec() 函数需要解禁: 请到 php.ini 中找到 disable_function 删除 exec","exec() 函数需要解禁: 请到 php.ini 中找到 disable_function 删除 exec"
 "WelineFramework Admin",Weline框架管理员
 WelineFramework,WelineFramework
 未登录或登录已过期,未登录或登录已过期
+模块列表文件不可读：%{1}，系统错误：%{2},模块列表文件不可读：%{1}，系统错误：%{2}
+"读取模块列表失败：%{1}。请检查文件权限，并确认 Web 与 CLI 运行用户一致。","读取模块列表失败：%{1}。请检查文件权限，并确认 Web 与 CLI 运行用户一致。"
+start,start
+end,结尾
+"env.php 缺少 user 配置，请在 %{1} 中添加 'user' => 'www'。","env.php 缺少 user 配置，请在 %{1} 中添加 'user' => 'www'。"
+"当前系统用户与 env.php 配置 user 不一致：当前=%{1}，配置=%{2}。","当前系统用户与 env.php 配置 user 不一致：当前=%{1}，配置=%{2}。"
 无法创建部署版本目录：%{1},无法创建部署版本目录：%{1}
 无法写入部署版本文件,无法写入部署版本文件
 "无效的 CLI 语言代码：%{1}","无效的 CLI 语言代码：%{1}"
@@ -559,6 +556,7 @@ WelineFramework,WelineFramework
 尚未设置基础路径！%{1},尚未设置基础路径！%{1}
 尚未设置模组目录！%{1},尚未设置模组目录！%{1}
 尚未设置模组名！%{1},尚未设置模组名！%{1}
+"已存在本地同名模块（%{1}），跳过 composer 版本注册：本地模块优先。","已存在本地同名模块（%{1}），跳过 composer 版本注册：本地模块优先。"
 "模块 %{1} 的 env.php 文件中 router 配置必须是字符串类型，当前类型：%{2}","模块 %{1} 的 env.php 文件中 router 配置必须是字符串类型，当前类型：%{2}"
 "模块 %{1} 的 env.php 文件中 backend_router 配置必须是字符串类型，当前类型：%{2}","模块 %{1} 的 env.php 文件中 backend_router 配置必须是字符串类型，当前类型：%{2}"
 已禁用！,已禁用！
@@ -907,6 +905,7 @@ operation：%{id},operation：%{id}
 框架约束规则系统错误，无法继续升级。请检查规则系统配置。,框架约束规则系统错误，无法继续升级。请检查规则系统配置。
 系统已设置为维护模式，开始执行升级...,系统已设置为维护模式，开始执行升级...
 检测到模块安装或升级，正在重新收集注册表信息...,检测到模块安装或升级，正在重新收集注册表信息...
+预热产物,预热产物
 系统升级完成！,系统升级完成！
 "✓ 已清理无主历史日志 %{1} 个，释放 %{2} MB","✓ 已清理无主历史日志 %{1} 个，释放 %{2} MB"
 "历史日志清理达到单次上限 %{1} 个，剩余留待下次更新。","历史日志清理达到单次上限 %{1} 个，剩余留待下次更新。"
@@ -1480,7 +1479,6 @@ code,代码
 "文件读取失败: %{1}","文件读取失败: %{1}"
 "文件读取异常，重试第 %{1} 次: %{2} - %{3}","文件读取异常，重试第 %{1} 次: %{2} - %{3}"
 "文件读取最终失败: %{1} - %{2}","文件读取最终失败: %{1} - %{2}"
-进程名不能为空,进程名不能为空
 "未显式配置主数据库，使用默认 PostgreSQL 开发连接（127.0.0.1:5432 / weline）。","未显式配置主数据库，使用默认 PostgreSQL 开发连接（127.0.0.1:5432 / weline）。"
 "沙盒数据库未配置，使用隔离开发专用 SQLite。","沙盒数据库未配置，使用隔离开发专用 SQLite。"
 数据库,数据库
@@ -1525,6 +1523,7 @@ code,代码
 程序已终止,程序已终止
 "调试输出 (w函数)","调试输出 (w函数)"
 轻量级调试输出,轻量级调试输出
+调用位置,调用位置
 调用方法,调用方法
 调用函数,调用函数
 快速调试输出,快速调试输出
@@ -1910,6 +1909,7 @@ Transport,运输
 "【致命错误】Theme 布局内嵌非 Theme 部件：共 %{1} 处。","【致命错误】Theme 布局内嵌非 Theme 部件：共 %{1} 处。"
 "【致命错误】Theme 布局部件归属约束违反（规则 frontend-theme-layout-widget-owner），共 %{1} 处。请修复后重试 setup:upgrade。","【致命错误】Theme 布局部件归属约束违反（规则 frontend-theme-layout-widget-owner），共 %{1} 处。请修复后重试 setup:upgrade。"
 系统正在升级，请稍后再试。,系统正在升级，请稍后再试。
+"未知的 worker 类型：%{1}","未知的 worker 类型：%{1}"
 "参数 provider 不能为空","参数 provider 不能为空"
 查询被拒绝,查询被拒绝
 "该 operation 未暴露给前端：%{1}.%{2}","该 operation 未暴露给前端：%{1}.%{2}"
@@ -2160,6 +2160,12 @@ Duration,期间
 "✖ 事件注册表重建失败（已保留现有 generated/events.php）","✖ 事件注册表重建失败（已保留现有 generated/events.php）"
 "重建失败（已保留现有 generated/events.php）：%{1}","重建失败（已保留现有 generated/events.php）：%{1}"
 "Hook 未定义或未注册：%{1}。请在模块 hook.php 中定义规约。","Hook 未定义或未注册：%{1}。请在模块 hook.php 中定义规约。"
+"Prime worker startup warmup artifacts (file tier; --publish-only pushes them into the WLS memory service).","Prime worker startup warmup artifacts (file tier; --publish-only pushes them into the WLS memory service)."
+"Build artifacts for all registered warmup tasks and store them (file + memory).","Build artifacts for all registered warmup tasks and store them (file + memory)."
+"Only publish existing file artifacts into the memory service (used before server:start).","Only publish existing file artifacts into the memory service (used before server:start)."
+"No warmup tasks registered.","No warmup tasks registered."
+"Published %{1}, skipped %{2}","Published %{1}, skipped %{2}"
+"Warmup artifacts primed: %{1}","Warmup artifacts primed: %{1}"
 source_id与parent_source不能相同！,source_id与parent_source不能相同！
 "Git 工具：按路径定位提交、从历史移除路径，或透传 git rebase。","Git 工具：按路径定位提交、从历史移除路径，或透传 git rebase。"
 "Git 仓库工作目录，默认为项目根目录 BP","Git 仓库工作目录，默认为项目根目录 BP"
@@ -2443,6 +2449,7 @@ dry-run：未写盘,dry-run：未写盘
 编译中...,编译中...
 静态资源编译失败：%{1},静态资源编译失败：%{1}
 静态资源编译完成！,静态资源编译完成！
+"已失效 %{1} 个静态 FPC 镜像叶（变更 %{2} 个文件）","已失效 %{1} 个静态 FPC 镜像叶（变更 %{2} 个文件）"
 "%{1} 资源编译器必须实现 CompilerInterface","%{1} 资源编译器必须实现 CompilerInterface"
 "%{1} 编译完成","%{1} 编译完成"
 "未找到资源类型 %{1} 的编译器","未找到资源类型 %{1} 的编译器"
@@ -2535,6 +2542,11 @@ Operation：%{1}.%{2},操作：%{1}.%{2}
 路由路径,路由路径
 HTTP方法,HTTP方法
 控制器,控制器
+即将执行信息：,即将执行信息：
+调试信息,调试信息
+调试位置,调试位置
+调试内容,调试内容
+进程名不能为空,进程名不能为空
 "每分钟推进店面 FPC 预热相位 A→B(Sitemap 文档)→C(补源)→D(地图 loc)；真机 busy 门禁；进度账本续跑。系统权威时钟与账本世代不一致时立即标记需要预热并从相位 A 重跑。WLS Worker 不再编排店面预热。","每分钟推进店面 FPC 预热相位 A→B(Sitemap 文档)→C(补源)→D(地图 loc)；真机 busy 门禁；进度账本续跑。系统权威时钟与账本世代不一致时立即标记需要预热并从相位 A 重跑。WLS Worker 不再编排店面预热。"
 "必须指定清理范围：-w <站点> / -t <主题> / -f（全部）","必须指定清理范围：-w <站点> / -t <主题> / -f（全部）"
 "FPC 已清理：站点 %{1}（host=%{2}）%{3}","FPC 已清理：站点 %{1}（host=%{2}）%{3}"

@@ -1577,7 +1577,9 @@
             } else if (/invalid weline binary magic/i.test(baseMessage)) {
                 code = 'wqb_invalid_magic';
             }
-            throw Object.assign(new Error(baseMessage), {
+            // 诊断随 message 一起带出：Error 跨 worker postMessage 只保留 message，
+            // 自定义 details 属性会丢失，用户只能看到「Trailing bytes...」无从排查。
+            throw Object.assign(new Error(details ? baseMessage + ' · ' + details : baseMessage), {
                 code,
                 status,
                 details,
@@ -2051,7 +2053,10 @@
         }
         const value = decodeValue(reader, 0);
         if (reader.offset !== reader.bytes.length) {
-            throw new Error('Trailing bytes in Weline binary packet.');
+            const rest = Array.from(reader.bytes.subarray(reader.offset, reader.offset + 16))
+                .map((b) => b.toString(16).padStart(2, '0')).join(' ');
+            throw new Error('Trailing bytes in Weline binary packet. consumed=' + reader.offset
+                + ' total=' + reader.bytes.length + ' rest=' + rest);
         }
         return value;
     }

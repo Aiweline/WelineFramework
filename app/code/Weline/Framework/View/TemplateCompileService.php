@@ -478,6 +478,16 @@ final class TemplateCompileService
     }
 
     /**
+     * 子进程编译环境标志（供其它模块复用，避免各自再读超全局）。
+     */
+    public static function isNestedCompileEnvironment(): bool
+    {
+        $flag = trim((string)(getenv(self::ENV_NESTED) ?: ($_ENV[self::ENV_NESTED] ?? $_SERVER[self::ENV_NESTED] ?? '')));
+
+        return $flag !== '' && $flag !== '0' && strtolower($flag) !== 'false';
+    }
+
+    /**
      * @param list<string>|array<int,mixed> $locales
      * @return list<string>
      */

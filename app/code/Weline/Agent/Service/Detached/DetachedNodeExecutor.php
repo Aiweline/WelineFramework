@@ -25,6 +25,8 @@ final class DetachedNodeExecutor
     public const DEFAULT_TIMEOUT = 900;
     public const POLL_INTERVAL = 2; // 秒
     public const TERMINAL = ['done', 'failed', 'cancelled'];
+    /** 无 worker 认领的宽限期：超过即回退服务器执行（默认脱壳时的安全网）。 */
+    public const NO_WORKER_GRACE = 90;
 
     public function __construct(
         private readonly ?DetachedTurnQueue $queue = null,
@@ -63,17 +65,39 @@ final class DetachedNodeExecutor
      *
      * @return array{status:string,turn_id:string,output:string,error:string}
      */
-    public function awaitAndWriteback(AgentFlowNodeRun $nodeRun, string $turnId, int $timeoutSeconds = self::DEFAULT_TIMEOUT): array
+    public function awaitAndWriteback(AgentFlowNodeRun $nodeRun, string $turnId, int $timeoutSeconds = self::DEFAULT_TIMEOUT, ?callable $heartbeat = null): array
     {
-        $deadline = time() + max(30, $timeoutSeconds);
+        $startedAt = time();
+        $deadline = $startedAt + max(30, $timeoutSeconds);
         $row = [];
+        $noWorker = false;
         while (time() < $deadline) {
             $row = $this->queue()->findByTurnId($turnId) ?? [];
             $status = (string)($row['status'] ?? '');
             if (in_array($status, self::TERMINAL, true)) {
                 break;
             }
+            // 无 worker 宽限期：回合一直 pending（没人认领）→ 作废回合并回退服务器执行，
+            // 避免「默认脱壳但没开 worker」把整条流程拖到超时。
+            if ($status === 'pending' && (time() - $startedAt) >= self::NO_WORKER_GRACE) {
+                $this->queue()->markCancelled($turnId);
+                $noWorker = true;
+                break;
+            }
+            // 等待期保活 runner 租约：节点回合可能跑很久，心跳停了会被判 runner 死亡而双跑。
+            // 停止请求经 heartbeat 以异常形式下发，必须原样穿透（吞掉会让停止永远不生效）。
+            if ($heartbeat !== null) {
+                try {
+                    $heartbeat();
+                } catch (\Weline\Framework\Runtime\Resumable\TaskStopRequestedException|\Weline\Framework\Runtime\Resumable\Runner\RuntimeRunnerStopRequestedException $stopEx) {
+                    throw $stopEx;
+                } catch (\Throwable) {
+                }
+            }
             sleep(self::POLL_INTERVAL);
+        }
+        if ($noWorker) {
+            return ['status' => 'no_worker', 'turn_id' => $turnId, 'output' => '', 'error' => ''];
         }
         $status = (string)($row['status'] ?? '');
         $meta = is_array($row['meta'] ?? null) ? $row['meta'] : [];

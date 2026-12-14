@@ -6,7 +6,6 @@ namespace Weline\Framework\Router\Service;
 
 use Weline\Framework\App\Env;
 use Weline\Framework\Compilation\CompiledPhpRegistry;
-use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Router\Contract\StorefrontRewriteLookupInterface;
 
 /**
@@ -23,6 +22,11 @@ final class StorefrontRouteSelfCheck
 {
     private const MAX_MODULES = 60;
     private const LOG_FILE = 'setup/route_integrity.log';
+
+    public function __construct(
+        private readonly ?StorefrontRewriteLookupInterface $rewriteLookup = null,
+    ) {
+    }
 
     /**
      * @param array<string, mixed> $modules Handle::getModules() 结果
@@ -124,11 +128,6 @@ final class StorefrontRouteSelfCheck
 
     private function resolveRewriteLookup(): ?StorefrontRewriteLookupInterface
     {
-        try {
-            $lookup = ObjectManager::getInstance(StorefrontRewriteLookupInterface::class);
-            return $lookup instanceof StorefrontRewriteLookupInterface ? $lookup : null;
-        } catch (\Throwable) {
-            return null;
-        }
+        return $this->rewriteLookup;
     }
 }

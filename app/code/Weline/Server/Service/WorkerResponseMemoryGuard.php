@@ -97,6 +97,32 @@ final class WorkerResponseMemoryGuard
     /** Admission rejects are logged unconditionally: this many, then at most one per interval. */
     private const ADMISSION_REJECT_LOG_BURST = 5;
     private const ADMISSION_REJECT_LOG_INTERVAL_SECONDS = 5.0;
+    /**
+     * 准入死带自愈窗：admission 阈 = drain 带 + 20MiB，real 高位不回落时
+     * worker 会停在 [drain 带, admission 阈) 区间无限 503 且永不退役。
+     * 该窗口内确实拒绝过 ⇔ 本 worker 已不可用 → 主循环按退役处理。
+     */
+    private const ADMISSION_STALL_DRAIN_WINDOW_SECONDS = 60.0;
+    /**
+     * 小内存上限比例护栏（128M 极限实测 2026-12-13）：固定 50/45/10MiB 储备
+     * 在 128M 上是 limit 的 51%，Worker 启动后 real≈96MiB 只剩 32MiB 余量，
+     * 准入永远关死 → 全站 503。储备必须随 limit 收缩，且保持
+     * admission ≥ drain + margin 的不变式（margin 同比例收缩）。
+     * limit ≥ 512M 时比例值 ≥ 固定值，行为与历史完全一致。
+     */
+    private const SMALL_LIMIT_ADMISSION_FRACTION = 0.20;
+    private const SMALL_LIMIT_DRAIN_FRACTION = 0.10;
+    private const SMALL_LIMIT_RESTART_FRACTION = 0.05;
+    private const SMALL_LIMIT_ADMISSION_MARGIN_FRACTION = 0.06;
+    private const SMALL_LIMIT_ADMISSION_FLOOR_BYTES = 16 * 1024 * 1024;
+    private const SMALL_LIMIT_DRAIN_FLOOR_BYTES = 8 * 1024 * 1024;
+    private const SMALL_LIMIT_RESTART_FLOOR_BYTES = 4 * 1024 * 1024;
+    private const SMALL_LIMIT_ADMISSION_MARGIN_FLOOR_BYTES = 4 * 1024 * 1024;
+    /**
+     * 比例收缩只作用于该上限以下的极限小预算；≥256MiB 时完全保留历史固定带
+     * （256MiB 的 50/45/10MiB 是用户 2026-11-11 冻结的决策，不得被小内存护栏顺手改掉）。
+     */
+    private const SMALL_LIMIT_SCALE_CEILING_BYTES = 256 * 1024 * 1024;
     /** Zend shell (real−used) above this → gc_mem_caches without wiping bags. */
     private const LOOP_SHELL_TRIM_BYTES = 24 * 1024 * 1024;
     /** used above this → soft rebuildable process-cache reclaim (busy-safe OM when peers). */
@@ -193,6 +219,8 @@ final class WorkerResponseMemoryGuard
     private static int $drainRequestCount = 0;
     private static float $lastPressure = 0.0;
     private static int $admissionMemoryRejects = 0;
+    /** 最近一次准入内存拒绝的墙钟时间（microtime）；0 = 本进程从未拒绝。 */
+    private static float $lastAdmissionMemoryRejectAt = 0.0;
     private static int $lastAbsoluteHeadroomBytes = 0;
     /** Effective headroom required by the last admission evaluation (bytes). */
     private static int $lastAdmissionHeadroomThresholdBytes = 0;
@@ -541,7 +569,44 @@ final class WorkerResponseMemoryGuard
     public static function noteAdmissionMemoryReject(): void
     {
         self::$admissionMemoryRejects++;
+        self::$lastAdmissionMemoryRejectAt = \microtime(true);
         self::logAdmissionMemoryReject();
+    }
+
+    /**
+     * 近期（默认 60s）是否发生过准入内存拒绝。
+     */
+    public static function admissionRejectWithin(float $windowSeconds = self::ADMISSION_STALL_DRAIN_WINDOW_SECONDS, ?float $now = null): bool
+    {
+        if (self::$lastAdmissionMemoryRejectAt <= 0.0) {
+            return false;
+        }
+        $now ??= \microtime(true);
+
+        return ($now - self::$lastAdmissionMemoryRejectAt) <= \max(0.0, $windowSeconds);
+    }
+
+    /**
+     * 准入死带自愈判定（worker 主循环 5s tick 调用）。
+     *
+     * admission 阈恒为 drain 带 + 20MiB，用于「drain 前先关准入」；但当 Zend-real
+     * 高位不回落（allocator 竞技场只涨不还 / 进程级缓存）时，worker 会永久停在
+     * [drain 带, admission 阈)：新请求全拒（503）却永远到不了 drain 带，形成自锁。
+     * 判据 = 余量已低于 admission 阈（准入已关）且窗口内确实拒绝过 → 该 worker
+     * 已无自愈可能，主循环应走既有退役排水链路，而不是无限 503。
+     */
+    public static function shouldDrainForAdmissionStall(int $realBytes, ?float $now = null): bool
+    {
+        $limitBytes = self::getMemoryLimitBytes();
+        if ($limitBytes <= 0 || $realBytes <= 0) {
+            return false;
+        }
+        $headroom = \max(0, $limitBytes - $realBytes);
+        if ($headroom > self::adaptiveAdmissionHeadroomBytesForLimit($limitBytes)) {
+            return false;
+        }
+
+        return self::admissionRejectWithin(self::ADMISSION_STALL_DRAIN_WINDOW_SECONDS, $now);
     }
 
     /**
@@ -632,7 +697,12 @@ final class WorkerResponseMemoryGuard
             }
         }
 
-        return self::ADMISSION_FIXED_HEADROOM_BYTES;
+        return self::scaleBandForLimit(
+            self::ADMISSION_FIXED_HEADROOM_BYTES,
+            self::SMALL_LIMIT_ADMISSION_FLOOR_BYTES,
+            self::SMALL_LIMIT_ADMISSION_FRACTION,
+            self::getMemoryLimitBytes()
+        );
     }
 
     /**
@@ -660,6 +730,20 @@ final class WorkerResponseMemoryGuard
     {
         $normalized = \trim($mode);
         self::$headroomMode = $normalized !== '' ? $normalized : self::GUARD_HEADROOM_MODE_FIXED;
+    }
+
+    /**
+     * 固定储备的小内存比例收缩：max(floor, min(fixed, floor(limit×fraction)))。
+     * limit 未知（≤0）或 ≥{@see SMALL_LIMIT_SCALE_CEILING_BYTES} 时保持固定值
+     *（256MiB 历史带是冻结决策，小内存护栏只在极限预算下生效）。
+     */
+    private static function scaleBandForLimit(int $fixedBytes, int $floorBytes, float $fraction, int $limitBytes): int
+    {
+        if ($limitBytes <= 0 || $limitBytes >= self::SMALL_LIMIT_SCALE_CEILING_BYTES) {
+            return $fixedBytes;
+        }
+
+        return \max($floorBytes, \min($fixedBytes, (int) \floor($limitBytes * $fraction)));
     }
 
     /**
@@ -693,7 +777,12 @@ final class WorkerResponseMemoryGuard
             }
         }
 
-        return self::MEMORY_DRAIN_FIXED_HEADROOM_BYTES;
+        return self::scaleBandForLimit(
+            self::MEMORY_DRAIN_FIXED_HEADROOM_BYTES,
+            self::SMALL_LIMIT_DRAIN_FLOOR_BYTES,
+            self::SMALL_LIMIT_DRAIN_FRACTION,
+            $limitBytes
+        );
     }
 
     /**
@@ -727,7 +816,12 @@ final class WorkerResponseMemoryGuard
             }
         }
 
-        return self::WORKER_RESTART_FIXED_HEADROOM_BYTES;
+        return self::scaleBandForLimit(
+            self::WORKER_RESTART_FIXED_HEADROOM_BYTES,
+            self::SMALL_LIMIT_RESTART_FLOOR_BYTES,
+            self::SMALL_LIMIT_RESTART_FRACTION,
+            $limitBytes
+        );
     }
 
     /**
@@ -1193,10 +1287,20 @@ final class WorkerResponseMemoryGuard
      */
     public static function adaptiveAdmissionHeadroomBytesForLimit(?int $limitBytes = null, ?float $slopeBytesPerSec = null): int
     {
+        $limitBytes = $limitBytes !== null && $limitBytes > 0 ? $limitBytes : self::getMemoryLimitBytes();
         $staticAdmission = self::admissionMemoryHeadroomThresholdBytes();
         $drainBand = self::adaptiveDrainHeadroomBytesForLimit($limitBytes, $slopeBytesPerSec);
+        if ($limitBytes <= 0 || $limitBytes >= self::SMALL_LIMIT_SCALE_CEILING_BYTES) {
+            return \max($staticAdmission, $drainBand + self::ADAPTIVE_ADMISSION_MARGIN_BYTES);
+        }
+        $margin = self::scaleBandForLimit(
+            self::ADAPTIVE_ADMISSION_MARGIN_BYTES,
+            self::SMALL_LIMIT_ADMISSION_MARGIN_FLOOR_BYTES,
+            self::SMALL_LIMIT_ADMISSION_MARGIN_FRACTION,
+            $limitBytes
+        );
 
-        return \max($staticAdmission, $drainBand + self::ADAPTIVE_ADMISSION_MARGIN_BYTES);
+        return \max($staticAdmission, $drainBand + $margin);
     }
 
     /** 显式 drain 覆盖存在？（setter 或 env——优先级链中压自适应） */
@@ -1248,6 +1352,7 @@ final class WorkerResponseMemoryGuard
     {
         self::$retirementIntentNoted = false;
         self::$memorySlopeSamples = [];
+        self::$lastAdmissionMemoryRejectAt = 0.0;
     }
 
     public static function compactAfterRequestFiberReleased(int $releasedResponseBytes = 0): ?array
@@ -2168,6 +2273,7 @@ final class WorkerResponseMemoryGuard
         self::$warmRealBaselineBytes = null;
         self::$warmUsedBaselineBytes = null;
         self::$admissionMemoryRejects = 0;
+        self::$lastAdmissionMemoryRejectAt = 0.0;
         self::$lastAbsoluteHeadroomBytes = 0;
         self::$lastAdmissionHeadroomThresholdBytes = 0;
         self::$lastAdmissionActiveFibers = null;

@@ -7,6 +7,7 @@
 在顾客账户首页收藏分区注入愿望清单列表与管理入口。,"Inject wishlist list and management into the customer account home favorites section."
 页头收藏夹图标,"Header favicon"
 "在页头 user-area 展示收藏入口；默认店面经 Hook 交付，不走应用 Tab 默认注入。","Show favorites entry in header user-area; default storefront delivers via Hook, not app Tab default inject."
+收藏,Favorites
 我的收藏,"My Favorites"
 查看已收藏的商品,"View saved products"
 已加入购物车,"Added to cart"
@@ -20,5 +21,4 @@
 已从收藏移除,"Removed from wishlist"
 加入购物车,"Add to Cart"
 "在页头 user-area 展示收藏入口；Theme partial 经 Hook 交付，避免内嵌非 Theme 部件。","Show favorites entry in header user-area; Theme partial delivered via Hook to avoid embedding non-Theme widgets."
-收藏,Favorites
 加入收藏失败，请稍后重试,"Failed to add to favorites, please try again later"

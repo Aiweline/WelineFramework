@@ -15,7 +15,7 @@ final class WidgetScriptAnchorCompilationTest extends TestCase
     {
         $root = dirname(__DIR__, 6);
         $inventory = json_decode((string)file_get_contents(
-            dirname(__DIR__, 2) . '/doc/开发/team/widget-assets-position-migration/widget-inventory.json'
+            $root . '/dev/team/widget-assets-position-migration/widget-inventory.json'
         ), true, 512, JSON_THROW_ON_ERROR);
         $taglib = ObjectManager::getInstance(Taglib::class);
         $template = Template::getInstance();

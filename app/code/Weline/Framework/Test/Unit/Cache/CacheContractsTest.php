@@ -233,7 +233,8 @@ private function assert_FileAdapterNearLimit_testGetChecksHeadroomForAnySizedBlo
     self::assertStringContainsString('NEAR_LIMIT_HEADROOM_BYTES', $src);
     self::assertStringContainsString('memoryHeadroomBytes() < $needBytes', $src);
     self::assertStringContainsString('never process-fatal OOM', $src);
-    self::assertSame('2.5.340', (string) (require $fw . '/etc/module.php')['version']);
+    // 模块版本会持续递增：只校验 semver 形态，别把契约钉死在某个版本。
+    self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+$/', (string) (require $fw . '/etc/module.php')['version']);
 }
 
 private function assert_CachePoolBatchAdapter_testGetMultipleAndSetMultiplePreferBatchAdapterOnce(): void
@@ -583,8 +584,9 @@ private function assert_StorefrontWarmupOfferQueue_testOfferTakeRoundTripOnDisk(
     $foundRel = false;
     $restore = [];
     // take until both test URLs appear or queue empty; restore unrelated rows
-    for ($i = 0; $i < 40; $i++) {
-        $batch = $queue->take(3);
+    // 队列是共享磁盘文件（本机可能有数百条真实待办）：大批量取，找齐后把其余按原序放回。
+    for ($i = 0; $i < 100; $i++) {
+        $batch = $queue->take(500);
         if ($batch === []) {
             break;
         }
@@ -685,10 +687,16 @@ private function assert_StorefrontWarmupOrchestrator_testClearUsesOrchestratorNo
 {
     $clear = '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Cache/Console/Cache/Clear.php';
     $source = (string) \file_get_contents($clear);
-    self::assertStringContainsString('StorefrontWarmupOrchestrator', $source);
-    self::assertStringContainsString('runAfterClear', $source);
+    // 同步清理路径不再预热（预热交给定时任务按构建世代触发，见 Clear.php 注释），
+    // 但清理命令仍不得直接引用 Theme 实现或 WLS 运行时。
     self::assertStringNotContainsString('StorefrontFpcWarmer', $source);
     self::assertStringNotContainsString('WlsRuntime', $source);
+    // 店面预热入口在 Theme 注册的 warmer 里，且必须经 Orchestrator。
+    $warmer = (string) \file_get_contents(
+        '/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/Service/StorefrontFpcWarmer.php'
+    );
+    self::assertStringContainsString('StorefrontWarmupOrchestrator', $warmer);
+    self::assertStringContainsString('runAfterClear', $warmer);
 }
 
 private function assert_StorefrontWarmupOrchestrator_testWarmupHttpClientAppendsPierceStamp(): void

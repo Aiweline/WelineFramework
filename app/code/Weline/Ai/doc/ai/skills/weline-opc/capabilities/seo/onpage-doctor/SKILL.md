@@ -19,6 +19,33 @@ metadata: {"author": "aaron-he-zhu", "version": "20.1.0", "discipline": "seo-geo
 
 This skill audits the structural on-page SEO signals a single page controls and provides actionable, prioritized recommendations.
 
+## 确定性脚本层（vendored claude-seo v2.7.1，MIT）
+
+先拿机器证据再判读（脚本在 `~/.agents/skills/weline-opc/capabilities/seo/_vendor/claude-seo/scripts/`，Python 3.9+）：
+
+```bash
+S=~/.agents/skills/weline-opc/capabilities/seo/_vendor/claude-seo/scripts
+
+# 单页结构：title/meta/canonical/robots/H 层级/OG/JSON-LD/视口/图片 alt·尺寸·lazy/link 锚文本/混合内容/字数
+python3 $S/page_checks.py --url https://www.<站点>/<path> --json
+# 离线（已存 HTML，或要在 FPC/穿章下审 SSR 原文）
+python3 $S/page_checks.py --file /tmp/page.html --base-url https://www.<站点>/<path> --json
+
+# 内容质量：QRG 对齐（填充词/AI 腔/信息密度/重复/薄内容）
+python3 $S/content_quality.py /tmp/article.html --json
+
+# 发布前事实核：正文可验证主张 vs 近邻引用缺口
+python3 $S/content_verify.py /tmp/article.md --json
+
+# 模板化元数据检测（title 回声 + 通用 CTA 套话）
+python3 $S/metadata_template.py --title "..." --description "..." --json
+python3 $S/metadata_template.py --pairs-file sitemap_meta.json --json --fail-on any
+```
+
+判读：`page_checks.facts` 是实测值（`title_length`/`h1_count`/`heading_level_skips`/`images.missing_alt`…），
+`findings[].severity` 已排序；`content_quality.flags` 是提示不是判决（`low-density`/`thin-content` 需结合页面类型）。
+这类脚本只能判「结构」，E-E-A-T 深度仍是人判，不要用分数替代判断。
+
 ## What This Skill Does
 
 Audits structural on-page signals (title tag, meta description, header structure, keyword placement, internal/external links, images) with scored results and prioritized fix recommendations. For E-E-A-T and publish-readiness scoring, hand off to [content-quality-auditor](../content-quality-auditor/SKILL.md); for crawl, indexing, and Core Web Vitals, use [technical-seo-checker](../technical-seo-checker/SKILL.md).

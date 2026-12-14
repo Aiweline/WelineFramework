@@ -12,6 +12,7 @@ use Weline\Framework\Runtime\Preload\WorkerPreloadContext;
 use Weline\Framework\Runtime\Runtime;
 use Weline\Framework\Runtime\RuntimeInterface;
 use Weline\Framework\Compilation\ReleaseStamp;
+use Weline\Framework\Compilation\CompiledPhpRegistry;
 
 /**
  * Aggregated contract suite (merged from 1 *ContractTest files).
@@ -182,6 +183,9 @@ private function resetPreloadState_ObjectManagerReflectionArtifact(): void
 {
     // 这些用例验证逐类校验路径本身，必须显式关闭发布戳信任。
     ReleaseStamp::set([]);
+    // 引导期已加载过真实产物：丢掉进程 memo，用例写入的临时信封才会被读取。
+    CompiledPhpRegistry::forgetForTests($this->factoriesPath_ObjectManagerReflectionArtifact);
+    CompiledPhpRegistry::forgetForTests($this->metadataPath_ObjectManagerReflectionArtifact);
     $this->writeObjectManagerProperty_ObjectManagerReflectionArtifact('precompiledMetadata', null);
     $this->writeObjectManagerProperty_ObjectManagerReflectionArtifact('precompiledLoaded', false);
     $this->writeObjectManagerProperty_ObjectManagerReflectionArtifact('precompiledMetadataSourceSignatures', []);
@@ -228,4 +232,20 @@ private function restoreArtifact_ObjectManagerReflectionArtifact(string $path, ?
     }
     $this->writeFile_ObjectManagerReflectionArtifact($path, $backup);
 }
+}
+
+/** @internal Fixture for the compiled-factory artifact contracts. */
+final class ObjectManagerReflectionArtifactLeafFixture
+{
+    public function __construct()
+    {
+    }
+}
+
+/** @internal Fixture for the compiled-factory artifact contracts. */
+final class ObjectManagerReflectionArtifactRootFixture
+{
+    public function __construct(public ObjectManagerReflectionArtifactLeafFixture $leaf)
+    {
+    }
 }

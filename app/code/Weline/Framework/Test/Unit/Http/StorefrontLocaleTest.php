@@ -12,6 +12,29 @@ use Weline\Framework\Http\StorefrontLocale;
  */
 final class StorefrontLocaleTest extends TestCase
 {
+    private ?\Weline\Framework\Context $previousContext = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // resolveLang() consults the live request language when a Context is
+        // present; the fallback contract must not inherit another test's Context.
+        $this->previousContext = \Weline\Framework\Context::getCurrent();
+        if ($this->previousContext !== null) {
+            \Weline\Framework\Context::leave();
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        if (\Weline\Framework\Context::hasCurrent()) {
+            \Weline\Framework\Context::leave();
+        }
+        if ($this->previousContext !== null) {
+            \Weline\Framework\Context::enter($this->previousContext);
+        }
+        parent::tearDown();
+    }
     public function testResolveLangPrefersPathSegment(): void
     {
         self::assertSame('en_US', StorefrontLocale::resolveLang('/en_US/products'));

@@ -47,7 +47,11 @@ final class HeaderCommerceDataTest extends TestCase
 
     public function testFormatMoneyUsesCurrencySymbol(): void
     {
-        self::assertSame('¥12.50', HeaderCommerceData::formatMoney(12.5, 'CNY'));
+        // CNY symbol comes from the currency catalog (fullwidth ￥), not a local literal.
+        self::assertSame(
+            \Weline\Currency\Helper\CurrencySymbol::formatAmount(12.5, 'CNY'),
+            HeaderCommerceData::formatMoney(12.5, 'CNY')
+        );
         self::assertSame('$12.50', HeaderCommerceData::formatMoney(12.5, 'USD'));
         self::assertSame('£12.50', HeaderCommerceData::formatMoney(12.5, 'GBP'));
         self::assertStringNotContainsString('USD', HeaderCommerceData::formatMoney(12.5, 'USD'));

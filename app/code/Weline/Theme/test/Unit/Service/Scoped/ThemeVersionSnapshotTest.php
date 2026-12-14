@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Weline\Theme\Test\Unit\Service\Scoped;
 
 use PHPUnit\Framework\TestCase;
-use Weline\Framework\Runtime\ScopeIdentity;
-use Weline\SystemConfig\Api\Scope\ScopeContext;
+use Weline\Theme\Api\Scoped\ThemeContentScope;
 use Weline\Theme\Api\Scoped\ThemeEditorContext;
 use Weline\Theme\Api\Version\ThemeVersionIdentity;
 use Weline\Theme\Model\ThemeScopeVersion;
@@ -45,12 +44,7 @@ final class ThemeVersionSnapshotTest extends TestCase
     public function testThemeBindingHasNoVersionCycle(): void
     {
         $builder = new ThemeVersionSnapshotBuilder();
-        $scope = new ScopeContext(
-            identity: ScopeIdentity::website(0, 'default'),
-            storageScope: 'default.default.default',
-            storeMode: ScopeIdentity::MODE_NORMAL,
-            fallbackStorageScopes: ['default.default.default'],
-        );
+        $scope = new ThemeContentScope('websites', 'default.default.default', 'normal', '', 'en_US');
         $binding = new ThemeEditorContext(
             scope: $scope,
             area: 'frontend',

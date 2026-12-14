@@ -22,7 +22,7 @@ final class WorkerPolicyPoolIsolationTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->runtimeConfig = (new \ReflectionProperty(Env::class, 'runtimeConfig'))->getValue(Env::getInstance());
+        $this->runtimeConfig = (new \ReflectionProperty(\Weline\Framework\App\Env\ConfigStore::class, 'runtime'))->getValue((new \ReflectionProperty(Env::class, 'configStore'))->getValue());
         foreach ([ConnectionPoolManager::class, RoutingPolicyRegistry::class, WorkerPolicyKernel::class, ConnectionAcceptGatePool::class] as $class) {
             foreach ((new \ReflectionClass($class))->getProperties(\ReflectionProperty::IS_STATIC) as $property) {
                 $this->staticState[] = [$property, $property->getValue()];
@@ -46,7 +46,7 @@ final class WorkerPolicyPoolIsolationTest extends TestCase
         foreach (\array_reverse($this->staticState) as [$property, $value]) {
             $property->setValue(null, $value);
         }
-        (new \ReflectionProperty(Env::class, 'runtimeConfig'))->setValue(Env::getInstance(), $this->runtimeConfig);
+        (new \ReflectionProperty(\Weline\Framework\App\Env\ConfigStore::class, 'runtime'))->setValue((new \ReflectionProperty(Env::class, 'configStore'))->getValue(), $this->runtimeConfig);
         (new \ReflectionMethod(Env::class, 'rebuildEffectiveConfig'))->invoke(Env::getInstance());
         [$environment, $env, $server] = $this->processEnvironment;
         \putenv($environment === false ? 'WLS_RUNTIME_TOPOLOGY' : 'WLS_RUNTIME_TOPOLOGY=' . $environment);

@@ -35,12 +35,7 @@ final class ThemeScopedPreviewResolverTest extends TestCase
         $normalizer = new ThemeLayoutSnapshotNormalizer(new ThemeNodePlacementResolver());
         $layout = $normalizer->denormalize(
             new \Weline\Theme\Api\Scoped\ThemeEditorContext(
-                scope: new \Weline\SystemConfig\Api\Scope\ScopeContext(
-                    \Weline\Framework\Runtime\ScopeIdentity::global(),
-                    'default.default.default',
-                    \Weline\Framework\Runtime\ScopeIdentity::MODE_NORMAL,
-                    ['default.default.default'],
-                ),
+                scope: new \Weline\Theme\Api\Scoped\ThemeContentScope('websites', 'default.default.default', 'normal', '', 'en_US'),
                 area: 'frontend',
                 resourceType: \Weline\Theme\Api\Scoped\ThemeEditorContext::RESOURCE_LAYOUT,
                 themeId: 1,

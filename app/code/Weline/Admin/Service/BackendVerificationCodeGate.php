@@ -67,6 +67,7 @@ final class BackendVerificationCodeGate
 
     private function normalizeCode(mixed $code): string
     {
-        return trim((string)($code ?? ''));
+        // 验证码图片只有大写字母/数字：用户输入按大小写不敏感处理。
+        return strtoupper(trim((string)($code ?? '')));
     }
 }

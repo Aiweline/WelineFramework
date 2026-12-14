@@ -29,5 +29,7 @@ return [
             => \Weline\Points\Service\PointsCheckoutApplySession::class,
         'payment.asset_policy.Weline_Points'
             => \Weline\Points\Service\PointsPaymentAssetPolicyProvider::class,
+        'template_cache_policy.Weline_Points'
+            => \Weline\Points\Api\View\TemplateCachePolicyProvider::class,
     ],
 ];

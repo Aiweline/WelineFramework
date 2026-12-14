@@ -12,10 +12,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    /* 默认主题有 --weline-space-*；缺少这组 token 的主题（如 hanfu）会退化成 gap:normal，
-     * 图标就贴在一起。给回退值，保持与默认主题同一套间距语义。 */
-    gap: var(--weline-space-1, 0.5rem);
-    padding: var(--weline-space-2, 0.75rem) var(--weline-space-1, 0.5rem);
+    /* 默认主题有 --weline-space-*；只消费 Token，不做字面兜底（变量单一作者）。 */
+    gap: var(--weline-space-1);
+    padding: var(--weline-space-2) var(--weline-space-1);
     transform: translateY(-50%);
     color: var(--weline-theme-text);
     background: var(--weline-theme-surface-raised);
@@ -31,7 +30,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--weline-space-2, 0.75rem);
+    gap: var(--weline-space-2);
 }
 
 .w-social-float__link {
@@ -41,8 +40,8 @@
     width: calc(var(--weline-space-5) + var(--weline-space-1));
     height: calc(var(--weline-space-5) + var(--weline-space-1));
     /* WCAG 2.5.8 / axe target-size: visual and hit box must both clear 24px. */
-    min-width: 2.25rem;
-    min-height: 2.25rem;
+    min-width: var(--weline-space-8);
+    min-height: var(--weline-space-8);
     color: var(--weline-theme-text);
     background: var(--weline-theme-surface);
     border: var(--weline-theme-border-width) solid var(--weline-theme-border);

@@ -481,15 +481,19 @@ class ThemeContextService implements ThemeContextProviderInterface
 
     private function rememberThemeForRequest(string $key, callable $builder): array
     {
+        if (!$this->canReuseTheme()) {
+            // 事务内读取不得发布或复用快照：进程袋/L1/L2 全部旁路。
+            $data = $builder();
+
+            return \is_array($data) ? $data : [];
+        }
         $requestOnly = \str_starts_with($key, 'editor|') || \str_starts_with($key, 'token|');
         if (!$requestOnly && \array_key_exists($key, self::$processThemeRows)) {
             return self::$processThemeRows[$key];
         }
 
         if ($requestOnly) {
-            $data = $this->canReuseTheme()
-                ? $this->themeHotCache()->rememberForRequest('theme.runtime_model', $key, $builder)
-                : $builder();
+            $data = $this->themeHotCache()->rememberForRequest('theme.runtime_model', $key, $builder);
 
             return \is_array($data) ? $data : [];
         }
@@ -498,9 +502,7 @@ class ThemeContextService implements ThemeContextProviderInterface
             'theme',
             'theme.runtime.' . $key,
             function () use ($key, $builder): array {
-                $built = $this->canReuseTheme()
-                    ? $this->themeHotCache()->rememberForRequest('theme.runtime_model', $key, $builder)
-                    : $builder();
+                $built = $this->themeHotCache()->rememberForRequest('theme.runtime_model', $key, $builder);
 
                 return \is_array($built) ? $built : [];
             },

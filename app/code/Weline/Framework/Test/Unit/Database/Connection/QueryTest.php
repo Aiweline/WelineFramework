@@ -34,22 +34,32 @@ class QueryTest extends \Weline\Framework\Test\TestCore
      */
     function testUnitPrimaryKeysSortWhere()
     {
-        $query = $this->DbManager->getConnection()->getConnector()->getQuery();
+        $connector = $this->DbManager->getConnector();
+        $query = $connector->getQuery();
         $table = 'test_unit_primay_keys_sort_where';
-        $query->_index_sort_keys = ['id', 'name'];
+        // 该用例会真正执行查询：补齐最小夹具表，结束后删除。
+        $physical = (string)$connector->getConfigProvider()->getPrefix() . $table;
+        $connector->query(
+            'CREATE TABLE IF NOT EXISTS ' . $connector->quoteIdentifier($physical) . ' (id INTEGER PRIMARY KEY, name TEXT)'
+        )->fetch();
+        try {
+            $query->_index_sort_keys = ['id', 'name'];
 
-        $sql = $query->table($table)
-            ->where('name', 'tt')
-            ->where('id', 1)
-            ->find()
-            ->getSql();
-        $this->assertEquals(array(['id', '=', 1, 'AND'], ['name', '=', 'tt', 'AND']), $query->wheres, '(单表)testUnitPrimayKeysSortWhere:测试主键和联合主键（索引排序）对查询条件的排序优化查询速度');
-        $sql = $query->reset()->table($table)->identity('main_table.id')
-            ->where('main_table.name', 'tt')
-            ->where('main_table.id', 1)
-            ->find()
-            ->getSql();
+            $sql = $query->table($table)
+                ->where('name', 'tt')
+                ->where('id', 1)
+                ->find()
+                ->getSql();
+            $this->assertEquals(array(['id', '=', 1, 'AND'], ['name', '=', 'tt', 'AND']), $query->wheres, '(单表)testUnitPrimayKeysSortWhere:测试主键和联合主键（索引排序）对查询条件的排序优化查询速度');
+            $sql = $query->reset()->table($table)->identity('main_table.id')
+                ->where('main_table.name', 'tt')
+                ->where('main_table.id', 1)
+                ->find()
+                ->getSql();
 
-        $this->assertEquals(array(['`main_table`.`id`', '=', 1, 'AND'], ['`main_table`.`name`', '=', 'tt', 'AND']), $query->wheres, '（混合表）testUnitPrimayKeysSortWhere:测试主键和联合主键（索引排序）对查询条件的排序优化查询速度');
+            $this->assertEquals(array(['`main_table`.`id`', '=', 1, 'AND'], ['`main_table`.`name`', '=', 'tt', 'AND']), $query->wheres, '（混合表）testUnitPrimayKeysSortWhere:测试主键和联合主键（索引排序）对查询条件的排序优化查询速度');
+        } finally {
+            $connector->query('DROP TABLE IF EXISTS ' . $connector->quoteIdentifier($physical))->fetch();
+        }
     }
 }

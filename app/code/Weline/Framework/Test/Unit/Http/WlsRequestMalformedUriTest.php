@@ -19,6 +19,11 @@ final class WlsRequestMalformedUriTest extends TestCase
     {
         parent::setUp();
         $this->serverBackup = $_SERVER;
+        // Ambient Worker listen port from another test must not qualify this
+        // bare Host fixture (127.0.0.1 → 127.0.0.1:9555).
+        foreach (['WLS_PORT', 'SERVER_PORT', 'HTTP_HOST', 'REQUEST_SCHEME', 'HTTPS'] as $transportKey) {
+            unset($_SERVER[$transportKey], $_ENV[$transportKey]);
+        }
         RequestContext::cleanup();
         WelineEnv::getInstance()->reset();
         if (Context::hasCurrent()) {

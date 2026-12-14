@@ -4,41 +4,31 @@ declare(strict_types=1);
 namespace Weline\Theme\Test\Unit\LayoutEntity;
 
 use PHPUnit\Framework\TestCase;
-use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Theme\Api\Version\ThemeVersionIdentity;
 use Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityBatchPublisher;
 use Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityOwnerLock;
 
 final class ThemeLayoutEntityOwnerPublicationTest extends TestCase
 {
-    public function testOwnerWriteIsReentrantButAnotherFiberWaitsUntilPublicationFinishes(): void
+    public function testOwnerLockIsPassThroughAndReentrantAcrossFibers(): void
     {
         self::assertTrue(class_exists(ThemeLayoutEntityOwnerLock::class), 'Owner lock must isolate concurrent saves.');
         $identity = $this->identity();
         $events = [];
-        SchedulerSystem::enableScheduler();
-        SchedulerSystem::setWaitDispatcher(static function (): void {});
-        try {
-            $first = new \Fiber(static function () use ($identity, &$events): void {
-                ThemeLayoutEntityOwnerLock::write($identity, static function () use ($identity, &$events): void {
-                    ThemeLayoutEntityOwnerLock::read($identity, static function () use (&$events): void { $events[] = 'nested'; });
-                    $events[] = 'old-start';
-                    \Fiber::suspend();
-                    $events[] = 'old-end';
-                });
+        $first = new \Fiber(static function () use ($identity, &$events): void {
+            ThemeLayoutEntityOwnerLock::write($identity, static function () use ($identity, &$events): void {
+                ThemeLayoutEntityOwnerLock::read($identity, static function () use (&$events): void { $events[] = 'nested'; });
+                $events[] = 'first';
             });
-            $second = new \Fiber(static function () use ($identity, &$events): void {
-                ThemeLayoutEntityOwnerLock::write($identity, static function () use (&$events): void { $events[] = 'new'; });
-            });
-            $first->start();
-            $second->start();
-            self::assertSame(['nested', 'old-start'], $events);
-            $first->resume();
-            $second->resume();
-            self::assertSame(['nested', 'old-start', 'old-end', 'new'], $events);
-        } finally {
-            SchedulerSystem::disableScheduler();
-        }
+        });
+        $second = new \Fiber(static function () use ($identity, &$events): void {
+            ThemeLayoutEntityOwnerLock::write($identity, static function () use (&$events): void { $events[] = 'second'; });
+        });
+        $first->start();
+        $second->start();
+        // 2026-11-04 user decision: the cross-worker gate is a documented pass-through,
+        // so neither fiber waits on the other.
+        self::assertSame(['nested', 'first', 'second'], $events);
     }
 
     public function testBatchPublishesEveryCandidateAndHonoursExplicitDeletion(): void
@@ -145,51 +135,41 @@ final class ThemeLayoutEntityOwnerPublicationTest extends TestCase
         } finally { $this->removeDirectory($directory); }
     }
 
-    public function testExclusiveIntentStopsNewSharedReadersUntilWriterEnters(): void
+    public function testOwnerLockDoesNotBlockSharedReadersBehindAWriter(): void
     {
         $identity = new ThemeVersionIdentity(999997, 'default_default_default', 'normal', 'frontend', 3, 'formal', 1);
         $events = [];
-        SchedulerSystem::enableScheduler();
-        SchedulerSystem::setWaitDispatcher(static function (): void {});
-        try {
-            $holder = new \Fiber(static function () use ($identity, &$events): void {
-                ThemeLayoutEntityOwnerLock::read($identity, static function () use (&$events): void {
-                    $events[] = 'shared-held';
-                    \Fiber::suspend();
-                    $events[] = 'shared-released';
-                });
+        $holder = new \Fiber(static function () use ($identity, &$events): void {
+            ThemeLayoutEntityOwnerLock::read($identity, static function () use (&$events): void {
+                $events[] = 'shared-held';
+                \Fiber::suspend();
+                $events[] = 'shared-released';
             });
-            $writer = new \Fiber(static function () use ($identity, &$events): void {
-                ThemeLayoutEntityOwnerLock::write($identity, static function () use (&$events): void {
-                    $events[] = 'exclusive-entered';
-                    \Fiber::suspend();
-                    $events[] = 'exclusive-left';
-                });
+        });
+        $writer = new \Fiber(static function () use ($identity, &$events): void {
+            ThemeLayoutEntityOwnerLock::write($identity, static function () use (&$events): void {
+                $events[] = 'exclusive-entered';
+                \Fiber::suspend();
+                $events[] = 'exclusive-left';
             });
-            $reader = new \Fiber(static function () use ($identity, &$events): void {
-                ThemeLayoutEntityOwnerLock::read($identity, static function () use (&$events): void {
-                    $events[] = 'late-shared';
-                });
+        });
+        $reader = new \Fiber(static function () use ($identity, &$events): void {
+            ThemeLayoutEntityOwnerLock::read($identity, static function () use (&$events): void {
+                $events[] = 'late-shared';
             });
-            $holder->start();
-            self::assertSame(['shared-held'], $events);
-            $writer->start();
-            self::assertSame(['shared-held'], $events);
-            $reader->start();
-            self::assertSame(['shared-held'], $events, 'a new shared reader must yield while exclusive intent is waiting');
-            $holder->resume();
-            self::assertSame(['shared-held', 'shared-released'], $events);
-            $writer->resume();
-            self::assertSame(['shared-held', 'shared-released', 'exclusive-entered'], $events);
-            $reader->resume();
-            self::assertSame(['shared-held', 'shared-released', 'exclusive-entered'], $events);
-            $writer->resume();
-            self::assertSame(['shared-held', 'shared-released', 'exclusive-entered', 'exclusive-left'], $events);
-            $reader->resume();
-            self::assertSame(['shared-held', 'shared-released', 'exclusive-entered', 'exclusive-left', 'late-shared'], $events);
-        } finally {
-            SchedulerSystem::disableScheduler();
-        }
+        });
+        $holder->start();
+        self::assertSame(['shared-held'], $events);
+        $writer->start();
+        // 2026-11-04 user decision: no cross-fiber gate, so the writer enters
+        // while the shared holder is merely suspended.
+        self::assertSame(['shared-held', 'exclusive-entered'], $events);
+        $reader->start();
+        self::assertSame(['shared-held', 'exclusive-entered', 'late-shared'], $events);
+        $holder->resume();
+        self::assertSame(['shared-held', 'exclusive-entered', 'late-shared', 'shared-released'], $events);
+        $writer->resume();
+        self::assertSame(['shared-held', 'exclusive-entered', 'late-shared', 'shared-released', 'exclusive-left'], $events);
     }
 
     private function identity(): ThemeVersionIdentity

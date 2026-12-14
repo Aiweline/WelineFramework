@@ -78,9 +78,15 @@ private function assert_StorefrontHotCacheBagWarmupProvider_testSeederHydrateIsP
     $hydrateBody = $this->extractMethodBody_StorefrontHotCacheBagWarmupProvider($seeder, 'hydrate');
     self::assertStringNotContainsString('renderPartials', $hydrateBody);
     self::assertStringNotContainsString('seedPublishedHotCacheEager', $hydrateBody);
-    self::assertStringContainsString("'seeded' => 0", $hydrateBody);
-    self::assertStringContainsString('installForSharedChromePeek', $hydrateBody);
-    self::assertStringContainsString('StorefrontChromeCacheKeyIdentityInstaller', $hydrateBody);
+    self::assertStringContainsString('$this->doHydrate(', $hydrateBody);
+    // hydrate() delegates the peek-only work to doHydrate(); the no-render/no-seed
+    // contract and the zero seeded counter are asserted on the worker body.
+    $doHydrateBody = $this->extractMethodBody_StorefrontHotCacheBagWarmupProvider($seeder, 'doHydrate');
+    self::assertStringNotContainsString('renderPartials', $doHydrateBody);
+    self::assertStringNotContainsString('seedPublishedHotCacheEager', $doHydrateBody);
+    self::assertStringContainsString("'seeded' => 0", $doHydrateBody);
+    self::assertStringContainsString('installForSharedChromePeek', $doHydrateBody);
+    self::assertStringContainsString('StorefrontChromeCacheKeyIdentityInstaller', $doHydrateBody);
     $themeBody = $this->extractMethodBody_StorefrontHotCacheBagWarmupProvider($seeder, 'ensureFrontendThemeAssignedToTemplate');
     self::assertStringContainsString('installDefaultWebsiteThemeApplication', $themeBody);
     self::assertStringContainsString('layoutType', $themeBody);

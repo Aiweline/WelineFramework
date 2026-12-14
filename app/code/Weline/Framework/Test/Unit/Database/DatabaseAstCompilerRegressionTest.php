@@ -237,6 +237,91 @@ final class DatabaseAstCompilerRegressionTest extends TestCase
         $this->assertStringNotContainsString(QueryInterface::EXIST_UPDATE_ALL_FIELDS, $compiled->sql);
     }
 
+    /**
+     * 回归：Visitor/Install 种子形态（多行、无显式主键、字符串 upsert 字段）。
+     * PDO 原生预处理不支持多语句，逐行 INSERT 串接必报 1064（全新安装必踩）。
+     * 正确编译 = 单条多行 INSERT，无任何分号。
+     */
+    public function testMysqlCompilerCompilesGeneratedIdentityBatchAsSingleStatement(): void
+    {
+        $query = new CompilerTestQuery();
+        $query->table('pixel_source')->insert([
+            ['name' => 'Facebook', 'code' => 'facebook', 'referer_domain_contains' => 'facebook', 'description' => 'a'],
+            ['name' => 'Google', 'code' => 'google', 'referer_domain_contains' => 'google', 'description' => 'b'],
+            ['name' => 'Twitter', 'code' => 'twitter', 'referer_domain_contains' => 'twitter', 'description' => 'c'],
+        ], 'name,code,referer_domain_contains,description');
+        $query->rebuildAst('insert');
+
+        $compiled = (new MysqlCompiler())->compile($query->getAst(), [
+            'identity_field' => 'pixel_source_id',
+            'table_alias' => $query->table_alias,
+            'exist_update_sql' => $query->exist_update_sql,
+            'insert_update_fields' => $query->insert_update_fields,
+            'insert_update_where_fields' => $query->insert_update_where_fields,
+        ]);
+
+        self::assertSame(1, substr_count(strtoupper($compiled->sql), 'INSERT INTO'));
+        self::assertStringNotContainsString(';', $compiled->sql);
+        self::assertStringNotContainsString('`pixel_source_id`', $compiled->sql);
+        // 3 行 × 4 列绑定全部保留
+        self::assertCount(12, $compiled->bindings);
+        $lastPlaceholder = ':' . md5('insert_description_field_3');
+        self::assertArrayHasKey($lastPlaceholder, $compiled->bindings);
+        self::assertSame('c', $compiled->bindings[$lastPlaceholder]);
+        // 全行 VALUES 行组出现 3 行：行组分隔符 ),( 计 2 次 + 结尾 ) 无逗号
+        self::assertSame(2, substr_count($compiled->sql, '),'));
+    }
+
+    public function testPgsqlCompilerCompilesGeneratedIdentityBatchAsSingleStatement(): void
+    {
+        $query = new CompilerTestQuery();
+        $query->table('pixel_source')->insert([
+            ['name' => 'Facebook', 'code' => 'facebook'],
+            ['name' => 'Google', 'code' => 'google'],
+        ]);
+        $query->rebuildAst('insert');
+
+        $compiled = (new PgsqlCompiler())->compile($query->getAst(), [
+            'identity_field' => 'pixel_source_id',
+            'table_alias' => $query->table_alias,
+            'exist_update_sql' => $query->exist_update_sql,
+            'insert_update_fields' => $query->insert_update_fields,
+            'insert_update_where_fields' => $query->insert_update_where_fields,
+        ]);
+
+        self::assertSame(1, substr_count(strtoupper($compiled->sql), 'INSERT INTO'));
+        self::assertStringNotContainsString(';', $compiled->sql);
+        self::assertCount(4, $compiled->bindings);
+        self::assertStringContainsString('RETURNING', strtoupper($compiled->sql));
+    }
+
+    /**
+     * 显式主键与缺省主键混排仍必须拒绝（语义歧义），方言一致。
+     */
+    public function testMysqlCompilerRejectsMixedGeneratedAndExplicitIdentityBatch(): void
+    {
+        $env = \Weline\Framework\Env\WelineEnv::getInstance();
+        $snapshot = $env->capture();
+        \Weline\Framework\Env\WelineEnv::setLang('zh_CN');
+        try {
+            $query = new CompilerTestQuery();
+            $query->table('users')->insert([
+                ['id' => 11, 'email' => 'a@example.com'],
+                ['email' => 'b@example.com'],
+            ]);
+            $query->rebuildAst('insert');
+
+            $this->expectException(\Exception::class);
+            $this->expectExceptionMessage('插入的数据记录中不允许同时存在有主键和无主键的情况！');
+
+            (new MysqlCompiler())->compile($query->getAst(), [
+                'identity_field' => 'id',
+            ]);
+        } finally {
+            $env->restore($snapshot);
+        }
+    }
+
     public function testPgsqlCompilerCompilesBatchInsertWithoutLosingRows(): void
     {
         $rows = [];
@@ -317,19 +402,28 @@ final class DatabaseAstCompilerRegressionTest extends TestCase
 
     public function testSqliteCompilerRejectsMixedGeneratedAndExplicitIdentityBatch(): void
     {
-        $query = new CompilerTestQuery();
-        $query->table('website_language')->insert([
-            ['website_language_id' => 11, 'website_id' => 7, 'language_code' => 'en_US'],
-            ['website_id' => 7, 'language_code' => 'zh_Hans_CN'],
-        ]);
-        $query->rebuildAst('insert');
+        // Compiler messages are i18n-wrapped; pin the source locale instead of
+        // inheriting the CLI bootstrap language (en_US).
+        $env = \Weline\Framework\Env\WelineEnv::getInstance();
+        $snapshot = $env->capture();
+        \Weline\Framework\Env\WelineEnv::setLang('zh_Hans_CN');
+        try {
+            $query = new CompilerTestQuery();
+            $query->table('website_language')->insert([
+                ['website_language_id' => 11, 'website_id' => 7, 'language_code' => 'en_US'],
+                ['website_id' => 7, 'language_code' => 'zh_Hans_CN'],
+            ]);
+            $query->rebuildAst('insert');
 
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('插入的数据记录中不允许同时存在有主键和无主键的情况！');
+            $this->expectException(\Exception::class);
+            $this->expectExceptionMessage('插入的数据记录中不允许同时存在有主键和无主键的情况！');
 
-        (new SqliteCompiler())->compile($query->getAst(), [
-            'identity_field' => 'website_language_id',
-        ]);
+            (new SqliteCompiler())->compile($query->getAst(), [
+                'identity_field' => 'website_language_id',
+            ]);
+        } finally {
+            $env->restore($snapshot);
+        }
     }
 
     public function testSqliteTruncateConversionDropsLogicalDatabaseQualifier(): void

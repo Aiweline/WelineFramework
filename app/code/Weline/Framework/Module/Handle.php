@@ -183,6 +183,29 @@ class Handle implements HandleInterface, RegisterInterface
     }
 
     /**
+     * composer 注册遇到同名本地模块时返回被遮蔽的本地条目，否则 null。
+     *
+     * 来源优先级：app / system / framework（本地与开发路径）> composer（包管理路径）。
+     * 无 position 字段的历史条目无法证明来自 composer，按本地处理（宁可跳过覆盖，不静默换源）。
+     *
+     * @param array<string, array<string, mixed>|mixed> $modules 模块注册表（Env::getModuleList()）
+     * @return array<string, mixed>|null
+     */
+    public static function localModuleShadowingComposer(string $moduleName, string $position, array $modules): ?array
+    {
+        if ($position !== 'composer') {
+            return null;
+        }
+        $existing = $modules[$moduleName] ?? null;
+        if (!\is_array($existing)) {
+            return null;
+        }
+        $existingPosition = (string)($existing['position'] ?? '');
+
+        return \in_array($existingPosition, ['app', 'system', 'framework', ''], true) ? $existing : null;
+    }
+
+    /**
      * @DESC         |注册模块
      *
      * @Author       秋枫雁飞
@@ -241,6 +264,22 @@ class Handle implements HandleInterface, RegisterInterface
         }
         if (str_contains($base_path, VENDOR_PATH . 'weline' . DS)) {
             $position = 'system';
+        }
+
+        // P1：来源优先级 app/system/framework > composer。同名本地模块存在时，
+        // vendor 里的副本不得覆盖它（否则站点会在不知情时换成 composer 版本）。
+        $shadowedModule = self::localModuleShadowingComposer($module_name, $position, $this->modules);
+        if ($shadowedModule !== null) {
+            $this->printer->warning(
+                str_pad($module_name, 45) . __(
+                    '已存在本地同名模块（%{1}），跳过 composer 版本注册：本地模块优先。',
+                    [(string)($shadowedModule['base_path'] ?? $shadowedModule['position'] ?? 'local')]
+                )
+            );
+            $localModule = new Module();
+            $localModule->setData($shadowedModule);
+
+            return $localModule;
         }
 
         // 模块路径

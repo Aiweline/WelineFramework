@@ -5,12 +5,16 @@ namespace Weline\Agent\Cron;
 
 use Weline\Cron\CronTaskInterface;
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentDetachedTurn;
 use Weline\Agent\Model\AgentSchedule;
 use Weline\Agent\Model\AgentScheduleLog;
 use Weline\Agent\Service\AgentEngine;
 use Weline\Agent\Service\AgentLedgerService;
 use Weline\Agent\Service\AgentMonitorService;
 use Weline\Agent\Service\ChatSessionManager;
+use Weline\Agent\Service\Detached\DetachedTurnQueue;
+use Weline\Agent\Service\PermissionValidator;
+use Weline\Agent\Service\SkillPackageManager;
 use Weline\Agent\Model\AgentRole;
 use Weline\Framework\Manager\ObjectManager;
 
@@ -166,16 +170,32 @@ class ScheduleRunner implements CronTaskInterface
                 // sess2688 实证机器调度会话照常烧提取 LLM 调用再返回空集，纯浪费；
                 // ②引擎层 unattended→auto_approve_tools 联动同样落空，调度会话内
                 // 危险工具审批对端无人必超时（BUG-100 同族病灶另一入口）。
-                $result = $this->agentEngine->execute(
-                    $prompt,
-                    $role,
-                    $machineSession,
-                    null,
-                    [
-                        'unattended' => true,
-                        'usage_ref' => ['type' => 'schedule', 'id' => (int)$schedule->getData(AgentSchedule::schema_fields_SCHEDULE_ID)],
-                    ]
-                );
+                // 脱壳调度（2026-12-11）：到点回合优先入队交给在线 worker；宽限期无 worker
+                // 认领则作废回合并回退服务器执行（默认脱壳但不破坏无人值守的调度）。
+                $detached = null;
+                if ($this->detachedScheduleEnabled()) {
+                    $detached = $this->tryDetachedTurn($schedule, $role, $machineSession, $prompt);
+                }
+                if ($detached !== null && ($detached['status'] ?? '') === 'done') {
+                    $result = new \Weline\Ai\Agent\AgentResult(
+                        content: (string)($detached['output'] ?? ''),
+                        success: true,
+                        agentCode: (string)$role->getData(AgentRole::schema_fields_CODE)
+                    );
+                } elseif ($detached !== null) {
+                    throw new \RuntimeException('脱壳调度回合失败：' . ((string)($detached['error'] ?? '') !== '' ? (string)$detached['error'] : (string)$detached['status']));
+                } else {
+                    $result = $this->agentEngine->execute(
+                        $prompt,
+                        $role,
+                        $machineSession,
+                        null,
+                        [
+                            'unattended' => true,
+                            'usage_ref' => ['type' => 'schedule', 'id' => (int)$schedule->getData(AgentSchedule::schema_fields_SCHEDULE_ID)],
+                        ]
+                    );
+                }
 
                 // 引擎返回失败结果（AgentResult::failure）时按失败记账，错误原因落日志
                 if (empty($result->success)) {
@@ -287,6 +307,84 @@ class ScheduleRunner implements CronTaskInterface
         } catch (\Throwable $e) {
             error_log('[ScheduleRunner::reapStaleLogs] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
         }
+    }
+
+    /**
+     * 脱壳调度开关（2026-12-11 用户指定：定时任务也要在脱壳模式下工作）：
+     * 默认开启；AGENT_DETACHED_SCHEDULE=0 关闭。无 worker 认领时自动回退服务器执行。
+     */
+    private function detachedScheduleEnabled(): bool
+    {
+        return !in_array(strtolower(trim((string)getenv('AGENT_DETACHED_SCHEDULE'))), ['0', 'false', 'off', 'no'], true);
+    }
+
+    /**
+     * 入队一个调度脱壳回合并等待 worker 执行。
+     *
+     * @return array{status:string,output:string,error:string}|null null = 宽限期内无 worker，调用方回退服务器执行
+     */
+    private function tryDetachedTurn(AgentSchedule $schedule, AgentRole $role, ?AgentChatSession $session, string $prompt): ?array
+    {
+        $scheduleId = (int)$schedule->getData(AgentSchedule::schema_fields_SCHEDULE_ID);
+        try {
+            $queue = ObjectManager::getInstance(DetachedTurnQueue::class);
+            $skillManager = ObjectManager::getInstance(SkillPackageManager::class);
+            $validator = ObjectManager::getInstance(PermissionValidator::class);
+            $tools = \array_values(\array_filter(
+                $skillManager->getToolsForRole($role, []),
+                static fn (array $t): bool => $validator->canEverUse((string)($t['name'] ?? ''), $role)
+            ));
+            $sessionId = $session !== null ? (int)$session->getId() : 0;
+            $turnId = 'sch-' . $scheduleId . '-' . dechex(time());
+            $turn = $queue->enqueue(
+                $sessionId,
+                $this->scheduleChannel($scheduleId),
+                $turnId,
+                [
+                    'system_prompt' => '',
+                    'messages' => [['role' => 'user', 'content' => $prompt]],
+                    'tools' => $tools,
+                ],
+                [
+                    'session_id' => $sessionId,
+                    'role_id' => (int)$role->getId(),
+                    'schedule_id' => $scheduleId,
+                    'kind' => 'schedule',
+                ]
+            );
+            $realTurnId = (string)$turn->getData(AgentDetachedTurn::schema_fields_TURN_ID);
+            $startedAt = time();
+            $graceSeconds = max(10, (int)(getenv('AGENT_DETACHED_SCHEDULE_GRACE') ?: 90));
+            $deadline = $startedAt + max(60, (int)(getenv('AGENT_DETACHED_SCHEDULE_TIMEOUT') ?: 3600));
+            while (time() < $deadline) {
+                $row = $queue->findByTurnId($realTurnId) ?? [];
+                $status = (string)($row['status'] ?? '');
+                if (\in_array($status, ['done', 'failed', 'cancelled'], true)) {
+                    $meta = \is_array($row['meta'] ?? null) ? $row['meta'] : [];
+                    return [
+                        'status' => $status,
+                        'output' => (string)($meta['output'] ?? ''),
+                        'error' => (string)($meta['error'] ?? ''),
+                    ];
+                }
+                if ($status === 'pending' && (time() - $startedAt) >= $graceSeconds) {
+                    $queue->markCancelled($realTurnId);
+                    return null; // 无 worker：回退服务器执行
+                }
+                \sleep(2);
+            }
+            $queue->markCancelled($realTurnId);
+            return ['status' => 'timeout', 'output' => '', 'error' => '脱壳调度回合等待超时：' . $realTurnId];
+        } catch (\Throwable) {
+            return null; // 基础设施异常：回退服务器执行，不拖垮调度
+        }
+    }
+
+    /** 调度渠道：常驻 worker 按 channel 认领（AGENT_SCHEDULE_CHANNEL_PREFIX 用于并行验收隔离）。 */
+    private function scheduleChannel(int $scheduleId): string
+    {
+        $prefix = trim((string)getenv('AGENT_SCHEDULE_CHANNEL_PREFIX'));
+        return ($prefix !== '' ? $prefix : '') . 'schedule-' . $scheduleId;
     }
 
     /**

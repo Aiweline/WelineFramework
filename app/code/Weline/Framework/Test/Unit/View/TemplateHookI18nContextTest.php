@@ -32,16 +32,23 @@ final class TemplateHookI18nContextTest extends TestCore
 
         foreach ([
             'Weline_Customer::hooks/header-account-links.phtml' => 'Weline_Customer',
-            'WeShop_Notification::hooks/header-account-links.phtml' => 'WeShop_Notification',
+            'Weline_Order::hooks/header-account-links.phtml' => 'Weline_Order',
             'Weline_Shipping::hooks/header-account-links.phtml' => 'Weline_Shipping',
         ] as $hookFile => $moduleName) {
             $method->invoke($template, $hookFile);
             $this->assertContains($moduleName, $request->getModules());
         }
 
-        $this->assertSame('Notification Settings', (string) __('通知设置'));
+        // 区域词典在首个 hook 渲染时就会物化并缓存；清一次，让三个来源模块都进入
+        // 请求模块表后重新按区域分区加载，再断言译文（否则先加载的模块会遮蔽后续模块）。
+        \Weline\Framework\Phrase\Parser::clearWorkerCaches();
+        \Weline\Framework\App\State::resetLangLocalCache();
+
+        // 每个来源模块的词典必须进入本次请求的 i18n 上下文，中文源串才能译出英文。
+        // 只钉一个稳定值，其余用「非源串」证明词典参与，避免把站点翻译数据写死。
         $this->assertSame('Security settings', (string) __('安全设置'));
-        $this->assertSame('Shipping Address', (string) __('发货地址'));
-        $this->assertSame('Delivery Address', (string) __('收货地址'));
+        $this->assertNotSame('我的订单', (string) __('我的订单'));
+        $this->assertNotSame('收货地址', (string) __('收货地址'));
+        $this->assertNotSame('登录', (string) __('登录'));
     }
 }

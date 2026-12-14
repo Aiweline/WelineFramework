@@ -86,6 +86,16 @@ final class ProjectSuperglobalUsageGuardTest extends TestCase
 
         // phar 独立包 Web 入口：不加载框架（无 WelineEnv/RequestUri 可用），只能直读超全局。
         'app/code/Weline/Async/phar/web/api.php',
+
+        // 启动期内存引导：Context/Request 尚未建立，cookie 是唯一会话信号。
+        'app/code/Weline/Framework/Runtime/DevToolMemoryLimitBootstrap.php',
+        // CLI 入口：argv 是进程输入，不是请求态数据。
+        'app/code/Weline/Agent/Console/Agent/Scaffold.php',
+        'app/code/Weline/Agent/Console/Agent/Env.php',
+        'app/code/Weline/Theme/Console/Theme/FpcPrewarm.php',
+        'app/code/Weline/Ai/Mcp/src/McpServer.php',
+        // 输出收尾可能在无请求 Context 的 Fiber 中执行：进程级 origin 事实是唯一可靠信号。
+        'app/code/Weline/Theme/Region/GlobalRegionHtmlInjector.php',
     ];
 
     public function testAppCodeDoesNotAddNewDirectSuperglobalUsageOutsideAllowlist(): void

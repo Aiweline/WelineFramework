@@ -189,8 +189,8 @@ final class ThemeLayoutSourceReuseTest extends TestCase
             ThemeLayoutSourceSnapshot::capture($paths, $this->identity, 'homepage')->install(Template::getInstance());
             self::assertSame('TRACE|', (new SourceReusePartials())->renderPartials('frontend', 'probe'));
             self::assertSame([], RequestLifecycleTrace::getSpans());
-            RequestLifecycleTrace::installPanelTraceOn();
             RequestLifecycleTrace::reset();
+            RequestLifecycleTrace::installPanelTraceOn();
             Partials::clearMetaCache();
             // Capture memo intentionally skips a second walk; clear so phases re-record.
             RequestContext::remove(ThemeLayoutSourceSnapshot::REQUEST_CAPTURE_MEMO_KEY);
@@ -234,8 +234,8 @@ final class ThemeLayoutSourceReuseTest extends TestCase
 
     private function tracePins(): void
     {
-        RequestLifecycleTrace::installPanelTraceOn();
         RequestLifecycleTrace::reset();
+        RequestLifecycleTrace::installPanelTraceOn();
     }
 
     private function pinWrites(): int

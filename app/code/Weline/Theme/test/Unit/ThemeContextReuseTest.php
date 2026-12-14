@@ -9,13 +9,14 @@ use Weline\Framework\Cache\Contract\{CacheAdapterInterface,NamespaceGenerationIn
 use Weline\Framework\Cache\Pool\CachePool;
 use Weline\Framework\Cache\Service\StorefrontScopeHotCache;
 use Weline\Framework\Context;
+use Weline\Framework\Database\Connection\Api\Sql\QueryInterface;
+use Weline\Framework\Database\Transaction\TransactionState;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Framework\Runtime\{RequestContext,ScopeIdentity};
+use Weline\Framework\Runtime\{RequestContext,ThemeApplicationContext};
 use Weline\Framework\Session\Auth\AuthenticatedSessionInterface;
 use Weline\Framework\Session\Session;
-use Weline\SystemConfig\Api\Scope\{ScopeContext,ScopeHierarchyInterface};
-use Weline\Theme\Api\Scoped\{ThemeResolvedValue,ThemeScopedWorkspaceInterface};
+use Weline\Theme\Api\DefaultThemeInterface;
 use Weline\Theme\Model\WelineTheme;
 use Weline\Theme\Service\PreviewContextService;
 use Weline\Theme\Service\PreviewRequestInspector;
@@ -25,78 +26,74 @@ use Weline\Theme\Service\ThemeContextService;
 final class ThemeContextReuseTest extends TestCase
 {
     private string $generation = 'v1';
-    private int $resolutions = 0;
     private array $entries = [];
 
     protected function tearDown(): void
     {
         StorefrontScopeHotCache::resetProcessCache();
+        ThemeContextService::clearProcessCache();
+        ObjectManager::removeInstance(StorefrontScopeHotCache::class);
+        ObjectManager::removeInstance(PreviewTokenService::class);
+        ObjectManager::removeInstance(DefaultThemeInterface::class);
         if (Context::hasCurrent()) { RequestContext::cleanup(); Context::leave(); }
     }
 
-    public function testPublicBindingReusesAcrossRequestsAndPeerCacheButModelsAreRequestCopies(): void
+    public function testPublicBindingReusesThroughProcessAndSharedLayersButModelsStayRequestCopies(): void
     {
         $service = $this->service();
         $this->request('one');
-        $first = $service->resolveTheme('frontend', null, false);
+        $this->installApplication(7);
+        $first = $service->resolveTheme('frontend');
+        self::assertSame(7, $first?->getId());
         $first->setData('name', 'caller mutation');
         for ($i = 0; $i < 24; $i++) {
-            self::assertSame('published', $service->resolveTheme('frontend', null, false)->getData('name'));
+            self::assertSame('published', $service->resolveTheme('frontend')->getData('name'));
         }
         self::assertSame(1, ThemeContextReuseModel::$loads);
-        self::assertSame(1, $this->resolutions);
+
         $this->request('two');
-        self::assertSame(7, $service->resolveTheme('frontend', null, false)->getId());
-        self::assertSame(2, ThemeContextReuseModel::$loads);
-        self::assertSame(1, $this->resolutions);
-        StorefrontScopeHotCache::resetProcessCache(); // Empty peer L1, retain the shared adapter.
-        $this->request('peer');
-        self::assertSame(7, $service->resolveTheme('frontend', null, false)->getId());
-        self::assertSame(3, ThemeContextReuseModel::$loads);
-        self::assertSame(1, $this->resolutions);
-        $this->generation = 'v2';
-        $this->request('after-publish');
-        self::assertSame(7, $service->resolveTheme('frontend', null, false)->getId());
-        self::assertSame(2, $this->resolutions);
+        $this->installApplication(7);
+        self::assertSame(7, $service->resolveTheme('frontend')->getId());
+        self::assertSame(1, ThemeContextReuseModel::$loads, 'A new request reuses the process memo.');
+
+        ThemeContextService::clearProcessCache();
+        StorefrontScopeHotCache::resetProcessCache();
+        $this->request('shared');
+        $this->installApplication(7);
+        self::assertSame(7, $service->resolveTheme('frontend')->getId());
+        self::assertSame(1, ThemeContextReuseModel::$loads, 'The shared pool survives a process L1 reset.');
+        self::assertNotSame([], $this->entries);
     }
 
     public function testExplicitScopesAndAreasCannotBorrowTheCurrentRequestBinding(): void
     {
         $service = $this->service();
         $this->request('scope');
-        $service->resolveTheme('frontend', null, false);
-        $service->resolveTheme('backend', null, false);
-        $service->resolveThemeForScope('frontend', ScopeIdentity::website(2, 'other'));
-        self::assertSame(3, $this->resolutions);
-    }
-
-    public function testMissingReleaseDoesNotFreezeLegacyActiveThemeInSharedCache(): void
-    {
-        $service = $this->service(false);
-        $this->request('legacy-one');
-        self::assertSame(9, $service->resolveTheme('frontend', null, false)->getId());
-        ThemeContextReuseModel::$activeId = 10;
-        $this->request('legacy-two');
-        self::assertSame(10, $service->resolveTheme('frontend', null, false)->getId());
-        self::assertSame(1, $this->resolutions);
+        $this->installApplication(7, 'frontend');
+        $this->installApplication(8, 'backend');
+        self::assertSame(7, $service->resolveTheme('frontend')->getId());
+        self::assertSame(8, $service->resolveTheme('backend')->getId());
+        self::assertSame(9, $service->resolveThemeForScope('frontend', $this->application(9))->getId());
+        self::assertSame(3, ThemeContextReuseModel::$loads);
     }
 
     public function testTransactionReadsNeverPublishOrReuseThemeSnapshots(): void
     {
         $service = $this->service();
         $this->request('transaction');
-        $query = $this->createMock(\Weline\Framework\Database\Connection\Api\Sql\QueryInterface::class);
+        $this->installApplication(7);
+        $query = $this->createMock(QueryInterface::class);
         RequestContext::set('framework.database.transaction_states', [
-            'unit' => new \Weline\Framework\Database\Transaction\TransactionState($query, 1, true),
+            'unit' => new TransactionState($query, 1, true),
         ]);
-        $service->resolveTheme('frontend', null, false);
-        $service->resolveTheme('frontend', null, false);
-        self::assertSame(2, $this->resolutions);
+        $service->resolveTheme('frontend');
+        $service->resolveTheme('frontend');
         self::assertSame(2, ThemeContextReuseModel::$loads);
         self::assertSame([], $this->entries);
         $this->request('committed');
-        $service->resolveTheme('frontend', null, false);
-        self::assertSame(3, $this->resolutions);
+        $this->installApplication(7);
+        $service->resolveTheme('frontend');
+        self::assertSame(3, ThemeContextReuseModel::$loads);
     }
 
     public function testExplicitThemeRetainsCallerIdentityAndBypassesPublicResolution(): void
@@ -105,8 +102,26 @@ final class ThemeContextReuseTest extends TestCase
         $this->request('explicit');
         $theme = (new ThemeContextReuseModel())->setData(['id'=>42]);
         self::assertSame($theme, $service->resolveTheme('frontend', $theme));
-        self::assertSame(0, $this->resolutions);
+        self::assertSame(0, ThemeContextReuseModel::$loads);
         self::assertSame([], $this->entries);
+    }
+
+    public function testModuleDefaultApplicationNeverReadsOrFreezesThemeRows(): void
+    {
+        $defaults = $this->createMock(DefaultThemeInterface::class);
+        $defaults->method('getRegisteredDefault')->willReturn(['id'=>9, 'name'=>'legacy']);
+        ObjectManager::setInstance(DefaultThemeInterface::class, $defaults);
+        $service = $this->service();
+        $this->request('legacy-one');
+        $this->installApplication(0);
+        self::assertSame(9, $service->resolveTheme('frontend')->getId());
+
+        $changed = $this->createMock(DefaultThemeInterface::class);
+        $changed->method('getRegisteredDefault')->willReturn(['id'=>10, 'name'=>'legacy']);
+        ObjectManager::setInstance(DefaultThemeInterface::class, $changed);
+        $this->request('legacy-two');
+        self::assertSame(10, $service->resolveTheme('frontend')->getId());
+        self::assertSame(0, ThemeContextReuseModel::$loads);
     }
 
     public function testEditorThemeRowsAreReusedOnlyWithinRequestAndModelsStayIndependent(): void
@@ -117,14 +132,12 @@ final class ThemeContextReuseTest extends TestCase
             'theme_id' => 7,
             default => $default,
         });
-        $previewReflection = new \ReflectionClass(PreviewContextService::class);
-        $preview = $previewReflection->newInstanceWithoutConstructor();
-        $previewReflection->getProperty('request')->setValue($preview, $request);
+        $preview = $this->preview($request, $this->createMock(PreviewTokenService::class));
         $previousRequest = ObjectManager::getInstance(Request::class);
         ObjectManager::setInstance(Request::class, $request);
 
         try {
-            $service = $this->service(true, $preview);
+            $service = $this->service($preview);
             $this->request('editor-one');
             $first = $service->resolveTheme('frontend');
             self::assertSame(7, $first?->getId());
@@ -156,19 +169,8 @@ final class ThemeContextReuseTest extends TestCase
             'context' => ['frontend_theme_id' => 7, 'scope' => 'default.default.default'],
             'token' => 'signed-preview-token',
         ]);
-        $session = $this->createMock(Session::class);
-        $session->method('getData')->willReturn(null);
-        $backendAuth = $this->createMock(AuthenticatedSessionInterface::class);
-        $backendAuth->method('isLoggedIn')->willReturn(false);
-        $preview = new PreviewContextService(
-            $request,
-            $session,
-            $tokenService,
-            new ThemeContextReuseModel(),
-            new PreviewRequestInspector($request),
-            $backendAuth,
-        );
-        $service = $this->service(true, $preview);
+        ObjectManager::setInstance(PreviewTokenService::class, $tokenService);
+        $service = $this->service($this->preview($request, $tokenService));
 
         $this->request('token-one');
         $first = $service->resolveTheme('frontend');
@@ -190,23 +192,23 @@ final class ThemeContextReuseTest extends TestCase
             'theme_id' => 404,
             default => $default,
         });
-        $previewReflection = new \ReflectionClass(PreviewContextService::class);
-        $preview = $previewReflection->newInstanceWithoutConstructor();
-        $previewReflection->getProperty('request')->setValue($preview, $request);
+        $preview = $this->preview($request, $this->createMock(PreviewTokenService::class));
         $previousRequest = ObjectManager::getInstance(Request::class);
         ObjectManager::setInstance(Request::class, $request);
 
         try {
-            $service = $this->service(true, $preview);
+            $service = $this->service($preview);
             ThemeContextReuseModel::$missingId = 404;
             $this->request('missing-one');
-            self::assertNull($service->resolveTheme('frontend'));
-            self::assertNull($service->resolveTheme('frontend'));
-            self::assertSame(1, ThemeContextReuseModel::$loads);
+            $this->installApplication(7);
+            self::assertSame(7, $service->resolveTheme('frontend')?->getId(), 'A missing editor row falls through to the published binding.');
+            self::assertSame(7, $service->resolveTheme('frontend')?->getId());
+            self::assertSame(2, ThemeContextReuseModel::$loads, 'One editor miss + one published load; the miss is memoized for this request.');
 
             $this->request('missing-two');
-            self::assertNull($service->resolveTheme('frontend'));
-            self::assertSame(2, ThemeContextReuseModel::$loads);
+            $this->installApplication(7);
+            self::assertSame(7, $service->resolveTheme('frontend')?->getId());
+            self::assertSame(3, ThemeContextReuseModel::$loads, 'The missing editor row is rechecked on the next request.');
         } finally {
             ObjectManager::setInstance(Request::class, $previousRequest);
         }
@@ -217,10 +219,48 @@ final class ThemeContextReuseTest extends TestCase
         if (Context::hasCurrent()) { RequestContext::cleanup(); Context::leave(); }
         Context::enter(new Context(['meta'=>['type'=>'request','mode'=>'wls']]));
         RequestContext::setId($id);
-        RequestContext::installScopeIdentity(ScopeIdentity::website(1, 'site'));
     }
 
-    private function service(bool $published = true, ?PreviewContextService $preview = null): ThemeContextService
+    private function application(int $themeId, string $area = 'frontend'): ThemeApplicationContext
+    {
+        return new ThemeApplicationContext(
+            provider: 'websites',
+            scopeKey: 'site.default.default',
+            storeMode: 'normal',
+            area: $area,
+            themeId: $themeId,
+            versionOwnerScope: 'site.default.default',
+            versionOwnerStoreMode: 'normal',
+            themeVersionId: 101,
+            contentRevision: 1,
+            defaultLocale: 'en_US',
+            contentScopes: [['provider'=>'websites','store_mode'=>'normal','scope_key'=>'site.default.default']],
+        );
+    }
+
+    private function installApplication(int $themeId, string $area = 'frontend'): void
+    {
+        $this->application($themeId, $area)->install();
+    }
+
+    private function preview(Request $request, PreviewTokenService $tokenService): PreviewContextService
+    {
+        $session = $this->createMock(Session::class);
+        $session->method('getData')->willReturn(null);
+        $backendAuth = $this->createMock(AuthenticatedSessionInterface::class);
+        $backendAuth->method('isLoggedIn')->willReturn(false);
+
+        return new PreviewContextService(
+            $request,
+            $session,
+            $tokenService,
+            new ThemeContextReuseModel(),
+            new PreviewRequestInspector($request),
+            $backendAuth,
+        );
+    }
+
+    private function service(?PreviewContextService $preview = null): ThemeContextService
     {
         ThemeContextReuseModel::$loads = 0;
         ThemeContextReuseModel::$activeId = 9;
@@ -235,14 +275,9 @@ final class ThemeContextReuseTest extends TestCase
         $generations = $this->createMock(NamespaceGenerationInterface::class);
         $generations->method('fingerprint')->willReturnCallback(fn(): string => $this->generation);
         $hotCache = new StorefrontScopeHotCache($manager, $generations);
-        $scopes = $this->createMock(ScopeHierarchyInterface::class);
-        $scopes->method('contextFromIdentity')->willReturnCallback(static fn(ScopeIdentity $identity): ScopeContext => new ScopeContext($identity, 'site.default.default', 'normal', ['site.default.default']));
-        $workspace = $this->createMock(ThemeScopedWorkspaceInterface::class);
-        $workspace->method('resolvePublishedTheme')->willReturnCallback(function() use ($published): ThemeResolvedValue {
-            $this->resolutions++;
-            return new ThemeResolvedValue($published ? 7 : ThemeContextReuseModel::$activeId, null, false, $published ? 'site.default.default' : 'theme-package-default', $published ? 101 : null, false, false);
-        });
-        return new class(new ThemeContextReuseModel(), $preview, $workspace, $scopes, null, $hotCache) extends ThemeContextService {
+        ObjectManager::setInstance(StorefrontScopeHotCache::class, $hotCache);
+
+        return new class(new ThemeContextReuseModel(), $preview, $hotCache) extends ThemeContextService {
             public function themeSupportsArea(WelineTheme $theme, string $area): bool { return true; }
         };
     }

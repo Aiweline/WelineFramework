@@ -1,6 +1,6 @@
 ---
 name: weline-ops-seo
-description: Weline SEO 运营领域顶层（weline-ops/seo/）。站点画像/挖词/审计/验收/复盘/外链/GEO/AI Overview。触发：SEO 运营、关键词研究、挖词、长尾词、竞品分析、技术 SEO、CWV、核心网页指标、JSON-LD、结构化数据、外链、AI Overview、GEO、SEO 验收、SEO 复盘、站点画像。Use when user wants SEO operations, keyword research, technical SEO audit, schema markup, backlink building, AI Overview optimization, content planning for organic growth. Not for social media — use weline-ops/social. Not for content writing — use weline-ops/content.
+description: Weline SEO 运营领域顶层（weline-ops/seo/）。站点画像/挖词/排产/审计/验收/回归/复盘/外链/GEO/agent 可读性。触发：SEO 运营、关键词研究、挖词、长尾词、竞品分析、技术 SEO、CWV、核心网页指标、JSON-LD、结构化数据、富结果、外链、AI Overview、GEO、AI agent 可读性、llms.txt、WebMCP、SEO 回归、drift、SEO 验收、SEO 复盘、站点画像、排产、文章布局。Use when user wants SEO operations, keyword research, technical SEO audit, schema markup, backlink building, AI Overview optimization, agent readiness, content planning for organic growth. Not for social media — use weline-ops/social. Not for content writing — use weline-ops/content.
 metadata:
   version: 1.0.0
   layer: domain-index
@@ -21,11 +21,11 @@ metadata:
    - 不存在 → 先用 `site-profiler` 建站。
    - `>7 天` 未更新 → 提示先 refresh。
 2. **读 `profile/site-profile.json`** 拿业务类型/市场/语言/受众，所有子 skill 都依赖。
-3. **读 `_shared/output-contract.md`** 词库契约 v2 是唯一权威。
+3. **读 `keyword-miner/references/output-contract.md`** 词库契约 v1 是唯一权威（本文件旧称 `_shared/output-contract.md`）。
 
 ---
 
-## 1. 子能力地图（12 个）
+## 1. 子能力地图（14 个）
 
 ### 1.1 基础层（其他 skill 依赖）
 | 子 skill | 干啥 | 产出 |
@@ -37,24 +37,34 @@ metadata:
 | 子 skill | 干啥 | 产出 |
 |---|---|---|
 | `keyword-miner` | **词库引擎**（ex seo-geo）。autocomplete/SERP/PAA/GSC 挖词，意图聚类，优先级 | `keywords/keywords.json` + `keywords/evidence/` |
-| `content-planner` | 从词库产出排产单（不写正文，写作交给 content/） | `content/content-plan.json` |
+| `content-planner` | 从词库产出可写布局（page-type 模板/逐节字数/关键词位/内链/信息增益；不写正文） | `content/content-plan.json` |
 
 ### 1.3 审计层（诊断用）
 | 子 skill | 干啥 | 产出 |
 |---|---|---|
-| `technical-doctor` | 技术 SEO：crawl/indexing/CWV/canonical/hreflang | `audit/technical-<date>.json` |
-| `onpage-doctor` | 单页 on-page：title/meta/H 结构/图/内链 | `audit/onpage-<date>.json` |
-| `schema-doctor` | JSON-LD 检测+生成 | `audit/schema-<date>.json` |
+| `technical-doctor` | 技术 SEO：crawl/indexing/CWV/canonical/hreflang + 2026 死规则（2MB/JS-SEO/AI 爬虫分用途） | `audit/technical-<date>.json` |
+| `onpage-doctor` | 单页 on-page：title/meta/H 结构/图/内链 + 内容质量与事实核脚本 | `audit/onpage-<date>.json` |
+| `schema-doctor` | JSON-LD 检测/校验/生成 + 退休类型判定（FAQPage/HowTo…）+ 电商商家字段 | `audit/schema-<date>.json` |
 | `backlinks-doctor` | 外链画像+毒性+缺口+建设路径 | `audit/backlinks-<date>.json` |
 | `geo-doctor` | AI Overview/LLM citability/GEO 优化 | `audit/geo-<date>.json` |
+| `agentic-doctor` | agent 可读性：Lighthouse Agentic X/N、无障碍树、AI 访问策略、llms.txt、WebMCP | `audit/agentic-<date>.json` |
 | `programmatic` | 程序化 SEO（批量页面生成）—— 谨慎使用 | 模板/页面计划 |
 
 ### 1.4 验收与监控层
 | 子 skill | 干啥 | 产出 |
 |---|---|---|
 | `verifier` | 词库覆盖断言 + schema 机器断言（机器判定，不是感觉） | `verify/assertions-<date>.json` |
-| `drift-watcher` | baseline diff，17 条规则的 SEO 回归检测 | `verify/drift-<date>.json` |
+| `drift-watcher` | 拍基线 + 17 条规则 drift 回归（上线前后对比） | `verify/drift-<date>.json` |
 | `ops-reporter` | 周/月复盘（融合 GSC + 词库 + drift + 社媒数据） | `ops/weekly-yyyyww.md` |
+
+### 1.5 确定性脚本层（vendored · 不单独成能力）
+
+`_vendor/claude-seo/`（来自 AgriciDaniel/claude-seo v2.7.1，MIT，逐字 vendored，Python 3.9+）——
+提供 5 个能力共用的机器取证脚本：`page_checks`（单页结构）、`transport_check`（TLS/安全头）、
+`sitemap_discovery`、`content_quality`、`content_verify`、`metadata_template`、`parse_html`、`fetch_page`、
+`schema_generate`、`schema_ecommerce_validate`、`keyword_discover`、`seo_updates`（Google 更新主源台账）、
+`agentic_check`、`drift_baseline/compare/history`、`url_safety`（SSRF/DNS 重绑定防护）。
+**用法口径**：脚本给机器证据，能力给判读与工作流；脚本拒连本机代理保留段是 SSRF 防护不是故障。
 
 ---
 
@@ -65,11 +75,11 @@ metadata:
           ↓
 词库:   keyword-miner → content-planner
           ↓                        ↓
-审计:   technical-doctor / onpage / schema / backlinks / geo
+审计:   technical-doctor / onpage / schema / backlinks / geo / agentic
           ↓
 验收:   verifier (发布后立即)
           ↓
-监控:   drift-watcher (周期)
+监控:   drift-watcher (周期 / 上线前后)
           ↓
 复盘:   ops-reporter (周/月)
 ```
@@ -82,18 +92,20 @@ metadata:
 | "关键词研究" / "挖词" | keyword-miner (先确认 inventory 已做) |
 | "技术 SEO 审计" | technical-doctor |
 | "写 SEO 文章" | 读 content-plan.json → **跳 weline-ops/content/blog-writer** |
-| "结构化数据" | schema-doctor |
+| "排产/文章布局/写什么/brief" | content-planner（先确认 keyword-miner 词库已做） |
+| "结构化数据 / JSON-LD / 富结果" | schema-doctor |
 | "外链建设" | backlinks-doctor |
-| "AI Overview 优化" | geo-doctor |
+| "AI Overview 优化 / GEO / 被 ChatGPT 引用" | geo-doctor |
+| "AI agent 能不能用我的站 / llms.txt / WebMCP / agentic" | agentic-doctor |
 | "发了文章验收" | verifier |
-| "看 SEO 回归" | drift-watcher |
+| "看 SEO 回归 / 上线前后对比 / 改了有没有坏" | drift-watcher |
 | "周复盘" | ops-reporter |
 
 ---
 
 ## 3. 硬约束（每条都对应踩过的坑）
 
-1. **词库契约 v2 是唯一权威**——所有 keywords.json/content-plan.json 必须遵守 `_shared/output-contract.md`，字段只增不删。
+1. **词库契约 v1 是唯一权威**——`keyword-miner/references/output-contract.md`；所有 keywords.json/content-plan.json 必须遵守，字段只增不删。
 2. **没数据写 `null` 不是 `0`**——volume/difficulty/cpc 在无 GSC/付费源时**必须 null + Unknown**，禁止凭经验填数字。
 3. **相关性硬规则**——关键词必须含种子短语，否则标 `off_topic: true` 不进排产。**真实踩过**：`hanfu` 盲扫带出 `how to make chinese dressing for salad`，不滤就被当选题。
 4. **覆盖状态机**——`missing/thin/partial/covered` 只能由 verifier 机器断言驱动改写，禁止人工"觉得覆盖了"直接改。
@@ -126,7 +138,16 @@ metadata:
 
 | 子 skill | 状态 |
 |---|---|
-| keyword-miner | ✅ 完整资产（继承 seo-geo v2 词库引擎+scripts+references） |
+| keyword-miner | ✅ 完整资产（继承 seo-geo v2 词库引擎+scripts+references；+ 第五路零付费发现） |
 | backlinks-doctor | ✅ 内化完成（合并 backlink-building-sop + quality-link-prospect + offsite-signal-analyzer） |
-| technical-doctor / onpage-doctor / geo-doctor / verifier / programmatic / ops-reporter | ✅ 内化完成（继承原独立 skill） |
-| site-profiler / inventory / content-planner / schema-doctor / drift-watcher | ⚠️ 骨架待填（下轮迭代实现） |
+| technical-doctor / onpage-doctor / geo-doctor / verifier / programmatic / ops-reporter | ✅ 内化完成（继承原独立 skill；+ vendored 确定性脚本层 + 2026 知识校订） |
+| content-planner | ✅ 2026-12 补齐（claude-seo seo-content-brief 手法 + output-contract v1 schema） |
+| schema-doctor | ✅ 2026-12 补齐（claude-seo seo-schema + 退休类型表 + 电商商家字段校验） |
+| drift-watcher | ✅ 2026-12 补齐（claude-seo seo-drift 17 规则 + vendored drift 脚本，Python 3.9 适配） |
+| agentic-doctor | ✅ 2026-12 新增（claude-seo seo-agentic：Lighthouse X/N、AI 访问策略、llms.txt/WebMCP） |
+| site-profiler / inventory | ⚠️ 骨架待填（下轮迭代实现；可用 vendored `page_checks.py` 抽样补元数据） |
+
+> **合并溯源**：2026-12-10 合并 `AgriciDaniel/claude-seo`（github, MIT, v2.7.1, rev b209a0976b）——
+> 只取其**确定性脚本 + 2026 事实层 + 三个空壳能力的知识**；**保留 OPC 自己的**证据门禁、台账契约、
+> token 纪律、宿主兼容与 fail-closed 体系。claude-seo 的插件式 `/seo …` 命令编排与 20 子智能体调度
+> **不采纳**（与 OPC role-tree/workflow 两棵树重复且跨宿主不可用）。

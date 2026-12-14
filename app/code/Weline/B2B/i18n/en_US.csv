@@ -16,6 +16,7 @@
 批发价,"Wholesale price"
 批发,Wholesale
 "B2B 接口不支持该操作：%{1}","B2B interface does not support this operation: %{1}"
+"阶梯价请求缺少网站或 SKU","阶梯价请求缺少网站或 SKU"
 请先登录后再提交批发身份申请,"Sign in before submitting a wholesale membership application"
 "B2B 批发展示","B2B bulk display"
 批发订单,"Wholesale order"
@@ -192,13 +193,13 @@ settings,settings
 "B2B price list amount_minor 非法：%{1}","Invalid B2B price list amount_minor: %{1}"
 "B2B price list min_qty 必须 ≥ 1：%{1}","B2B price list min_qty must be ≥ 1: %{1}"
 "B2B membership 数据非法","Invalid B2B membership data"
-批发身份,"Wholesale membership"
 "起订 %{1} · 步进 %{2}","MOQ %{1} · step %{2}"
 "%{1} 件 %{2} %{3}/件","%{1} pcs %{2} %{3}/pc"
 "每件低 %{1} %{2}","As low as %{1} %{2} each"
 "省 %{1} %{2}","Save %{1} %{2}"
 申请批发身份,"Apply for wholesale membership"
 提交申请,"Submit application"
+批发身份,"Wholesale membership"
 零售,Retail
 零售车,"Retail cart"
 批发车,"Wholesale cart"

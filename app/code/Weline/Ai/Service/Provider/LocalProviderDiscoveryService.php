@@ -12,9 +12,10 @@ use Weline\Framework\Manager\ObjectManager;
  * 本地/内网 AI 供应商自动发现与注入
  *
  * 扫描来源：
- *  - CustomVendorService::getPresets()（ollama / lmstudio / vllm 等 OpenAI 兼容端点）
- *  - OPS 项目 conf.yaml 的 providers 段（magpie / workbuddy / ai_work / pollinations 等），
- *    路径解析顺序：WELINE_OPS_CONF_YAML 环境变量 → ~/Project/OPS/conf.yaml（存在才读）
+ *  - CustomVendorService::getPresets()（ollama / lmstudio / vllm / splash / strata 等
+ *    OpenAI 兼容端点；同 base_url 候选按 kind|base_url 去重，先到先得，ops_conf 覆盖 preset）
+ *  - OPS 项目 conf.yaml 的 providers 段（magpie / workbuddy / ai_work / pollinations /
+ *    strata 等），路径解析顺序：WELINE_OPS_CONF_YAML 环境变量 → ~/Project/OPS/conf.yaml（存在才读）
  *
  * 探测：OpenAI 兼容端点 GET {base}/models；kind=ollama 端点 GET {root}/api/tags。
  * 存活且拿到模型列表后：登记 CustomVendor（openai_compat）→ 确保本地账户（写入解析到的
@@ -94,6 +95,24 @@ class LocalProviderDiscoveryService
                 $candidates[] = $candidate;
             }
         }
+
+        // 同 base_url+kind 去重：一个端口只能属于一个服务，但候选可能多 source 同端点
+        // （如 splash/vllm preset 同打 127.0.0.1:8000）。先到 preset 获胜，ops_conf 因
+        // 携带 api_key 覆盖同端点 preset；避免后注册者拿到 0 模型并写出空壳供应商。
+        $seenEndpoint = [];
+        foreach ($candidates as $i => $candidate) {
+            $base = rtrim(strtolower((string)($candidate['base_url'] ?? '')), '/');
+            $key = $base === '' ? ('empty|' . $i) : (strtolower((string)($candidate['kind'] ?? 'openai')) . '|' . $base);
+            if (!isset($seenEndpoint[$key])) {
+                $seenEndpoint[$key] = $candidate;
+                continue;
+            }
+            if (($seenEndpoint[$key]['source'] ?? '') !== 'ops_conf'
+                && ($candidate['source'] ?? '') === 'ops_conf') {
+                $seenEndpoint[$key] = $candidate;
+            }
+        }
+        $candidates = array_values($seenEndpoint);
 
         return $candidates;
     }
@@ -308,6 +327,21 @@ class LocalProviderDiscoveryService
         if (!is_array($rows)) {
             return ['ok' => false, 'status' => 'bad_response', 'http_status' => 200, 'models' => [], 'error' => '模型列表响应格式无法识别'];
         }
+        // 双列表端点（如 Splash：data=OpenAI 形状 + models=富元数据 name/description）：
+        // 以 data 的 id 为准，models 行的可读字段回填——否则显示名只剩无义 id。
+        $metaById = [];
+        $altRows = is_array($json) ? ($json['models'] ?? null) : null;
+        if (is_array($altRows)) {
+            foreach ($altRows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $rid = trim((string)($row['id'] ?? $row['model_code'] ?? $row['name'] ?? ''));
+                if ($rid !== '') {
+                    $metaById[strtolower($rid)] = $row;
+                }
+            }
+        }
         $models = [];
         foreach ($rows as $row) {
             if (!is_array($row)) {
@@ -317,9 +351,21 @@ class LocalProviderDiscoveryService
             if ($id === '') {
                 continue;
             }
+            $meta = $metaById[strtolower($id)] ?? [];
+            // 显示名优先级：display_name > name > description > owned_by+ID > 裸 ID。
+            // 部分端点（Splash/llama.cpp 系）id 是 local/<hash> 无义串，
+            // 裸 ID 进选择器用户完全认不出——用端点自报的可读名兜底。
+            $name = trim((string)($row['display_name'] ?? $row['name'] ?? ''));
+            if ($name === '' || $name === $id) {
+                $name = trim((string)($meta['description'] ?? $meta['display_name'] ?? $row['description'] ?? ''));
+            }
+            if ($name === '' || $name === $id) {
+                $owner = trim((string)($row['owned_by'] ?? ''));
+                $name = $owner !== '' ? ($owner . ' · ' . $id) : $id;
+            }
             $models[] = [
                 'model_code' => $id,
-                'name' => trim((string)($row['display_name'] ?? $row['name'] ?? $id)),
+                'name' => $name,
             ];
         }
         if ($models === []) {

@@ -46,7 +46,10 @@ final class StartPublicHostDnsGateTest extends TestCase
         $result = $this->validate([self::HOST], ['198.51.100.7']);
 
         self::assertFalse($result['success']);
-        self::assertStringContainsString('未解析到当前服务器 IP', (string)$result['message']);
+        // 断言与语言无关的稳定事实：消息必须同时携带当前解析与本机 IP，
+        // 使运维能对照修正 DNS（中英文案均含这两个事实）。
+        self::assertStringContainsString('198.51.100.7', (string)$result['message']);
+        self::assertStringContainsString('203.0.113.10', (string)$result['message']);
     }
 
     public function testServerIpMatchStillSucceedsWithoutAllowlist(): void
@@ -56,6 +59,29 @@ final class StartPublicHostDnsGateTest extends TestCase
         self::assertTrue($result['success']);
         self::assertSame(self::SERVER_IPS, $result['server_ips']);
         self::assertArrayNotHasKey('proxied', $result);
+    }
+
+    /**
+     * 全新部署必然先于 DNS 切换：域名尚未生效时解析为空，已显式登记的
+     * CDN 代理域名必须放行，否则新站永远无法完成首次 server:start。
+     */
+    public function testEmptyResolutionWithExplicitAllowlistIsSkipped(): void
+    {
+        $result = $this->validate([self::HOST], []);
+
+        self::assertTrue($result['success']);
+        self::assertTrue($result['skipped']);
+        self::assertTrue($result['proxied']);
+        self::assertSame([], $result['resolved_ips']);
+    }
+
+    public function testEmptyResolutionWithoutAllowlistStaysBlocked(): void
+    {
+        $result = $this->validate([], []);
+
+        self::assertFalse($result['success']);
+        // 与语言无关：消息必须携带被阻止的 Host 名本身。
+        self::assertStringContainsString(self::HOST, (string)$result['message']);
     }
 
     /**

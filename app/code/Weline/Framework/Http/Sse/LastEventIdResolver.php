@@ -48,6 +48,11 @@ final class LastEventIdResolver
             }
         }
 
+        $fromServer = \Weline\Framework\Env\WelineEnv::serverOrGlobal('HTTP_LAST_EVENT_ID', null);
+        if ($fromServer !== null && $fromServer !== '') {
+            return $fromServer;
+        }
+
         return \w_env('http_last_event_id', 0) ?: 0;
     }
 

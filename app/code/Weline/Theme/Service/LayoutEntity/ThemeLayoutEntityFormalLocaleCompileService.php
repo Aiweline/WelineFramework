@@ -585,10 +585,7 @@ final class ThemeLayoutEntityFormalLocaleCompileService
 
     private function isNestedCompileEnv(): bool
     {
-        $flag = trim((string)(getenv(TemplateCompileService::ENV_NESTED)
-            ?: ($_ENV[TemplateCompileService::ENV_NESTED] ?? $_SERVER[TemplateCompileService::ENV_NESTED] ?? '')));
-
-        return $flag !== '' && $flag !== '0' && strtolower($flag) !== 'false';
+        return TemplateCompileService::isNestedCompileEnvironment();
     }
 
     /**
@@ -618,8 +615,20 @@ final class ThemeLayoutEntityFormalLocaleCompileService
         }
         try {
             $this->layoutCriticalMaterializer->materializeForTheme($theme, $area);
-            $this->headCssPack->warmAreaPacks($area);
-            $this->headJsPack->warmAreaPacks($area);
+            // 三层产物（内存服务 → 本地文件 → 单飞自补）：head CSS pack 只组装一次，全 worker 共享。
+            try {
+                $cssTask = new \Weline\Theme\Service\Warmup\HeadCssPackWarmupTask($this->headCssPack, $area);
+                $cssTask->apply(\Weline\Framework\Service\Warmup\WarmupResolver::createDefault()->resolve($cssTask));
+            } catch (\Throwable) {
+                // 产物层任何异常都退回原路径，不影响启动
+                $this->headCssPack->warmAreaPacks($area);
+            }
+            try {
+                $jsTask = new \Weline\Theme\Service\Warmup\HeadJsPackWarmupTask($this->headJsPack, $area);
+                $jsTask->apply(\Weline\Framework\Service\Warmup\WarmupResolver::createDefault()->resolve($jsTask));
+            } catch (\Throwable) {
+                $this->headJsPack->warmAreaPacks($area);
+            }
             $this->printing->success(sprintf(
                 '%s · 主题=%s · 阶段2/2 %s',
                 (string)__('主题布局发布'),

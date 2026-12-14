@@ -15,6 +15,7 @@ use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\ScopeIdentity;
 use Weline\Framework\Session\Session;
 use Weline\Framework\Test\TestCore;
+use Weline\Backend\Api\Auth\BackendUserContext;
 use Weline\Meta\Model\Meta;
 use Weline\SystemConfig\Api\Scope\ScopeContext;
 use Weline\SystemConfig\Api\Scope\ScopeHierarchyInterface;
@@ -35,6 +36,7 @@ use Weline\Theme\Service\ThemeCacheGenerator;
 use Weline\Theme\Service\ThemeContextService;
 use Weline\Theme\Service\ThemeLayoutService;
 use Weline\Theme\Service\ThemeLayoutVersionService;
+use Weline\Theme\Service\ThemePreviewPublishActorBinder;
 use Weline\Theme\Service\ThemeTargetTypeRegistry;
 use Weline\Theme\Service\WidgetPositionResolver;
 use Weline\Widget\Service\WidgetRegistry;
@@ -99,7 +101,7 @@ private function buildController_ThemeEditorPreview(array $availableWidgets): Th
         {
             return $this;
         }
-        public function load(int|string $field_or_pk_value, $value = null, bool $forceReload = false): AbstractModel
+        public function load(int|string $field_or_pk_value, $value = null, bool $forceReload = false): static
         {
             $this->setData($this->themeData());
             return $this;
@@ -150,7 +152,7 @@ private function buildController_ThemeEditorPreview(array $availableWidgets): Th
     $eventsManager->method('dispatch')->willReturnSelf();
     ObjectManager::setInstance(EventsManager::class, $eventsManager);
     $scopeCatalog = $this->createMock(ScopeSelectorCatalogInterface::class);
-    $scopeCatalog->method('build')->willReturn(['selected_scope' => PreviewContextService::DEFAULT_SCOPE, 'selected_label' => 'Global', 'selected_identity' => ScopeIdentity::global()->toArray(), 'selected_kind' => ScopeIdentity::KIND_GLOBAL, 'selected_website_code' => '', 'selected_store_code' => '', 'selected_channel_code' => '', 'selected_store_mode' => ScopeIdentity::MODE_NORMAL, 'website_options' => [], 'store_options' => [], 'channel_options' => [], 'catalog_options' => [], 'options' => [], 'tree_options' => [], 'legacy_readonly' => true, 'legacy_scope' => PreviewContextService::DEFAULT_SCOPE]);
+    $scopeCatalog->method('build')->willReturn(['selected_scope' => 'default.default.default', 'selected_label' => 'Global', 'selected_identity' => ScopeIdentity::global()->toArray(), 'selected_kind' => ScopeIdentity::KIND_GLOBAL, 'selected_website_code' => '', 'selected_store_code' => '', 'selected_channel_code' => '', 'selected_store_mode' => ScopeIdentity::MODE_NORMAL, 'website_options' => [], 'store_options' => [], 'channel_options' => [], 'catalog_options' => [], 'options' => [], 'tree_options' => [], 'legacy_readonly' => true, 'legacy_scope' => 'default.default.default']);
     ObjectManager::setInstance(ScopeSelectorCatalogInterface::class, $scopeCatalog);
     $controller = new ThemeEditor($themeMock, $layoutService, $versionService, $cacheGenerator, $positionResolver, $widgetRegistry, $themeLayout, $meta, $previewTokenService, $editorLockService);
     $controller->__init();
@@ -175,7 +177,7 @@ private function assert_ThemeEditorPreview_testIndexIncludesPreviewHtml(): void
     $requestPath = '/' . $backendPrefix . '/theme/backend/theme-editor/index';
     ObjectManager::removeInstance(Request::class);
     RequestContext::resetWelineVars();
-    self::initRequest($requestPath);
+    TestCore::initRequest($requestPath);
     $request = ObjectManager::getInstance(Request::class);
     RequestContext::setId('theme-editor-preview-contract');
     $request->getServer();
@@ -191,8 +193,10 @@ private function assert_ThemeEditorPreview_testIndexIncludesPreviewHtml(): void
     $html = $controller->index();
     $this->assertIsString($html);
     $this->assertStringContainsString('id="previewFrame"', $html);
-    // Canvas starts blank; JS injects the authorized content URL with editor_context.
-    $this->assertStringContainsString('src="about:blank"', $html);
+    // Canvas boots with the authorized live preview URL (server-computed), not a blank frame.
+    $this->assertMatchesRegularExpression('/<iframe id="previewFrame"\s+src="[^"]*preview_mode=live[^"]*"[^>]*>/s', $html);
+    $this->assertMatchesRegularExpression('/<iframe id="previewFrame"\s+src="[^"]*shell=theme-editor[^"]*"/s', $html);
+    $this->assertStringNotContainsString('src="about:blank"', $html);
     $this->assertStringNotContainsString('data-api-frontend-layout-preview=', $html);
     $this->assertStringNotContainsString('data-api-layout-preview=', $html);
     $this->assertStringContainsString('data-api-start-preview=', $html);
@@ -215,10 +219,6 @@ private function buildController_ThemeEditorRemoveOrphanWidgetsScope(ThemeLayout
     $themeMock->method('load')->willReturnSelf();
     $themeMock->method('getId')->willReturn(1);
     $identity = ScopeIdentity::global();
-    $scopeHierarchy = $this->createMock(ScopeHierarchyInterface::class);
-    $scopeHierarchy->method('contextFromClaims')->willReturn(new ScopeContext(identity: $identity, storageScope: 'default.default.default', storeMode: ScopeIdentity::MODE_NORMAL, fallbackStorageScopes: ['default.default.default']));
-    $scopeCatalog = $this->createMock(ScopeIdentityCatalogInterface::class);
-    $scopeCatalog->method('authoritativeIdentity')->willReturnCallback(static fn(ScopeIdentity $candidate): ScopeIdentity => $candidate);
     $themeContext = $this->getMockBuilder(ThemeContextService::class)->disableOriginalConstructor()->onlyMethods(['themeSupportsArea'])->getMock();
     $themeContext->method('themeSupportsArea')->willReturn(true);
     $targetProvider = $this->createMock(TargetTypeProviderInterface::class);
@@ -228,7 +228,10 @@ private function buildController_ThemeEditorRemoveOrphanWidgetsScope(ThemeLayout
     $targetTypes->method('isValidTarget')->willReturn(true);
     $workspaces = $this->createMock(ThemeScopedWorkspaceInterface::class);
     $workspaces->method('load')->willReturn(['draft_payload' => ['theme_id' => 1]]);
-    ObjectManager::setInstance(ThemeEditorContextFactory::class, new ThemeEditorContextFactory($scopeHierarchy, $scopeCatalog, $themeMock, $themeContext, $targetTypes, $workspaces));
+    ThemePreviewPublishActorBinder::install(new BackendUserContext(1, 'contract-editor', '', '', 1, true, false));
+    ObjectManager::setInstance(WelineTheme::class, $themeMock);
+    ObjectManager::setInstance(ThemeContextService::class, $themeContext);
+    ObjectManager::setInstance(ThemeEditorContextFactory::class, new ThemeEditorContextFactory($themeMock, $themeContext, $targetTypes, $workspaces));
     $eventsManager = $this->createMock(EventsManager::class);
     $eventsManager->method('dispatch')->willReturnSelf();
     ObjectManager::setInstance(EventsManager::class, $eventsManager);
@@ -239,6 +242,9 @@ private function buildController_ThemeEditorRemoveOrphanWidgetsScope(ThemeLayout
 
 private function tearDown_ThemeEditorRemoveOrphanWidgetsScope(): void
 {
+    ThemePreviewPublishActorBinder::clear();
+    ObjectManager::removeInstance(WelineTheme::class);
+    ObjectManager::removeInstance(ThemeContextService::class);
     ObjectManager::removeInstance(EventsManager::class);
     ObjectManager::removeInstance(ThemeEditorContextFactory::class);
     ObjectManager::removeInstance(Request::class);
@@ -253,7 +259,7 @@ private function assert_ThemeEditorRemoveOrphanWidgetsScope_testRemoveOrphanWidg
     $requestPath = '/' . $backendPrefix . '/theme/backend/theme-editor/remove-orphan-widgets';
     ObjectManager::removeInstance(Request::class);
     RequestContext::resetWelineVars();
-    self::initRequest($requestPath);
+    TestCore::initRequest($requestPath);
     $request = ObjectManager::getInstance(Request::class);
     RequestContext::setId('theme-editor-remove-orphan-contract');
     $request->getServer();

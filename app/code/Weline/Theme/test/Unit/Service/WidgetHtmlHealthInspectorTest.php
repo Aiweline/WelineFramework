@@ -178,7 +178,7 @@ final class WidgetHtmlHealthInspectorTest extends TestCase
         $html = '<section class="wc-theme_widget_hero_slider" weline-code="hero-slider">'
             . '<div class="slide-media"><picture>'
             . '<source media="(max-width: 768px)" srcset="/a-mobile.webp">'
-            . '<img src="/a.webp" alt="x" loading="eager" decoding="async">'
+            . '<img src="/a.webp" alt="x" loading="eager" decoding="async" data-layout-exempt="1">'
             . '</source></picture></div>'
             . '</section>';
         $issues = $this->inspector->inspect($html, ['code' => 'hero-slider']);

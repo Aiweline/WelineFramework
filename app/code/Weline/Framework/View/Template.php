@@ -49,17 +49,6 @@ use Weline\Framework\Runtime\RequestLocalInterface;
 class Template extends DataObject implements RequestLocalInterface
 {
     /**
-     * Process-level memo for convertFetchFileName()'s context key.
-     *
-     * The key is derived from view environment + theme + compile scope, all
-     * process-global facts, yet it was rebuilt on every call. Cleared through
-     * {@see self::clearProcessViewFileCache()} alongside the file map.
-     *
-     * @var array<string, string>
-     */
-    private static array $processTemplateContextKey = [];
-
-    /**
      * 编译期展开全局区（head/body_open/body_end）：仅在发布/固化编译上下文开启，
      * 展开后 compiled 产物不再每次请求调用 GlobalRegion::render()。
      */
@@ -123,7 +112,9 @@ class Template extends DataObject implements RequestLocalInterface
     private const WLS_TEMPLATE_YIELD_MIN_INTERVAL_US = 10000;
     private const WLS_JSON_YIELD_BYTES = 262144;
     private const JSON_SCRIPT_FLAGS = \JSON_UNESCAPED_UNICODE | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_THROW_ON_ERROR;
-    /** @var array<string, Template> */
+    /** RequestContext key prefix for the request-owned Template instance. */
+    private const REQUEST_INSTANCE_KEY = 'view.template.instance:';
+    /** @var array<string, Template> 连接级实例（请求级实例由 RequestContext 承载） */
     private static array $scopedInstances = [];
     /** @var array<string, array{compiled_mtime: int, compiled_size: int, template_mtime: int, template_size: int, force: string, result: bool}> */
     private static array $compiledTemplateFreshnessCache = [];
@@ -180,16 +171,25 @@ class Template extends DataObject implements RequestLocalInterface
     {
         $scopeKey = self::currentScopeKey();
         if ($scopeKey !== null) {
+            if (\str_starts_with($scopeKey, 'req:')) {
+                // Request-owned instance lives in RequestContext storage: the
+                // request boundary itself releases it (no parallel static bag
+                // plus a cleanup callback that has to be kept in sync).
+                $requestInstanceKey = self::REQUEST_INSTANCE_KEY . $scopeKey;
+                $instance = RequestContext::get($requestInstanceKey);
+                if (!$instance instanceof self) {
+                    $instance = new self();
+                    $instance->init();
+                    RequestContext::set($requestInstanceKey, $instance);
+                }
+
+                return $instance;
+            }
+
             if (!isset(self::$scopedInstances[$scopeKey])) {
                 $instance = new self();
                 $instance->init();
                 self::$scopedInstances[$scopeKey] = $instance;
-                if (\str_starts_with($scopeKey, 'req:')) {
-                    // 只清理本请求创建的实例，避免新 Fiber 入场时清掉仍在渲染的同伴。
-                    RequestContext::onCleanup(static function () use ($scopeKey): void {
-                        unset(self::$scopedInstances[$scopeKey]);
-                    }, 'framework.template.' . $scopeKey);
-                }
             }
 
             return self::$scopedInstances[$scopeKey];
@@ -225,6 +225,10 @@ class Template extends DataObject implements RequestLocalInterface
     {
         $scopeKey = self::currentScopeKey();
         if ($scopeKey !== null) {
+            if (\str_starts_with($scopeKey, 'req:')) {
+                RequestContext::remove(self::REQUEST_INSTANCE_KEY . $scopeKey);
+                return;
+            }
             unset(self::$scopedInstances[$scopeKey]);
             return;
         }
@@ -285,7 +289,6 @@ class Template extends DataObject implements RequestLocalInterface
     public static function clearProcessViewFileCache(): void
     {
         self::$processViewFileCache = [];
-        self::$processTemplateContextKey = [];
     }
 
     public static function processViewFileCacheItemCount(): int
@@ -956,18 +959,9 @@ class Template extends DataObject implements RequestLocalInterface
         // Path maps must key by the same w_env compile scope as physical dirs.
         // viewEnvironmentCacheSuffix alone can freeze an early Storefront fence
         // lang and collide hi_IN / en_US onto one processViewFileCache entry.
-        // Context key is request-stable: it depends on the view environment, theme
-        // and compile scope, not on $fileName. Recomputing it per call cost
-        // 85-128 us (suffix 18-27 + theme key 24-53 + compile scope 43-48), and a
-        // storefront request renders dozens of components through this path.
-        $ctxKeyCacheKey = $this->view_dir . "\0template_context_key";
-        $templateContextKey = self::$processTemplateContextKey[$ctxKeyCacheKey] ?? null;
-        if ($templateContextKey === null) {
-            $templateContextKey = $this->viewEnvironmentCacheSuffix('template-file-map')
-                . '|' . $this->resolveThemeCacheKeyForFetchFile($this->view_dir . $fileName)
-                . '|compile_scope:' . $this->templateCompileScopeMapKey();
-            self::$processTemplateContextKey[$ctxKeyCacheKey] = $templateContextKey;
-        }
+        // The context key is request state, so its memo lives in RequestContext
+        // and is dropped with the request (see templateFileContextKey()).
+        $templateContextKey = $this->templateFileContextKey($fileName);
         $comFileName_cache_key = $this->view_dir . $fileName . '_comFileName|' . $templateContextKey;
         $tplFile_cache_key = $this->view_dir . $fileName . '_tplFile|' . $templateContextKey;
         $processViewFileCacheKey = $comFileName_cache_key . "\0" . $tplFile_cache_key;
@@ -1072,6 +1066,43 @@ class Template extends DataObject implements RequestLocalInterface
             $comFileName = str_replace('//', DS, $comFileName);
         }
         return [$comFileName, $tplFile];
+    }
+
+    /**
+     * Request-scoped context key for the fetch-file path maps.
+     *
+     * The environment suffix and the compile-scope hash are file-independent, so
+     * they are memoized once per view_dir for the life of the request (together
+     * they cost 85-128 us and a storefront request renders dozens of components
+     * through {@see convertFetchFileName()}). The theme suffix is resolved per
+     * file because it depends on the file's area; it is itself request-memoized
+     * in {@see TraitTemplate::resolveThemeCacheKeyForFetchFile()}.
+     *
+     * Without an initialized RequestContext there is no request scope that owns
+     * a memo, so the key is computed fresh instead of leaking into a process bag
+     * that would outlive the request it was derived from.
+     */
+    private function templateFileContextKey(string $fileName): string
+    {
+        $envKey = 'view.template.env_suffix:' . $this->view_dir;
+        $scopeKey = 'view.template.compile_scope:' . $this->view_dir;
+        if (RequestContext::isInitialized()) {
+            $envSuffix = (string)RequestContext::remember(
+                $envKey,
+                fn(): string => $this->viewEnvironmentCacheSuffix('template-file-map')
+            );
+            $compileScope = (string)RequestContext::remember(
+                $scopeKey,
+                fn(): string => $this->templateCompileScopeMapKey()
+            );
+        } else {
+            $envSuffix = $this->viewEnvironmentCacheSuffix('template-file-map');
+            $compileScope = $this->templateCompileScopeMapKey();
+        }
+
+        return $envSuffix
+            . '|' . $this->resolveThemeCacheKeyForFetchFile($this->view_dir . $fileName)
+            . '|compile_scope:' . $compileScope;
     }
 
     private function isAbsoluteTemplateSourcePath(string $path): bool
@@ -3048,10 +3079,13 @@ class Template extends DataObject implements RequestLocalInterface
         int $bytes,
         ?array $io = null
     ): void {
-        if (!RenderProfileThreshold::isSlowEnough($totalMs, $includeMs)) {
+        $traceEnabled = TraceGate::isArmed();
+        $slowEnough = RenderProfileThreshold::isSlowEnough($totalMs, $includeMs);
+        // 快速渲染也要进 trace 聚合：聚合是按文件累计的小模板开销总额，
+        // 不是慢请求明细；只有既慢且未开 trace 时才无事可做。
+        if (!$slowEnough && !$traceEnabled) {
             return;
         }
-        $traceEnabled = TraceGate::isArmed();
         $path = \str_replace('\\', '/', $filename);
         $basePath = \defined('BP') ? \str_replace('\\', '/', BP) : '';
         if ($basePath !== '' && \str_starts_with($path, $basePath)) {
@@ -3094,7 +3128,7 @@ class Template extends DataObject implements RequestLocalInterface
             RequestContext::set('view.template.aggregate', $aggregate);
         }
 
-        if (!RenderProfileThreshold::isSlowEnough($totalMs, $includeMs)) {
+        if (!$slowEnough) {
             return;
         }
         $profile = RequestContext::get('view.template.profile');

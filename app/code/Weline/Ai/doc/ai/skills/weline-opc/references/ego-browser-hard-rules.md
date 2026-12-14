@@ -151,3 +151,14 @@ await task.finish({ keep: [] });   // 默认全关
 6. **同一元素 evaluate 点击无反应、真实 `page.click()` 能推进** → 判定该站校验 `isTrusted`，改真实点击重试一次；仍失败按 5 种状态记账，不再用 evaluate 硬点。
 7. **禁止 `page.cdp("Runtime.enable")`**：ego 的 Page session 默认隐藏 console、站点无法检测 CDP；打开 Runtime 会重新暴露（`egoAutomated.disable` 同）。除 `DOM.setFileInputFiles` 上传文件外不开 raw CDP。
 8. **验证码 / 人机挑战 / 二次验证一律停手**：`task.handOff()` 或记「待用户操作」+ 用户需做的一步，不尝试绕过。
+
+---
+
+## 9. ego API 实测口径（2026-12-09 补 · 与 §8 同硬）
+
+1. **`page.waitForEvent` 只支持 `popup` / `download`**：不支持 `filechooser`。文件上传统一 CDP：`DOM.getDocument{depth:-1}` → `DOM.querySelectorAll('input[type=file]')` → 取**最后一个** nodeId → `DOM.setFileInputFiles{nodeId, files:[绝对路径]}`。
+2. **选择器语法**：禁逗号分隔多选择器（直接报 Invalid locator）；`:has-text()` 必须末段；优先 `css:<单个选择器>`、`text="..."`；再不行 `page.snapshot()` 取 `@ref`，或 evaluate 读矩形后 `page.mouse.click(x,y)`。
+3. **`page.goto` 超时 ≠ 页面不可用**：`PageNavigationTimeoutError` 后 catch，`waitForLoadState('load', {timeout:20000})`，继续操作。
+4. **网络取证（不开 `Runtime.enable`）**：`page.cdp("Network.enable")` → 执行真实操作 → `page.events()` 取本轮缓冲 CDP 事件 → 按 URL 找 `Network.responseReceived` → `page.cdp("Network.getResponseBody", {requestId})` 读响应体原文。用于判定「上传/提交到底成没成」。
+5. **taskSpace 用名字不用数字 id**（数字 id 会随任务结束失效）；页面 label 用 `task.pages()` 实时取，勿硬编码 `p2`。
+6. 各渠道实测配方（Pinterest / Instagram / Bluesky / X 的 2026-12-09 验证结论）见站点 playbook `opc/playbooks/daily-social-publish.md` §7.3 第 9–13 条。

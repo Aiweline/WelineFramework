@@ -20,13 +20,16 @@ final class StaticAssetHtmlRewriterTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // 本文件钉住「版本目录 + 主题对段」形态；flat 模式只做稳定化，不注入世代段。
+        StaticBuildId::setFlatUrlsOverride(false);
         ThemeRuntimeState::set(new \Weline\Theme\Service\ThemeUpdate\ThemeRuntimeState());
     }
 
     protected function tearDown(): void
     {
         ThemeUpdateRuntime::reset();
-        ThemeRuntimeState::set(null);
+        ThemeRuntimeState::reset();
+        StaticBuildId::setFlatUrlsOverride(null);
         parent::tearDown();
     }
 

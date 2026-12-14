@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Weline\Theme\Test\Unit\Service\Scoped;
 
 use PHPUnit\Framework\TestCase;
-use Weline\Framework\Runtime\ScopeIdentity;
-use Weline\SystemConfig\Api\Scope\ScopeContext;
+use Weline\Theme\Api\Scoped\ThemeContentScope;
 use Weline\Theme\Api\Scoped\ThemeEditorContext;
 use Weline\Theme\Service\Scoped\ThemeScopedReleaseBatch;
 
@@ -60,17 +59,7 @@ final class ThemeScopedReleaseBatchTest extends TestCase
 
     private function baseContext(): ThemeEditorContext
     {
-        $scope = new ScopeContext(
-            identity: ScopeIdentity::channel(7, 'shop', 'cn', 'web', ScopeIdentity::MODE_TEST),
-            storageScope: 'shop.cn.web',
-            storeMode: ScopeIdentity::MODE_TEST,
-            fallbackStorageScopes: [
-                'shop.cn.web',
-                'shop.cn.default',
-                'shop.default.default',
-                'default.default.default',
-            ],
-        );
+        $scope = new ThemeContentScope('websites', 'shop.cn.web', 'test', '', 'en_US');
 
         return new ThemeEditorContext(
             scope: $scope,

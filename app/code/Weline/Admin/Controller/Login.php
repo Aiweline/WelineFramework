@@ -120,7 +120,8 @@ class Login extends \Weline\Framework\App\Controller\BackendController
                 $user = $this->adminUser->findByUsername((string)$lockedUsername) ?? BackendLoginAccount::empty();
                 $uid = $user->getId();
                 $attemptTimes = $user->getAttemptTimes();
-                if ($uid && $attemptTimes <= 6) {
+                // uid=0（用户已不存在）也要清，否则过期用户名会把按钮永久卡在禁用态。
+                if (!$uid || $attemptTimes <= 6) {
                     $s->delete('backend_disable_login');
                     $s->delete('backend_disable_login_username');
                     ObjectManager::getInstance(MessageManager::class)->clear();
@@ -137,6 +138,15 @@ class Login extends \Weline\Framework\App\Controller\BackendController
                 MessageManager::error(__('你的账户因尝试多次登录，已被锁定！请联系其他管理员开通。'));
             }
         }
+        // 模板只认这里算完的锁定结果：以数据库失败次数为准，
+        // 避免过期会话标记把按钮永久卡在禁用态（曾出现「灰但无提示」）。
+        $lockedName = (string)$s->get('backend_disable_login_username');
+        $lockedAttempts = 0;
+        if ($lockedName !== '') {
+            $lockedUser = $this->adminUser->findByUsername($lockedName);
+            $lockedAttempts = $lockedUser ? (int)$lockedUser->getAttemptTimes() : 0;
+        }
+        $this->assign('locked', (bool)$s->get('backend_disable_login') && $lockedAttempts > 6);
 
         // 无权限重定向原因：仅当次请求通过 GET 传入，显示一次即不再保留，刷新后不显示
         $noAccessReason = $this->request->getParam('no_access_reason');
@@ -157,8 +167,21 @@ class Login extends \Weline\Framework\App\Controller\BackendController
             'login_flash_message',
             \Weline\Framework\Manager\MessageManager::htmlToPlainText((string) $this->messageManager)
         );
-        # 检测验证码
+        # 检测验证码：以数据库失败次数为准（>2 才需要），避免过期会话标志让验证码永久显示。
+        $needCaptcha = false;
         if ($this->session->get(self::SESSION_KEY_NEED_BACKEND_VERIFICATION_CODE)) {
+            $candidateName = (string)($this->request->getParam('username') ?? $this->session->get('backend_disable_login_username') ?? '');
+            $candidateAttempts = 0;
+            if ($candidateName !== '') {
+                $candidate = $this->adminUser->findByUsername($candidateName);
+                $candidateAttempts = $candidate ? (int)$candidate->getAttemptTimes() : 0;
+            }
+            $needCaptcha = $candidateAttempts > 2;
+            if (!$needCaptcha) {
+                $this->session->delete(self::SESSION_KEY_NEED_BACKEND_VERIFICATION_CODE);
+            }
+        }
+        if ($needCaptcha) {
             $this->session->delete(self::SESSION_KEY_BACKEND_VERIFICATION_CODE);
             $this->assign('need_backend_verification_code', true);
             // 使用连字符小写路径以与白名单精确匹配，并兼容路由规则
@@ -293,7 +316,7 @@ class Login extends \Weline\Framework\App\Controller\BackendController
         # 如果大于2次的尝试登录 验证客户提供的验证码
         $verificationCodeState = $this->backendVerificationCodeGate->evaluate(
             $adminUsernameUser->getAttemptTimes(),
-            $this->session->get(self::SESSION_KEY_BACKEND_VERIFICATION_CODE),
+            $this->expectedVerificationCode(),
             $this->request->getParam('code')
         );
         if ($verificationCodeState['should_display_captcha']) {
@@ -397,6 +420,14 @@ class Login extends \Weline\Framework\App\Controller\BackendController
         $this->redirect($this->getBackendUrlSameOrigin($targetPath));
     }
 
+    /** 当前会话里应匹配的验证码（兼容旧的纯字符串存储格式）。 */
+    private function expectedVerificationCode(): string
+    {
+        $stored = $this->session->get(self::SESSION_KEY_BACKEND_VERIFICATION_CODE);
+
+        return \is_array($stored) ? (string)($stored['code'] ?? '') : (string)$stored;
+    }
+
     private function verifyLoginCaptcha(): bool
     {
         if (
@@ -408,6 +439,12 @@ class Login extends \Weline\Framework\App\Controller\BackendController
 
         try {
             $this->captchaManager ??= ObjectManager::getInstance(CaptchaManagerInterface::class);
+        } catch (\Throwable) {
+            // 统一人机验证后端不可用：退回旧验证码门（attempt-gated），不静默阻断登录。
+            return true;
+        }
+
+        try {
             $submission = $this->request->getParams();
             if (!\is_array($submission)) {
                 $submission = [];
@@ -759,22 +796,36 @@ class Login extends \Weline\Framework\App\Controller\BackendController
         # --3 区域填充 int imagefill(int im, int x, int y, int col) (x,y) 所在的区域着色,col 表示欲涂上的颜色
         imagefill($image, 0, 0, $bgcolor);
         # --4 设置变量
-        $captcha_code = '';
-        # --5 生成随机字符，排除易混淆字符
-        $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+        # 同一张验证码图片（同一 ?t）重复请求必须复用同一个验证码：
+        # 否则浏览器多取一次图片就覆盖 session，用户看到的永远是旧图，怎么输都不对。
+        $requestedT = (string)$this->request->getParam('t', '');
+        $stored = $this->session->get(self::SESSION_KEY_BACKEND_VERIFICATION_CODE);
+        $storedCode = \is_array($stored) ? (string)($stored['code'] ?? '') : (string)$stored;
+        $storedT = \is_array($stored) ? (string)($stored['t'] ?? '') : '';
+        if ($storedCode !== '' && $requestedT !== '' && $storedT === $requestedT) {
+            $captcha_code = $storedCode;
+        } else {
+            # --5 生成随机字符，排除易混淆字符
+            $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+            $captcha_code = '';
+            for ($i = 0; $i < 6; $i++) {
+                $captcha_code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+        }
+        $this->session->set(self::SESSION_KEY_BACKEND_VERIFICATION_CODE, ['code' => $captcha_code, 't' => $requestedT]);
+        # --5b 绘制字符（复用与新建同一绘制路径）
         for ($i = 0; $i < 6; $i++) {
+            $fontcontent = $captcha_code[$i] ?? '';
+            if ($fontcontent === '') {
+                continue;
+            }
             # --5-2 设置字体颜色，随机颜色
             $fontcolor = imagecolorallocate($image, random_int(20, 95), random_int(35, 115), random_int(55, 135));
-            # --5-3 设置数字
-            $fontcontent = $alphabet[random_int(0, strlen($alphabet) - 1)];
-            # --5-4 .=连续定义变量
-            $captcha_code .= $fontcontent;
             # --5-5 设置坐标
             $x = 8 + ($i * 31) + random_int(-3, 3);
             $y = 20 + random_int(-7, 7);
             imagechar($image, 5, $x, $y, $fontcontent, $fontcolor);
         }
-        $this->session->set(self::SESSION_KEY_BACKEND_VERIFICATION_CODE, $captcha_code);
 
         # --6 增加干扰元素，设置雪花点
         for ($i = 0; $i < 520; $i++) {

@@ -23,12 +23,17 @@ class QueryTest extends \Weline\Framework\Test\TestCore
         $dbManager = ObjectManager::getInstance(\Weline\Framework\Database\DbManager::class);
         /**@var QueryInterface $query */
         $query = $dbManager->create()->getQuery();
-        // 创建测试表 test_weline_for_query
-        $sql = $query->query("drop table IF EXISTS test_weline_for_query;create table IF NOT EXISTS test_weline_for_query (
+        // 创建测试表 test_weline_for_query。表名前缀（如 w_）只作用于
+        // 查询构建器，裸 SQL 必须自己带前缀；PDO SQLite 也只执行第一条语句，
+        // 所以 drop/create 拆成两次调用。
+        $prefix = $dbManager->getConfig()->getPrefix();
+        $physicalTable = $prefix . 'test_weline_for_query';
+        $query->query('DROP TABLE IF EXISTS ' . $physicalTable)->fetch();
+        $query->query('CREATE TABLE IF NOT EXISTS ' . $physicalTable . ' (
         id int primary key, 
         name varchar(32) not null,
         stores int not null
-        );")->fetch();
+        )')->fetch();
 
         # 增
         self::assertTrue(1 == $query->table('test_weline_for_query')->insert(['name' => 'test', 'stores' => 1,'id'=>1])->fetch());
@@ -83,7 +88,7 @@ class QueryTest extends \Weline\Framework\Test\TestCore
         self::assertTrue(1 == $query->table('test_weline_for_query')
                 ->alias('a')
                 ->where("(a.stores = '1') OR (a.stores like '%{1}%')")
-                ->where('a.id=1')->where('a.id', 1)
+                ->where('(a.id=1)')->where('a.id', 1)
                 ->find('id')->fetch());
         self::assertTrue(1 == $query->table('test_weline_for_query')->alias('a')->where([['a.stores', 1], ['a.id', 1]])->find('id')->fetch());
         self::assertTrue(1 == $query->table('test_weline_for_query')->alias('a')->where([['a.stores', '=', '1', 'OR'], ['a.stores', 'like', '%{1}%']])->find('id')->fetch());

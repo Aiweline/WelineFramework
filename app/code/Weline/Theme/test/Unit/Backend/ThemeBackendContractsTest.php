@@ -16,14 +16,22 @@ final class ThemeBackendContractsTest extends TestCase
     public function testAllThemeBackendContractsPass(): void
     {
         $failures = [];
+        $skipped = [];
         foreach ($this->contractChecks() as $name => $fn) {
             try {
                 $fn();
+            } catch (\PHPUnit\Framework\SkippedTest $e) {
+                // Nested checks may explicitly retire themselves; keep that
+                // visible as a skip instead of turning it into a failure.
+                $skipped[] = $name . ": " . $e->getMessage();
             } catch (\Throwable $e) {
                 $failures[] = $name . ": " . $e->getMessage();
             }
         }
         self::assertSame([], $failures, implode("\n", $failures));
+        if ($skipped !== []) {
+            self::markTestSkipped(implode("\n", $skipped));
+        }
     }
 
     /** @return array<string, callable(): void> */

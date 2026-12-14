@@ -246,9 +246,14 @@ final class StorefrontNotFoundRenderer
         $lead = \Weline\Theme\Helper\WidgetI18n::label((string)$catalog['lead']);
         $hint = \Weline\Theme\Helper\WidgetI18n::label((string)$catalog['hint']);
 
-        $this->request->setGet('layout_type', self::LAYOUT_TYPE);
-        $this->request->setGet('layout_option', self::LAYOUT_OPTION);
-        $this->request->setGet('page_type', self::PAGE_TYPE);
+        // 404 布局路由键只属于这次隔离渲染：写进隔离 Context，而不写进程级
+        // Request 袋（袋是长生命周期单例，会把 not_found 带到后续请求/用例）。
+        $isolatedContext = \Weline\Framework\Context::current();
+        $isolatedQuery = (array)$isolatedContext->query();
+        $isolatedQuery['layout_type'] = self::LAYOUT_TYPE;
+        $isolatedQuery['layout_option'] = self::LAYOUT_OPTION;
+        $isolatedQuery['page_type'] = self::PAGE_TYPE;
+        $isolatedContext->set('input.query', $isolatedQuery);
 
         $meta = [
             'title' => $title,

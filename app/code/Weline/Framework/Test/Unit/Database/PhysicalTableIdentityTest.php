@@ -47,7 +47,12 @@ final class PhysicalTableIdentityTest extends TestCase
 
     public function testOfficialPgsqlAdapterUsesExactPhysicalIdentityWithoutPrefixing(): void
     {
-        $factory = ObjectManager::getInstance(ConnectionFactory::class);
+        // phpunit 的 SANDBOX 默认连接是 sqlite；本用例验证官方 pgsql 适配器，
+        // 必须显式使用 env.php 的 pgsql master 配置（ConnectionFactory 按配置分实例，
+        // 不会替换沙箱默认连接）。
+        $pgsqlConfig = (array)\Weline\Framework\App\Env::get('db.master');
+        $configProvider = new \Weline\Framework\Database\DbManager\ConfigProvider($pgsqlConfig);
+        $factory = ConnectionFactory::getInstance($configProvider);
         $connector = $factory->getConnector();
         self::assertSame('pgsql', strtolower($connector->getConfigProvider()->getDbType()));
         self::assertInstanceOf(PhysicalTableMetadataInterface::class, $connector);

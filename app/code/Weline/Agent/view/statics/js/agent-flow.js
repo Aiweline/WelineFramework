@@ -687,14 +687,117 @@
                 return;
             }
             var fid = parseInt(qs.get('flow_id') || '0', 10);
+            // 深链节点高亮：从会话「返回流程」带来 node_key，流程打开后定位闪示
+            this._deepNodeKey = (qs.get('node_key') || '').trim();
             if (fid > 0) this.openFlow(fid);
         } catch (e) {}
     }
 
     /* ---------- 数据 ---------- */
 
+    /* ---------- 执行模式徽标：服务器 / 脱壳 ----------
+       与聊天页共用 localStorage 键 ac.execMode：任一页切换，另一页（storage 事件）即时跟随。
+       server = 回合由服务端 AgentEngine 执行；detached = 回合由客户机 worker 执行。 */
+    FlowApp.prototype.initExecMode = function () {
+        var self = this;
+        this.execMode = 'detached';
+        try {
+            this.execMode = localStorage.getItem('ac.execMode') === 'server' ? 'server' : 'detached';
+        } catch (e) {}
+        this.$execMode = document.getElementById('afExecMode');
+        if (!this.$execMode) return;
+        this.renderExecMode();
+        var toggle = function () {
+            self.execMode = self.execMode === 'detached' ? 'server' : 'detached';
+            try { localStorage.setItem('ac.execMode', self.execMode); } catch (e) {}
+            self.renderExecMode();
+        };
+        this.$execMode.addEventListener('click', toggle);
+        this.$execMode.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(); }
+        });
+        window.addEventListener('storage', function (ev) {
+            if (ev.key !== 'ac.execMode') return;
+            self.execMode = ev.newValue === 'detached' ? 'detached' : 'server';
+            self.renderExecMode();
+        });
+    };
+
+    FlowApp.prototype.renderExecMode = function () {
+        if (!this.$execMode) return;
+        var detached = this.execMode === 'detached';
+        this.$execMode.textContent = detached ? '⚡ 脱壳模式' : '☁ 服务器模式';
+        this.$execMode.dataset.mode = detached ? 'detached' : 'server';
+        this.$execMode.title = detached
+            ? '脱壳模式：回合在客户机 worker 执行，服务端只记录与控制（点击切回服务器模式）'
+            : '服务器模式：回合由服务端智能体执行（点击切换脱壳模式）';
+        this.syncDetachedNodeWorkers();
+    };
+
+    /* ---------- 脱壳流程节点 worker 守护（2026-12-13） ----------
+       定罪背景：detached-worker.mjs 的 runNodeTurn 实现完整但从未有调用者——
+       脱壳节点执行缺浏览器消费侧，队列回合 90s 宽限后全部 no_worker 回退服务器。
+       本守护在画布页开着且模式=脱壳时，为当前流程每个节点渠道常驻一个
+       detached-node-thread.js worker（握手 work_channel=<prefix>flow-node-<key>），
+       循环认领执行；切服务器模式/关页即终结（worker 是页面线程）。
+       渠道前缀取自 detached manifest 的 channel_prefix（服务端签名下发，与
+       FlowRunner::detachedChannelPrefix 同源）。 */
+    FlowApp.prototype.syncDetachedNodeWorkers = function () {
+        var self = this;
+        var want = this.execMode === 'detached';
+        this._nodeWorkers = this._nodeWorkers || {};
+        if (!want) {
+            Object.keys(this._nodeWorkers).forEach(function (k) {
+                try { self._nodeWorkers[k].terminate(); } catch (e) {}
+                delete self._nodeWorkers[k];
+            });
+            return;
+        }
+        var nodes = (this.nodes || []).filter(function (n) { return n.node_key; });
+        if (!nodes.length) return;
+        var spawnAll = function (prefix) {
+            nodes.forEach(function (n) {
+                if (self._nodeWorkers[n.node_key]) return;
+                var worker;
+                try {
+                    worker = new Worker('/Weline/Agent/view/statics/js/detached-node-thread.js?v=' + Date.now(), { type: 'module' });
+                } catch (e) { return; }
+                worker.onerror = function () {
+                    try { worker.terminate(); } catch (e2) {}
+                    if (self._nodeWorkers[n.node_key] === worker) delete self._nodeWorkers[n.node_key];
+                };
+                self._nodeWorkers[n.node_key] = worker;
+                worker.postMessage({
+                    baseUrl: window.location.origin,
+                    projectId: self.projectId || 0,
+                    sessionId: 0,
+                    nodeKey: n.node_key,
+                    channel: (prefix || '') + 'flow-node-' + n.node_key,
+                });
+            });
+        };
+        if (this._detachedChannelPrefix !== undefined) {
+            spawnAll(this._detachedChannelPrefix);
+            return;
+        }
+        // 首取 manifest 缓存渠道前缀；失败按空前缀 spawn（服务端默认空前缀，概率匹配）。
+        apiGet('/agent/api/v1/detached/manifest').then(function (res) {
+            var prefix = '';
+            try {
+                var claims = JSON.parse((res && res.data && res.data.manifest) || '{}');
+                prefix = claims.channel_prefix || '';
+            } catch (e) {}
+            self._detachedChannelPrefix = prefix;
+            spawnAll(prefix);
+        }).catch(function () {
+            self._detachedChannelPrefix = '';
+            spawnAll('');
+        });
+    };
+
     FlowApp.prototype.init = function () {
         var self = this;
+        this.initExecMode();
         this.projects = [];
         Promise.all([
             apiGetRetry(API + '/agents').catch(function () { return null; }),
@@ -1852,6 +1955,8 @@
                 flow_id: fid,
                 input_text: pf.effective_input || '按流程既定目标执行',
                 request_id: 'flow_quick_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10),
+                // 执行模式随启动请求下发（2026-12-11）：页面徽标必须真正决定节点执行位置
+                exec_mode: self.execMode === 'server' ? 'server' : 'detached',
             }).then(function (res) {
                 if (!res || !res.success) {
                     notify('流程启动失败：' + ((res && res.msg) || '服务无响应'));
@@ -2233,6 +2338,13 @@
             self.savedMetaSig = self.metaSig();
             self.applyAnomalyData(res.data.anomalies, res.data.locks);
             self.renderCanvas();
+            // 脱壳节点 worker 守护：节点集齐了才谈得上按渠道 spawn（切流程时旧渠道
+            // worker 仍指向老 node_key——terminate 重来，渠道错配白认领）
+            Object.keys(self._nodeWorkers || {}).forEach(function (k) {
+                try { self._nodeWorkers[k].terminate(); } catch (eT) {}
+                delete self._nodeWorkers[k];
+            });
+            self.syncDetachedNodeWorkers();
             // BUG-23 同链：节点到齐后重刷 tab 禁用态——paintChatTabs 的
             // 「画布还没有节点」判定读 self.nodes，流程加载前跑的 paint
             // 已按空画布禁用，不重刷则永远不可点（2026-11-28 实测）
@@ -2262,7 +2374,32 @@
                 self._pendingRerun = null;
                 self.runPreflight(pr.input);
             }
+            // 会话「返回流程」深链：画布就绪后定位并闪示目标节点
+            if (self._deepNodeKey) {
+                self.flashNode(self._deepNodeKey);
+                self._deepNodeKey = '';
+            }
         });
+    };
+
+    /* 深链节点高亮：滚动到节点并持续强调 8s（跨画布重渲染重贴类，不改变选中/编辑状态） */
+    FlowApp.prototype.flashNode = function (nodeKey) {
+        var host = this.$world || document;
+        var key = String(nodeKey).replace(/"/g, '\\"');
+        var until = Date.now() + 8000;
+        var tick = function () {
+            var card = host.querySelector('.af-nodebox[data-key="' + key + '"]');
+            if (card && !card.classList.contains('af-node-flash')) {
+                card.classList.add('af-node-flash');
+                try { card.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+            }
+            if (Date.now() < until) {
+                setTimeout(tick, 500);
+            } else if (card) {
+                card.classList.remove('af-node-flash');
+            }
+        };
+        tick();
     };
 
     FlowApp.prototype.newFlow = function () {
@@ -5412,6 +5549,8 @@
             flow_id: self.flowId,
             input_text: inputText,
             request_id: 'flow_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10),
+            // 执行模式随启动请求下发（2026-12-11）：页面徽标必须真正决定节点执行位置
+            exec_mode: self.execMode === 'server' ? 'server' : 'detached',
         }).then(function (res) {
             if (!res || !res.success || !res.data || !res.data.task_id) {
                 self.logLine('启动失败: ' + ((res && res.msg) || '服务无响应'), 'err');
@@ -6453,6 +6592,28 @@
             errBody.style.wordBreak = 'break-word';
             errBody.textContent = String(run.error);
             errCard.appendChild(errBody);
+            // 失败卡片内直接给「续跑」出路（2026-12-11 用户反馈：失败没看到重试）。
+            // 与运行记录行的 ⏩ 续跑同一接口（resume-in-place，保留已完成节点）。
+            if (run.run_id) {
+                var retryBtn = el('button', 'af-btn af-btn--primary', '⏩ 续跑');
+                retryBtn.type = 'button';
+                retryBtn.style.marginTop = '6px';
+                retryBtn.addEventListener('click', function () {
+                    retryBtn.disabled = true;
+                    apiPost(API + '/resume-run', { run_id: parseInt(run.run_id, 10) }).then(function (res) {
+                        retryBtn.disabled = false;
+                        if (res && res.success) {
+                            notify('续跑已启动：保留已完成节点成果，从失败节点继续');
+                        } else {
+                            notify((res && res.msg) || '续跑启动失败', 'error');
+                        }
+                    }).catch(function () {
+                        retryBtn.disabled = false;
+                        notify('续跑请求失败', 'error');
+                    });
+                });
+                errCard.appendChild(retryBtn);
+            }
             // R346：取证账本就地可查——失败节点「工具迭代究竟干了什么」，
             // 不必再钻三层档案。末 40 条倒序（最新在前，失败前的最后动作最相关）。
             // R353：40 条账本平铺会把错误卡撑到 5000+px——错误全文被顶出视口，
@@ -6506,7 +6667,6 @@
                     });
                 }
             }
-            this.$chatMsgs.appendChild(errCard);
         }
         // 分隔行
         var sep = el('div', 'af-chat-proc');
@@ -6534,20 +6694,15 @@
         }
         // 失败态：档案末尾无正文时补一句输出契约级说明，避免用户以为面板坏了
         if (runFailed && !rendered && !(run && run.output)) {
-            this.addChatMsg('system', '本次失败未产出节点正文——上方错误即全部失败信息；节点会话与工具过程见「🔍 观察档案 → 异常」。', '');
+            this.addChatMsg('system', '本次失败未产出节点正文——下方错误卡即全部失败信息；节点会话与工具过程见「🔍 观察档案 → 异常」。', '');
         }
-        // 失败态：滚动定位到错误头卡（它在档案区首、历史消息之后——scrollTop=0
-        // 只会滚到实例会话最旧消息，反而看不见错误）；成功态保持「最新在底」。
-        if (runFailed && run.error) {
-            var anchor = errCard;
-            if (anchor && anchor.parentNode) {
-                this.$chatMsgs.scrollTop = Math.max(0, anchor.offsetTop - 60);
-            } else {
-                this.$chatMsgs.scrollTop = this.$chatMsgs.scrollHeight;
-            }
-        } else {
-            this.$chatMsgs.scrollTop = this.$chatMsgs.scrollHeight;
+        // 2026-12-11 用户指定：档案按会话语义加载，最新的在底部 →
+        // 失败错误卡（最新事件）放到消息末尾，不再置顶。
+        if (errCard) {
+            this.$chatMsgs.appendChild(errCard);
         }
+        // 统一「最新在底」：打开即滚到底部（会话式阅读），失败态也不例外。
+        this.$chatMsgs.scrollTop = this.$chatMsgs.scrollHeight;
     };
 
     FlowApp.prototype.removeLiveStreamingBubble = function () {

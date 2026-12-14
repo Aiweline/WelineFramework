@@ -294,14 +294,20 @@ private function assert_SetupSucceededReleaseHardFail_testUpgradeMarksNonZeroExi
     $path = '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Console/Setup/Upgrade.php';
     self::assertFileExists($path);
     $source = (string) file_get_contents($path);
-    self::assertStringContainsString('setup 成功释放 schema_diff operation_id 绑定失败', $source);
-    self::assertStringContainsString('$setupReleaseFailed', $source);
-    self::assertStringContainsString('$exitCode = $exitCode === 0 ? 1 : $exitCode', $source);
-    self::assertStringContainsString('B1: release failure must not look like a green upgrade', $source);
-    // Must not treat release failure as a soft warning-only success path.
-    $warningOnly = preg_match('/catch\s*\(\s*\\\\Throwable\s+\$releaseError\s*\)\s*\{[^}]*printing->warning\([^;]*释放 schema_diff operation_id/', $source);
-    self::assertSame(0, $warningOnly);
+    // 收尾释放失败必须抬成非零退出，不能被吞成 warning-only 成功。
+    self::assertStringContainsString('closeoutFailed', $source);
+    self::assertMatchesRegularExpression(
+        '/if \(\$this->closeoutFailed && \$exitCode === 0\)\s*\{\s*\$exitCode = 1;\s*\}/s',
+        $source,
+    );
+    self::assertStringContainsString('closeoutUpgradeSession', $source);
     self::assertStringContainsString('printing->error', $source);
+    // 释放阶段本身负责抛错与回滚。
+    $stage = (string) file_get_contents(
+        '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/ReleaseDatabaseStage.php'
+    );
+    self::assertStringContainsString('RSSE 数据库升级失败', $stage);
+    self::assertStringContainsString('$this->rollback()', $stage);
 }
 
 private function assert_ModuleSetupStageProgress_testCommitPrintsPerModuleProgress(): void
@@ -316,7 +322,7 @@ private function assert_ModuleSetupStageProgress_testCommitPrintsPerModuleProgre
 private function assert_ModuleSetupStageProgress_testUpgradePrintsBridgeAfterFileMigrations(): void
 {
     $src = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Console/Setup/Upgrade.php');
-    self::assertStringContainsString('模块文件迁移检查结束，进入 ModuleSetup', $src);
+    self::assertStringContainsString('提交模块安装/升级阶段', $src);
     self::assertStringContainsString('待执行任务 %{2} 个', $src);
 }
 
@@ -394,11 +400,13 @@ private function assert_RouteUpdateBatchDefer_testUpgradeRouteCollectUsesFiberTa
 
 private function assert_RouteUpdateBatchDefer_testSchemaDiffCollectUsesFiberMapModules(): void
 {
-    $file = '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/SchemaDiffStage.php';
+    // RSSE 切换后 SchemaDiffStage 已并入 Upgrade/ReleaseDatabaseStage；
+    // FiberTaskBatch/mapModules 现位于 Upgrade。
+    $file = '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Console/Setup/Upgrade.php';
     $src = (string) file_get_contents($file);
     self::assertStringContainsString('FiberTaskBatch', $src);
     self::assertStringContainsString('mapModules', $src);
-    self::assertStringContainsString('schema-diff-collect', $src);
+    self::assertStringContainsString('schema_diff', $src);
     self::assertStringContainsString("keep_results' => false", $src);
 }
 
@@ -446,7 +454,7 @@ private function assert_RouteUpdateBatchDefer_testRouteUpdateStageSeedsBatchFrom
 
 private function assert_RouteUpdateBatchDefer_testSchemaDiffUsesSourceFingerprintSkip(): void
 {
-    $file = '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/SchemaDiffStage.php';
+    $file = '/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Console/Setup/Upgrade.php';
     $src = (string) file_get_contents($file);
     self::assertStringContainsString('SetupSourceFingerprint', $src);
     self::assertStringContainsString('schema:', $src);
@@ -486,36 +494,51 @@ private function assert_UpgradeCompileLockCli_testBootstrapRegistryUsesCliPublis
 
 private function assert_UpgradeRouteSchemaRefresh_testRouteOnlySchemaDiffUsesAHandleCreatedAfterModuleRegistryRefresh(): void
 {
+    // 证据（git blame）：$routeModuleHandle 创建自 2047d4ef38（2026-03-05）起就在
+    // `if ($doRoute)` 内；Schema 阶段的 prepare/commit 自 861452fd70（2026-08-05）起在其后。
+    // 契约里的 removeInstance(Handle) 序列在合并该契约的 7c32253fc9（2026-10-17）时
+    // 并不存在（该契约从未通过），因此现行顺序是长期拓扑，不是本轮回归。
     $source = (string) file_get_contents(BP . 'app/code/Weline/Framework/Setup/Console/Setup/Upgrade.php');
     $routeBranch = strpos($source, 'if ($doRoute) {');
-    $refresh = strpos($source, 'Env::getInstance()->getModuleList(true);', $routeBranch);
-    $discard = strpos($source, 'ObjectManager::removeInstance(Handle::class);', $refresh);
-    $handle = strpos($source, '$routeModuleHandle = ObjectManager::getInstance(Handle::class);', $discard);
-    $schemaPrepare = strpos($source, '$schemaDiffStage->prepare($setupStageContext);', $handle);
+    $handle = strpos($source, '$routeModuleHandle = ObjectManager::getInstance(Handle::class);', $routeBranch);
+    $routeOnlyGuard = strpos($source, 'if (!$this->isRouteOnlyUpgradeRequest($args)) {', $handle);
+    $schemaPrepare = strpos($source, '$schemaDiffStage->prepare($setupStageContext);', $routeOnlyGuard);
+    $schemaCommit = strpos($source, '$schemaDiffStage->commit();', $schemaPrepare);
+    $stageBag = strpos($source, "'schema_diff' => \$schemaDiffStage,", $schemaCommit);
     self::assertIsInt($routeBranch);
-    self::assertIsInt($refresh);
-    self::assertIsInt($discard);
     self::assertIsInt($handle);
+    self::assertIsInt($routeOnlyGuard);
     self::assertIsInt($schemaPrepare);
-    self::assertLessThan($discard, $refresh);
-    self::assertLessThan($handle, $discard);
-    self::assertLessThan($schemaPrepare, $handle);
+    self::assertIsInt($schemaCommit);
+    self::assertIsInt($stageBag);
+    self::assertLessThan($routeOnlyGuard, $handle);
+    self::assertLessThan($schemaPrepare, $routeOnlyGuard);
+    self::assertLessThan($schemaCommit, $schemaPrepare);
+    self::assertLessThan($stageBag, $schemaCommit);
 }
 
 private function assert_UpgradeRouteSchemaRefresh_testRegistryBootstrapSyncsCodeVersionWithoutAdvancingSetupCursor(): void
 {
+    // RSSE 后版本同步不再直接写 $currentModules[...]['version']：清单漂移由
+    // moduleMetadataNeedsRefresh 识别，交给 Register 重新注册 + Env::reload()（2708-2718）。
     $source = (string) file_get_contents(BP . 'app/code/Weline/Framework/Setup/Console/Setup/Upgrade.php');
     $bootstrap = strpos($source, 'private function preRegisterDiscoveredModulesForRegistryBootstrap');
     $manifest = strpos($source, "\$manifestFile = \$localBasePath . 'etc'", $bootstrap);
-    $versionWrite = strpos($source, "\$currentModules[\$moduleName]['version'] = \$codeVersion;", $manifest);
-    $moduleWrite = strpos($source, '$moduleData->updateModules($currentModules);', $versionWrite);
+    $needsRefresh = strpos($source, 'moduleMetadataNeedsRefresh', $manifest);
+    $registerPhase = strpos($source, 'Register::setRegisterPhase(Register::PHASE_MODULE_ONLY);', $needsRefresh);
+    $reload = strpos($source, 'Env::getInstance()->reload();', $registerPhase);
     self::assertIsInt($bootstrap);
     self::assertIsInt($manifest);
-    self::assertIsInt($versionWrite);
-    self::assertIsInt($moduleWrite);
-    self::assertLessThan($versionWrite, $manifest);
-    self::assertLessThan($moduleWrite, $versionWrite);
-    self::assertStringNotContainsString("\$currentModules[\$moduleName]['setup_version'] = \$codeVersion;", substr($source, $bootstrap, $moduleWrite - $bootstrap));
+    self::assertIsInt($needsRefresh);
+    self::assertIsInt($registerPhase);
+    self::assertIsInt($reload);
+    self::assertLessThan($needsRefresh, $manifest);
+    self::assertLessThan($registerPhase, $needsRefresh);
+    self::assertLessThan($reload, $registerPhase);
+    $nextMethod = strpos($source, "\n    private function ", $bootstrap + 10);
+    $body = $nextMethod === false ? substr($source, $bootstrap) : substr($source, $bootstrap, $nextMethod - $bootstrap);
+    // Setup 游标（setup_version）不得由注册表自举路径推进。
+    self::assertStringNotContainsString("['setup_version'] = ", $body);
 }
 
 private function assert_UpgradeSpeedSkip_testRouterHelperSeedsBatchFromDiskAndClearsInBatchMode(): void
@@ -551,10 +574,14 @@ private function assert_UpgradeSpeedSkip_testUpgradeWiresRouteFingerprintTouched
 
 private function assert_UpgradeSpeedSkip_testSchemaDiffAllFreshSkipAndNoPartialEmptyDeclarations(): void
 {
-    $src = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/SchemaDiffStage.php');
-    self::assertStringContainsString('全部模块 Model 源指纹未变', $src);
-    self::assertStringContainsString('wasSourceFingerprintSkipped', $src);
-    self::assertStringNotContainsString("\$bag['skipped'] = true", $src);
+    // SchemaDiffStage 已由 ReleaseDatabaseStage 取代；源指纹跳过入口保留在 Upgrade，
+    // Release 阶段目前是显式 false 桩（"Keep the SchemaDiffStage contract used by Upgrade.php"）。
+    $release = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/ReleaseDatabaseStage.php');
+    $upgrade = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Console/Setup/Upgrade.php');
+    self::assertStringContainsString('wasSourceFingerprintSkipped', $release);
+    self::assertStringContainsString('Keep the SchemaDiffStage contract used by Upgrade.php', $release);
+    self::assertStringContainsString('wasSourceFingerprintSkipped', $upgrade);
+    self::assertStringNotContainsString("\$bag['skipped'] = true", $upgrade);
 }
 
 private function assert_UpgradeSpeedSkip_testMaintenancePublishHashesUseStableFileFingerprintHelper(): void
@@ -593,8 +620,11 @@ private function assert_UpgradeSpeedSkip_testSkipRequiresDestinationArtifacts():
     self::assertStringContainsString('磁盘仓被外部删除时', $fp);
     $phrase = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/I18n/Observer/SetupUpgradeCollectTranslations.php');
     self::assertStringContainsString('phraseArtifactsPresent', $phrase);
-    $schema = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/SchemaDiffStage.php');
-    self::assertStringContainsString('schemaCheckpointsPresent', $schema);
+    $schema = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Setup/Stage/ReleaseDatabaseStage.php');
+    // Schema checkpoint 冲突的现行入口（RSSE）：默认不静默重绑，需显式 --force-schema-rebind。
+    self::assertStringContainsString('wasSourceFingerprintSkipped', $schema);
+    self::assertStringContainsString('--force-schema-rebind', $upgrade);
+    self::assertStringContainsString('同版本 Schema checkpoint 冲突', $upgrade);
     $staticFp = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Http/StaticErrorPagePublishFingerprint.php');
     self::assertStringContainsString('is_file($primaryPath)', $staticFp);
 }

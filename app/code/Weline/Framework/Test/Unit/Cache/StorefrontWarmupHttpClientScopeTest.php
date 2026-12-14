@@ -9,12 +9,43 @@ use Weline\Framework\Cache\Service\StorefrontWarmup\StorefrontWarmupHttpClient;
 /** 具名站预热：loopback 连接 + 该站 Host 头，写各自 FPC 叶。 */
 final class StorefrontWarmupHttpClientScopeTest extends TestCase
 {
+    private string $instanceFile = '';
+    private ?string $instanceBackup = null;
+
     protected function setUp(): void
     {
         parent::setUp();
         if (!\defined('BP')) {
             \define('BP', \dirname(__DIR__, 7) . \DIRECTORY_SEPARATOR);
         }
+        // resolveTargets() reads the live default instance metadata; pin a known
+        // topology instead of asserting against whatever this machine runs.
+        $this->instanceFile = BP . 'var' . \DIRECTORY_SEPARATOR . 'server'
+            . \DIRECTORY_SEPARATOR . 'instances' . \DIRECTORY_SEPARATOR . 'default.json';
+        $this->instanceBackup = \is_file($this->instanceFile)
+            ? (string)\file_get_contents($this->instanceFile)
+            : null;
+        $dir = \dirname($this->instanceFile);
+        if (!\is_dir($dir)) {
+            \mkdir($dir, 0775, true);
+        }
+        \file_put_contents($this->instanceFile, (string)\json_encode([
+            'public_origin' => 'https://p05113ef3.test.weline.com',
+            'public_host' => 'p05113ef3.test.weline.com',
+            'worker_port' => 9555,
+            'main_port' => 9555,
+            'ssl_enabled' => true,
+        ]));
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->instanceBackup === null) {
+            @\unlink($this->instanceFile);
+        } else {
+            \file_put_contents($this->instanceFile, $this->instanceBackup);
+        }
+        parent::tearDown();
     }
 
     public function testHostOverrideReturnsSingleLoopbackTarget(): void

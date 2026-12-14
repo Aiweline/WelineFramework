@@ -105,11 +105,12 @@ class KeyBuilderStorefrontTest extends TestCase
         }
         $environment = KeyBuilder::environmentContext();
         self::assertSame($request->getBaseHost(), $environment['base_url']);
-        self::assertSame('https://shop.test:9555/', $environment['website_url']);
-        self::assertSame('shop.test:9555', $environment['host']);
+        // 终裁：Worker 监听口（9xxx）永不进 key；Host 来自转发时保留转发 host 与其公开端口。
+        self::assertSame('https://shop.test/', $environment['website_url']);
+        self::assertSame('shop.test', $environment['host']);
 
         \w_env_set('base_url', 'https://shop.test:9555/mounted/');
-        self::assertSame('https://shop.test:9555/mounted/', KeyBuilder::environmentContext()['base_url']);
+        self::assertSame('https://shop.test/mounted/', KeyBuilder::environmentContext()['base_url']);
     }
 
     public function testOnlyRenderedEnvironmentVariesWithRequestTransport(): void
@@ -146,9 +147,9 @@ class KeyBuilderStorefrontTest extends TestCase
             'area' => false, 'area_route' => false, 'website' => false,
             'lang' => false, 'lang_local' => false, 'currency' => false,
         ]);
-        self::assertSame('cli.test:9555', $environment['host']);
-        self::assertSame('https://cli.test:9555', $environment['base_url']);
-        self::assertSame('https://cli.test:9555/mounted/', $environment['website_url']);
+        self::assertSame('cli.test', $environment['host']);
+        self::assertSame('https://cli.test', $environment['base_url']);
+        self::assertSame('https://cli.test/mounted/', $environment['website_url']);
         self::assertNull(Context::getCurrent(), 'Resolving CLI cache dimensions must not create a request context.');
     }
 

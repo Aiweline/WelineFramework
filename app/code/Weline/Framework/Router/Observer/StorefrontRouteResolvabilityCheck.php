@@ -6,8 +6,8 @@ namespace Weline\Framework\Router\Observer;
 
 use Weline\Framework\Event\Event;
 use Weline\Framework\Event\ObserverInterface;
-use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Module\Handle as ModuleHandle;
+use Weline\Framework\Output\Cli\Printing;
 use Weline\Framework\Router\Service\StorefrontRouteSelfCheck;
 
 /**
@@ -16,23 +16,27 @@ use Weline\Framework\Router\Service\StorefrontRouteSelfCheck;
  */
 final class StorefrontRouteResolvabilityCheck implements ObserverInterface
 {
+    public function __construct(
+        private readonly ModuleHandle $moduleHandle,
+        private readonly StorefrontRouteSelfCheck $selfCheck,
+        private readonly Printing $printing,
+    ) {
+    }
+
     public function execute(Event &$event): void
     {
         if (($event->getData('model_only') ?? false) === true) {
             return;
         }
         try {
-            $modules = ObjectManager::getInstance(ModuleHandle::class)->getModules();
+            $modules = $this->moduleHandle->getModules();
             if (!is_array($modules) || $modules === []) {
                 return;
             }
-            /** @var StorefrontRouteSelfCheck $selfCheck */
-            $selfCheck = ObjectManager::getInstance(StorefrontRouteSelfCheck::class);
-            $result = $selfCheck->check($modules);
+            $result = $this->selfCheck->check($modules);
             if ($result['unresolved'] !== [] && PHP_SAPI === 'cli') {
                 try {
-                    $printing = ObjectManager::getInstance(\Weline\Framework\Output\Cli\Printing::class);
-                    $printing->warning(__(
+                    $this->printing->warning(__(
                         '   - 店面路径自检：%{n} 个代表路径未能解析（详见 setup/route_integrity.log）：%{1}',
                         [
                             'n' => count($result['unresolved']),

@@ -200,10 +200,10 @@ final class AmayumView
 
     public static function currentPath(): string
     {
-        $origin = trim((string)($_SERVER['WELINE_ORIGIN_REQUEST_URI'] ?? ''));
+        $origin = trim((string)(\Weline\Framework\Env\WelineEnv::server('WELINE_ORIGIN_REQUEST_URI', '') ?? ''));
         $uri = $origin !== '' && $origin !== '/'
             ? $origin
-            : (string)($_SERVER['REQUEST_URI'] ?? $origin);
+            : (string)(\Weline\Framework\Env\WelineEnv::server('REQUEST_URI', $origin) ?? $origin);
         $path = (string)(parse_url($uri, PHP_URL_PATH) ?: '/');
         if (preg_match('#^/~site/[^/]+(/.*)?$#', $path, $matches) === 1) {
             $path = (string)($matches[1] ?? '/');

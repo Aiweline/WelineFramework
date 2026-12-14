@@ -320,7 +320,7 @@ root:
               purpose: 词库引擎（ex seo-geo，SEO+GEO 通用站）
               status: core
             - name: seo-content-planner
-              purpose: 从词库产出排产单
+              purpose: 从词库产出可写布局（page-type/关键词位/内链/信息增益）
               status: core
             - name: seo-verifier
               purpose: 词库覆盖+schema 机器断言
@@ -335,7 +335,7 @@ root:
               purpose: 单页 on-page（原 on-page-seo-checker）
               status: optional
             - name: seo-schema-doctor
-              purpose: JSON-LD 检测+生成
+              purpose: JSON-LD 检测+校验+生成；退休类型判定；电商商家字段
               status: optional
             - name: seo-backlinks-doctor
               purpose: 外链画像+建设路径（含原 offsite-signal-analyzer/quality-link-prospect）
@@ -343,11 +343,14 @@ root:
             - name: seo-geo-doctor
               purpose: AI Overview/GEO 优化
               status: optional
+            - name: seo-agentic-doctor
+              purpose: agent 可读性（Lighthouse Agentic X/N、AI 访问策略、llms.txt/WebMCP）
+              status: optional
             - name: seo-programmatic
               purpose: 程序化 SEO（慎薄内容）
               status: optional
             - name: seo-drift-watcher
-              purpose: baseline diff 回归检测
+              purpose: 拍基线 + 17 规则 drift 回归（上线前后对比）
               status: optional
             - name: competitor-analysis
               status: optional

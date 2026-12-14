@@ -4,13 +4,54 @@ declare(strict_types=1);
 namespace Weline\Framework\Test\Unit\Http;
 
 use PHPUnit\Framework\TestCase;
+use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Http\ErrorPageRenderer;
 use Weline\Framework\Http\Fpc\StorefrontNotFoundFpcStore;
 use Weline\Framework\Http\NoRouterException;
+use Weline\Framework\Http\Request;
 use Weline\Framework\Http\StorefrontLocale;
+use Weline\Framework\Manager\ObjectManager;
 
 final class ErrorPageRendererTest extends TestCase
 {
+    private static bool $processRequestSnapshotTaken = false;
+    private static ?Request $processRequest = null;
+    private static array $processRequestData = [];
+    private static mixed $processRequestBag = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Rendering a 404 writes layout routing keys into the process Request bag
+        // (data + query). Snapshot the pre-class state once; each test restores it
+        // so nothing leaks into later test files of the same process.
+        if (self::$processRequestSnapshotTaken) {
+            return;
+        }
+        self::$processRequest = ObjectManager::_getInstance(Request::class);
+        if (self::$processRequest !== null) {
+            $data = new \ReflectionProperty(DataObject::class, '_data');
+            self::$processRequestData = (array)$data->getValue(self::$processRequest);
+            // ParameterBag is shared and mutated in place: restore a copy.
+            $bag = new \ReflectionProperty(Request::class, 'parameterBag');
+            $bagValue = $bag->getValue(self::$processRequest);
+            self::$processRequestBag = $bagValue instanceof \Weline\Framework\Http\Request\ParameterBag
+                ? clone $bagValue
+                : $bagValue;
+        }
+        self::$processRequestSnapshotTaken = true;
+    }
+
+    protected function tearDown(): void
+    {
+        if (self::$processRequest !== null) {
+            (new \ReflectionProperty(DataObject::class, '_data'))
+                ->setValue(self::$processRequest, self::$processRequestData);
+            (new \ReflectionProperty(Request::class, 'parameterBag'))
+                ->setValue(self::$processRequest, self::$processRequestBag);
+        }
+        parent::tearDown();
+    }
     public function testRenderHtmlIncludesStatusAndTitle(): void
     {
         // skip_static = generic fallback shell (no theme/special-FPC lookup).
@@ -106,6 +147,9 @@ final class ErrorPageRendererTest extends TestCase
         if (!\is_dir($dir)) {
             @\mkdir($dir, 0775, true);
         }
+        // A leftover marker from a previous run would make read() self-heal-delete
+        // this freshly written leaf; the fixture owns its marker state.
+        @\unlink($path . '.ok');
         @\file_put_contents($path, $html);
 
         return $path;

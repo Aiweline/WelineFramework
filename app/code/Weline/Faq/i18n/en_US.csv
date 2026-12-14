@@ -1,6 +1,7 @@
 ﻿FAQ,FAQ
 "帮助中心 sitemap URL 提供器","Help center sitemap URL provider"
 "Weline_Faq: before_schema_diff_commit — FaqItemScopeKeyHealer","Weline_Faq: before_schema_diff_commit — FaqItemScopeKeyHealer"
+常问问题,FAQ
 "FAQ 配置","FAQ settings"
 "商品详情 FAQ 范围配置（SystemConfig）","Product detail FAQ scope config (SystemConfig)"
 "查看 FAQ 配置","View FAQ settings"
@@ -36,6 +37,29 @@ edit,edit
 店铺,Store
 渠道,Channel
 本商品,"This product"
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+"Cookie 政策","Cookie 政策"
+同意,同意
+稍后,稍后
+官方商城常见问题与客户服务,官方商城常见问题与客户服务
+"周一至周五 9:00 - 18:00（法定节假日除外）","周一至周五 9:00 - 18:00（法定节假日除外）"
+FAQ/常见问题,FAQ
+查找订单、配送、退换、支付与账户问题的自助指南。也可搜索关键词，或从下方主题快速进入。,查找订单、配送、退换、支付与账户问题的自助指南。也可搜索关键词，或从下方主题快速进入。
+"FAQ 支持","FAQ 支持"
+快捷入口,快捷入口
+搜索常见问题,搜索常见问题
+搜索常见问题，例如：退货、运费、发票,搜索常见问题，例如：退货、运费、发票
+最后更新：,最后更新：
+配送说明,配送说明
+退换政策,退换政策
+隐私政策,隐私政策
+服务条款,服务条款
+搜索,Search
+"热门 FAQ 主题","热门 FAQ 主题"
+常见问题,常见问题
+联系我们,联系我们
+前往联系我们页,前往联系我们页
 此帮助文章暂无正文，请在帮助中心后台使用可视化编辑器完善。,"This help article has no body yet; refine it with the visual editor in help center admin."
 返回帮助中心,"Back to the Help Center"
 暂无常见问题。,"No FAQs yet."
@@ -44,7 +68,6 @@ edit,edit
 已禁用,Disabled
 网站,Website
 全部网站,"All websites"
-搜索,Search
 搜索标题/slug,"Search title/slug"
 状态,Status
 全部状态,"All Statuses"
@@ -114,6 +137,12 @@ Slug,Slug
 "FaqItemScopeKeyHealer: updated=%{1}","FaqItemScopeKeyHealer: updated=%{1}"
 "FAQ 类型编码无效。","Invalid FAQ type code."
 "FAQ 类型不存在或尚未注册：%{1}","FAQ type missing or unregistered: %{1}"
+"帮助中心 | 订单物流退换与支付指南","Help Center | Orders, Shipping, Returns and Payments"
+查找订单进度、物流配送、退换货、支付发票与账户问题的自助指南，快速解决购物常见疑问，支持中英文浏览。,"Self-service guides for order tracking, shipping, returns, payments, invoices, and account issues—quick answers for shopping, with multilingual browsing."
+帮助中心分享预览图,"Help Center share preview image"
+首页,首页
+帮助中心,"Help Center"
+帮助文章,"Help article"
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
 搜索商品、分类与关键词...,"Search products, categories, and keywords..."
@@ -123,11 +152,4 @@ Slug,Slug
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
 去结算,"Proceed to Checkout"
 查看购物车,"View cart"
-"帮助中心 | 订单物流退换与支付指南","Help Center | Orders, Shipping, Returns and Payments"
-查找订单进度、物流配送、退换货、支付发票与账户问题的自助指南，快速解决购物常见疑问，支持中英文浏览。,"Self-service guides for order tracking, shipping, returns, payments, invoices, and account issues—quick answers for shopping, with multilingual browsing."
-帮助中心分享预览图,"Help Center share preview image"
-帮助文章,"Help article"
-FAQ/常见问题,FAQ
-帮助中心,"Help Center"
-常问问题,FAQ
 本站订单不提供包邮，运费以结算页为准。,"We do not offer free shipping. Shipping charges are shown at checkout."

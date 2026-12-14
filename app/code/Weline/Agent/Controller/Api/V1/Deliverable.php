@@ -7,6 +7,7 @@ use Weline\Agent\Model\AgentDeliverable;
 use Weline\Agent\Service\DeliverablePublishService;
 use Weline\Agent\Service\DeliverableService;
 use Weline\Agent\Service\DeliverableTagCodec;
+use Weline\Agent\Service\PlatformPublishService;
 use Weline\Framework\App\Controller\FrontendController;
 use Weline\Framework\Manager\ObjectManager;
 
@@ -32,7 +33,7 @@ class Deliverable extends FrontendController
         if ((int)$this->request->getQuery('count_only', 0) === 1) {
             return $this->fetchJson([
                 'success' => true,
-                'data' => ['count' => $svc->countByStatus($status, $projectId)],
+                'data' => ['count' => $svc->countByStatus($status, $projectId, (int)$this->request->getQuery('session_id', 0))],
             ]);
         }
         // project_id 缺省 = 全项目聚合（产出页默认视图）；>0 = 单项目过滤
@@ -47,6 +48,17 @@ class Deliverable extends FrontendController
         $list = $projectId > 0
             ? $svc->listByProject($projectId, $status, $limit, $q, $sessionId, false, $beforeId)
             : $svc->listAll($status, $limit, $q, $sessionId, false, $beforeId);
+        // 服务端派生发布摘要（不依赖智能体写标签）：发布态 + 平台达成/门禁。
+        // 一次 IN 查询取全页平台记录，避免 N+1。
+        try {
+            $platformSvc = ObjectManager::getInstance(PlatformPublishService::class);
+            $recordsById = $platformSvc->listForMany(array_map(static fn($r) => (int)($r['deliverable_id'] ?? 0), $list));
+            foreach ($list as &$row) {
+                $row['publish_summary'] = PlatformPublishService::summarize($row, $recordsById[(int)($row['deliverable_id'] ?? 0)] ?? []);
+            }
+            unset($row);
+        } catch (\Throwable) {
+        }
         return $this->fetchJson([
             'success' => true,
             'data' => [
@@ -143,6 +155,12 @@ class Deliverable extends FrontendController
             $item['origin_type'] = (string)$row->getData(AgentDeliverable::schema_fields_ORIGIN_TYPE);
             $item['origin_label'] = (string)$row->getData(AgentDeliverable::schema_fields_ORIGIN_LABEL);
             $item['origin_deleted_at'] = (int)$row->getData(AgentDeliverable::schema_fields_ORIGIN_DELETED_AT);
+        }
+        try {
+            $platformSvc = ObjectManager::getInstance(PlatformPublishService::class);
+            $item['platforms'] = $platformSvc->listFor($id);
+            $item['publish_summary'] = PlatformPublishService::summarize($item, $item['platforms']);
+        } catch (\Throwable) {
         }
         return $this->fetchJson(['success' => true, 'data' => $item]);
     }
@@ -297,7 +315,12 @@ class Deliverable extends FrontendController
         if (!in_array($status, DeliverableService::statuses(), true)) {
             return $this->fetchJson(['success' => false, 'msg' => __('无效的状态值「%{1}」，可选：%{2}', [$status, implode('、', DeliverableService::statuses())])]);
         }
-        $ok = ObjectManager::getInstance(DeliverableService::class)->setStatus($id, $status);
+        try {
+            $ok = ObjectManager::getInstance(DeliverableService::class)->setStatus($id, $status);
+        } catch (\InvalidArgumentException $e) {
+            // 平台门禁等业务拒绝：JSON 明说缺什么，而不是 422 错误页
+            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+        }
         return $this->fetchJson(['success' => $ok, 'msg' => $ok ? __('已更新') : __('交付物不存在或已被删除')]);
     }
 
@@ -341,5 +364,95 @@ class Deliverable extends FrontendController
                 'role_code' => (string)($res['role_code'] ?? ''),
             ],
         ]);
+    }
+
+    /**
+     * POST /agent/api/v1/deliverable/platform
+     * {deliverable_id, platform, state, url?, receipt_id?, reason?, user_step?}
+     * 平台级发布状态登记（与 org.route deliverable_platform_set 同一服务层）。
+     */
+    public function postPlatform()
+    {
+        $body = $this->request->getBodyParams();
+        $data = is_string($body) ? json_decode($body, true) : $body;
+        $data = is_array($data) ? $data : [];
+        $id = (int)($data['deliverable_id'] ?? 0);
+        if ($id <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('交付物 ID 无效')]);
+        }
+        try {
+            $res = ObjectManager::getInstance(PlatformPublishService::class)->setState(
+                $id,
+                (string)($data['platform'] ?? ''),
+                (string)($data['state'] ?? $data['platform_state'] ?? ''),
+                [
+                    'url' => (string)($data['url'] ?? ''),
+                    'receipt_id' => (string)($data['receipt_id'] ?? ''),
+                    'reason' => (string)($data['reason'] ?? ''),
+                    'user_step' => (string)($data['user_step'] ?? ''),
+                ]
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => __('平台状态写入失败：%{1}', [$e->getMessage()])]);
+        }
+        return $this->fetchJson(['success' => true, 'msg' => __('平台状态已登记'), 'data' => $res]);
+    }
+
+    /**
+     * GET /agent/api/v1/deliverable/platform-list?id=
+     * 平台发布矩阵 + 当前门禁判定。
+     */
+    public function getPlatformList()
+    {
+        $id = (int)$this->request->getQuery('id', 0);
+        if ($id <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('交付物 ID 无效')]);
+        }
+        $svc = ObjectManager::getInstance(PlatformPublishService::class);
+        return $this->fetchJson(['success' => true, 'data' => [
+            'deliverable_id' => $id,
+            'platforms' => $svc->listFor($id),
+            'gate' => $svc->gate($id),
+        ]]);
+    }
+
+    /**
+     * GET /agent/api/v1/deliverable/publish-gate?id=
+     * 发布门禁判定：pass 才允许把产物置 published。
+     */
+    public function getPublishGate()
+    {
+        $id = (int)$this->request->getQuery('id', 0);
+        if ($id <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('交付物 ID 无效')]);
+        }
+        return $this->fetchJson(['success' => true, 'data' => ObjectManager::getInstance(PlatformPublishService::class)->gate($id)]);
+    }
+
+    /**
+     * POST /agent/api/v1/deliverable/platform-require
+     * {deliverable_id, platforms:[...]} 登记本次发布要求覆盖的平台。
+     */
+    public function postPlatformRequire()
+    {
+        $body = $this->request->getBodyParams();
+        $data = is_string($body) ? json_decode($body, true) : $body;
+        $data = is_array($data) ? $data : [];
+        $id = (int)($data['deliverable_id'] ?? 0);
+        $platforms = is_array($data['platforms'] ?? null) ? $data['platforms'] : [];
+        if ($id <= 0) {
+            return $this->fetchJson(['success' => false, 'msg' => __('交付物 ID 无效')]);
+        }
+        if ($platforms === []) {
+            return $this->fetchJson(['success' => false, 'msg' => __('platforms 不能为空')]);
+        }
+        try {
+            $list = ObjectManager::getInstance(PlatformPublishService::class)->requirePlatforms($id, $platforms);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);
+        }
+        return $this->fetchJson(['success' => true, 'msg' => __('已登记发布平台清单'), 'data' => ['required_platforms' => $list]]);
     }
 }

@@ -26,7 +26,7 @@ final class StorefrontCacheKeyContextTest extends TestCase
 
     protected function tearDown(): void
     {
-        ThemeRuntimeState::set(null);
+        ThemeRuntimeState::reset();
         RequestContext::cleanup();
         if (Context::hasCurrent()) {
             Context::leave();

@@ -54,7 +54,11 @@ final class BlankLayoutHtmlResponseTest extends TestCase
             self::assertInstanceOf(Response::class, $result);
             self::assertSame($payload['success'] ? 200 : 400, $result->getStatusCode());
             if ($payload['success']) {
-                self::assertSame($payload['html'], $result->getBody());
+                $body = $result->getBody();
+                // Response::setBody is the global-region chokepoint for complete
+                // documents, so the rendered document is a superset of the payload.
+                self::assertStringStartsWith('<html>', $body);
+                self::assertMatchesRegularExpression('/<body[^>]*>\s*blank/s', $body);
                 self::assertSame('text/html; charset=utf-8', $result->getHeader('Content-Type'));
             }
         }

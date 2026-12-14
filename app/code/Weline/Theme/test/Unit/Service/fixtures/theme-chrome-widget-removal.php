@@ -47,8 +47,7 @@ namespace {
     $theme=dirname(__DIR__,4);
     require dirname(__DIR__,8).'/vendor/autoload.php';
     foreach (['Api/Version/ThemeVersionIdentity.php','Api/Scoped/ThemePatchCommand.php','Service/Scoped/ThemePatchEngine.php','Service/LayoutEntity/ThemeLayoutEntityOwnerLock.php','Service/LayoutEntity/RequiredDefaultInjectionContract.php','Service/ThemeChromeWidgetRemovalService.php'] as $file) { require_once $theme.'/'.$file; }
-    use Weline\Framework\Runtime\ScopeIdentity;
-    use Weline\SystemConfig\Api\Scope\ScopeContext;
+    use Weline\Theme\Api\Scoped\ThemeContentScope;
     use Weline\Theme\Api\Scoped\ThemeEditorContext;
     use Weline\Theme\Api\Scoped\ThemePatchCommand;
     use Weline\Theme\Model\ThemeScopeVersion;
@@ -75,7 +74,7 @@ namespace {
     $history = serialize($service->published);
     $currentHistory = $service->current?->published ? serialize($service->current) : null;
     $oldCurrent = $service->current;
-    $scope = new ScopeContext(ScopeIdentity::channel(1, 'shop', 'store', 'channel', 'normal'), 'shop.store.channel', 'normal', ['shop.store.channel', 'shop.__website__.default']);
+    $scope = new ThemeContentScope('websites', 'shop.store.channel', 'normal', '', 'en_US');
     $context = new ThemeEditorContext($scope, 'frontend', themeId: 3, layoutType: 'product');
     $workspace = new class($service) implements \Weline\Theme\Api\Scoped\ThemeScopedWorkspaceInterface {
         public function __construct(private object $versions) {}

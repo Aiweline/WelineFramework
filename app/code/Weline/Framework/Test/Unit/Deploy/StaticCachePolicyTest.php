@@ -16,6 +16,17 @@ use Weline\Framework\Deploy\StaticPublicSurface;
  */
 final class StaticCachePolicyTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        // 本文件钉住「版本目录 + 世代段」契约；flat 模式只做稳定化不注入世代段。
+        StaticBuildId::setFlatUrlsOverride(false);
+    }
+
+    protected function tearDown(): void
+    {
+        StaticBuildId::setFlatUrlsOverride(null);
+    }
+
     public function testVersionedStaticUrlDetection(): void
     {
         self::assertTrue(StaticPublicSurface::isVersionedStaticUrl('/static/05561952395a/Weline/Frontend/js/a.js'));

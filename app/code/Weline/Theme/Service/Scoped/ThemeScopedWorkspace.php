@@ -2602,8 +2602,13 @@ final class ThemeScopedWorkspace implements ThemeScopedWorkspaceInterface, Theme
         $out = [];
         foreach ($supplied as $data) {
             $context = ThemeEditorContext::fromArray($data);
-            if ($context->area !== $publishedContext->area || $context->resourceType !== $publishedContext->resourceType
-                || $context->themeId !== $publishedContext->themeId || $context->layoutType !== $publishedContext->layoutType
+            // 一个使用方应用上下文覆盖整个区域，可携带多个资源的 descendant；
+            // 当前发布只冻结与自身资源同轴的那些，其它资源留给它们自己的回滚项。
+            if ($context->area !== $publishedContext->area
+                || $context->resourceType !== $publishedContext->resourceType) {
+                continue;
+            }
+            if ($context->themeId !== $publishedContext->themeId || $context->layoutType !== $publishedContext->layoutType
                 || $context->layoutOption !== $publishedContext->layoutOption || $context->identityLocale() !== $publishedContext->identityLocale()
                 || $context->targetType !== $publishedContext->targetType || $context->targetId !== $publishedContext->targetId
                 || $context->scope->provider !== $publishedContext->scope->provider || $context->scope->storeMode !== $publishedContext->scope->storeMode) {

@@ -22,7 +22,6 @@ use Weline\Framework\Event\ObserverInterface;
 use Weline\Framework\Http\GuardHeaders;
 use Weline\Framework\Http\NoRouterException;
 use Weline\Framework\Http\Request;
-use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Router\UrlGuard\UrlGuardEvaluator;
 use Weline\Framework\Router\UrlGuard\UrlGuardRegistry;
 
@@ -31,11 +30,16 @@ class UrlGuardObserver implements ObserverInterface
     private static ?UrlGuardRegistry $registryInstance = null;
     private static bool $registryConfigured = false;
 
+    public function __construct(
+        private readonly Request $request,
+        private readonly EventsManager $eventsManager,
+    ) {
+    }
+
     public function execute(Event &$event): void
     {
         try {
-            /** @var Request $request */
-            $request = ObjectManager::getInstance(Request::class);
+            $request = $this->request;
             $uri = $this->resolveUri($request);
             if ($uri === '') {
                 return;
@@ -164,7 +168,7 @@ class UrlGuardObserver implements ObserverInterface
     private function dispatchOverflow(string $uri, array $params, string $guardName, array $details): void
     {
         try {
-            ObjectManager::getInstance(EventsManager::class)->dispatch(
+            $this->eventsManager->dispatch(
                 'Weline_Framework_Router::guard::overflow',
                 [
                     'uri' => $uri,

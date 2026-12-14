@@ -59,6 +59,16 @@ final class SuperglobalUsageGuardTest extends TestCase
         // —— 诊断 / 失效签名必须同时比较 Context 与超全局（防 under-invalidation）——
         'app/code/Weline/Framework/Runtime/InternalHomepagePrime.php',
         'app/code/Weline/Framework/Router/FullPageCacheCoordinator.php',
+
+        // 启动期内存引导：Context/Request 尚未建立，cookie 是唯一会话信号。
+        'app/code/Weline/Framework/Runtime/DevToolMemoryLimitBootstrap.php',
+        // CLI 入口：argv 是进程输入，不是请求态数据。
+        'app/code/Weline/Agent/Console/Agent/Scaffold.php',
+        'app/code/Weline/Agent/Console/Agent/Env.php',
+        'app/code/Weline/Theme/Console/Theme/FpcPrewarm.php',
+        'app/code/Weline/Ai/Mcp/src/McpServer.php',
+        // 输出收尾可能在无请求 Context 的 Fiber 中执行：进程级 origin 事实是唯一可靠信号。
+        'app/code/Weline/Theme/Region/GlobalRegionHtmlInjector.php',
     ];
 
     public function testFrameworkProductionCodeDoesNotAddNewDirectSuperglobalUsageOutsideAllowlist(): void

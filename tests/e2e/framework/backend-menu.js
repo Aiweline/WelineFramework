@@ -4,44 +4,92 @@ const { waitForBackendShellReady } = require('./runtime');
 const BACKEND_FATAL_PATTERN =
   /WLS Runtime Error|ParseError|syntax error|Fatal error|Uncaught|Call to undefined|Class .* not found/i;
 
+// 新后台侧栏（Weline_Admin left-sidebar.phtml + MenuRenderService）使用
+// #w-backend-sidebar / details.w-backend-nav__disclosure；旧主题为
+// #side-menu / .vertical-menu + ul.sub-menu。两套 DOM 都保留 data-source。
+const SIDEBAR_ROOTS = ['#w-backend-sidebar', '#side-menu', '.vertical-menu'];
+const SIDEBAR_SELECTOR = SIDEBAR_ROOTS.join(', ');
+
+function scopedSelector(inner) {
+  return SIDEBAR_ROOTS.map((root) => `${root} ${inner}`).join(', ');
+}
+
 function sourceSelector(sourceId, element = '') {
   const value = String(sourceId || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   return `${element}[data-source="${value}"]`;
 }
 
+function menuEntrySelector(sourceId, element = 'li') {
+  return scopedSelector(sourceSelector(sourceId, element));
+}
+
+function menuEntryLinkSelector(sourceId) {
+  return scopedSelector(`${sourceSelector(sourceId, 'li')} > a`);
+}
+
+async function isBackendSidebarCollapsed(page) {
+  return page.evaluate(() => (
+    document.documentElement.dataset.backendSidebarCollapsed === 'true'
+    || document.querySelector('.w-backend-shell')?.dataset.sidebarCollapsed === 'true'
+    || document.body.classList.contains('vertical-collpsed')
+  ));
+}
+
 async function ensureBackendSidebarExpanded(page) {
-  const sidebar = page.locator('#side-menu, .vertical-menu').first();
+  const sidebar = page.locator(SIDEBAR_SELECTOR).first();
   await sidebar.waitFor({ state: 'attached', timeout: 20000 });
 
-  const desktopCollapsed = (await page.locator('body.vertical-collpsed').count()) > 0;
-  if (await sidebar.isVisible().catch(() => false) && !desktopCollapsed) {
+  const collapsed = await isBackendSidebarCollapsed(page);
+  const sidebarVisible = await sidebar.isVisible().catch(() => false);
+  if (sidebarVisible && !collapsed) {
     return;
   }
 
   const toggle = page
-    .locator('#vertical-menu-btn, button.vertical-menu-btn, .button-menu-mobile')
+    .locator(
+      '.w-backend-sidebar-collapse, [data-w-action="backend-sidebar-collapse.toggle"], '
+      + '#vertical-menu-btn, button.vertical-menu-btn, .button-menu-mobile'
+    )
     .first();
   await expect(toggle, '收起态侧栏缺少展开按钮').toBeVisible({ timeout: 10000 });
   await toggle.click();
-  await expect(sidebar, '后台侧栏无法展开').toBeVisible({ timeout: 10000 });
-  if (desktopCollapsed) {
-    await page.waitForFunction(
-      () => !document.body.classList.contains('vertical-collpsed'),
-      null,
-      { timeout: 10000 }
-    );
-  }
-  await page.waitForTimeout(500);
+  await expect
+    .poll(() => isBackendSidebarCollapsed(page), {
+      message: '后台侧栏无法展开',
+      timeout: 10000,
+      intervals: [100, 200, 400, 800],
+    })
+    .toBe(false);
+  await page.waitForTimeout(300);
 }
 
 async function expandBackendMenuGroup(page, sourceId) {
   await ensureBackendSidebarExpanded(page);
+  const item = page.locator(menuEntrySelector(sourceId)).first();
+  await expect(item, `侧栏分组未出现: ${sourceId}`).toBeAttached({ timeout: 20000 });
+
+  // 新主题：分组为 li > details.w-backend-nav__disclosure > summary + ul
+  const disclosure = item.locator(':scope > details.w-backend-nav__disclosure').first();
+  if ((await disclosure.count()) > 0) {
+    const isOpen = () => disclosure.evaluate((node) => node.open === true);
+    if (!(await isOpen())) {
+      await disclosure.locator(':scope > summary').first().click();
+      await expect.poll(isOpen, {
+        message: `侧栏分组无法展开: ${sourceId}`,
+        timeout: 10000,
+        intervals: [100, 200, 400, 800],
+      }).toBe(true);
+    }
+    return;
+  }
+
+  // 旧主题：li > a + ul.sub-menu
   const trigger = page.locator(`#side-menu ${sourceSelector(sourceId, 'a')}`).first();
   await expect(trigger, `侧栏分组未出现: ${sourceId}`).toBeVisible({ timeout: 20000 });
   await trigger.scrollIntoViewIfNeeded();
 
-  const item = page.locator(`#side-menu ${sourceSelector(sourceId, 'li')}`).first();
-  const submenu = item.locator(':scope > ul.sub-menu').first();
+  const legacyItem = page.locator(`#side-menu ${sourceSelector(sourceId, 'li')}`).first();
+  const submenu = legacyItem.locator(':scope > ul.sub-menu').first();
   if ((await submenu.count()) === 0) {
     return;
   }
@@ -65,7 +113,7 @@ async function expandBackendMenuGroup(page, sourceId) {
 }
 
 async function discoverBackendMenuAncestors(page, sourceId) {
-  const item = page.locator(`#side-menu ${sourceSelector(sourceId, 'li')}`).first();
+  const item = page.locator(menuEntrySelector(sourceId)).first();
   if ((await item.count()) === 0) {
     return [];
   }
@@ -93,14 +141,17 @@ async function openBackendMenuViaSearch(page, sourceId, title) {
     }
   }
 
-  const input = page.locator('#menu-search-input-menu, #menu-search-input').first();
+  const input = page
+    .locator('#w-backend-nav-search, #menu-search-input-menu, #menu-search-input')
+    .first();
   await expect(input, '搜索菜单输入框').toBeVisible({ timeout: 15000 });
   await input.fill(String(title || sourceId));
   await page.waitForTimeout(400);
 
   const result = page
     .locator(
-      `.search-result-item ${sourceSelector(sourceId, 'a')}, `
+      `${menuEntryLinkSelector(sourceId)}, `
+      + `.search-result-item ${sourceSelector(sourceId, 'a')}, `
       + `.search-results-list ${sourceSelector(sourceId, 'a')}`
     )
     .first();
@@ -117,10 +168,15 @@ function urlMatches(url, expected) {
 }
 
 async function openBackendMenuBySource(page, sourceId, options = {}) {
-  const parentSources = options.parentSources
-    || await discoverBackendMenuAncestors(page, sourceId);
+  // 以 DOM 实际祖先链为准（外层→内层全展开）；parentSources 仅作兜底，
+  // 只传直接父级会漏掉上层折叠分组导致叶子永远不可见。
+  await ensureBackendSidebarExpanded(page);
+  const discovered = await discoverBackendMenuAncestors(page, sourceId);
+  const parentSources = discovered.length
+    ? discovered
+    : (options.parentSources || []);
 
-  let link = page.locator(`#side-menu ${sourceSelector(sourceId, 'a')}`).first();
+  let link = page.locator(menuEntryLinkSelector(sourceId)).first();
   let useSearch = options.forceSearch === true;
   try {
     if (!useSearch) {
@@ -189,10 +245,13 @@ async function openBackendMenuBySource(page, sourceId, options = {}) {
 
 async function collectBackendMenuSnapshot(page) {
   await ensureBackendSidebarExpanded(page);
-  return page.locator('#side-menu li[data-source]').evaluateAll((items) => items.map((item) => {
+  return page.locator(scopedSelector('li[data-source]')).evaluateAll((items) => items.map((item) => {
     const anchor = item.querySelector(':scope > a');
-    const titleNode = anchor || item.querySelector(':scope > span');
-    const submenu = item.querySelector(':scope > ul.sub-menu');
+    const summaryItem = item.querySelector(
+      ':scope > details.w-backend-nav__disclosure > summary.w-backend-nav__item'
+    );
+    const titleNode = anchor || summaryItem || item.querySelector(':scope > span');
+    const submenu = item.querySelector(':scope > ul.sub-menu, :scope > details.w-backend-nav__disclosure');
     const parent = item.parentElement ? item.parentElement.closest('li[data-source]') : null;
     return {
       sourceId: item.getAttribute('data-source') || '',
@@ -217,7 +276,7 @@ async function expectBackendMenuTopology(page, manifest, options = {}) {
 
   const duplicateKeys = new Map();
   for (const row of snapshot) {
-    const key = `${row.parentSource}\u0000${row.title}`;
+    const key = `${row.parentSource} ${row.title}`;
     duplicateKeys.set(key, (duplicateKeys.get(key) || 0) + 1);
   }
   expect(

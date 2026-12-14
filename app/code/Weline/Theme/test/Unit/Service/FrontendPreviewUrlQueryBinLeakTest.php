@@ -38,7 +38,7 @@ final class FrontendPreviewUrlQueryBinLeakTest extends TestCase
         parent::setUp();
         $this->serverBackup = $_SERVER;
         $this->envSnapshot = WelineEnv::getInstance()->capture();
-        $this->runtimeConfig = (new ReflectionClass(Env::class))->getProperty('runtimeConfig')->getValue(Env::getInstance());
+        $this->runtimeConfig = (new ReflectionClass(\Weline\Framework\App\Env\ConfigStore::class))->getProperty('runtime')->getValue((new \ReflectionProperty(Env::class, 'configStore'))->getValue());
         $this->instances = ObjectManager::getInstances();
         $this->previousContext = Context::getCurrent();
         Context::enter(new Context());
@@ -83,7 +83,10 @@ final class FrontendPreviewUrlQueryBinLeakTest extends TestCase
     protected function tearDown(): void
     {
         $reflection = new ReflectionClass(Env::class);
-        $reflection->getProperty('runtimeConfig')->setValue(Env::getInstance(), $this->runtimeConfig);
+        (new ReflectionClass(\Weline\Framework\App\Env\ConfigStore::class))->getProperty('runtime')->setValue(
+            (new \ReflectionProperty(Env::class, 'configStore'))->getValue(),
+            $this->runtimeConfig
+        );
         $reflection->getMethod('rebuildEffectiveConfig')->invoke(Env::getInstance());
         (new ReflectionClass(ObjectManager::class))->getMethod('setScopedInstances')->invoke(null, $this->instances);
         $_SERVER = $this->serverBackup;

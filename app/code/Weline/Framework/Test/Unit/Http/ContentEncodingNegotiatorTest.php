@@ -5,11 +5,26 @@ declare(strict_types=1);
 namespace Weline\Framework\Test\Unit\Http;
 
 use PHPUnit\Framework\TestCase;
+use Weline\Framework\App\Env;
 use Weline\Framework\Http\ContentEncodingNegotiator;
 use Weline\Framework\Http\Response;
 
 final class ContentEncodingNegotiatorTest extends TestCase
 {
+    private mixed $previousCspDelivery = null;
+
+    protected function setUp(): void
+    {
+        // compress() decorates HTML documents with the CSP meta when the site is
+        // configured for meta delivery; this file tests encoding, not the shell.
+        $this->previousCspDelivery = Env::get('security.headers.csp_delivery', null);
+        Env::set('security.headers.csp_delivery', 'header');
+    }
+
+    protected function tearDown(): void
+    {
+        Env::set('security.headers.csp_delivery', $this->previousCspDelivery);
+    }
     public function testPrefersBrotliWhenAvailableAndAccepted(): void
     {
         if (!ContentEncodingNegotiator::brotliAvailable()) {

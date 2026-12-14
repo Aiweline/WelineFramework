@@ -541,6 +541,7 @@
         this.$role.addEventListener('change', this.onRoleChange.bind(this));
         this.$model.addEventListener('change', this.onModelChange.bind(this));
         this.initModelPicker();
+        this.initExecMode();
         this.initTreePickers();
         if (this.$modelRefresh) this.$modelRefresh.addEventListener('click', this.scanProviders.bind(this));
         this.$send.addEventListener('click', this.send.bind(this));
@@ -625,6 +626,34 @@
         var ctxMask = this.$ctxModal ? this.$ctxModal.querySelector('[data-ctx-close]') : null;
         if (ctxMask) ctxMask.addEventListener('click', function () { this.closeCtxModal(false); }.bind(this));
         if (this.$ctxCompact) this.$ctxCompact.addEventListener('click', this.onCtxCompactClick.bind(this));
+        // 自定义模型设置弹窗（入口=模型选择器旁齿轮；落库与 Ai 后台同源）
+        this.$cmModal = this.root.querySelector('#agentCustomModelModal');
+        this.$cmMask = this.root.querySelector('#agentCustomModelMask');
+        this.$cmClose = this.root.querySelector('#agentCustomModelClose');
+        this.$cmCancel = this.root.querySelector('#agentCustomModelCancel');
+        this.$cmForm = this.root.querySelector('#agentCustomModelForm');
+        const cmEntry = this.root.querySelector('#agentModelSettings');
+        if (cmEntry) cmEntry.addEventListener('click', this.openCustomModelModal.bind(this));
+        if (this.$cmMask) this.$cmMask.addEventListener('click', this.closeCustomModelModal.bind(this));
+        if (this.$cmClose) this.$cmClose.addEventListener('click', this.closeCustomModelModal.bind(this));
+        if (this.$cmCancel) this.$cmCancel.addEventListener('click', this.closeCustomModelModal.bind(this));
+        if (this.$cmForm) this.$cmForm.addEventListener('submit', function (e) { e.preventDefault(); this.saveCustomModel(); }.bind(this));
+        // 会话来源条：返回上游流程页并定位节点
+        const originLink = this.root.querySelector('#agentSessionOriginLink');
+        if (originLink) originLink.addEventListener('click', function () {
+            const o = this._origin;
+            if (!o || !o.flow_id) return;
+            let url = '/agent/frontend/flow?flow_id=' + encodeURIComponent(o.flow_id);
+            if (o.node_key) url += '&node_key=' + encodeURIComponent(o.node_key);
+            window.location.href = url;
+        }.bind(this));
+        // Enter 隐式提交会被聊天页全局快捷键拦截：表单内捕获阶段先处理，阻止冒泡
+        if (this.$cmForm) this.$cmForm.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || !e.target || e.target.tagName !== 'INPUT') return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.saveCustomModel();
+        }.bind(this), true);
         if (this.$attachBtn) this.$attachBtn.addEventListener('click', this.pickImages.bind(this));
         if (this.$fileInput) this.$fileInput.addEventListener('change', this.onFilesPicked.bind(this));
         // 语音输入：仅浏览器支持 Web Speech API 时显示麦克风按钮（参照 OPS bindVoice）
@@ -831,6 +860,95 @@
             }
             if (self.modelPicker) self.modelPicker.refresh(self.models);
         });
+    };
+
+    /* ---------- 模型设置：自定义模型（入口=模型选择器旁齿轮，落库与 Ai 后台同源） ---------- */
+    AgentChatApp.prototype.openCustomModelModal = function () {
+        var modal = this.root.querySelector('#agentCustomModelModal');
+        if (!modal) return;
+        var err = this.root.querySelector('#agentCustomModelErr');
+        if (err) { err.textContent = ''; err.hidden = true; }
+        var form = this.root.querySelector('#agentCustomModelForm');
+        if (form) form.reset();
+        modal.hidden = false;
+        this.loadCustomModels();
+        var name = this.root.querySelector('#agentCustomModelName');
+        if (name) name.focus();
+        if (!this._cmEscBound) {
+            this._cmEscBound = true;
+            document.addEventListener('keydown', function (e) {
+                if (e.key !== 'Escape') return;
+                var m = this.root.querySelector('#agentCustomModelModal');
+                if (m && !m.hidden) {
+                    e.stopPropagation();
+                    this.closeCustomModelModal();
+                }
+            }.bind(this), true);
+        }
+    };
+
+    /* 读取已配置的自定义模型（与 Ai 后台同源数据，只读展示） */
+    AgentChatApp.prototype.loadCustomModels = function () {
+        var wrap = this.root.querySelector('#agentCustomModelExisting');
+        var list = this.root.querySelector('#agentCustomModelList');
+        if (!wrap || !list) return;
+        apiGet(this.apiBase + '/custom-models')
+            .then(function (res) {
+                var models = (res && res.data && res.data.models) || [];
+                if (!models.length) { wrap.hidden = true; list.innerHTML = ''; return; }
+                list.innerHTML = '';
+                models.forEach(function (m) {
+                    var row = document.createElement('div');
+                    row.className = 'ac-cm-item';
+                    var n = document.createElement('span');
+                    n.className = 'ac-cm-item-name';
+                    n.textContent = m.name || m.model_code;
+                    var u = document.createElement('span');
+                    u.className = 'ac-cm-item-url';
+                    u.textContent = m.base_url || m.supplier;
+                    row.appendChild(n);
+                    row.appendChild(u);
+                    list.appendChild(row);
+                });
+                wrap.hidden = false;
+            })
+            .catch(function () { wrap.hidden = true; });
+    };
+
+    AgentChatApp.prototype.closeCustomModelModal = function () {
+        var modal = this.root.querySelector('#agentCustomModelModal');
+        if (modal) modal.hidden = true;
+    };
+
+    AgentChatApp.prototype.saveCustomModel = function () {
+        var self = this;
+        var val = function (id) { var el = self.root.querySelector(id); return el ? String(el.value || '') : ''; };
+        var name = val('#agentCustomModelName').trim();
+        var code = val('#agentCustomModelCode').trim();
+        var base = val('#agentCustomModelBase').trim();
+        var key = val('#agentCustomModelKey');
+        var err = this.root.querySelector('#agentCustomModelErr');
+        var btn = this.root.querySelector('#agentCustomModelSave');
+        var showErr = function (msg) { if (err) { err.textContent = msg; err.hidden = false; } };
+        if (!name || !code || !base) { showErr('请填写名称、模型代码与接口地址'); return; }
+        if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = '保存中…'; }
+        apiPost(this.apiBase + '/custom-model', { name: name, model_code: code, base_url: base, api_key: key })
+            .then(function (res) {
+                if (!res || !res.success) { showErr((res && res.msg) || '保存失败'); return null; }
+                return WelineModelPicker.fetchModels().then(function (list) {
+                    if (list && list.length) {
+                        self.models = list;
+                        self.fillSelect(self.$model, list, 'name', 'code', 'modelCode');
+                        self.decorateModelOptions();
+                        if (self.modelPicker) self.modelPicker.refresh(list);
+                    }
+                    self.applyModel((res.data && res.data.model_code) || code);
+                    self.closeCustomModelModal();
+                    return true;
+                });
+            })
+            .catch(function (e) { showErr(String((e && e.message) || e)); })
+            .then(function () { if (btn) { btn.disabled = false; if (btn.dataset.label) btn.textContent = btn.dataset.label; } });
     };
 
     /* ---------- 角色 / 项目树形搜索选择器（WelineTreeSelect，OPS 对齐） ----------
@@ -1152,7 +1270,13 @@
        只为取 length，页载+每次状态流转白烧数百 KB。 */
     AgentChatApp.prototype.loadDlvBadge = function () {
         const self = this;
-        apiGet(this.dlvApiBase + '/list?status=review&count_only=1').then(function (res) {
+        const sid = parseInt(this.sessionId, 10) || 0;
+        // 角标=本会话口径（与面板默认「本会话」一致）；无会话时不显示，避免全局数字挂在空会话上
+        if (!sid) {
+            if (self.$dlvCount) self.$dlvCount.hidden = true;
+            return;
+        }
+        apiGet(this.dlvApiBase + '/list?status=review&count_only=1&session_id=' + sid).then(function (res) {
             const n = res && res.success && res.data && typeof res.data.count === 'number' ? res.data.count : 0;
             if (self.$dlvCount) {
                 self.$dlvCount.textContent = String(n);
@@ -1749,6 +1873,8 @@
         }
         top.appendChild(el('span', 'ac-dlv-caret', '▸'));
         item.appendChild(top);
+        // 发布进行中/已发布：状态徽标直接反映发布状态机（详情加载与轮询持续同步）
+        this.applyPublishBadge(top.querySelector('.ac-task-status'), d.publish_state);
         var meta = [];
         if (d.type) meta.push(String(d.type));
         if (d.session_title) meta.push('💬 ' + d.session_title);
@@ -1756,6 +1882,18 @@
         if (d.path) meta.push(String(d.path));
         else if (d.url) meta.push(String(d.url).slice(0, 60));
         item.appendChild(el('div', 'ac-dlv-meta', meta.join(' · ')));
+        // 服务端派生发布摘要（平台达成/门禁），不依赖智能体写的标签
+        var pubSum = d.publish_summary;
+        if (pubSum && (pubSum.label || parseInt(pubSum.total, 10) > 0)) {
+            var bits = [];
+            if (pubSum.label) bits.push(pubSum.label);
+            if (parseInt(pubSum.total, 10) > 0) {
+                bits.push('平台 ' + (pubSum.reached || 0) + '/' + pubSum.total + (pubSum.gate_pass ? ' ✓' : ' · 门禁未过'));
+            } else if (pubSum.missing && pubSum.missing.length) {
+                bits.push('缺 ' + pubSum.missing.slice(0, 3).join('/'));
+            }
+            item.appendChild(el('div', 'ac-dlv-meta ac-dlv-pubsum', bits.join(' · ')));
+        }
         var exp = el('div', 'ac-dlv-expand');
         exp.hidden = true;
         item.appendChild(exp);
@@ -1793,6 +1931,137 @@
         }).catch(function () {
             if (typeof notify === 'function') notify('平台定向发布派单失败：网络错误');
         });
+    };
+
+    /* 发布状态机 → 顶部状态徽标：dispatched/running=发布中、published=已发布、
+       failed=发布失败；idle 回退原始状态文案。原状态存 dataset.origLabel 不丢。 */
+    AgentChatApp.prototype.applyPublishBadge = function (badge, publishState) {
+        if (!badge) return;
+        var st = String(publishState || 'idle');
+        if (!badge.dataset.origLabel) badge.dataset.origLabel = badge.textContent;
+        if (st === 'dispatched' || st === 'running') {
+            badge.textContent = '发布中';
+            badge.dataset.publishState = st;
+        } else if (st === 'published') {
+            badge.textContent = '已发布';
+            badge.dataset.publishState = 'published';
+        } else if (st === 'failed') {
+            badge.textContent = '发布失败';
+            badge.dataset.publishState = 'failed';
+        } else {
+            badge.textContent = badge.dataset.origLabel;
+            delete badge.dataset.publishState;
+        }
+    };
+
+    /* R271 发布状态机条：初始渲染与轮询共用。dispatched 也显示「发布中」——
+       用户点「派单发布」后的心智就是发布已开始，排队只是细节。 */
+    AgentChatApp.prototype.renderPublishStateBar = function (exp, full) {
+        if (!exp) return;
+        var pubState = String(full.publish_state || 'idle');
+        var itemEl = exp.closest ? exp.closest('.ac-dlv-item') : null;
+        this.applyPublishBadge(itemEl ? itemEl.querySelector('.ac-dlv-top .ac-task-status') : null, pubState);
+        var old = exp.querySelector('.ac-dlv-pstate');
+        if (pubState === 'idle') {
+            if (old) old.remove();
+            return;
+        }
+        var PS_TXT = {
+            dispatched: '⚙️ 发布中（已派单，排队执行）',
+            running: '⚙️ 发布中，发布者正在执行',
+            published: '✅ 发布成功',
+            failed: '❌ 发布失败',
+        };
+        var psBar = old || el('div', 'ac-dlv-pstate');
+        psBar.textContent = PS_TXT[pubState] || pubState;
+        psBar.dataset.state = pubState;
+        if (full.publish_note) {
+            var noteText = String(full.publish_note).slice(0, 160);
+            psBar.title = String(full.publish_note);
+            psBar.appendChild(el('span', 'ac-dlv-pstate-note', ' — ' + noteText));
+        }
+        if (parseInt(full.publish_task_id || 0, 10) > 0) {
+            psBar.appendChild(el('span', 'ac-dlv-pstate-task', ' 任务#' + full.publish_task_id));
+        }
+        // R275 核验结论：任务 done ≠ 真上线——服务端 URL 探测四态独立展示
+        var VFY_TXT = {
+            confirmed: ' ✔已核验真可访问',
+            blocked: ' ◌平台拦爬虫未定论',
+            failed: ' ✘核验失败不可访问',
+            unverified: ' ？无回执证据待核实',
+        };
+        var vfyState = String(full.publish_verify || 'none');
+        if (pubState === 'published' && VFY_TXT[vfyState]) {
+            var vSpan = el('span', 'ac-dlv-pstate-verify vfy-' + vfyState, VFY_TXT[vfyState]);
+            if (full.publish_verify_note) vSpan.title = String(full.publish_verify_note);
+            psBar.appendChild(vSpan);
+        }
+        if (!old) exp.appendChild(psBar);
+    };
+
+    /* 发布状态轮询：面板内 dispatched/running 条目每 12s 拉 detail 就地更新，
+       全部终态即停。派单后「发布中→成功/失败」不再要求用户手动重开面板。 */
+    /* 平台发布矩阵：逐平台一行（状态 + 公开链接 / 原因 / 用户需做的一步）。
+       数据来自 detail.platforms（服务端权威记录），没有记录时整块移除。 */
+    AgentChatApp.prototype.renderPlatformMatrix = function (exp, platforms) {
+        if (!exp) return;
+        var old = exp.querySelector('.ac-dlv-plat');
+        if (!Array.isArray(platforms) || !platforms.length) {
+            if (old) old.remove();
+            return;
+        }
+        var STATE_TXT = {
+            published: '✅ 已公开', submitted: '🕓 审核中', publishing: '⏳ 发布中',
+            failed: '❌ 未发布', blocked: '⛔ 待用户操作', skipped: '⏸ 未开通', pending: '· 未开始',
+        };
+        var box = old || el('div', 'ac-dlv-plat');
+        box.innerHTML = '';
+        platforms.forEach(function (pl) {
+            var row = el('div', 'ac-dlv-plat-row');
+            row.appendChild(el('span', 'ac-dlv-plat-name', String(pl.platform || '')));
+            row.appendChild(el('span', 'ac-dlv-plat-state', STATE_TXT[pl.state] || String(pl.state || '')));
+            if (pl.url) {
+                var a = el('a', 'ac-dlv-plat-url', String(pl.url));
+                a.href = String(pl.url);
+                a.target = '_blank';
+                a.rel = 'noopener';
+                row.appendChild(a);
+            }
+            var note = String(pl.reason || '');
+            if (pl.user_step) note += (note ? ' · ' : '') + '需要你：' + String(pl.user_step);
+            if (note) {
+                var n = el('span', 'ac-dlv-plat-note', note);
+                n.title = note;
+                row.appendChild(n);
+            }
+            box.appendChild(row);
+        });
+        if (!old) exp.appendChild(box);
+    };
+
+    AgentChatApp.prototype.startPublishStatePoll = function () {
+        var self = this;
+        if (this._pubPollTimer) return;
+        var tick = function () {
+            self._pubPollTimer = null;
+            var items = self.$dlvList ? Array.prototype.slice.call(self.$dlvList.querySelectorAll('.ac-dlv-item')).filter(function (it) {
+                var d = it._dlvData || {};
+                return ['dispatched', 'running'].indexOf(String(d.publish_state || '')) >= 0;
+            }).slice(0, 5) : [];
+            if (!items.length) return;
+            items.forEach(function (it) {
+                var id = parseInt(it.dataset.dlvId, 10) || 0;
+                if (!id) return;
+                apiGet(self.dlvApiBase + '/detail?id=' + id).then(function (res) {
+                    var full = res && res.success && res.data ? res.data : null;
+                    if (!full) return;
+                    it._dlvData = Object.assign(it._dlvData || {}, full);
+                    self.renderPublishStateBar(it._dlvExp, full);
+                }).catch(function () {});
+            });
+            self._pubPollTimer = setTimeout(tick, 12000);
+        };
+        this._pubPollTimer = setTimeout(tick, 12000);
     };
 
     AgentChatApp.prototype.onDlvItemClick = function (e) {
@@ -1886,7 +2155,16 @@
                                     if (tw) top.insertBefore(tw, top.querySelector('.ac-dlv-caret'));
                                 }
                             }
-                            b.textContent = '已派单';
+                            // 状态条立即翻「发布中」并开始轮询：点击后立刻有反馈，
+                            // 后续 dispatched→running→published/failed 自动就地更新
+                            var dd = item._dlvData || d;
+                            dd.publish_state = 'dispatched';
+                            if (res2.data && res2.data.task_id) dd.publish_task_id = res2.data.task_id;
+                            dd.publish_note = res2.msg || '已派单，等待发布者执行';
+                            item._dlvData = dd;
+                            self.renderPublishStateBar(item._dlvExp, dd);
+                            self.startPublishStatePoll();
+                            b.textContent = '发布中…';
                         } else {
                             b.disabled = false;
                             b.textContent = orig;
@@ -1914,40 +2192,11 @@
             }
             exp.appendChild(bar);
             // R271：发布状态机条（dispatched/running/published/failed + 备注）——
-            // 用户@后随时可见「在不在发、成没成功」，不靠猜。
-            var pubState = String(full.publish_state || 'idle');
-            if (pubState !== 'idle') {
-                var PS_TXT = {
-                    dispatched: '📨 已派单，等待发布者接单',
-                    running: '⚙️ 发布中，发布者正在执行',
-                    published: '✅ 发布成功',
-                    failed: '❌ 发布失败',
-                };
-                var psBar = el('div', 'ac-dlv-pstate', PS_TXT[pubState] || pubState);
-                psBar.dataset.state = pubState;
-                if (full.publish_note) {
-                    var noteText = String(full.publish_note).slice(0, 160);
-                    psBar.title = String(full.publish_note);
-                    psBar.appendChild(el('span', 'ac-dlv-pstate-note', ' — ' + noteText));
-                }
-                if (parseInt(full.publish_task_id || 0, 10) > 0) {
-                    psBar.appendChild(el('span', 'ac-dlv-pstate-task', ' 任务#' + full.publish_task_id));
-                }
-                // R275 核验结论：任务 done ≠ 真上线——服务端 URL 探测四态独立展示
-                var VFY_TXT = {
-                    confirmed: ' ✔已核验真可访问',
-                    blocked: ' ◌平台拦爬虫未定论',
-                    failed: ' ✘核验失败不可访问',
-                    unverified: ' ？无回执证据待核实',
-                };
-                var vfyState = String(full.publish_verify || 'none');
-                if (pubState === 'published' && VFY_TXT[vfyState]) {
-                    var vSpan = el('span', 'ac-dlv-pstate-verify vfy-' + vfyState, VFY_TXT[vfyState]);
-                    if (full.publish_verify_note) vSpan.title = String(full.publish_verify_note);
-                    psBar.appendChild(vSpan);
-                }
-                exp.appendChild(psBar);
-            }
+            // 用户@后随时可见「在不在发、成没成功」，不靠猜。抽成方法供轮询就地更新。
+            self.renderPublishStateBar(exp, full);
+            // 平台矩阵：逐平台状态/链接/原因（服务端权威记录，detail.platforms）
+            self.renderPlatformMatrix(exp, full.platforms);
+            self.startPublishStatePoll();
             if (window.AgentDeliverableUI) {
                 exp.appendChild(window.AgentDeliverableUI.previewEl(full, {}));
             } else if (full.content) {
@@ -2478,6 +2727,7 @@
             { cmd: '/kb', desc: '绑定/解绑项目知识库', icon: '📚' },
             { cmd: '/usage', desc: '查看本会话用量', icon: '📊' },
             { cmd: '/model', desc: '聚焦模型选择器', icon: '🧠' },
+            { cmd: '/detached', desc: '脱壳执行：/detached <消息>（客户端 worker）', icon: '⚡' },
             { cmd: '/help', desc: '显示命令列表', icon: '?' },
         ];
     };
@@ -3406,6 +3656,7 @@
     AgentChatApp.prototype.newChat = function () {
         this.sessionId = 0;
         this.sessionTitle = '';
+        this.renderSessionOrigin(null);
         // 深链同步（BUG-05）：新会话清掉 URL 里的旧 session 参数
         try {
             var u3 = new URL(window.location.href);
@@ -4128,6 +4379,115 @@
         });
     };
 
+    /* 会话来源条：上游流程/节点创建的会话 → 「返回流程并高亮」。
+       origin 由 history API 的 data.origin 下发（{flow_id, flow_name, node_key}）。 */
+    AgentChatApp.prototype.renderSessionOrigin = function (origin) {
+        var bar = this.root.querySelector('#agentSessionOrigin');
+        var text = this.root.querySelector('#agentSessionOriginText');
+        if (!bar || !text) return;
+        if (!origin || !origin.flow_id) {
+            this._origin = null;
+            bar.hidden = true;
+            return;
+        }
+        this._origin = origin;
+        var label = '由流程「' + (origin.flow_name || ('#' + origin.flow_id)) + '」创建';
+        if (origin.node_key) label += ' · 节点 ' + origin.node_key;
+        text.textContent = label;
+        text.title = label;
+        bar.hidden = false;
+    };
+
+    /* ---------- 执行模式：服务器 / 脱壳（常驻顶栏右侧） ----------
+       server = 回合由服务端 AgentEngine 执行（默认，行为不变）
+       detached = 回合由客户机 worker 执行，服务端只记录与控制（/detached <消息>） */
+    AgentChatApp.prototype.initExecMode = function () {
+        var self = this;
+        this.execMode = 'detached';
+        try {
+            this.execMode = localStorage.getItem('ac.execMode') === 'server' ? 'server' : 'detached';
+        } catch (e) {}
+        this.$execMode = this.root.querySelector('#agentExecMode');
+        if (!this.$execMode) return;
+        this.renderExecMode();
+        this.$execMode.addEventListener('click', function () {
+            self.execMode = self.execMode === 'detached' ? 'server' : 'detached';
+            try { localStorage.setItem('ac.execMode', self.execMode); } catch (e) {}
+            self.renderExecMode();
+            notify(self.execMode === 'detached'
+                ? '已切到脱壳模式：/detached <消息> 由客户端 worker 执行'
+                : '已切回服务器模式', 'success');
+        });
+    };
+
+    AgentChatApp.prototype.renderExecMode = function () {
+        if (!this.$execMode) return;
+        var detached = this.execMode === 'detached';
+        this.$execMode.textContent = detached ? '⚡ 脱壳模式' : '☁ 服务器模式';
+        this.$execMode.dataset.mode = detached ? 'detached' : 'server';
+        this.$execMode.title = detached
+            ? '脱壳模式：回合在客户机 worker 执行，服务端只记录与控制（/detached <消息>）'
+            : '服务器模式：回合由服务端智能体执行（点击切换）';
+    };
+
+    /* 脱壳回合（客户端 Web Worker 执行）：真线程跑 验签 → 握手 → 模型 → 检查点 → 收口；
+       主线程只渲染与落账。服务端只记录与控制。 */
+    AgentChatApp.prototype.runDetachedTurn = async function (text) {
+        var self = this;
+        var sid = parseInt(this.sessionId, 10) || 0;
+        if (!sid) { this.appendMessage('assistant', '（当前无会话，请先发送一条消息建立会话）'); return; }
+        if (!text) { this.appendMessage('assistant', '用法：/detached <消息>'); return; }
+        var modelCode = (this.$model && this.$model.value) || this.modelCode || '';
+        var history = [];
+        try {
+            var res = await apiGet(this.apiBase + '/history?session_id=' + sid + '&limit=20');
+            var msgs = (res && res.data && res.data.messages) || [];
+            history = msgs.filter(function (m) { return m.role === 'user' || m.role === 'assistant'; })
+                .slice(-16)
+                .map(function (m) { return { role: m.role, content: String(m.content || '').slice(0, 4000) }; });
+        } catch (e) {}
+        await apiPost(this.apiBase + '/append', { session_id: sid, role: 'user', content: text });
+        // 工具广告面：脱壳 worker 与角色同源的工具表（否则 worker 无工具、不是智能体）
+        var detachedTools = [];
+        try {
+            var ctxRes = await apiGet(this.apiBase + '/session-context?session_id=' + sid);
+            detachedTools = (ctxRes && ctxRes.data && Array.isArray(ctxRes.data.tools)) ? ctxRes.data.tools : [];
+        } catch (e) {}
+        // 可感知标识：明确写出「在哪执行」，用户不用猜
+        this.appendMessage('system', '⚡ 脱壳模式：本回合在客户端 Web Worker 线程执行（服务端只记录与控制）');
+        var worker;
+        try {
+            worker = new Worker('/Weline/Agent/view/statics/js/detached-thread.js?v=' + Date.now(), { type: 'module' });
+        } catch (e) {
+            this.appendMessage('assistant', '脱壳 worker 启动失败（浏览器不支持 module worker）：' + ((e && e.message) || e));
+            return;
+        }
+        worker.onmessage = function (ev) {
+            var m = ev.data || {};
+            if (m.type === 'step') {
+                self.appendMessage('system', '· 脱壳 worker：' + m.step);
+                return;
+            }
+            if (m.type === 'error') {
+                self.appendMessage('assistant', '脱壳回合失败：' + (m.error || 'unknown'));
+                worker.terminate();
+                return;
+            }
+            if (m.type === 'done') {
+                apiPost(self.apiBase + '/append', { session_id: sid, role: 'assistant', content: m.reply || '' })
+                    .then(function () { return self.openSession(sid, { preserveModel: true }); })
+                    .then(function () { notify('脱壳回合完成（客户端 worker 执行）', 'success'); })
+                    .catch(function () {});
+                worker.terminate();
+            }
+        };
+        worker.onerror = function (ev) {
+            self.appendMessage('assistant', '脱壳 worker 错误：' + ((ev && ev.message) || 'unknown'));
+            try { worker.terminate(); } catch (e) {}
+        };
+        worker.postMessage({ baseUrl: window.location.origin, projectId: this.projectId || 0, sessionId: sid, modelCode: modelCode, text: text, history: history, tools: detachedTools });
+    };
+
     AgentChatApp.prototype.openSession = function (sessionId, opts) {
         var self = this;
         var preserveModel = !!(opts && opts.preserveModel);
@@ -4158,6 +4518,10 @@
                 self.clearMessages();
                 const session = res.data && res.data.session;
                 self.syncSessionBadge(session);
+                // 上游创建者（流程/节点）→ 来源条「返回流程并高亮」
+                self.renderSessionOrigin(res.data && res.data.origin);
+                // 产物角标随会话切换刷新（本会话口径）
+                self.loadDlvBadge();
                 // 任务清单：会话 metadata.todos 持久化恢复（重开会话面板不丢）
                 var metaTodos = [];
                 try {
@@ -6065,7 +6429,7 @@
                         self.sending = false;
                         self.$stop.classList.remove('show');
                         self.updateSendState();
-                        self.appendMessage('assistant', '发送失败：' + (err && err.message ? err.message : String(err)));
+                        self.appendMessage('assistant', '发送失败：' + (err && err.message ? err.message : String(err)) + (err && err.details ? ' · ' + err.details : ''));
                     });
                 return;
             }
@@ -6929,6 +7293,10 @@
                     });
                 });
                 return true;
+            case '/detached':
+                if (needSession()) return true;
+                this.runDetachedTurn(arg);
+                return true;
             case '/rewind':
                 if (needSession()) return true;
                 window.agentConfirm('将删除该会话的最后一轮对话（消息不可恢复），继续？', function () {
@@ -7456,7 +7824,7 @@
                         selfQ.sending = false;
                         selfQ.$stop.classList.remove('show');
                         selfQ.updateSendState();
-                        selfQ.appendMessage('assistant', '发送失败：' + (err && err.message ? err.message : String(err)));
+                        selfQ.appendMessage('assistant', '发送失败：' + (err && err.message ? err.message : String(err)) + (err && err.details ? ' · ' + err.details : ''));
                     });
             }
         }

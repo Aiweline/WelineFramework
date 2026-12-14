@@ -60,7 +60,9 @@ final class FrontendWorkerBootstrapCasRetryTest extends TestCase
             $record = $entries[\hash('sha256', $created['bootstrap_id'])];
             self::assertSame($record['cookie_name'], $created['cookie_name']);
             self::assertSame($record['expires_at'], $created['expires_at']);
-            self::assertLessThanOrEqual(120, $created['expires_at'] - $now);
+            // expires_at = min(service_now + TTL, binding expiry); the service
+            // clock may tick one second past the test's $now.
+            self::assertLessThanOrEqual(122, $created['expires_at'] - $now);
             self::assertLessThanOrEqual($now + 1800, $created['expires_at']);
             try {
                 if ($kind === 'scope') {
@@ -188,14 +190,40 @@ final class BootstrapCasFaultAdapter implements AtomicCacheAdapterInterface, Fre
     public function has(string $key): bool { return $this->files->has($key); }
     public function isAvailable(): bool { return $this->available; }
     public function recoverRemoteProbe(): void { $this->available = true; }
+
+    /**
+     * AtomicCacheFrontendWorkerStateStore packs snapshots >= 64 KiB into
+     * `weline-worker-state-gzip.v1:<base64 gz>`. The fault boundary must judge
+     * the logical state; inspecting the wire string as an array dropped the
+     * last attempts from attemptHashes.
+     *
+     * @return array<string, mixed>
+     */
+    private function decodeSnapshot(mixed $snapshot): array
+    {
+        if (\is_array($snapshot)) {
+            return $snapshot;
+        }
+        $prefix = 'weline-worker-state-gzip.v1:';
+        if (!\is_string($snapshot) || !\str_starts_with($snapshot, $prefix)) {
+            return [];
+        }
+        $raw = \base64_decode(\substr($snapshot, \strlen($prefix)), true);
+        $json = \is_string($raw) ? @\gzdecode($raw) : false;
+        $decoded = \is_string($json) ? \json_decode($json, true) : null;
+
+        return \is_array($decoded) ? $decoded : [];
+    }
     public function compareAndSet(string $key, mixed $expected, mixed $value, int $ttl = 0): bool
     {
         $lock = \fopen($this->lockPath, 'c');
         try {
             \flock($lock, LOCK_EX);
             ++$this->casCalls;
+            $expectedState = $this->decodeSnapshot($expected);
+            $valueState = $this->decodeSnapshot($value);
             foreach (['weline_frontend_worker_scope_bootstraps', 'weline_frontend_worker_backend_bootstraps'] as $bucket) {
-                $added = \array_diff_key($value[$bucket] ?? [], $expected[$bucket] ?? []);
+                $added = \array_diff_key($valueState[$bucket] ?? [], $expectedState[$bucket] ?? []);
                 foreach (\array_keys($added) as $hash) {
                     $this->attemptHashes[$hash] = true;
                     $this->lastCredentialHash = $hash;

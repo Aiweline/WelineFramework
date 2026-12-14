@@ -22,8 +22,8 @@
 .w-amz-cart-added,
 .w-amz-shopper-toast {
     /* inverse 下 raised 纸面：先钉再绑（theme_inverse_raised_paper_ink_pin） */
-    --weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text));
-    --weline-chrome-body-text-secondary: var(--color-text-gray);
+    --weline-chrome-body-text: #0f1111;
+    --weline-chrome-body-text-secondary: #565959;
     --_shopper-paper-text: var(--weline-chrome-body-text);
     --_shopper-paper-text-muted: var(--weline-chrome-body-text-secondary);
 

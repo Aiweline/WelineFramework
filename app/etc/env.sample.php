@@ -335,6 +335,7 @@ return [
         ],
         'worker_count' => 'auto',
         // Worker/维护 Worker 子进程 PHP memory_limit。纯数字按 MB 处理；支持 512M、1G、-1。
+        // 最小 256M，推荐 512M：1040 请求 / 16 并发混合压测下 128M 不可用；256M 出现 448×503（退役换代+队列超时）；512M 503=0、p99 5.7s。
         'worker_memory_limit' => '256M',
         // 启动期 Worker 数量内存预算（D01–D03/D12）。limit=cgroup max ?? MemTotal；2G 机 hardCap=2。
         'worker_budget' => [

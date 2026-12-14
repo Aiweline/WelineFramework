@@ -40,8 +40,21 @@ final class SolidifiedControllerTemplateFallbackTest extends TestCase
         $version->setVersionId(77)->setThemeId(392)->setScope('default.default.default')->setStoreMode('normal')
             ->setArea('frontend')->setContentRevision(4)->setLifecycle(ThemeScopeVersion::LIFECYCLE_SEALED);
         $this->versions = new ThemeScopeVersionService($version);
-        RequestContext::set('theme.scope_version.selection.392|default.default.default|normal|frontend', ['selection'=>null]);
-        RequestContext::set('theme.scope_version.flag.392|default.default.default|normal|frontend|is_published', ['version'=>$version]);
+        // #90 keyspace: the request memo is keyed by resolved owner, not the
+        // pre-#90 selection/flag keys. Seed the published id + row snapshot.
+        RequestContext::set(
+            ThemeScopeVersionService::RESOLVED_CACHE_PREFIX . 'published|392|default.default.default|normal|frontend',
+            77,
+        );
+        RequestContext::set(ThemeScopeVersionService::ROW_CACHE_PREFIX . '77', [
+            'version_id' => 77,
+            'theme_id' => 392,
+            'scope' => 'default.default.default',
+            'store_mode' => 'normal',
+            'area' => 'frontend',
+            'content_revision' => 4,
+            'lifecycle' => ThemeScopeVersion::LIFECYCLE_SEALED,
+        ]);
         $this->preview = new class {
             public bool $authorized = false;
             public array $context = [];
@@ -74,8 +87,11 @@ final class SolidifiedControllerTemplateFallbackTest extends TestCase
         RequestContext::set(LayoutIdentity::REQUEST_CONTEXT_KEY, null);
         RequestContext::set(ThemeLayoutSourceSnapshot::REQUEST_KEY, null);
         RequestContext::set(ThemeVersionPreviewResolver::REQUEST_KEY, null);
-        RequestContext::set('theme.scope_version.selection.392|default.default.default|normal|frontend', null);
-        RequestContext::set('theme.scope_version.flag.392|default.default.default|normal|frontend|is_published', null);
+        RequestContext::set(
+            ThemeScopeVersionService::RESOLVED_CACHE_PREFIX . 'published|392|default.default.default|normal|frontend',
+            null,
+        );
+        RequestContext::set(ThemeScopeVersionService::ROW_CACHE_PREFIX . '77', null);
     }
 
     public static function absentOrStalePage(): array { return [['absent'], ['wrong_revision']]; }

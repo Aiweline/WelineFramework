@@ -140,53 +140,30 @@ class TaglibInlineTagsTest extends TestCore
      */
     public function testJsTagPreservesModuleTypeAttribute(): void
     {
-        $content = '<js type="module">Weline_Theme::ui/weline-ui.js</js>';
+        $content = '<js type="module">Weline_Theme::ui/weline-css-ready.js</js>';
         $result = $this->taglib->compile($this->template, $content, 'js-module-type.phtml');
 
         $this->assertStringNotContainsString('<js', $result, '原始 <js> 标签应被替换');
         $this->assertStringContainsString('<script type="module"', $result, '应输出 type="module"');
-        $this->assertStringContainsString("src='/Weline/Theme/view/statics/ui/weline-ui.js", $result);
-        if (defined('DEV') && DEV) {
-            $this->assertMatchesRegularExpression(
-                "#src='/Weline/Theme/view/statics/ui/weline-ui\\.js\\?v=dev_[a-f0-9]{12}'#",
-                $result,
-                '开发环境静态资源必须带内容指纹，普通刷新不能继续命中旧 UI'
-            );
-        }
+        $this->assertStringContainsString("src='/Weline/Theme/view/statics/ui/weline-css-ready.js", $result);
+        // 2026-11-01 用户指定：静态 URL 不再追加 ?v= 后缀（失效交给构建段 + 清理）。
+        $this->assertStringNotContainsString('?v=dev_', $result);
         $this->assertStringContainsString('</script>', $result);
     }
 
-    public function testDevelopmentJsAndCssTagsCarryStableContentFingerprints(): void
+    public function testDevelopmentStaticTagsDoNotCarryQueryVersions(): void
     {
         if (!defined('DEV') || !DEV) {
-            $this->markTestSkipped('内容指纹只属于开发环境。');
+            $this->markTestSkipped('本契约只在开发环境的静态 URL 形态上断言。');
         }
 
-        $jsSource = '<js>Weline_Theme::ui/weline-ui.js</js>';
-        $cssSource = '<css>Weline_Theme::ui/weline-foundation.css</css>';
-        $js = $this->taglib->compile(
-            $this->template,
-            $jsSource,
-            'js-development-fingerprint.phtml'
-        );
-        $css = $this->taglib->compile(
-            $this->template,
-            $cssSource,
-            'css-development-fingerprint.phtml'
-        );
-
-        self::assertMatchesRegularExpression('/weline-ui\\.js\\?v=dev_[a-f0-9]{12}/', $js);
-        self::assertMatchesRegularExpression('/weline-foundation\\.css\\?v=dev_[a-f0-9]{12}/', $css);
-
-        $jsSourceAgain = '<js>Weline_Theme::ui/weline-ui.js</js>';
-        $jsAgain = $this->taglib->compile(
-            $this->template,
-            $jsSourceAgain,
-            'js-development-fingerprint-repeat.phtml'
-        );
-        preg_match('/weline-ui\\.js\\?v=([^\'\"]+)/', $js, $first);
-        preg_match('/weline-ui\\.js\\?v=([^\'\"]+)/', $jsAgain, $second);
-        self::assertSame($first[1] ?? null, $second[1] ?? null, '内容不变时版本指纹必须稳定');
+        foreach ([
+            '<js>Weline_Theme::ui/weline-css-ready.js</js>',
+            '<css>Weline_Theme::ui/weline-foundation.css</css>',
+        ] as $source) {
+            $result = $this->taglib->compile($this->template, $source, 'development-static-url.phtml');
+            self::assertDoesNotMatchRegularExpression('/[?&]v=dev_[a-f0-9]{12}/', $result);
+        }
     }
 
     /**
@@ -206,16 +183,15 @@ class TaglibInlineTagsTest extends TestCore
             '字面量 theme:css 应编译期直出，不再吐运行期 fetchTagSource'
         );
         $this->assertStringNotContainsString('<?php', $result, '字面量 theme:css 不得残留 PHP');
-        $this->assertStringContainsString('frontend/assets/css/theme.css', $result);
+        // 文件名级内容指纹（ThemeResourceGateway: name.v-<hash16>.ext）是现行契约；
+        // 旧的 ?v=dev_ query 形式已退役，两者都表达「内容变则 URL 变」。
+        $this->assertMatchesRegularExpression(
+            '#frontend/assets/css/theme\\.v-[a-f0-9]{16}\\.css#',
+            $result,
+            'theme:css 镜像须带稳定内容指纹'
+        );
         $this->assertStringContainsString('rel="stylesheet"', $result);
         $this->assertStringNotContainsString('preview_', $result, '编译期镜像不得烘入 preview Token');
-        if (defined('DEV') && DEV) {
-            $this->assertMatchesRegularExpression(
-                '/theme\\.css\\?v=dev_[a-f0-9]{12}/',
-                $result,
-                'DEV 下 theme:css 镜像须带内容指纹'
-            );
-        }
     }
 
     /**
@@ -234,15 +210,13 @@ class TaglibInlineTagsTest extends TestCore
             '字面量 theme:js 应编译期直出，不再吐运行期 fetchTagSource'
         );
         $this->assertStringNotContainsString('<?php', $result, '字面量 theme:js 不得残留 PHP');
-        $this->assertStringContainsString('frontend/assets/js/theme.js', $result);
+        // 文件名级内容指纹（ThemeResourceGateway: name.v-<hash16>.ext）是现行契约。
+        $this->assertMatchesRegularExpression(
+            '#frontend/assets/js/theme\\.v-[a-f0-9]{16}\\.js#',
+            $result,
+            'theme:js 镜像须带稳定内容指纹'
+        );
         $this->assertStringContainsString('</script>', $result);
         $this->assertStringNotContainsString('preview_', $result, '编译期镜像不得烘入 preview Token');
-        if (defined('DEV') && DEV) {
-            $this->assertMatchesRegularExpression(
-                '/theme\\.js\\?v=dev_[a-f0-9]{12}/',
-                $result,
-                'DEV 下 theme:js 镜像须带内容指纹'
-            );
-        }
     }
 }

@@ -257,7 +257,7 @@ final class ThemePatchEngineTest extends TestCase
         self::assertSame('hero', $owned[0]->value['widget_code']);
     }
 
-    public function testRemovingLocallyAddedNodeRestoresInheritanceWithoutTombstone(): void
+    public function testRemovingLocallyAddedNodeKeepsExplicitEmptyOwnershipUntilInherit(): void
     {
         $uid = '0123456789abcdef0123456789abcdef';
         $added = ThemePatchCommand::fromArray([
@@ -272,7 +272,16 @@ final class ThemePatchEngineTest extends TestCase
             'node_uid' => $uid,
         ]);
 
-        self::assertSame([], $this->engine->mergeOwnedCommands([$added], [$removed]));
+        // An editor removal keeps the local slot explicitly empty; only inherit
+        // relinquishes ownership back to the parent layer.
+        $merged = $this->engine->mergeOwnedCommands([$added], [$removed]);
+        self::assertCount(1, $merged);
+        self::assertSame(ThemePatchCommand::OP_ADD_NODE, $merged[0]->operation);
+        self::assertFalse($merged[0]->value['is_active']);
+        self::assertSame('user_deleted', $merged[0]->value['source']);
+
+        $inherit = ThemePatchCommand::fromArray(['op' => 'inherit', 'path' => '/nodes/' . $uid]);
+        self::assertSame([], $this->engine->mergeOwnedCommands($merged, [$inherit]));
     }
 
     public function testMoveReplacesOlderExplicitPlacementClears(): void

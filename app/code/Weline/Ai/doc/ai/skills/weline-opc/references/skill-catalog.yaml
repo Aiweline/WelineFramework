@@ -225,12 +225,12 @@ catalog:
     status: core
     role: R6_seo
     path: capabilities/seo/content-planner
-    note: 从词库产出排产单
+    note: 从词库产出可写布局（page-type/逐节字数/关键词位/内链/信息增益；不写正文）
   - id: seo-technical-doctor
     status: optional
     role: R6_seo
     path: capabilities/seo/technical-doctor
-    when: 抓取·索引·CWV·canonical·hreflang 深挖
+    when: 抓取·索引·CWV·canonical·hreflang 深挖；2026 死规则（2MB 抓取上限 / JS-SEO canonical·noindex·非200不渲染 / AI 爬虫分用途）
   - id: seo-onpage-doctor
     status: optional
     role: R6_seo
@@ -240,7 +240,7 @@ catalog:
     status: optional
     role: R6_seo
     path: capabilities/seo/schema-doctor
-    when: JSON-LD 检测+生成
+    when: JSON-LD 检测+校验+生成；退休类型判定（FAQPage 2026-05 全站退休 / HowTo 2023 等）；电商商家字段
   - id: seo-backlinks-doctor
     status: optional
     role: R6_seo
@@ -251,6 +251,11 @@ catalog:
     role: R6_seo
     path: capabilities/seo/geo-doctor
     when: AI Overview / LLM citability / GEO 优化
+  - id: seo-agentic-doctor
+    status: optional
+    role: R6_seo
+    path: capabilities/seo/agentic-doctor
+    when: agent 可读性（Lighthouse Agentic X/N、无障碍树、AI 访问策略 training/search 分离、llms.txt、WebMCP、/.well-known）
   - id: seo-programmatic
     status: optional
     role: R6_seo
@@ -265,7 +270,7 @@ catalog:
     status: optional
     role: R6_seo
     path: capabilities/seo/drift-watcher
-    note: baseline diff，SEO 回归检测
+    note: 拍基线 + 17 条规则 drift 回归（上线前后对比）；vendored drift_baseline/compare/history
   - id: seo-ops-reporter
     status: core
     role: R6_seo
@@ -460,11 +465,16 @@ dedupe_rules:
   - "ego-browser 管发布执行（浏览器操作），content/social 管文案；同批内容不双派"
   - "社媒聆听用 social 领域 community-management/audience-research；写文案用 content/copywriter"
   - "opc-site-autopilot vs weekly-ops → 每日闭环不替代周运；同日先跑每日、周运另排"
+  - "seo-schema-doctor vs geo-doctor → 结构化数据的类型/校验/生成只派 schema-doctor；geo-doctor 只管 AI 引用内容战术"
+  - "seo-agentic-doctor vs seo-technical-doctor → AI 访问策略/llms.txt/WebMCP/agent 树只派 agentic-doctor；抓取索引 CWV 只派 technical-doctor"
+  - "seo-drift-watcher vs seo-verifier → verifier 断言词位与 schema 覆盖；drift-watcher 只做基线 diff 回归，同站点同批不双判"
+  - "seo-content-planner vs content/blog-writer → planner 只产布局，不写正文；正文只派 content 域"
 
 coverage_gaps_accepted:
   - "无独立账本 SaaS 技能：用 solo:books/tax"
   - "Weline 改主题/路由：不进 OPC，走 Weline MCP / weline-framework"
   - "分析平台未接时 AARRR 大量 n/a 为正确状态，禁止填假 UV"
+  - "claude-seo 的插件式 /seo 命令编排与 20 子智能体调度不采纳（与 role-tree/workflow 两棵树重复、跨宿主不可用）；只采纳其确定性脚本与 2026 事实层"
 
 # —— 死链墓碑（2026-11-27 清理：这些旧技能名已并入，不再存在，禁止再引用）——
 tombstone_merged:

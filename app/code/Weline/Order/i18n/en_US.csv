@@ -364,6 +364,8 @@ SKU,SKU
 待补运单号,"Tracking pending"
 当前,Current
 查询失败,"Query failed"
+订单留言,"Order note"
+如有特殊要求请留言,"Leave a message if you have special requirements"
 结账配送（参考）,"Checkout shipping (reference)"
 未指定,"Not specified"
 "对齐 Shopify：可先登记发货，运单号可后补；无运单号时不会发送「已发货」邮件。","Aligned with Shopify: register shipment first; tracking can be added later; no ""shipped"" email without tracking."
@@ -884,8 +886,6 @@ Outbox,Outbox
 价税合计,Total
 地址,Address
 此页为该订单已开具发票的阅读副本，金额以订单结算为准。,"This page is a reading copy of the invoice already issued for the order. Amounts follow the order settlement."
-订单留言,"Order note"
-如有特殊要求请留言,"Leave a message if you have special requirements"
 数据库标识符不能为空,"Database identifier cannot be empty"
 已关闭,Closed
 未知状态,"unknown status"

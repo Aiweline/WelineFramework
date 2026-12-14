@@ -51,6 +51,8 @@ final class OrderCatalogImageResolver implements OrderCatalogImageResolverInterf
         }
 
         $rows = $this->media->listByProductIds(max(0, $websiteId), $productIds, null);
+        // 后台/订单链路只认 '' 共享行——语种行是前台展示态，不进入履约视图。
+        $rows = \Weline\Product\Service\MediaLocaleSelector::filter($rows, '');
         /** @var array<int, array{main?:string, any?:string}> $picked */
         $picked = [];
         foreach ($rows as $row) {

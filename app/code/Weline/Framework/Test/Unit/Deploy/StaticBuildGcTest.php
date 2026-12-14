@@ -6,6 +6,7 @@ namespace Weline\Framework\Test\Unit\Deploy;
 
 use PHPUnit\Framework\TestCase;
 use Weline\Framework\Deploy\StaticBuildGc;
+use Weline\Framework\Deploy\StaticBuildId;
 
 /**
  * 旧构建代 GC：只删带 marker 的版本目录，保留当前代、最近 N 代与保留窗口内的代；
@@ -17,12 +18,16 @@ final class StaticBuildGcTest extends TestCase
 
     protected function setUp(): void
     {
+        // Flat-tree mode freezes version-dir GC by contract (never deletes);
+        // these tests pin the versioned-dir GC branch regardless of checkout mode.
+        StaticBuildId::setFlatUrlsOverride(false);
         $this->root = \sys_get_temp_dir() . '/weline-static-gc-' . \bin2hex(\random_bytes(6));
         \mkdir($this->root, 0775, true);
     }
 
     protected function tearDown(): void
     {
+        StaticBuildId::setFlatUrlsOverride(null);
         if ($this->root !== '' && \is_dir($this->root)) {
             $this->removeTree($this->root);
         }

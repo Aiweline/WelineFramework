@@ -38,6 +38,18 @@ description: >
 
 **GSC 导出要点**：Performance → 28 天 → 导出 pages.csv + queries.csv（注意列名随界面语言变化，解析时先打印 header）。GSC 数据有 2-3 天延迟。
 
+**零付费确定性取证**（vendored claude-seo，Python 3.9+，SSRF 防护内建）：
+
+```bash
+S=~/.agents/skills/weline-opc/capabilities/seo/_vendor/claude-seo/scripts
+python3 $S/page_checks.py --url <URL> --json      # 单页结构（真实值，可机器复算）
+python3 $S/transport_check.py <URL> --json        # TLS/安全头/跳转
+python3 $S/sitemap_discovery.py <站点> --json     # sitemap 覆盖
+python3 $S/content_quality.py /tmp/page.html --json  # 内容质量
+```
+这四件替代「curl + 正则看页面」，用于复盘里「收录/结构/安全/内容」段的实测口径；
+本机被企业代理解析到保留段时脚本会拒（SSRF 防护），走服务器 loopback。
+
 ## Step 1 — 证据诊断（半天内完成，产出诊断报告）
 
 ### 1.1 流量诊断
@@ -212,10 +224,11 @@ description: >
 
 - [ ] 全站英文/各语言页 title 抽查：空标题、错语言、截断
 - [ ] 重定向链：旧 URL 301 到正确目标且目标页标题正常（跳转页本身无标题不是缺陷）
-- [ ] schema：首页 Organization、内容页 FAQPage/Article、产品页 Product、全站 BreadcrumbList
+- [ ] schema：首页 Organization、内容页 Article、产品页 Product、全站 BreadcrumbList（**FAQPage 2026-05-07 全站退休，不再作富结果项**）
 - [ ] sitemap 新鲜度：最新文章是否在列（验证内容管线存活的快捷方式）
-- [ ] robots.txt：确认无误封 AI 爬虫（除非主动不想被引用）
-- [ ] llms.txt：存在且描述实体一致（AI 时代的新名片）
+- [ ] robots.txt：AI 爬虫按用途分开（search 放行如 `OAI-SearchBot`/`Claude-SearchBot`；training 按策略），
+      并确认 `Google-Extended` 只管训练**不影响**索引/AIO（一键体检 vendored `agentic_check.py`）
+- [ ] llms.txt：**明确定为「无平台消费」**，存在与否都不影响 AI 引用——不排期、不付费、不作为检查项
 - [ ] 多语站：标题/meta 本地化渲染链——警惕迁移脚本用翻译函数持久化字符串（会烧错语言进数据库）
 
 ## Step 6 — GEO/AI 搜索优化（2025+ 必修，不是选修）
@@ -229,8 +242,8 @@ description: >
 **操作清单**：
 - [ ] 内容答案前置：首段给可引用的直接答案，细节随后（lead with the answer, then earn the click）
 - [ ] 事实密度：具体数字/日期/对比表——AI 引用需要可验证事实
-- [ ] FAQ schema + 问答结构
-- [ ] llms.txt + 实体一致性（品牌名/公司名/地址全站统一）
+- [ ] 问答结构：真用户问答页用 `QAPage`（FAQPage 富结果已退休，问答仍对 AI 摘要有用）
+- [ ] 实体一致性：品牌名/公司名/地址全站统一 + Organization `sameAs`（llms.txt 不计入）
 - [ ] robots.txt 放行 AI 爬虫（GPTBot/ClaudeBot/PerplexityBot）
 - [ ] GA4 渠道里单列 AI 引荐监控（ChatGPT/Perplexity 会话）
 

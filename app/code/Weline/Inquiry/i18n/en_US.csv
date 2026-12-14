@@ -136,6 +136,8 @@ reply,reply
 已发布,Published
 草稿已保存,"Draft saved"
 保存失败,"Save failed"
+是,Yes
+否,No
 范围筛选,Scope
 全部站点,"All websites"
 未归属,Unassigned
@@ -148,10 +150,14 @@ reply,reply
 提交时间,"Submission Time"
 回复,Reply
 详情,Details
+查看详情,"View details"
+收起详情,"Hide details"
 站内回复,"Reply in site"
 站外回复,"Reply via mail app"
-展开,Expand
+暂无填写内容,"No submitted content"
+沟通记录,"Conversation history"
 暂无提交记录,"No submission records"
+前台表单提交后会出现在这里,"Submissions from the storefront form will appear here"
 人机验证失败或已过期，请重试,"Human verification failed or expired. Please try again."
 无效的幂等提交键,"Invalid idempotency key"
 提交成功，我们会尽快联系您。,"Submitted. We will contact you soon."
@@ -195,6 +201,7 @@ reply,reply
 "AI 翻译调用失败","AI translation call failed"
 "AI 翻译未返回可用结果","AI translation returned no usable result"
 "已填充 %{1} 条文案到 %{2} 个语言","Filled %{1} copy items into %{2} languages"
+展开,Expand
 该询盘无有效邮箱，无法邮件回复,"This inquiry has no valid email for a reply"
 尚未开通本机企业邮箱，请使用站外回复,"No local mailbox is available; use external reply"
 可选择本机企业邮箱代发；发件邮箱可输入搜索,"Choose a local mailbox; type to search sender"
@@ -221,10 +228,3 @@ reply,reply
 下一个布局,"Next layout"
 欢迎成为平台供应商。请填写以下申请信息，我们会尽快评估并与您联系。,"Become a supplier. Complete the application below and our team will follow up."
 我们优先寻找面料、成衣与配饰伙伴，尤其具备成衣与传统服饰相关工艺与稳定复购产能的工厂或品牌方。,"We prioritize fabric, apparel, and accessory partners—especially factories or brands with garment/traditional-attire craft and stable reorder capacity."
-查看详情,"View details"
-收起详情,"Hide details"
-沟通记录,"Conversation history"
-暂无填写内容,"No submitted content"
-前台表单提交后会出现在这里,"Submissions from the storefront form will appear here"
-是,Yes
-否,No

@@ -434,6 +434,12 @@ $specificationLabel = static function (string $code, string $rawLabel = '') use 
     if (array_key_exists($code, $specificationLabels)) {
         return WidgetI18n::label((string)$specificationLabels[$code]);
     }
+    // Synthetic codes (e.g. imported `spec-<hash>`) miss the map: a Title/English
+    // LD label like `Power` also trips the code-like regex above. Render it via
+    // WidgetI18n before degrading to ucwords(code).
+    if ($rawLabel !== '' && strtolower($rawLabel) !== strtolower($code)) {
+        return WidgetI18n::label($rawLabel);
+    }
 
     return WidgetI18n::label(ucwords(str_replace('_', ' ', $code)));
 };

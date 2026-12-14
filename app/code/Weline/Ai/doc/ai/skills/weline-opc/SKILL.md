@@ -61,7 +61,7 @@ load-map.md 同时定义 **skill 原子能力 vs command 编排链**的显式分
 
 | 领域 | 路径 | 干什么 |
 |---|---|---|
-| SEO 运营 | `capabilities/seo/` | 画像/盘点/挖词/排产/5 doctor/验收/drift/复盘（15 子能力）|
+| SEO 运营 | `capabilities/seo/` | 画像/盘点/挖词/排产/6 doctor（technical·onpage·schema·backlinks·geo·agentic）/验收/drift/复盘（14 子能力 + `_vendor/claude-seo` 确定性脚本层）|
 | 社媒运营 | `capabilities/social/` | 101 子能力（写作/日历/排期/发布/平台增长/分析/视觉）|
 | 内容运营 | `capabilities/content/` | 博客/文案/SEO写作/策略/中文润色/简报/公众号（7 子能力）|
 | 调研 | `capabilities/research/` | 竞品/Reddit/X/PH/需求/开域/近30天舆情（7 子能力）|
@@ -85,8 +85,10 @@ load-map.md 同时定义 **skill 原子能力 vs command 编排链**的显式分
 |---|---|
 | **新建流程 / 流程模板 / 继承模板 / 流程接入 / 推荐用哪套流程** | **`R_flow_architect` → `capabilities/flow-template`**（系统流程模板库 `references/flow-templates/`；三级继承 system→org→project；三入口：推荐继承/手动选/从零；物化 `sites/<domain>/flows/<id>.yaml`）|
 | 运营 X 站 / 新站冷启动 | **先 methodology intake 分解 + 查 money-model.yaml** → `playbooks/site-operations.md` 五段链（探查画像→研究词库→判决选套路→执行→验收）；禁跳步直接写博客 |
-| 挖词 / 关键词研究 | seo/keyword-miner（词库唯一权威引擎；四路词源含社媒需求词，见 social-demand-mining）|
-| 技术SEO/外链/GEO/结构化 | seo/ 对应 doctor |
+| 挖词 / 关键词研究 | seo/keyword-miner（词库唯一权威引擎；五路词源含社媒需求词 + 零付费站内发现，见 social-demand-mining）|
+| 排产 / 文章布局 / brief | seo/content-planner（词库 → 可写布局；不写正文）|
+| 技术SEO/外链/GEO/结构化/agent 可读性 | seo/ 对应 doctor（technical·onpage·schema·backlinks·geo·agentic）|
+| SEO 回归 / 上线前后对比 | seo/drift-watcher（拍基线 → diff）|
 | 写博客 / 写文 | content/blog-writer 或 seo-writer（**前置**：素材取证 evidence-pack + 词云对比 gap 判定，见 social-demand-mining；禁裸写）|
 | 写营销文案 / 落地页 | content/copywriter 或 marketing/saas-landing-page |
 | 博客推社媒 | content → social/cross-platform-repurposing → hook-writer → scheduling → ego 发布 |

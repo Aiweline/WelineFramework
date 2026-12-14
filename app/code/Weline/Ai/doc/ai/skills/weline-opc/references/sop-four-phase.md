@@ -85,7 +85,7 @@ run_input:
 
 | 步 | 动作 | 角色/能力 | 产物 |
 |---|---|---|---|
-| P1 | **候选词池（四路来源）**：读取/重建 `opc/seo/candidates.json`（新鲜度 ≤7 天直读，否则 probe→inventory→suggest 重建）。四路：①autocomplete 扩词 ②SERP related/PAA ③GSC 夹层词 ④**社媒需求词**（P1a，2026-12-04 起强制） | R6_seo / keyword-miner | candidates.json |
+| P1 | **候选词池（五路来源）**：读取/重建 `opc/seo/candidates.json`（新鲜度 ≤7 天直读，否则 probe→inventory→suggest 重建）。五路：①autocomplete 扩词 ②SERP related/PAA ③GSC 夹层词 ④**社媒需求词**（P1a，2026-12-04 起强制）⑤零付费站内候选发现（vendored `keyword_discover.py`，只产候选不产搜量） | R6_seo / keyword-miner | candidates.json |
 | P1a | **社媒需求词开采（强制 · 合同 `references/social-demand-mining.md` §1）**：R3_demand 从 Reddit 子版块/FB 公开群组/YouTube 评论/Quora 开采 ≥50 个真实需求词，每条五证齐全（keyword+source_url+逐字 quote+intent_type+persona）；负面信号词（scam/never arrived/customs seized 等）是痛点金矿 | R3_demand | `artifacts/social-demand-keywords.json` |
 | P1b | **词库云对比（强制 · 合同 §2）**：社媒词 × 三层站内资产（L1 词库层 keywords.json / L2 内容云层已发布主词 / L3 排产层 content-plan）→ gap 判定（`missing`→新写 / `partial`→补全或新写裁决）；gap_score 排序（heat×0.35+intent×0.35+trend+gap_type），其余进 content-plan 排队（origin=social_gap）；**反凑数闸**：全线 <2 或全撞内部竞争 → 转更新老文模式 | R6_seo | `artifacts/gap-keywords.json` |
 | P2 | **趋势前置校验（强制）**：对每个候选主词跑趋势体检——Google Trends（90d 斜率）、百度指数/微信指数（仅作国内参考不进境外打分）、TikTok/社媒热榜（品类相关时）+ **autocomplete 快照对比发现新词**（与上一期 autocomplete 快照 diff，新出现的建议词=需求演化信号，落 `new_words`）。输出三分法：`rising`（飙升，斜率显著为正且近 14d 加速）/ `evergreen`（常青，波动在基线 ±30% 内）/ `declining`（衰退，连续 30d 下行）；社媒词无 Trends 数据时 trend=unknown 不加分不淘汰 | R_data / keyword-miner + ego 或 API | `artifacts/trend-check.json` + autocomplete 原始快照落盘 |

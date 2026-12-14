@@ -36,7 +36,9 @@ final class StorefrontBodyControllerTest extends TestCase
         self::assertArrayNotHasKey('content', $controller->assigned['meta']);
         self::assertSame([], $controller->assigned[$type === 'cart' ? 'items' : 'checkout_items']);
         if ($type === 'cart') { self::assertTrue($controller->assigned['cart']['is_empty']); }
-        else { self::assertSame('USD', $controller->assigned['checkout_currency']); }
+        // Currency is resolved from the active website scope at runtime (not a
+        // fixed literal); assert a real ISO code instead of pinning the fallback.
+        else { self::assertMatchesRegularExpression('/^[A-Z]{3}$/', (string)$controller->assigned['checkout_currency']); }
     }
 
     public function testPlainFrontendTemplateOnlyMergesDataAndRendersItsSource(): void

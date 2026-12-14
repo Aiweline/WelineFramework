@@ -23,6 +23,43 @@ This skill performs comprehensive technical SEO audits to identify issues that m
 
 Audits crawlability, indexability, Core Web Vitals, mobile-friendliness, HTTPS/security, structured data, URL structure, and international SEO with scored results and a prioritized fix roadmap.
 
+## 确定性脚本层（vendored claude-seo v2.7.1，MIT）
+
+本技能的取证不再只靠 WebFetch 手读——先跑这些确定性脚本拿机器证据，再判读。
+脚本在 `~/.agents/skills/weline-opc/capabilities/seo/_vendor/claude-seo/scripts/`（Python 3.9+ 可跑，SSRF 防护内建）：
+
+```bash
+S=~/.agents/skills/weline-opc/capabilities/seo/_vendor/claude-seo/scripts
+
+# sitemap 发现 + 校验（robots 声明、跨域 sitemap、gzip、索引）
+python3 $S/sitemap_discovery.py https://www.<站点> --json
+
+# 单页确定性检查：title/meta/canonical/robots/H 层级/OG/JSON-LD/视口/图片/link/混合内容
+python3 $S/page_checks.py --url https://www.<站点>/<path> --json
+python3 $S/page_checks.py --file /tmp/page.html --base-url https://www.<站点>/<path> --json  # 离线
+
+# 传输层：TLS 证书（有效期/到期日/www 覆盖/信任）、安全头、HSTS preload 规则、http→https/www 跳转
+python3 $S/transport_check.py https://www.<站点> --json
+
+# 抓取原文（SSRF 防护；--render always 走 Chromium 比对 JS 前后差异）
+python3 $S/fetch_page.py https://www.<站点>/<path> --render auto --json
+```
+
+判读纪律：`page_checks.findings[]` 带 `severity`；`transport_check.findings[]` 带分级；
+`sitemap_discovery.found[]` 必须有有效条目，robots 里「声明了但 404」与「可用 fallback」分开报。
+本机被企业代理把 DNS 解析到保留段时 `url_safety` 会拒（SSRF 防护，**非故障**）→ 走服务器 loopback 或离线 `--file`。
+
+## 2026 必查知识（脚本查不到、必须人工判的）
+
+- **Googlebot HTML 抓取上限 2MB**（PDF 64MB）：内联 base64 图/超大内联 CSS/JS/巨型导航会把关键内容与 JSON-LD 挤出 2MB → 出索引。要求关键内容 + 结构化数据落在前 2MB。
+- **抓取速率自动调节、无手动档**（2024-01 起 Search Console 档位已撤）：靠 sitemap、服务端响应、robots 控制。
+- **JS SEO（2025-12 更新）**：①JS 注入的 canonical 与原始 HTML 不一致 → Google 可能二选一；②原始 HTML 有 `noindex` 即使 JS 移除仍**可能被采纳**；③**非 200 状态码页面不执行 JS**；④时效结构化数据（尤其 Product 价/库存）必须 SSR。→ 结论：canonical/meta robots/结构化数据/title/description 一律**服务端首屏输出**。
+- **AI 爬虫 training vs search 分开判**（详见 `references/llm-crawler-handling.md`）：`GPTBot`/`ClaudeBot`/`Google-Extended` 管训练；`OAI-SearchBot`/`Claude-SearchBot` 管被引用；用户触发 fetcher 常忽略 robots。
+- **AMP 不再有排名优势**（2026-07 起搜索直接去发布方 AMP URL）→ 不推荐维护 AMP Cache/Viewer。
+- **返回按钮劫持**（`history.pushState` 阻断返回）2026-06 起已执法 → 视为 Critical。
+- **服务器栈 CVE 只读暴露**：读响应头 `X-Powered-By`/`PHPSESSID`/`wp-json` 等识别 PHP 高危版本，**从不发利用载荷、不 fuzz**；分级口径见 `references/stack-cve-exposure.md`。
+- **IndexNow**（Bing/Yandex/Naver 等非 Google）：只建议、不承诺排名。
+
 ## Quick Start
 
 Start with one of these prompts, then finish with the standard handoff summary from [Skill Contract](../../../references/skill-contract.md).

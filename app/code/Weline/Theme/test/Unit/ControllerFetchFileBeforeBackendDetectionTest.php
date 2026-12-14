@@ -116,7 +116,9 @@ final class ControllerFetchFileBeforeBackendDetectionTest extends TestCase
         );
 
         self::assertIsString($source);
-        self::assertSame(2, substr_count($source, 'ThemeData::performanceLoad(scope: $scope);'));
+        // Calls may be wrapped in TraceGate::measurePhase; the contract is that
+        // every preload receives the already-resolved scope.
+        self::assertSame(2, substr_count($source, 'ThemeData::performanceLoad(scope: $scope)'));
         self::assertStringNotContainsString('ThemeData::performanceLoad();', $source);
     }
 

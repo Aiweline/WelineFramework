@@ -127,9 +127,21 @@
             failed: ['err', '失败'], cancelled: ['warn', '已取消'],
             review: ['warn', '待审核'], approved: ['ok', '已通过'],
             published: ['ok', '已发布'],
+            publishing: ['run', '发布中'], publish_failed: ['err', '发布失败'],
         };
         const m = map[status] || ['', status || '—'];
         return el('span', 'tm-badge ' + m[0], m[1]);
+    }
+
+    /* 产物有效状态 = 业务状态 + 发布状态机合成：dispatched/running→发布中、
+       published→已发布、failed→发布失败；其余沿用产物自身状态。
+       发布状态优先——用户点「派单发布」后要立即在状态上看到进度。 */
+    function effectiveDeliverableStatus(d) {
+        const ps = String((d && d.publish_state) || 'idle');
+        if (ps === 'dispatched' || ps === 'running') return 'publishing';
+        if (ps === 'published') return 'published';
+        if (ps === 'failed') return 'publish_failed';
+        return (d && d.status) || '';
     }
 
     const TASK_STATUS_TXT = {
@@ -1920,7 +1932,10 @@
                 row.appendChild(el('span', 'tm-mono', '#' + d.deliverable_id));
                 row.appendChild(el('span', '', (d.name || '—').slice(0, 34)));
                 row.appendChild(el('span', 'tm-muted', d.type || '—'));
-                row.appendChild(statusBadge(d.status));
+                row.appendChild(statusBadge(effectiveDeliverableStatus(d)));
+                if (d.publish_summary && parseInt(d.publish_summary.total, 10) > 0) {
+                    row.appendChild(el('span', 'tm-muted', '平台 ' + (d.publish_summary.reached || 0) + '/' + d.publish_summary.total));
+                }
                 row.appendChild(el('span', 'tm-muted', fmtTimeShort(d.created_time)));
                 const open = el('a', 'tm-btn sm', '打开');
                 let outHref = '/agent/frontend/team?view=deliverables&dlv=' + encodeURIComponent(d.deliverable_id);
@@ -2034,7 +2049,7 @@
                     };
                     tr.appendChild(el('td', '', DLV_TYPE_TXT[d.type] || d.type || '—'));
                     const stTd = el('td');
-                    stTd.appendChild(statusBadge(d.status));
+                    stTd.appendChild(statusBadge(effectiveDeliverableStatus(d)));
                     if (window.AgentDeliverableUI && window.AgentDeliverableUI.tagWrap) {
                         const tagWrap = window.AgentDeliverableUI.tagWrap(d);
                         if (tagWrap) { tagWrap.style.marginLeft = '6px'; stTd.appendChild(tagWrap); }
@@ -2147,7 +2162,7 @@
         }
         meta.appendChild(metaItem('类型', d.type || '—'));
         meta.appendChild(metaItem('状态', ''));
-        meta.lastChild.appendChild(statusBadge(d.status));
+        meta.lastChild.appendChild(statusBadge(effectiveDeliverableStatus(d)));
 
         // R271/R272：平台定向加发（标签点击→重新派单，目标收敛该平台）。
         // 发布状态机（dispatched/running/published/failed）在标签下方独立呈现，
@@ -2180,7 +2195,7 @@
         const pubState = String(d.publish_state || 'idle');
         if (pubState !== 'idle') {
             const PUB_STATE_TXT = {
-                dispatched: ['info', '📨 已派单，等待发布者接单'],
+                dispatched: ['info', '⚙️ 发布中（已派单，排队执行）'],
                 running: ['run', '⚙️ 发布中，发布者正在执行'],
                 published: ['ok', '✅ 发布成功'],
                 failed: ['err', '❌ 发布失败'],

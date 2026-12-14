@@ -6,6 +6,7 @@ namespace Weline\Agent\Service\Detached;
 
 use Weline\Agent\Model\AgentChatMessage;
 use Weline\Agent\Model\AgentChatSession;
+use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentTrajectory;
 use Weline\Agent\Model\AgentUsageRecord;
 use Weline\Agent\Service\ChatSessionManager;
@@ -102,24 +103,112 @@ final class DetachedAgentBridge
      */
     public function forwardModel(string $lease, array $payload): array
     {
-        $this->authority()->verifyLease($lease, DetachedAuthorityService::KIND_MODEL);
+        $leaseData = $this->authority()->verifyLease($lease, DetachedAuthorityService::KIND_MODEL);
+        $params = is_array($payload['params'] ?? null) ? $payload['params'] : [];
+        $messages = is_array($payload['messages'] ?? null) ? $payload['messages'] : [];
+        $modelCode = (string)($payload['model_code'] ?? '')
+            ?: (string)(((array)($leaseData['sc'] ?? []))['mc'] ?? '');
+        // 原生 function calling：worker 带 tools 时必须把工具定义原样送到模型，
+        // 否则模型只看到文字提示，会把工具当成「不存在的工具」拒绝调用。
+        // 走本地模型网关（OpenAI 兼容），供应商 Key 仍不下发。
+        if (!empty($params['tools']) && is_array($params['tools'])) {
+            return $this->forwardNativeTools($modelCode, $messages, $params);
+        }
         if (!interface_exists(\Weline\Ai\Api\AiRuntimeInterface::class)) {
             throw new \RuntimeException(__('AI 模块未安装，脱壳模型转发不可用'));
         }
         /** @var \Weline\Ai\Api\AiRuntimeInterface $ai */
         $ai = ObjectManager::getInstance(\Weline\Ai\Api\AiRuntimeInterface::class);
         $prompt = (string)($payload['prompt'] ?? '');
-        $modelCode = (string)($payload['model_code'] ?? '') ?: null;
-        $params = is_array($payload['params'] ?? null) ? $payload['params'] : [];
-        if (isset($payload['messages']) && is_array($payload['messages'])) {
-            $params['messages'] = $payload['messages'];
+        if ($messages !== []) {
+            $params['messages'] = $messages;
         }
-        $content = $ai->generate($prompt, $modelCode, null, null, $params, null, false);
+        $content = $ai->generate($prompt, $modelCode !== '' ? $modelCode : null, null, null, $params, null, false);
         return [
             'content' => $content,
             'usage' => is_array($payload['usage'] ?? null) ? $payload['usage'] : [],
-            'model_code' => (string)($modelCode ?? ''),
+            'model_code' => $modelCode,
         ];
+    }
+
+    /**
+     * 原生工具调用转发：返回完整 assistant 消息（content/tool_calls）与 usage。
+     *
+     * @return array{content:string,message:array,tool_calls:array,finish_reason:string,usage:array,model_code:string}
+     */
+    private function forwardNativeTools(string $modelCode, array $messages, array $params): array
+    {
+        $body = [
+            'model' => $modelCode,
+            'messages' => $messages,
+            'tools' => array_values($params['tools']),
+        ];
+        foreach (['tool_choice', 'max_tokens', 'temperature', 'top_p', 'stop', 'reasoning_effort'] as $key) {
+            if (array_key_exists($key, $params)) {
+                $body[$key] = $params[$key];
+            }
+        }
+        $url = rtrim($this->gatewayUrl(), '/') . '/chat/completions';
+        $data = json_decode($this->httpPostJson($url, $body, 600), true);
+        if (!is_array($data)) {
+            throw new \RuntimeException('模型网关返回非 JSON');
+        }
+        if (isset($data['error'])) {
+            $err = $data['error'];
+            throw new \RuntimeException(mb_substr(is_string($err) ? $err : (string)json_encode($err, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 0, 300));
+        }
+        $choice = is_array($data['choices'][0] ?? null) ? $data['choices'][0] : [];
+        $message = is_array($choice['message'] ?? null) ? $choice['message'] : [];
+        $toolCalls = is_array($message['tool_calls'] ?? null) ? $message['tool_calls'] : [];
+        return [
+            'content' => (string)($message['content'] ?? ''),
+            'message' => $message,
+            'tool_calls' => $toolCalls,
+            'finish_reason' => (string)($choice['finish_reason'] ?? ''),
+            'usage' => is_array($data['usage'] ?? null) ? $data['usage'] : [],
+            'model_code' => (string)($data['model'] ?? $modelCode),
+        ];
+    }
+
+    /** POST JSON 到模型网关（curl 优先，流式上下文兜底）。 */
+    private function httpPostJson(string $url, array $body, int $timeoutSeconds): string
+    {
+        $json = (string)json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            if ($ch === false) {
+                throw new \RuntimeException('模型网关客户端不可用');
+            }
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $json,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => $timeoutSeconds,
+            ]);
+            $raw = curl_exec($ch);
+            $err = curl_error($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            curl_close($ch);
+            if ($raw === false) {
+                throw new \RuntimeException('模型网关不可达：' . $err);
+            }
+            if ($code >= 400) {
+                throw new \RuntimeException('模型网关错误（HTTP ' . $code . '）：' . mb_substr((string)$raw, 0, 300));
+            }
+            return (string)$raw;
+        }
+        $ctx = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\nAccept: application/json\r\n",
+            'content' => $json,
+            'timeout' => $timeoutSeconds,
+        ]]);
+        $raw = @file_get_contents($url, false, $ctx);
+        if ($raw === false) {
+            throw new \RuntimeException('模型网关不可达');
+        }
+        return (string)$raw;
     }
 
     /**
@@ -202,7 +291,7 @@ final class DetachedAgentBridge
                         ]];
                     }
                 }
-                $result = $this->executeTool($tool, (array)($data['args'] ?? []), $toolScope, $sessionId);
+                $result = $this->executeTool($tool, (array)($data['args'] ?? []), $toolScope, $sessionId, $turnId);
                 $this->persistToolResult($turnId, $sessionId, $tool, $callId, $result);
                 $this->record($projectId, 'detached.tool_call', ['tool' => $tool, 'ok' => $result['ok'], 'sid' => $sessionId]);
                 return ['frame' => 'tool.result', 'data' => [
@@ -216,6 +305,18 @@ final class DetachedAgentBridge
                 $this->record($projectId, 'detached.checkpoint', ['turn_id' => (string)($data['turn_id'] ?? ''), 'seq' => (int)($data['seq'] ?? 0), 'path' => $path, 'sid' => (int)($scope['sid'] ?? 0)]);
                 return ['frame' => 'context', 'data' => ['checkpoint' => $path, 'server_time' => time()]];
 
+            case 'turn.fail':
+                $turnId = (string)($data['turn_id'] ?? '');
+                $error = (string)($data['error'] ?? '');
+                // 验收期隔离开关：同机并行会话的通用消费者可能对不属于它的回合并发 turn.fail，
+                // AGENT_DETACHED_ACCEPT_TURN_FAIL=0 时只记录不落失败，回合以执行器超时/真正收口为准。
+                $acceptFail = strtolower(trim((string)getenv('AGENT_DETACHED_ACCEPT_TURN_FAIL'))) !== '0';
+                if ($acceptFail) {
+                    $this->turnQueue()->markFailed($turnId, $error);
+                }
+                $this->record($projectId, 'detached.turn_failed', ['turn_id' => $turnId, 'error' => mb_substr($error, 0, 300), 'accepted' => $acceptFail, 'sid' => (int)($scope['sid'] ?? 0)]);
+                return ['frame' => 'context', 'data' => ['failed' => $acceptFail, 'server_time' => time()]];
+
             case 'turn.done':
                 $turnId = (string)($data['turn_id'] ?? '');
                 $output = (string)($data['output'] ?? '');
@@ -223,12 +324,14 @@ final class DetachedAgentBridge
                 // 先把 worker 输出持久化到回合行 meta 再收口：
                 // DetachedNodeExecutor 以队列行（服务端权威）为据回写 AgentFlowNodeRun.output。
                 $turnRow = $this->turnQueue()->findByTurnId($turnId);
-                $this->turnQueue()->markDone($turnId);
+                // 顺序敏感：先落 output 再置终态。反过来的话轮询方（DetachedNodeExecutor）
+                // 可能在两步之间读到 status=done 而 output 尚未写入，节点被回写成空输出。
                 if (is_array($turnRow) && (int)($turnRow['turn_row_id'] ?? 0) > 0) {
                     $meta = (array)($turnRow['meta'] ?? []);
                     $meta['output'] = $output;
                     $this->turnQueue()->updateMeta((int)$turnRow['turn_row_id'], $meta);
                 }
+                $this->turnQueue()->markDone($turnId);
                 $this->record($projectId, 'detached.turn_done', ['turn_id' => $turnId, 'output' => mb_substr($output, 0, 2000), 'sid' => $sessionId]);
                 $this->dispatchTurnDone($turnId, $sessionId, $output, $data, $projectId);
                 return ['frame' => 'context', 'data' => ['accepted' => true, 'server_time' => time()]];
@@ -249,12 +352,12 @@ final class DetachedAgentBridge
      * @param array<string,mixed> $sessionScope
      * @return array{ok:bool,result:mixed}
      */
-    private function executeTool(string $tool, array $args, array $sessionScope, int $sessionId): array
+    private function executeTool(string $tool, array $args, array $sessionScope, int $sessionId, string $turnId = ''): array
     {
         $allowed = (array)($sessionScope['tools'] ?? []);
         $skillCode = $this->resolveSkillCode($tool, $allowed);
         if ($skillCode !== null) {
-            return $this->executeSkill($skillCode, $args, $sessionId);
+            return $this->executeSkill($skillCode, $args, $sessionId, $turnId);
         }
         // 兼容 v1：org.route
         if ($tool !== 'org.route' || ($allowed !== [] && !in_array('org.route', $allowed, true))) {
@@ -322,14 +425,30 @@ final class DetachedAgentBridge
     /**
      * @return array{ok:bool,result:mixed}
      */
-    private function executeSkill(string $skillCode, array $args, int $sessionId): array
+    private function executeSkill(string $skillCode, array $args, int $sessionId, string $turnId = ''): array
     {
         try {
             $session = $sessionId > 0 ? (clone ObjectManager::getInstance(AgentChatSession::class))->load($sessionId) : null;
             if (!$session || !$session->getId()) {
                 return ['ok' => false, 'result' => ['error' => 'session_not_found', 'message' => '脱壳工具执行需有效会话']];
             }
-            $role = $session->getRole();
+            // 节点角色优先：流程节点回合的授权主体是节点角色（role_id 随回合 meta 下发），
+            // 不是运行会话的牵头角色；缺失时回落会话角色。
+            $role = null;
+            $roleId = 0;
+            $turnRow = null;
+            if ($turnId !== '') {
+                $turnRow = $this->turnQueue()->findByTurnId($turnId);
+                $roleId = (int)($turnRow['meta']['role_id'] ?? 0);
+            }
+            if ($roleId > 0) {
+                $roleModel = clone ObjectManager::getInstance(AgentRole::class);
+                $roleModel->clearData()->load($roleId);
+                if ($roleModel->getId()) {
+                    $role = $roleModel;
+                }
+            }
+            $role ??= $session->getRole();
             if (!$role || !$role->getId()) {
                 return ['ok' => false, 'result' => ['error' => 'role_not_found', 'message' => '会话未绑定角色']];
             }
@@ -352,7 +471,19 @@ final class DetachedAgentBridge
             if (!$validator->validate($skillCode, $args, $role)) {
                 return ['ok' => false, 'result' => ['error' => 'permission_denied', 'message' => '技能参数越权：' . $skillCode]];
             }
-            $context = new SkillContext($role, $session, ['invoked_skill_code' => $skillCode, 'detached' => true]);
+            // 寻客归属站点：脱壳回合没有 AcquisitionAgent 写 RunScope，
+            // 工具读不到 website_id 会把线索落到 site=0；从回合 meta 补齐。
+            if (is_array($turnRow) && class_exists(\Weline\AiAcquisition\Service\Scan\RunScope::class)) {
+                \Weline\AiAcquisition\Service\Scan\RunScope::setFromParams((array)($turnRow['meta'] ?? []));
+            }
+            // 工作区随回合上下文下发（站柜/@资料 只读授权 + 项目沙盒），
+            // 否则脱壳工具执行时只能拿到会话默认工作区，读不到站柜与授权资料。
+            $extra = ['invoked_skill_code' => $skillCode, 'detached' => true];
+            $workspace = is_array($turnRow['context']['workspace'] ?? null) ? $turnRow['context']['workspace'] : null;
+            if ($workspace !== null) {
+                $extra['workspace'] = $workspace;
+            }
+            $context = new SkillContext($role, $session, $extra);
             $result = $skill->execute($args, $context);
             return ['ok' => $result->isSuccess(), 'result' => $result->toArray()];
         } catch (\Throwable $e) {

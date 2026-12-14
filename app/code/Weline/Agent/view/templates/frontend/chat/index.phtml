@@ -282,7 +282,7 @@ button { font-family: inherit; }
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ac-sgroup-head:hover, .ac-rgroup-head:hover { background: var(--ac-bg-hover); color: var(--ac-text); }
-.ac-sgroup-head .ac-caret, .ac-rgroup-head .ac-caret { flex: 0 0 auto; font-size: 10px; color: var(--ac-text-3); width: 12px; }
+.ac-sgroup-head .ac-caret, .ac-rgroup-head .ac-caret { flex: 0 0 auto; font-size: 10px; color: var(--ac-text-3); width: 12px; background: none; animation: none; }
 .ac-rgroup-head { font-weight: 500; color: var(--ac-text-3); padding-left: 20px; font-size: 11.5px; }
 .ac-group-count { margin-left: auto; flex: 0 0 auto; font-weight: 400; font-size: 10.5px; color: var(--ac-text-3); }
 .ac-sgroup-body.collapsed, .ac-rgroup-body.collapsed { display: none; }
@@ -412,6 +412,10 @@ button { font-family: inherit; }
 .ac-task-status.is-done { background: rgba(90,160,110,.15); color: #7fb98d; }
 .ac-task-status.is-failed { background: rgba(200,80,80,.15); color: #e08080; }
 .ac-task-status.is-running, .ac-task-status.is-queued { background: rgba(217,119,87,.12); color: var(--ac-text-2); }
+/* 发布状态机覆盖：发布中/已发布/发布失败（发布状态优先于产物自身状态展示） */
+.ac-task-status[data-publish-state="dispatched"], .ac-task-status[data-publish-state="running"] { background: rgba(26,115,232,.14); color: #6aa9ff; }
+.ac-task-status[data-publish-state="published"] { background: rgba(90,160,110,.18); color: #7fb98d; }
+.ac-task-status[data-publish-state="failed"] { background: rgba(200,80,80,.18); color: #e08080; }
 .ac-task-actions { margin-left: auto; display: flex; gap: 6px; }
 .ac-task-actions button {
     font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
@@ -453,8 +457,11 @@ button { font-family: inherit; }
 .ac-dlv-item-open .ac-dlv-caret { transform: rotate(90deg); color: var(--ac-accent); }
 .ac-dlv-meta { font-size: 10.5px; color: var(--ac-text-3); margin-top: 4px; }
 .ac-dlv-expand { margin-top: 8px; border-top: 1px dashed var(--ac-border); padding-top: 8px; }
-.ac-dlv-pbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.ac-dlv-pbar .dlv-session { margin-right: auto; }
+.ac-dlv-pbar { display: flex; align-items: center; flex-wrap: wrap; row-gap: 6px; gap: 8px; margin-bottom: 6px; }
+/* 产物抽屉固定 420px：宽视口下也必须换行，否则「发布上线」被挤成竖排单字并溢出面外（实测 38×120，x=1503>面板右缘） */
+.ac-dlv-pbar .dlv-session { flex: 1 1 100%; margin-right: 0; }
+.ac-dlv-pbar .ac-dlv-status-btn { white-space: nowrap; flex: none; }
+.ac-dlv-pbar .ac-dlv-dl { white-space: nowrap; flex: none; }
 .ac-dlv-expand .dlv-prev { margin-top: 0; }
 .ac-dlv-expand .dlv-frame { height: 300px; }
 .ac-dlv-expand .dlv-video { max-height: 260px; }
@@ -580,6 +587,17 @@ button { font-family: inherit; }
 }
 .ac-arch-hint[hidden] { display: none; }
 .ac-msgs { flex: 1; overflow-y: auto; }
+/* 执行模式常驻标识（顶栏右侧）：服务器模式 / 脱壳模式 */
+.ac-exec-mode { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid var(--ac-border); border-radius: 14px; font-size: 12px; color: var(--ac-text-2); cursor: pointer; user-select: none; white-space: nowrap; }
+.ac-exec-mode:hover { border-color: var(--ac-accent); color: var(--ac-text); }
+.ac-exec-mode[data-mode="detached"] { color: #fff; background: var(--ac-accent); border-color: var(--ac-accent); }
+/* 会话来源条：上游流程创建的会话 → 一键返回流程并高亮 */
+.ac-origin { display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 6px 10px; border: 1px solid var(--ac-border); border-radius: 8px; background: var(--ac-bg-panel); font-size: 12px; color: var(--ac-text-2); }
+.ac-origin[hidden] { display: none; }
+.ac-origin-mark { color: var(--ac-accent); }
+.ac-origin-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-origin-link { border: none; background: none; color: var(--ac-accent); cursor: pointer; font-size: 12px; padding: 0; white-space: nowrap; }
+.ac-origin-link:hover { text-decoration: underline; }
 .ac-jump-wrap {
     position: sticky; bottom: 12px; height: 0; z-index: 6;
     display: flex; justify-content: center; pointer-events: none;
@@ -1197,6 +1215,24 @@ button { font-family: inherit; }
 .ac-modal-head b { font-size: 15px; }
 .ac-modal-close { border: none; background: transparent; color: var(--ac-text-3); font-size: 20px; cursor: pointer; line-height: 1; }
 .ac-modal-close:hover { color: var(--ac-text); }
+/* 自定义模型设置弹窗（窄设置面板，区别于 720px 项目弹窗） */
+.ac-cm-panel { width: min(460px, 92vw); }
+.ac-cm-sub { font-size: 12px; color: var(--ac-text-3); margin: -4px 0 14px; line-height: 1.55; }
+.ac-cm-section { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--ac-text-3); margin: 0 0 8px; }
+.ac-cm-existing { border-bottom: 1px solid var(--ac-border); padding-bottom: 12px; margin-bottom: 14px; max-height: 170px; overflow-y: auto; }
+.ac-cm-item { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 8px; border-radius: 8px; font-size: 12.5px; }
+.ac-cm-item:hover { background: rgba(127,127,127,.08); }
+.ac-cm-item .ac-cm-item-name { color: var(--ac-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-cm-item .ac-cm-item-url { color: var(--ac-text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-cm-form { display: flex; flex-direction: column; gap: 10px; }
+.ac-cm-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ac-text-2); }
+.ac-cm-field input { border: 1px solid var(--ac-border); border-radius: 8px; background: var(--ac-bg-input); color: var(--ac-text); padding: 7px 10px; font-size: 13px; outline: none; }
+.ac-cm-field input:focus { border-color: var(--ac-accent); }
+.ac-cm-err { color: #e5484d; font-size: 12px; }
+.ac-cm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.ac-cm-actions button { border: 1px solid var(--ac-border); background: var(--ac-bg-input); color: var(--ac-text); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
+.ac-cm-actions .ac-cm-primary { background: var(--ac-accent); border-color: var(--ac-accent); color: #fff; }
+.ac-cm-actions button:disabled { opacity: .6; cursor: default; }
 .ac-proj-card { border: 1px solid var(--ac-border-soft); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
 .ac-proj-card h4 { margin: 0 0 8px; font-size: 13px; display: flex; gap: 8px; align-items: center; }
 .ac-proj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -1296,6 +1332,9 @@ button { font-family: inherit; }
             <select id="agentAgentSelect" class="ac-select" aria-label="agent" title="<?= $e(__('任务型智能体（Weline_Ai Agent 目录）', 'Task agent (Weline_Ai catalog)')) ?>"></select>
             <select id="agentRoleSelect" class="ac-select" aria-label="role"></select>
             <select id="agentModelSelect" class="ac-select" aria-label="model"></select>
+            <button type="button" class="ac-icon-btn" id="agentModelSettings" title="<?= $e(__('模型设置（自定义模型）', 'Model settings (custom models)')) ?>" aria-label="<?= $e(__('模型设置', 'Model settings')) ?>">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M3.5 12.5l1.2-1.2M11.3 4.7l1.2-1.2"/></svg>
+            </button>
             <button type="button" class="ac-icon-btn" id="agentModelRefresh" title="<?= $e(__('扫描本地供应商并刷新模型', 'Scan providers & refresh models')) ?>">
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.7 1.6v2.6h-2.6"/></svg>
             </button>
@@ -1332,6 +1371,7 @@ button { font-family: inherit; }
                 <?= $e(__('产物', 'Files')) ?>
                 <span class="ac-tasks-count" id="agentDlvCount" hidden>0</span>
             </button>
+            <span class="ac-exec-mode" id="agentExecMode" role="button" tabindex="0" data-mode="detached" title="<?= $e(__('执行模式：点击切换 服务器 / 脱壳', 'Execution mode: click to switch server / detached')) ?>">⚡ <?= $e(__('脱壳模式', 'Detached mode')) ?></span>
         </div>
         <div class="ac-tasks-panel" id="agentTasksPanel" hidden>
             <div class="ac-tasks-head">
@@ -1365,6 +1405,11 @@ button { font-family: inherit; }
             <span class="ac-resume-spin"></span>
             <span class="ac-resume-text" id="agentResumeText"><?= $e(__('恢复进行中的任务…', 'Resuming task…')) ?></span>
             <button type="button" class="ac-resume-abandon" id="agentResumeAbandon" title="<?= $e(__('放弃恢复该回合,直接开始新对话', 'Abandon resume and start fresh')) ?>"><?= $e(__('放弃', 'Abandon')) ?></button>
+        </div>
+        <div class="ac-origin" id="agentSessionOrigin" hidden>
+            <span class="ac-origin-mark">⤴</span>
+            <span class="ac-origin-text" id="agentSessionOriginText"></span>
+            <button type="button" class="ac-origin-link" id="agentSessionOriginLink"><?= $e('返回流程并高亮', 'Open flow') ?> →</button>
         </div>
         <div class="ac-msgs" id="agentMessages">
             <div class="ac-col" id="agentCol">
@@ -1459,6 +1504,44 @@ button { font-family: inherit; }
                     <button type="button" id="agentCtxAnyway"><?= $e('仍要切换', 'Switch anyway') ?></button>
                     <button type="button" class="ac-ctx-primary" id="agentCtxCompact"><?= $e('先压缩再切换', 'Compact then switch') ?></button>
                 </div>
+            </div>
+        </div>
+        <div class="ac-modal" id="agentCustomModelModal" hidden>
+            <div class="ac-modal-mask" id="agentCustomModelMask"></div>
+            <div class="ac-modal-panel ac-cm-panel">
+                <div class="ac-modal-head">
+                    <b><?= $e('模型设置', 'Model settings') ?></b>
+                    <button type="button" class="ac-modal-close" id="agentCustomModelClose" aria-label="close">×</button>
+                </div>
+                <div class="ac-cm-sub"><?= $e('添加自己的模型：任意 OpenAI 兼容接口，保存后立即出现在模型列表。', 'Add your own model: any OpenAI-compatible endpoint, selectable right after saving.') ?></div>
+                <div class="ac-cm-existing" id="agentCustomModelExisting" hidden>
+                    <div class="ac-cm-section"><?= $e('已配置的自定义模型', 'Configured custom models') ?></div>
+                    <div id="agentCustomModelList"></div>
+                </div>
+                <form id="agentCustomModelForm" class="ac-cm-form" autocomplete="off">
+                    <div class="ac-cm-section"><?= $e('添加模型', 'Add model') ?></div>
+                    <label class="ac-cm-field">
+                        <span><?= $e('模型名称', 'Model name') ?></span>
+                        <input type="text" id="agentCustomModelName" placeholder="<?= $e('例如：我的 GPT-4o', 'e.g. My GPT-4o') ?>" maxlength="255">
+                    </label>
+                    <label class="ac-cm-field">
+                        <span><?= $e('模型代码', 'Model code') ?></span>
+                        <input type="text" id="agentCustomModelCode" placeholder="<?= $e('接口使用的模型 ID，例如 gpt-4o-mini', 'Model ID used by the API, e.g. gpt-4o-mini') ?>" maxlength="100">
+                    </label>
+                    <label class="ac-cm-field">
+                        <span><?= $e('接口地址（Base URL）', 'Base URL') ?></span>
+                        <input type="url" id="agentCustomModelBase" placeholder="https://api.openai.com/v1">
+                    </label>
+                    <label class="ac-cm-field">
+                        <span><?= $e('API Key', 'API key') ?></span>
+                        <input type="password" id="agentCustomModelKey" placeholder="sk-…">
+                    </label>
+                    <div class="ac-cm-err" id="agentCustomModelErr" hidden></div>
+                    <div class="ac-cm-actions">
+                        <button type="button" id="agentCustomModelCancel"><?= $e('取消', 'Cancel') ?></button>
+                        <button type="submit" class="ac-cm-primary" id="agentCustomModelSave"><?= $e('保存并选择', 'Save & select') ?></button>
+                    </div>
+                </form>
             </div>
         </div>
     </main>

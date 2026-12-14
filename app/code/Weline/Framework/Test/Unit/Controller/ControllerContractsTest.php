@@ -127,7 +127,7 @@ private function assert_TierAStorefrontExtraFpc_testCmsAndBlogChangedTypesBumpSh
 private function assert_PcControllerFetchTrace_testFetchTemplateWithEventsRecordsControllerFetchSpans(): void
 {
     $src = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Framework' . '/Controller/PcController.php');
-    self::assertStringContainsString('use Weline\Framework\Runtime\RequestLifecycleTrace;', $src);
+    self::assertStringContainsString('use Weline\Framework\Runtime\TraceGate;', $src);
     self::assertStringContainsString("'controller.fetch.before'", $src);
     self::assertStringContainsString("'controller.fetch.template'", $src);
     self::assertStringContainsString("'controller.fetch.after'", $src);

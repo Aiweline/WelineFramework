@@ -1989,6 +1989,9 @@ final class ProductAdminCommandService implements ProductAdminCommandInterface
                         'asset_id' => $assetId,
                         'role' => 'variant',
                         'combination_key' => $combinationKey,
+                        'locale' => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                            (string)($existing['locale'] ?? ''),
+                        ),
                         'hidden' => !empty($existing['hidden']),
                         'scope_state' => (string)($existing['scope_state'] ?? 'explicit'),
                         'position' => (int)($existing['position'] ?? $preservePosition),
@@ -2165,6 +2168,9 @@ final class ProductAdminCommandService implements ProductAdminCommandInterface
                 'hidden' => !empty($row['hidden']),
                 'role' => $role,
                 'combination_key' => $combinationKey,
+                'locale' => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                    (string)($row['locale'] ?? ''),
+                ),
                 'position' => max(0, (int)($row['position'] ?? $index)),
             ];
         }
@@ -2209,6 +2215,9 @@ final class ProductAdminCommandService implements ProductAdminCommandInterface
                 'hidden' => !empty($row['hidden']),
                 'role' => 'video',
                 'combination_key' => '',
+                'locale' => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                    (string)($row['locale'] ?? ''),
+                ),
                 'position' => max(0, (int)($row['position'] ?? $index)),
                 'path' => 'asset://' . $asset->getAssetId(),
             ];
@@ -2247,6 +2256,9 @@ final class ProductAdminCommandService implements ProductAdminCommandInterface
             'hidden' => !empty($row['hidden']),
             'role' => 'video',
             'combination_key' => '',
+            'locale' => \Weline\Product\Service\MediaLocaleSelector::normalize(
+                (string)($row['locale'] ?? ''),
+            ),
             'position' => max(0, (int)($row['position'] ?? $index)),
             'path' => (string)$normalized['path'],
         ];

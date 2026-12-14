@@ -15,6 +15,7 @@ use Weline\Framework\Env\WelineEnv;
 use Weline\Framework\Http\Response;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Router\FullPageCacheCoordinator;
+use Weline\Framework\Runtime\HomepageCanonicalPublicationBroker;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\Runtime;
 use Weline\Framework\Runtime\SchedulerSystem;
@@ -104,7 +105,10 @@ final class WlsRuntimeHomepagePublishedReceiptRecoveryTest extends TestCase
             $response = new Response();
             $response->setHeader('Content-Type', 'text/html; charset=utf-8');
             $response->setBody($body);
-            $coordinator->publishResponse($response, '/', [], [], []);
+            // WLS bootstrap registers the neutral broker sink before any request
+            // publishes; this fixture exercises publication without full bootstrap.
+            HomepageCanonicalPublicationBroker::register([WlsRuntime::class, 'noteCanonicalHomepagePublication']);
+            $coordinator->publishResponse($response, $origin, [], [], []);
             $body = $response->getBody(); // 生产发布会按现有CSP策略装饰HTML。
             $receipt = $coordinator->resolveRootHomepageProcessReceipt($origin);
             self::assertIsArray($receipt, 'producer must publish a real canonical receipt before recovery is tested');
@@ -142,10 +146,15 @@ final class WlsRuntimeHomepagePublishedReceiptRecoveryTest extends TestCase
             }
             FullPageCacheCoordinator::clearProcessCache();
             $candidateProperty->setValue(null, []); // distinct cold peer has no producer-local candidate.
+            $frozenContext = \Weline\Framework\Cache\StorefrontCacheKeyContext::current();
             RequestContext::cleanup();
             Context::leave();
             Context::enter(new Context(['meta' => ['type' => 'request', 'mode' => 'wls']]));
             RequestContext::setId('homepage-recovery-peer');
+            if ($frozenContext !== null) {
+                // 新请求必须重新安装冻结的 Storefront 上下文：共享 FPC 键带店面维度。
+                \Weline\Framework\Cache\StorefrontCacheKeyContext::install($frozenContext);
+            }
             // 新peer没有Website/Store/Channel/Session，不从请求猜缓存身份。
             ObjectManager::getInstance(StorefrontScopeHotCache::class)->rememberForRequest(
                 'framework.fpc_policy_snapshot', 'snapshot.v1', static fn(): array => ['declarations' => [], 'overrides' => [], 'scope_chains' => []]
@@ -217,7 +226,12 @@ final class WlsRuntimeHomepagePublishedReceiptRecoveryTest extends TestCase
             WelineEnv::getInstance()->reset();
             \Weline\Framework\Http\HeaderCollector::reset();
             FullPageCacheCoordinator::clearProcessCache();
+            // Runtime was forced to WLS for this fixture; Response::setBody() captured
+            // global regions through FiberOutputBuffer, which installs a process-level
+            // output handler kept for a real worker's lifetime. A unit test must close it.
+            \Weline\Framework\Runtime\FiberOutputBuffer::uninstall();
             Runtime::resetModeCache();
+            HomepageCanonicalPublicationBroker::reset();
             $_SERVER = $originalServer;
             $payloadAdapter->clear();
             $stateAdapter->clear();

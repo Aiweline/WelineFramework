@@ -10,8 +10,9 @@ use Weline\Framework\Console\CommandHelper;
 /**
  * 本地/内网 AI 供应商自动发现 CLI 命令
  *
- * 扫描内置 presets（ollama/lmstudio/vllm）与 OPS conf.yaml providers
- * （magpie/workbuddy/ai_work/pollinations 等），探测存活后把模型注入 w_ai_model。
+ * 扫描内置 presets（ollama/lmstudio/vllm/splash/strata 等 OpenAI 兼容本地端点）
+ * 与 OPS conf.yaml providers（magpie/workbuddy/ai_work/pollinations/strata 等），
+ * 探测存活后把模型注入 w_ai_model。同 base_url 候选按 kind|base_url 去重（先到先得）。
  */
 class ScanLocal extends CommandAbstract
 {

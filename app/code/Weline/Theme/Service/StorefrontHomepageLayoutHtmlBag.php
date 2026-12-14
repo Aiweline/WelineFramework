@@ -203,16 +203,15 @@ final class StorefrontHomepageLayoutHtmlBag implements ProcessSharedInterface
     {
         $candidates = [];
         try {
-            $candidates[] = (string)($_SERVER['REQUEST_URI'] ?? '');
             $candidates[] = (string)(\Weline\Framework\Runtime\RequestContext::get('input.server.REQUEST_URI', '') ?? '');
             $candidates[] = (string)(\Weline\Framework\Runtime\RequestContext::get('request.uri', '') ?? '');
             $candidates[] = (string)\w_env('request.uri', '');
-            // WLS 下 $_SERVER/RequestContext 常常还是 '/'，真正可信的是 Context 的 input.uri。
+            // WLS 下超全局/RequestContext 常常还是 '/'，真正可信的是 Context 的 input.uri。
             $context = \Weline\Framework\Runtime\Context::current();
             $candidates[] = (string)($context->get('input.server.REQUEST_URI', '') ?? '');
             $candidates[] = (string)($context->get('input.uri', '') ?? '');
         } catch (\Throwable) {
-            // 继续用 $_GET 兜底
+            // 继续用 query 兜底
         }
         foreach ($candidates as $candidate) {
             $candidate = \trim((string)$candidate);
@@ -221,8 +220,8 @@ final class StorefrontHomepageLayoutHtmlBag implements ProcessSharedInterface
             }
             return $candidate;
         }
-        // 没有任何可信 URI：若 $_GET 有参数，用查询串表达；否则返回空串表示「未知」。
-        $get = isset($_GET) && \is_array($_GET) ? $_GET : [];
+        // 没有任何可信 URI：若请求 query 有参数，用查询串表达；否则返回空串表示「未知」。
+        $get = (array)\Weline\Framework\Env\WelineEnv::getGet(null, []);
 
         return $get === [] ? '' : ('?' . \http_build_query($get));
     }

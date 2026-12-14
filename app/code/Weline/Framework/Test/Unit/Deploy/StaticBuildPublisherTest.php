@@ -21,6 +21,8 @@ final class StaticBuildPublisherTest extends TestCase
 
     protected function setUp(): void
     {
+        // 版本目录发布契约只在非 flat 模式存在。
+        StaticBuildId::setFlatUrlsOverride(false);
         $this->root = \sys_get_temp_dir() . '/weline-static-build-' . \bin2hex(\random_bytes(6));
         \mkdir($this->root . '/Weline/Frontend/js', 0775, true);
         \file_put_contents($this->root . '/Weline/Frontend/js/a.js', 'console.log("one");');
@@ -30,6 +32,7 @@ final class StaticBuildPublisherTest extends TestCase
 
     protected function tearDown(): void
     {
+        StaticBuildId::setFlatUrlsOverride(null);
         if ($this->root !== '' && \is_dir($this->root)) {
             $this->removeTree($this->root);
         }
@@ -70,8 +73,10 @@ final class StaticBuildPublisherTest extends TestCase
 
     public function testVersionedPathIsStableAndNonDestructive(): void
     {
+        // Module statics (/static/{Module}/…) really live under pub/static/{Module}/:
+        // a build segment would 404, so the legacy prefixing branch returns them as-is.
         self::assertSame(
-            '/static/abc123def456/Weline/Frontend/js/a.js',
+            '/static/Weline/Frontend/js/a.js',
             StaticBuildId::versionedPath('/static/Weline/Frontend/js/a.js', 'abc123def456'),
         );
         // 已带当前版本 → 不重复加
@@ -89,9 +94,9 @@ final class StaticBuildPublisherTest extends TestCase
             '/Weline/Frontend/view/statics/js/a.js',
             StaticBuildId::versionedPath('/Weline/Frontend/view/statics/js/a.js', 'abc123def456'),
         );
-        // 查询串保留
+        // 查询串保留（模块静态不加代次段，见上）
         self::assertSame(
-            '/static/abc123def456/Weline/Frontend/js/a.js?v=1',
+            '/static/Weline/Frontend/js/a.js?v=1',
             StaticBuildId::versionedPath('/static/Weline/Frontend/js/a.js?v=1', 'abc123def456'),
         );
     }

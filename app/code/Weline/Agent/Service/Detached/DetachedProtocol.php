@@ -30,6 +30,7 @@ final class DetachedProtocol
         'control' => ['dir' => self::DIR_S2W, 'required' => ['action']],
         'work.request' => ['dir' => self::DIR_W2S, 'required' => []],
         'turn.done' => ['dir' => self::DIR_W2S, 'required' => ['turn_id']],
+        'turn.fail' => ['dir' => self::DIR_W2S, 'required' => ['turn_id', 'error']],
         'lease.renew' => ['dir' => self::DIR_W2S, 'required' => ['lease_id', 'nonce']],
         'lease.renewed' => ['dir' => self::DIR_S2W, 'required' => ['lease_id', 'expires_at']],
         'error' => ['dir' => self::DIR_S2W, 'required' => ['code']],

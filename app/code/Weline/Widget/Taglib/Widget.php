@@ -34,6 +34,8 @@ use Weline\Widget\Service\WidgetRuntimeTemplateRenderer;
 class Widget implements TaglibInterface
 {
     private const REQUEST_STATE_KEY = 'widget.taglib.render_state.v1';
+    /** 请求级异步 SSR 抑制标志（替代进程级 $_SERVER 写入）。 */
+    private const ASYNC_SSR_CONTEXT_KEY = 'widget.async_ssr.v1';
     private const MAX_RENDER_DEPTH = 10;
     
     /**
@@ -533,7 +535,10 @@ class Widget implements TaglibInterface
      */
     public static function asyncStubSuppressed(): bool
     {
-        if (isset($_SERVER['WELINE_ASYNC_WIDGET_SSR']) && $_SERVER['WELINE_ASYNC_WIDGET_SSR'] === '1') {
+        if ((bool)RequestContext::get(self::ASYNC_SSR_CONTEXT_KEY, false)) {
+            return true;
+        }
+        if (\Weline\Framework\Env\WelineEnv::server('WELINE_ASYNC_WIDGET_SSR', '') === '1') {
             return true;
         }
 
@@ -547,10 +552,11 @@ class Widget implements TaglibInterface
         }
 
         foreach (['editor_mode', 'preview_mode', 'weline_editor', 'shell'] as $key) {
-            if (!isset($_GET[$key])) {
+            $value = \Weline\Framework\Env\WelineEnv::getGet($key);
+            if ($value === null) {
                 continue;
             }
-            $value = \strtolower(\trim((string)$_GET[$key]));
+            $value = \strtolower(\trim((string)$value));
             if ($value !== '' && $value !== '0' && $value !== 'false') {
                 return true;
             }
@@ -702,15 +708,15 @@ class Widget implements TaglibInterface
             }
         }
 
-        $previous = $_SERVER['WELINE_ASYNC_WIDGET_SSR'] ?? null;
-        $_SERVER['WELINE_ASYNC_WIDGET_SSR'] = '1';
+        $previous = RequestContext::get(self::ASYNC_SSR_CONTEXT_KEY, null);
+        RequestContext::set(self::ASYNC_SSR_CONTEXT_KEY, true);
         try {
             return self::renderWidget($widget, $params, '', '');
         } finally {
             if ($previous === null) {
-                unset($_SERVER['WELINE_ASYNC_WIDGET_SSR']);
+                RequestContext::remove(self::ASYNC_SSR_CONTEXT_KEY);
             } else {
-                $_SERVER['WELINE_ASYNC_WIDGET_SSR'] = $previous;
+                RequestContext::set(self::ASYNC_SSR_CONTEXT_KEY, $previous);
             }
         }
     }

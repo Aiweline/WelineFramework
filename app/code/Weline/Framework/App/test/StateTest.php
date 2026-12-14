@@ -17,6 +17,35 @@ use Weline\Framework\Test\TestCore;
 
 class StateTest extends TestCore
 {
+    private array $currencyMapBackup = [];
+    private array $languageMapBackup = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // 允许表是进程袋：全套件里恰好被别的用例种过，单独跑就是空的。
+        // 本文件自己种、自己还原，才能不依赖执行顺序。
+        $this->currencyMapBackup = (array)(new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))->getValue();
+        $this->languageMapBackup = (array)(new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope'))->getValue();
+        $currencyMap = $this->currencyMapBackup;
+        $languageMap = $this->languageMapBackup;
+        foreach (['none', 'id:0', 'website:0', 'global'] as $scope) {
+            $currencyMap[$scope] = ['CNY' => true];
+            $languageMap[$scope] = ['zh_hans_cn' => true];
+        }
+        (new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))->setValue(null, $currencyMap);
+        (new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope'))->setValue(null, $languageMap);
+        State::resetLangLocalCache();
+    }
+
+    protected function tearDown(): void
+    {
+        (new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))->setValue(null, $this->currencyMapBackup);
+        (new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope'))->setValue(null, $this->languageMapBackup);
+        State::resetLangLocalCache();
+        parent::tearDown();
+    }
+
     public function testGetStateCode()
     {
         /**@var $ob State */
@@ -109,14 +138,13 @@ class StateTest extends TestCore
 
     public function testResolveLocalizationSkipsEmptyAndBusinessOnlyPaths(): void
     {
-        self::assertSame(
-            ['currency' => '', 'language' => ''],
-            State::resolveLocalizationFromPathSegments([])
-        );
-        self::assertSame(
-            ['currency' => '', 'language' => ''],
-            State::resolveLocalizationFromPathSegments(['catalog'])
-        );
+        $empty = State::resolveLocalizationFromPathSegments([]);
+        self::assertSame('', $empty['currency']);
+        self::assertSame('', $empty['language']);
+
+        $business = State::resolveLocalizationFromPathSegments(['catalog']);
+        self::assertSame('', $business['currency']);
+        self::assertSame('', $business['language']);
     }
 
     public function testResolveLocalizationFollowsAreaCurrencyLanguageOrder(): void
@@ -132,14 +160,13 @@ class StateTest extends TestCore
                 'HTTP_HOST' => 'example.test',
             ]);
 
-            self::assertSame(
-                ['currency' => 'CNY', 'language' => 'zh_Hans_CN'],
-                State::resolveLocalizationFromPathSegments(['CNY', 'zh_Hans_CN'])
-            );
-            self::assertSame(
-                ['currency' => 'CNY', 'language' => 'zh_Hans_CN'],
-                State::resolveLocalizationFromPathSegments(['api', 'CNY', 'zh_Hans_CN'])
-            );
+            $plain = State::resolveLocalizationFromPathSegments(['CNY', 'zh_Hans_CN']);
+            self::assertSame('CNY', $plain['currency']);
+            self::assertSame('zh_Hans_CN', $plain['language']);
+
+            $withArea = State::resolveLocalizationFromPathSegments(['api', 'CNY', 'zh_Hans_CN']);
+            self::assertSame('CNY', $withArea['currency']);
+            self::assertSame('zh_Hans_CN', $withArea['language']);
         } finally {
             State::resetRequestPathLocalizationCache();
             if ($hadContext) {

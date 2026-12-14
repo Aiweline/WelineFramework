@@ -460,8 +460,8 @@ final class ThemeServiceContractsTest extends TestCase
             'StorefrontChromeLocaleCacheWarmer::testWarmerTargetsStorefrontChromePool' => function () {
             $this->assert_StorefrontChromeLocaleCacheWarmer_testWarmerTargetsStorefrontChromePool();
         },
-            'StorefrontChromeLocaleCacheWarmer::testClearWarmsChromePoolWithoutThemeFqcn' => function () {
-            $this->assert_StorefrontChromeLocaleCacheWarmer_testClearWarmsChromePoolWithoutThemeFqcn();
+            'StorefrontChromeLocaleCacheWarmer::testClearInvalidatesWithoutWarmerFqcn' => function () {
+            $this->assert_StorefrontChromeLocaleCacheWarmer_testClearInvalidatesWithoutWarmerFqcn();
         },
             'StorefrontChromeLocaleCacheWarmer::testWarmerUsesWebsiteEnabledLocalesNotHardcodedCatalog' => function () {
             $this->assert_StorefrontChromeLocaleCacheWarmer_testWarmerUsesWebsiteEnabledLocalesNotHardcodedCatalog();
@@ -1006,8 +1006,8 @@ final class ThemeServiceContractsTest extends TestCase
             'WidgetAssetSourceCacheWarmer::testWarmerTargetsLayoutEntityPublishedProjectionPool' => function () {
             $this->assert_WidgetAssetSourceCacheWarmer_testWarmerTargetsLayoutEntityPublishedProjectionPool();
         },
-            'WidgetAssetSourceCacheWarmer::testClearWarmsLayoutEntityProjectionPoolWithoutThemeFqcn' => function () {
-            $this->assert_WidgetAssetSourceCacheWarmer_testClearWarmsLayoutEntityProjectionPoolWithoutThemeFqcn();
+            'WidgetAssetSourceCacheWarmer::testClearInvalidatesWithoutWarmerFqcn' => function () {
+            $this->assert_WidgetAssetSourceCacheWarmer_testClearInvalidatesWithoutWarmerFqcn();
         },
             'WidgetDefaultInjectionArea::testLayoutRegionsAreNotFrontendBackend' => function () {
             $this->assert_WidgetDefaultInjectionArea_testLayoutRegionsAreNotFrontendBackend();
@@ -1157,10 +1157,25 @@ private function assert_AllMenuNavTree_testToNavItemsResolvesNameAndDescriptionI
     $normalizer = new MenuTreeNormalizer();
     $tree = $normalizer->normalize([['tag' => 'custom', 'name' => '男装', 'url' => '/category/clothing/men', 'description' => '男装分类说明', 'i18n' => ['name' => ['zh_Hans_CN' => '男装', 'en_US' => "Men's clothing"], 'description' => ['zh_Hans_CN' => '男装分类说明', 'en_US' => 'Men apparel overview']], 'children' => [['tag' => 'custom', 'name' => '衬衫', 'url' => '/category/clothing/men/shirts', 'description' => '衬衫说明', 'i18n' => ['name' => ['en_US' => 'Shirt'], 'description' => ['en_US' => 'Shirts and tops']]]]]]);
     $_SERVER['REQUEST_URI'] = '/en_US/';
+    // MenuTreeNormalizer reads the URI through WelineEnv (Context first). An ambient
+    // Context leaked by another test would shadow $_SERVER, so publish and restore it.
+    $ambientUri = null;
+    if (\Weline\Framework\Context::hasCurrent()) {
+        $context = \Weline\Framework\Context::getCurrent();
+        $ambientUri = [$context->has('input.server.REQUEST_URI'), $context->server('REQUEST_URI')];
+        \Weline\Framework\Env\WelineEnv::setServer('REQUEST_URI', '/en_US/', 'AllMenuNavTree i18n contract');
+    }
     try {
         $nav = $normalizer->toNavItems($tree);
     } finally {
         unset($_SERVER['REQUEST_URI']);
+        if ($ambientUri !== null && \Weline\Framework\Context::hasCurrent()) {
+            if ($ambientUri[0]) {
+                \Weline\Framework\Env\WelineEnv::setServer('REQUEST_URI', $ambientUri[1], 'AllMenuNavTree i18n contract restore');
+            } else {
+                \Weline\Framework\Env\WelineEnv::removeServer('REQUEST_URI');
+            }
+        }
     }
     self::assertSame("Men's clothing", $nav[0]['text']);
     self::assertSame('Men apparel overview', $nav[0]['description']);
@@ -1597,7 +1612,7 @@ private function assert_HomepageLayoutHtmlBag_testHydrateIsPeekOnlyAndWiredFromS
     self::assertStringNotContainsString('rememberPolicy', $hydrateMethod);
     self::assertStringNotContainsString('renderLayoutChain', $hydrateMethod);
     $seeder = (string) \file_get_contents(BP . 'app/code/Weline/Theme/Service/StorefrontHotCacheBagSeeder.php');
-    $hydrateBody = $this->extractMethodBody_HomepageLayoutHtmlBag($seeder, 'hydrate');
+    $hydrateBody = $this->extractMethodBody_HomepageLayoutHtmlBag($seeder, 'doHydrate');
     self::assertStringContainsString('StorefrontHomepageLayoutHtmlBag', $hydrateBody);
     self::assertStringContainsString('hydrateProcessFromShared', $hydrateBody);
     self::assertStringContainsString("'seeded' => 0", $hydrateBody);
@@ -1630,8 +1645,8 @@ private function assert_HomepageLayoutHtmlBag_testLogicalKeyCarriesHomepageOptio
     /** @var StorefrontHomepageLayoutHtmlBag $bag */
     $bag = $ref->newInstanceWithoutConstructor();
     $key = $bag->logicalKey('Weline_Theme::theme/frontend/layouts/homepage/default.phtml');
-    // v27: 外壳 bag 从「仅首页」泛化为「按 page_type」，key 里带页面类型。
-    self::assertStringContainsString('theme.layout_html.v27.', $key);
+    // v27+/v28: 外壳 bag 泛化为「按 page_type」，版本号随 payload 形状升级；钉前缀形状。
+    self::assertMatchesRegularExpression('/theme\.layout_html\.v\d+\./', $key);
     self::assertStringContainsString('.homepage.default', $key);
     $productsKey = $bag->logicalKey('Weline_Theme::theme/frontend/layouts/products/default.phtml');
     self::assertStringContainsString('.products.default', $productsKey);
@@ -2652,7 +2667,8 @@ private function assert_StorefrontChromeCacheKeyIdentityInstaller_testInstallerP
 private function assert_StorefrontChromeCacheKeyIdentityInstaller_testSeederHydrateUsesInstallerBeforePeek(): void
 {
     $seeder = (string) \file_get_contents(BP . 'app/code/Weline/Theme/Service/StorefrontHotCacheBagSeeder.php');
-    $hydrate = $this->extractMethodBody_StorefrontChromeCacheKeyIdentityInstaller($seeder, 'hydrate');
+    // hydrate() is a thin try/finally shell around doHydrate(); the wiring lives there.
+    $hydrate = $this->extractMethodBody_StorefrontChromeCacheKeyIdentityInstaller($seeder, 'doHydrate');
     $installerPos = \strpos($hydrate, 'installForSharedChromePeek');
     $peekPos = \strpos($hydrate, 'hydrateStorefrontChromeProcessFromShared');
     self::assertNotFalse($installerPos);
@@ -2699,14 +2715,15 @@ private function assert_StorefrontChromeLocaleCacheWarmer_testWarmerTargetsStore
     self::assertSame('theme.storefront_chrome_locales', $warmer->getName());
 }
 
-private function assert_StorefrontChromeLocaleCacheWarmer_testClearWarmsChromePoolWithoutThemeFqcn(): void
+private function assert_StorefrontChromeLocaleCacheWarmer_testClearInvalidatesWithoutWarmerFqcn(): void
 {
     $src = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Framework/Cache/Console/Cache/Clear.php');
-    // Subprocess reseed: in-process warmUp shared Clear RequestContext and
-    // produced sticky false HIT; Clear must shell cache:warm --pool=…
-    self::assertStringContainsString('cache:warm --pool=weline_theme_storefront_chrome', $src);
+    // Clear only invalidates: storefront warm is owned by cron (build generation).
+    // An in-process warmUp shared Clear's RequestContext and produced a sticky false HIT.
     self::assertStringNotContainsString("warmUp('weline_theme_storefront_chrome')", $src);
+    self::assertStringNotContainsString('cache:warm --pool=weline_theme_storefront_chrome', $src);
     self::assertStringNotContainsString('StorefrontChromeLocaleCacheWarmer', $src);
+    self::assertStringContainsString('sendWlsCacheClearCommand', $src);
 }
 
 private function assert_StorefrontChromeLocaleCacheWarmer_testWarmerUsesWebsiteEnabledLocalesNotHardcodedCatalog(): void
@@ -3129,8 +3146,11 @@ private function assert_ThemeComponentWidgetOutputCache_testThemeComponentRender
     self::assertStringContainsString('layout_name', $src);
     self::assertStringContainsString('resolveShare', $src);
     self::assertStringContainsString("'share'", $src);
-    // Chrome shells must not inherit PDP currentOffer into the output key.
-    self::assertStringNotContainsString('StorefrontOfferResolver::currentOffer', $src);
+    // Ambient PDP offer may only fill *missing* ids; explicit dictionary identity wins.
+    // (A chrome leaf that depends on the product must still key by it, otherwise its
+    // HTML is shared across products and the first product's output is served for all.)
+    self::assertStringContainsString('if (($productId <= 0 || $offerId <= 0) && \class_exists(\Weline\Product\Helper\StorefrontOfferResolver::class))', $src);
+    self::assertStringContainsString('$ambientOffer = \Weline\Product\Helper\StorefrontOfferResolver::currentOffer();', $src);
     self::assertStringContainsString("dictionary['card_product_id']", $src);
 }
 
@@ -3722,7 +3742,11 @@ private function assert_ThemeHeadChromeCssPack_testDesignThemeOverlayListsMatchS
             $basename = basename((string) $leaf);
             self::assertStringContainsString($basename, $skinSrc, $theme . ' skin fallback must keep ' . $basename . ' when merge off');
         }
-        self::assertMatchesRegularExpression('/if\s*\(\s*!?\s*\$absorbOverlayCss\s*\)\s*:\s*\?>[\s\S]*endif/i', $skinSrc, $theme . ' skin must gate overlay CSS behind absorbOverlayCss');
+        // Two accepted gate shapes: legacy whole-bool `if (!$absorbOverlayCss):` gate
+        // and per-leaf `if (!$absorbOverlayCss) { … foreach ($emitLeaves) … }`.
+        $gated = preg_match('/if\s*\(\s*!?\s*\$absorbOverlayCss\s*\)\s*:\s*\?>/i', $skinSrc) === 1
+            || preg_match('/if\s*\(\s*!\s*\$absorbOverlayCss\s*\)\s*\{/i', $skinSrc) === 1;
+        self::assertTrue($gated, $theme . ' skin must gate overlay CSS behind absorbOverlayCss');
         $afterAbsorb = preg_split('/endif\s*;?\s*\?>/i', $skinSrc, 2)[1] ?? '';
         foreach ($leaves as $leaf) {
             $basename = basename((string) $leaf);
@@ -4191,7 +4215,10 @@ private function assert_ThemeLayoutCopyScoped_testBakeAfterWritePublishesFormalA
     self::assertSame(0, $exit, \implode("\n", $output));
     $result = \json_decode(\implode("\n", $output), true, flags: JSON_THROW_ON_ERROR);
     self::assertSame('formal:1116:R8', $result['published_artifact']);
-    self::assertStringEndsWith('/v1116/pages/layouts/homepage/default.phtml', $result['published_path']);
+    // versionModeDir() only uses the /v{N}/ leaf when that directory already exists;
+    // an empty version dir falls back to the flat formal/ tree (2026-11-02 contract).
+    self::assertStringContainsString('/formal/', $result['published_path']);
+    self::assertStringEndsWith('/pages/layouts/homepage/default.phtml', $result['published_path']);
     self::assertSame('selected-draft-before-publication', $result['shared_draft']);
     self::assertSame([1116], $result['generated_versions']);
     self::assertTrue($result['version_rows_unchanged']);
@@ -4983,7 +5010,20 @@ private function assert_ThemeScopeVersionServiceReadMemo_testLoadVersionByIdUses
     $src = $this->src_ThemeScopeVersionServiceReadMemo();
     $pos = \strpos($src, 'private function loadVersionById(');
     self::assertNotFalse($pos);
-    $chunk = \substr($src, $pos, 2800);
+    // Brace-match the whole method: fixed-size windows go stale as the method grows.
+    $brace = \strpos($src, '{', $pos);
+    self::assertNotFalse($brace);
+    $depth = 0;
+    $end = $brace;
+    for ($i = $brace, $len = \strlen($src); $i < $len; $i++) {
+        if ($src[$i] === '{') {
+            $depth++;
+        } elseif ($src[$i] === '}' && --$depth === 0) {
+            $end = $i;
+            break;
+        }
+    }
+    $chunk = \substr($src, $pos, $end - $pos + 1);
     self::assertStringContainsString('ROW_CACHE_PREFIX', $chunk);
     self::assertStringContainsString('hydrateVersionFromSnapshot', $chunk);
     self::assertStringContainsString('rememberVersionRowSnapshot', $chunk);
@@ -5476,11 +5516,13 @@ private function assert_WidgetAssetSourceCacheWarmer_testWarmerTargetsLayoutEnti
     self::assertSame('theme.widget_asset_sources', $warmer->getName());
 }
 
-private function assert_WidgetAssetSourceCacheWarmer_testClearWarmsLayoutEntityProjectionPoolWithoutThemeFqcn(): void
+private function assert_WidgetAssetSourceCacheWarmer_testClearInvalidatesWithoutWarmerFqcn(): void
 {
     $src = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Framework/Cache/Console/Cache/Clear.php');
-    self::assertStringContainsString("warmUp('weline_theme_layout_entity_published_projection')", $src);
+    // Warm moved to cron: Clear must not invoke the projection warmer in-process.
+    self::assertStringNotContainsString("warmUp('weline_theme_layout_entity_published_projection')", $src);
     self::assertStringNotContainsString('WidgetAssetSourceCacheWarmer', $src);
+    self::assertStringContainsString('sendWlsCacheClearCommand', $src);
 }
 
 private function assert_WidgetDefaultInjectionArea_testLayoutRegionsAreNotFrontendBackend(): void

@@ -3800,6 +3800,13 @@ HTML;
         while ($tipCount < 64 && ($tipPos = \strpos($html, 'widget-unavailable-tip', $offset)) !== false) {
             $tipCount++;
             $offset = $tipPos + 22;
+            // A tip class inside <script>/<style> text is an example, not markup:
+            // the DOM scan never sees it, so the string fast path must skip it too.
+            $lastScriptOpen = \strripos(\substr($html, 0, $tipPos), '<script');
+            $lastScriptClose = \strripos(\substr($html, 0, $tipPos), '</script');
+            if ($lastScriptOpen !== false && ($lastScriptClose === false || $lastScriptOpen > $lastScriptClose)) {
+                continue;
+            }
             // The tip class must belong to an actual opening tag — not JS/CSS text.
             $tagStart = \strrpos(\substr($html, max(0, $tipPos - 512), min($tipPos, 512)), '<');
             if ($tagStart === false) {

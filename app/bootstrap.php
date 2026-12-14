@@ -29,6 +29,14 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'autoload.php';
 // 加载框架通用函数（必须在 TraceContext::init() 之前，因为 TraceContext 依赖 w_env() 等函数）
 require __DIR__ . '/code/Weline/Framework/Common/functions.php';
 
+// 外部 env 配置：FPC 协助预热的子进程用它连线上只读库（未设置 WELINE_ENV_FILE 时不生效）。
+if ($isCliSapi) {
+    $welineEnvFile = (string)(\getenv('WELINE_ENV_FILE') ?: '');
+    if ($welineEnvFile !== '' && \is_file($welineEnvFile)) {
+        \Weline\Framework\App\Env::useEnvFile($welineEnvFile);
+    }
+}
+
 // 发布戳必须在任何 DI 解析之前生效：ExceptionBootstrap 会解析服务，晚加载会白跑一轮逐类签名。
 $releaseStampFile = BP . 'generated' . DIRECTORY_SEPARATOR . 'framework' . DIRECTORY_SEPARATOR . 'release.php';
 $releaseStamp = \is_file($releaseStampFile) ? require $releaseStampFile : null;

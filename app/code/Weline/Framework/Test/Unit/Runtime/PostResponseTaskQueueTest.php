@@ -8,11 +8,35 @@ use Weline\Framework\Runtime\PostResponseTaskQueue;
 
 final class PostResponseTaskQueueTest extends TestCase
 {
+    private array $originalServer = [];
+    private array $originalGet = [];
+    private array $originalPost = [];
+    private array $originalCookie = [];
+    private array $originalFiles = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // drain() finalizes a request and detaches superglobals; a unit test must
+        // put the process globals back for the next test file.
+        $this->originalServer = \is_array($_SERVER ?? null) ? $_SERVER : [];
+        $this->originalGet = \is_array($_GET ?? null) ? $_GET : [];
+        $this->originalPost = \is_array($_POST ?? null) ? $_POST : [];
+        $this->originalCookie = \is_array($_COOKIE ?? null) ? $_COOKIE : [];
+        $this->originalFiles = \is_array($_FILES ?? null) ? $_FILES : [];
+    }
+
     protected function tearDown(): void
     {
         while (PostResponseTaskQueue::pendingCount() > 0) {
             PostResponseTaskQueue::drain(100.0, 1000);
         }
+
+        $_SERVER = $this->originalServer;
+        $_GET = $this->originalGet;
+        $_POST = $this->originalPost;
+        $_COOKIE = $this->originalCookie;
+        $_FILES = $this->originalFiles;
 
         parent::tearDown();
     }

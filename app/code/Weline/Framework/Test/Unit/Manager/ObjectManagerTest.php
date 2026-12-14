@@ -9,28 +9,27 @@
 
 namespace Weline\Framework\Manager\UnitTest;
 
-use Aiweline\Admin\Controller\Index;
+use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Manager\ObjectManager;
-use Weline\Framework\Test\Boot;
 use PHPUnit\Framework\TestCase;
 
 class ObjectManagerTest extends TestCase
 {
-    use Boot;
-
-    private ObjectManager $instance;
-
-    public function setUp(): void
+    public function testGetInstanceResolvesConcreteClassAsSharedSingleton(): void
     {
-        $this->instance = ObjectManager::getInstance();
+        $first = ObjectManager::getInstance(DataObject::class);
+        $second = ObjectManager::getInstance(DataObject::class);
+
+        self::assertInstanceOf(DataObject::class, $first);
+        self::assertSame($first, $second);
     }
 
-    public function testGetInstance()
+    public function testGetInstanceCreatesFreshInstanceWhenNotShared(): void
     {
-        /**
-         * @var $index Index
-         */
-        $index = $this->instance->getInstance(Index::class);
-        p($index->test());
+        $first = ObjectManager::getInstance(DataObject::class, [], false);
+        $second = ObjectManager::getInstance(DataObject::class, [], false);
+
+        self::assertInstanceOf(DataObject::class, $first);
+        self::assertNotSame($first, $second);
     }
 }

@@ -109,7 +109,7 @@ final class PageSourceDependenciesTest extends TestCase
         mkdir($root);
         $origin = $root . '/default.phtml';
         $bodyUri = 'Weline_Cart::templates/frontend/cart/index.phtml';
-        file_put_contents($origin, '<!DOCTYPE html><html><body data-layout-shell="one"><?php if ($this->getData("meta")["content"] ?? ""): ?><?= $this->getData("meta")["content"] ?><?php elseif ($this->getData("show_body")): ?><?= $this->fetch("' . $bodyUri . '") ?><?php else: ?><i>BODY-OFF</i><?php endif; ?></body></html>');
+        file_put_contents($origin, '<!DOCTYPE html><html><head></head><body data-layout-shell="one"><?php if ($this->getData("meta")["content"] ?? ""): ?><?= $this->getData("meta")["content"] ?><?php elseif ($this->getData("show_body")): ?><?= $this->fetch("' . $bodyUri . '") ?><?php else: ?><i>BODY-OFF</i><?php endif; ?></body></html>');
         $catalog = new class($origin) extends ThemeResourceCatalog {
             public function __construct(private string $origin) {}
             public function getResources(string $type, string $area = 'frontend', ?WelineTheme $theme = null): array
@@ -123,6 +123,9 @@ final class PageSourceDependenciesTest extends TestCase
         $materializer = new ThemeLayoutEntityMaterializer($paths, ObjectManager::getInstance(ThemeLayoutSlotTreeBuilder::class), ObjectManager::getInstance(ThemeLayoutEntityConfigStore::class));
         $identity = new ThemeVersionIdentity(1, 'default.default.default', 'normal', 'frontend', 10, 'formal', 2);
         $nodes = [$this->node('a', 'cart-summary-note', 'SAVED-NOTE', 0), $this->node('b', 'cart-summary-credit', 'SAVED-CREDIT', 10)];
+        // ownerDir ignores the injected root: stale bytes from another test/run would
+        // be fetched instead of this snapshot. Start and end from a clean owner tree.
+        $this->purgeOwnerTree($identity);
         try {
             $candidates = $materializer->candidatePage($identity, 'cart', '', $nodes, [], 'cart');
             $page = $paths->pageLayoutPhtml($identity, 'cart');
@@ -159,7 +162,27 @@ final class PageSourceDependenciesTest extends TestCase
             self::assertStringContainsString('data-cart-content="1"', $emptyBody);
             self::assertStringNotContainsString('SAVED-NOTE', $emptyBody);
             self::assertStringNotContainsString('SAVED-CREDIT', $emptyBody);
-        } finally { @unlink($origin); @rmdir($root); }
+        } finally {
+            $this->purgeOwnerTree($identity);
+            @unlink($origin);
+            @rmdir($root);
+        }
+    }
+
+    private function purgeOwnerTree(ThemeVersionIdentity $identity): void
+    {
+        $dir = \rtrim((new ThemeLayoutEntityPaths())->ownerDir($identity), '/\\');
+        if (!\is_dir($dir)) {
+            return;
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iterator as $entry) {
+            $entry->isDir() ? @\rmdir($entry->getPathname()) : @\unlink($entry->getPathname());
+        }
+        @\rmdir($dir);
     }
 
     public function testCapturedBodyAliasesRespectOptionTargetAndSuspendedFiber(): void
@@ -168,7 +191,7 @@ final class PageSourceDependenciesTest extends TestCase
         mkdir($root);
         $origin = $root . '/default.phtml';
         $logical = 'Weline_Cart::templates/frontend/cart/index.phtml';
-        file_put_contents($origin, '<?= $this->fetch("' . $logical . '") ?>');
+        file_put_contents($origin, '<!DOCTYPE html><html><head></head><body><?= $this->fetch("' . $logical . '") ?></body></html>');
         ObjectManager::setInstance(ThemeResourceCatalog::class, new class($origin) extends ThemeResourceCatalog {
             public function __construct(private string $origin) {}
             public function getResources(string $type, string $area = 'frontend', ?WelineTheme $theme = null): array

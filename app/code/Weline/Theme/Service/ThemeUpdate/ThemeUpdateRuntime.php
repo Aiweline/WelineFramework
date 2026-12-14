@@ -827,12 +827,13 @@ final class ThemeUpdateRuntime
      */
     private static function previewRequested(): bool
     {
-        $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+        $uri = (string)\Weline\Framework\Env\WelineEnv::server('REQUEST_URI', '');
         if ($uri !== '' && (str_contains($uri, '/~preview/') || str_contains($uri, '/__preview/'))) {
             return true;
         }
         foreach (['weline_preview_token', 'preview_token'] as $key) {
-            if (isset($_GET[$key]) && is_scalar($_GET[$key]) && (string)$_GET[$key] !== '') {
+            $raw = \Weline\Framework\Env\WelineEnv::getGet($key);
+            if (is_scalar($raw) && (string)$raw !== '') {
                 return true;
             }
         }

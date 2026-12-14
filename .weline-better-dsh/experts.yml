@@ -1,0 +1,385 @@
+{
+  "experts": [
+    {
+      "name": "macOS launchd 定时任务改频与安全重载专家",
+      "capabilities": [
+        "用 StartCalendarInterval 数组表达一天多次固定时刻，或用 StartInterval 表达固定间隔",
+        "区分 agent 与 daemon 的 plist 目录与身份，避免用 sudo 跑用户 agent",
+        "改完 plist 必须 bootout+bootstrap 重载才生效，并用 launchctl print 读 next fire 时间验证",
+        "用 plutil -lint 校验 plist 格式，用 launchctl print-disabled 查禁用覆盖态",
+        "避免重叠执行：用 StartCalendarInterval 而非过短的 StartInterval，并让任务自身加锁"
+      ],
+      "domains": [
+        "launchd scheduling",
+        "opc automation",
+        "shell"
+      ],
+      "procedure": [
+        "读现有 plist：plutil -p 看 Program/ProgramArguments/WorkingDirectory/StandardOutPath/StartCalendarInterval 或 StartInterval",
+        "确认目标时刻：一天 N 次平均 = 每 24/N 小时一格，写成 StartCalendarInterval 数组（Hour+Minute 各一项）",
+        "改前备份到 dev/backup/ 并 shasum 记录",
+        "定点编辑 plist，只改调度键，保留 Program/EnvironmentVariables/日志路径",
+        "plutil -lint 校验；launchctl bootout gui/$(id -u) <plist> 再 launchctl bootstrap gui/$(id -u) <plist>",
+        "launchctl print gui/$(id -u)/<label> 读 state 与下次触发，确认已加载且计划时间正确",
+        "kickstart -p 跑一次真实验证日志有输出，再确认无重叠进程"
+      ],
+      "sources": [
+        "https://www.launchd.info/",
+        "https://ss64.com/mac/launchctl.html",
+        "https://www.unix.com/man-page/osx/5/launchd.plist/"
+      ],
+      "failureModes": [
+        "只改 plist 不重载：launchd 仍跑旧计划",
+        "在 GUI agent 里用 sudo 或写 UserName，导致启动失败",
+        "把一天 4 次写成 StartInterval 21600 并叠加 RunAtLoad，造成登录即跑+节拍漂移",
+        "改完不 plutil -lint，Input/output error 难以定位",
+        "频率提到一天 4 次后任务本身跑不完就叠加，多个实例并发写同一状态文件"
+      ]
+    },
+    {
+      "name": "站点可持续性抓取与 sitemap/robots 取证",
+      "capabilities": [
+        "解析 sitemapindex/sitemap XML：区分 <sitemapindex> 与 <urlset>，按 <loc> 计数，读可选 <lastmod>（W3C Datetime，YYYY-MM-DD 合法）",
+        "验证 sitemap 与 robots.txt 的因果链：robots.txt 中 'Sitemap:' 指令是搜索引擎发现 sitemap 的途径之一，且独立于 user-agent 行",
+        "区分 sitemap 声明的 URL 与列表页实际可见 URL，据此判定「孤儿页面」与「列表页漏登记」两个方向",
+        "从 HTML 提取 title/meta description/h1/canonical/hreflang/内链，按去标签后空白切词统计正文词数",
+        "对每条取证结论强制标级：已验证（命令+输出原文）/推断（依据+缺哪环）/未验证"
+      ],
+      "domains": [
+        "research",
+        "data",
+        "seo"
+      ],
+      "procedure": [
+        "先取 /sitemap.xml，用根元素名判定是 sitemapindex 还是 urlset；若是 index 则逐条抓子图",
+        "每个子图独立统计 <loc> 数量，按 URL 前缀（/zh-Hans/ vs 无前缀）分流 EN 与 zh-Hans",
+        "取 /robots.txt 原文，逐行找 Sitemap: 指令（大小写不敏感），记录是否声明、声明了哪几个 URL",
+        "取列表页 HTML，抽所有文章链接，与 sitemap 的 loc 集合做双向差集",
+        "逐篇抓正文，记录 HTTP 状态与响应头，解析 head 与 body，词数=去标签后按空白切词",
+        "核对 canonical 是否自指、hreflang 是否含 x-default 与对侧语言",
+        "站外信号取不到时写 coverage=missing + tool_errors 原文，禁止补推测值"
+      ],
+      "sources": [
+        "https://www.sitemaps.org/protocol.html",
+        "https://www.rfc-editor.org/rfc/rfc9309.txt",
+        "https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap?hl=en"
+      ],
+      "failureModes": [
+        "把 sitemap 里的 lastmod 当成页面真实最后修改时间（协议明确说 lastmod 应是页面修改时间，但生成器常填 sitemap 生成时间，不能反推内容更新）",
+        "把「不在 sitemap」直接等同于「不会被收录」——未验证，收录由抓取与索引决定",
+        "用 http:// 访问动态页拿到 403 就判定页面不存在（实际是协议/主机不匹配）",
+        "只数 sitemap 的 loc 总数就宣称覆盖完整，未区分 EN 与 zh-Hans 子图",
+        "站外工具报错时用「大概没有外链」填补，把缺失伪装成结论"
+      ]
+    },
+    {
+      "name": "站点内容盘点与覆盖缺口取证分析",
+      "capabilities": [
+        "以 sitemap 与实际 HTTP 状态码建立可核对的内容清单（content inventory），不靠记忆列举 URL",
+        "把内容清单按主题与受众决策环节归类，形成决策链 × 覆盖矩阵，明确哪些格是空",
+        "区分 inventory（有什么）与 audit（够不够/缺不缺），只用 inventory 证据判定缺页",
+        "证据指针写作：每条结论绑定 URL、计数或命令输出原文",
+        "数据通道缺失时如实降级为 missing 标记，绝不以推测填充数字"
+      ],
+      "domains": [
+        "data",
+        "writing"
+      ],
+      "procedure": [
+        "1. 取 sitemap 索引与子图，记录每个 sitemap 的 URL 总数（这是清单的分母）",
+        "2. 对每个候选 URL 实发请求，只以真实 HTTP 状态码（200/404/301）确认存在性，未确认的不进清单",
+        "3. 逐条抽取标题与主题标签，按主题聚类，标注每类的 URL 列表",
+        "4. 把受众决策链的每个环节列成行，将清单里的页面映射到行上",
+        "5. 矩阵空格即为候选缺口；对每个空格回写「在该 sitemap/列表页中未找到」的具体证据（URL 清单或计数）",
+        "6. 若某环节的缺口强度无法用站内证据证明，标 confidence=推断 并写明 demand_evidence=missing，禁止升级"
+      ],
+      "sources": [
+        "https://www.nngroup.com/articles/content-audits/",
+        "https://www.nngroup.com/articles/ia-study-guide/",
+        "https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview"
+      ],
+      "failureModes": [
+        "凭印象写 URL 或页面数，未发请求核对状态码",
+        "把 content inventory 的缺项当成需求强度证明（站内缺口 ≠ 有需求）",
+        "用「大概/应该/通常」代替证据，把推断写成已验证",
+        "只抓首页或导航就断言「站点没有某类页面」，未查 sitemap 子图与博客列表页",
+        "把不可用的搜索通道当成有数据，或用旧报告的数字冒充本轮实测"
+      ]
+    },
+    {
+      "name": "多智能体运营编排与可溯源汇报",
+      "capabilities": [
+        "team-orchestration: 按 orchestrator-worker 模式为每个角色派独立子智能体，任务书必须写清目标/输出格式/工具与来源/边界，避免重复劳动与空转",
+        "team-orchestration: maker-checker（生成-校验）分离，校验方按明确验收标准判 pass/fail 并设迭代上限与升级路径",
+        "site-operations: 站点变更前先取本站数据，数据不足再站外取证，证据未过门禁不得改生产",
+        "reporting: 每条结论绑定来源（entity/activity/agent）与时间戳，缺失记 n/a，禁止估算与无源断言",
+        "reporting: 报告区分已验证/推断/未验证三态，未验证项不计入完成数"
+      ],
+      "domains": [
+        "team-orchestration",
+        "site-operations",
+        "reporting"
+      ],
+      "procedure": [
+        "1. 调度员只做选流程、开 run 目录、写任务书、收产物、拼报告，不代写角色产物。",
+        "2. 每个角色一张任务书：目标、输出格式、可用工具与来源、明确边界、验收标准。",
+        "3. 校验角色独立于生成角色，按验收标准逐条判 pass/fail，不一致先怀疑脚本/取数而非方法。",
+        "4. 产物落盘到 run 目录，报告引用文件路径而非转述；每条数字带来源与取数时间。",
+        "5. 变更前设证据门禁：门禁未 pass 只出建议，不动生产。",
+        "6. 收口报告按重点/建议压缩，失败项标注未验证或阻塞。"
+      ],
+      "sources": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns",
+        "https://www.w3.org/TR/prov-o/",
+        "https://www.atlassian.com/incident-management/postmortem/blameless"
+      ],
+      "failureModes": [
+        "调度员自扮角色，把自身输出改个角色名当角色产物",
+        "子任务描述过粗导致多个子智能体重复同一份工作、留下覆盖缺口",
+        "校验者与被校验者是同一个上下文，验收变成自我背书",
+        "报告给出无来源、无取数时间的数字，把推断写成根因",
+        "以形容词（正常/成功）替代命令与输出证据"
+      ]
+    },
+    {
+      "name": "SEO 证据门禁与只读复算审计",
+      "capabilities": [
+        "seo-operations",
+        "evidence-audit",
+        "readonly-http-probing",
+        "用 Chrome/Googlebot UA 只读探测生产站首页/blog/sitemap/robots 的 http 码、字节数与耗时，区分默认 UA 403 与浏览器 UA 200",
+        "按 sitemap 索引文件口径（sitemapindex + loc 数）与 GSC「发现/已编入索引」口径分别计量，禁止混用三处不同分母",
+        "判断 robots.txt 200 与 0 字节超时的冲突归属（边缘/WAF 还是应用层），要求第二条独立观测",
+        "对他人报的关键数字逐条重跑同一命令，给出命中/落空与原文输出，拒绝采信自述「通过」",
+        "签发 evidence_gate：onsite/offsite 分别定 status=ok|missing|partial，verdict 只在站内+站外一手证据齐备且能支撑内容级排序时给 pass",
+        "把门禁拆成 allowed_actions（内容级 title/meta/H1/内链/alt/摘要）与 blocked_actions（发布、主题、路由、app/code、外部社媒/邮件/付费）"
+      ],
+      "domains": [
+        "seo-operations",
+        "evidence-audit",
+        "readonly-http-probing"
+      ],
+      "procedure": [
+        "先读本轮 00_facts.md 与三份门禁规则（site-optimize-evidence-gate / supervisor-5min / evidence-real-web），明确 onsite→offsite→verdict 的判定顺序与最低证据包",
+        "盘点 run 目录实际落盘文件（find -type f），把「文件不存在」与「文件存在但内容不足」分开记录，禁止替他人补写产物",
+        "对 00_facts.md 里的每条关键主张复制原命令自己跑一遍（Chrome UA curl、opc-flow.sh status、读 sitemap.xml），逐字节比对 http 码/size/耗时与 loc 数",
+        "sitemap 只按 XML 结构判类型：根为 <sitemapindex> 则计 sitemap 子项数，根为 <urlset> 才计 loc 数；与 GSC「已提交网址数」并列陈述而非相加或互证",
+        "onsite 定级：有本轮实测（含 GSC 或等价一手读数）且能落到具体 URL/页面才写 ok，只有取数摘录而无可复算命令则写 partial 或 missing",
+        "offsite 定级：必须存在含 query + URL + retrieved_at 的 offsite 证据文件；不存在就写 missing，并在 reason 里明说缺哪一类（竞品页/SERP/行业报告）",
+        "verdict 判定只看两条：站内一手 + 站外一手是否都在本轮存在，且是否能支撑具体内容级改动的排序；缺任一条即 fail，取数受阻（网络/登录）则 blocked",
+        "写 evidence_gate.json 与 supervise_log.md，后者逐条给命令原文 + 输出原文 + 命中/落空，并把需打回项写成「缺什么 + 下一步命令」"
+      ],
+      "sources": [
+        "https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview",
+        "https://www.sitemaps.org/protocol.html",
+        "https://developers.google.com/search/docs/crawling-indexing/robots/intro"
+      ],
+      "failureModes": [
+        "把调度员的 00_facts.md 摘录当作本轮一手证据直接签 pass",
+        "混用三处 sitemap 口径（探活 sitemap=70 / sitemap.xml 索引字节 / GSC 5,928）导致分母错乱",
+        "看到默认 UA 403 就判「站点不可访问」，漏掉 UA 维度与 4553B 固定回包特征",
+        "其他席位产物尚未落盘时凭空补写或代为生成 evidence/artifacts 文件（越权）",
+        "用形容词（基本正常、大体可用）代替 verdict 与理由，或不给证据路径",
+        "把 robots.txt 超时当成站点故障结论，而不标注为待定级冲突项"
+      ]
+    },
+    {
+      "name": "PageSpeed 100 与主题级性能预算",
+      "capabilities": [
+        "按 Lighthouse 四项得分卡定位扣分项（Performance/Accessibility/Best Practices/SEO）",
+        "以 LCP/CLS/TBT 指标为主线定位首屏阻塞资源与布局位移",
+        "把性能约束下沉到主题默认模板与 Token（首屏依赖、字体、图片尺寸、脚本加载）",
+        "用可复现命令与原始报告验证分数变化"
+      ],
+      "domains": [
+        "performance",
+        "theme"
+      ],
+      "procedure": [
+        "先取当前线上移动端 Lighthouse 报告，按 audit id 列出扣分项与权重，不凭经验猜",
+        "按权重排序处理：LCP 资源发现与体积 → 渲染阻塞 CSS/JS → CLS 尺寸占位 → 无障碍/SEO 单项审计",
+        "把每项修复落到主题默认主题的产出链，使自定义主题继承同一约束",
+        "改完清 FPC 与资源缓存，重跑同一 URL/同一 form factor，对比 audit id 消失与否"
+      ],
+      "sources": [
+        "https://developer.chrome.com/docs/lighthouse/performance/performance-scoring",
+        "https://web.dev/articles/optimize-lcp"
+      ],
+      "failureModes": [
+        "没有原始报告就下结论（分数波动被当回归）",
+        "只修站点主题，默认主题仍可复现同类扣分",
+        "为过审计而隐藏内容或弱化检查",
+        "忽略第三方脚本/字体对 LCP 与 TBT 的影响"
+      ]
+    },
+    {
+      "name": "OPC 多角色运营轮次：取证、证据门禁与溯源汇报",
+      "capabilities": [
+        "按 orchestrator-worker 拆一轮运营：调度方只拆解+派单+拼报告，取数与核数由独立子智能体各自完成",
+        "每份子智能体产物落盘到 run 目录并以文件引用回传，避免多跳转述丢真值",
+        "证据门禁：无站点/站外原始证据则禁止内容级改动，只登记 open 与阻塞原因",
+        "数字与主张逐条标 已验证/推断/未验证，未验证项不得计入完成度",
+        "以评估式判据核验产物：事实与来源是否对得上、引用是否指向真实原文、是否覆盖全部请求面"
+      ],
+      "domains": [
+        "ops",
+        "content",
+        "verification"
+      ],
+      "procedure": [
+        "先读上下文与角色树/工作流，确定本轮有哪些节点必须真子智能体执行",
+        "跑状态命令取待接票据与探活结果，记录命令、退出码、输出原文与取数时间",
+        "按一角色一子智能体派单，给每个角色明确 objective/输出格式/工具与来源/边界",
+        "子智能体产物落盘到 run 目录，调度方只引用路径与结论，不代替其写研报或核数",
+        "用评估式判据复核：主张↔来源、引用↔原文、覆盖度、是否有造数",
+        "无证据则把改动降级为 open/blocked 并写入状态文件，下一轮续跑同一批",
+        "收口报告只给结论、证据原文摘要、未做与阻塞，禁止用形容词替代证据"
+      ],
+      "sources": [
+        "https://www.anthropic.com/research/multi-agent-research-system",
+        "https://www.nist.gov/itl/ai-risk-management-framework"
+      ],
+      "failureModes": [
+        "调度方自己换角色口吻写研报/核数，子智能体 id 缺失或填调度方自身 id",
+        "子智能体回报「通过」即当作通过，未由调度方重跑同一条验证命令",
+        "把推断写成根因，或无数据时用估算值填空",
+        "多跳转述导致数字失真：让子智能体把大段产物塞回对话而非落盘引用",
+        "对简单查询过度派单（一次几十个子智能体）导致成本与噪声失控"
+      ]
+    },
+    {
+      "name": "只读取证型 SEO/HTTP 审计：sitemap 新鲜度、hreflang 互指、状态码分布与源站日志计数",
+      "capabilities": [
+        "用 curl 取真实响应头与状态码，按 2xx/3xx/4xx/5xx 归并分布，禁止把未探活的目标写成 verified",
+        "解析 sitemap.xml / 子图 lastmod，先确定最近发布文日期，再判断 sitemap 是否落后（lastmod 是可选字段，缺失不等于过期）",
+        "抽取 link rel=alternate hreflang 与 rel=canonical，检查自指一致性、互指完整性（A 指 B 则 B 须指回 A）与 x-default",
+        "grep 源站日志按日期+关键字计数，取首现时间行原文；计数为 0 时给出可直接复跑的命令",
+        "所有结论按 verified / inference / unverified 三分类落盘，取不到的数字写 n/a"
+      ],
+      "domains": [
+        "web-ops",
+        "log-analysis",
+        "http-probing"
+      ],
+      "procedure": [
+        "先确定比对基准：抓 sitemap 与其子图，取其中最大 lastmod；再独立找出最近发布文日期（列表页/博客索引/库），两者都落成绝对日期再比较",
+        "对每个候选 URL 用 curl -sS -o /dev/null -w '%{http_code}' 探活，记录状态码与最终 URL（重定向链要跟）",
+        "解析 HTML 里的 canonical 与 alternate hreflang：canonical 应自指或指向等价规范 URL；hreflang 目标必须可解析且互指，x-default 可选但出现时也要探活",
+        "title/description 按字符数（不是字节）与占位判定（是否与站点名逐字相同），逐条记录原文片段",
+        "日志计数一律带日期条件与关键字，先 grep -c 拿数字，再 grep -n | head -1 拿首现行原文；避免把历史累计当今日",
+        "出口前自检：每条 finding 是否都有 command + output_excerpt + at；没有的降级为 unverified 或删除；推断必须显式标注 inference"
+      ],
+      "sources": [
+        "https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap",
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status",
+        "https://developers.google.com/search/docs/specialty/international/localized-versions"
+      ],
+      "failureModes": [
+        "把 sitemap 里没有 lastmod 当成「不新鲜」，或拿构建时间代替内容发布时间",
+        "只探活 hreflang 的目标而不检查互指，把单向声明当成合格",
+        "用 localhost/内网地址探活，得到 200 就宣称公网可达",
+        "日志 grep 没带日期，把整月 503 全算到今天",
+        "把「锁堆积导致 503」这类推断直接写成根因"
+      ]
+    },
+    {
+      "name": "多 locale 站点 SEO 字段通道判定与只读盘点",
+      "capabilities": [
+        "判定 title/meta_description/h1/img_alt/internal_link 在 CMS/Weline 站内究竟由数据（后台表单、locale pack）还是主题模板渲染，并按证据分级",
+        "以「本轮重抓的现值原文 + 取数时间」为准复核上一轮待改行是否仍成立，拒绝沿用旧现值",
+        "区分「模板级 boilerplate 输出」与「内容级字段可写」两类缺陷，前者一律 blocked，不留给内容侧执行",
+        "多 locale 站点的语言/区域差异取证：同一路由不同 locale 的 title/描述/lang 是否各自成立",
+        "按改动风险 × 可验收性排序（而非无数据支撑的流量预估），并给出每行的机器可验收判据"
+      ],
+      "domains": [
+        "content-ops",
+        "readonly-audit",
+        "weline"
+      ],
+      "procedure": [
+        "1. 先读本轮 00_facts.md 与上一轮 artifacts，列出全部待复核行及其上一轮判据",
+        "2. 从服务器侧 http://127.0.0.1:9981<uri> 带 Host 头重抓目标页，记录 code/bytes/秒/取数时间，抽取 title/meta description/h1/img alt/内链原文并保存 HTML 片段到 evidence/",
+        "3. 判定通道：查 var/ 下 locale pack 与 i18n 资源文件是否包含该字面串；查后台入口路径是否存在对应表单；对同一字段做「换 locale / 换请求参数 / 换页面」对比，若字面串在所有页面固定不变即为模板硬编码",
+        "4. 三态定级：有原文 + 有通道证据=verified；只有间接证据（路径存在但未读到写入点）=inferred；读不到现值=unverified，不得进可执行表",
+        "5. 模板硬编码字段写 blocked: route_to_R_obc_pm 并写明 blocked_by 的文件/证据",
+        "6. 排序：先按「改完能否用一条命令复核」分层，再按影响面，最后给不可执行行的补数据清单"
+      ],
+      "sources": [
+        "https://developers.google.com/search/docs/appearance/title-link",
+        "https://developers.google.com/search/docs/appearance/snippet",
+        "https://www.w3.org/International/questions/qa-html-language-declarations"
+      ],
+      "failureModes": [
+        "把主题模板里写死的字符串当成后台可编辑字段，导致下游执行方改不动或改错层",
+        "沿用上一轮的现值当本轮现值，伪造证据",
+        "把页面上「看起来像数据」的输出判为数据驱动，未做换 locale/换参数对比",
+        "用流量/排名预估给排序，而实际没有 GSC/GA4 数据",
+        "对 404/503 页面仍写出「现值」"
+      ]
+    },
+    {
+      "name": "跨境独立站需求取证与覆盖缺口分析",
+      "capabilities": [
+        "用 ssh + curl/urllib 打 127.0.0.1 端口 + Host 头取生产站原文，绕开本机 fake-ip DNS",
+        "从 sitemap 全量 loc 枚举站点结构并做批量模式匹配",
+        "剥 HTML 标签后按词边界计数验证某类内容存不存在",
+        "把站内缺口映射为覆盖矩阵并区分 verified/unverified/blocked"
+      ],
+      "domains": [
+        "research",
+        "content-ops",
+        "data-evidence"
+      ],
+      "procedure": [
+        "先确认取数通道：本机 DNS 若把站点解析成 fake-ip，改走 ssh <host> 后打 127.0.0.1:<应用端口> 并带 Host 头",
+        "取 sitemap.xml 拿子图清单，逐个子图抓 <loc> 合并去重，得到全量 URL 基数",
+        "对每个候选痛点选一个可机器判定的探针（全量 loc 正则命中数、页面 HTTP 码、剥标签后词边界计数）",
+        "页面原文用剥 script/style 后的可见文本落盘，再按关键词取上下文片段",
+        "每条结论记 URL + 原文片段 + 取数时间 + 通道四个要素，缺一项降级为 unverified",
+        "区分「页面不存在」「页面在但无正文」「页面在但取不到」三种状态，后两者不能混为「没有内容」"
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/Hanfu",
+        "https://hanwear.app/guides/hanfu-fabric-and-quality-guide"
+      ],
+      "failureModes": [
+        "把本地演示站结果写成生产结果",
+        "用行业常识替代站内原文作为痛点证据",
+        "curl 超时把空响应当成页面不存在"
+      ]
+    },
+    {
+      "name": "线上样式失效的分层取证（浏览器实测 → 资源 404/编译产物 → 缓存）",
+      "capabilities": [
+        "browser-automation: 用 ego 打开页面、截图，并用 js() 在页面里读 document.styleSheets / computedStyle 判断样式是否真正生效",
+        "debugging: 按「资源请求状态 → 规则是否命中 → 计算值来源」三层二分，先取证再改代码",
+        "web-frontend-css: 判定样式错乱属于「文件 404/未加载」「规则被覆盖或无效」「产物未编译/过期」中的哪一类",
+        "把 CSS 链接清单与 HTTP 状态、Content-Length 作为机器可判定的验收证据"
+      ],
+      "domains": [
+        "browser-automation",
+        "debugging",
+        "web-frontend-css"
+      ],
+      "procedure": [
+        "1. 浏览器实测取证：截图 + 在页面内枚举 document.styleSheets，记录每个 sheet 的 href 与 cssRules 数量（跨域读不到即为 null，用 Network 层补证）。",
+        "2. 对每个外链 CSS 发 HEAD/GET，看状态码与 Content-Type/Content-Length；404 或 text/html 说明路径错或被 SPA 兜底。",
+        "3. Network 面板等价物：页内 performance.getEntriesByType('resource') 过滤 .css，得到 status?（resource timing 无 status，用 fetch 复测）与 transferSize=0 的可疑项。",
+        "4. 规则层：对目标元素取 getComputedStyle，与预期 token 值比较；不一致再看 Styles 面板等价信息（哪些声明被划掉、@media 是否命中）。",
+        "5. 产物层：确认服务端是否存在该 CSS 文件（编译产物目录 / 静态目录），比对 mtime 与部署时间，区分「没编译」与「编译了但没上传/没刷新缓存」。",
+        "6. 缓存层：带穿透参数或 no-store 头复测同一 URL，排除 CDN/页面缓存返回旧 HTML（旧 HTML 引用旧 hash 资源）。"
+      ],
+      "sources": [
+        "https://developer.chrome.com/docs/devtools/css",
+        "https://developer.chrome.com/docs/devtools/network/reference"
+      ],
+      "failureModes": [
+        "把浏览器缓存或 FPC 命中当成根因，改代码前未做无缓存复测",
+        "只看截图就断言「主题编译坏了」，未验证 CSS 文件是否真的 200 且内容非空",
+        "跨域 stylesheet 读 cssRules 抛 SecurityError，误判为「样式表为空」",
+        "只改本地不验证线上产物存在，部署后仍 404"
+      ]
+    }
+  ]
+}

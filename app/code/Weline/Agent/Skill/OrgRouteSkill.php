@@ -52,7 +52,7 @@ class OrgRouteSkill implements SkillInterface
         // BUG-147 瘦身：行为规范（何时 dispatch/escalate、完工三件套、状态流转时机）
         // 由系统提示【组织协作规则】块承载（org.route 在技能集时必注入），schema desc
         // 只保留动作语义索引——双份重复每回合每迭代白烧 wire
-        return (string)__('组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_get·deliverable_set_status·deliverable_tag 项目交付物登记查询流转打标签 / projects 按名查项目ID / tasks 检查任务工作现场 / flow_list 列项目流程 / flow_merge 合并多个流程（牵头人询问用户，超时按最优解） / flow_split 拆解流程子链独立');
+        return (string)__('组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_get·deliverable_set_status·deliverable_tag 项目交付物登记查询流转打标签 / deliverable_platform_set·deliverable_platform_list·deliverable_publish_gate·deliverable_platform_require 产物平台级发布状态登记与门禁（平台状态唯一写通道；缺平台记录不得置 published） / projects 按名查项目ID / tasks 检查任务工作现场 / flow_list 列项目流程 / flow_merge 合并多个流程（牵头人询问用户，超时按最优解） / flow_split 拆解流程子链独立');
     }
 
     public function getCategory(): string
@@ -67,7 +67,7 @@ class OrgRouteSkill implements SkillInterface
             'properties' => [
                 'action' => [
                     'type' => 'string',
-                    'enum' => ['chart', 'dispatch', 'escalate', 'report', 'deliverable_register', 'deliverable_list', 'deliverable_get', 'deliverable_set_status', 'deliverable_tag', 'projects', 'tasks', 'flow_list', 'flow_merge', 'flow_split'],
+                    'enum' => ['chart', 'dispatch', 'escalate', 'report', 'deliverable_register', 'deliverable_list', 'deliverable_get', 'deliverable_set_status', 'deliverable_tag', 'deliverable_platform_set', 'deliverable_platform_list', 'deliverable_publish_gate', 'deliverable_platform_require', 'projects', 'tasks', 'flow_list', 'flow_merge', 'flow_split'],
                     'description' => (string)__('操作类型'),
                 ],
                 'role_code' => ['type' => 'string', 'description' => (string)__('dispatch 目标角色 code（必须是你的直属下属，chart 可查）')],
@@ -98,6 +98,11 @@ class OrgRouteSkill implements SkillInterface
                 ],
                 'severity' => ['type' => 'string', 'enum' => \Weline\Agent\Service\DeliverableTagCodec::SEVERITIES, 'description' => (string)__('标签严重程度：critical 严重/high 高/medium 中/low 低/info 提示（决定标签颜色）')],
                 'tags_replace' => ['type' => 'boolean', 'description' => (string)__('deliverable_tag 可选：true=整体替换既有标签（默认合并）')],
+                'platform' => ['type' => 'string', 'description' => (string)__('deliverable_platform_set/require 的平台标识：YouTube/TikTok/Facebook/Mastodon/X/Pinterest/Instagram/Bluesky/博客…（大小写自动归一）')],
+                'platform_state' => ['type' => 'string', 'enum' => \Weline\Agent\Service\PlatformPublishService::STATES, 'description' => (string)__('deliverable_platform_set 目标状态：pending/publishing/published/submitted/failed/blocked/skipped。硬约束：published/submitted 必带 url 或 receipt_id；failed 必带 reason；blocked 必带 reason+user_step；published 是终态不可回退。这是平台状态的唯一写通道，平台标签由服务端自动派生，禁止手写终态标签')],
+                'receipt_id' => ['type' => 'string', 'description' => (string)__('平台回执 ID（无公开链接时的证据，如作品ID）')],
+                'user_step' => ['type' => 'string', 'description' => (string)__('blocked 时用户需做的一步（如「在 X App 里手动发布」）')],
+                'platforms' => ['type' => 'array', 'description' => (string)__('deliverable_platform_require：本次发布要求覆盖的平台清单（如 ["YouTube","TikTok","Instagram"]）。登记后，产物置 published 前每个平台必须落到 published/submitted，否则服务端门禁拒绝'), 'items' => ['type' => 'string']],
                 'project_id' => ['type' => 'integer', 'description' => (string)__('项目ID（可选，缺省用会话/流程绑定项目；不知道ID时先 action=projects 按名查）')],
                 'project' => ['type' => 'string', 'description' => (string)__('项目名称/项目key（可选，自动解析为 project_id——不知道数字ID时直接传名字）')],
                 'query' => ['type' => 'string', 'description' => (string)__('projects 动作：按名称/key/workdir 模糊过滤（可选，缺省列全部活跃项目）')],
@@ -170,6 +175,10 @@ class OrgRouteSkill implements SkillInterface
             'deliverable_get' => $this->actionDeliverableGet($params, $context),
             'deliverable_set_status' => $this->actionDeliverableSetStatus($params, $context),
             'deliverable_tag' => $this->actionDeliverableTag($params, $context),
+            'deliverable_platform_set' => $this->actionDeliverablePlatformSet($params, $context),
+            'deliverable_platform_list' => $this->actionDeliverablePlatformList($params, $context),
+            'deliverable_publish_gate' => $this->actionDeliverablePublishGate($params, $context),
+            'deliverable_platform_require' => $this->actionDeliverablePlatformRequire($params, $context),
             'projects' => $this->actionProjects($params),
             'tasks' => $this->actionTasks($params, $context),
             'flow_list' => $this->actionFlowList($params, $context),
@@ -770,12 +779,157 @@ class OrgRouteSkill implements SkillInterface
         ]);
     }
 
+    /* ================= deliverable 平台级发布状态（2026-12-10） ================= */
+
+    /**
+     * deliverable_platform_set：登记单个平台的发布状态（唯一写通道）。
+     * 服务端校验状态↔证据并派生展示标签；产物 publish_platforms 非空时，
+     * 置 published 必须所有平台达成（deliverable_publish_gate）。
+     */
+    private function actionDeliverablePlatformSet(array $params, SkillContext $context): SkillResult
+    {
+        $deliverableId = (int)($params['deliverable_id'] ?? 0);
+        if ($deliverableId <= 0) {
+            return SkillResult::error('deliverable_platform_set 需要 deliverable_id');
+        }
+        $platform = trim((string)($params['platform'] ?? ''));
+        if ($platform === '') {
+            return SkillResult::error('deliverable_platform_set 需要 platform（如 YouTube/Instagram/X）');
+        }
+        $state = mb_strtolower(trim((string)($params['platform_state'] ?? '')));
+        if ($state === '') {
+            return SkillResult::error('deliverable_platform_set 需要 platform_state（' . implode('/', \Weline\Agent\Service\PlatformPublishService::STATES) . '）');
+        }
+        $boundary = $this->checkDeliverableBoundary($deliverableId, $params, $context);
+        if ($boundary !== null) {
+            return $boundary;
+        }
+        try {
+            $res = ObjectManager::getInstance(\Weline\Agent\Service\PlatformPublishService::class)->setState(
+                $deliverableId,
+                $platform,
+                $state,
+                [
+                    'url' => (string)($params['url'] ?? ''),
+                    'receipt_id' => (string)($params['receipt_id'] ?? ''),
+                    'reason' => (string)($params['reason'] ?? ''),
+                    'user_step' => (string)($params['user_step'] ?? ''),
+                    'updated_by' => (string)$context->getRole()->getData(\Weline\Agent\Model\AgentRole::schema_fields_CODE),
+                ]
+            );
+        } catch (\InvalidArgumentException $e) {
+            return SkillResult::error($e->getMessage());
+        } catch (\Throwable $e) {
+            return SkillResult::error('平台状态写入失败: ' . $e->getMessage());
+        }
+        return SkillResult::success($res + [
+            'note' => '平台状态已登记，展示标签由服务端派生。全部目标平台达成（已公开/已提交审核）后才能把产物置 published',
+        ]);
+    }
+
+    /** deliverable_platform_list：列产物的平台发布矩阵 + 当前门禁判定 */
+    private function actionDeliverablePlatformList(array $params, SkillContext $context): SkillResult
+    {
+        $deliverableId = (int)($params['deliverable_id'] ?? 0);
+        if ($deliverableId <= 0) {
+            return SkillResult::error('deliverable_platform_list 需要 deliverable_id');
+        }
+        $boundary = $this->checkDeliverableBoundary($deliverableId, $params, $context);
+        if ($boundary !== null) {
+            return $boundary;
+        }
+        try {
+            $svc = ObjectManager::getInstance(\Weline\Agent\Service\PlatformPublishService::class);
+            return SkillResult::success([
+                'deliverable_id' => $deliverableId,
+                'platforms' => $svc->listFor($deliverableId),
+                'gate' => $svc->gate($deliverableId),
+            ]);
+        } catch (\Throwable $e) {
+            return SkillResult::error('平台记录查询失败: ' . $e->getMessage());
+        }
+    }
+
+    /** deliverable_publish_gate：产物发布门禁判定（pass/missing/summary） */
+    private function actionDeliverablePublishGate(array $params, SkillContext $context): SkillResult
+    {
+        $deliverableId = (int)($params['deliverable_id'] ?? 0);
+        if ($deliverableId <= 0) {
+            return SkillResult::error('deliverable_publish_gate 需要 deliverable_id');
+        }
+        $boundary = $this->checkDeliverableBoundary($deliverableId, $params, $context);
+        if ($boundary !== null) {
+            return $boundary;
+        }
+        try {
+            return SkillResult::success(
+                ObjectManager::getInstance(\Weline\Agent\Service\PlatformPublishService::class)->gate($deliverableId)
+            );
+        } catch (\Throwable $e) {
+            return SkillResult::error('门禁判定失败: ' . $e->getMessage());
+        }
+    }
+
+    /** deliverable_platform_require：登记本次发布要求覆盖的平台清单 */
+    private function actionDeliverablePlatformRequire(array $params, SkillContext $context): SkillResult
+    {
+        $deliverableId = (int)($params['deliverable_id'] ?? 0);
+        if ($deliverableId <= 0) {
+            return SkillResult::error('deliverable_platform_require 需要 deliverable_id');
+        }
+        $boundary = $this->checkDeliverableBoundary($deliverableId, $params, $context);
+        if ($boundary !== null) {
+            return $boundary;
+        }
+        $platforms = $params['platforms'] ?? [];
+        if (!is_array($platforms) || $platforms === []) {
+            $single = trim((string)($params['platform'] ?? ''));
+            $platforms = $single !== '' ? [$single] : [];
+        }
+        if ($platforms === []) {
+            return SkillResult::error('deliverable_platform_require 需要 platforms（平台名数组，如 ["YouTube","Instagram"]）');
+        }
+        try {
+            $list = ObjectManager::getInstance(\Weline\Agent\Service\PlatformPublishService::class)
+                ->requirePlatforms($deliverableId, $platforms);
+        } catch (\InvalidArgumentException $e) {
+            return SkillResult::error($e->getMessage());
+        } catch (\Throwable $e) {
+            return SkillResult::error('平台清单写入失败: ' . $e->getMessage());
+        }
+        return SkillResult::success([
+            'deliverable_id' => $deliverableId,
+            'required_platforms' => $list,
+            'note' => '已登记本次发布要求覆盖的平台；逐平台用 deliverable_platform_set 登记状态，全部达成后产物才能置 published',
+        ]);
+    }
+
+    /**
+     * 产物项目边界校验（deliverable_get 同口径）。
+     * @return SkillResult|null null=通过；否则错误结果
+     */
+    private function checkDeliverableBoundary(int $deliverableId, array $params, SkillContext $context): ?SkillResult
+    {
+        try {
+            $d = ($this->deliverables ?? new DeliverableService())->getById($deliverableId);
+        } catch (\Throwable $e) {
+            return SkillResult::error('交付物查询失败: ' . $e->getMessage());
+        }
+        if ($d === null) {
+            return SkillResult::error('交付物不存在: #' . $deliverableId);
+        }
+        $pid = $this->resolveProjectId($params, $context);
+        if ($pid > 0 && (int)$d['project_id'] !== $pid) {
+            return SkillResult::error('交付物 #' . $deliverableId . ' 归属项目 project_id=' . $d['project_id'] . '，与当前会话项目 project_id=' . $pid . ' 不一致。确需跨项目访问请在参数中显式传 project/project_id 指定归属项目');
+        }
+        return null;
+    }
+
     /**
      * 统一解析标签参数：tags（数组/JSON 字符串）+ tag + severity + tag_values。
      * @return list<array{label:string,severity:string,values:list<array{value:string,kind:string}>}>
      */
-    private function tagsFromParams(array $params): array
-    {
+    private function tagsFromParams(array $params): array    {
         $codec = \Weline\Agent\Service\DeliverableTagCodec::class;
         $tags = $codec::normalize($params['tags'] ?? null);
         $single = trim((string)($params['tag'] ?? ''));

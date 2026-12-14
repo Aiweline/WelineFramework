@@ -659,6 +659,7 @@ class Update extends AbstractConsole
      */
     private function prewarmStorefrontAfterUpdate(array $options): void
     {
+        $this->primeWorkerWarmupArtifacts();
         if (!empty($options['no-prewarm'])) {
             return;
         }
@@ -733,6 +734,31 @@ class Update extends AbstractConsole
         }
     }
 
+    /**
+     * Worker 启动产物在编译阶段算好：主题更新收尾统一 prime 并落盘/入内存，
+     * worker 启动只读产物，不再各自组装（见 WarmupResolver 三层）。
+     */
+    private function primeWorkerWarmupArtifacts(): void
+    {
+        try {
+            \Weline\Framework\Service\Warmup\WarmupTaskRegistry::discover();
+            $tasks = \Weline\Framework\Service\Warmup\WarmupTaskRegistry::all();
+            if ($tasks === []) {
+                return;
+            }
+            $resolver = \Weline\Framework\Service\Warmup\WarmupResolver::createDefault();
+            foreach ($tasks as $task) {
+                try {
+                    $resolver->prime($task);
+                    $this->printing->note(__('预热产物已生成：') . $task->name());
+                } catch (\Throwable) {
+                    // 单个任务失败不影响主题更新
+                }
+            }
+        } catch (\Throwable) {
+        }
+    }
+
     private function failOnPostSwitchErrors(array $state): void
     {
         $errors = (array)($state['post_switch_errors'] ?? []);
@@ -758,6 +784,8 @@ class Update extends AbstractConsole
             $this->printing->note(__('头部皮肤包校验通过：leaves=%{1}', [(string)($check['leaves'] ?? 0)]));
         }
         $this->printing->note(__('主题 #%{1} 无发布变更（无脏标记），未重固；需要强制重建请加 -f/--force。', [$themeId]));
+        // 无变更也要保证 worker 启动产物在位（编译阶段负责，不留给 worker）。
+        $this->primeWorkerWarmupArtifacts();
     }
 
     /**

@@ -464,8 +464,12 @@ class ContextBuilder
      * - system_prompt_override：节点/回合级系统提示词覆盖（非空时代替角色默认提示词主体）
      * - project：['key'=>..., 'name'=>...] 项目标记，注入 [PROJECT:key name]
      * - skill_codes：有效技能码列表（角色∪插件），缺省用角色自身技能
+     *
+     * public（2026-12-11）：FlowRunner 脱壳节点分支需同源构造系统提示词——
+     * 裸 prompt_override 直发 worker 会丢无人值守纪律/节点契约/治理边界，
+     * 节点模型按「在场对话」行事空转。两条执行体（服务器/脱壳）必须同一份提示词。
      */
-    private function buildSystemPrompt(AgentRole $role, array $opts = []): string
+    public function buildSystemPrompt(AgentRole $role, array $opts = []): string
     {
         $override = trim((string)($opts['system_prompt_override'] ?? ''));
         $basePrompt = $override !== ''
@@ -600,6 +604,16 @@ class ContextBuilder
             $fullPrompt .= "- 遇到无法完成的任务，如实写入交付报告并走 org.route escalate，不要停摆\n";
         }
         $fullPrompt .= "- 不要泄露敏感信息（如 API Key、密码）\n";
+        // R355/R356（2026-12-07/10 用户立法）：产物管理一律走 org.route 工具，
+        // 提示词只说明「用哪个 tool」，规则细节由工具 schema 与服务端门禁承担。
+        $fullPrompt .= "- 【发布产物·工具化·硬】产物发布与管理一律走 org.route 工具，不靠自由发挥：\n"
+            . "  ① 发布前 deliverable_platform_require 登记本次要覆盖的平台（站柜渠道全集）；\n"
+            . "  ② 每发完一个平台 deliverable_platform_set {deliverable_id, platform, platform_state, url|receipt_id|reason|user_step} 登记真实结果——published/submitted 必带公开链接或平台回执，failed 必带原因，blocked 必带原因+用户需做的一步；\n"
+            . "  ③ 收口前 deliverable_publish_gate 查门禁，pass 才允许 deliverable_set_status published；\n"
+            . "  ④ 产物标签由服务端从平台记录自动派生，禁止手写「已发布/发布失败」终态标签冒充结果；\n"
+            . "  ⑤ 回复正文与【交接背景】块内列「平台 → 链接/状态」清单。\n"
+            . "  服务端门禁：publish_platforms 非空时缺任何平台记录，置 published 必被拒绝；发布完成而平台未登记 = 任务未完成。\n";
+        $fullPrompt .= "- 【工具优先·硬】本系统提供的功能一律通过已挂载的 tool 调用（org.route / flow.run / filesystem / shell 等），禁止用 curl/wget/HTTP 客户端直调本系统的 REST 接口来绕过工具的参数校验与台账（REST 只服务前端界面）。排障时的只读探测除外。\n";
         $fullPrompt .= "- 接到任务先查项目知识库是否有同类任务的既有做法（SOP），有则直接复用并在过程中优化；\n";
         $fullPrompt .= "- 任务完成后若沉淀了可复用做法，在回复末尾输出 <!--SOP:类型键-->做法步骤<!--/SOP-->；\n";
         $fullPrompt .= "  若有值得记录的反思/教训，输出 <!--REFLECT:摘要-->要点<!--/REFLECT-->\n";
@@ -644,8 +658,7 @@ class ContextBuilder
                     . "- 你的工作产出物用 org.route action=deliverable_register 登记到项目交付物台账。\n"
                     . "- 【产物标签·硬】交付物支持标签，登记时可用 tags 传（字符串数组或 [{label,severity,values}]），已登记产物用 org.route action=deliverable_tag 补标签；标签会显示在产物列表/详情并影响后续检索。\n"
                     . "  严重程度 severity：critical=严重(红) / high=高(橙) / medium=中(黄) / low=低(蓝) / info=提示(灰)。\n"
-                    . "  标签支持数组值 values（最多 8 个，形如 {\"value\":\"https://...\",\"kind\":\"url\"} 或纯 URL 字符串）：发布节点拿到社媒公开地址后必须作为标签 values 回填（如「已发布:YouTube」values=[公开链接]），让产物页可以直接点击访问。\n"
-                    . "- 【发布产物·硬】发布/交付节点必须给产物打标签：发布成功打「已发布」；部分渠道成功打「发布部分」并列出失败渠道（severity=medium）；失败/阻塞打「发布失败」或「发布阻塞」（severity=high/critical）。每个成功渠道的公开链接必须写进对应渠道标签的 values。若产物已发布，不要重复发布，只补「已发布」标签并在回执中说明。\n"
+                    . "- 【发布产物·工具化·硬】发布/交付节点逐平台用 org.route action=deliverable_platform_set 登记结果（平台标签由服务端派生，无需手写）；收口前 deliverable_publish_gate 必须 pass 才能 deliverable_set_status published。详见系统提示【发布产物·工具化·硬】。\n"
                     . "- 【完工三件套·硬】任务完成时必须依次做完，缺一件 = 任务未完成：\n"
                     . "  ① todo.write 把任务清单全部收尾（完成/取消并注明）；\n"
                     . "  ② org.route action=deliverable_register 登记产出物（报告/用例/文档/代码说明——没有产出物就说明为什么没有），并按产物性质带 tags（如「待发布」severity=medium、「已发布」info、「发布失败」critical）；\n"

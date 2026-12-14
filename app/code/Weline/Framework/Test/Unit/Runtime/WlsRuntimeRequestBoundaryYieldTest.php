@@ -23,7 +23,9 @@ final class WlsRuntimeRequestBoundaryYieldTest extends TestCase
 
     public function testHandleKeepsContextUntilFinalizationWorkCompletes(): void
     {
-        $method = new ReflectionMethod(WlsRuntime::class, 'handle');
+        // handle() is a thin entry wrapper; the request/finalization sequence
+        // lives in handleInternal().
+        $method = new ReflectionMethod(WlsRuntime::class, 'handleInternal');
         $file = $method->getFileName();
 
         self::assertIsString($file);

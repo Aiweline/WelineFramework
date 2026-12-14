@@ -53,6 +53,22 @@ python3 ~/.agents/skills/weline-seo-verify/scripts/verify_keyword_coverage.py \
 | `NOT_PUBLISHED` | 页面 403/404/取不到 | 先发布或先用带章 URL 重取；既不算过也不算失败 |
 
 - exit code：`0` = 无 FAIL；`1` = 有 FAIL；`2` = 输入错误。CI/日报按 exit code 判。
+
+### 0.5 补充机器断言（vendored claude-seo，发布后同跑）
+
+词位断言之外，加三件确定性核验，避免「词落了但质量/事实/schema 仍坏」：
+
+```bash
+S=~/.agents/skills/weline-opc/capabilities/seo/_vendor/claude-seo/scripts
+# ① 结构化数据：页内 JSON-LD 数量/有效性（与 §2 仓内断言互补）
+python3 $S/page_checks.py --url <发布 URL> --json        # 看 facts.jsonld_blocks / jsonld_invalid
+# ② 内容质量：QRG 对齐（发现薄内容/堆词/AI 腔）
+python3 $S/content_quality.py /tmp/published.html --json
+# ③ 事实核：可验证主张 vs 引用缺口（未引用的统计/权威句会被点名）
+python3 $S/content_verify.py /tmp/published.md --json
+```
+判读：`content_quality.flags` 与 `content_verify` 的未引用主张进报告 `notes`，**不改** PASS/FAIL 主判据
+（主判据仍是 8 项词位 + §2 JSON-LD 断言）；任何一项进报告都要带证据，不许「感觉可以」。 
 - Cloudflare/WAF 站点：脚本已带浏览器 UA；仍 403 时改用 ego 打开页面取 HTML 存本地，再手工核对同样 8 项（报告里写「浏览器取证」）。
 - 需要绕 FPC 缓存时在同域 URL 后加 `w_fpc_pierce=<secret>`（取法见交付地址规则），别把章写进脚本默认值。
 

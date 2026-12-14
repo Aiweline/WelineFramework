@@ -150,10 +150,12 @@ final class WlsRuntimeInternalWarmupInputTest extends TestCase
             'WLS_WORKER_DYNAMIC_READY_GATE_DISCOVERY' => 'critical',
             'WLS_WORKER_DYNAMIC_READY_GATE_MAX_PATHS' => '3',
         ], function (): void {
-            $runtime = new WlsRuntime();
-            $paths = $this->invokePrivate($runtime, 'resolveReadyGateDynamicWarmupPaths');
+            $this->withNoCriticalWarmupProvider(function (): void {
+                $runtime = new WlsRuntime();
+                $paths = $this->invokePrivate($runtime, 'resolveReadyGateDynamicWarmupPaths');
 
-            self::assertSame(['/'], $paths);
+                self::assertSame(['/'], $paths);
+            });
         });
     }
 
@@ -180,10 +182,12 @@ final class WlsRuntimeInternalWarmupInputTest extends TestCase
             'WLS_WORKER_ID' => '2',
             'WLS_WORKER_COUNT' => '3',
         ], function (): void {
-            $runtime = new WlsRuntime();
-            $paths = $this->invokePrivate($runtime, 'resolveReadyGateDynamicWarmupPaths');
+            $this->withNoCriticalWarmupProvider(function (): void {
+                $runtime = new WlsRuntime();
+                $paths = $this->invokePrivate($runtime, 'resolveReadyGateDynamicWarmupPaths');
 
-            self::assertSame(['/'], $paths);
+                self::assertSame(['/'], $paths);
+            });
         });
     }
 
@@ -196,10 +200,12 @@ final class WlsRuntimeInternalWarmupInputTest extends TestCase
             'WLS_WORKER_ID' => '8',
             'WLS_WORKER_COUNT' => '8',
         ], function (): void {
-            $runtime = new WlsRuntime();
-            $paths = $this->invokePrivate($runtime, 'resolveReadyGateDynamicWarmupPaths');
+            $this->withNoCriticalWarmupProvider(function (): void {
+                $runtime = new WlsRuntime();
+                $paths = $this->invokePrivate($runtime, 'resolveReadyGateDynamicWarmupPaths');
 
-            self::assertSame(['/'], $paths);
+                self::assertSame(['/'], $paths);
+            });
         });
     }
 
@@ -383,6 +389,47 @@ final class WlsRuntimeInternalWarmupInputTest extends TestCase
         $reflection->setAccessible(true);
 
         return $reflection->invoke($object, ...$args);
+    }
+
+    /**
+     * The critical-path provider is site data (active languages / routes), not a
+     * framework constant: a dev checkout with a real provider would otherwise
+     * decide these assertions. Install an empty compiled provider registry so
+     * the framework fallback contract is what gets tested.
+     */
+    private function withNoCriticalWarmupProvider(callable $callback): void
+    {
+        $previous = \Weline\Framework\Manager\ObjectManager::_getInstance(
+            \Weline\Framework\Runtime\RuntimeProviderResolver::class,
+        );
+        $file = sys_get_temp_dir() . '/weline-empty-provider-' . bin2hex(random_bytes(6)) . '.php';
+        file_put_contents($file, '<?php return ' . var_export([
+            'format' => 1,
+            'order' => [],
+            'modules' => [],
+        ], true) . ';');
+        $resolver = new \Weline\Framework\Runtime\RuntimeProviderResolver(
+            new \Weline\Framework\Compilation\ServiceProviderRegistry($file),
+        );
+        \Weline\Framework\Manager\ObjectManager::setInstance(
+            \Weline\Framework\Runtime\RuntimeProviderResolver::class,
+            $resolver,
+        );
+
+        try {
+            $callback();
+        } finally {
+            \Weline\Framework\Manager\ObjectManager::removeInstance(
+                \Weline\Framework\Runtime\RuntimeProviderResolver::class,
+            );
+            if ($previous !== null) {
+                \Weline\Framework\Manager\ObjectManager::setInstance(
+                    \Weline\Framework\Runtime\RuntimeProviderResolver::class,
+                    $previous,
+                );
+            }
+            @unlink($file);
+        }
     }
 
     /**

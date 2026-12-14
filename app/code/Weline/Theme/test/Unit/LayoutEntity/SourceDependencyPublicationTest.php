@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Theme\Test\Unit\LayoutEntity;
 
 use PHPUnit\Framework\TestCase;
+use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\View\Template;
 use Weline\Theme\Api\Version\ThemeVersionIdentity;
 use Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityBatchPublisher;
@@ -27,15 +28,37 @@ final class SourceDependencyPublicationTest extends TestCase
         mkdir($this->root);
         $this->paths = new ThemeLayoutEntityPaths($this->root);
         $this->identity = new ThemeVersionIdentity(3991, 'fixture.dependencies.only', 'normal', 'frontend', 911, 'formal', 7);
+        // Artifact paths are owner-keyed under the real generated root (ownerDir does
+        // not follow an injected root), so stale bytes from earlier runs would leak
+        // into this test. Start and end from a clean owner tree.
+        $this->purgeRealOwnerTree();
     }
 
     protected function tearDown(): void
     {
+        $this->purgeRealOwnerTree();
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->root, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
             if ($file->isDir()) { rmdir($file->getPathname()); } else { unlink($file->getPathname()); }
         }
         rmdir($this->root);
         $this->fixtureTearDown();
+    }
+
+    private function purgeRealOwnerTree(): void
+    {
+        $real = new ThemeLayoutEntityPaths();
+        $dir = \rtrim($real->ownerDir($this->identity), '/\\');
+        if (!\is_dir($dir)) {
+            return;
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iterator as $entry) {
+            $entry->isDir() ? @\rmdir($entry->getPathname()) : @\unlink($entry->getPathname());
+        }
+        @\rmdir($dir);
     }
 
     public function testPageDependencyChangeAndPageRemovalReturnOldAliasesToOriginalSource(): void
@@ -53,21 +76,21 @@ final class SourceDependencyPublicationTest extends TestCase
             $other => $this->bytes('<main>OTHER</main>', ['layout_type' => 'cart', 'layout_option' => 'compact']),
             $otherDependency => $this->bytes('<b>KEEP-OTHER</b>', ['resource_type' => 'page_dependency', 'logical_path' => 'Fixture_Module::a.phtml']),
         ], ['compile' => false]);
-        self::assertSame('<b>SAVED-A</b>', $this->render(ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, 'cart'), 'Fixture_Module::a.phtml'));
+        self::assertSame('<b>SAVED-A</b>', $this->render($this->captureFresh(), 'Fixture_Module::a.phtml'));
         $publisher->publish($this->identity, [
             $page => $this->bytes('<main>B</main>', ['layout_type' => 'cart', 'layout_option' => 'default']),
             $b => $this->bytes('<b>SAVED-B</b>', ['resource_type' => 'page_dependency', 'logical_path' => 'Fixture_Module::b.phtml']),
         ], ['compile' => false]);
-        $snapshot = ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, 'cart');
+        $snapshot = $this->captureFresh();
         self::assertSame('<b>ORIGINAL</b>', $this->render($snapshot, 'Fixture_Module::a.phtml'));
         self::assertSame('<b>SAVED-B</b>', $this->render($snapshot, 'Fixture_Module::b.phtml'));
         self::assertFileDoesNotExist($a);
         $publisher->publish($this->identity, [$page => null], ['compile' => false]);
-        $missing = ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, 'cart');
+        $missing = $this->captureFresh();
         self::assertNull($missing->pagePath());
         self::assertSame('<b>ORIGINAL</b>', $this->render($missing, 'Fixture_Module::b.phtml'));
         self::assertFileDoesNotExist($b);
-        self::assertSame('<b>KEEP-OTHER</b>', $this->render(ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, 'cart', 'compact', 'product', 8), 'Fixture_Module::a.phtml'));
+        self::assertSame('<b>KEEP-OTHER</b>', $this->render($this->captureFresh('cart', 'compact', 'product', 8), 'Fixture_Module::a.phtml'));
     }
 
     public function testPartialDependencySurvivesSharedUseAndIsRemovedAfterItsLastRoot(): void
@@ -84,11 +107,19 @@ final class SourceDependencyPublicationTest extends TestCase
             $search => $this->bytes('<b>SHARED</b>', ['resource_type' => 'partial_dependency', 'partial_type' => 'search', 'partial_option' => 'shared']),
         ], ['compile' => false]);
         $publisher->publish($this->identity, [$header => $this->bytes('<header>NO-SEARCH</header>', ['resource_type' => 'partial', 'partial_type' => 'header', 'partial_option' => 'default'])], ['compile' => false]);
-        self::assertSame('<b>SHARED</b>', $this->render(ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, 'cart'), $logical));
+        self::assertSame('<b>SHARED</b>', $this->render($this->captureFresh(), $logical));
         $publisher->publish($this->identity, [$footer => null], ['compile' => false]);
-        self::assertSame('<b>ORIGINAL</b>', $this->render(ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, 'cart'), $logical));
+        self::assertSame('<b>ORIGINAL</b>', $this->render($this->captureFresh(), $logical));
         self::assertFileDoesNotExist($search);
         self::assertFileExists($header);
+    }
+
+    private function captureFresh(string $layoutType = 'cart', string $option = 'default', string $targetType = 'global', ?int $targetId = null): ThemeLayoutSourceSnapshot
+    {
+        // capture() memoises per logical request; each publication step here is a
+        // separate request and must observe the new disk state.
+        RequestContext::set(ThemeLayoutSourceSnapshot::REQUEST_CAPTURE_MEMO_KEY, null);
+        return ThemeLayoutSourceSnapshot::capture($this->paths, $this->identity, $layoutType, $option, $targetType, $targetId);
     }
 
     private function bytes(string $body, array $metadata): string

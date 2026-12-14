@@ -543,6 +543,34 @@ class AgentHealthService
             }
         } catch (\Throwable) {
         }
+        // BUG-XXX（2026-12-07 run#157 冤杀实证）：node_run 时间戳只在节点完成时写——
+        // 单节点长回合（写作/发布动辄 30-60min）期间一行不更新，收割器只看 node_run
+        // 会把正在干活的 run 当 worker 失联冤杀。runner 心跳（weline_runtime_task.
+        // heartbeat_at，秒级更新）才是「活着」的直接证据，必须计入。
+        try {
+            $taskId = trim((string)($runRow[AgentFlowRun::schema_fields_TASK_ID] ?? ''));
+            if ($taskId !== '') {
+                $rt = clone ObjectManager::getInstance(\Weline\Framework\Model\Runtime\ResumableTask::class);
+                $rows2 = $rt->reset()->clearQuery()
+                    ->where(\Weline\Framework\Model\Runtime\ResumableTask::schema_fields_TASK_ID, $taskId)
+                    ->limit(1)
+                    ->select()->fetchArray();
+                $row2 = is_array($rows2[0] ?? null) ? $rows2[0] : [];
+                $hbRaw = $row2[\Weline\Framework\Model\Runtime\ResumableTask::schema_fields_HEARTBEAT_AT] ?? 0;
+                // heartbeat_at 是 timestamp（datetime 字符串）不是 unix int——(int)cast 只得年份 2026 必小于
+                // node 时间戳，等同心跳永远无效、冤杀照旧。两种形态都兼容换算。
+                $hb = 0;
+                if (is_numeric($hbRaw) && (float)$hbRaw > 100000000) {
+                    $hb = (int)$hbRaw;
+                } elseif (is_string($hbRaw) && $hbRaw !== '') {
+                    $hb = (int)strtotime($hbRaw);
+                }
+                if ($hb > $latest) {
+                    $latest = $hb;
+                }
+            }
+        } catch (\Throwable) {
+        }
         return $latest;
     }
 

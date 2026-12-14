@@ -2327,7 +2327,12 @@ class Taglib
                                 $hook_name = trim($hook_name);
                             }
                             
-                            if (defined('DEV') && DEV) {
+                            // 自闭合元素形态与 V3 编译器契约一致：无规约也保留运行期
+                            // getHook（HookTag.php「自闭合/name 属性形态...不能静默空串」）。
+                            if (defined('DEV') && DEV
+                                && $tag_key !== 'tag-self-close'
+                                && $tag_key !== 'tag-self-close-with-attrs'
+                            ) {
                                 try {
                                     // 在开发环境下，如果 generated/hooks.php 不存在，提示需要运行 setup:upgrade
                                     $registryFile = BP . 'generated' . DIRECTORY_SEPARATOR . 'hooks.php';

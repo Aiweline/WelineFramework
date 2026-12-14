@@ -6,6 +6,7 @@ namespace Weline\Theme\Test\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Weline\Framework\Http\Request;
+use Weline\Framework\Runtime\RequestContext;
 use Weline\Theme\Service\PreviewRequestInspector;
 use Weline\Theme\Service\PreviewTokenService;
 use Weline\Theme\Service\ThemeLivePreviewPathMount;
@@ -13,6 +14,15 @@ use Weline\Theme\Service\ThemeLivePreviewPathMount;
 class PreviewRequestInspectorTest extends TestCase
 {
     private const SAMPLE_TOKEN = 'pv_' . 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Cross-test isolation: another test in the same process may leave a live-preview
+        // token in the ambient RequestContext, which would make the no-token path look
+        // mounted. This class asserts the token-less paths, so start from a clean key.
+        RequestContext::remove(ThemeLivePreviewPathMount::REQUEST_CONTEXT_TOKEN_KEY);
+    }
 
     public function testLiveRouteDoesNotAllowStoredPreviewContextWithoutToken(): void
     {

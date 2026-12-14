@@ -74,6 +74,7 @@ class SiteContactInfo
         }
 
         $email = $this->firstNonEmpty([
+            $this->scopedContactEmail($scope),
             $this->backend('contact_email'),
             $this->backend('support_email'),
             $this->env('contact_email'),
@@ -194,6 +195,42 @@ class SiteContactInfo
                 null
             );
             if (empty($resolved['found'])) {
+                return '';
+            }
+
+            return trim((string)($resolved['value'] ?? ''));
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /**
+     * 网站 scope 的 contact_email 配置优先于 backend() 全局链——后者不带 scope，
+     * 非默认站会冒穿默认站品牌邮箱（框架缺口；此前各模板各自打补丁绕过）。
+     * 仅接受恰好落在该网站 scope 的行，全局继承值不算命中。
+     */
+    private function scopedContactEmail(string $storageScope): string
+    {
+        $scope = $storageScope;
+        if ($scope === SystemConfig::SCOPE_GLOBAL) {
+            try {
+                $code = trim((string)\Weline\Framework\Runtime\RequestContext::getWelineWebsiteCode());
+            } catch (\Throwable) {
+                return '';
+            }
+            $scope = $code === '' ? '' : $code . '.default.default';
+        }
+        if ($scope === '') {
+            return '';
+        }
+        try {
+            /** @var SystemConfig $config */
+            $config = ObjectManager::getInstance(SystemConfig::class);
+            $resolved = $config->resolveConfig(
+                'contact_email', self::CONFIG_MODULE, 'backend',
+                $scope, SystemConfig::LOCALE_DEFAULT, null
+            );
+            if (empty($resolved['found']) || ($resolved['source']['scope'] ?? '') !== $scope) {
                 return '';
             }
 

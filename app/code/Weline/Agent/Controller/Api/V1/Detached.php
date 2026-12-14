@@ -30,6 +30,13 @@ class Detached extends FrontendController
     public function getManifest()
     {
         try {
+            // 渠道前缀与 FlowRunner::detachedChannelPrefix 同源：浏览器节点守护需要
+            // 与工作队列入队渠道对齐（否则 worker 认频道错位、永远 no_worker fallback）。
+            $channelPrefix = trim((string)getenv('AGENT_DETACHED_CHANNEL_PREFIX'));
+            if ($channelPrefix === '') {
+                $prefixFile = (defined('BP') ? rtrim((string)BP, '/') . '/' : '') . 'var/detached-channel-prefix';
+                $channelPrefix = is_file($prefixFile) ? trim((string)file_get_contents($prefixFile)) : '';
+            }
             $signed = ObjectManager::getInstance(DetachedAuthorityService::class)->signManifest([
                 'worker_id' => 'agent-detached',
                 'version' => (string)($this->request->getParam('version', '1')) ?: '1',
@@ -37,6 +44,7 @@ class Detached extends FrontendController
                 'expires_at' => time() + 300,
                 'protocol' => '1',
                 'capabilities' => ['model_lease', 'tool_rpc', 'checkpoint'],
+                'channel_prefix' => $channelPrefix,
             ]);
         } catch (\Throwable $e) {
             return $this->fetchJson(['success' => false, 'msg' => $e->getMessage()]);

@@ -39,7 +39,7 @@ final class StorefrontCacheKeyFreezeClockContractTest extends TestCase
     protected function tearDown(): void
     {
         StorefrontCacheKeyContextResolver::clearProcessCache();
-        ThemeRuntimeState::set(null);
+        ThemeRuntimeState::reset();
         RequestContext::cleanup();
         if (Context::hasCurrent()) {
             Context::leave();

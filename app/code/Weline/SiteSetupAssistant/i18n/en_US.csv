@@ -10,23 +10,6 @@ list,list
 已完成,Completed
 进行中,"In progress"
 待办,To-do
-收起助手,"Collapse assistant"
-"进度 %{1}/%{2} · 还差 %{3} 项","Progress %{1}/%{2} · %{3} items remaining"
-站点未完成提示,"Site incomplete notice"
-切到该站,"Switch to this site"
-场景,Scenario
-新站上线,"New site launch"
-迁站核对,"Migration check"
-深度链接,"Deep link"
-性能优化,"Performance optimization"
-去处理,Handle
-建站任务,"Site building tasks"
-去配置,"Go to settings"
-打开,Open
-面板布局原型,"Panel layout prototype"
-收起,Collapse
-查看完整进度,"View full progress"
-未完成项,"Incomplete items"
 网站服务,"Website Services"
 默认全站视图：下方胶囊提示各站未完成数，点击即可切到该站。,"Default sitewide view: chips below show incomplete counts per site; click to switch to that site."
 站点维度：仅当前站点任务；点「全站」或其它胶囊可切换。,"Site dimension: current site tasks only; click ""Sitewide"" or other chips to switch."
@@ -34,11 +17,14 @@ list,list
 搜索,Search
 搜索任务、模块、站点…,"Search tasks, modules, sites…"
 切换,Switch
+站点未完成提示,"Site incomplete notice"
 全站视图,"Sitewide view"
 切到该站查看未完成任务,"Switch to this site to view incomplete tasks"
 各站任务均已完成,"All site tasks completed"
 "当前：%{1} · 进度 %{2}/%{3} · 还差 %{4} 项（%{5}%）","Current: %{1} · progress %{2}/%{3} · %{4} remaining (%{5}%)"
 按状态筛选任务,"Filter tasks by status"
+性能优化,"Performance optimization"
+去处理,Handle
 建站任务与站点覆盖,"Site building tasks and site coverage"
 建站任务清单,"Site building task list"
 "暂无建站任务。请确认相关业务模块已通过 Extends 注册 SetupTaskProvider。","No site-builder tasks. Confirm business modules registered SetupTaskProvider via Extends."
@@ -46,4 +32,18 @@ list,list
 当前状态下没有任务。,"No tasks in current status."
 继承,Inheritance
 默认,Default
+去配置,"Go to settings"
+收起助手,"Collapse assistant"
+"进度 %{1}/%{2} · 还差 %{3} 项","Progress %{1}/%{2} · %{3} items remaining"
+切到该站,"Switch to this site"
+场景,Scenario
+新站上线,"New site launch"
+迁站核对,"Migration check"
+深度链接,"Deep link"
+建站任务,"Site building tasks"
+打开,Open
+面板布局原型,"Panel layout prototype"
+收起,Collapse
+查看完整进度,"View full progress"
+未完成项,"Incomplete items"
 "站点就绪 %{1}/%{2}（待办 %{3}）","Site ready %{1}/%{2} (todo %{3})"

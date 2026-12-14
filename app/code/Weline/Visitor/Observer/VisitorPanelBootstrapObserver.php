@@ -134,6 +134,11 @@ class VisitorPanelBootstrapObserver implements ObserverInterface
 
     private function isHtmlResponse(string $output): bool
     {
+        // WQB1 is the QueryBin wire packet: embedded HTML is payload, not a
+        // document to decorate (same guard as the Response decorators).
+        if (\strncmp($output, 'WQB1', 4) === 0) {
+            return false;
+        }
         $trimmed = \ltrim($output);
         if ($trimmed === '') {
             return false;

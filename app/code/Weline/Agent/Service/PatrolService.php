@@ -14,6 +14,7 @@ use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentTask;
 use Weline\Agent\Model\AgentTrajectory;
+use Weline\Agent\Model\AgentUsageRecord;
 use Weline\Framework\Manager\ObjectManager;
 
 /**
@@ -248,6 +249,10 @@ class PatrolService
             }
             $patrol->setData(AgentPatrol::schema_fields_NEXT_CHECK_AT, time() + self::EXPEDITE_DELAY_SECONDS);
             $patrol->setData(AgentPatrol::schema_fields_UNCHANGED_COUNT, self::UNCHANGED_THRESHOLD);
+            // 失败本身已改变状态 hash：不先对齐 last_state_hash，下一轮 check 会把它判成
+            // 「有变化」而把 unchanged 归零，翻牌当场作废（2026-12-09 run#174 实证：
+            // 19:04 终败后巡检从未深检）。对齐后下一轮必进证据扫描。
+            $patrol->setData(AgentPatrol::schema_fields_LAST_STATE_HASH, $this->flowStateHash((string)$flowId));
             $patrol->save();
         } catch (\Throwable) {
         }
@@ -501,6 +506,39 @@ class PatrolService
                 $stats['deep_gated'] = ($stats['deep_gated'] ?? 0) + 1;
                 return;
             }
+            // 失败运行先确定性续跑（2026-12-09 用户要求：巡检到失败要让失败节点再次工作）：
+            // 不等 LLM 决策；限额统一由 FlowResumeService 执行（1 次/run、2 次/流程/24h）。
+            // 续跑启动即本拍收口（下一拍 hash 变化自然归零）；被限额/并发拒绝才进 LLM 深检做诊断与上报。
+            if ($scope === 'flow') {
+                $failedRunId = 0;
+                foreach ($evidence as $ev) {
+                    if (($ev['kind'] ?? '') === 'failed_run') {
+                        $failedRunId = (int)($ev['run_id'] ?? 0);
+                        break;
+                    }
+                }
+                if ($failedRunId > 0) {
+                    // 无可用模型时不续跑也不深检（两者都要模型调用）：保留阈值等下一拍，
+                    // 模型恢复后自动接上（2026-12-10 用户口径：除非确实没有可用模型）。
+                    if (!$this->hasUsableModel()) {
+                        $patrol->setData(AgentPatrol::schema_fields_UNCHANGED_COUNT, self::UNCHANGED_THRESHOLD);
+                        $patrol->save();
+                        $stats['deep_gated_no_model'] = ($stats['deep_gated_no_model'] ?? 0) + 1;
+                        return;
+                    }
+                    try {
+                        $rr = ObjectManager::getInstance(FlowResumeService::class)->resume($failedRunId, 'patrol');
+                        if (!empty($rr['success'])) {
+                            $patrol->setData(AgentPatrol::schema_fields_UNCHANGED_COUNT, 0);
+                            $patrol->save();
+                            $stats['auto_resumed'] = ($stats['auto_resumed'] ?? 0) + 1;
+                            return;
+                        }
+                    } catch (\Throwable) {
+                        // 续跑基础设施异常 → 落到 LLM 深检诊断，不吞失败现场
+                    }
+                }
+            }
             $patrol->setData(AgentPatrol::schema_fields_UNCHANGED_COUNT, 0);
             $patrol->save();
             $this->deepPatrol($patrol, $scope, $refId, $now, $evidence);
@@ -509,6 +547,51 @@ class PatrolService
         }
 
         $patrol->save();
+    }
+
+    /**
+     * 是否存在可用模型：目录里 active text2text 模型至少一个未被熔断，
+     * 且最近 20 次调用不是全失败（熔断只覆盖可重试失败，TLS 断流等不一定入表）。
+     * 查询异常按「可用」处理（宁可用不可用的模型，也不用错误判定锁死全链）。
+     */
+    private function hasUsableModel(): bool
+    {
+        try {
+            $breaker = ObjectManager::getInstance(ModelBreakerService::class);
+            $rows = (clone ObjectManager::getInstance(\Weline\Ai\Model\AiModel::class))
+                ->reset()->clearQuery()
+                ->where('is_active', 1)
+                ->where('primary_modality', 'text2text')
+                ->limit(50)
+                ->select()->fetchArray();
+            $anyUnbroken = false;
+            foreach ((array)$rows as $r) {
+                $code = trim((string)($r['model_code'] ?? ''));
+                if ($code !== '' && !$breaker->isBroken($code)) {
+                    $anyUnbroken = true;
+                    break;
+                }
+            }
+            if (!$anyUnbroken) {
+                return false;
+            }
+            $usage = (clone ObjectManager::getInstance(AgentUsageRecord::class))
+                ->reset()->clearQuery()
+                ->order(AgentUsageRecord::schema_primary_key, 'DESC')
+                ->limit(20)
+                ->select()->fetchArray();
+            if (is_array($usage) && $usage !== []) {
+                foreach ($usage as $u) {
+                    if ((string)($u['status'] ?? '') === 'success') {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return true;
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     /**

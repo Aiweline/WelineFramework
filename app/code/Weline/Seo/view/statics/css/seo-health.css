@@ -143,7 +143,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--weline-space-2, 8px);
-    max-width: var(--seo-health-tab-max);
+    max-width: var(--seo-health-tab-max, 14rem);
     white-space: nowrap;
     text-decoration: none;
 }

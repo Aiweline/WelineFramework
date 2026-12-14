@@ -100,7 +100,9 @@ final class WidgetAssetPositionTest extends TestCase
         $link = '<link rel="stylesheet" href="/product-card.css" data-weline-widget-asset="source">';
         $marked = str_replace('<link ', '<link data-weline-product-card-css="1" ', $link);
         $html = $placer->inject('<html><head>' . $link . '</head><body><div data-testid="weline-product-card"></div>' . $marked . '</body></html>');
-        self::assertSame(1, substr_count($html, 'href="/product-card.css"'));
+        // Deferred widget CSS = preload + <noscript> fallback: one deduped pair, never 3+.
+        self::assertSame(2, substr_count($html, 'href="/product-card.css"'));
+        self::assertSame(1, substr_count($html, '<noscript>'));
         self::assertTrue(\Weline\Framework\View\Helper\HtmlCacheAdmission::storefrontProductCardCssOk($html));
         self::assertSame($html, \Weline\Framework\View\Helper\HtmlCacheAdmission::healStorefrontProductCardCss($html));
     }
@@ -131,7 +133,9 @@ final class WidgetAssetPositionTest extends TestCase
             self::assertNotFalse($scriptClose);
             self::assertFalse($scriptOpen < $layoutPos && $layoutPos < $scriptClose);
         }
-        self::assertSame(1, substr_count($html, 'href="/layout.css"'));
+        // Deferred layout pack = preload + <noscript> fallback (one pair, no double injection).
+        self::assertSame(2, substr_count($html, 'href="/layout.css"'));
+        self::assertSame(1, substr_count($html, '<noscript>'));
     }
 
     public function testLayoutPackPrefersExplicitHeadLayoutAssetsSlot(): void
@@ -155,6 +159,7 @@ final class WidgetAssetPositionTest extends TestCase
         self::assertLessThan($runtimePos, $layoutPos);
         self::assertLessThan($overlayPos, $layoutPos);
         self::assertStringNotContainsString('weline:head-layout-assets', $html);
-        self::assertSame(1, substr_count($html, 'href="/layout.css"'));
+        self::assertSame(2, substr_count($html, 'href="/layout.css"'));
+        self::assertSame(1, substr_count($html, '<noscript>'));
     }
 }

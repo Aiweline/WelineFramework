@@ -834,8 +834,8 @@ class StateManager
         // ========== 7. 维护模式缓存 ==========
         // 每个请求都应检查最新的维护状态，不依赖进程级缓存。
         
-        self::registerStaticReset(\Weline\Framework\App\Env::class, 'maintenanceCached', null);
-        self::registerStaticReset(\Weline\Framework\App\Env::class, 'maintenanceLastCheck', 0.0);
+        self::registerStaticReset(\Weline\Framework\App\Env\MaintenanceGate::class, 'cached', null);
+        self::registerStaticReset(\Weline\Framework\App\Env\MaintenanceGate::class, 'lastCheck', 0.0);
         // mergedCacheConfig 是进程级热缓存（DB 合并后的 cache 配置），
         // 每请求清空会导致重复 DB 合并与性能回退，仅在 setConfig('cache')/reload 时失效。
         

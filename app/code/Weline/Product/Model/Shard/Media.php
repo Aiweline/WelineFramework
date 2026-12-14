@@ -24,6 +24,7 @@ final class Media extends AbstractWebsiteShardModel
     public const schema_fields_COW_SOURCE_MEDIA_ID = 'cow_source_media_id';
     public const schema_fields_CAS_TOKEN = 'cas_token';
     public const schema_fields_POSITION = 'position';
+    public const schema_fields_LOCALE = 'locale';
 
     public static function entityCode(): string
     {

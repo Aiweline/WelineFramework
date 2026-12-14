@@ -41,6 +41,14 @@ final class ContextTest extends TestCase
 
         Context::enter($context);
 
+        // Cookie names are qualified by the active website jar (CookieScope:
+        // sid → sid_w12 for website 12) and the reader applies the same
+        // qualification; seed the wire name the reader will look up.
+        $qualifiedSid = \Weline\Framework\Http\CookieScope::qualifyName('sid');
+        $cookies = (array)$context->cookie();
+        $cookies[$qualifiedSid] = 'cookie-sid';
+        $context->set('input.cookie', $cookies);
+
         self::assertSame('backend', WelineEnv::get('area'));
         self::assertSame(12, WelineEnv::getWebsiteId());
         self::assertSame('bar', WelineEnv::getGet('foo'));

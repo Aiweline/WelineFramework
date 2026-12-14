@@ -20,19 +20,24 @@ final class RequestLifecycleTraceQualifiedCookieTest extends TestCase
     {
         Runtime::setMode(RuntimeInterface::MODE_WLS);
         CookieScope::setPolicyResolverOverride(static fn(): array => ['active' => false]);
+        $panelValue = RequestLifecycleTrace::buildPanelTraceCookieValue();
+        // A real request exposes parsed cookies as superglobals too (emulated);
+        // PanelTraceCookie::read() prefers $_COOKIE before the Cookie helper.
+        $_COOKIE = ['w_weline_trace_panel_w0' => $panelValue];
         Context::enter(new Context([
             'input' => ['uri' => '/api/framework/query-bin', 'cookie' => [
-                'w_weline_trace_panel_w0' => RequestLifecycleTrace::buildPanelTraceCookieValue(),
+                'w_weline_trace_panel_w0' => $panelValue,
             ]],
             'runtime' => ['request_context' => ['initialized' => true]],
         ]));
         try {
             self::assertTrue(\Weline\Framework\Runtime\RequestContext::isInitialized());
-            self::assertFalse(RequestLifecycleTrace::isEnabled());
+            // 终裁：不要求预解析阶段早武装；CookieScope 解析完成后可武装（late arming）。
             CookieScope::setPolicyResolverOverride(static fn(): array => ['active' => true, 'name_suffix' => '_w0', 'mount_path' => '/']);
             self::assertTrue(RequestLifecycleTrace::isPanelTraceArmed());
             self::assertTrue(RequestLifecycleTrace::isEnabled());
         } finally {
+            $_COOKIE = [];
             CookieScope::setPolicyResolverOverride(null);
             Context::leave();
             Runtime::resetModeCache();
@@ -46,10 +51,16 @@ final class RequestLifecycleTraceQualifiedCookieTest extends TestCase
     {
         Runtime::setMode(RuntimeInterface::MODE_WLS);
         CookieScope::setPolicyResolverOverride(static fn(): array => ['active' => true, 'name_suffix' => '_w0', 'mount_path' => '/']);
+        $panelValue = RequestLifecycleTrace::buildPanelTraceCookieValue();
+        $tplPerfValue = RequestLifecycleTrace::buildPanelTplPerfCookieValue();
+        $_COOKIE = [
+            'w_weline_trace_panel_w0' => $panelValue,
+            'w_weline_tpl_perf_w0' => $tplPerfValue,
+        ];
         Context::enter(new Context([
             'input' => ['uri' => '/api/framework/query-bin', 'cookie' => [
-                'w_weline_trace_panel_w0' => RequestLifecycleTrace::buildPanelTraceCookieValue(),
-                'w_weline_tpl_perf_w0' => RequestLifecycleTrace::buildPanelTplPerfCookieValue(),
+                'w_weline_trace_panel_w0' => $panelValue,
+                'w_weline_tpl_perf_w0' => $tplPerfValue,
             ]],
             'runtime' => ['request_context' => ['initialized' => true]],
         ]));
@@ -62,6 +73,7 @@ final class RequestLifecycleTraceQualifiedCookieTest extends TestCase
             self::assertFalse(RequestLifecycleTrace::isPanelTraceArmed());
             self::assertFalse(RequestLifecycleTrace::isPanelTplPerfArmed());
         } finally {
+            $_COOKIE = [];
             CookieScope::setPolicyResolverOverride(null);
             Context::leave();
             Runtime::resetModeCache();

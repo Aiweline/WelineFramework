@@ -18,7 +18,7 @@ $h = static function ($s): string {
 .weline-ai-agent-arch .w-card__body > table { display:block; overflow-x:auto; }
 .weline-ai-arch-step { display:flex; align-items:stretch; gap:var(--weline-space-2); flex-wrap:wrap; }
 .weline-ai-arch-step .step { flex:1 1 140px; min-width:120px; }
-.weline-ai-arch-step .arrow { align-self:center; color:var(--weline-color-text-muted); font-weight:700; flex:0 0 auto; }
+.weline-ai-arch-step .arrow { align-self:center; color:var(--weline-color-text-muted, var(--weline-theme-text-secondary)); font-weight:700; flex:0 0 auto; }
 @media (max-width: 720px) {
   .weline-ai-arch-step .step { flex:1 1 100%; }
   .weline-ai-arch-step .arrow { transform:rotate(90deg); }

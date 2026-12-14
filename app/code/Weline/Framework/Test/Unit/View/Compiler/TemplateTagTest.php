@@ -48,8 +48,24 @@ final class TemplateTagTest extends TestCase
         $template = Template::getInstance();
         $legacySource = $source;
         $legacy = (string)$template->getTaglib()->compile($template, $legacySource, 'template-tag-test.phtml');
+        $v3 = $this->compileV3($source);
 
-        self::assertSame($legacy, $this->compileV3($source));
+        // 内联形态按文档契约是 file_get_contents() 已编译子模板（TemplateTag.php:12-13），
+        // 旧链则内联重编译产物；两者不逐字节相等，改为钉住文档化行为。
+        if (\preg_match('/@template\(([^)]+)\)/', $source, $inline) === 1) {
+            $compiledChild = (string)@\file_get_contents(
+                $template->fetchTagSource(
+                    \Weline\Framework\View\Data\DataInterface::dir_type_TEMPLATE,
+                    \trim($inline[1]),
+                )
+            );
+            self::assertNotSame('', $compiledChild);
+            self::assertStringContainsString($compiledChild, $v3);
+
+            return;
+        }
+
+        self::assertSame($legacy, $v3);
     }
 
     private function compileV3(string $source): string

@@ -11,7 +11,7 @@ namespace Weline\Framework\Runtime {
     class RequestContext { public static function getId(): ?string { return null; } }
 }
 namespace Weline\Framework\Output\Cli {
-    class Printing { public function note($text): void {} public function warning($text): void {} public function success($text): void {} }
+    class Printing { public function note($text): void {} public function warning($text): void {} public function success($text): void {} public function finishProgressLine(): void {} public function progressBar(int $current, int $total, string $message = '', int $width = 28): void {} }
 }
 namespace Weline\Theme\Model {
     class ThemeScopeVersion {

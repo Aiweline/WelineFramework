@@ -395,7 +395,7 @@
 
     /* ---------- 平台发布标签（R272）：「平台名·状态」canonical ---------- */
     var PLATFORM_TAG_SEP = '·';
-    var PLATFORM_TAG_STATES = { '发布中': 1, '已发布': 1, '发布失败': 1 };
+    var PLATFORM_TAG_STATES = { '发布中': 1, '已发布': 1, '审核中': 1, '发布失败': 1 };
 
     /** 解析平台标签，命中返回 {platform, state}，否则 null */
     function parsePlatformTag(label) {

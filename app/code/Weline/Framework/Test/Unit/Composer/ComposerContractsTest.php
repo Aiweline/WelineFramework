@@ -92,6 +92,12 @@ private function assert_ComposerPathSymlink_testAppCodeTreeHasNoModuleSelfRefere
     /** @var \SplFileInfo $file */
     foreach ($iterator as $file) {
         $path = $file->getPathname();
+        // Flutter writes pub-cache symlinks into source/**/ephemeral during a
+        // local build. They point outside app/code (not self-referential) and
+        // are disposable build output, not Composer path-package authority.
+        if (\str_contains($path, DIRECTORY_SEPARATOR . 'ephemeral' . DIRECTORY_SEPARATOR)) {
+            continue;
+        }
         if (\is_link($path)) {
             $found[] = $path;
         }

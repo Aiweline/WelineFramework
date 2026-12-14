@@ -1,0 +1,116 @@
+{
+  "routes": [
+    {
+      "requirement": "为 changanhanfu.com team-ops 轮签发 evidence_gate：复核 verify-20261125.md 关键数字（ssh changanhanfu 只读串行复跑 RouterPerf p90/fpc HIT、nginx prematurely closed、child_ready p50、fpc:clear --help），判 A1–A6 内容级改动批次是否仍 hold，产出 supervise/evidence_gate.json + supervise_log.md（verdict=pass_with_hold）",
+      "steps": [
+        "读 00_facts.md + verify 产物 + evidence/runtime-*（确认 R1 已落盘）+ 上轮 supervise/evidence_gate.json 与 reports/*-team-ops.md（拿 verdict schema 与 unblock_conditions 原文）",
+        "读门禁规则：~/.cursor/plugins/local/my-opc-os/skills/my-opc-os/references/{site-optimize-evidence-gate.md,supervisor-5min.md,evidence-real-web.md} + 站级 opc/playbooks/site-daily-ops.md §6.3/§7.4",
+        "filelock lock supervise/ 两个产出路径（owner=子智能体名）",
+        "SSH 串行（间隔 sleep 2，避免并发上限≈1 断连）复跑 3-4 条关键数字：RouterPerf last400 p90 + fpc HIT 计数、nginx 滚动 1h/24h prematurely closed（awk cutoff 计数 + 站点过滤口径）、wls-startup-trace child_registered last2h + child_ready worker last100 p50/max、su -s /bin/sh weline -c 'bin/w fpc:clear --help' 复核 --url/--path",
+        "verdict 沿用上轮 schema：证据齐备但解封条件未达 → pass_with_hold（evidence_verdict=pass + execute_decision=hold）；blocked_actions 把 A1–A6 及一切内容级改动列 hold，allowed 仅只读取证+工程排障建议",
+        "recheck_conditions 写成机器可判据：每条含 criterion 原文 + 阈值 + verify 值 + supervisor 复跑值 + status",
+        "write evidence_gate.json（含 spotcheck hit/reassigned/miss + basis 引用路径）+ supervise_log.md（主张↔证据核对表：命令原文+exit code+输出原文+ISO8601）",
+        "python3 json.load 校验 + shasum -a 256（前后）+ filelock release"
+      ],
+      "pitfalls": [],
+      "files": [],
+      "tags": [
+        "seo-operations",
+        "evidence-audit",
+        "readonly-http-probing",
+        "supervisor-gate"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-11-25T07:12:11.559Z"
+    },
+    {
+      "requirement": "为 playinginchina.com team-ops 轮签发 evidence_gate：复核 R2_verify 产物、抽核关键数字（首页 title / blog sitemap loc / build_lock 计数）、判 verdict、写 supervise/evidence_gate.json 与 supervise_log.md",
+      "steps": [
+        "读 00_facts.md + verify 产物 + 上轮 supervise/evidence_gate.json（注意上轮 gate 在 supervise/ 子目录不在 dispatch 根）",
+        "读门禁规则三件套：~/.cursor/plugins/local/my-opc-os/skills/my-opc-os/references/{site-optimize-evidence-gate.md,supervisor-5min.md,evidence-real-web.md} + 站级 opc/playbooks/site-daily-ops.md §6.3/§9",
+        "抽核 3-4 条关键数字亲自复跑：curl 首页 title、curl sitemap 子图 loc 数、ssh changanhanfu 以 su -s /bin/sh weline -c 跑 grep -c build_lock 与 ps -o lstart 核 master 重启时间",
+        "verdict 沿用上轮口径 blocked（等价 schema fail）：pass 前置=insights 非空+rationale+每动作数据引用，本轮全不满足",
+        "filelock lock 两个产出路径 → write evidence_gate.json（12 blocked_actions 沿用上轮+更新变化项）+ supervise_log.md（主张↔证据核对表）→ python json.load 校验 → shasum → release"
+      ],
+      "pitfalls": [
+        "verify 报告的累计计数器（build_lock）会随时间增长——复核时数字不同属正常，判方向而非逐字相等",
+        "/faq 等未缓存页在降级窗口内 timeout，不能当『页面不存在』证据"
+      ],
+      "files": [],
+      "tags": [
+        "evidence-gate",
+        "seo-ops",
+        "opc",
+        "audit"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-11-25T06:57:53.321Z"
+    },
+    {
+      "requirement": "独立复核 changanhanfu.com team-ops 轮「内容改动解封四条件」：nginx prematurely closed 计数、RouterPerf p90 与 FPC HIT、worker 重启率与冷启动 p50、fpc:clear --url/--path，并做公网 curl 抽样探针，产出 verify-<date>.md",
+      "steps": [
+        "读 dispatch/<run>/00_facts.md 拿四条件判据与日志路径",
+        "ssh changanhanfu 串行探测：date -Is 对时 + ls 确认三份日志存在（error.log 在 var/server/nginx-linux-x86_64/logs/，php_error.log 与 wls-startup-trace.log 在 /data/weline/changanhanfu/log/）",
+        "条件1：awk 按行首 YYYY/MM/DD HH:MM:SS 与 cutoff 字符串比较，分 1h/24h 窗口计 total / prematurely closed / changanhanfu.com 过滤子集",
+        "条件2：grep RouterPerf php_error.log | tail -2000 一次取窗，内切 tail -400 算 p50(中位)/p90(ceil 0.9N)/max(total_ms)，全窗 grep -c '\"fpc\":\"HIT\"'，并出 fpc 分布",
+        "条件3：wsl-startup-trace child_registered 按 ts(UTC ISO) 过滤最近 2h 计数 ÷8 worker ÷4 个 30min；child_ready 最近 100 条 elapsed_ms 中位数；另用 client_id 配对 registered→ready 求真实冷启动时长（ready.elapsed - reg.elapsed）",
+        "条件4：su -s /bin/sh weline -c 'cd /www/wwwroot/changanhanfu.com && HOME=/home/weline ./extend/server/php/bin/php bin/w fpc:clear --help' 确认 --url/--path",
+        "公网探针：curl -A ChromeUA 分别打 /、/en_US/blog、sitemap 取的真实商品 URL、/zh_Hans_CN/blog，记 code/time/bytes 与 x-wls-fpc-status；超时项用 90s 复测区分慢与死",
+        "A1-A6 复核：按 content-change-table 的 URL 逐页 curl 落盘，grep meta_description 尾部/policy-shipping 计数/title/h1 计数对照现值",
+        "写 verify-<date>.md：判据原文|命令原文|exit code|输出原文|结论，数字标 已验证/推断/未验证"
+      ],
+      "pitfalls": [
+        "ssh changanhanfu 并行多连接会被断开（Connection closed port 22）——SSH 命令必须串行，间隔 sleep 2",
+        "error.log 是多站点共享文件（含 playinginchina.com 等），计数需同时给全量与 server: www.changanhanfu.com 过滤两口径",
+        "wls-startup-trace child_ready 的 elapsed_ms 是自实例启动的累计值，冷启动时长须用 ready.elapsed_ms - 同 client_id registered.elapsed_ms 配对相减",
+        "RouterPerf 65MB 日志 grep 全量后 tail -2000 取窗口；HIT 判据用精确串 \"fpc\":\"HIT\"",
+        "macOS 本机 date 不支持 -Is（GNU 语法），用 date '+%Y-%m-%dT%H:%M:%S%z'",
+        "商品 URL 必须从 sitemap_weline-product-product_*.xml 取真实 slug（/en_US/product/<name>-<hash>-s*-t*），禁止编造"
+      ],
+      "files": [],
+      "tags": [
+        "verify",
+        "seo-operations",
+        "evidence-audit",
+        "readonly-http-probing",
+        "changanhanfu",
+        "opc"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-11-25T06:48:49.138Z"
+    },
+    {
+      "requirement": "GSC 数据驱动的 playinginchina.com 运营体检 + 英文页中文 meta description 修复",
+      "steps": [
+        "ego_doctor → ego_run 打开 GSC 效果报告页（已登录），确认 28 天口径：46 点击 / 1.68万曝光 / CTR 0.3% / 均位 20.8",
+        "用 CDP Page.setDownloadBehavior 设下载目录，点导出→下载 CSV，得到 zip",
+        "python zipfile cp437→gbk 解包，得到 查询数/网页/国家_地区/设备/图表 五份 CSV",
+        "用 CSV 做诊断：958/1000 页 0 点击；163 个可索引目的地页 description 是中文百科摘录（3,325 曝光）；245 个 locale 重复页 3,728 曝光；309+63 个机器 ID 页 noindex 但仍带曝光",
+        "从服务器本机串行 curl 复核：英文页 lang=en-US + 中文 description（实证），产品票页 503 24s / 30s 超时（实证）",
+        "在主题 includes 里加 destinationMetaDescription / localizeDestination / isCjkDominant，本地 fpc:clear + pierce 验证",
+        "上传 includes 到生产并 chown weline:weline，fpc:clear -w playinginchina 后复核线上 description 变英文"
+      ],
+      "pitfalls": [
+        "GSC 导出 zip 内文件名是 GBK+cp437，macOS unzip 报 Illegal byte sequence；要用 python zipfile 按 cp437→gbk 重命名解出",
+        "GSC 页面每页行数选择对 DOM 无效：一次性把 1000 行都渲染在 DOM 里，直接取 table tbody tr 即可，别翻页",
+        "别用并发 curl 打生产：WLS shared_ban 会把本机 IP 封 403（x-wls-deny-reason: shared_ban），后续探测全灭；要么串行加间隔，要么从服务器本机 curl",
+        "线上主题布局是发布进库的快照（w_theme_layout_version）+ generated/theme-layout-entities 编译产物；只改 app/design 磁盘文件不会生效，theme:update -f 也不重建（无脏标记由发布动作设置）",
+        "绕过布局快照的正确办法：改 runtime require 的 includes 文件（PlayingInChinaData.php 由布局 require_once 绝对路径加载），在 findDestination 里就地纠正数据",
+        "CJK 判定要按占比不是包含：英文摘要里带中文地名（Zhenbao Island (珍宝岛)）不能被误判成中文页"
+      ],
+      "files": [
+        "app/design/Weline/playinginchina/frontend/includes/PlayingInChinaData.php",
+        "app/design/Weline/playinginchina/frontend/layouts/guide/default.phtml"
+      ],
+      "tags": [
+        "seo",
+        "gsc",
+        "content-ops",
+        "theme",
+        "weline"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-11-23T04:43:38.096Z"
+    }
+  ]
+}

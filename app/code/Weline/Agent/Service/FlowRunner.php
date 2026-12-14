@@ -63,10 +63,46 @@ final class FlowRunner
         }
     }
 
-    /** 脱壳节点执行开关（默认关）：AGENT_DETACHED_NODE=1 时节点交给客户端 worker。 */
+    /** 运行级执行模式覆盖（2026-12-11）：流程页 UI 的模式徽标随启动请求传入
+     *  「server|detached」，优先于进程环境变量——否则页面开关只是显示、不生效。
+     *  空=不覆盖，沿用 AGENT_DETACHED_NODE 语义。 */
+    private ?string $execModeOverride = null;
+
+    /** @param string|'' $mode 'server' 强制服务器执行；'detached' 强制脱壳；'' 清除覆盖 */
+    public function setExecModeOverride(string $mode): void
+    {
+        $mode = strtolower(trim($mode));
+        $this->execModeOverride = in_array($mode, ['server', 'detached'], true) ? $mode : null;
+    }
+
+    /** 脱壳节点执行开关（2026-12-11 起默认脱壳，用户指定）：显式 AGENT_DETACHED_NODE=0
+     *  关闭；=1 或 var/detached-node.enabled 文件存在时强制开启；未配置时默认开启。
+     *  默认开启是安全的：无 worker 认领时 DetachedNodeExecutor 宽限期后回退服务器执行。 */
     private function detachedNodeEnabled(): bool
     {
-        return in_array(strtolower(trim((string)getenv('AGENT_DETACHED_NODE'))), ['1', 'true', 'on', 'yes'], true);
+        // UI 传参优先：流程页「⚡脱壳 / ☁服务器」徽标必须真正决定本次运行的执行位置
+        if ($this->execModeOverride !== null) {
+            return $this->execModeOverride === 'detached';
+        }
+        $raw = strtolower(trim((string)getenv('AGENT_DETACHED_NODE')));
+        if (in_array($raw, ['0', 'false', 'off', 'no'], true)) {
+            return false;
+        }
+        // 默认脱壳（2026-12-11 用户指定）：无 worker 认领时由 DetachedNodeExecutor 宽限期后回退服务器执行。
+        return true;
+    }
+
+    /** 脱壳回合渠道前缀（默认空）：并行会话/多运行同机验收时用唯一前缀隔离回合，
+     *  避免不同运行的消费者在同一个 flow-node-* 渠道上互相认领/互相收口。
+     *  运行器可能被重启/续跑成不带环境变量的新进程，故支持 var/detached-channel-prefix 落盘。 */
+    private function detachedChannelPrefix(): string
+    {
+        $env = trim((string)getenv('AGENT_DETACHED_CHANNEL_PREFIX'));
+        if ($env !== '') {
+            return $env;
+        }
+        $file = (defined('BP') ? rtrim((string)BP, '/') . '/' : '') . 'var/detached-channel-prefix';
+        return is_file($file) ? trim((string)file_get_contents($file)) : '';
     }
 
     /**
@@ -283,26 +319,87 @@ final class FlowRunner
 
             // 脱壳节点执行（2026-12-10，默认关）：节点交给客户端 worker，
             // 服务端只等待并回写；AGENT_DETACHED_NODE=1 才启用（服务器模式行为不变）。
-            if ($this->detachedNodeEnabled()) {
+            // 节点级 pin_server=1 强制服务器路径（run211 实证：worker 回合缺 cap 续跑/
+            // 引擎级 failover/【节点阻塞】语义，叙述收尾+迭代耗尽后交付物假 done）。
+            if ($this->detachedNodeEnabled() && empty($node['pin_server'])) {
                 $exec = ObjectManager::getInstance(\Weline\Agent\Service\Detached\DetachedNodeExecutor::class);
-                $enq = $exec->enqueue($nodeRun, 'flow-node-' . $nodeKey, [
-                    'system_prompt' => (string)($node['prompt_override'] ?? ''),
+                // 工具广告面与服务器模式同源：角色技能清单 → 权限过滤（canEverUse），
+                // 否则 worker 里的模型不知道本角色能调 shell/http 等工具，节点必然空转。
+                $detachedTools = [];
+                try {
+                    $skillManager = ObjectManager::getInstance(SkillPackageManager::class);
+                    $permissionValidator = ObjectManager::getInstance(PermissionValidator::class);
+                    $detachedTools = $skillManager->getToolsForRole($role, []);
+                    $detachedTools = array_values(array_filter(
+                        $detachedTools,
+                        static fn(array $t): bool => $permissionValidator->canEverUse((string)($t['name'] ?? ''), $role)
+                    ));
+                } catch (\Throwable) {
+                    $detachedTools = [['name' => 'org.route']];
+                }
+                // 回合预算与工作区：与服务器模式同口径（节点 max_iterations、站柜/资料只读授权），
+                // 否则 worker 侧要么迭代饿死，要么读不到站柜与 @资料 空转。
+                $nodeMaxIterations = (int)($node['max_iterations'] ?? 0);
+                // 系统提示词与服务器路径同源（2026-12-11 定罪修复）：裸 prompt_override 直发 worker
+                // 会丢「无人值守·硬纪律/流程节点契约/职责边界/工具形态纪律」——模型按在场对话行事，
+                // 输出执行思路等确认、自造脚本打转（run205-n1 实证）。override 本就会顶掉角色
+                // system_prompt（节点纪律须写进节点 prompt_override 自身，不能只写角色层）。
+                $detachedSystemPrompt = (string)($node['prompt_override'] ?? '');
+                try {
+                    $detachedSystemPrompt = ObjectManager::getInstance(ContextBuilder::class)->buildSystemPrompt($role, [
+                        'system_prompt_override' => (string)($node['prompt_override'] ?? ''),
+                        'flow_node' => [
+                            'position' => $position,
+                            'total' => $totalNodes,
+                            'node_key' => $nodeKey,
+                        ],
+                        'project_id' => (int)$run->getData(AgentFlowRun::schema_fields_PROJECT_ID),
+                        'unattended' => true,
+                    ]);
+                } catch (\Throwable) {
+                }
+                $detachedContext = [
+                    'system_prompt' => $detachedSystemPrompt,
                     'messages' => [['role' => 'user', 'content' => $nodeInput]],
-                    'tools' => [['name' => 'org.route']],
-                ], ['session_id' => (int)$session->getId()]);
-                $emit('node_detached', ['node_key' => $nodeKey, 'turn_id' => $enq['turn_id']]);
-                $det = $exec->awaitAndWriteback($nodeRun, $enq['turn_id'], 900);
+                    'tools' => $detachedTools,
+                    'limits' => [
+                        'max_steps' => $nodeMaxIterations > 0 ? max(1, min(50, $nodeMaxIterations)) : 30,
+                        // 工具调用参数常含整份文件正文（spec.json/脚本），2000 会截断成非法 JSON；
+                        // 推理模型思考链先烧预算——4096 时 tool_call 段被截断成纯叙述旁白
+                        // （run209/210 双实证：节点 done 输出全是「我将做X」零执行），8192 起步。
+                        'max_tokens' => max(256, (int)($node['max_tokens'] ?? 0) ?: 8192),
+                    ],
+                ];
+                $detachedWorkspace = $this->resolveNodeWorkspace(
+                    (int)$run->getData(AgentFlowRun::schema_fields_PROJECT_ID),
+                    $session,
+                    $materialReadPaths
+                );
+                if ($detachedWorkspace !== null) {
+                    $detachedContext['workspace'] = $detachedWorkspace;
+                }
+                $enq = $exec->enqueue($nodeRun, $this->detachedChannelPrefix() . 'flow-node-' . $nodeKey, $detachedContext, ['session_id' => (int)$session->getId(), 'role_id' => (int)$role->getId()]);
+                $emit('node_detached', ['node_key' => $nodeKey, 'turn_id' => $enq['turn_id'], 'tools' => count($detachedTools)]);
+                // 节点回合上限可配：视频渲染/社媒发布是长回合，默认 30 分钟可能误杀；
+                // runner 心跳在等待期持续保活，不会因等待被判死。
+                $detachedTimeout = (int)(getenv('AGENT_DETACHED_NODE_TIMEOUT') ?: 0) ?: 7200;
+                $det = $exec->awaitAndWriteback($nodeRun, $enq['turn_id'], $detachedTimeout, is_callable($heartbeat) ? $heartbeat : null);
                 if ($det['status'] === 'done') {
                     $outputs[$nodeKey] = (string)$det['output'];
                     $emit('node_done', ['node_key' => $nodeKey, 'node_run_id' => (int)$nodeRun->getId(), 'output' => mb_substr((string)$det['output'], 0, 2000)]);
                     continue;
                 }
-                $run->setData(AgentFlowRun::schema_fields_STATUS, AgentFlowRun::STATUS_FAILED);
-                $run->setData(AgentFlowRun::schema_fields_FINISHED_TIME, time());
-                $run->save();
-                $this->expeditePatrolOnFailure($run);
-                $this->archiveRunSession($session);
-                return $run;
+                if ($det['status'] === 'no_worker') {
+                    // 宽限期内无 worker 认领：回合已作废，节点回退服务器执行（默认脱壳的安全网）。
+                    $emit('node_detached_fallback', ['node_key' => $nodeKey, 'turn_id' => $enq['turn_id']]);
+                } else {
+                    $run->setData(AgentFlowRun::schema_fields_STATUS, AgentFlowRun::STATUS_FAILED);
+                    $run->setData(AgentFlowRun::schema_fields_FINISHED_TIME, time());
+                    $run->save();
+                    $this->expeditePatrolOnFailure($run);
+                    $this->archiveRunSession($session);
+                    return $run;
+                }
             }
 
             // BUG-293（2026-12-02 R176 副发现立案）：tool_calls_json 死列接线——
@@ -391,41 +488,10 @@ final class FlowRunner
             if ($projectId > 0) {
                 $turnOpts['project_id'] = $projectId;
             }
-            // 站点柜只读授权：运营类流程节点需读站柜（playbook/config/服务器/社媒资料），
-            // 而站柜位于框架根 websites/<site>（不在项目 workdir 内），沙盒默认拒读 →
-            // run91 实测节点反复 "File not found / 路径越界" 读不到 playbook 空转。
-            // 项目 config_json.site_cabinet 指向站柜相对框架根的路径，绝对化后并入只读白名单。
-            $siteCabinetPaths = [];
-            if ($projectId > 0) {
-                try {
-                    $proj = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentProject::class))
-                        ->clearData()->load($projectId)->fetch();
-                    if ($proj->getId()) {
-                        $cfg = $proj->getConfig();
-                        $cab = trim((string)($cfg['site_cabinet'] ?? ''));
-                        if ($cab !== '') {
-                            $bp = defined('BP') ? rtrim((string)BP, '/') . '/' : '';
-                            $abs = str_starts_with($cab, '/') ? $cab : ($bp . $cab);
-                            if (is_dir($abs)) {
-                                $siteCabinetPaths[] = $abs;
-                            }
-                        }
-                    }
-                } catch (\Throwable) {
-                }
-            }
-            $readPaths = array_values(array_unique(array_merge($materialReadPaths, $siteCabinetPaths)));
-            if ($readPaths !== [] || $siteCabinetPaths !== []) {
-                try {
-                    $workspace = ObjectManager::getInstance(ProjectWorkspaceService::class)->resolve(null, $session);
-                    $workspace['allowed_read_paths'] = $readPaths;
-                    // 站柜可写：运营流程需在站柜 dispatch/ 落草稿与日报（simulate 也只写站柜，不动生产）
-                    if ($siteCabinetPaths !== []) {
-                        $workspace['allowed_write_paths'] = $siteCabinetPaths;
-                    }
-                    $turnOpts['workspace'] = $workspace;
-                } catch (\Throwable) {
-                }
+            // 站点柜只读授权 + 工作区（与脱壳分支共享同一份构造，两条执行体语义一致）。
+            $workspace = $this->resolveNodeWorkspace($projectId, $session, $materialReadPaths);
+            if ($workspace !== null) {
+                $turnOpts['workspace'] = $workspace;
             }
             // 流程运行无人值守：免工具审批，避免 requires_confirmation 技能空等超时；
             // 节点工作回合工具迭代放宽（承上启下契约下多步取证/产出常态化）
@@ -535,7 +601,7 @@ final class FlowRunner
                     // 续跑指令必须重述本节点任务与输出契约（任务身份不依赖会话考古）。
                     $contractHint = trim((string)($node['output_contract'] ?? '')) !== ''
                         ? trim((string)$node['output_contract'])
-                        : self::DEFAULT_OUTPUT_CONTRACT;
+                        : FlowLintService::DEFAULT_OUTPUT_CONTRACT;
                     $continuePrompt = "【系统指令·断点续跑】上一回合工具迭代预算已耗尽，但你的工作并未失败——"
                         . "会话历史中完整保留了你已完成的全部工作与中间产物。"
                         . "请从上回合中断处继续推进：已完成的步骤禁止重做、已写入的产物文件禁止重写覆盖"
@@ -1275,6 +1341,55 @@ final class FlowRunner
     }
 
     /**
+     * 节点工作区 + 只读授权（服务器模式与脱壳模式共用）。
+     *
+     * 站点柜只读授权：运营类流程节点需读站柜（playbook/config/服务器/社媒资料），
+     * 而站柜位于框架根 websites/<site>（不在项目 workdir 内），沙盒默认拒读 →
+     * run91 实测节点反复 "File not found / 路径越界" 读不到 playbook 空转。
+     * 项目 config_json.site_cabinet 指向站柜相对框架根的路径，绝对化后并入只读白名单。
+     *
+     * @param list<string> $materialReadPaths @资料 授权的只读路径
+     * @return array<string,mixed>|null
+     */
+    private function resolveNodeWorkspace(int $projectId, ?AgentChatSession $session, array $materialReadPaths): ?array
+    {
+        $siteCabinetPaths = [];
+        if ($projectId > 0) {
+            try {
+                $proj = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentProject::class))
+                    ->clearData()->load($projectId)->fetch();
+                if ($proj->getId()) {
+                    $cfg = $proj->getConfig();
+                    $cab = trim((string)($cfg['site_cabinet'] ?? ''));
+                    if ($cab !== '') {
+                        $bp = defined('BP') ? rtrim((string)BP, '/') . '/' : '';
+                        $abs = str_starts_with($cab, '/') ? $cab : ($bp . $cab);
+                        if (is_dir($abs)) {
+                            $siteCabinetPaths[] = $abs;
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+            }
+        }
+        $readPaths = array_values(array_unique(array_merge($materialReadPaths, $siteCabinetPaths)));
+        if ($readPaths === [] && $siteCabinetPaths === []) {
+            return null;
+        }
+        try {
+            $workspace = ObjectManager::getInstance(ProjectWorkspaceService::class)->resolve(null, $session);
+            $workspace['allowed_read_paths'] = $readPaths;
+            // 站柜可写：运营流程需在站柜 dispatch/ 落草稿与日报（simulate 也只写站柜，不动生产）
+            if ($siteCabinetPaths !== []) {
+                $workspace['allowed_write_paths'] = $siteCabinetPaths;
+            }
+            return $workspace;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * 上游交接链：当前节点的全部祖先（仅统计已有输出者）按拓扑序返回。
      * direct=直接前驱（in-edge 源）；间接祖先在节点输入中只给交接背景，
      * 控制上下文预算；祖先间资料由交接背景块承上启下串联。
@@ -1491,11 +1606,23 @@ final class FlowRunner
                 continue;
             }
             $nonEmpty++;
-            if (preg_match('/^\s*\{?\s*"(?:action|tool|name|args)"/', $ln) === 1) {
+            if (preg_match('/^\s*\{?\s*"(?:action|tool|name|args)"/', $ln) === 1
+                // run213/214/215 标本：整块 {"tool_calls":[{"name":"shell.execute",...}]}
+                // 转储——首行以 "tool_calls" 键开场，原特征正则漏捕全部放行。
+                || preg_match('/^\s*\{?\s*"tool_calls"\s*:/', $ln) === 1) {
                 $dumpLines++;
             }
         }
-        if ($nonEmpty > 0 && $dumpLines >= 2 && $dumpLines * 2 >= $nonEmpty) {
+        if ($nonEmpty > 0 && $dumpLines >= 1 && $dumpLines * 2 >= $nonEmpty) {
+            // 单行整块转储同罪（run234-n5 第四标本：{"action":"review","tool":{...}}
+            // 一行到底，非空行=转储行=1，dumpLines≥2 的门槛把它放行记了 done）。
+            // 放行闸仍在特征1——真交付物里正文行占比过半就不会触发本条。
+            return true;
+        }
+        // 块级判据（run213/215 标本）：整份输出主体是一个 {"tool_calls":[...]} JSON 块
+        //（单行或少数几行包裹的整块转储）——逐行统计要求 dumpLines≥2 对单行块失效。
+        if (preg_match('/^\s*\{?\s*"tool_calls"\s*:\s*\[/', $s) === 1
+            && preg_match('/【交接背景】/', $s) !== 1) {
             return true;
         }
         // 特征1：有任一交付物证据即放行（宁可漏判不可误杀真实交付）
@@ -1517,8 +1644,20 @@ final class FlowRunner
         $askHit = preg_match('/请(?:告诉我|提供|告知|明确)|当前未检测到具体执行指令|未检测到具体任务|需要(?:我|您|你).{0,20}(?:吗|么？)|请确认(?:是否|任务)|等待(?:您的|你的)?(?:进一步)?指令|请给出(?:具体)?(?:任务|指令)|awaiting (?:your )?(?:instructions?|task)|let me know (?:your|what)|please (?:tell me|provide|clarify)/iu', $s) === 1;
         $illusionHit = str_contains($s, '<system>')
             || preg_match('/tool results? (?:are|is) not visible|not visible in (?:the )?transcript|工具执行已完成，以下是执行结果|simulation where my calls/iu', $s) === 1;
-        if (!$askHit && !$illusionHit) {
+        // 特征2.5：未来动作叙述收尾（run234-n5 假完成新标本，2026-12-13）——
+        // 输出不含任何交付物证据（特征1 未放行），主体是「我先做X/接下来我将/
+        // Let me start by…」式行动序章：节点把开场白当成交付物收口，真实工作
+        // 零发生。收口契约（节点 prompt 明文）本就把未来动作句列为禁区——
+        // 这里把「整份输出就是未来动作叙述」纳入拒收判据；有真交付证据时特征1已放行。
+        $futureHit = preg_match('/我先|接下来我|我(?:将|会|准备|打算)|让我先|再按流程|按流程推进|开始执行|开始进行|let me (?:start|first|check|review|look)|i(?:\'ll| will) (?:start|first|now)/iu', $s) === 1;
+        if (!$askHit && !$illusionHit && !$futureHit) {
             return false;
+        }
+        // 未来动作叙述不看长度直接定罪：收口契约明文禁止未来动作句结尾——
+        // 无交付物证据的长篇序章与短篇开场白同为零执行伪完成（run234-n5 实证
+        // 26 字开场白被记 done，下游吃空气整条链空转）。
+        if ($futureHit) {
+            return true;
         }
         // 特征3：短输出直接定罪；较长输出须带元对话开场白（避免长交付物末尾一句礼貌澄清被误杀）
         if (mb_strlen($s) < 1200) {

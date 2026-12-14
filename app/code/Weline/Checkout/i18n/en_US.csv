@@ -271,6 +271,7 @@ SKU,SKU
 运费,"Shipping Fee"
 税费,Tax
 订单总额,"Total Amount"
+货到付款手续费,"Cash on delivery fee"
 我的订单,"My Orders"
 暂无订单,"No Orders"
 支付状态,"Payment Status"
@@ -365,6 +366,13 @@ SKU,SKU
 该地区暂不支持配送,"Shipping is not available for this region"
 应付合计,"Total payable"
 取消,Cancel
+立即购买,"Buy Now"
+正在前往结账...,"Proceeding to checkout..."
+结账准备失败,"Checkout preparation failed"
+China,China
+国家/地区,Country/Region
+搜索国家/地区,"Search country/region"
+自动定位,Auto-detect
 全部,All
 请输入订单号,"Please enter order number"
 搜索,Search
@@ -404,8 +412,6 @@ SKU,SKU
 定位完成，但当前未启用地址添加模块。,"Location completed"
 定位完成，已自动选择国家/省市区，请补全收货人信息并保存。,"Location applied. Country/region cascade selected. Please complete recipient details and save."
 自动定位失败，请手动选择国家并完善地址。,"Auto-detect failed. Please select a country and complete the address."
-正在前往结账...,"Proceeding to checkout..."
-结账准备失败,"Checkout preparation failed"
 立即结账,"Proceed to checkout"
 税费与运费将在结算时计算,"Taxes and shipping calculated at checkout"
 批发定金,"Wholesale deposit"
@@ -413,7 +419,6 @@ SKU,SKU
 销售税,"Sales tax"
 进口关税,"Import duty"
 进口税费,"Import tax"
-货到付款手续费,"Cash on delivery fee"
 支付方式优惠,"Payment method discount"
 本单共计,"Order total"
 应付,"Amount due"
@@ -595,10 +600,6 @@ SKU,SKU
 本地测试支付,"Local test payment"
 仅用于本地开发验证，不会产生真实扣款。,"For local development verification only; no real charge is made."
 货到付款,"Cash on delivery"
-China,China
-国家/地区,Country/Region
-搜索国家/地区,"Search country/region"
-自动定位,Auto-detect
 本次支付未完成，订单尚未付款。可返回结账重新选择支付方式。,"This payment was not completed and the order is unpaid. Return to checkout to choose another payment method."
 结算结果,"Checkout result"
 订单提交失败,"Order submission failed"
@@ -652,7 +653,6 @@ China,China
 确认收款失败，请重试,"Capture confirmation failed; please retry"
 当前支付方式不支持已选优惠方式：%{1},"The selected payment method does not support the chosen discount: %{1}"
 "预计 %{1}-%{2} 天","Estimated %{1}-%{2} days"
-立即购买,"Buy Now"
 感谢您的购买！您的订单已成功创建。,"Thank you for your purchase! Your order has been created successfully."
 收货人,consignee
 国家/地区代码,"Country code"

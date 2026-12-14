@@ -620,8 +620,10 @@ PHP);
             );
 
             // ② 退役评估被冻结闸 guarding（回潮形态：裸 real>=drain 评估复活）。
+            // 2026-12-13：准入死带自愈在 real>=drain 之外增加 admission_stall 触发，
+            // 但仍必须整体处于冻结闸之后（冻结期只 compact、不退役）。
             self::assertStringContainsString(
-                'if (!$memoryGateFrozen && $memoryRealPercent >= $memoryDrainPercentThreshold) {',
+                'if (!$memoryGateFrozen && ($memoryRealPercent >= $memoryDrainPercentThreshold || $memoryAdmissionStall)) {',
                 $source,
                 $file . ': 退役评估未经冻结闸'
             );

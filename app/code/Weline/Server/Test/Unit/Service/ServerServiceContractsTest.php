@@ -546,9 +546,16 @@ private function assert_WorkerResponseMemoryGuardAdmissionMemoryGate_testHeadroo
     self::assertArrayHasKey('admission_restart_headroom_bytes', $scalars);
     self::assertSame(3, $scalars['admission_active_fibers']);
     self::assertSame('fixed', $scalars['admission_headroom_mode']);
-    // 2026-11-11 dead-band 修复后 drain 静态带为 45MiB（契约串此前过期断言 25MiB）。
-    self::assertSame(45 * 1024 * 1024, $scalars['admission_drain_headroom_bytes']);
-    self::assertSame(10 * 1024 * 1024, $scalars['admission_restart_headroom_bytes']);
+    // 2026-12-13 小内存比例护栏：drain/restart 带随 limit 收缩
+    //（limit ≥ 512M 时仍为 45/10MiB），标量必须镜像当前生效带。
+    self::assertSame(
+        WorkerResponseMemoryGuard::memoryDrainHeadroomBytesForLimit(),
+        $scalars['admission_drain_headroom_bytes']
+    );
+    self::assertSame(
+        WorkerResponseMemoryGuard::workerRestartHeadroomBytesForLimit(),
+        $scalars['admission_restart_headroom_bytes']
+    );
     self::assertSame(
         WorkerResponseMemoryGuard::admissionHeadroomThresholdBytesForConcurrency(
             WorkerResponseMemoryGuard::admissionMemoryHeadroomThresholdBytes(),

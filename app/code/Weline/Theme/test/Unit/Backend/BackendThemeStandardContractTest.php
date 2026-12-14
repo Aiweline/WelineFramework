@@ -49,13 +49,19 @@ final class BackendThemeStandardContractTest extends TestCase
         self::assertStringContainsString('--weline-font-ui: var(--weline-font-sans);', $backendCss);
         self::assertStringContainsString('--weline-font-display: var(--weline-font-sans);', $backendCss);
 
-        // foundation :root 的前台字体栈保持不动（后台差异只在 backend 作用域）。
+        // foundation :root 的前台字体栈保持由 foundation 自己声明（后台差异只在 backend 作用域）。
         $foundation = (string)file_get_contents(self::uiSource() . '/foundation.css');
         self::assertMatchesRegularExpression(
-            '/--weline-font-sans:\s*"Noto Serif SC"/',
+            '/:root\s*\{[^}]*--weline-font-sans:/s',
             $foundation,
-            'foundation.css :root front-end font stack must not be rewritten by backend work.'
+            'foundation.css :root must keep declaring the front-end font stack.'
         );
+        self::assertMatchesRegularExpression(
+            '/:root\s*\{[^}]*--weline-font-serif:\s*(?!var\(--weline-font-sans\))[^;]+;/s',
+            $foundation,
+            'front-end :root must keep a serif stack distinct from the sans stack.'
+        );
+        self::assertStringContainsString('--weline-font-serif: var(--weline-font-sans);', $backendCss);
     }
 
     public function testBackendThemeCssHasNoBlockingImportant(): void
