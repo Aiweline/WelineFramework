@@ -543,7 +543,12 @@ CDEF,
             $poll[0]->fd = $pidfd;
             $poll[0]->events = 1; // POLLIN: pidfd becomes readable on exit.
             $poll[0]->revents = 0;
-            if ((int)$ffi->poll($poll, 1, 0) === 1) {
+            $pollOnce = static function (int $timeoutMs) use ($ffi, $poll): int {
+                $poll[0]->revents = 0;
+
+                return (int)$ffi->poll($poll, 1, $timeoutMs);
+            };
+            if ($this->waitPidfdExit($pollOnce, 0)) {
                 return $this->terminationOutcome(
                     $pid,
                     true,
@@ -559,8 +564,7 @@ CDEF,
             $nullSiginfo = $ffi->cast('void *', 0);
             $termSent = (int)$ffi->syscall(424, $pidfd, 15, $nullSiginfo, 0) === 0; // pidfd_send_signal
             $waitMs = \max(1, (int)\ceil($graceSeconds * 1000));
-            $poll[0]->revents = 0;
-            if ((int)$ffi->poll($poll, 1, $waitMs) === 1) {
+            if ($this->waitPidfdExit($pollOnce, $waitMs)) {
                 return $this->terminationOutcome(
                     $pid,
                     true,
@@ -571,17 +575,38 @@ CDEF,
             }
 
             $killSent = (int)$ffi->syscall(424, $pidfd, 9, $nullSiginfo, 0) === 0; // pidfd_send_signal
-            $poll[0]->revents = 0;
-            $releasedAfterKill = (int)$ffi->poll($poll, 1, $waitMs) === 1;
+            if ($this->waitPidfdExit($pollOnce, $waitMs)) {
+                return $this->terminationOutcome(
+                    $pid,
+                    true,
+                    $termSent || $killSent,
+                    'linux_pidfd_kill_released',
+                    self::OWNER_MISSING,
+                );
+            }
+
+            // The exit notification can race the last timeout tick (and
+            // poll(2) can be interrupted by an unrelated signal). Re-observe the
+            // same birth tuple the preflight used: a missing or reused owner
+            // releases the stale lease without ever touching a replacement.
+            $finalState = $this->observeProcessIdentity($pid, $birth, $pidNamespaceId);
+            $finalReleased = $this->releasedOwnerOutcome($pid, $finalState);
+            if ($finalReleased !== null) {
+                return $this->terminationOutcome(
+                    $pid,
+                    true,
+                    $termSent || $killSent,
+                    'linux_pidfd_exit_observed_after_poll_timeout',
+                    $finalState,
+                );
+            }
 
             return $this->terminationOutcome(
                 $pid,
-                $releasedAfterKill,
+                false,
                 $termSent || $killSent,
-                $releasedAfterKill
-                    ? 'linux_pidfd_kill_released'
-                    : 'linux_pidfd_termination_unverified',
-                $releasedAfterKill ? self::OWNER_MISSING : self::OWNER_MATCH,
+                'linux_pidfd_termination_unverified',
+                self::OWNER_MATCH,
             );
         } catch (\Throwable) {
             return $this->terminationOutcome(
@@ -598,6 +623,35 @@ CDEF,
                 // The stable handle has no further authority after return.
             }
         }
+    }
+
+    /**
+     * Wait for a pidfd poll(2) readiness within one bounded budget.
+     *
+     * poll(2) returns -1/EINTR when a signal interrupts the wait. Treating
+     * that as "process still running" misclassifies an already-exited process
+     * as an unverified termination. Retry while the budget lasts; only a
+     * readable descriptor proves exit.
+     *
+     * @param callable(int):int $pollOnce Receives the remaining timeout in ms.
+     */
+    private function waitPidfdExit(callable $pollOnce, int $timeoutMs): bool
+    {
+        $timeoutMs = \max(0, $timeoutMs);
+        $deadline = \hrtime(true) + $timeoutMs * 1_000_000;
+        do {
+            $remainingMs = (int)\max(
+                0,
+                \min($timeoutMs, (int)\ceil(($deadline - \hrtime(true)) / 1_000_000)),
+            );
+            if ($pollOnce($remainingMs) === 1) {
+                return true;
+            }
+            // -1 is EINTR (or a transient syscall failure) and 0 is an early
+            // timeout: both are retried only inside the same budget.
+        } while (\hrtime(true) < $deadline);
+
+        return false;
     }
 
     /**

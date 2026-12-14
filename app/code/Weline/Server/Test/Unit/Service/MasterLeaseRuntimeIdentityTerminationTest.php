@@ -206,4 +206,119 @@ final class MasterLeaseRuntimeIdentityTerminationTest extends TestCase
         self::assertStringNotContainsString('Processer::killByPid(', $method);
         self::assertStringNotContainsString('posix_kill(', $method);
     }
+
+    /**
+     * poll(2) on a pidfd can return -1/EINTR when an unrelated signal
+     * interrupts the wait. Treating that as "still running" reports an
+     * unverified termination for a process that already exited. The bounded
+     * wait must retry inside the same budget and only a readable descriptor
+     * may prove exit.
+     */
+    public function testPidfdPollRetriesInterruptedWaitsWithinTheSameBudget(): void
+    {
+        $runtime = new MasterLeaseRuntimeIdentity();
+        $waitPidfdExit = new \ReflectionMethod($runtime, 'waitPidfdExit');
+
+        $sequence = [-1, 0, 1];
+        $timeouts = [];
+        $result = $waitPidfdExit->invoke(
+            $runtime,
+            static function (int $timeoutMs) use (&$sequence, &$timeouts): int {
+                $timeouts[] = $timeoutMs;
+                return (int)\array_shift($sequence);
+            },
+            50,
+        );
+        self::assertTrue($result, 'An interrupted poll must be retried, not treated as a live process');
+        self::assertCount(3, $timeouts);
+        foreach ($timeouts as $timeoutMs) {
+            self::assertGreaterThanOrEqual(0, $timeoutMs);
+            self::assertLessThanOrEqual(50, $timeoutMs);
+        }
+
+        $alwaysInterrupted = $waitPidfdExit->invoke($runtime, static fn (int $timeoutMs): int => -1, 5);
+        self::assertFalse($alwaysInterrupted, 'Retries must stay bounded by the timeout budget');
+    }
+
+    /**
+     * After a pidfd wait times out the identity must be observed once more:
+     * the exit notification can race the last timeout tick. A missing or
+     * reused owner releases the stale lease; a still-matching owner stays
+     * unverified (fail closed).
+     */
+    public function testPidfdTimeoutReobservesIdentityBeforeDeclaringUnverified(): void
+    {
+        $source = (string)\file_get_contents(
+            \dirname(__DIR__, 7) . '/app/code/Weline/Server/Service/MasterLeaseRuntimeIdentity.php',
+        );
+
+        self::assertStringContainsString('linux_pidfd_exit_observed_after_poll_timeout', $source);
+        $start = (int)\strpos($source, 'private function terminateLinuxProcessIdentity(');
+        $end = (int)\strpos($source, 'private function terminateLinuxWithoutPidfd(', $start);
+        self::assertGreaterThan(0, $start);
+        self::assertGreaterThan($start, $end);
+        $method = \substr($source, $start, $end - $start);
+
+        $observePos = \strrpos($method, '$this->observeProcessIdentity(');
+        $unverifiedPos = \strpos($method, "'linux_pidfd_termination_unverified'");
+        self::assertIsInt($observePos);
+        self::assertIsInt($unverifiedPos);
+        self::assertLessThan(
+            $unverifiedPos,
+            $observePos,
+            'The unverified verdict must be preceded by a final identity observation.',
+        );
+    }
+
+    /**
+     * Real pidfd path: Linux with FFI only. Proves the stable handle can
+     * terminate a managed child and observe its exit instead of returning the
+     * unverified verdict. Skipped on Darwin/Windows and when FFI is disabled.
+     */
+    public function testLinuxPidfdTerminatesRealChildWithExitProof(): void
+    {
+        if (PHP_OS_FAMILY !== 'Linux') {
+            self::markTestSkipped('pidfd is Linux-only.');
+        }
+        if (!\extension_loaded('FFI') || !\class_exists(\FFI::class)) {
+            self::markTestSkipped('ext-ffi is unavailable.');
+        }
+        if (\in_array(
+            \strtolower(\trim((string)\ini_get('ffi.enable'))),
+            ['', '0', 'off', 'false', 'no'],
+            true,
+        )) {
+            self::markTestSkipped('ffi.enable is off.');
+        }
+
+        $process = \proc_open([PHP_BINARY, '-r', 'sleep(30);'], [], $pipes);
+        self::assertIsResource($process);
+        $status = \proc_get_status($process);
+        $pid = (int)($status['pid'] ?? 0);
+        self::assertGreaterThan(0, $pid);
+        try {
+            $runtime = new MasterLeaseRuntimeIdentity();
+            $identity = $runtime->captureProcessIdentity($pid);
+            $result = $runtime->terminateExactProcessIdentity(
+                $pid,
+                $identity['birth'],
+                $identity['pid_namespace_id'],
+                0.5,
+            );
+
+            self::assertTrue(
+                $result['released'],
+                'pidfd termination must prove exit, got: ' . $result['reason'],
+            );
+            self::assertContains($result['reason'], [
+                'linux_pidfd_term_released',
+                'linux_pidfd_kill_released',
+                'linux_pidfd_exit_observed_after_poll_timeout',
+                'linux_pidfd_already_exited',
+            ]);
+        } finally {
+            \proc_terminate($process, 9);
+            \proc_close($process);
+        }
+    }
 }

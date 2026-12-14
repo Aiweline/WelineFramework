@@ -2378,12 +2378,17 @@ class Processer
                 || $managedLaunchId === ''
                 || !\hash_equals($expectedLaunchId, $managedLaunchId)
             ) {
+                // A missing/conflicting lease may belong to a process which
+                // already exited and was reaped. Use the tri-state instead of
+                // assuming a live identity: EXITED is recoverable, while a
+                // live or unreadable PID still fails closed in validation.
+                $processState = self::probeProcessState($pid, $fresh);
                 $results[$key] = self::validateManagedProcessIdentitySnapshot(
                     $pid,
                     $expectedProcessName,
                     $expectedLaunchId,
                     $expectedPname,
-                    self::PROCESS_STATE_RUNNING,
+                    $processState,
                     ''
                 );
                 continue;

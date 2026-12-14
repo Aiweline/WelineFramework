@@ -12533,16 +12533,28 @@ class ServiceOrchestrator
             // closed instead of pairing an old sample with a reused PID.
             $managedLease = Processer::getManagedProcessLeaseRecord($pid, $expectedPname);
             if ($managedLease === []) {
-                $errors[] = "worker#{$instanceId}:managed_lease_record_missing_or_conflicting";
+                $errors[] = $this->classifyReloadWorkerLeaseCaptureFailure(
+                    $instanceId,
+                    $pid,
+                    'managed_lease_record_missing_or_conflicting'
+                );
                 continue;
             }
             $managedLaunchId = \trim((string)($managedLease['launch_id'] ?? ''));
             if ($managedLaunchId === '') {
-                $errors[] = "worker#{$instanceId}:recorded_launch_id_missing";
+                $errors[] = $this->classifyReloadWorkerLeaseCaptureFailure(
+                    $instanceId,
+                    $pid,
+                    'recorded_launch_id_missing'
+                );
                 continue;
             }
             if (!\hash_equals($launchId, $managedLaunchId)) {
-                $errors[] = "worker#{$instanceId}:identity_mismatch/recorded_launch_id_mismatch";
+                $errors[] = $this->classifyReloadWorkerLeaseCaptureFailure(
+                    $instanceId,
+                    $pid,
+                    'identity_mismatch/recorded_launch_id_mismatch'
+                );
                 continue;
             }
 
@@ -12613,6 +12625,28 @@ class ServiceOrchestrator
     }
 
     /**
+     * A lease can be absent or conflicting because the Worker already exited:
+     * its shutdown release removes the exact record while Registry still
+     * advertises the READY slot until the IPC disconnect callback runs. Only a
+     * fresh tri-state EXITED result may rewrite that failure into the bounded
+     * recovery class. A live or unreadable PID keeps the original fail-closed
+     * reason so a reused/ambiguous identity is never restarted over.
+     */
+    private function classifyReloadWorkerLeaseCaptureFailure(
+        int $instanceId,
+        int $pid,
+        string $fallbackDetail
+    ): string {
+        if ($pid > 0
+            && Processer::probeProcessState($pid, true) === Processer::PROCESS_STATE_EXITED
+        ) {
+            return "worker#{$instanceId}:" . Processer::PROCESS_STATE_EXITED . '/process_exited';
+        }
+
+        return "worker#{$instanceId}:" . $fallbackDetail;
+    }
+
+    /**
      * Only a slot already moving through autonomous recovery may delay reload
      * preflight. Identity mismatch/unknown results remain fail-closed.
      *
@@ -12630,11 +12664,15 @@ class ServiceOrchestrator
             }
             $instanceId = (int)$matches[1];
             $detail = (string)$matches[2];
-            if (\str_contains($detail, Processer::PROCESS_STATE_IDENTITY_MISMATCH)
-                || \str_starts_with($detail, Processer::PROCESS_STATE_UNKNOWN . '/')
-            ) {
+            // An unreadable live identity stays fail-closed: it cannot be
+            // distinguished from a PID-reuse or permission failure by waiting.
+            if (\str_starts_with($detail, Processer::PROCESS_STATE_UNKNOWN . '/')) {
                 return false;
             }
+            $identityMismatch = \str_contains(
+                $detail,
+                Processer::PROCESS_STATE_IDENTITY_MISMATCH
+            );
 
             // The OS can report an exited PID before the IPC disconnect event
             // has updated Registry and queued resurrection. Waiting here does
@@ -12669,6 +12707,16 @@ class ServiceOrchestrator
                     )
                 )
             );
+            if ($identityMismatch) {
+                // A mismatch during a real generation transition is a read
+                // race, not ownership evidence: the new child may not have
+                // published its title yet. Re-probing is read-only and never
+                // authorizes a signal. A steady READY slot still aborts.
+                if (!$queued && !$transitioning && !$plannedRecovery) {
+                    return false;
+                }
+                continue;
+            }
             if (!$awaitingExitClassification
                 && !$awaitingLeasePublication
                 && !$queued
