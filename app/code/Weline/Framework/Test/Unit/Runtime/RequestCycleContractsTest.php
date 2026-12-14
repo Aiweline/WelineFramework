@@ -134,18 +134,35 @@ final class RequestCycleContractsTest extends TestCase
         self::assertStringContainsString('$wasStarted', $source);
     }
 
-    public function testAutoloadFiltersClassmapByModuleRoot(): void
+    public function testComposerNeverBareIncludesAppCode(): void
     {
+        // specpartssupply.com 2026-12-14 生产定罪：DB 毒串（双反斜杠类名）经 composer
+        // addPsr4('', APP_CODE_PATH) 裸 include、路径分隔符被文件系统折叠，同一类文件被
+        // 二次加载 → Cannot redeclare 致命击穿 worker。app/code 与 generated/code 的类
+        // 只能走项目 autoloader（require_once 幂等 + 部分包含毒化自愈）。
         $source = $this->source('autoload.php');
-        self::assertStringContainsString('weline_filter_local_classmap', $source);
-        self::assertStringNotContainsString('!\\is_string($path) || !\\is_file($path)', $source);
+        self::assertStringNotContainsString("addPsr4('',", $source, '禁止 composer 空前缀 fallback 覆盖 app/code');
+        self::assertStringNotContainsString('addClassMap($localClassMap', $source, '禁止把 app classmap 并入 composer（裸 include 向量）');
+        self::assertStringContainsString('$stripAppCodeDirs', $source, 'composer psr4 必须剥除 app/code 与 generated/code 目录');
+        self::assertStringContainsString('realpath(APP_CODE_PATH)', $source);
+        // 已注册的 fallback 目录（生成器/缓存或旧版 composer.json 注入）必须事后剥除：
+        // 毒名经 fallback + 文件系统折叠同样裸 include（2026-12-14 冒烟实测定罪）。
+        self::assertStringContainsString('getFallbackDirsPsr4()', $source, '必须剥除已注册的 PSR-4 fallback 目录');
+        self::assertStringContainsString('getFallbackDirs()', $source, '必须剥除已注册的 PSR-0 fallback 目录');
+        // weline autoloader 自身入口必须拒绝非法类名（双反斜杠经 str_replace 折叠命中同文件照炸）。
+        self::assertStringContainsString('(?:\\\\[A-Za-z_\\x80-\\xff][A-Za-z0-9_\\x80-\\xff]*)*\\z', $source, 'autoloader 入口必须拒绝非法类名');
     }
 
-    public function testAutoloadTrustsStampedClassmap(): void
+    public function testProjectAutoloaderRepairsPartialIncludePoisoning(): void
     {
+        // require_once 对部分包含毒化（文件已入 included_files 而类未声明）永久空转，
+        // autoloader 必须 opcache_invalidate + 裸 require 自愈一次（深度守卫防递归），
+        // 且仅在文件确实声明目标符号时修复，避免垃圾类名触发 redeclare。
         $source = $this->source('autoload.php');
-        self::assertStringContainsString('WELINE_CLASSMAP_TRUSTED', $source);
-        self::assertStringContainsString("runtime_artifacts']['classmap.php']", $source);
+        self::assertStringContainsString('$requireWithRepair', $source);
+        self::assertStringContainsString('opcache_invalidate', $source);
+        self::assertStringContainsString('$repairing', $source, '必须有递归深度守卫');
+        self::assertStringContainsString('(?:class|interface|trait|enum)', $source, '修复前必须确认文件内声明了目标符号');
     }
 
     public function testFpcFingerprintMemoLivesOnRequestContext(): void

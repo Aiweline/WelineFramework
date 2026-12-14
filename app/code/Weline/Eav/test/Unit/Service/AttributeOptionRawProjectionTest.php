@@ -17,7 +17,7 @@ use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
 
-require_once BP . 'app/code/Weline/Eav/Test/Unit/Service/AttributeOptionProjectionReuseTest.php';
+require_once BP . 'app/code/Weline/Eav/test/Unit/Service/AttributeOptionProjectionReuseTest.php';
 
 final class AttributeOptionRawProjectionTest extends TestCase
 {

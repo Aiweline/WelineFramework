@@ -889,7 +889,12 @@ class AttributeFilterService
                 $entity->load($entityId);
                 if ($entity->getId()) {
                     $entityClass = (string) ($entity->getData('class') ?? '');
-                    if ($entityClass !== '' && class_exists($entityClass)) {
+                    // DB 存储的类名必须先通过 PHP 标识符校验再喂给 autoload：
+                    // 毒化串（如双反斜杠）在 composer 裸 include 路径折叠下会命中同一文件，
+                    // 以 Cannot redeclare 致命错误击穿 worker（2026-12-14 specpartssupply 定罪）。
+                    if ($entityClass !== ''
+                        && \preg_match('/\A[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)*\z/', $entityClass) === 1
+                        && class_exists($entityClass)) {
                         $entityModel = $this->freshModel($entityClass);
                         if ($entityModel instanceof \Weline\Eav\EavModel) {
                             $attribute->current_setEntity($entityModel);

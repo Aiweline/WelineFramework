@@ -15,7 +15,9 @@ use Weline\Framework\Context;
 use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
-require_once BP . 'app/code/Weline/Eav/Test/Unit/Service/AttributeMetadataCatalogCacheTest.php';
+// 物理目录是小写 test/：macOS 大小写不敏感 FS 上 require_once 按写入拼写注册、
+// 跨大小写不去重，capital Test/ 拼写会二次包含同一文件 → Cannot redeclare（2026-12-14 定罪）
+require_once BP . 'app/code/Weline/Eav/test/Unit/Service/AttributeMetadataCatalogCacheTest.php';
 
 final class AttributeOptionProjectionReuseTest extends TestCase
 {

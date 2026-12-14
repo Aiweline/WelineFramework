@@ -38,10 +38,70 @@ $welineProjectAutoloader = static function ($class) {
     static $loadedFiles = [];
     static $classMap = null;
     static $classMapLoaded = false;
+    static $repairing = [];
 
-    if (\class_exists($class, false) || \interface_exists($class, false) || \trait_exists($class, false)) {
+    $symbolExists = static function (string $symbol): bool {
+        return \class_exists($symbol, false) || \interface_exists($symbol, false) || \trait_exists($symbol, false);
+    };
+
+    if ($symbolExists($class)) {
         return true;
     }
+
+    // 非法类名（双反斜杠、首尾反斜杠等）不做任何文件包含：str_replace('\\', DS)
+    // 会把 "Weline\\Product\\X"（字面双反斜杠）折叠成与合法名相同的文件路径，
+    // 命中同一文件而类名不匹配，若以裸 require 重复执行即 Cannot redeclare
+    // （2026-12-14 specpartssupply 生产定罪）。合法 PHP 类名不含空段。
+    if (\preg_match('/\A[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)*\z/', $class) !== 1) {
+        return false;
+    }
+
+    // require_once 返回但符号未注册 = 部分包含毒化（此前 include 中途炸过，
+    // 文件已入 included_files 而类未声明，require_once 永久空转）。
+    // 自愈：失效 opcache 条目后裸 require 一次强制重新执行。
+    // 仅对声明文件无写副作用的类声明文件安全；深度守卫防递归。
+    $requireWithRepair = static function (string $path) use (&$requireWithRepair, $symbolExists, &$repairing, $class): bool {
+        if (isset($repairing[$class])) {
+            return false;
+        }
+        // 文件已在 included_files 而符号未注册 = 部分包含毒化（此前 include 中途炸过，
+        // require_once 对它会永久空转）。新鲜 Error（本次加载才炸）必须原样抛出，
+        // 否则真因被吞成 class-not-found 误诊。
+        $poisoned = \in_array($path, \get_included_files(), true);
+        $freshError = null;
+        try {
+            require_once $path;
+        } catch (\Error $error) {
+            $freshError = $error;
+        }
+        if ($symbolExists($class)) {
+            return true;
+        }
+        if ($freshError !== null && !$poisoned) {
+            throw $freshError;
+        }
+        // 文件根本没有声明该符号（垃圾名/错文件）：修复无意义，避免裸 require 触发 redeclare。
+        $source = @\file_get_contents($path);
+        $shortName = \strrpos($class, '\\') === false ? $class : \substr($class, (int)\strrpos($class, '\\') + 1);
+        if (!\is_string($source)
+            || \preg_match('/\b(?:class|interface|trait|enum)\s+' . \preg_quote($shortName, '/') . '\b/', $source) !== 1) {
+            return false;
+        }
+        $repairing[$class] = true;
+        try {
+            if (\function_exists('opcache_invalidate')) {
+                @\opcache_invalidate($path, true);
+            }
+            try {
+                require $path;
+            } catch (\Error) {
+            }
+        } finally {
+            unset($repairing[$class]);
+        }
+
+        return $symbolExists($class);
+    };
 
     if (!$classMapLoaded) {
         $classMapLoaded = true;
@@ -56,67 +116,37 @@ $welineProjectAutoloader = static function ($class) {
 
     if ($classMap !== null && isset($classMap[$class])) {
         $cachedPath = $classMap[$class];
-        if (!isset($loadedFiles[$cachedPath]) && \is_file($cachedPath)) {
+        if (\is_file($cachedPath)) {
             $loadedFiles[$cachedPath] = true;
-            require_once $cachedPath;
-            return true;
+            if ($requireWithRepair($cachedPath)) {
+                return true;
+            }
         }
     }
 
     $relativePath = \str_replace('\\', \DIRECTORY_SEPARATOR, $class) . '.php';
 
     $generatedPath = BP . 'generated' . \DIRECTORY_SEPARATOR . 'code' . \DIRECTORY_SEPARATOR . $relativePath;
-    if (!isset($loadedFiles[$generatedPath]) && \is_file($generatedPath)) {
+    if (\is_file($generatedPath)) {
         $loadedFiles[$generatedPath] = true;
-        require_once $generatedPath;
-        if (\class_exists($class, false) || \interface_exists($class, false) || \trait_exists($class, false)) {
+        if ($requireWithRepair($generatedPath)) {
             return true;
         }
     }
 
     $fullPath = APP_CODE_PATH . $relativePath;
-    if (isset($loadedFiles[$fullPath])) {
-        return true;
-    }
     if (\is_file($fullPath)) {
         $loadedFiles[$fullPath] = true;
-        require_once $fullPath;
-        return true;
+        if ($requireWithRepair($fullPath)) {
+            return true;
+        }
     }
 
-    return false;
+    // 到达这里仍返回 true 仅当符号已注册（例如 classmap 指向旧生成文件、
+    // 而 require 过程通过依赖链顺带注册了目标类）。
+    return $symbolExists($class);
 };
 \spl_autoload_register($welineProjectAutoloader, true, true);
-
-if (!function_exists('weline_filter_local_classmap')) {
-    /**
-     * @param array<string, mixed> $m
-     * @return array<string, mixed>
-     */
-    function weline_filter_local_classmap(array $m, string $basePath): array
-    {
-        $rootCache = [];
-        foreach ($m as $key => $path) {
-            if (!is_string($path)) {
-                unset($m[$key]);
-                continue;
-            }
-            $relative = str_starts_with($path, $basePath) ? substr($path, strlen($basePath)) : '';
-            $segments = $relative === '' ? [] : explode(DS, $relative);
-            $ownerRoot = count($segments) >= 4
-                ? $basePath . implode(DS, array_slice($segments, 0, 4))
-                : dirname($path);
-            if (!array_key_exists($ownerRoot, $rootCache)) {
-                $rootCache[$ownerRoot] = is_dir($ownerRoot);
-            }
-            if (!$rootCache[$ownerRoot]) {
-                unset($m[$key]);
-            }
-        }
-
-        return $m;
-    }
-}
 
 $autoloader = VENDOR_PATH . 'autoload.php';
 if (\is_file($autoloader)) {
@@ -125,62 +155,57 @@ if (\is_file($autoloader)) {
     \spl_autoload_unregister($welineProjectAutoloader);
     \spl_autoload_register($welineProjectAutoloader, true, true);
 
+    // app/code 与 generated/code 的类只能由上方项目 autoloader 加载（require_once 幂等 +
+    // 部分包含毒化自愈）。Composer 的 includeFile() 是裸 include：一旦 DB/输入侧传入
+    // 非法类名（如双反斜杠）而路径分隔符被文件系统折叠命中同一文件，就会以
+    // "Cannot redeclare" 致命错误击穿整个 worker 请求。这里从 composer 的 PSR-4 映射中
+    // 剥除一切指向 app/code 或 generated/code 的目录（vendor/weline/* 本来就是它们的
+    // symlink），纯 vendor 包不受影响。
+    $stripAppCodeDirs = static function (array $paths): array {
+        $appRoot = \rtrim((string)\realpath(APP_CODE_PATH), \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR;
+        $generatedRoot = \rtrim((string)\realpath(BP . 'generated' . \DIRECTORY_SEPARATOR . 'code' . \DIRECTORY_SEPARATOR) ?: BP . 'generated' . \DIRECTORY_SEPARATOR . 'code', \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR;
+        return \array_values(\array_filter($paths, static function ($path) use ($appRoot, $generatedRoot) {
+            if (!\is_string($path) || $path === '') {
+                return false;
+            }
+            $real = \realpath($path) ?: $path;
+            $norm = \rtrim($real, \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR;
+            if ($norm === $appRoot || $norm === $generatedRoot) {
+                return false;
+            }
+            return !\str_starts_with($norm, $appRoot) && !\str_starts_with($norm, $generatedRoot);
+        }));
+    };
+
     $psr4CacheFile = BP . 'generated' . \DIRECTORY_SEPARATOR . 'psr4_map.php';
     if (\is_file($psr4CacheFile)) {
         $cachedPsr4 = @include $psr4CacheFile;
         if (\is_array($cachedPsr4) && $cachedPsr4 !== []) {
-        foreach ($cachedPsr4 as $prefix => $paths) {
-            $composerLoader->setPsr4($prefix, $paths);
-        }
-        }
-    } else {
-    $psr4Map = $composerLoader->getPrefixesPsr4();
-    foreach ($psr4Map as $prefix => $paths) {
-        $rel = \str_replace('\\', \DIRECTORY_SEPARATOR, \trim($prefix, '\\'));
-        $appCodePath = APP_CODE_PATH . $rel . \DIRECTORY_SEPARATOR;
-        if (\is_dir($appCodePath)) {
-            $paths = \array_filter($paths, function ($path) use ($appCodePath) {
-                $norm = \rtrim($path, \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR;
-                return $norm !== $appCodePath;
-            });
-            \array_unshift($paths, $appCodePath);
-            $composerLoader->setPsr4($prefix, \array_values($paths));
-        }
-    }
-}
-
-    $localClassMapFile = BP . 'generated' . \DIRECTORY_SEPARATOR . 'classmap.php';
-    if (\is_file($localClassMapFile) && \method_exists($composerLoader, 'addClassMap')) {
-        $localClassMap = @include $localClassMapFile;
-        if (\is_array($localClassMap) && $localClassMap !== []) {
-            // 发布戳已覆盖 classmap.php 时直接信任：构建期已做过失效条目治理，
-            // 请求期不再逐条 stat（4–5ms）。DEV/未编译时仍走模块根过滤。
-            $welineTrustClassMap = false;
-            $welineReleaseFile = BP . 'generated' . \DIRECTORY_SEPARATOR . 'framework' . \DIRECTORY_SEPARATOR . 'release.php';
-            if (\is_file($welineReleaseFile)) {
-                $welineRelease = @include $welineReleaseFile;
-                $welineTrustClassMap = \is_array($welineRelease)
-                    && \preg_match('/^[a-f0-9]{64}$/D', (string)($welineRelease['runtime_artifacts']['classmap.php'] ?? '')) === 1;
+            foreach ($cachedPsr4 as $prefix => $paths) {
+                $composerLoader->setPsr4($prefix, $stripAppCodeDirs((array)$paths));
             }
-            if ($welineTrustClassMap) {
-                // 与本文件顶部常量同范式：autoload.php 可能被多个入口各自 require
-                // （bin/w 先加载预检脚本，再由 bootstrap.php 加载），先判再 define。
-                if (!\defined('WELINE_CLASSMAP_TRUSTED')) {
-                    \define('WELINE_CLASSMAP_TRUSTED', true);
-                }
-            } else {
-                $localClassMap = \weline_filter_local_classmap($localClassMap, BP);
-            }
-            unset($welineRelease, $welineReleaseFile, $welineTrustClassMap);
-
-            $composerLoader->addClassMap($localClassMap);
         }
     }
 
-    if (\method_exists($composerLoader, 'addPsr4')) {
-        $composerLoader->addPsr4('', [
-            APP_CODE_PATH,
-            BP . 'generated' . \DIRECTORY_SEPARATOR . 'code' . \DIRECTORY_SEPARATOR,
-        ], true);
+    // composer 自带的 PSR-4 映射（含 vendor/weline/* symlink）同样剥除 app 目录。
+    foreach ($composerLoader->getPrefixesPsr4() as $prefix => $paths) {
+        $stripped = $stripAppCodeDirs((array)$paths);
+        if ($stripped !== \array_values((array)$paths)) {
+            $composerLoader->setPsr4($prefix, $stripped);
+        }
+    }
+
+    // 空前缀 fallback 目录同理：specpartssupply 2026-12-14 生产定罪——
+    // fallback 指向 app/code 时，非法类名（双反斜杠）经 strtr 折叠命中同一文件，
+    // composer includeFile() 裸 include 第二遍 → Cannot redeclare 击穿 worker。
+    $fallback4 = $composerLoader->getFallbackDirsPsr4();
+    $strippedFallback4 = $stripAppCodeDirs($fallback4);
+    if ($strippedFallback4 !== \array_values($fallback4)) {
+        $composerLoader->setPsr4('', $strippedFallback4);
+    }
+    $fallback0 = $composerLoader->getFallbackDirs();
+    $strippedFallback0 = $stripAppCodeDirs($fallback0);
+    if ($strippedFallback0 !== \array_values($fallback0)) {
+        $composerLoader->set('', $strippedFallback0);
     }
 }
