@@ -2407,14 +2407,21 @@ class Processer
             }
             $pid = (int)$request['pid'];
             $liveIdentity = \trim((string)($snapshots[$pid] ?? ''));
+            // The command-line snapshot alone cannot distinguish a reaped PID
+            // from an unreadable one: both yield ''. Probe the tri-state first
+            // so a dead leased process is classified exited (bounded reload
+            // recovery) instead of unknown (fail-closed abort). A process that
+            // exists but whose identity cannot be read stays unknown.
+            $processState = self::probeProcessState($pid, $fresh);
+            if ($processState !== self::PROCESS_STATE_EXITED && $liveIdentity !== '') {
+                $processState = self::PROCESS_STATE_RUNNING;
+            }
             $results[$key] = self::validateManagedProcessIdentitySnapshot(
                 $pid,
                 (string)$request['expected_process_name'],
                 (string)$request['expected_launch_id'],
                 (string)$request['expected_pname'],
-                $liveIdentity !== ''
-                    ? self::PROCESS_STATE_RUNNING
-                    : self::PROCESS_STATE_UNKNOWN,
+                $processState,
                 $liveIdentity
             );
             if ($liveIdentity === ''
