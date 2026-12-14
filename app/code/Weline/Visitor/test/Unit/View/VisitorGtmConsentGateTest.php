@@ -50,11 +50,72 @@ final class VisitorGtmConsentGateTest extends TestCase
 
     public function testConsentStorageChangeReevaluatesLoaders(): void
     {
-        $source = (string)\file_get_contents(BP . 'app/code/Weline/Visitor/view/statics/js/pixel.js');
+        foreach ([
+            'app/code/Weline/Visitor/view/statics/js/pixel.js',
+            'app/code/Weline/Visitor/view/taglib/js/pixel.phtml',
+        ] as $relative) {
+            $source = (string)\file_get_contents(BP . $relative);
+            // 跨标签页 ping → 回源水合（同页 storage 事件不 fire，不能直接重估）。
+            self::assertMatchesRegularExpression(
+                "/weline:consent-changed:ping'\\)[\\s\\S]{0,200}__hydrateVisitorConsentState\\(\\)/",
+                $source,
+                $relative . '：跨标签页同意 ping 必须触发服务端状态水合',
+            );
+            // 同页同意变化走 weline:consent-changed 事件重估门闩。
+            self::assertMatchesRegularExpression(
+                "/addEventListener\\('weline:consent-changed'[\\s\\S]{0,300}__loadVisitorGa4\\(\\);[\\s\\S]{0,120}__loadVisitorGtm\\(\\);/",
+                $source,
+                $relative . '：weline:consent-changed 必须重估 GA4/GTM 加载',
+            );
+        }
+    }
+
+    public function testConsentStateHasUniqueWriterAndHydrator(): void
+    {
+        foreach ([
+            'app/code/Weline/Visitor/view/statics/js/pixel.js',
+            'app/code/Weline/Visitor/view/taglib/js/pixel.phtml',
+        ] as $relative) {
+            $source = (string)\file_get_contents(BP . $relative);
+            // 服务端→页面的唯一写链：水合器 + 写入器 + 横幅可复用的导出。
+            self::assertStringContainsString('function __writeWelineConsentState(', $source, $relative);
+            self::assertStringContainsString('window.__welineWriteConsentState = __writeWelineConsentState;', $source, $relative);
+            self::assertStringContainsString('function __hydrateVisitorConsentState(', $source, $relative);
+            // marketing 类别必须映射到营销存储键（GA4/GTM/sticky 门闩读取点）。
+            self::assertStringContainsString('state[__visitorMarketingStorageKey()] = state.marketing;', $source, $relative);
+            // 写入必须广播 weline:consent-changed（同页门闩重估触发器）。
+            self::assertStringContainsString("CustomEvent('weline:consent-changed'", $source, $relative);
+            // 时间戳守卫：旧响应不得覆盖新操作。
+            self::assertMatchesRegularExpression('/existing\\.__ts[^>]*> ts/', $source, $relative . '：写入器必须有时间戳守卫');
+        }
+    }
+
+    public function testGtmLoaderIsConsentGatedInBothCopies(): void
+    {
+        foreach ([
+            'app/code/Weline/Visitor/view/statics/js/pixel.js',
+            'app/code/Weline/Visitor/view/taglib/js/pixel.phtml',
+        ] as $relative) {
+            $source = (string)\file_get_contents(BP . $relative);
+            self::assertStringContainsString('consentAllowed: __visitorMarketingConsentAllowsStorage()', $source, $relative);
+            self::assertMatchesRegularExpression(
+                '/!runtime\\.enabled \\|\\| !runtime\\.containerId \\|\\| runtime\\.consentAllowed !== true/',
+                $source,
+                $relative . '：GTM 加载器必须在未同意时提前返回（双副本同步防漂移）',
+            );
+        }
+    }
+
+    public function testConsentBannerWritesBackServerState(): void
+    {
+        $source = (string)\file_get_contents(BP . 'app/code/Weline/Consent/view/statics/js/consent-banner.js');
+        // 横幅是同意状态的第一触发点：accept 后必须回写 window 状态并 ping 跨标签页。
+        self::assertStringContainsString('window.__welineWriteConsentState(', $source);
+        self::assertStringContainsString('weline:consent-changed:ping', $source);
         self::assertMatchesRegularExpression(
-            "/addEventListener\\('storage'[\\s\\S]{0,400}__loadVisitorGa4\\(\\);[\\s\\S]{0,120}__loadVisitorGtm\\(\\);/",
+            '/result\\.success === true\\)[\\s\\S]{0,120}writeback\\(result\\)/',
             $source,
-            '同意状态变化后应重估 GA4/GTM 加载',
+            'accept 成功分支必须先回写再隐藏横幅',
         );
     }
 }

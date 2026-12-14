@@ -66,6 +66,24 @@ final class ConsentQueryProviderTest extends TestCase
         self::assertTrue($status['granted']['marketing']);
     }
 
+    /**
+     * 前端像素门闩依赖每响应 granted+region：缺 region 键时全访客 fail-closed，
+     * GA4/GTM 永不加载（2026-12 断链根治契约）。region 值允许为空串（模块缺席时），键必须在。
+     */
+    public function testResponsesAlwaysCarryGrantedAndRegionKeys(): void
+    {
+        foreach (['status', 'accept', 'withdraw'] as $operation) {
+            $result = $this->provider->execute($operation, [
+                'categories' => ['analytics'],
+                'category' => 'analytics',
+            ]);
+            self::assertArrayHasKey('granted', $result, $operation);
+            self::assertArrayHasKey('region', $result, $operation);
+            self::assertIsArray($result['granted'], $operation);
+            self::assertIsString($result['region'], $operation);
+        }
+    }
+
     public function testWithdrawReopensBanner(): void
     {
         $this->provider->execute('accept', [

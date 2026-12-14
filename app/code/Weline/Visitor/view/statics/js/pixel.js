@@ -501,16 +501,30 @@
         }
     } catch (eBc) {}
     window.addEventListener('storage', function (ev) {
-        // 同意状态变化（同意横幅写入 storage）后重估分析/营销加载。
+        if (!ev || !ev.key) {
+            return;
+        }
+        if (ev.key === 'weline:consent-changed:ping') {
+            // 其他标签页刚改了同意：回源水合，避免沿用本页旧状态。
+            try {
+                __hydrateVisitorConsentState();
+            } catch (eHydratePing) {
+            }
+            return;
+        }
+        // 跨标签页运行时配置 ping 后重拉；同页同意变化走 weline:consent-changed。
+        if (ev.key !== 'weline-visitor-tracking-config:ping') {
+            return;
+        }
+        __fetchVisitorTrackingRuntime(true);
+    });
+    window.addEventListener('weline:consent-changed', function () {
+        // 同意横幅/水合写入 window.__WelineConsentState 后，重估分析/营销脚本门闩。
         try {
             __loadVisitorGa4();
             __loadVisitorGtm();
         } catch (eConsentReload) {
         }
-        if (!ev || ev.key !== 'weline-visitor-tracking-config:ping') {
-            return;
-        }
-        __fetchVisitorTrackingRuntime(true);
     });
     try {
         window.__WelineNoteTrackingConfigRevision = __noteServerConfigRevision;
@@ -650,6 +664,98 @@
 
     function __visitorMarketingConsentAllowsStorage() {
         return __visitorConsentAllows(__visitorMarketingStorageKey());
+    }
+
+    /**
+     * 同意状态唯一写入器（横幅 accept/withdraw 与水合统一走这里）：
+     * 服务端为真值源；时间戳守卫拒绝早于现有状态的回写（横幅操作永远比飞行中的旧响应新）。
+     */
+    function __writeWelineConsentState(grantedMap, region, ts) {
+        var consentConfig = __visitorConfigSection('consent') || {};
+        ts = Number(ts) || Date.now();
+        var existing = window.__WelineConsentState;
+        if (existing && typeof existing === 'object' && Number(existing.__ts || 0) > ts) {
+            return false;
+        }
+        var state = {};
+        if (grantedMap && typeof grantedMap === 'object') {
+            Object.keys(grantedMap).forEach(function (key) {
+                state[key] = grantedMap[key] === true || grantedMap[key] === 'granted' || grantedMap[key] === 'yes' || grantedMap[key] === 1;
+            });
+        }
+        if (state.marketing !== undefined) {
+            // marketing 类别映射到营销存储键（默认 ad_storage），供 GA4/GTM/sticky 门闩读取。
+            state[__visitorMarketingStorageKey()] = state.marketing;
+        }
+        state.__ts = ts;
+        window.__WelineConsentState = state;
+        var regionCode = String(region || '').toUpperCase();
+        if (/^[A-Z]{2}$/.test(regionCode)) {
+            try {
+                var cfg = window.__WelineVisitorTrackingConfig || {};
+                cfg.consent = cfg.consent || {};
+                if (!cfg.consent.region) {
+                    // 无 cookie/geo 提示时补上服务端地区，解除未知地区 fail-closed。
+                    cfg.consent.region = regionCode;
+                    window.__WelineVisitorTrackingConfig = cfg;
+                }
+            } catch (eRegion) {
+            }
+            if (window.__WELINE_COUNTRY__) {
+                window.__WELINE_COUNTRY__ = regionCode;
+            }
+        }
+        try {
+            window.dispatchEvent(new CustomEvent('weline:consent-changed', { detail: { region: regionCode } }));
+        } catch (eDispatch) {
+        }
+        return true;
+    }
+    // 横幅侧（Weline_Consent）复用同一写入器，避免两份映射逻辑漂移。
+    window.__welineWriteConsentState = __writeWelineConsentState;
+
+    /**
+     * 服务端同意状态水合：FPC 烘焙页不含每访客状态，加载后经每请求接口拉取并回写，
+     * 再重估 GA4/GTM 门闩。失败静默——维持 fail-closed，不丢页面。
+     */
+    function __hydrateVisitorConsentState() {
+        var consentConfig = __visitorConfigSection('consent');
+        if (!__visitorConfigBool(consentConfig.enabled, false)) {
+            return;
+        }
+        var startedAt = Date.now();
+        var apiPromise;
+        if (window.Weline && window.Weline.Api && typeof window.Weline.Api.resource === 'function') {
+            apiPromise = Promise.resolve(window.Weline.Api);
+        } else if (window.Weline && typeof window.Weline.load === 'function') {
+            apiPromise = Promise.resolve(window.Weline.load('api'));
+        } else {
+            apiPromise = Promise.resolve(null);
+        }
+        apiPromise.then(function (api) {
+            if (!api || typeof api.resource !== 'function') {
+                return null;
+            }
+            return Promise.resolve(api.resource('consent')).then(function (consent) {
+                if (!consent || typeof consent.status !== 'function') {
+                    return null;
+                }
+                return Promise.resolve(consent.status({}));
+            });
+        }).then(function (result) {
+            if (!result || typeof result !== 'object') {
+                return;
+            }
+            if (__writeWelineConsentState(result.granted || {}, result.region || '', startedAt)) {
+                try {
+                    __loadVisitorGa4();
+                    __loadVisitorGtm();
+                } catch (eReload) {
+                }
+            }
+        }).catch(function () {
+            // 静默：同意状态未知时按默认拒绝继续。
+        });
     }
 
     /** A08/A09：pixel + sticky.linkerEnabled + 营销同意 才允许改写 a */
@@ -2391,7 +2497,12 @@
     __loadVisitorGa4();
     __loadVisitorGtm();
     __loadCustomVisitorForwarder();
-    
+    // 异步回源同意状态（初次渲染此时 window.__WelineConsentState 恒为空，靠水合解除）。
+    try {
+        __hydrateVisitorConsentState();
+    } catch (eHydrateInit) {
+    }
+
     /**
      * 获取配置值
      * @param {string} key - 配置键名
@@ -2723,7 +2834,7 @@
         return sessionId;
     }
 
-    var PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1';
+    var PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1';
     var __pixelStickyStorageKey = 'weline_pixel_sticky_utm';
     var __pixelStickyCookieName = 'WELINE_PIXEL_STICKY_UTM';
 

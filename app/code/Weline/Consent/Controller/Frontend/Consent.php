@@ -33,7 +33,26 @@ class Consent extends FrontendController
             'categories' => $svc->categories(),
             'granted' => $granted,
             'recording_enabled' => $svc->isRecordingEnabled(),
+            // 每访客地区只能走每请求接口下发（不可烘进共享缓存页），前端据此解除 fail-closed。
+            'region' => $this->requestRegion(),
         ]);
+    }
+
+    /**
+     * 复用 Weline_Visitor 的地区解析（软依赖：模块缺席时返回 ''，前端维持 fail-closed）。
+     */
+    private function requestRegion(): string
+    {
+        try {
+            if (\class_exists(\Weline\Visitor\Service\VisitorTrackingConfig::class)) {
+                /** @var \Weline\Visitor\Service\VisitorTrackingConfig $tracking */
+                $tracking = ObjectManager::getInstance(\Weline\Visitor\Service\VisitorTrackingConfig::class);
+                return \strtoupper(\trim($tracking->getRequestRegion()));
+            }
+        } catch (\Throwable) {
+        }
+
+        return '';
     }
 
     public function accept(): string
@@ -55,6 +74,8 @@ class Consent extends FrontendController
         return $this->json([
             'success' => true,
             'show_banner' => $svc->shouldShowBanner($websiteId, $visitor),
+            'granted' => $this->grantedMap($svc, $websiteId, $visitor),
+            'region' => $this->requestRegion(),
         ]);
     }
 
@@ -70,7 +91,22 @@ class Consent extends FrontendController
         return $this->json([
             'success' => true,
             'show_banner' => $svc->shouldShowBanner($websiteId, $visitor),
+            'granted' => $this->grantedMap($svc, $websiteId, $visitor),
+            'region' => $this->requestRegion(),
         ]);
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function grantedMap(ConsentService $svc, int $websiteId, string $visitor): array
+    {
+        $granted = [];
+        foreach ($svc->categories() as $cat) {
+            $granted[$cat['code']] = $svc->isGranted($websiteId, $visitor, $cat['code']);
+        }
+
+        return $granted;
     }
 
     private function websiteId(): int

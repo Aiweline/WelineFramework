@@ -356,8 +356,8 @@ private function assert_PixelDomDeclaredBridge_testDictionaryResolveAutoBridgesD
         // CTA heuristic must not swallow declared business names
         self::assertStringContainsString("if (!normalized && __isGa4CtaElement(element))", $src);
     }
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $pixel);
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $pixel);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
 }
 
 private function assert_PixelErrorMonitorModal_testIndexUsesDialogInsteadOfDetailPageLink(): void
@@ -432,8 +432,8 @@ private function assert_PixelGa4DebugMode_testGa4DebugModeHardeningPresentInPixe
         self::assertStringContainsString('__buildBridgeDebugMeta', $src);
         self::assertStringContainsString('bridge_debug', $src);
     }
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $pixel);
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $pixel);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
     self::assertStringContainsString('内部流量', $tracking);
     self::assertStringContainsString('DebugView', $tracking);
 }
@@ -454,7 +454,7 @@ private function assert_PixelListSelectCommerce_testPixelJsEmitsListSelectAndCta
     $pixel = (string) \file_get_contents($root . '/view/statics/js/pixel.js');
     $phtml = (string) \file_get_contents($root . '/view/taglib/js/pixel.phtml');
     foreach ([$pixel, $phtml] as $src) {
-        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $src);
+        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $src);
         self::assertStringContainsString('function __getProductListMeta', $src);
         self::assertStringContainsString('function __getCtaLinkMeta', $src);
         self::assertStringContainsString('function __getRemoveFromCartMeta', $src);
@@ -464,7 +464,7 @@ private function assert_PixelListSelectCommerce_testPixelJsEmitsListSelectAndCta
         self::assertStringContainsString("return ['link_url', 'link_text']", $src);
     }
     $bootstrap = (string) \file_get_contents($root . '/Service/PixelBootstrapHtmlService.php');
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
 }
 
 /** @return list<string> */
@@ -486,7 +486,7 @@ private function assert_PixelPageExitSemantics_testVisibilityHiddenTracksPageHid
         self::assertStringContainsString("addEventListener('pageshow'", $src);
         self::assertStringNotContainsString('__pixelPageShown', $src);
         self::assertStringContainsString('__pixelPageHideCycleSent = false', $src);
-        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $src);
+        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $src);
     }
 }
 
@@ -507,7 +507,7 @@ private function assert_PixelPageExitSemantics_testDictionaryDefinesPageHideAndP
 private function assert_PixelPageExitSemantics_testBootstrapVersionBumped(): void
 {
     $bootstrap = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/Service/PixelBootstrapHtmlService.php');
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
 }
 
 private function assert_PixelPdpRouteCommerce_testPixelRuntimeAutoTracksProductPathViewItem(): void
@@ -521,7 +521,7 @@ private function assert_PixelPdpRouteCommerce_testPixelRuntimeAutoTracksProductP
         self::assertStringContainsString("return 'view_item'", $src);
         self::assertStringContainsString('__trackRouteScopedCommerceEvents(', $src);
         self::assertStringContainsString('__WelinePixelRouteCommerceDomWait', $src);
-        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $src);
+        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $src);
     }
 }
 
@@ -536,7 +536,7 @@ private function assert_PixelPdpRouteCommerce_testBootstrapQueuesDeclaredCtaBefo
         self::assertStringContainsString('bootstrap_queued', $src);
         self::assertStringContainsString("loadWelinePixel('cta-click')", $src);
     }
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
 }
 
 private function assert_PixelPdpRouteCommerce_testPdpTemplateHasExactViewItemMarker(): void
@@ -565,7 +565,7 @@ private function assert_PixelProdConsoleGate_testPixelTrackLogsGateOnDeployModeN
     foreach ([$root . '/view/statics/js/pixel.js', $root . '/view/taglib/js/pixel.phtml'] as $path) {
         $src = (string) \file_get_contents($path);
         self::assertStringContainsString('function __isDevConsoleEnabled', $src);
-        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $src);
+        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $src);
         self::assertStringContainsString('if (__isDevConsoleEnabled() && typeof console !== \'undefined\' && typeof console.log === \'function\')', $src);
         self::assertStringContainsString("console.log('[WelinePixel] track'", $src);
         self::assertStringContainsString("console.log('[WelinePixel] drop incomplete'", $src);
@@ -586,7 +586,7 @@ private function assert_PixelProdConsoleGate_testBootstrapDevLogGatesOnDeployMod
         self::assertStringContainsString('if (isDevConsoleEnabled())', $src);
         self::assertStringContainsString("console.log('[WelineCTA] click'", $src);
     }
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
 }
 
 private function assert_PixelRequiredParamGate_testPixelJsDropsIncompleteEcommerceAndSearch(): void
@@ -599,7 +599,7 @@ private function assert_PixelRequiredParamGate_testPixelJsDropsIncompleteEcommer
     self::assertStringContainsString("return ['currency', 'value', 'items']", $pixel);
     self::assertStringContainsString('weline-cart-shell__line', $pixel);
     self::assertStringContainsString('[WelinePixel] drop incomplete', $pixel);
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $pixel);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $pixel);
     self::assertStringContainsString('__isChromeLocaleSearchInput', $pixel);
     self::assertStringContainsString('__isStorefrontSearchResultPath', $pixel);
     self::assertStringContainsString('__isBenignSiteIncident', $pixel);
@@ -639,7 +639,7 @@ private function assert_PixelSandboxInitResilience_testPixelJsDefersLoadedFlagAn
     $monitor = (string) \file_get_contents($root . '/view/statics/js/event-sandbox-monitor.js');
     $bootstrap = (string) \file_get_contents($root . '/Service/PixelBootstrapHtmlService.php');
     foreach ([$pixel, $phtml] as $source) {
-        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $source);
+        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $source);
         self::assertStringContainsString('检测到半截初始化（缺沙盒），重入补建', $source);
         self::assertStringContainsString('function __ensurePixelSandboxBus', $source);
         self::assertStringContainsString('function __seedSandboxFromRecentEvents', $source);
@@ -661,7 +661,7 @@ private function assert_PixelSandboxInitResilience_testPixelJsDefersLoadedFlagAn
     }
     self::assertStringContainsString('__WelinePixelSeedSandboxFromRecent', $monitor);
     self::assertStringContainsString('runtime.recentEvents', $pixel);
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
     $module = (string) \file_get_contents($root . '/etc/module.php');
     self::assertStringContainsString("'1.1.43'", $module);
 }
@@ -745,7 +745,7 @@ private function sources_PixelStickyUtmJs(): array
 private function assert_PixelStickyUtmJs_testBothFilesContainStickyApiAndVersion(): void
 {
     foreach ($this->sources_PixelStickyUtmJs() as $source) {
-        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.10.09-prod-console1'", $source);
+        self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1'", $source);
         self::assertStringContainsString('function __getStickyUtmPack()', $source);
         self::assertStringContainsString('payload.sticky =', $source);
     }
@@ -848,7 +848,7 @@ private function assert_PixelStorefrontPrice_testProductMetaReadsOfferPriceMinor
         self::assertStringContainsString('currency: currency', $src);
         self::assertStringContainsString('price = __readStorefrontPriceMajor(element)', $src);
     }
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $bootstrap);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $bootstrap);
     self::assertStringContainsString('data-offer-price-minor', $pdp);
     self::assertStringContainsString('data-price=', $pdp);
     self::assertStringContainsString('data-pixel-value=', $pdp);

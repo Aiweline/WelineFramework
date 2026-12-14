@@ -24,7 +24,7 @@ use Weline\Framework\View\PublicThemeNamespace;
  */
 class PixelBootstrapHtmlService
 {
-    private const PIXEL_SCRIPT_VERSION = '20261009-prod-console1';
+    private const PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1';
     /** Request-scoped: header widget already emitted bootstrap HTML this request. */
     public const EMITTED_REQUEST_KEY = 'visitor.pixel_bootstrap_html.emitted.v1';
 

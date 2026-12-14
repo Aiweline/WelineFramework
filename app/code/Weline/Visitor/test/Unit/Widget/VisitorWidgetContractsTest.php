@@ -66,7 +66,7 @@ private function assert_StorefrontPixelBootstrapWidget_testWidgetTemplateUsesEag
     self::assertDoesNotMatchRegularExpression('/^\s*declare\s*\(\s*strict_types\s*=\s*1\s*\)\s*;/m', $tpl);
     self::assertStringContainsString('header-widget-eager', $svc);
     self::assertStringContainsString('__WelinePixelPending', $svc);
-    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261009-prod-console1'", $svc);
+    self::assertStringContainsString("PIXEL_SCRIPT_VERSION = '20261215-consent-hydrate1'", $svc);
     // Api/Worker bust with Frontend deploy assetVersion — not sticky Pixel version.
     self::assertStringContainsString('resolveFrontendApiAssetVersion', $svc);
     self::assertStringContainsString('var/deploy/current.json', $svc);

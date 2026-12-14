@@ -92,6 +92,8 @@ class ConsentQueryProvider implements QueryProviderInterface
         return [
             'success' => true,
             'show_banner' => $this->consentService->shouldShowBanner($websiteId, $visitor),
+            'granted' => $this->grantedMap($websiteId, $visitor),
+            'region' => $this->requestRegion(),
         ];
     }
 
@@ -100,18 +102,46 @@ class ConsentQueryProvider implements QueryProviderInterface
         $this->visitorIdentity->assertNoClientOverride($params);
         $websiteId = $this->websiteId();
         $visitor = $this->visitorIdentity->resolveOrIssue();
-        $granted = [];
-        foreach ($this->consentService->categories() as $cat) {
-            $granted[$cat['code']] = $this->consentService->isGranted($websiteId, $visitor, $cat['code']);
-        }
 
         return [
             'website_id' => $websiteId,
             'show_banner' => $this->consentService->shouldShowBanner($websiteId, $visitor),
             'categories' => $this->consentService->categories(),
-            'granted' => $granted,
+            'granted' => $this->grantedMap($websiteId, $visitor),
             'recording_enabled' => $this->consentService->isRecordingEnabled(),
+            // 每访客地区只能走每请求接口下发（不可烘进共享缓存页），前端据此解除 fail-closed。
+            'region' => $this->requestRegion(),
         ];
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function grantedMap(int $websiteId, string $visitor): array
+    {
+        $granted = [];
+        foreach ($this->consentService->categories() as $cat) {
+            $granted[$cat['code']] = $this->consentService->isGranted($websiteId, $visitor, $cat['code']);
+        }
+
+        return $granted;
+    }
+
+    /**
+     * 复用 Weline_Visitor 的地区解析（软依赖：模块缺席时返回 ''，前端维持 fail-closed）。
+     */
+    private function requestRegion(): string
+    {
+        try {
+            if (\class_exists(\Weline\Visitor\Service\VisitorTrackingConfig::class)) {
+                /** @var \Weline\Visitor\Service\VisitorTrackingConfig $tracking */
+                $tracking = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Visitor\Service\VisitorTrackingConfig::class);
+                return \strtoupper(\trim($tracking->getRequestRegion()));
+            }
+        } catch (\Throwable) {
+        }
+
+        return '';
     }
 
     private function withdraw(array $params): array
@@ -125,6 +155,8 @@ class ConsentQueryProvider implements QueryProviderInterface
         return [
             'success' => true,
             'show_banner' => $this->consentService->shouldShowBanner($websiteId, $visitor),
+            'granted' => $this->grantedMap($websiteId, $visitor),
+            'region' => $this->requestRegion(),
         ];
     }
 
