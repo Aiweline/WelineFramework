@@ -8995,7 +8995,22 @@ HTML;
             return $published;
         } catch (\Throwable $error) {
             if (isset($context)) { ObjectManager::getInstance(ThemeScopeVersionService::class)->invalidateOwner($context->themeId,$context->scope->storageScope,$context->scope->storeMode,$context->area); }
-            return $response ?? ['success'=>false,'message'=>$error->getMessage()];
+            // 异常逃出事务（尤其 commit 阶段失败）时事务已整体回滚，闭包内赋值的
+            // $response 是提交前的陈旧快照——原样返回会把失败发布冒充成成功
+            // （实测：SSE 报 100%「已发布」但 selection 指针未翻动、版本行被回滚删除）。
+            // 事务路径上任何异常都必须报失败；只有 success=false 的 $response 才可原样透传。
+            if (is_array($response) && empty($response['success'])) {
+                return $response;
+            }
+            return [
+                'success' => false,
+                'code' => 'theme_scope_publish_commit_failed',
+                'message' => __('发布事务提交失败（已回滚）：%1', [$error->getMessage()]),
+                'data' => [
+                    'theme_version_id' => $versionId,
+                    'exception' => get_class($error),
+                ],
+            ];
         }
     }
 
