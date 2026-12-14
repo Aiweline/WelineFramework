@@ -835,8 +835,11 @@
         if (!locale || locale === 'default') {
             try { locale = new URLSearchParams(window.location.search).get('locale') || ''; } catch (error) {}
         }
+        // Never fall back to document.documentElement.lang / hardcoded admin language:
+        // the stamp is storefront content locale, not backend UI locale. Leave it empty
+        // so the server resolves the website default locale (MediaManager picker).
         if (!locale || locale === 'default') {
-            locale = document.documentElement.lang || 'zh_Hans_CN';
+            locale = '';
         }
         return String(locale).replace(/-/g, '_');
     }

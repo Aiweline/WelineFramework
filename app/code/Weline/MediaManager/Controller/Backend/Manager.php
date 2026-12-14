@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Weline\MediaManager\Controller\Backend;
 
 
-use Weline\Framework\Env\WelineEnv;
 use Weline\Backend\Api\View\BackendThemeConfigInterface;
 use Weline\FileManager\Api\FileAssetLibraryInterface;
 use Weline\Framework\Acl\Acl;
@@ -137,17 +136,82 @@ class Manager extends BackendController
         ));
     }
 
+    /**
+     * 选择器内容戳语言。戳写进 file-image usage，语义是「内容将被消费的语言」，
+     * 与后台 UI 语言无关——绝不能用 WelineEnv::getLangLocal()（管理员个人语言）兜底：
+     * 管理员中文 UI 操作 en_US 站点时会把中文 UI 语言码烙进英文内容。
+     * 链：请求参数 → 路径里的 website code（websites/<code>/<store> 选择器锁根）
+     * → 当前站点默认语言 → 框架默认语言。
+     */
     private function resolvePickerLocale(): string
     {
         $requested = trim((string)$this->request->getParam('locale_code', $this->request->getParam('locale', '')));
-        if ($requested !== '') {
+        if ($requested !== '' && strcasecmp($requested, 'default') !== 0) {
             try {
                 return $this->fileAssets->normalizeLocale($requested);
             } catch (\Throwable) {
             }
         }
 
-        return $this->fileAssets->normalizeLocale((string)WelineEnv::getLangLocal());
+        try {
+            if (class_exists(\Weline\Websites\Data\WebsiteData::class)) {
+                $websiteCode = $this->pickerWebsiteCodeFromPaths();
+                if ($websiteCode !== '') {
+                    $snapshot = \Weline\Websites\Data\WebsiteData::readSharedSnapshotByCode($websiteCode);
+                    $websiteRow = is_array($snapshot['website'] ?? null) ? $snapshot['website'] : [];
+                    $websiteId = (int)($websiteRow['website_id'] ?? 0);
+                    if ($websiteId > 0) {
+                        $fromWebsite = trim(str_replace(
+                            '-',
+                            '_',
+                            (string)(\Weline\Websites\Data\WebsiteData::defaultLanguageForWebsite($websiteId) ?? ''),
+                        ));
+                        if ($fromWebsite !== '') {
+                            return $this->fileAssets->normalizeLocale($fromWebsite);
+                        }
+                    }
+                }
+                $fromCurrent = trim(str_replace(
+                    '-',
+                    '_',
+                    (string)(\Weline\Websites\Data\WebsiteData::getDefaultLanguage() ?? ''),
+                ));
+                if ($fromCurrent !== '') {
+                    return $this->fileAssets->normalizeLocale($fromCurrent);
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        try {
+            $fromState = trim(str_replace('-', '_', (string)State::resolveWebsiteDefaultLanguage()));
+            if ($fromState !== '') {
+                return $this->fileAssets->normalizeLocale($fromState);
+            }
+        } catch (\Throwable) {
+        }
+
+        return \Weline\Framework\App\Env::default_LANGUAGE_CODE;
+    }
+
+    /**
+     * 主题编辑器/站级选择器把媒体锁根写成 websites/<website_code>/<store_code>/…。
+     * 从 path/startPath/lockRoot 任一参数解出 website code；非站级路径（banner 等裸目录）返回空。
+     */
+    private function pickerWebsiteCodeFromPaths(): string
+    {
+        foreach (['path', 'startPath', 'lockRoot', 'start_path'] as $key) {
+            $raw = trim(str_replace('\\', '/', (string)$this->request->getParam($key, '')), '/');
+            if ($raw === '' || !str_starts_with($raw, 'websites/')) {
+                continue;
+            }
+            $segments = array_values(array_filter(explode('/', $raw), static fn (string $seg): bool => $seg !== ''));
+            $code = (string)($segments[1] ?? '');
+            if ($code !== '' && !str_contains($code, '..') && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $code) === 1) {
+                return $code;
+            }
+        }
+        return '';
     }
 
     /**
