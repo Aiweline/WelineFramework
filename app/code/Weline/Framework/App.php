@@ -657,11 +657,13 @@ class App
             $parse['server']['WELINE_WEBSITE_URL'] ?? WelineEnv::get('website_url', '')
         ));
         $path = State::stripWebsitePathPrefix($path, $websiteUrl);
-        // 子路径安装：站点探测解析出的挂载前缀（WebsiteDomain.sub_path / 站点入口路径）
+        // 子路径安装：站点探测解析出的挂载前缀（Website.path / 域名 sub_path / 店铺 / 渠道）
         // 必须先剥掉再判定本地化前缀，否则挂载段会被当成货币/语言段（甚至误杀整站）。
-        $mountPrefix = (string)(RequestContext::get('route.website_path_prefix', '') ?? '');
-        if ($mountPrefix !== '') {
-            $path = State::stripWebsitePathPrefix($path, $mountPrefix);
+        foreach (['route.website_path_prefix', 'route.scope_path_prefix'] as $mountPrefixKey) {
+            $mountPrefix = (string)(RequestContext::get($mountPrefixKey, '') ?? '');
+            if ($mountPrefix !== '') {
+                $path = State::stripWebsitePathPrefix($path, $mountPrefix);
+            }
         }
         $segments = \array_values(\array_filter(
             \explode('/', \trim($path, '/')),

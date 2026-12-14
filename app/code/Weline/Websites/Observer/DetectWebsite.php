@@ -238,6 +238,22 @@ class DetectWebsite implements
                     $scopeTarget['route_path'],
                 );
                 $identity = $navigationScope->identity;
+                // 发布完整范围挂载前缀（网站 + 店铺 + 渠道路径的组合）：
+                // 请求路径 = [挂载前缀][本地化前缀][routePath]。default 店铺/渠道通常不写，
+                // 但可写，App 的本地化前缀门禁必须先剥掉整个挂载前缀再判定。
+                try {
+                    $requestPath = CanonicalStorefrontUrl::fromRequestUrl($requestUrl)->path;
+                    $finalRoutePath = CanonicalStorefrontUrl::canonicalPath((string)$navigationScope->routePath);
+                    $suffixLength = ($finalRoutePath === '/' ? 0 : \strlen($finalRoutePath))
+                        + \strlen((string)($scopeTarget['localization_path'] ?? ''));
+                    $prefixLength = \strlen($requestPath) - $suffixLength;
+                    RequestContext::set(
+                        'route.scope_path_prefix',
+                        $prefixLength > 0 ? \rtrim(\substr($requestPath, 0, $prefixLength), '/') : ''
+                    );
+                } catch (\Throwable) {
+                    // 前缀推导失败只影响门禁精度，不阻断范围解析。
+                }
             }
 
             RequestContext::setWelineWebsiteUrl($website->url);
@@ -349,6 +365,14 @@ class DetectWebsite implements
         $remaining = \is_array($localization['remaining'] ?? null)
             ? $localization['remaining']
             : $segments;
+        $consumedPrefixSegments = \array_slice(
+            $segments,
+            0,
+            (int)($localization['area_offset'] ?? 0) + (int)($localization['consumed'] ?? 0)
+        );
+        $consumedPrefix = $consumedPrefixSegments === []
+            ? ''
+            : '/' . \implode('/', $consumedPrefixSegments);
 
         $scopePath = $website->path === '/' ? '' : $website->path;
         if ($remaining !== []) {
@@ -364,6 +388,8 @@ class DetectWebsite implements
                 . ($scopePath === '/' ? '' : $scopePath)
                 . ($query === '' ? '' : '?' . $query),
             'route_path' => CanonicalStorefrontUrl::canonicalPath($routePath),
+            // 本地化前缀原文（区域码偏移 + 货币/语言消耗段），供上层推导完整挂载前缀。
+            'localization_path' => $consumedPrefix === '' ? '' : $consumedPrefix,
         ];
     }
 
