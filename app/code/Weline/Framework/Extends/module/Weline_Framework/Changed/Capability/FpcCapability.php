@@ -60,14 +60,14 @@ final class FpcCapability implements ChangedCapabilityInterface
         ), static fn(string $s): bool => $s !== ''));
         $urls = \is_array($effect->payload['urls'] ?? null) ? $effect->payload['urls'] : [];
         $urls = \array_map('strval', $urls);
+        $websiteHosts = $change->hasWebsiteContext()
+            ? self::hostsForWebsite((int)$change->websiteId())
+            : [];
         if ($slugs !== []) {
             // URL 主机可能只是本机/预览入口；站点自身的全部域名必须一起清。
             $hosts = self::hostsFromUrls($urls);
-            if ($change->hasWebsiteContext()) {
-                $hosts = \array_values(\array_unique(\array_merge(
-                    $hosts,
-                    self::hostsForWebsite((int)$change->websiteId()),
-                )));
+            if ($websiteHosts !== []) {
+                $hosts = \array_values(\array_unique(\array_merge($hosts, $websiteHosts)));
             }
             if ($hosts !== []) {
                 $adapter->purgeSlugs($hosts, $slugs);
@@ -76,7 +76,75 @@ final class FpcCapability implements ChangedCapabilityInterface
         if ($urls === []) {
             return;
         }
+        // D20：FPC 键按 host 分区（generated/html/<gen>/<host>/…），而绝对 URL 的
+        // loc 只携带 canonical 身份域。站点绑定域（w_weline_websites_website_domain）
+        // 是同一店面的合法入口，各自独立成键——只清 canonical 等于绑定域入口的冷盘
+        // durable 条目永不到期（实测 2026-12-14 fcdc：后台改价后 www 域分钟级生效，
+        // 绑定域 wl.fcdcmotor.com 持续产出改前价格）。与 slugs 分支同口径：
+        // 凡 host 属于本站绑定域集的绝对 URL，按全集展开主机变体一起清。
+        if ($websiteHosts !== []) {
+            $urls = self::expandBoundHostVariants($urls, $websiteHosts);
+        }
         $adapter->purgeUrls($urls);
+    }
+
+    /**
+     * 绝对 URL 的 host 属于站点绑定域集时，展开为全绑定主机变体（保留 scheme/path/query）。
+     * host 不在集合内的 URL（跨站 loc、外链误投）原样保留——跨站覆盖由 matrix_ready
+     * 预展开承担，Capability 不做反向归属猜测。
+     *
+     * @param list<string> $urls
+     * @param list<string> $websiteHosts
+     * @return list<string>
+     */
+    private static function expandBoundHostVariants(array $urls, array $websiteHosts): array
+    {
+        $websiteHosts = \array_values(\array_unique(\array_filter(\array_map(
+            static fn(mixed $h): string => \strtolower(\trim((string)$h)),
+            $websiteHosts,
+        ), static fn(string $h): bool => $h !== '')));
+        if ($websiteHosts === []) {
+            return $urls;
+        }
+        $out = [];
+        foreach ($urls as $url) {
+            $url = \trim((string)$url);
+            $out[$url] = $url;
+            if (\preg_match('#^https?://#i', $url) !== 1) {
+                continue;
+            }
+            $parts = \parse_url($url);
+            if (!\is_array($parts)) {
+                continue;
+            }
+            $host = \strtolower((string)($parts['host'] ?? ''));
+            if ($host === '') {
+                continue;
+            }
+            $port = isset($parts['port']) ? (int)$parts['port'] : 0;
+            $scheme = \strtolower((string)($parts['scheme'] ?? ''));
+            if ($port > 0) {
+                $defaultPort = $scheme === 'https' ? 443 : ($scheme === 'http' ? 80 : 0);
+                if ($defaultPort === 0 || $port !== $defaultPort) {
+                    $host .= ':' . $port;
+                }
+            }
+            if (!\in_array($host, $websiteHosts, true)) {
+                continue;
+            }
+            $path = (string)($parts['path'] ?? '/');
+            $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
+            $fragment = isset($parts['fragment']) && $parts['fragment'] !== '' ? '#' . $parts['fragment'] : '';
+            foreach ($websiteHosts as $alt) {
+                if ($alt === $host) {
+                    continue;
+                }
+                $variant = $scheme . '://' . $alt . $path . $query . $fragment;
+                $out[$variant] = $variant;
+            }
+        }
+
+        return \array_values($out);
     }
 
     /**
