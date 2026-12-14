@@ -123,4 +123,22 @@
                   shared="true"
                   sort="20"/>
     </event>
+
+    <!-- 店面非法路由 → ban 阶梯（2026-12-14 用户架构裁决）：
+         前缀白名单拒绝（确定性攻击）与路由器权威 404 两个信号源，
+         计数 → 临时 ban → 3 次重犯永久 lock；rDNS 双向验证的正规爬虫豁免。 -->
+    <event name="Weline_Framework::storefront_route_invalid">
+        <observer name="Weline_Server::storefront_route_invalid_guard"
+                  instance="Weline\Server\Observer\StorefrontRouteInvalidObserver"
+                  disabled="false"
+                  shared="true"
+                  sort="10"/>
+    </event>
+    <event name="Weline_Framework::storefront_route_not_found">
+        <observer name="Weline_Server::storefront_route_not_found_guard"
+                  instance="Weline\Server\Observer\StorefrontRouteInvalidObserver"
+                  disabled="false"
+                  shared="true"
+                  sort="10"/>
+    </event>
 </config>

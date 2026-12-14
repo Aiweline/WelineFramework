@@ -254,6 +254,16 @@ final class WorkerPolicyKernel
         return $this->rateLimiter->isBanned($ip);
     }
 
+    /**
+     * 本 Worker 的共享内存门面（与 kernel 的限流/策略状态同一实例）。
+     *
+     * 供同进程的防护观察者复用，避免在请求路径上重复构造第二个门面。
+     */
+    public function sharedState(): ?MemoryStateFacadeInterface
+    {
+        return $this->state;
+    }
+
     public function policyDigest(): string
     {
         $this->refreshActivatedBundle();

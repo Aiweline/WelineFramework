@@ -94,6 +94,40 @@ return [
         'description' => __('URL解析后，你可以在这里做一些后续操作。'),
         'doc' => 'app/URL解析后.md',
     ],
+
+    // ========== 店面路由权威门禁（2026-12-14 用户架构裁决）==========
+    'Weline_Framework::storefront_route_invalid' => [
+        'name' => __('店面非法路由前缀'),
+        'description' => __('路径首段形似货币/语言但被站点启用清单拒绝时触发（确定性攻击信号）。WLS 观察者据此计数并执行 ban 阶梯；正规爬虫按 rDNS 双向验证豁免。'),
+        'doc' => 'app/店面非法路由前缀.md',
+        'version' => '1.0.0',
+        'type' => 'integration',
+        'data_contract' => [
+            'kind' => ['type' => 'string', 'required' => true, 'description' => __('bad_currency_prefix | bad_language_prefix')],
+            'segment' => ['type' => 'string', 'required' => true, 'description' => __('被拒绝的前缀段原文。')],
+            'uri' => ['type' => 'string', 'required' => true, 'description' => __('原始请求 URI（≤512 字节）。')],
+            'host' => ['type' => 'string', 'required' => false, 'description' => __('请求 Host。')],
+            'client_ip' => ['type' => 'string', 'required' => false, 'description' => __('规范化的客户端 IP（WLS_CANONICAL_REMOTE_ADDR 已落到 REMOTE_ADDR）。')],
+            'mode' => ['type' => 'string', 'required' => true, 'description' => __('observe | enforce；observe 下 WLS 只观测不封禁。')],
+            'rejected_currency' => ['type' => 'string', 'required' => false, 'description' => __('被拒货币码，无则空串。')],
+            'rejected_language' => ['type' => 'string', 'required' => false, 'description' => __('被拒语言码，无则空串。')],
+            'ts' => ['type' => 'int', 'required' => true, 'description' => __('触发时间戳。')],
+        ],
+    ],
+    'Weline_Framework::storefront_route_not_found' => [
+        'name' => __('店面路由未命中'),
+        'description' => __('路由器在店面请求上给出权威 404 结论时触发（路由表 + 重写 + 动态匹配全部未命中）。WLS 观察者据此识别扫描面；陈旧死链与正规爬虫有豁免/宽阈值。'),
+        'doc' => 'app/店面路由未命中.md',
+        'version' => '1.0.0',
+        'type' => 'integration',
+        'data_contract' => [
+            'kind' => ['type' => 'string', 'required' => true, 'description' => __('固定 unknown_route。')],
+            'uri' => ['type' => 'string', 'required' => true, 'description' => __('原始请求 URI。')],
+            'host' => ['type' => 'string', 'required' => false, 'description' => __('请求 Host。')],
+            'client_ip' => ['type' => 'string', 'required' => false, 'description' => __('规范化客户端 IP。')],
+            'ts' => ['type' => 'int', 'required' => true, 'description' => __('触发时间戳。')],
+        ],
+    ],
     
     // ========== 国际化事件 ==========
     'Weline_Framework::get_words_file' => [
@@ -830,5 +864,11 @@ return [
             'seconds' => ['type' => 'int', 'required' => false, 'description' => 'type=sleep 时的秒数'],
             'microseconds' => ['type' => 'int', 'required' => false, 'description' => 'type=usleep 时的微秒数'],
         ],
+    ],
+    'Weline_Framework_Warmup::register_tasks' => [
+        'name' => __('Worker 启动预热任务注册'),
+        'description' => __('warmup:prime 与 server:start 前置时触发；模块观察者向 WarmupTaskRegistry 注册自己的启动预热任务（WarmupTaskInterface）。'),
+        'version' => '1.0.0',
+        'type' => 'integration',
     ],
 ];

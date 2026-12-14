@@ -488,6 +488,24 @@ class Core
                 . ' | request_area: ' . ($this->request_area ?? '(empty)')
                 . ' | is_backend: ' . ($this->is_backend ? 'true' : 'false')
             );
+            if (!$this->is_backend) {
+                // 店面 404 结论点即权威攻击信号（2026-12-14 用户架构裁决）：
+                // 判定 100% 复用路由器自己的结论（路由表 + rewrite + 动态匹配全套），
+                // WLS 监听后计数 → 临时 ban → 多次重犯永久封禁，正规爬虫按 rDNS 豁免。
+                try {
+                    $notFoundPayload = [
+                        'kind' => 'unknown_route',
+                        'uri' => (string)($_SERVER['REQUEST_URI'] ?? '/'),
+                        'host' => (string)($_SERVER['HTTP_HOST'] ?? ''),
+                        'client_ip' => (string)($_SERVER['REMOTE_ADDR'] ?? ''),
+                        'ts' => \time(),
+                    ];
+                    ObjectManager::getInstance(EventsManager::class)
+                        ->dispatch('Weline_Framework::storefront_route_not_found', $notFoundPayload);
+                } catch (\Throwable) {
+                    // 观测事件不得影响 404 响应本身。
+                }
+            }
             $this->request->getResponse()->noRouter();
         } else {
             // 开发模式(静态资源可访问app本地静态资源)

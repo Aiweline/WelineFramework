@@ -21,11 +21,13 @@ use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Env\WelineEnv;
 use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Http\Cookie;
+use Weline\Framework\Http\NoRouterException;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Http\Response;
 use Weline\Framework\Http\ResponseTerminateException;
 use Weline\Framework\Http\Url;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Router\StorefrontRouteInvalidSignal;
 use Weline\Framework\Runtime\DevToolMemoryLimitBootstrap;
 use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\Runtime\RequestContext;
@@ -698,6 +700,12 @@ class App
             'route.rejected_path_currency',
             $pathCurrencyRejected ? $rejectedPathCurrency : ''
         );
+        if (!$isBackendArea
+            && ($pathCurrencyRejected || $pathLanguageRejected)
+            && !WelineEnv::get('is_static_file', false)
+        ) {
+            $this->rejectStorefrontRoutePrefix($rejectedPathCurrency, $rejectedPathLanguage, $rawRequestUri);
+        }
         if ($pathLanguageRejected) {
             // Rejected path locale must not linger as PATH_LANG memory (fake prefix).
             unset($parse['server']['WELINE_URL_PATH_LANG']);
@@ -760,6 +768,55 @@ class App
         RequestContext::setWelineUserCurrency($effectiveCurrency);
         RequestContext::setWelineUserLang($effectiveLanguage);
         State::resetLangLocalCache();
+    }
+
+    /**
+     * 店面非法前缀门禁（2026-12-14 用户架构裁决）：
+     *
+     * 路径首段形似货币/语言但被站点白名单拒绝 = 确定的攻击（正常页面链接只会带
+     * 启用中的货币/激活语言）。按模式处置：
+     *  - enforce（默认）：立即 404，不进渲染管线（零冷渲成本）；
+     *  - observe：照常服务，只发事件（灰度期收集误伤证据）。
+     *
+     * 两种模式都 dispatch Weline_Framework::storefront_route_invalid：
+     * WLS 监听事件按 client_ip 计数 → 临时 ban → 多次重犯永久封禁，
+     * 通过 rDNS 双向验证的正规爬虫豁免（爬死链是它们的索引职责）。
+     */
+    private function rejectStorefrontRoutePrefix(
+        string $rejectedCurrency,
+        string $rejectedLanguage,
+        string $rawRequestUri,
+    ): void {
+        // synchronizeParsedLocalization 在 scope 安装前后可能跑两次：
+        // 同一请求的同一攻击只发一次事件（否则计数翻倍）。
+        if (RequestContext::get('route.prefix_gate.fired', false) === true) {
+            return;
+        }
+        $mode = \strtolower(\trim((string)WelineEnv::get(
+            'storefront_route_gate',
+            StorefrontRouteInvalidSignal::MODE_ENFORCE
+        )));
+        $signal = StorefrontRouteInvalidSignal::fromRejection(
+            rejectedCurrency: $rejectedCurrency,
+            rejectedLanguage: $rejectedLanguage,
+            uri: $rawRequestUri,
+            host: (string)($_SERVER['HTTP_HOST'] ?? ''),
+            clientIp: (string)($_SERVER['REMOTE_ADDR'] ?? ''),
+            mode: $mode,
+        );
+        if ($signal === null) {
+            return;
+        }
+        RequestContext::set('route.prefix_gate.fired', true);
+        try {
+            $payload = $signal->payload();
+            $this->resolveEventManager()->dispatch(StorefrontRouteInvalidSignal::EVENT_NAME, $payload);
+        } catch (\Throwable) {
+            // 观测事件不得影响请求处置：WLS 侧不可用时仍按模式执行。
+        }
+        if ($signal->isEnforceMode()) {
+            throw new NoRouterException(404, 'Unknown storefront route');
+        }
     }
 
     /**

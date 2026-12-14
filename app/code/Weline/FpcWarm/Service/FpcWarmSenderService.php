@@ -2469,7 +2469,9 @@ final class FpcWarmSenderService
 
     private function langFromPath(string $path): string
     {
-        if (\preg_match('#^/([a-z]{2}_[A-Z]{2})(/|$)#', $path, $m) === 1) {
+        // 货币双前缀键位（/{CCY}/{locale}/...）语言码在第二段——2026-12-14 货币键位
+        // 重打包实测：只查第一段导致全部货币变体 lang 元数据为空。
+        if (\preg_match('#^/(?:[A-Z]{3})?/?([a-z]{2}_(?:[A-Za-z]{2,4}_)?[A-Z]{2})(/|$)#', $path, $m) === 1) {
             return $m[1];
         }
 
