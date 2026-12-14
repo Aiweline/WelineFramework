@@ -149,7 +149,11 @@ final class ConfigurePhpIni
             copy($iniDev, $iniPath);
         }
         if (!is_file($iniPath)) {
-            return;
+            // Linux 源码编译 PHP 的 make install 不会把 php.ini-development 拷进 prefix，
+            // 两个模板都不存在。此处不能静默 return：memory_limit=2048M 将永不落地，
+            // CLI 停在编译默认 128M（大快照 gzdecode 必爆内存）。自建最小 [PHP] 骨架，
+            // 后续每条指令的 upsert 都支持向不存在的键追加，骨架即可获得全部托管配置。
+            file_put_contents($iniPath, "[PHP]\n");
         }
 
         $extDir = $this->phpDir . '/ext';

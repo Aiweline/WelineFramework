@@ -50,6 +50,12 @@ final class EnvContractsTest extends TestCase
             'InstallPhpIniMemoryFloor::testConfigureRewritesEveryMemoryLimitToCliFloor' => function () {
             $this->assert_InstallPhpIniMemoryFloor_testConfigureRewritesEveryMemoryLimitToCliFloor();
         },
+            'InstallPhpIniSourceCompile::testApplyCreatesPhpIniWhenSourceCompileProvidesNone' => function () {
+            $this->assert_InstallPhpIniSourceCompile_testApplyCreatesPhpIniWhenSourceCompileProvidesNone();
+        },
+            'InstallPhpIniSourceCompile::testApplyStillCopiesPhpIniDevelopmentWhenPresent' => function () {
+            $this->assert_InstallPhpIniSourceCompile_testApplyStillCopiesPhpIniDevelopmentWhenPresent();
+        },
             'InstallPhpSodiumConfigure::testPeclPackageNameMapsSodiumToLibsodium' => function () {
             $this->assert_InstallPhpSodiumConfigure_testPeclPackageNameMapsSodiumToLibsodium();
         },
@@ -117,6 +123,71 @@ private function assert_InstallPhpIniMemoryFloor_testConfigureRewritesEveryMemor
     self::assertStringContainsString('php-cli.ini', $src);
     self::assertStringNotContainsString('PhpCliRuntimePreflight', $src);
     self::assertStringNotContainsString('memory_limit = 512M', $src);
+}
+
+private function assert_InstallPhpIniSourceCompile_testApplyCreatesPhpIniWhenSourceCompileProvidesNone(): void
+{
+    // Linux 源码编译 PHP 的 make install 不会把 php.ini-development 拷进 prefix：
+    // prefix 下 php.ini / php.ini-development 都不存在。apply() 必须自建最小 php.ini，
+    // 否则 memory_limit=2048M 静默不落地，CLI 停在编译默认 128M（gzdecode 种子快照必爆）。
+    require_once '/Users/weline/Project/Official/框架' . '/setup/server_installer/ConfigurePhpIni.php';
+    $base = sys_get_temp_dir() . '/weline-cfgini-src-' . getmypid() . '-' . bin2hex(random_bytes(4));
+    $phpDir = $base . '/php';
+    mkdir($phpDir . '/conf.d', 0777, true);
+
+    $apply = function () use ($base, $phpDir): void {
+        (new \ConfigurePhpIni($base, $phpDir))->apply(['PHP_FUNCTIONS' => 'exec']);
+    };
+
+    try {
+        $apply();
+        $iniPath = $phpDir . '/php.ini';
+        self::assertFileExists($iniPath, 'apply() must create php.ini even when source compile ships no ini template');
+        $content = (string) file_get_contents($iniPath);
+        self::assertStringContainsString('memory_limit = 2048M', $content);
+        $cli = (string) file_get_contents($phpDir . '/php-cli.ini');
+        self::assertStringContainsString('memory_limit = 2048M', $cli, 'php-cli.ini sibling must carry the same memory floor');
+    } finally {
+        $this->removeDirTree($base);
+    }
+}
+
+private function assert_InstallPhpIniSourceCompile_testApplyStillCopiesPhpIniDevelopmentWhenPresent(): void
+{
+    // 既有行为回归保护：prefix 自带 php.ini-development 时仍优先拷贝它（保留发行版完整注释）。
+    require_once '/Users/weline/Project/Official/框架' . '/setup/server_installer/ConfigurePhpIni.php';
+    $base = sys_get_temp_dir() . '/weline-cfgini-dev-' . getmypid() . '-' . bin2hex(random_bytes(4));
+    $phpDir = $base . '/php';
+    mkdir($phpDir . '/conf.d', 0777, true);
+    file_put_contents($phpDir . '/php.ini-development', "[PHP]\n; distro template marker\nmemory_limit = 128M\n");
+
+    try {
+        (new \ConfigurePhpIni($base, $phpDir))->apply(['PHP_FUNCTIONS' => 'exec']);
+        $content = (string) file_get_contents($phpDir . '/php.ini');
+        self::assertStringContainsString('distro template marker', $content, 'php.ini must derive from php.ini-development when present');
+        self::assertStringContainsString('memory_limit = 2048M', $content, 'stock 128M must be rewritten');
+    } finally {
+        $this->removeDirTree($base);
+    }
+}
+
+private function removeDirTree(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    $iterator = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($iterator as $item) {
+        if ($item->isDir() && !$item->isLink()) {
+            @rmdir($item->getPathname());
+        } else {
+            @unlink($item->getPathname());
+        }
+    }
+    @rmdir($dir);
 }
 
 private function assert_InstallPhpSodiumConfigure_testPeclPackageNameMapsSodiumToLibsodium(): void
