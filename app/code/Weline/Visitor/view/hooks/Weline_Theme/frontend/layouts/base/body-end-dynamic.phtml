@@ -97,29 +97,17 @@ if ($__skip_pixel_bootstrap) {
 
 // Header storefront-pixel-bootstrap already dumped config + scheduled pixel.js.
 // Skip the ~40KB duplicate visitorTrackingConfig; keep event-chains + picker/monitor.
-// Chrome is often assembled after body-end, so OB/wasEmitted may be late — also skip when
-// this layout has required default_injection for storefront-pixel-bootstrap.
+// 发射判定只认真凭实据（请求内标记 + OB 扫描）。layout_type 猜「该页型必有 header 像素」
+// 是盲盒压制：主题无 header-pixel-bootstrap 槽（mro 从未有、hanfu 复查改版移除）或
+// 全局区像素片段被关闭时，head 根本没发射，这里却把唯一兜底也吞掉——
+// specpartssupply/changanhanfu 全站零追踪即此链定罪（2026-12-14）。
+// 双发兜底交给浏览器端 __WelinePixelLazyScheduled 幂等，重复只废字节，压制丢的是全部数据。
 $__header_pixel_emitted = \Weline\Visitor\Service\PixelBootstrapHtmlService::wasEmittedThisRequest();
 if (!$__header_pixel_emitted) {
     try {
         $__ob = \ob_get_contents();
         if (\is_string($__ob) && \str_contains($__ob, 'data-weline-pixel-bootstrap=')) {
             $__header_pixel_emitted = true;
-        }
-    } catch (\Throwable) {
-    }
-}
-if (!$__header_pixel_emitted) {
-    try {
-        $__layout_type = \strtolower(\trim((string)(\Weline\Framework\Runtime\RequestContext::get(
-            \Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityPublishedSlotHost::CTX_LAYOUT_TYPE
-        ) ?? '')));
-        $__required_pixel_pages = ['homepage', 'product', 'products', 'category', 'cart', 'checkout'];
-        foreach ($__required_pixel_pages as $__page) {
-            if ($__layout_type === $__page || \str_starts_with($__layout_type, $__page . '.') || \str_starts_with($__layout_type, $__page . '/')) {
-                $__header_pixel_emitted = true;
-                break;
-            }
         }
     } catch (\Throwable) {
     }

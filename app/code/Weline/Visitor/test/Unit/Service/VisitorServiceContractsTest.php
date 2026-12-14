@@ -548,12 +548,19 @@ private function assert_ConversionEventDedupe_testCheckoutSuccessExplicitTrackWi
     self::assertStringContainsString('currency:', $success);
     self::assertStringContainsString('value:', $success);
     self::assertStringNotContainsString('sessionStorage', $success);
+    // Payment 两终端页已迁到声明式载荷：模板只出 #payment-pixel-config JSON，
+    // 发射唯一收口在 payment-pixel.js（WelinePixel.track 调用点唯一，防双份内联脚本回潮）。
     $payment = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Payment/view/templates/frontend/checkout/payment-success.phtml');
-    self::assertStringContainsString("WelinePixel.track('payment_success'", $payment);
+    self::assertStringContainsString('payment-pixel-config', $payment);
+    self::assertStringContainsString('paymentPixel', $payment);
+    self::assertStringContainsString("'event' => 'payment_success'", $payment);
     self::assertStringNotContainsString('sessionStorage.getItem(dedupeKey)', $payment);
     $return = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Payment/view/templates/frontend/checkout/return.phtml');
-    self::assertStringContainsString("WelinePixel.track('payment_success'", $return);
-    self::assertStringContainsString('items:', $return);
+    self::assertStringContainsString('payment-pixel-config', $return);
+    self::assertStringContainsString("'event' => 'payment_success'", $return);
+    self::assertStringContainsString("'items' => \$pixelItems", $return);
+    $pixelJs = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Payment/view/statics/js/payment-pixel.js');
+    self::assertStringContainsString("window.WelinePixel.track(cfg.event || 'payment_success', payload)", $pixelJs);
 }
 
 private function assert_ConversionEventDedupe_testPixelSandboxKeepsGa4EcommerceOnDedupeEmit(): void
@@ -790,15 +797,21 @@ private function assert_PixelBootstrapOncePerRequest_testEmittedFlagApiAndBodyEn
     self::assertStringContainsString('EMITTED_REQUEST_KEY', $serviceSrc);
     self::assertStringContainsString('wasEmittedThisRequest', $serviceSrc);
     self::assertStringContainsString('markEmittedThisRequest', $serviceSrc);
-    $bodyEnd = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end.phtml');
+    // 像素兜底逻辑 2026-10-17 已整体迁到 body-end-dynamic（path/cookie 敏感，不进 guest-static chrome 袋），
+    // body-end.phtml 只是空壳占位；断言必须读 dynamic。
+    // 2026-12-14 定罪升级：layout_type 盲猜压制（CTX_LAYOUT_TYPE/homepage 白名单）已删除——
+    // 它把「头没真发射」时的唯一兜底也吞掉，全站零追踪；防双发只认 wasEmittedThisRequest + OB 实扫。
+    $bodyEnd = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end-dynamic.phtml');
     self::assertStringContainsString('wasEmittedThisRequest()', $bodyEnd);
     self::assertStringContainsString('$__header_pixel_emitted', $bodyEnd);
     self::assertStringContainsString('data-weline-pixel-bootstrap=', $bodyEnd);
-    self::assertStringContainsString('CTX_LAYOUT_TYPE', $bodyEnd);
-    self::assertStringContainsString('homepage', $bodyEnd);
+    self::assertStringNotContainsString('required_pixel_pages', $bodyEnd, 'layout_type 盲猜压制块禁止回潮：头未发射时它吞掉唯一兜底');
+    $bodyEndShell = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end.phtml');
+    self::assertStringContainsString('Intentionally empty', $bodyEndShell, 'body-end 必须保持空壳：像素逻辑进 guest-static chrome 袋会按路径/ Cookie 串味');
     self::assertStringNotContainsString("if (self::wasEmittedThisRequest()) {\n            return '';", (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/Service/PixelBootstrapHtmlService.php'), 'early empty return poisons chrome live include after cached peek mark');
-    $chromeSrc = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Theme/Service/LayoutEntity/ThemeLayoutEntityChrome.php');
-    self::assertStringContainsString('noteVisitorPixelBootstrapIfPresent', $chromeSrc);
+    // 注：旧 chrome 快照 noteVisitorPixelBootstrapIfPresent 已随 2026-09-29 架构重组退役——
+    // chrome 不再按 HTML 字符串缓存后拿缓存文本凑数，而是重跑 pinned PHTML，render() 每次执行
+    // 即每次自标 emitted，无需 chrome 侧补标；body-end-dynamic 的 OB 实扫作双发最后防线。
 }
 
 private function assert_PixelChannelsWidget_testWidgetPhpRegistersPixelChannels(): void
@@ -1338,7 +1351,8 @@ private function assert_PixelEventDiscovery_testAdminTemplateHasPickerAndAccumul
     self::assertStringContainsString('Weline.UI.dialog.confirm', $src);
     self::assertStringContainsString('themeConfirm', $src);
     self::assertStringNotContainsString('alert(', $src);
-    $bodyEnd = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end.phtml');
+    // 拾取器引导同样在 body-end-dynamic（2026-10-17 迁移，body-end 是空壳占位）。
+    $bodyEnd = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end-dynamic.phtml');
     self::assertStringContainsString('wpp_session_v1', $bodyEnd);
     self::assertStringContainsString('weline_pixel_picker', $bodyEnd);
     self::assertStringContainsString('data-wpp-src', $bodyEnd);

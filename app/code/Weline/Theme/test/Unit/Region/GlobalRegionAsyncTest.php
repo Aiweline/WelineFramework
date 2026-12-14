@@ -116,16 +116,19 @@ class GlobalRegionAsyncTest extends TestCase
     /** 禁止回潮：同名片段启用后，旧部件的槽渲染必须让位。 */
     public function testReplacesWidgetOnlyWhenFragmentIsEnabled(): void
     {
+        // 本例钉的是「非 eager 模块片段默认关、面板 opt-in 后替换旧部件」的开关语义，
+        // 故夹具刻意不带 @global-region.eager——eager 片段（像素引导类首帧基础设施）
+        // 默认开由 GlobalRegionFragmentScannerTest::testEagerModuleFragmentIsOnByDefault 钉住。
         $this->put(
             'app/code/Demo/Foo/view/theme/base/head/analytics/01-pixel.phtml',
-            "<?php\n/**\n * @widget.code {demo-pixel}\n * @global-region.eager {true}\n */\n?><meta name=\"p\" content=\"1\">",
+            "<?php\n/**\n * @widget.code {demo-pixel}\n */\n?><meta name=\"p\" content=\"1\">",
         );
 
         GlobalRegion::useProjectRoot($this->root);
         FragmentRegionProvider::flushScanCache();
 
         GlobalRegion::useSwitch(new GlobalRegionSwitch([]));
-        self::assertFalse(GlobalRegion::replacesWidget('demo-pixel'), 'module fragment is off by default');
+        self::assertFalse(GlobalRegion::replacesWidget('demo-pixel'), 'non-eager module fragment is off by default');
 
         // 判定按请求记忆（生产里开关在一个请求内不变），换开关后重开一次请求态。
         GlobalRegion::reset();

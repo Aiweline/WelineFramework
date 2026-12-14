@@ -146,6 +146,7 @@ final class GlobalRegionFragmentScanner
         $order = ($m[1] ?? '') !== '' ? (int)$m[1] : \PHP_INT_MAX;
         $name = $m[2];
         $id = 'base.' . $region . '.' . $group . '.' . $base;
+        $eager = $this->declaredEager($file);
 
         return new GlobalRegionFragment(
             id: $id,
@@ -156,9 +157,13 @@ final class GlobalRegionFragmentScanner
             source: $source,
             path: $file,
             // Modules ship switched off: a site has to opt in from the panel.
-            defaultEnabled: $source === GlobalRegionFragment::SOURCE_THEME,
+            // 例外：eager 片段是首帧基础设施（像素引导、同意横幅）。它们若也默认关，
+            // 全新安装就是「零追踪暗坑」——生产实测全部站点无一条 opt-in 配置，
+            // 像素通道在 body-end 兜底还被 layout-type 假阳性压制，等于永久无输出。
+            // 面板显式关闭仍生效（item 级 false 优先于默认值），「默认开」不等于「不可关」。
+            defaultEnabled: $source === GlobalRegionFragment::SOURCE_THEME || $eager,
             widgetCode: $this->declaredWidgetCode($file),
-            eager: $this->declaredEager($file),
+            eager: $eager,
             floatSlot: $this->declaredFloatSlot($file),
             widgetModule: $this->derivedWidgetModule($file, $source),
             widgetType: $this->declaredWidgetType($file),

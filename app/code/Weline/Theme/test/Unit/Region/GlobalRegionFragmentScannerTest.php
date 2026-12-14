@@ -77,7 +77,27 @@ final class GlobalRegionFragmentScannerTest extends TestCase
 
         self::assertSame('base.body_end.ops.store-music', $second->id);
         self::assertSame(\PHP_INT_MAX, $second->order, 'no numeric prefix sorts last');
-        self::assertFalse($second->defaultEnabled, 'module fragments are off until a site opts in');
+        self::assertFalse($second->defaultEnabled, 'non-eager module fragments are off until a site opts in');
+    }
+
+    public function testEagerModuleFragmentIsOnByDefault(): void
+    {
+        // 像素引导/同意横幅这类首帧基础设施（@global-region.eager）若也按「模块默认关」处理，
+        // 全新安装没有任何 opt-in 配置就是零追踪暗坑（specpartssupply 2026-12-14 定罪：
+        // 全部生产站 base_contributions=0，header 像素从未出街）。
+        $this->put('module/head/analytics/01-pixel.phtml', "<?php\n/**\n * @global-region.eager {true}\n */\necho 'x';");
+        $this->put('module/body_end/ops/store-music.phtml');
+
+        $result = (new GlobalRegionFragmentScanner([
+            ['source' => GlobalRegionFragment::SOURCE_MODULE, 'path' => $this->root . '/module'],
+        ]))->scan();
+
+        self::assertCount(2, $result['fragments']);
+        [$pixel, $music] = $result['fragments'];
+        self::assertSame('base.head.analytics.01-pixel', $pixel->id);
+        self::assertTrue($pixel->eager);
+        self::assertTrue($pixel->defaultEnabled, 'eager module fragments must default to on');
+        self::assertFalse($music->defaultEnabled, 'non-eager module fragments stay opt-in');
     }
 
     public function testThemeRootOverridesModuleFragmentWithSameId(): void
