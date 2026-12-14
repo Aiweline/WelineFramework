@@ -269,7 +269,7 @@ final class ConfigurePhpIni
      */
     private function ensurePhpAndCliIniPair(string $phpIniPath, string $phpIniContent): void
     {
-        $this->writeCliIniBeside($phpIniPath, $phpIniContent);
+        $this->writeCliIniBeside($phpIniPath, $phpIniContent, true);
         $etcPhp = $this->phpDir . '/etc/php.ini';
         $primaryReal = realpath($phpIniPath) ?: $phpIniPath;
         if (is_file($etcPhp) && (realpath($etcPhp) ?: $etcPhp) !== $primaryReal) {
@@ -294,11 +294,19 @@ final class ConfigurePhpIni
         }
     }
 
-    private function writeCliIniBeside(string $phpIniPath, string $phpIniContent): void
+    private function writeCliIniBeside(string $phpIniPath, string $phpIniContent, bool $isPrimaryPair = false): void
     {
         $cliPath = dirname($phpIniPath) . '/php-cli.ini';
         $phpReal = realpath($phpIniPath) ?: $phpIniPath;
         if ((realpath($cliPath) ?: $cliPath) === $phpReal) {
+            return;
+        }
+        if ($isPrimaryPair) {
+            // PHP CLI 优先读 php-cli.ini。历史装坏的毒 php-cli.ini（错误 extension_dir /
+            // 静态扩展加载行噪音）会让全新 php.ini 全部失效，php -m 恒缺扩展、安装死循环
+            // （fcdc round-4 实证）。主对的兄弟 php-cli.ini 必须与 php.ini 完全同步，
+            // 不是只补 memory_limit。
+            file_put_contents($cliPath, $phpIniContent);
             return;
         }
         if (!is_file($cliPath)) {

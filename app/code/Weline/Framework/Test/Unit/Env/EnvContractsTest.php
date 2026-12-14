@@ -68,6 +68,9 @@ final class EnvContractsTest extends TestCase
             'InstallPhpSodiumConfigure::testInstallBashDoesNotTreatExtensionsKeyAsExtension' => function () {
             $this->assert_InstallPhpSodiumConfigure_testInstallBashDoesNotTreatExtensionsKeyAsExtension();
         },
+            'InstallPhpIniSourceCompile::testApplyOverwritesStalePhpCliIniBesidePrimary' => function () {
+            $this->assert_InstallPhpIniSourceCompile_testApplyOverwritesStalePhpCliIniBesidePrimary();
+        },
             'InstallRebuildPhpSafety::testEnvInstallSkipsRebuildWhenAptBusy' => function () {
             $this->assert_InstallRebuildPhpSafety_testEnvInstallSkipsRebuildWhenAptBusy();
         },
@@ -224,6 +227,37 @@ private function assert_InstallPhpExeResolution_testInstallBashNeverTreatsDirect
     self::assertStringNotContainsString('[[ -x "$dest/bin/php" ]] && php_exe="$dest/bin/php"', $bash);
     self::assertStringNotContainsString('[[ -x "$dest/bin/php.exe" ]] && php_exe="$dest/bin/php.exe"', $bash);
     self::assertStringContainsString('! -d "$dest/php"', $bash, 'php_exe resolution must exclude directories');
+}
+
+private function assert_InstallPhpIniSourceCompile_testApplyOverwritesStalePhpCliIniBesidePrimary(): void
+{
+    // PHP CLI 优先读 php-cli.ini。首装（bug 修复前）落下的毒 php-cli.ini——错误
+    // extension_dir + 39 条静态扩展加载行——会让重装的全新 php.ini 全部失效：
+    // php -m 永远找不到 brotli，安装死循环（fcdc round-4 实证）。
+    // 主对（php.ini 兄弟）php-cli.ini 必须被完全覆盖，不得只补 memory_limit。
+    require_once '/Users/weline/Project/Official/框架' . '/setup/server_installer/ConfigurePhpIni.php';
+    $base = sys_get_temp_dir() . '/weline-cfgini-clistale-' . getmypid() . '-' . bin2hex(random_bytes(4));
+    $phpDir = $base . '/php';
+    mkdir($phpDir . '/conf.d', 0777, true);
+    $extDir = $phpDir . '/lib/php/extensions/no-debug-non-zts-99999999';
+    mkdir($extDir, 0777, true);
+    touch($extDir . '/opcache.so');
+    // 毒 php-cli.ini：首装错误 extension_dir + 静态扩展加载行噪音
+    file_put_contents($phpDir . '/php-cli.ini', "[PHP]\nextension_dir = \"" . $phpDir . "/ext\"\nextension=xmlreader\nextension=xsl\nzend_extension=opcache\nmemory_limit = 128M\n");
+
+    try {
+        (new \ConfigurePhpIni($base, $phpDir))->apply(['PHP_FUNCTIONS' => 'exec']);
+        $cli = (string) file_get_contents($phpDir . '/php-cli.ini');
+        self::assertStringNotContainsString($phpDir . '/ext"', $cli, 'stale php-cli.ini wrong extension_dir must be overwritten');
+        self::assertStringContainsString('memory_limit = 2048M', $cli);
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            self::assertStringContainsString('extension_dir = "' . $extDir . '"', $cli, 'php-cli.ini must carry the resolved real extension dir');
+            self::assertDoesNotMatchRegularExpression('/^extension\s*=\s*xmlreader\s*$/mi', $cli, 'static ext load line noise must be purged from php-cli.ini');
+            self::assertDoesNotMatchRegularExpression('/^extension\s*=\s*xsl\s*$/mi', $cli);
+        }
+    } finally {
+        $this->removeDirTree($base);
+    }
 }
 
 private function removeDirTree(string $dir): void
