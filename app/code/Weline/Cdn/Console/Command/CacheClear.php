@@ -74,8 +74,10 @@ class CacheClear extends CommandAbstract implements CommandInterface
      */
     public function execute(array $args = [], array $data = [])
     {
-        $domain = $data['domain'] ?? '';
-        $mode = trim($data['mode'] ?? 'everything');
+        // 用户 CLI 参数由 Cli::parseArgs 解析进 $args；$data 是命令注册元数据（class/tip 等），
+        // 读 $data 取参数永远是空——CDN 全组命令曾因此集体不可用（specpartssupply 2026-12-15 定罪）。
+        $domain = (string)($args['domain'] ?? '');
+        $mode = trim((string)($args['mode'] ?? 'everything'));
 
         if (empty($domain)) {
             $this->printer->error(__('域名不能为空，请使用 --domain=域名ID或名称'));
@@ -99,7 +101,7 @@ class CacheClear extends CommandAbstract implements CommandInterface
         
         switch ($mode) {
             case 'urls':
-                $urls = $data['urls'] ?? '';
+                $urls = $args['urls'] ?? '';
                 if (empty($urls)) {
                     $this->printer->error(__('URL列表不能为空，请使用 --urls=url1,url2'));
                     return;
@@ -108,7 +110,7 @@ class CacheClear extends CommandAbstract implements CommandInterface
                 break;
                 
             case 'hosts':
-                $hosts = $data['hosts'] ?? '';
+                $hosts = $args['hosts'] ?? '';
                 if (empty($hosts)) {
                     $this->printer->error(__('Host列表不能为空，请使用 --hosts=host1,host2'));
                     return;
@@ -117,7 +119,7 @@ class CacheClear extends CommandAbstract implements CommandInterface
                 break;
                 
             case 'tags':
-                $tags = $data['tags'] ?? '';
+                $tags = $args['tags'] ?? '';
                 if (empty($tags)) {
                     $this->printer->error(__('Tag列表不能为空，请使用 --tags=tag1,tag2'));
                     return;
@@ -126,7 +128,7 @@ class CacheClear extends CommandAbstract implements CommandInterface
                 break;
                 
             case 'cache_keys':
-                $keys = $data['keys'] ?? '';
+                $keys = $args['keys'] ?? '';
                 if (empty($keys)) {
                     $this->printer->error(__('Cache Key列表不能为空，请使用 --keys=key1,key2'));
                     return;

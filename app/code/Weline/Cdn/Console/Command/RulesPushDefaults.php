@@ -84,9 +84,9 @@ class RulesPushDefaults extends CommandAbstract implements CommandInterface
      */
     public function execute(array $args = [], array $data = [])
     {
-        $domainArg = $data['domain'] ?? '';
-        $all = isset($data['all']) || \in_array('--all', $args, true);
-        $dryRun = isset($data['dry-run']) || \in_array('--dry-run', $args, true);
+        $domainArg = $args['domain'] ?? '';
+        $all = isset($args['all']) || \in_array('--all', $args, true);
+        $dryRun = isset($args['dry-run']) || \in_array('--dry-run', $args, true);
 
         $defaultRules = $this->ruleManager->getDefaultRules();
         $rulesCount = \count($defaultRules);

@@ -78,9 +78,9 @@ class DomainAdd extends CommandAbstract implements CommandInterface
      */
     public function execute(array $args = [], array $data = [])
     {
-        $siteCode = $data['site'] ?? '';
-        $adapterCode = $data['adapter'] ?? 'cloudflare';
-        $zoneId = $data['zone-id'] ?? '';
+        $siteCode = $args['site'] ?? '';
+        $adapterCode = $args['adapter'] ?? 'cloudflare';
+        $zoneId = $args['zone-id'] ?? '';
 
         if (empty($siteCode)) {
             $this->printer->error(__('网站代码不能为空，请使用 --site=网站代码'));

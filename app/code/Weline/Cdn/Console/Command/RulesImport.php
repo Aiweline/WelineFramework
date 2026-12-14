@@ -70,7 +70,7 @@ class RulesImport extends CommandAbstract implements CommandInterface
      */
     public function execute(array $args = [], array $data = [])
     {
-        $domain = $data['domain'] ?? '';
+        $domain = $args['domain'] ?? '';
 
         if (empty($domain)) {
             $this->printer->error(__('域名不能为空，请使用 --domain=域名ID或名称'));

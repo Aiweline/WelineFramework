@@ -48,10 +48,10 @@ class CrawlerPolicyAiOpen extends CommandAbstract implements CommandInterface
     public function execute(array $args = [], array $data = [])
     {
         $websiteId = $this->websiteArg($args, $data);
-        $all = isset($data['all']) || \in_array('--all', $args, true);
-        $apply = isset($data['apply']) || \in_array('--apply', $args, true);
-        $closed = isset($data['closed']) || \in_array('--closed', $args, true);
-        $json = isset($data['json']) || \in_array('--json', $args, true);
+        $all = isset($args['all']) || \in_array('--all', $args, true);
+        $apply = isset($args['apply']) || \in_array('--apply', $args, true);
+        $closed = isset($args['closed']) || \in_array('--closed', $args, true);
+        $json = isset($args['json']) || \in_array('--json', $args, true);
         if (!$all && $websiteId === null) {
             $this->printer->warning(__('请指定 --website=ID 或 --all'));
             return;
@@ -95,8 +95,8 @@ class CrawlerPolicyAiOpen extends CommandAbstract implements CommandInterface
      */
     private function websiteArg(array $args, array $data): ?int
     {
-        if (isset($data['website']) && $data['website'] !== '') {
-            return (int)$data['website'];
+        if (isset($args['website']) && $args['website'] !== '') {
+            return (int)$args['website'];
         }
         foreach ($args as $arg) {
             if (\is_string($arg) && \str_starts_with($arg, '--website=')) {
