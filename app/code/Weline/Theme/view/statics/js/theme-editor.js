@@ -4648,6 +4648,23 @@
                 ? overrides.target_id
                 : (state.layoutIdentity?.target_id || 0),
         })));
+        // FPC 穿章：画布 iframe 走真实前台路径，不带章时 editor_mode 等 query 的
+        // bypass 规则（require_pierce_stamp）不生效，画布被全页缓存命中成公网发布态，
+        // 编辑器看不到草稿、插槽也无 data-wslot 装饰（模板注释同样要求 JS 重建 URL 带章）。
+        // 容器 data-fpc-pierce-query-suffix 由后端 ThemeEditor::fpcPierceQuerySuffixForEditor 注入；
+        // 章不可读时为空串，静默跳过（退回无穿章行为，不阻塞编辑器）。
+        const pierceHost = (elements && elements.container)
+            || document.getElementById('themeEditor');
+        const pierceSuffix = String(
+            (pierceHost && pierceHost.dataset ? pierceHost.dataset.fpcPierceQuerySuffix : '') || ''
+        ).trim();
+        if (pierceSuffix !== '' && pierceSuffix.indexOf('=') > 0 && !url.searchParams.has('w_fpc_pierce=')) {
+            const pierceKey = pierceSuffix.slice(0, pierceSuffix.indexOf('='));
+            const pierceValue = pierceSuffix.slice(pierceSuffix.indexOf('=') + 1);
+            if (pierceKey !== '' && pierceValue !== '') {
+                url.searchParams.set(pierceKey, pierceValue);
+            }
+        }
         url.searchParams.set('_t', String(overrides._t || Date.now()));
         if (layoutTypeForContext === 'blank' && layoutOption === 'full' && getEffectiveEditorArea() === 'frontend') {
             const canvasUrl = new URL(config.apiCompileLayout, window.location.origin);
