@@ -48,50 +48,46 @@ final class PgsqlCompiler extends AbstractCompiler
             return '';
         }
 
-        $identityStatements = [];
+        // 与 SqliteCompiler 对齐：一律编译为单条多行 INSERT。
+        // PDO 预处理不支持多语句，逐行 INSERT 串接在服务端 prepare 必报语法错误。
         $valueRows = [];
-        $normalInsertFields = [];
-        $hasIdentityInsert = false;
-        $hasNormalInsert = false;
+        $insertFields = [];
+        $hasGeneratedIdentity = false;
+        $hasExplicitIdentity = false;
 
         foreach ($allItems as $insertKey => $row) {
             $insertKey += 1;
-            if ($identityField && $this->isAbsentIdentityValue($row, $identityField)) {
+            $rowHasExplicitIdentity = $identityField !== '' && !$this->isAbsentIdentityValue($row, $identityField);
+            if ($identityField !== '' && !$rowHasExplicitIdentity) {
                 unset($row[$identityField]);
-                $fields = array_keys($row);
-                $fieldsQuoted = array_map(fn(string $f): string => $this->dialect->quoteIdentifier($f), $fields);
-                $rowPlaceholders = [];
-                foreach ($row as $f => $v) {
-                    $pk = ':' . md5("insert_{$f}_field_{$insertKey}");
-                    $this->bindings[$pk] = $this->valueToBinding($v);
-                    $rowPlaceholders[] = $pk;
-                }
-                $identityStatements[] = 'INSERT INTO ' . $table . ' (' . implode(',', $fieldsQuoted) . ') VALUES (' . implode(', ', $rowPlaceholders) . ');';
-                $hasIdentityInsert = true;
-            } else {
-                $rowPlaceholders = [];
-                foreach ($row as $f => $v) {
-                    $pk = ':' . md5("insert_{$f}_field_{$insertKey}");
-                    $this->bindings[$pk] = $this->valueToBinding($v);
-                    $rowPlaceholders[] = $pk;
-                }
-                if ($normalInsertFields === []) {
-                    $normalInsertFields = array_keys($row);
-                }
-                $valueRows[] = '(' . implode(', ', $rowPlaceholders) . ')';
-                $hasNormalInsert = true;
+                $hasGeneratedIdentity = true;
+            } elseif ($identityField !== '') {
+                $hasExplicitIdentity = true;
             }
-        }
+            if ($hasGeneratedIdentity && $hasExplicitIdentity) {
+                throw new \Exception(__('插入的数据记录中不允许同时存在有主键和无主键的情况！'));
+            }
 
-        if ($hasIdentityInsert && $hasNormalInsert) {
-            throw new \Exception(__('插入的数据记录中不允许同时存在有主键和无主键的情况！'));
+            $rowFields = array_keys($row);
+            if ($insertFields === []) {
+                $insertFields = $rowFields;
+            } elseif ($rowFields !== $insertFields) {
+                throw new DbException(__('批量插入的数据字段必须保持一致。'));
+            }
+
+            $rowPlaceholders = [];
+            foreach ($insertFields as $field) {
+                $pk = ':' . md5("insert_{$field}_field_{$insertKey}");
+                $this->bindings[$pk] = $this->valueToBinding($row[$field]);
+                $rowPlaceholders[] = $pk;
+            }
+            $valueRows[] = '(' . implode(', ', $rowPlaceholders) . ')';
         }
 
         $values = implode(',', $valueRows);
-        $sql = implode(' ', $identityStatements);
+        $sql = '';
 
         if ($values !== '') {
-            $insertFields = $normalInsertFields;
             $insertFieldsQuoted = array_map(fn(string $f): string => $this->dialect->quoteIdentifier($f), $insertFields);
             $sql .= 'INSERT INTO ' . $table . ' (' . implode(',', $insertFieldsQuoted) . ') VALUES ' . $values;
 
@@ -129,10 +125,6 @@ final class PgsqlCompiler extends AbstractCompiler
 
     protected function buildUpdate(array $ast, string $table, string $wheres, array $options): string
     {
-        if (trim($wheres) === '') {
-            throw new DbException(__('请设置更新条件'));
-        }
-
         $identityField = $options['identity_field'] ?? 'id';
         $decIncUpdates = $ast['dec_inc_updates'] ?? [];
         $update = $ast['update'] ?? ['single' => [], 'batch' => []];
@@ -157,7 +149,7 @@ final class PgsqlCompiler extends AbstractCompiler
                     $placeholders[] = $pk;
                 }
                 $idQ = $this->dialect->quoteIdentifier($identityField);
-                $wheres .= (trim($wheres) !== '' ? ' AND ' : '') . "{$idQ} IN (" . implode(',', $placeholders) . ')';
+                $wheres .= (trim($wheres) !== '' ? ' AND ' : ' WHERE ') . "{$idQ} IN (" . implode(',', $placeholders) . ')';
 
                 $keys = array_keys(current($batch));
                 foreach ($keys as $col) {
@@ -213,6 +205,12 @@ final class PgsqlCompiler extends AbstractCompiler
 
         if ($updateExpressions === []) {
             throw new DbException(__('没有要更新的字段'));
+        }
+
+        // Batch updates carry their own identity IN(...) predicate. Only a
+        // truly unbounded UPDATE (no where and no batch keys) is rejected.
+        if (trim($wheres) === '') {
+            throw new DbException(__('请设置更新条件'));
         }
 
         $setClause = implode(',', $updateExpressions);

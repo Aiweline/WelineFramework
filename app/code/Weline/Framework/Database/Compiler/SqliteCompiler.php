@@ -144,10 +144,6 @@ final class SqliteCompiler extends AbstractCompiler
 
     protected function buildUpdate(array $ast, string $table, string $wheres, array $options): string
     {
-        if (trim($wheres) === '') {
-            throw new DbException(__('请设置更新条件'));
-        }
-
         $identityField = $options['identity_field'] ?? 'id';
         $decIncUpdates = $ast['dec_inc_updates'] ?? [];
         $update = $ast['update'] ?? ['single' => [], 'batch' => []];
@@ -172,7 +168,7 @@ final class SqliteCompiler extends AbstractCompiler
                     $placeholders[] = $pk;
                 }
                 $idQ = $this->dialect->quoteIdentifier($identityField);
-                $wheres .= (trim($wheres) !== '' ? ' AND ' : '') . "{$idQ} IN (" . implode(',', $placeholders) . ')';
+                $wheres .= (trim($wheres) !== '' ? ' AND ' : ' WHERE ') . "{$idQ} IN (" . implode(',', $placeholders) . ')';
 
                 $keys = array_keys(current($batch));
                 foreach ($keys as $col) {
@@ -213,6 +209,12 @@ final class SqliteCompiler extends AbstractCompiler
 
         if ($updateExpressions === []) {
             throw new DbException(__('没有要更新的字段'));
+        }
+
+        // Batch updates carry their own identity IN(...) predicate. Only a
+        // truly unbounded UPDATE (no where and no batch keys) is rejected.
+        if (trim($wheres) === '') {
+            throw new DbException(__('请设置更新条件'));
         }
 
         $setClause = implode(',', $updateExpressions);

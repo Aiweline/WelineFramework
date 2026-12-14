@@ -266,6 +266,105 @@ final class DatabaseAstCompilerRegressionTest extends TestCase
         $this->assertCount(count($rows) * 3, $compiled->bindings);
     }
 
+    /**
+     * 无显式主键的多行插入（全新安装模块种子形态）必须编译为单条多行 INSERT：
+     * PDO 原生 prepare 不支持分号拼接多语句，MySQL 报 1064、PG 服务端 prepare 同样拒绝。
+     */
+    public function testMysqlCompilerCompilesBatchInsertWithoutIdentityAsSingleStatement(): void
+    {
+        $rows = [
+            ['name' => 'Google Analytics', 'code' => 'ga4', 'referer_domain_contains' => 'google', 'description' => ''],
+            ['name' => 'Baidu Tongji', 'code' => 'baidu', 'referer_domain_contains' => 'baidu', 'description' => ''],
+            ['name' => 'Direct', 'code' => 'direct', 'referer_domain_contains' => '', 'description' => ''],
+        ];
+
+        $query = new CompilerTestQuery();
+        $query->table('w_pixel_source')->insert($rows, 'code');
+        $query->rebuildAst('insert');
+
+        $compiled = (new MysqlCompiler())->compile($query->getAst(), [
+            'identity_field' => $query->identity_field,
+            'table_alias' => $query->table_alias,
+            'exist_update_sql' => $query->exist_update_sql,
+            'insert_update_fields' => $query->insert_update_fields,
+            'insert_update_where_fields' => $query->insert_update_where_fields,
+        ]);
+
+        $this->assertStringNotContainsString(';', $compiled->sql);
+        $this->assertSame(1, substr_count(strtoupper($compiled->sql), 'INSERT INTO'));
+        $this->assertSame(2, substr_count($compiled->sql, '),('));
+        $this->assertStringContainsString('ON DUPLICATE KEY UPDATE', $compiled->sql);
+        $this->assertCount(12, $compiled->bindings);
+    }
+
+    public function testPgsqlCompilerCompilesBatchInsertWithoutIdentityAsSingleStatement(): void
+    {
+        $rows = [
+            ['name' => 'Google Analytics', 'code' => 'ga4', 'referer_domain_contains' => 'google', 'description' => ''],
+            ['name' => 'Direct', 'code' => 'direct', 'referer_domain_contains' => '', 'description' => ''],
+        ];
+
+        $query = new CompilerTestQuery();
+        $query->table('w_pixel_source')->insert($rows, 'code');
+        $query->rebuildAst('insert');
+
+        $compiled = (new PgsqlCompiler())->compile($query->getAst(), [
+            'identity_field' => $query->identity_field,
+            'table_alias' => $query->table_alias,
+            'exist_update_sql' => $query->exist_update_sql,
+            'insert_update_fields' => $query->insert_update_fields,
+            'insert_update_where_fields' => $query->insert_update_where_fields,
+        ]);
+
+        $this->assertStringNotContainsString(';', $compiled->sql);
+        $this->assertSame(1, substr_count(strtoupper($compiled->sql), 'INSERT INTO'));
+        $this->assertStringContainsString('ON CONFLICT', $compiled->sql);
+        $this->assertStringContainsString('RETURNING "id"', $compiled->sql);
+        $this->assertCount(8, $compiled->bindings);
+    }
+
+    public function testMysqlCompilerRejectsMixedIdentityRows(): void
+    {
+        $rows = [
+            ['name' => 'a', 'code' => 'a'],
+            ['id' => 9, 'name' => 'b', 'code' => 'b'],
+        ];
+
+        $query = new CompilerTestQuery();
+        $query->table('w_pixel_source')->insert($rows);
+        $query->rebuildAst('insert');
+
+        $this->expectException(\Exception::class);
+        (new MysqlCompiler())->compile($query->getAst(), [
+            'identity_field' => $query->identity_field,
+            'table_alias' => $query->table_alias,
+            'exist_update_sql' => $query->exist_update_sql,
+            'insert_update_fields' => $query->insert_update_fields,
+            'insert_update_where_fields' => $query->insert_update_where_fields,
+        ]);
+    }
+
+    public function testMysqlCompilerRejectsHeterogeneousBatchRows(): void
+    {
+        $rows = [
+            ['name' => 'a', 'code' => 'a'],
+            ['name' => 'b', 'code' => 'b', 'extra' => 'x'],
+        ];
+
+        $query = new CompilerTestQuery();
+        $query->table('w_pixel_source')->insert($rows);
+        $query->rebuildAst('insert');
+
+        $this->expectException(DbException::class);
+        (new MysqlCompiler())->compile($query->getAst(), [
+            'identity_field' => $query->identity_field,
+            'table_alias' => $query->table_alias,
+            'exist_update_sql' => $query->exist_update_sql,
+            'insert_update_fields' => $query->insert_update_fields,
+            'insert_update_where_fields' => $query->insert_update_where_fields,
+        ]);
+    }
+
     public function testPgsqlCompilerQuotesGroupByFieldsForAggregateSelects(): void
     {
         $query = new CompilerTestQuery();

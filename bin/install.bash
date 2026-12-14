@@ -484,14 +484,14 @@ install_php_system_deps() {
           libxml2-devel openssl-devel libcurl-devel sqlite-devel \
           libzip-devel libpng-devel libjpeg-turbo-devel libwebp-devel freetype-devel \
           oniguruma-devel libxslt-devel postgresql-devel libicu-devel zlib-devel gd-devel libsodium-devel \
-          libbrotli-devel libevent-devel libffi-devel
+          brotli-devel libevent-devel libffi-devel
       elif command -v yum &>/dev/null; then
         run_privileged yum install -y \
           gcc gcc-c++ make autoconf libtool pkgconfig bison re2c \
           libxml2-devel openssl-devel libcurl-devel sqlite-devel \
           libzip-devel libpng-devel libjpeg-turbo-devel libwebp-devel freetype-devel \
           oniguruma-devel libxslt-devel postgresql-devel libicu-devel zlib-devel gd-devel libsodium-devel \
-          libbrotli-devel libevent-devel libffi-devel
+          brotli-devel libevent-devel libffi-devel
       else
         echo "ERROR: Neither dnf nor yum found. Please install PHP build dependencies manually." >&2
         return 1
