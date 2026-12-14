@@ -62,7 +62,71 @@ final class EavServiceContractsTest extends TestCase
             'EntityAttributeStoreFreshInstallRegister::testProvisionRegistersMissingEntityFromDefinition' => function () {
             $this->assert_EntityAttributeStoreFreshInstallRegister_testProvisionRegistersMissingEntityFromDefinition();
         },
+            'ModuleSetupHookEavInstall::testProductInstallAndUpgradeProvisionEntityTables' => function () {
+            $this->assert_ModuleSetupHookEavInstall_testProductInstallAndUpgradeProvisionEntityTables();
+        },
+            'ModuleSetupHookEavInstall::testPaymentInstallAndUpgradeProvisionEntityTables' => function () {
+            $this->assert_ModuleSetupHookEavInstall_testPaymentInstallAndUpgradeProvisionEntityTables();
+        },
+            'ModuleSetupHookEavInstall::testWebsitesInstallAndUpgradeProvisionEntityTables' => function () {
+            $this->assert_ModuleSetupHookEavInstall_testWebsitesInstallAndUpgradeProvisionEntityTables();
+        },
         ];
+    }
+
+    /**
+     * putModel() 仅绑定模型不执行 install()；EAV 实体值表只由实体 install()  provisioning。
+     * 模块 Setup 钩子若不显式调用，全新安装将缺失 w_eav_<entity>_* 值表与实体锚表。
+     * 契约来源：fresh install（specpartssupply.com 2026-12-14）prod 缺 product/category/payment/website
+     * 四家族 51 张 EAV 表，blog 家族因钩子显式 install() 而齐备——按 Blog 钩子的既有注释契约锁定。
+     */
+    private function assertSetupHookProvisionsEntity(string $moduleName, string $entityClassShort, string $hookFile): void
+    {
+        $src = (string) file_get_contents($hookFile);
+        self::assertStringContainsString($entityClassShort, $src, $moduleName . ' ' . basename($hookFile) . ' 必须引用实体类');
+        self::assertMatchesRegularExpression(
+            '/\$entity\s*=\s*ObjectManager::getInstance\(\s*' . $entityClassShort . '::class\s*\)/s',
+            $src,
+            $moduleName . ' ' . basename($hookFile) . ' 必须通过 ObjectManager 取实体单例',
+        );
+        self::assertMatchesRegularExpression(
+            '/\$entity->install\(\s*\$modelSetup\s*,\s*\$context\s*\)/s',
+            $src,
+            $moduleName . ' ' . basename($hookFile) . ' 必须显式调用 $entity->install($modelSetup, $context)',
+        );
+    }
+
+    private function assert_ModuleSetupHookEavInstall_testProductInstallAndUpgradeProvisionEntityTables(): void
+    {
+        $base = '/Users/weline/Project/Official/框架/app/code/Weline/Product' . '/Setup/';
+        foreach (['Install.php', 'Upgrade.php'] as $hook) {
+            $src = (string) file_get_contents($base . $hook);
+            foreach (['ProductCatalogAttributeEntity', 'CategoryAttributeEntity'] as $entityClassShort) {
+                self::assertStringContainsString($entityClassShort, $src, 'Product ' . $hook . ' 必须引用 ' . $entityClassShort);
+                self::assertMatchesRegularExpression(
+                    '/\$' . ($entityClassShort === 'ProductCatalogAttributeEntity' ? 'productEntity' : 'categoryEntity')
+                        . '->install\(\s*\$modelSetup\s*,\s*\$context\s*\)/s',
+                    $src,
+                    'Product ' . $hook . ' 必须显式调用 ' . $entityClassShort . ' install()（putModel 只是 setter）',
+                );
+            }
+        }
+    }
+
+    private function assert_ModuleSetupHookEavInstall_testPaymentInstallAndUpgradeProvisionEntityTables(): void
+    {
+        $base = '/Users/weline/Project/Official/框架/app/code/Weline/Payment' . '/Setup/';
+        foreach (['Install.php', 'Upgrade.php'] as $hook) {
+            $this->assertSetupHookProvisionsEntity('Payment', 'PaymentMethodAttributeEntity', $base . $hook);
+        }
+    }
+
+    private function assert_ModuleSetupHookEavInstall_testWebsitesInstallAndUpgradeProvisionEntityTables(): void
+    {
+        $base = '/Users/weline/Project/Official/框架/app/code/Weline/Websites' . '/Setup/';
+        foreach (['Install.php', 'Upgrade.php'] as $hook) {
+            $this->assertSetupHookProvisionsEntity('Websites', 'WebsiteAttributeEntity', $base . $hook);
+        }
     }
 
 private function assert_AttributeMetadataCatalog_testPublicContractAndModuleBindingAreStable(): void

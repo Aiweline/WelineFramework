@@ -30,10 +30,13 @@ final class Upgrade implements UpgradeInterface
         /** @var ProductCatalogAttributeEntity $productEntity */
         $productEntity = ObjectManager::getInstance(ProductCatalogAttributeEntity::class);
         $modelSetup->putModel($productEntity);
+        // putModel only binds the model; value tables are created in install().
+        $productEntity->install($modelSetup, $context);
 
         /** @var CategoryAttributeEntity $categoryEntity */
         $categoryEntity = ObjectManager::getInstance(CategoryAttributeEntity::class);
         $modelSetup->putModel($categoryEntity);
+        $categoryEntity->install($modelSetup, $context);
 
         ObjectManager::getInstance(ProductCategoryEavBootstrap::class)->ensureCategorySchema();
 
