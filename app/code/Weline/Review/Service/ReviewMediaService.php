@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Review\Service;
 
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\System\File\MimeSniffer;
 use Weline\Review\Model\ReviewMedia;
 
 final class ReviewMediaService
@@ -52,8 +53,16 @@ final class ReviewMediaService
                 : (string)__('单个视频不能超过 50 MB。'));
         }
 
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime = (string)$finfo->buffer($bytes);
+        $mime = '';
+        try {
+            $detected = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+            $mime = is_string($detected) ? strtolower(trim($detected)) : '';
+        } catch (\Throwable) {
+        }
+        // fileinfo 非必需扩展：缺失/异常时退到魔数嗅探（覆盖评论白名单全格式）
+        if ($mime === '') {
+            $mime = MimeSniffer::sniffBytes($bytes);
+        }
         $definition = self::ALLOWED_MIME[$mime] ?? null;
         if (!is_array($definition) || $definition['kind'] !== $mediaKind) {
             throw new \InvalidArgumentException((string)__('仅支持 JPG、PNG、WEBP、GIF 图片以及 MP4、WEBM、MOV 视频。'));

@@ -1606,8 +1606,13 @@ class Core
         } elseif (\strtolower((string)$file_ext) === 'aac') {
             $mime_type = 'audio/aac';
         } else {
-            $fi = new \finfo(FILEINFO_MIME_TYPE);
-            $mime_type = $fi->file($filename);
+            try {
+                $fi = new \finfo(FILEINFO_MIME_TYPE);
+                $mime_type = $fi->file($filename);
+            } catch (\Throwable) {
+                // fileinfo 非必需扩展：缺失时退到魔数嗅探，避免静态直出 500
+                $mime_type = \Weline\Framework\System\File\MimeSniffer::sniffFile($filename);
+            }
         }
 
         $responseHeaders = array_merge($cacheHeaders, [

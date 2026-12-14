@@ -6,6 +6,7 @@ namespace Weline\MediaManager\Service;
 
 use Weline\FileManager\Api\Data\FileAccessContext;
 use Weline\FileManager\Api\FileAssetLibraryInterface;
+use Weline\Framework\System\File\MimeSniffer;
 use Weline\MediaManager\Helper\MimeTypes;
 use Weline\Storage\Api\Runtime\StorageRequestResourceFactoryInterface;
 
@@ -367,7 +368,10 @@ final class MediaAssetUploadService
             }
         } catch (\Throwable) {
         }
-        return 'application/octet-stream';
+        // fileinfo 是非必需扩展（部分宝塔/自编译 PHP 未编译它）：
+        // 缺失或异常时退到魔数嗅探，否则全类型上传都会被白名单静默全灭。
+        $sniffed = MimeSniffer::sniffFile($path);
+        return $sniffed !== '' ? $sniffed : 'application/octet-stream';
     }
 
     /** @param list<string> $allowedMimes */
