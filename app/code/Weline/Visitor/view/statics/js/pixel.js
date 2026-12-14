@@ -719,10 +719,8 @@
      * 再重估 GA4/GTM 门闩。失败静默——维持 fail-closed，不丢页面。
      */
     function __hydrateVisitorConsentState() {
-        var consentConfig = __visitorConfigSection('consent');
-        if (!__visitorConfigBool(consentConfig.enabled, false)) {
-            return;
-        }
+        // 不得以 consent.enabled 为门：水合是唯一每请求通道，除同意状态外还回带访客地区；
+        // 同意模块未启用时地区同样决定默认放行/拒绝（地区未知按 fail-closed 会阻断全部访客）。
         var startedAt = Date.now();
         var apiPromise;
         if (window.Weline && window.Weline.Api && typeof window.Weline.Api.resource === 'function') {
@@ -2834,7 +2832,7 @@
         return sessionId;
     }
 
-    var PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate1';
+    var PIXEL_SCRIPT_VERSION = '2026.12.15-consent-hydrate2';
     var __pixelStickyStorageKey = 'weline_pixel_sticky_utm';
     var __pixelStickyCookieName = 'WELINE_PIXEL_STICKY_UTM';
 

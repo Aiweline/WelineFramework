@@ -41,6 +41,31 @@ final class VisitorGtmConsentGateTest extends TestCase
         }
     }
 
+    /**
+     * 回归钉（2026-12-15 断链）：水合不得以 consent.enabled 为门——它是唯一每请求通道，
+     * 还承担访客地区回带。同意模块未启用时地区未知 fail-closed 会让全部访客被默认拒绝，
+     * GA4/GTM 永久不加载（specpartssupply.com 全新安装实测）。
+     */
+    public function testHydrationIsNotGatedByConsentEnabled(): void
+    {
+        foreach ([
+            'app/code/Weline/Visitor/view/statics/js/pixel.js',
+            'app/code/Weline/Visitor/view/taglib/js/pixel.phtml',
+        ] as $relative) {
+            $source = (string)\file_get_contents(BP . $relative);
+            self::assertMatchesRegularExpression(
+                '/function __hydrateVisitorConsentState\(\) \{\s*\/\//',
+                $source,
+                $relative . '：水合函数体首行必须是注释（不得以 consent.enabled 提前 return）',
+            );
+            self::assertDoesNotMatchRegularExpression(
+                '/function __hydrateVisitorConsentState\(\) \{[\s\S]{0,400}?consentConfig\.enabled/',
+                $source,
+                $relative . '：水合不得读取 consent.enabled 作为运行门槛',
+            );
+        }
+    }
+
     public function testGa4LoaderIsConsentGated(): void
     {
         $source = (string)\file_get_contents(BP . 'app/code/Weline/Visitor/view/statics/js/pixel.js');
