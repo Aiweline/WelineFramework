@@ -443,6 +443,11 @@ final class AppRequestRuntimeContextTest extends TestCase
 
             WelineEnv::set('website.language', 'zh_Hans_CN', 'unit test');
             WelineEnv::setServer('WELINE_URL_PATH_LANG', 'ja_JP', 'unit test');
+            // 2026-12-14 架构裁决：非法前缀 enforce 模式 404。本测试覆盖 observe
+            // 灰度契约（静默回退 + 保留 flag）；enforce 的 404 见
+            // testEnforceModeRejectsUnsupportedPrefixWith404。（必须在
+            // RequestContext::init 之后设置：Context::leave/enter 会清空 WelineEnv 袋。）
+            WelineEnv::set('storefront_route_gate', 'observe', 'unit test');
 
             $parse = [
                 'currency' => 'CNY',
@@ -462,6 +467,7 @@ final class AppRequestRuntimeContextTest extends TestCase
             self::assertArrayNotHasKey('WELINE_URL_PATH_LANG', $parse['server']);
             self::assertSame('', (string)WelineEnv::server('WELINE_URL_PATH_LANG', ''));
         } finally {
+            WelineEnv::set('storefront_route_gate', 'enforce', 'unit test cleanup');
             try {
                 WelineEnv::removeServer('WELINE_URL_PATH_LANG');
             } catch (\Throwable) {
@@ -481,6 +487,8 @@ final class AppRequestRuntimeContextTest extends TestCase
         try {
             $method = new ReflectionMethod(App::class, 'synchronizeParsedLocalization');
             $method->setAccessible(true);
+            // observe 灰度契约：非法货币静默回退默认货币并保留 flag。
+            WelineEnv::set('storefront_route_gate', 'observe', 'unit test');
 
             RequestContext::cleanup();
             Context::leave();
@@ -524,12 +532,153 @@ final class AppRequestRuntimeContextTest extends TestCase
                     'WELINE_WEBSITE_CURRENCY' => 'CNY',
                 ],
             ];
+            // observe 灰度契约：非法货币静默回退默认货币并保留 flag（enforce 见
+            // testEnforceModeRejectsUnsupportedPrefixWith404）。
+            WelineEnv::set('storefront_route_gate', 'observe', 'unit test');
             $method->invokeArgs(new App(), [&$parse, '/JPY/about']);
 
             self::assertSame('CNY', $parse['currency']);
             self::assertSame('JPY', (string) RequestContext::get('route.rejected_path_currency', ''));
             self::assertSame('', (string) RequestContext::get('route.rejected_path_language', ''));
         } finally {
+            WelineEnv::set('storefront_route_gate', 'enforce', 'unit test cleanup');
+            $languageMaps->setValue(null, $originalLanguage);
+            $currencyMaps->setValue(null, $originalCurrency);
+        }
+    }
+
+    public function testEnforceModeRejectsUnsupportedPrefixWith404(): void
+    {
+        $currencyMaps = new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope');
+        $languageMaps = new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope');
+        $originalCurrency = $currencyMaps->getValue(null);
+        $originalLanguage = $languageMaps->getValue(null);
+
+        try {
+            $method = new ReflectionMethod(App::class, 'synchronizeParsedLocalization');
+            $method->setAccessible(true);
+            // enforce（默认）：白名单外的形似前缀 → 立即 404，不进渲染管线。
+            WelineEnv::set('storefront_route_gate', 'enforce', 'unit test');
+
+            RequestContext::cleanup();
+            Context::leave();
+            Context::enter(new Context([
+                'meta' => ['type' => 'request', 'mode' => 'wls'],
+                'input' => [
+                    'uri' => '/JPY/about',
+                    'origin_request_uri' => '/JPY/about',
+                    'server' => [
+                        'REQUEST_URI' => '/JPY/about',
+                        'WELINE_ORIGIN_REQUEST_URI' => '/JPY/about',
+                        'WELINE_WEBSITE_ID' => '0',
+                        'WELINE_WEBSITE_CODE' => 'default',
+                        'WELINE_WEBSITE_LANGUAGE' => 'zh_Hans_CN',
+                        'WELINE_WEBSITE_CURRENCY' => 'CNY',
+                    ],
+                ],
+                'route' => [
+                    'website_id' => 0,
+                    'website_code' => 'default',
+                    'language' => 'zh_Hans_CN',
+                    'currency' => 'CNY',
+                ],
+            ]));
+            RequestContext::init();
+
+            $scope = $this->currentWebsiteScopeKey();
+            $this->seedAllowedLanguageMap($scope, ['zh_hans_cn' => true, 'en_us' => true]);
+            $this->seedAllowedCurrencyMap($scope, ['CNY' => true]);
+            WelineEnv::set('website.language', 'zh_Hans_CN', 'unit test');
+            WelineEnv::set('website.currency', 'CNY', 'unit test');
+
+            $parse = [
+                'currency' => 'JPY',
+                'language' => 'zh_Hans_CN',
+                'area' => 'frontend',
+                'server' => [
+                    'WELINE_USER_CURRENCY' => 'JPY',
+                    'WELINE_USER_LANG' => 'zh_Hans_CN',
+                    'WELINE_WEBSITE_LANGUAGE' => 'zh_Hans_CN',
+                    'WELINE_WEBSITE_CURRENCY' => 'CNY',
+                ],
+            ];
+
+            $this->expectException(\Weline\Framework\Http\NoRouterException::class);
+            $method->invokeArgs(new App(), [&$parse, '/JPY/about']);
+        } finally {
+            WelineEnv::set('storefront_route_gate', 'enforce', 'unit test cleanup');
+            $languageMaps->setValue(null, $originalLanguage);
+            $currencyMaps->setValue(null, $originalCurrency);
+        }
+    }
+
+    public function testWebsiteMountPrefixIsStrippedBeforePrefixGate(): void
+    {
+        $currencyMaps = new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope');
+        $languageMaps = new \ReflectionProperty(State::class, 'allowedLanguageCodeMapsByScope');
+        $originalCurrency = $currencyMaps->getValue(null);
+        $originalLanguage = $languageMaps->getValue(null);
+
+        try {
+            $method = new ReflectionMethod(App::class, 'synchronizeParsedLocalization');
+            $method->setAccessible(true);
+            WelineEnv::set('storefront_route_gate', 'enforce', 'unit test');
+
+            RequestContext::cleanup();
+            Context::leave();
+            Context::enter(new Context([
+                'meta' => ['type' => 'request', 'mode' => 'wls'],
+                'input' => [
+                    'uri' => '/ABC/blog/x',
+                    'origin_request_uri' => '/ABC/blog/x',
+                    'server' => [
+                        'REQUEST_URI' => '/ABC/blog/x',
+                        'WELINE_ORIGIN_REQUEST_URI' => '/ABC/blog/x',
+                        'WELINE_WEBSITE_ID' => '0',
+                        'WELINE_WEBSITE_CODE' => 'default',
+                        'WELINE_WEBSITE_LANGUAGE' => 'zh_Hans_CN',
+                        'WELINE_WEBSITE_CURRENCY' => 'CNY',
+                    ],
+                ],
+                'route' => [
+                    'website_id' => 0,
+                    'website_code' => 'default',
+                    'language' => 'zh_Hans_CN',
+                    'currency' => 'CNY',
+                ],
+            ]));
+            RequestContext::init();
+
+            $scope = $this->currentWebsiteScopeKey();
+            $this->seedAllowedLanguageMap($scope, ['zh_hans_cn' => true]);
+            $this->seedAllowedCurrencyMap($scope, ['CNY' => true]);
+            WelineEnv::set('website.language', 'zh_Hans_CN', 'unit test');
+            WelineEnv::set('website.currency', 'CNY', 'unit test');
+
+            $parse = [
+                'currency' => 'CNY',
+                'language' => 'zh_Hans_CN',
+                'area' => 'frontend',
+                'server' => [
+                    'WELINE_USER_CURRENCY' => 'CNY',
+                    'WELINE_USER_LANG' => 'zh_Hans_CN',
+                    'WELINE_WEBSITE_LANGUAGE' => 'zh_Hans_CN',
+                    'WELINE_WEBSITE_CURRENCY' => 'CNY',
+                ],
+            ];
+
+            // 站点探测已发布子路径挂载前缀 /ABC：挂载段不是非法货币前缀，不得 404。
+            RequestContext::set('route.website_path_prefix', '/ABC');
+            $method->invokeArgs(new App(), [&$parse, '/ABC/blog/x']);
+            self::assertSame('CNY', $parse['currency'], '挂载前缀存在时请求正常继续');
+
+            // 前缀未知：恢复严格判定（同一路径立即 404）。
+            RequestContext::set('route.website_path_prefix', '');
+            $this->expectException(\Weline\Framework\Http\NoRouterException::class);
+            $method->invokeArgs(new App(), [&$parse, '/ABC/blog/x']);
+        } finally {
+            RequestContext::set('route.website_path_prefix', '');
+            WelineEnv::set('storefront_route_gate', 'enforce', 'unit test cleanup');
             $languageMaps->setValue(null, $originalLanguage);
             $currencyMaps->setValue(null, $originalCurrency);
         }

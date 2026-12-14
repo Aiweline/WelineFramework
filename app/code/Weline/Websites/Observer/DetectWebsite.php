@@ -338,6 +338,12 @@ class DetectWebsite implements
         $relativePath = $website->path === '/'
             ? \ltrim($request->path, '/')
             : \ltrim((string)\substr($request->path, \strlen($website->path)), '/');
+        // 发布挂载前缀：App 的本地化前缀门禁必须先剥掉它再判定，
+        // 否则 /shop/ABC/... 这类子路径安装既失去防护、挂载段还会被误判为前缀。
+        RequestContext::set(
+            'route.website_path_prefix',
+            $website->path === '/' ? '' : \rtrim($website->path, '/')
+        );
         $segments = $relativePath === '' ? [] : \explode('/', $relativePath);
         $localization = State::resolveLocalizationFromPathSegments($segments);
         $remaining = \is_array($localization['remaining'] ?? null)
