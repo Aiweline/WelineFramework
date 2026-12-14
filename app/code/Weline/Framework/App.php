@@ -27,6 +27,7 @@ use Weline\Framework\Http\Response;
 use Weline\Framework\Http\ResponseTerminateException;
 use Weline\Framework\Http\Url;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Router\StorefrontPathClaimRegistry;
 use Weline\Framework\Router\StorefrontRouteInvalidSignal;
 use Weline\Framework\Runtime\DevToolMemoryLimitBootstrap;
 use Weline\Framework\Runtime\TraceGate;
@@ -791,6 +792,17 @@ class App
         // 同一请求的同一攻击只发一次事件（否则计数翻倍）。
         if (RequestContext::get('route.prefix_gate.fired', false) === true) {
             return;
+        }
+        // 认领登记表：被静态路由 / Router.php 声明 / URL 重写认领的段
+        // 一律放行给路由器裁决（/FAQ、/en_US 类真实路径不得误杀）。
+        try {
+            $claims = ObjectManager::getInstance(StorefrontPathClaimRegistry::class);
+            if (($rejectedCurrency !== '' && $claims->claims($rejectedCurrency))
+                || ($rejectedLanguage !== '' && $claims->claims($rejectedLanguage))
+            ) {
+                return;
+            }
+        } catch (\Throwable) {
         }
         $mode = \strtolower(\trim((string)WelineEnv::get(
             'storefront_route_gate',
