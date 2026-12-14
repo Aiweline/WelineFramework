@@ -10706,7 +10706,8 @@
             widgetType: widgetWrapper.dataset.widgetType || widgetWrapper.getAttribute('data-widget-type') || '',
             widgetName: widgetWrapper.dataset.widgetName || widgetWrapper.getAttribute('data-widget-name') || '',
             config: widgetWrapper.dataset.config || widgetWrapper.getAttribute('data-config') || '{}',
-            slotId: widgetWrapper.closest('[data-wslot]')?.getAttribute('data-wslot')
+            slotId: readHostSlotId(resolveWidgetHostSlotElement(widgetWrapper))
+                || widgetWrapper.closest('[data-wslot]')?.getAttribute('data-wslot')
                 || ''
         });
         return true;
@@ -10770,6 +10771,26 @@
      * 模板内嵌部件首次改参时物化到布局（copy-on-write）。
      * @returns {Promise<string|null>} layout_id
      */
+    /**
+     * 发布态画布槽位解析（copy-on-write 依赖）。
+     * data-wslot 在 outbound finalize 时被 strip（见 SlotBoundaryMarkers::stripReactiveSlotAttributes），
+     * 发布面只保留 durable 身份 data-slot-id + theme-published-slot 类。
+     * 已物化部件的 wrapper 自带 data-slot-id 戳记，模板内嵌部件（CoW 尚未物化）没有，
+     * 必须向上找最近的 .theme-published-slot 宿主，否则 slot_id 恒为空、物化失败。
+     * 注意不能退到裸 [data-slot-id]：部件 wrapper 上的戳记是「父槽归属」而非槽位本体。
+     */
+    function resolveWidgetHostSlotElement(widgetElement) {
+        if (!widgetElement || typeof widgetElement.closest !== 'function') return null;
+        return widgetElement.closest('[data-wslot], .theme-published-slot[data-slot-id]');
+    }
+
+    function readHostSlotId(slotElement) {
+        if (!slotElement) return '';
+        return slotElement.getAttribute('data-wslot')
+            || slotElement.getAttribute('data-slot-id')
+            || '';
+    }
+
     async function materializeTemplateWidgetIfNeeded(widgetElement, configData) {
         if (!widgetElement) return null;
         const existingLayoutId = resolveDomWidgetIdentity(widgetElement).layoutId;
@@ -10778,9 +10799,9 @@
         const templateRef = widgetElement.dataset.templateRef || widgetElement.getAttribute('data-template-ref') || '';
         if (!templateRef) return null;
 
-        const slotEl = widgetElement.closest('[data-wslot]');
+        const slotEl = resolveWidgetHostSlotElement(widgetElement);
         const slotId = widgetElement.dataset.slotId
-            || slotEl?.getAttribute('data-wslot')
+            || readHostSlotId(slotEl)
             || '';
         const area = slotEl?.getAttribute('data-wslot-position')
             || (slotEl?.closest('header') ? 'header' : (slotEl?.closest('footer') ? 'footer' : 'content'));

@@ -11,7 +11,7 @@
             "ui-core"
         ]
     },
-    "build_id": "92524622a0befdc5977c806ef9095fa3282528bebe877b1278c2af3133c1374f",
+    "build_id": "31658168c607c20a9d4e790a8bf9cdb01e0a0c798cb4e8eebd7e0f6bf85e596a",
     "bundles": {
         "acl-role-assign-css": {
             "bytes": 2945,
@@ -518,10 +518,10 @@
             "type": "css"
         },
         "theme-editor-js": {
-            "bytes": 1183542,
+            "bytes": 1186301,
             "file": "pages/weline-theme-editor.js",
-            "gzip_bytes": 241759,
-            "sha256": "b32dfa19c3ac688aea5e9dc06dabc607adcafd06d0e424f511ca49c6d438a73e",
+            "gzip_bytes": 243093,
+            "sha256": "a95e29b75af41a6c977ada00f1d8573c71eed8d7cce193ee670d8f85f4a315f4",
             "type": "js"
         },
         "theme-editor-overlay-css": {
