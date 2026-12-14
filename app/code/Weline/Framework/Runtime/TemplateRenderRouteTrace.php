@@ -7,6 +7,7 @@ namespace Weline\Framework\Runtime;
 use Weline\Framework\Context;
 use Weline\Framework\Env\WelineEnv;
 use Weline\Framework\Http\Fpc\FpcPierceStamp;
+use Weline\Framework\Runtime\FiberTeardown;
 
 /**
  * Request-scoped render-route breadcrumbs (diagnostic only).
@@ -57,7 +58,7 @@ final class TemplateRenderRouteTrace
         $context = $fiber === null ? Context::getCurrent() : null;
 
         if ($fiber !== null) {
-            self::$fiberMemo ??= new \WeakMap();
+            self::$fiberMemo ??= FiberTeardown::registerStore(new \WeakMap());
             $memo = self::$fiberMemo[$fiber] ?? null;
         } elseif ($context !== null) {
             self::$contextMemo ??= new \WeakMap();

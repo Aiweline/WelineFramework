@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Weline\Framework;
 
+use Weline\Framework\Runtime\FiberTeardown;
+
 /**
  * Single runtime context for both request and system execution paths.
  *
@@ -171,8 +173,18 @@ class Context
             return;
         }
 
-        self::$fiberContexts ??= new \WeakMap();
+        self::$fiberContexts ??= FiberTeardown::registerStore(new \WeakMap());
         self::$fiberContexts[$fiber] = $context;
+    }
+
+    /**
+     * Drop the Context owned by an explicit Fiber at request teardown.
+     */
+    public static function clearForFiber(\Fiber $fiber): void
+    {
+        if (self::$fiberContexts !== null && isset(self::$fiberContexts[$fiber])) {
+            unset(self::$fiberContexts[$fiber]);
+        }
     }
 
     public static function getCurrent(): ?self

@@ -9,6 +9,7 @@ use Weline\Framework\Compilation\ServiceProviderRegistry;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RuntimeProviderResolver;
 use Weline\Framework\Runtime\RequestScope;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\RuntimeRoutingPolicyInterface;
 use Weline\Framework\Session\Auth\AreaConfig;
 use Weline\Framework\Session\Auth\AuthenticatedSession;
@@ -529,7 +530,7 @@ class SessionFactory
             if (!$create) {
                 return null;
             }
-            $this->fiberRequestScopes = new \WeakMap();
+            $this->fiberRequestScopes = FiberTeardown::registerStore(new \WeakMap());
         }
 
         if (!isset($this->fiberRequestScopes[$fiber])) {
@@ -608,6 +609,14 @@ class SessionFactory
         if (self::$instance === null) {
             self::$instance = new self();
         }
+        return self::$instance;
+    }
+
+    /**
+     * The singleton only if it was already created; teardown must not build services.
+     */
+    public static function getExistingInstance(): ?self
+    {
         return self::$instance;
     }
 

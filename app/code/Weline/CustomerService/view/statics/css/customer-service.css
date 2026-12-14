@@ -433,6 +433,19 @@
         color: var(--cs-text, var(--weline-chrome-body-text));
     }
 
+    /* 身份 chip 位于深色聊天头（--cs-header-bg）内，必须跟随 header 的浅色文字；
+       原规则吃的是浅底正文色（--cs-text / body-text-secondary），在 navy 头上对比度不足。
+       用 inherit（而非再串一层可能未定义的颜色变量）保证始终继承 header 已算好的文字色。 */
+    .cs-chat-header #cs-identity-chip {
+        color: inherit;
+        opacity: 0.8;
+    }
+
+    .cs-chat-header #cs-identity-chip.is-editable {
+        color: inherit;
+        opacity: 1;
+    }
+
     .cs-identity-avatar {
         width: 1.125rem;
         height: 1.125rem;

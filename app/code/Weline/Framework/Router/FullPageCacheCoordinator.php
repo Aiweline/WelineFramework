@@ -20,6 +20,7 @@ use Weline\Framework\Context;
 use Weline\Framework\Controller\Extra\ExtraAttributeParser;
 use Weline\Framework\Database\TransactionContext;
 use Weline\Framework\Database\Connection\Pool\ConnectionPool;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\ScopeIdentity;
 use Weline\Framework\Env\WelineEnv;
 use Weline\Framework\Event\EventsManager;
@@ -886,7 +887,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if (!$fiber instanceof \Fiber) {
             return;
         }
-        self::$activeBuildLocks ??= new \WeakMap();
+        self::$activeBuildLocks ??= FiberTeardown::registerStore(new \WeakMap());
         self::$activeBuildLocks[$fiber] = ['owner' => $this, 'lock' => $lock, 'at' => \microtime(true)];
     }
 
@@ -1220,7 +1221,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return;
         }
         if (!$fiberYieldAt instanceof \WeakMap) {
-            $fiberYieldAt = new \WeakMap();
+            $fiberYieldAt = FiberTeardown::registerStore(new \WeakMap());
         }
 
         $now = \microtime(true);
@@ -2068,6 +2069,23 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
         if (!\is_array($cached)) {
             return $this->tryColdDiskOrPreviousGenerationSoftServe($method);
+        }
+
+        // fpc:clear --url 水位闸（与共享/盘读同语义）：进程 L1 陈旧副本早于水位
+        // = 已清理内容，必须自医删除而不是继续 soft-serve。
+        $stalePublishedAt = self::payloadPublishedAt($cached);
+        $staleHitUrl = $this->getCacheKeyFullUri();
+        if ($staleHitUrl !== ''
+            && \Weline\Framework\Http\Fpc\FpcPurgeWatermark::isInvalidated($staleHitUrl, $stalePublishedAt)
+        ) {
+            $this->logFpcWarning('invalidate stale hit predates purge watermark', [
+                'cache_key' => $staleCacheKey,
+                'cache_source' => $cacheSource,
+                'published_at' => $stalePublishedAt,
+                'watermark' => \Weline\Framework\Http\Fpc\FpcPurgeWatermark::purgedAt($staleHitUrl),
+            ]);
+            $this->deleteCachedPayloadByKey($staleCacheKey);
+            return null;
         }
 
         if (!$this->payloadHasAuthoritativeBody($cached)) {
@@ -2970,6 +2988,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             'default_locale' => $context->defaultLocale,
             'translation_locales' => $context->translationLocales,
             'page_generation' => StorefrontCacheKeyContext::pageGenerationValue(),
+            // fpc:clear --url 水位判定基准：早于水位的进程 L1 回执一律退场。
+            'registered_at' => \time(),
         ];
     }
 
@@ -3175,6 +3195,10 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if (!KeyBuilder::isValidFullPageCacheKey($fullUri)
             || $this->isEditorOrPreviewRequest($fullUri)
             || $this->isExcludedFrontendPath($fullUri)
+            // fpc:clear --url 落水位后，早于水位的进程 L1 回执（READY 与 soft-serve
+            // 同判）不得把已清理内容复活；同刻不判作废，与 payload 水位语义一致。
+            || \Weline\Framework\Http\Fpc\FpcPurgeWatermark::purgedAt($fullUri)
+                > (int)($receipt['registered_at'] ?? 0)
             || $this->cookieHeaderHasLoggedInFrontendSession(
                 (string)($receipt['cookie_header'] ?? ''),
                 $fullUri,

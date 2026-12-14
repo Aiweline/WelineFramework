@@ -5,6 +5,7 @@ namespace Weline\Framework\Runtime;
 
 use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 
 /**
  * 调度感知的阻塞原语封装
@@ -525,7 +526,7 @@ class SchedulerSystem
         if (!$fiber instanceof \Fiber) {
             return;
         }
-        self::$backgroundFibers ??= new \WeakMap();
+        self::$backgroundFibers ??= FiberTeardown::registerStore(new \WeakMap());
         self::$backgroundFibers[$fiber] = true;
     }
 
@@ -587,7 +588,7 @@ class SchedulerSystem
             return;
         }
         $now = \hrtime(true);
-        self::$cooperateNextAtNs ??= new \WeakMap();
+        self::$cooperateNextAtNs ??= FiberTeardown::registerStore(new \WeakMap());
         $nextAt = self::$cooperateNextAtNs[$fiber] ?? 0;
         if ($now < $nextAt) {
             return;
@@ -712,7 +713,7 @@ class SchedulerSystem
                 break;
             }
         }
-        self::$editorCanvasSuspendSites ??= new \WeakMap();
+        self::$editorCanvasSuspendSites ??= FiberTeardown::registerStore(new \WeakMap());
         self::$editorCanvasSuspendSites[$fiber] = [
             'uri' => \substr($uri, 0, 180),
             'frames' => $frames,

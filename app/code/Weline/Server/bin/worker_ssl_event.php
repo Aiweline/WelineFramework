@@ -357,7 +357,7 @@ $asyncBizAdapters = new \Weline\Server\Runtime\Async\AsyncBizAdapters();
 $activeFibers = [];
 \Weline\Framework\Runtime\WlsConcurrency::setOtherSuspendedFiberCountProvider(
     static function () use (&$activeFibers): int {
-        return \count($activeFibers);
+        return \Weline\Server\Runtime\WorkerFiberContextTracker::observableCount($activeFibers);
     }
 );
 \Weline\Server\Log\WlsLogger::info_(

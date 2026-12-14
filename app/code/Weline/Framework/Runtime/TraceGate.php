@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Framework\Runtime;
 
 use Weline\Framework\Context;
+use Weline\Framework\Runtime\FiberTeardown;
 
 /**
  * Zero-cost request-trace gate.
@@ -443,7 +444,7 @@ final class TraceGate
     {
         $fiber = \class_exists(\Fiber::class) ? \Fiber::getCurrent() : null;
         if ($fiber !== null) {
-            self::$fiberArmed ??= new \WeakMap();
+            self::$fiberArmed ??= FiberTeardown::registerStore(new \WeakMap());
             self::$fiberArmed[$fiber] = $armed;
 
             return;
@@ -462,7 +463,7 @@ final class TraceGate
     {
         $fiber = \class_exists(\Fiber::class) ? \Fiber::getCurrent() : null;
         if ($fiber !== null) {
-            self::$fiberArmed ??= new \WeakMap();
+            self::$fiberArmed ??= FiberTeardown::registerStore(new \WeakMap());
             $armed = self::$fiberArmed[$fiber] ?? null;
         } else {
             $context = Context::getCurrent();
@@ -499,7 +500,7 @@ final class TraceGate
         $context = $fiber === null ? Context::getCurrent() : null;
 
         if ($fiber !== null) {
-            self::$fiberCookiePeek ??= new \WeakMap();
+            self::$fiberCookiePeek ??= FiberTeardown::registerStore(new \WeakMap());
             $peek = self::$fiberCookiePeek[$fiber] ?? null;
         } elseif ($context !== null) {
             self::$contextCookiePeek ??= new \WeakMap();

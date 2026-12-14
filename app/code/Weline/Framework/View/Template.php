@@ -28,6 +28,7 @@ use Weline\Framework\Http\Request;
 use Weline\Framework\Http\Url;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\FiberOutputBuffer;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\PostResponseCaptureMode;
 use Weline\Framework\Runtime\PostResponseTaskQueue;
 use Weline\Framework\Runtime\RequestContext;
@@ -197,7 +198,7 @@ class Template extends DataObject implements RequestLocalInterface
 
         $fiber = self::currentFiber();
         if ($fiber !== null) {
-            self::$fiberInstances ??= new \WeakMap();
+            self::$fiberInstances ??= FiberTeardown::registerStore(new \WeakMap());
             if (!isset(self::$fiberInstances[$fiber])) {
                 $instance = new self();
                 $instance->init();
@@ -3509,7 +3510,7 @@ class Template extends DataObject implements RequestLocalInterface
         }
 
         $now = \microtime(true);
-        self::$fiberRenderYieldAt ??= new \WeakMap();
+        self::$fiberRenderYieldAt ??= FiberTeardown::registerStore(new \WeakMap());
         $lastYieldAt = (float)(self::$fiberRenderYieldAt[$fiber] ?? 0.0);
         if (!$force && $lastYieldAt <= 0.0) {
             self::$fiberRenderYieldAt[$fiber] = $now;

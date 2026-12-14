@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Framework\Http;
 
 use Weline\Framework\Env\WelineEnv;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\StateManager;
 
 class HeaderCollector implements HeaderCollectorInterface
@@ -34,7 +35,7 @@ class HeaderCollector implements HeaderCollectorInterface
     {
         $fiber = \Fiber::getCurrent();
         if ($fiber !== null) {
-            self::$fiberInstances ??= new \WeakMap();
+            self::$fiberInstances ??= FiberTeardown::registerStore(new \WeakMap());
             if (!isset(self::$fiberInstances[$fiber])) {
                 self::$fiberInstances[$fiber] = new self();
             }
@@ -66,6 +67,16 @@ class HeaderCollector implements HeaderCollectorInterface
 
         if (self::$instance !== null) {
             self::clearCollector(self::$instance);
+        }
+    }
+
+    /**
+     * Drop the collector owned by an explicit Fiber at request teardown.
+     */
+    public static function clearForFiber(\Fiber $fiber): void
+    {
+        if (self::$fiberInstances !== null && isset(self::$fiberInstances[$fiber])) {
+            unset(self::$fiberInstances[$fiber]);
         }
     }
 

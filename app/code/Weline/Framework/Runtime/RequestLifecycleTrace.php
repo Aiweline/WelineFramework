@@ -15,6 +15,7 @@ namespace Weline\Framework\Runtime;
 
 use Weline\Framework\Context;
 use Weline\Framework\Env\WelineEnv;
+use Weline\Framework\Runtime\FiberTeardown;
 
 /**
  * Mutable trace data for exactly one main/fiber/request scope.
@@ -160,7 +161,7 @@ class RequestLifecycleTrace
         $scopeId = self::currentScopeId();
         $fiber = \class_exists(\Fiber::class) ? \Fiber::getCurrent() : null;
         if ($fiber !== null) {
-            self::$fiberStates ??= new \WeakMap();
+            self::$fiberStates ??= FiberTeardown::registerStore(new \WeakMap());
             $state = self::$fiberStates[$fiber] ?? null;
             if (!$state instanceof RequestLifecycleTraceState
                 || self::scopeTransitionIsNewRequest($state->scopeId, $scopeId)
@@ -378,7 +379,7 @@ class RequestLifecycleTrace
     {
         $fiber = \class_exists(\Fiber::class) ? \Fiber::getCurrent() : null;
         if ($fiber !== null) {
-            self::$fiberHotArmed ??= new \WeakMap();
+            self::$fiberHotArmed ??= FiberTeardown::registerStore(new \WeakMap());
             $hot = self::$fiberHotArmed[$fiber] ?? null;
         } else {
             $context = Context::getCurrent();
@@ -404,7 +405,7 @@ class RequestLifecycleTrace
     {
         $fiber = \class_exists(\Fiber::class) ? \Fiber::getCurrent() : null;
         if ($fiber !== null) {
-            self::$fiberHotArmed ??= new \WeakMap();
+            self::$fiberHotArmed ??= FiberTeardown::registerStore(new \WeakMap());
             self::$fiberHotArmed[$fiber] = $armed;
 
             return;

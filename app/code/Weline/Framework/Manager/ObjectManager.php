@@ -22,6 +22,7 @@ use Weline\Framework\Compilation\ReleaseStamp;
 use Weline\Framework\Compilation\ServiceProviderRegistry;
 use Weline\Framework\Manager\Di\ReflectionArtifactContract;
 use Weline\Framework\Manager\FactoryObjectInterface;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\RequestScope;
 use Weline\Framework\Runtime\Runtime;
 
@@ -524,7 +525,7 @@ class ObjectManager implements ManagerInterface
             if (!$create) {
                 return null;
             }
-            self::$fiberInstances = new \WeakMap();
+            self::$fiberInstances = FiberTeardown::registerStore(new \WeakMap());
         }
         $storage = self::$fiberInstances;
 
@@ -1093,8 +1094,9 @@ class ObjectManager implements ManagerInterface
             }
         }
         foreach ($victims as $fiber) {
-            // Full fiber teardown (OM + Template + OutputBuffer).
-            self::clearRequestScopeForFiber($fiber);
+            // Full fiber teardown (connections + OM + Template + OutputBuffer +
+            // HeaderCollector + Context + Session + every registered store).
+            FiberTeardown::release($fiber);
             $cleared++;
         }
 

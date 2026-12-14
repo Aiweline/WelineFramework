@@ -13,12 +13,15 @@ namespace Weline\Theme\Helper;
 
 use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\Cache\CachePolicy;
+use Weline\Framework\Cache\Contract\NamespaceGenerationInterface;
+use Weline\Framework\Cache\Namespace\NamespacePath;
 use Weline\Framework\Cache\RuntimeCachePolicy;
 use Weline\Framework\App\State;
 use Weline\Framework\Cache\Contract\SharedCacheStateInterface;
 use Weline\Framework\Cache\Service\StorefrontScopeHotCache;
 use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\Runtime;
 use Weline\Framework\Runtime\RuntimeProviderResolver;
@@ -90,6 +93,49 @@ class ThemeData
     private static array $runtimeCache = [];
     private static ?SharedCacheStateInterface $sharedRuntimeCache = null;
     private static bool $sharedRuntimeCacheResolved = false;
+    /**
+     * 主题发布代次戳：主题元数据进程快照的失效维度。
+     * 发布/回滚/切换沿 global/storefront/theme 代次推进（见 StorefrontThemeCacheCoordinator），
+     * 因此把该代次并入进程缓存键 = 发布即失效，跨 Worker 无需广播。
+     */
+    private static ?string $runtimeGenerationStamp = null;
+    private static ?string $runtimeGenerationRequestId = null;
+
+    /**
+     * 当前主题发布代次指纹（空串=代次不可证，退回纯 TTL 语义）。
+     * 每请求至多解析一次；clearCache() 同时作废，CLI 发布后可立即重读。
+     */
+    public static function runtimeGenerationStamp(): string
+    {
+        $requestId = RequestContext::getId() ?? '';
+        if (self::$runtimeGenerationStamp !== null && self::$runtimeGenerationRequestId === $requestId) {
+            return self::$runtimeGenerationStamp;
+        }
+
+        $stamp = '';
+        try {
+            /** @var NamespaceGenerationInterface $generations */
+            $generations = ObjectManager::getInstance(NamespaceGenerationInterface::class);
+            /** @var NamespacePath $paths */
+            $paths = ObjectManager::getInstance(NamespacePath::class);
+            $resolved = $generations->fingerprint([$paths->global('storefront', ['theme'])]);
+            $stamp = \is_string($resolved) ? $resolved : '';
+        } catch (\Throwable) {
+            $stamp = '';
+        }
+        self::$runtimeGenerationStamp = $stamp;
+        self::$runtimeGenerationRequestId = $requestId;
+
+        return $stamp;
+    }
+
+    /** 进程快照键的失效后缀：'' 时不改变既有键（代次不可证）。 */
+    private static function runtimeGenerationSuffix(): string
+    {
+        $stamp = self::runtimeGenerationStamp();
+
+        return $stamp === '' ? '' : '|g:' . $stamp;
+    }
 
     public static function encodeProjectedTranslationValue(mixed $value): string
     {
@@ -198,7 +244,7 @@ class ThemeData
             return self::$mainState;
         }
 
-        self::$fiberStates ??= new \WeakMap();
+        self::$fiberStates ??= FiberTeardown::registerStore(new \WeakMap());
         if (!isset(self::$fiberStates[$fiber])) {
             self::$fiberStates[$fiber] = new ThemeDataRequestState();
         }
@@ -220,7 +266,7 @@ class ThemeData
             return;
         }
 
-        self::$fiberStates ??= new \WeakMap();
+        self::$fiberStates ??= FiberTeardown::registerStore(new \WeakMap());
         self::$fiberStates[$fiber] = new ThemeDataRequestState();
     }
 
@@ -1452,7 +1498,7 @@ class ThemeData
                 $scope,
                 $locale,
                 $themeId === null ? 'null' : (string)$themeId,
-            ]));
+            ])) . self::runtimeGenerationSuffix();
             
             // 如果已经加载过相同的配置，直接返回
             if ($state->performanceKey === $key) {
@@ -1563,7 +1609,7 @@ class ThemeData
             $resolvedScope,
             $resolvedLocale,
             $themeId,
-        ]));
+        ])) . self::runtimeGenerationSuffix();
     }
 
     /**
@@ -1631,6 +1677,8 @@ class ThemeData
     public static function clearCache(): void
     {
         self::$runtimeCache = [];
+        self::$runtimeGenerationStamp = null;
+        self::$runtimeGenerationRequestId = null;
         self::clearSharedRuntimeCache();
         self::resetCurrentState();
     }
@@ -1639,6 +1687,8 @@ class ThemeData
     public static function clearProcessMemoryCache(): void
     {
         self::$runtimeCache = [];
+        self::$runtimeGenerationStamp = null;
+        self::$runtimeGenerationRequestId = null;
         self::resetCurrentState();
     }
 
@@ -1786,7 +1836,7 @@ class ThemeData
     {
         self::ensureInitialized();
         
-        $cacheKey = "meta_list_{$area}_{$type}";
+        $cacheKey = "meta_list_{$area}_{$type}" . self::runtimeGenerationSuffix();
         $state = self::state();
         if (isset($state->performanceCache[$cacheKey])) {
             return $state->performanceCache[$cacheKey];

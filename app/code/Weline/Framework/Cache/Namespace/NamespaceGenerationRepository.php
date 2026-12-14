@@ -19,6 +19,14 @@ final class NamespaceGenerationRepository implements NamespaceGenerationInterfac
 {
     private const MAX_CAS_ATTEMPTS = 8;
     private const TRANSACTION_STATE_KEY = 'framework.cache.namespace_generation_transactions';
+    /**
+     * 每请求批读备忘：首个代次读取把权威表整表装入请求上下文，后续任意
+     * 命名空间向量零查询命中。键内嵌请求向量代次（本地 bump 递增），
+     * 读后写天然失效；表缺失/超大/行损坏时不落 complete 备忘，退回按需读。
+     */
+    private const REQUEST_ROWS_KEY = 'framework.cache.namespace_version.request_rows';
+    /** 整表批读硬顶：超过则只批读前 N 行，其余命名空间仍走按需查询。 */
+    private const REQUEST_ROWS_MAX = 20000;
 
     private ?TransactionCoordinatorInterface $transactions;
 
@@ -260,6 +268,7 @@ final class NamespaceGenerationRepository implements NamespaceGenerationInterfac
                 NamespaceVersion::schema_fields_UPDATED_AT,
             )
             ->fetch();
+        self::forgetRequestRows();
 
         for ($attempt = 1; $attempt <= self::MAX_CAS_ATTEMPTS; $attempt++) {
             $stored = $this->readStoredRows([NamespacePath::AUTHORITY_CLOCK]);
@@ -276,6 +285,7 @@ final class NamespaceGenerationRepository implements NamespaceGenerationInterfac
                     NamespaceVersion::schema_fields_UPDATED_AT => date('Y-m-d H:i:s'),
                 ])
                 ->fetch();
+            self::forgetRequestRows();
         }
 
         throw new \RuntimeException(__('无法初始化缓存命名空间权威时钟'));
@@ -499,6 +509,7 @@ final class NamespaceGenerationRepository implements NamespaceGenerationInterfac
             ->where(NamespaceVersion::schema_fields_HASH, $hashes, 'IN')
             ->delete()
             ->fetch();
+        self::forgetRequestRows();
         $this->snapshot->dropNamespaces($canonical);
 
         return \count($canonical);
@@ -526,6 +537,11 @@ final class NamespaceGenerationRepository implements NamespaceGenerationInterfac
     {
         if ($requested === []) {
             return [];
+        }
+
+        $batched = $this->requestRowsFromBatch($requested);
+        if ($batched !== null) {
+            return $batched;
         }
 
         $expectedByHash = [];
@@ -580,6 +596,106 @@ final class NamespaceGenerationRepository implements NamespaceGenerationInterfac
             $stored[$namespace] = $generation;
         }
         return $stored;
+    }
+
+    /**
+     * 每请求整表批读的行过滤：complete 备忘命中时返回请求子集（缺失=不存在），
+     * 否则 null 让调用方走原有按需查询。
+     *
+     * @param list<string> $requested
+     * @return array<string,int>|null
+     */
+    private function requestRowsFromBatch(array $requested): ?array
+    {
+        if (!self::hasRequestIdentity()) {
+            return null;
+        }
+        // 事务内本进程可能已有未提交代次写：整表批读不能作为读后写的权威。
+        if (TransactionContext::activeTransactionConnectionCount() > 0) {
+            return null;
+        }
+        $memo = RequestContext::get(self::REQUEST_ROWS_KEY);
+        if (!\is_array($memo) || ($memo['generation'] ?? null) !== self::requestVectorMemoGeneration()) {
+            $memo = $this->loadWholeAuthorityRowsForRequest();
+        }
+        if (!\is_array($memo) || ($memo['complete'] ?? false) !== true) {
+            return null;
+        }
+        $rows = \is_array($memo['rows'] ?? null) ? $memo['rows'] : [];
+        $result = [];
+        foreach (\array_values(\array_unique($requested)) as $namespace) {
+            if (\is_string($namespace) && isset($rows[$namespace])) {
+                $result[$namespace] = (int)$rows[$namespace];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * 一次 `SELECT namespace_hash, namespace, generation` 装入整表并记忆到请求上下文。
+     * 行校验不通过 / 超过硬顶时 complete=false：只省掉后续重复整读，不冒充完整。
+     *
+     * @return array{generation:int,complete:bool,rows:array<string,int>}|null
+     */
+    private function loadWholeAuthorityRowsForRequest(): ?array
+    {
+        $generation = self::requestVectorMemoGeneration();
+        try {
+            $rows = $this->newGenerationModel()
+                ->fields(implode(',', [
+                    NamespaceVersion::schema_fields_HASH,
+                    NamespaceVersion::schema_fields_NAMESPACE,
+                    NamespaceVersion::schema_fields_GENERATION,
+                ]))
+                ->limit(self::REQUEST_ROWS_MAX + 1)
+                ->select()
+                ->fetchArray();
+        } catch (\Throwable $e) {
+            if (!$this->isGenerationAuthorityTableMissing($e)) {
+                // 查询失败不钉负缓存：下次读取重试。
+                return null;
+            }
+            $rows = [];
+        }
+
+        $byNamespace = [];
+        $valid = true;
+        foreach ((array)$rows as $row) {
+            if (!\is_array($row)) {
+                $valid = false;
+                break;
+            }
+            $hash = (string)($row[NamespaceVersion::schema_fields_HASH] ?? '');
+            $namespace = (string)($row[NamespaceVersion::schema_fields_NAMESPACE] ?? '');
+            $generationValue = $row[NamespaceVersion::schema_fields_GENERATION] ?? null;
+            if ($namespace === ''
+                || !\hash_equals($hash, self::hashNamespace($namespace))
+                || !\is_numeric($generationValue)
+                || (int)$generationValue < 0
+            ) {
+                $valid = false;
+                break;
+            }
+            $byNamespace[$namespace] = (int)$generationValue;
+        }
+
+        $memo = [
+            'generation' => $generation,
+            'complete' => $valid && \count((array)$rows) <= self::REQUEST_ROWS_MAX,
+            'rows' => $byNamespace,
+        ];
+        RequestContext::set(self::REQUEST_ROWS_KEY, $memo);
+
+        return $memo;
+    }
+
+    /** 本进程写入权威表后作废请求批读备忘（读后写可见）。 */
+    private static function forgetRequestRows(): void
+    {
+        if (self::hasRequestIdentity()) {
+            RequestContext::remove(self::REQUEST_ROWS_KEY);
+        }
     }
 
 

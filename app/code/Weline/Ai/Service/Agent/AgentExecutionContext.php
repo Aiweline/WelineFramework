@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Weline\Ai\Service\Agent;
 
+use Weline\Framework\Runtime\FiberTeardown;
+
 /**
  * Request-scoped agent code for runtime tool governance.
  */
@@ -26,7 +28,7 @@ final class AgentExecutionContext
 
             return;
         }
-        self::$fiberStacks ??= new \WeakMap();
+        self::$fiberStacks ??= FiberTeardown::registerStore(new \WeakMap());
         /** @var list<string> $stack */
         $stack = self::$fiberStacks[$fiber] ?? [];
         $stack[] = $code;
@@ -43,7 +45,7 @@ final class AgentExecutionContext
 
             return;
         }
-        self::$fiberStacks ??= new \WeakMap();
+        self::$fiberStacks ??= FiberTeardown::registerStore(new \WeakMap());
         /** @var list<string> $stack */
         $stack = self::$fiberStacks[$fiber] ?? [];
         if ($stack !== []) {
@@ -68,7 +70,7 @@ final class AgentExecutionContext
 
             return;
         }
-        self::$fiberStacks ??= new \WeakMap();
+        self::$fiberStacks ??= FiberTeardown::registerStore(new \WeakMap());
         self::$fiberStacks[$fiber] = [];
     }
 }

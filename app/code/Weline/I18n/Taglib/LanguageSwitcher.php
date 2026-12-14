@@ -35,7 +35,7 @@ class LanguageSwitcher implements TaglibInterface
     public const CATALOG_CACHE_RESOURCE = 'i18n.language_switcher.catalog';
     /** Bumped when storefront switcher DOM contract changes (chrome partial cache key). */
     /** Storefront: trigger SSR + lazy panel catalog (click / menu:open). */
-    public const SWITCHER_MARKUP_VERSION = 'component-27-panel-lazy';
+    public const SWITCHER_MARKUP_VERSION = 'component-28-trigger-label-compact';
     public const TAG_NAME = 'i18n:switcher';
 
     /** 进程袋身份（显式命名，禁止匿名登记）。 */
@@ -402,7 +402,13 @@ class LanguageSwitcher implements TaglibInterface
                 : self::buildSupportedScopeAttributes($welineLanguages);
             $safeSupportedLocales = htmlspecialchars($supportedScope['locales'], ENT_QUOTES, 'UTF-8');
             $safeSupportedCountries = htmlspecialchars($supportedScope['countries'], ENT_QUOTES, 'UTF-8');
-            $currentLabel = $renderFor === 'js' ? $currentDisplay : $currentName;
+            // Trigger label must equal the client-side compaction (Framework
+            // i18n.js getLangDisplay / I18n language-switcher.js shortLocale).
+            // Rendering the full endonym here made the same URL flip
+            // EN↔English / ZH↔中文 once the client rewrote the label.
+            $currentLabel = ($renderFor === 'js' || $labelMode !== 'display') && $currentDisplay !== ''
+                ? $currentDisplay
+                : $currentName;
             if ($surface === 'dialog' || $surface === 'column') {
                 return self::buildUnsupportedLanguageDialogHtml(
                     $switcherId,

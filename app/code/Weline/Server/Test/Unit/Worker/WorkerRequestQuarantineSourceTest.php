@@ -57,7 +57,11 @@ final class WorkerRequestQuarantineSourceTest extends TestCase
             self::assertStringContainsString('captureForFiber(', $source, $script);
             self::assertStringNotContainsString('WlsFiberContext::capture()', $source, $script);
             self::assertStringNotContainsString("['context']->restore(false)", $source, $script);
-            self::assertStringContainsString('wlsUnwindRequestFiberForCancellation(', $source, $script);
+            // Retirement (cancel timers + unwind + retain-on-incomplete) is the
+            // single destruction entry point; direct unwind calls bypass its
+            // "never force-close a still-suspended Fiber" contract.
+            self::assertStringContainsString('wlsRetireRequestFiber(', $source, $script);
+            self::assertStringNotContainsString('wlsUnwindRequestFiberForCancellation(', $source, $script);
         }
     }
 

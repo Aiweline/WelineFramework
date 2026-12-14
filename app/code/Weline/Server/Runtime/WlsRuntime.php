@@ -41,6 +41,7 @@ use Weline\Framework\Runtime\BackendWarmupProviderInterface;
 use Weline\Framework\Runtime\DeveloperAccessPolicy;
 use Weline\Framework\Runtime\DictionaryWarmupProviderInterface;
 use Weline\Framework\Runtime\FiberOutputBuffer;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\FpcWarmupProviderInterface;
 use Weline\Framework\Runtime\GlobalsEmulator;
 use Weline\Framework\Runtime\HomepageCanonicalPublicationBroker;
@@ -4039,6 +4040,11 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
                 if (array_key_exists($field, $receipt)) {
                     $normalized[$field] = $receipt[$field];
                 }
+            }
+            // fpc:clear --url 的读侧水位判定依赖登记时刻；IPC 丢掉它会让回执在
+            // 任意一次 purge 后一律退场（过保守）或无法判断（0）。
+            if (isset($receipt['registered_at']) && \is_int($receipt['registered_at']) && $receipt['registered_at'] > 0) {
+                $normalized['registered_at'] = $receipt['registered_at'];
             }
         }
         return $normalized;
@@ -8615,7 +8621,7 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
         }
 
         if ($this->fiberPendingResponseStates === null) {
-            $this->fiberPendingResponseStates = new \WeakMap();
+            $this->fiberPendingResponseStates = FiberTeardown::registerStore(new \WeakMap());
         }
 
         return $this->fiberPendingResponseStates[$fiber] ?? $this->emptyPendingResponseState();
@@ -8633,7 +8639,7 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
         }
 
         if ($this->fiberPendingResponseStates === null) {
-            $this->fiberPendingResponseStates = new \WeakMap();
+            $this->fiberPendingResponseStates = FiberTeardown::registerStore(new \WeakMap());
         }
 
         $this->fiberPendingResponseStates[$fiber] = $state + ['suppress_set_cookie' => !empty($state['suppress_set_cookie'])];

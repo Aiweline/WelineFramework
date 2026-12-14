@@ -8,6 +8,7 @@ use PDO;
 use Weline\Framework\App\Env;
 use Weline\Framework\Database\Exception\ConnectionPoolExhaustedException;
 use Weline\Framework\Database\TransactionContext;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Framework\Database\DbManager\ConfigProviderInterface;
 
@@ -1199,7 +1200,7 @@ class ConnectionPool
     {
         $fiber = \Fiber::getCurrent();
         if ($fiber instanceof \Fiber) {
-            self::$fiberOwners ??= new \WeakMap();
+            self::$fiberOwners ??= FiberTeardown::registerStore(new \WeakMap());
             if (!isset(self::$fiberOwners[$fiber])) {
                 self::$fiberOwners[$fiber] = 'fiber:' . (\getmypid() ?: 0) . ':' . (++self::$ownerSequence);
             }
@@ -1501,6 +1502,63 @@ class ConnectionPool
                 unset(self::$rawOwners[$poolKey]);
             }
         }
+    }
+
+    /**
+     * Settle every pool connection owned by an explicit (terminated) Fiber.
+     *
+     * Request Fibers can be force-retired after a timeout/reset while their
+     * leases are still registered. Without this settlement the owner entry is
+     * pinned forever by the Worker's Fiber reference and the pool starves.
+     * Fail-closed: callers must only pass a terminated Fiber.
+     */
+    public static function releaseOwnerConnectionsForFiber(\Fiber $fiber): int
+    {
+        if (self::$fiberOwners === null || !isset(self::$fiberOwners[$fiber])) {
+            return 0;
+        }
+
+        $ownerKey = self::$fiberOwners[$fiber];
+        unset(self::$fiberOwners[$fiber]);
+
+        $released = 0;
+        foreach (\array_keys(self::$ownerConnections) as $poolKey) {
+            $owner = self::$ownerConnections[$poolKey][$ownerKey] ?? null;
+            if (!\is_array($owner) || !(($owner['connection'] ?? null) instanceof PDO)) {
+                continue;
+            }
+
+            $reusable = self::prepareConnectionForReturn($owner['connection']);
+            self::settleOwnerConnection($poolKey, $ownerKey, !$reusable);
+            if ($reusable) {
+                $released++;
+            }
+        }
+
+        // Raw compatibility checkouts carry the same owner token.
+        foreach (\array_keys(self::$rawOwners) as $poolKey) {
+            foreach (self::$rawOwners[$poolKey] ?? [] as $connectionId => $rawOwnerKey) {
+                if ($rawOwnerKey !== $ownerKey) {
+                    continue;
+                }
+
+                $connection = self::$pools[$poolKey]['in_use'][$connectionId] ?? null;
+                unset(self::$rawOwners[$poolKey][$connectionId]);
+                if (!$connection instanceof PDO) {
+                    continue;
+                }
+                if (self::prepareConnectionForReturn($connection)) {
+                    self::releaseConnectionByPoolKey($connection, $poolKey);
+                } else {
+                    self::discardConnectionByPoolKey($connection, $poolKey);
+                }
+            }
+            if (empty(self::$rawOwners[$poolKey])) {
+                unset(self::$rawOwners[$poolKey]);
+            }
+        }
+
+        return $released;
     }
 
     private static function prepareConnectionForReturn(PDO $connection): bool

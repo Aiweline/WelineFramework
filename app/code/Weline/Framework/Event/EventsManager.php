@@ -10,6 +10,7 @@
 namespace Weline\Framework\Event;
 
 use Weline\Framework\App\Env;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\DataObject\DataObject;
@@ -81,7 +82,7 @@ class EventsManager
         if ($fiber === null) {
             return $this->events;
         }
-        $this->fiberEvents ??= new \WeakMap();
+        $this->fiberEvents ??= FiberTeardown::registerStore(new \WeakMap());
         return $this->fiberEvents[$fiber] ?? [];
     }
 
@@ -92,7 +93,7 @@ class EventsManager
             $this->events = $events;
             return;
         }
-        $this->fiberEvents ??= new \WeakMap();
+        $this->fiberEvents ??= FiberTeardown::registerStore(new \WeakMap());
         $this->fiberEvents[$fiber] = $events;
     }
 

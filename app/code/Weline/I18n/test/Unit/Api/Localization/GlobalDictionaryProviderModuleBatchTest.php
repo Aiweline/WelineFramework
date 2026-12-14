@@ -32,9 +32,11 @@ final class GlobalDictionaryProviderModuleBatchTest extends TestCase
         $this->db->pdo->exec("INSERT INTO dictionary VALUES ('A','Translated A','en_US','Weline_A'), ('B','Translated B','en_US','Weline_B'), ('Same','Same','en_US','Weline_B'), ('Blank','','en_US','Weline_A'), ('Other','Other module','en_US','Weline_C'), ('A','French A','fr_FR','Weline_A'), ('Duty','Shipping excludes duties and taxes','en_US',NULL), ('Duty','Duty FR','fr_FR','')");
         $model = new class($this->db) {
             private array $filters = [];
+            private string $projection = '*';
             public function __construct(private readonly object $db) {}
-            public function reset(): self { $this->filters = []; return $this; }
+            public function reset(): self { $this->filters = []; $this->projection = '*'; return $this; }
             public function where(string $field, mixed $value, string $operator = '='): self { $this->filters[] = [$field, $value, $operator]; return $this; }
+            public function fields(string|array $fields): self { $this->projection = is_array($fields) ? implode(',', $fields) : $fields; return $this; }
             public function select(): self { return $this; }
             public function getTable(): string { return 'dictionary'; }
             public function getConnection(): object
@@ -75,7 +77,7 @@ final class GlobalDictionaryProviderModuleBatchTest extends TestCase
                         $parts[] = $field . ' ' . $operator . ' ?'; $values[] = $value;
                     }
                 }
-                $sql = 'SELECT * FROM dictionary WHERE ' . implode(' AND ', $parts);
+                $sql = 'SELECT ' . $this->projection . ' FROM dictionary WHERE ' . implode(' AND ', $parts);
                 $query = $this->db->pdo->prepare($sql);
                 $query->execute($values);
                 $rows = $query->fetchAll(PDO::FETCH_ASSOC);
@@ -104,6 +106,13 @@ final class GlobalDictionaryProviderModuleBatchTest extends TestCase
         ], $maps);
         self::assertCount(1, $this->db->reads);
         self::assertSame(3, $this->db->reads[0]['rows']);
+        self::assertStringStartsWith(
+            'SELECT ' . Dictionary::schema_fields_SOURCE_MODULE . ','
+                . Dictionary::schema_fields_WORD . ','
+                . Dictionary::schema_fields_TRANSLATE . ' FROM dictionary',
+            $this->db->reads[0]['sql'],
+            '模块预取只投影必需的 word/translate/source_module 三列，禁止整行投影',
+        );
 
         $withGlobal = $provider->wordsByModule('en_US', [
             'Weline_A',
@@ -120,7 +129,22 @@ final class GlobalDictionaryProviderModuleBatchTest extends TestCase
             $maps['Weline_A'],
             $maps['Weline_B'],
         );
+        $readsBeforeWords = \count($this->db->reads);
         $fromWords = $provider->words('en_US', ['Weline_A', 'Weline_B', 'Weline_Empty']);
+        $scopedWordsRead = null;
+        foreach (\array_slice($this->db->reads, $readsBeforeWords) as $read) {
+            if (($read['global'] ?? false) !== true) {
+                $scopedWordsRead = $read;
+                break;
+            }
+        }
+        self::assertNotNull($scopedWordsRead);
+        self::assertStringStartsWith(
+            'SELECT ' . Dictionary::schema_fields_WORD . ','
+                . Dictionary::schema_fields_TRANSLATE . ' FROM dictionary',
+            $scopedWordsRead['sql'],
+            '整袋读取只投影 word/translate，禁止整行投影',
+        );
         ksort($merged);
         ksort($fromWords);
         self::assertSame($merged, $fromWords);

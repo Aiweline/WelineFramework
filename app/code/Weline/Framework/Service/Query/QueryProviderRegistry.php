@@ -10,6 +10,7 @@ use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Service\Query\Provider\DefaultCrudProvider;
 use Weline\Framework\Service\Query\Provider\QueryProviderInterface;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\ProcessSharedInterface;
 
 
@@ -368,7 +369,7 @@ class QueryProviderRegistry implements ProcessSharedInterface
             $this->providers = $providers;
             return;
         }
-        $this->fiberProviders ??= new \WeakMap();
+        $this->fiberProviders ??= FiberTeardown::registerStore(new \WeakMap());
         $this->fiberProviders[$fiber] = $providers;
     }
 

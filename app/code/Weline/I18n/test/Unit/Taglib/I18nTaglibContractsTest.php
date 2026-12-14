@@ -108,6 +108,9 @@ final class I18nTaglibContractsTest extends TestCase
             'LanguageSwitcherTagName::testLegacyAliasIsRemoved' => function () {
             $this->assert_LanguageSwitcherTagName_testLegacyAliasIsRemoved();
         },
+            'LanguageSwitcherTriggerLabel::testTriggerLabelMatchesClientCompaction' => function () {
+            $this->assert_LanguageSwitcherTriggerLabel_testTriggerLabelMatchesClientCompaction();
+        },
             'LocalBulkMode::testLocalTagDeclaresBulkModeAndSharedDialog' => function () {
             $this->assert_LocalBulkMode_testLocalTagDeclaresBulkModeAndSharedDialog();
         },
@@ -422,7 +425,7 @@ private function assert_LanguageSwitcherClickRace_testTaglibUsesTheLazyUiCompone
     $runtime = $this->read_LanguageSwitcherClickRace('view/statics/js/language-switcher.js');
     self::assertStringContainsString('weline-ui-2-language-switcher-', $taglib);
     self::assertStringContainsString('SWITCHER_MARKUP_VERSION', $taglib);
-    self::assertSame('component-27-panel-lazy', \Weline\I18n\Taglib\LanguageSwitcher::SWITCHER_MARKUP_VERSION);
+    self::assertSame('component-28-trigger-label-compact', \Weline\I18n\Taglib\LanguageSwitcher::SWITCHER_MARKUP_VERSION);
     self::assertStringContainsString('data-i18n-panel-lazy', $taglib);
     self::assertStringContainsString('renderLazyPanelCatalog', $taglib);
     self::assertStringContainsString('getLanguageSwitcherCatalog', $runtime);
@@ -544,7 +547,7 @@ private function assert_LanguageSwitcherPanelLazy_testStorefrontLazyPanelSkipsFu
     $taglib = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSwitcher.php');
     $runtime = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/view/statics/js/language-switcher.js');
     $query = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/extends/module/Weline_Framework/Query/I18nQueryProvider.php');
-    self::assertSame('component-27-panel-lazy', LanguageSwitcher::SWITCHER_MARKUP_VERSION);
+    self::assertSame('component-28-trigger-label-compact', LanguageSwitcher::SWITCHER_MARKUP_VERSION);
     self::assertStringContainsString('$lazyPanel = !$isBackendArea', $taglib);
     self::assertStringContainsString('data-i18n-panel-lazy="1"', $taglib);
     self::assertStringContainsString('data-i18n-panel-pending="1"', $taglib);
@@ -590,6 +593,43 @@ private function assert_LanguageSwitcherTagName_testLegacyAliasIsRemoved(): void
 {
     self::assertFileDoesNotExist('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSwitcherLegacyAlias.php');
     self::assertFalse(defined(LanguageSwitcher::class . '::LEGACY_TAG_NAME'));
+}
+
+private function assert_LanguageSwitcherTriggerLabel_testTriggerLabelMatchesClientCompaction(): void
+{
+    // Client scripts (Framework i18n.js getLangDisplay / I18n language-switcher.js
+    // shortLocale) rewrite the trigger to the short code after load. SSR must emit
+    // the same value or the same URL flips EN↔English / ZH↔中文 between paints.
+    $allowed = ['zh_Hans_CN', 'zh_Hant_TW', 'en_US', 'ru_RU'];
+    $expected = [
+        'zh_Hans_CN' => 'ZH',
+        'zh_Hant_TW' => 'TW',
+        'en_US' => 'EN',
+        'ru_RU' => 'RU',
+    ];
+    LanguageSwitcher::clearProcessCaches();
+    foreach ($expected as $code => $short) {
+        $html = LanguageSwitcher::render([
+            'allowed_values' => $allowed,
+            'current' => $code,
+            'navigation' => 'path',
+        ]);
+        self::assertMatchesRegularExpression(
+            '/<span class="w-language-switcher__current current-language">' . \preg_quote($short, '/') . '<\/span>/',
+            $html,
+            'trigger label must match client compaction for ' . $code,
+        );
+        $again = LanguageSwitcher::render([
+            'allowed_values' => $allowed,
+            'current' => $code,
+            'navigation' => 'path',
+        ]);
+        self::assertSame(
+            (string)(\preg_match('/<span class="w-language-switcher__current current-language">([^<]*)<\/span>/', $html, $m) ? $m[1] : ''),
+            (string)(\preg_match('/<span class="w-language-switcher__current current-language">([^<]*)<\/span>/', $again, $m2) ? $m2[1] : ''),
+            'repeated render must keep the same trigger label for ' . $code,
+        );
+    }
 }
 
 private function assert_LocalBulkMode_testLocalTagDeclaresBulkModeAndSharedDialog(): void

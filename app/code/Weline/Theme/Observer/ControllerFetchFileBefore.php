@@ -19,6 +19,7 @@ use Weline\Framework\Event\ObserverInterface;
 use Weline\Framework\Http\Cookie;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\StateManager;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\TraceGate;
@@ -1874,6 +1875,7 @@ class ControllerFetchFileBefore implements ObserverInterface
      */
     private static function runtimeCacheGet(string $key): array
     {
+        $key = self::runtimeCacheKey($key);
         $entry = self::$runtimeCache[$key] ?? null;
         if (!is_array($entry)) {
             return [false, null];
@@ -1892,12 +1894,24 @@ class ControllerFetchFileBefore implements ObserverInterface
 
     private static function runtimeCacheSet(string $key, mixed $value): void
     {
+        $key = self::runtimeCacheKey($key);
         self::pruneRuntimeCache();
         unset(self::$runtimeCache[$key]);
         self::$runtimeCache[$key] = [
             'expires_at' => microtime(true) + self::runtimeCacheTtl(),
             'value' => $value,
         ];
+    }
+
+    /**
+     * 进程快照键并入主题发布代次：发布/回滚后旧元数据自然不可达，
+     * 不需要跨 Worker 广播清缓存。
+     */
+    private static function runtimeCacheKey(string $key): string
+    {
+        $stamp = ThemeData::runtimeGenerationStamp();
+
+        return $stamp === '' ? $key : $stamp . '|' . $key;
     }
 
     private static function pruneRuntimeCache(): void
@@ -1949,7 +1963,7 @@ class ControllerFetchFileBefore implements ObserverInterface
             return self::$mainRequestCache;
         }
 
-        self::$fiberRequestCaches ??= new \WeakMap();
+        self::$fiberRequestCaches ??= FiberTeardown::registerStore(new \WeakMap());
         if (!isset(self::$fiberRequestCaches[$fiber])) {
             self::$fiberRequestCaches[$fiber] = new ControllerFetchFileBeforeRequestCacheState();
         }
@@ -1965,7 +1979,7 @@ class ControllerFetchFileBefore implements ObserverInterface
             return;
         }
 
-        self::$fiberRequestCaches ??= new \WeakMap();
+        self::$fiberRequestCaches ??= FiberTeardown::registerStore(new \WeakMap());
         self::$fiberRequestCaches[$fiber] = new ControllerFetchFileBeforeRequestCacheState();
     }
 

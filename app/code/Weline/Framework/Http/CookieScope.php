@@ -6,6 +6,7 @@ namespace Weline\Framework\Http;
 
 use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\RequestContext;
 
 /**
@@ -199,7 +200,7 @@ final class CookieScope
             self::$resolving = $resolving;
             return;
         }
-        self::$fiberResolving ??= new \WeakMap();
+        self::$fiberResolving ??= FiberTeardown::registerStore(new \WeakMap());
         self::$fiberResolving[$fiber] = $resolving;
     }
 

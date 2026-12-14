@@ -22,6 +22,7 @@ use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Http\Fpc\FpcMode;
 use Weline\Framework\Http\Fpc\FpcPierceStamp;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\ProcessBagMetrics;
 
 final class UrlParserRequestState
@@ -2999,6 +3000,16 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
     }
 
     /**
+     * Drop the parser state owned by an explicit Fiber at request teardown.
+     */
+    public static function clearForFiber(\Fiber $fiber): void
+    {
+        if (self::$fiberParserStates !== null && isset(self::$fiberParserStates[$fiber])) {
+            unset(self::$fiberParserStates[$fiber]);
+        }
+    }
+
+    /**
      * @deprecated Use {@see projectWlsFiberParserScratchAfterRestore()} after Fiber restore,
      *             or {@see resetParserRequestCaches()} on new-request enter. Kept as soft
      *             alias so restore-oriented callers stay correct; enter sites must not use this.
@@ -3763,7 +3774,7 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
             return self::$mainParserState;
         }
 
-        self::$fiberParserStates ??= new \WeakMap();
+        self::$fiberParserStates ??= FiberTeardown::registerStore(new \WeakMap());
         if (!isset(self::$fiberParserStates[$fiber])) {
             self::$fiberParserStates[$fiber] = new UrlParserRequestState();
         }

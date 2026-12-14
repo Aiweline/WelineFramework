@@ -15,6 +15,7 @@ use Weline\Framework\Cache\StorefrontCacheKeyContext;
 use Weline\Framework\Cache\StorefrontCacheKeyContextResolver;
 use Weline\Framework\Context;
 use Weline\Framework\Env\WelineEnv;
+use Weline\Framework\Http\Fpc\FpcPurgeWatermark;
 use Weline\Framework\Http\Response;
 use Weline\Framework\Router\FullPageCacheCoordinator;
 use Weline\Framework\Runtime\RequestContext;
@@ -998,8 +999,48 @@ final class FullPageCacheCoordinatorTest extends TestCase
         self::assertSame('https://example.test/', $queryReceipt['full_uri']);
     }
 
-    public function testPreviousGenerationHomepageReceiptSoftServesStaleDuringRebuild(): void
+    /**
+     * fpc:clear --url 的跨进程语义：CLI 只能落 purge 水位，Worker 进程 L1 回执与
+     * 陈旧副本必须在读侧按水位退场（否则清理后仍被 L1 复活）。
+     */
+    public function testPurgeWatermarkRetiresProcessReceiptsAndStaleCopies(): void
     {
+        $watermarkFile = sys_get_temp_dir() . '/wm-receipt-' . bin2hex(random_bytes(4)) . '.json';
+        FpcPurgeWatermark::resetForTest($watermarkFile);
+        try {
+            $coordinator = $this->coordinator(new InMemoryCachePool());
+            $fullUri = 'https://example.test/';
+            $this->setCurrentFpcUri($fullUri, '/');
+            $coordinator->publishResponse(
+                Response::html('<html><body>purgeable homepage</body></html>')
+                    ->setHeader('Cache-Control', 'public, max-age=60'),
+                '/',
+                ['id' => 'home'],
+                ['module' => 'Test_Module'],
+                [],
+                'GET',
+            );
+            self::assertIsArray($coordinator->resolveRootHomepageProcessReceipt($fullUri));
+            self::assertInstanceOf(Response::class, $coordinator->getStaleCachedResponseForRebuild('GET'));
+
+            // 模拟另一进程 fpc:clear --url：水位晚于本进程回执/载荷发布时刻。
+            FpcPurgeWatermark::recordPurge($fullUri, time() + 5);
+
+            self::assertNull(
+                $coordinator->resolveRootHomepageProcessReceipt($fullUri),
+                'purge 水位之后的进程 L1 回执不得再喂 READY/soft-serve',
+            );
+            self::assertNull(
+                $coordinator->getStaleCachedResponseForRebuild('GET'),
+                '进程 L1 陈旧副本不得越过 purge 水位',
+            );
+        } finally {
+            FpcPurgeWatermark::resetForTest(null);
+            @unlink($watermarkFile);
+        }
+    }
+
+    public function testPreviousGenerationHomepageReceiptSoftServesStaleDuringRebuild(): void    {
         $authority = new MutableNamespaceGenerationAuthority(str_repeat('b', 64));
         $pool = new InMemoryCachePool();
         $coordinator = new FullPageCacheCoordinator(

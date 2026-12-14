@@ -17,6 +17,7 @@ use Weline\Framework\DataObject\DataObject;
 use Weline\Framework\Event\EventsManager;
 use Weline\Framework\Http\Url;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\RuntimeProviderResolver;
 use Weline\Framework\Taglib\CompileTimeStaticMirror;
 use Weline\Framework\View\Block\Csrf;
@@ -161,7 +162,7 @@ class Taglib
             return;
         }
 
-        self::$fiberCompileDepth ??= new \WeakMap();
+        self::$fiberCompileDepth ??= FiberTeardown::registerStore(new \WeakMap());
         self::$fiberCompileDepth[$fiber] = $depth;
     }
 

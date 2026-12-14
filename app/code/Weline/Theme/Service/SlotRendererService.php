@@ -8,6 +8,7 @@ use Weline\Backend\Api\Auth\BackendUserContextProviderInterface;
 use Weline\Framework\App\Env;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\Runtime\Runtime;
 use Weline\Framework\Runtime\SchedulerSystem;
@@ -5275,7 +5276,7 @@ HTML;
         }
 
         $now = \microtime(true);
-        self::$fiberRenderYieldAt ??= new \WeakMap();
+        self::$fiberRenderYieldAt ??= FiberTeardown::registerStore(new \WeakMap());
         $lastYieldAt = (float)(self::$fiberRenderYieldAt[$fiber] ?? 0.0);
         if ($lastYieldAt <= 0.0) {
             self::$fiberRenderYieldAt[$fiber] = $now;

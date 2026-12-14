@@ -76,6 +76,32 @@ final class ConnectionPoolFiberTaskCleanupTest extends TestCase
      * 这里不写依赖 GC 时序的断言，避免伪红。
      */
 
+    /**
+     * A cancelled request Fiber is retired by the Worker while its lease is
+     * still referenced elsewhere. Explicit teardown must settle that owner so
+     * the physical connection returns to the idle queue (real reuse).
+     */
+    public function testExplicitFiberTeardownSettlesOwnerWithoutRequestEndCleanup(): void
+    {
+        $config = $this->config();
+        $factory = static fn(): PDO => new ConnectionPoolFiberTaskCleanupFakePdo();
+
+        $lease = null;
+        $fiber = new \Fiber(function () use ($config, $factory, &$lease): void {
+            $lease = ConnectionPool::acquire($config, $factory);
+        });
+        $fiber->start();
+        self::assertTrue($fiber->isTerminated());
+        self::assertNotNull($lease, 'Lease must stay referenced so only teardown can settle it.');
+        self::assertSame(1, ConnectionPool::getPoolStats($config)['in_use']);
+
+        self::assertSame(1, ConnectionPool::releaseOwnerConnectionsForFiber($fiber));
+
+        $stats = ConnectionPool::getPoolStats($config);
+        self::assertSame(0, $stats['in_use'], 'Terminated Fiber owner must be settled by teardown.');
+        self::assertSame(1, $stats['available'], 'Connection must be reusable after teardown.');
+    }
+
     private function config(): ConfigProvider
     {
         $config = new ConfigProvider([

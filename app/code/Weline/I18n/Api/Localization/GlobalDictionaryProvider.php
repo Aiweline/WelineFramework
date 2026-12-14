@@ -57,7 +57,11 @@ final class GlobalDictionaryProvider implements GlobalDictionaryProviderInterfac
 
         $query = ObjectManager::getInstance(Dictionary::class)->reset()
             ->where(Dictionary::schema_fields_LOCALE_CODE, $locale)
-            ->where(Dictionary::schema_fields_TRANSLATE, '', '!=');
+            ->where(Dictionary::schema_fields_TRANSLATE, '', '!=')
+            ->fields(implode(',', [
+                Dictionary::schema_fields_WORD,
+                Dictionary::schema_fields_TRANSLATE,
+            ]));
         if ($modules !== []) {
             // Module-scoped rows; globals (NULL/empty source_module) merged below — IN never matches NULL.
             $query->where(Dictionary::schema_fields_SOURCE_MODULE, $modules, 'IN');
@@ -185,7 +189,12 @@ final class GlobalDictionaryProvider implements GlobalDictionaryProviderInterfac
             $query = (clone ObjectManager::getInstance(Dictionary::class))->reset()
                 ->where(Dictionary::schema_fields_LOCALE_CODE, $locale)
                 ->where(Dictionary::schema_fields_TRANSLATE, '', '!=')
-                ->where(Dictionary::schema_fields_SOURCE_MODULE, $scoped, 'IN');
+                ->where(Dictionary::schema_fields_SOURCE_MODULE, $scoped, 'IN')
+                ->fields(implode(',', [
+                    Dictionary::schema_fields_SOURCE_MODULE,
+                    Dictionary::schema_fields_WORD,
+                    Dictionary::schema_fields_TRANSLATE,
+                ]));
             foreach ($query->select()->fetchIterator() as $row) {
                 $module = $row[Dictionary::schema_fields_SOURCE_MODULE] ?? '';
                 $word = $row[Dictionary::schema_fields_WORD] ?? '';

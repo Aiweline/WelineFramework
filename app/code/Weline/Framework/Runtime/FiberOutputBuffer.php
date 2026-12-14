@@ -31,6 +31,15 @@ final class FiberOutputBuffer
     private static array $nonPersistentCaptureBaselines = [];
 
     /**
+     * Native layers left behind by terminated Fibers while a peer Fiber was
+     * active. They cannot be popped safely yet (the peer may own layers above),
+     * so they stay accounted until {@see drainDeferredNativeBaselines()}.
+     *
+     * @var list<array{baseline:int, fiber_id:int, reason:string}>
+     */
+    private static array $deferredNativeBaselines = [];
+
+    /**
      * Persistent captures that must use nested native `ob_start` because a legacy
      * caller buffer (e.g. `<w:form>` compiled `ob_start`) sits above the installed
      * Fiber handler. Echoes never reach {@see handleChunk} until that layer is
@@ -145,7 +154,7 @@ final class FiberOutputBuffer
             return;
         }
 
-        self::$fiberBufferStacks ??= new \WeakMap();
+        self::$fiberBufferStacks ??= FiberTeardown::registerStore(new \WeakMap());
         $stack = self::$fiberBufferStacks[$fiber] ?? [];
         $stack[] = new FiberOutputCaptureFrame();
         self::$fiberBufferStacks[$fiber] = $stack;
@@ -315,11 +324,52 @@ final class FiberOutputBuffer
             && self::$installedLevel > 0
             && WlsConcurrency::canCompactProcessCaches()
         ) {
-            while (\ob_get_level() > self::$installedLevel) {
-                $before = \ob_get_level();
-                if (!@\ob_end_clean() || \ob_get_level() >= $before) {
-                    break;
-                }
+            self::reclaimNativeLayersAboveInstalledLevel();
+        } elseif ($hasNativeLeak && self::$installedLevel > 0) {
+            // A peer Fiber is still live and may own layers above ours; popping
+            // now would corrupt its capture. Keep the layers accounted instead.
+            self::$deferredNativeBaselines[] = [
+                'baseline' => (int)($nativeBaselines[\array_key_last($nativeBaselines)] ?? 0),
+                'fiber_id' => \spl_object_id($fiber),
+                'reason' => 'peer_fiber_active',
+            ];
+        }
+    }
+
+    /**
+     * Reclaim native layers deferred while peer Fibers were active.
+     *
+     * Safe points only: when a peer can still observe the buffer stack this
+     * returns 0 and keeps the ledger untouched.
+     */
+    public static function drainDeferredNativeBaselines(): int
+    {
+        if (self::$deferredNativeBaselines === []) {
+            return 0;
+        }
+        if (self::$installedLevel <= 0 || !WlsConcurrency::canCompactProcessCaches()) {
+            return 0;
+        }
+
+        $drained = \count(self::$deferredNativeBaselines);
+        self::$deferredNativeBaselines = [];
+        self::reclaimNativeLayersAboveInstalledLevel();
+
+        return $drained;
+    }
+
+    /** @internal Leak regression tests and runtime diagnostics. */
+    public static function deferredNativeBaselineCount(): int
+    {
+        return \count(self::$deferredNativeBaselines);
+    }
+
+    private static function reclaimNativeLayersAboveInstalledLevel(): void
+    {
+        while (\ob_get_level() > self::$installedLevel) {
+            $before = \ob_get_level();
+            if (!@\ob_end_clean() || \ob_get_level() >= $before) {
+                break;
             }
         }
     }
@@ -721,6 +771,7 @@ final class FiberOutputBuffer
             self::$fiberNativeNestedBaselines = null;
             self::$mainCaptureModes = [];
             self::$fiberCaptureModes = null;
+            self::$deferredNativeBaselines = [];
         }
     }
 
@@ -745,7 +796,7 @@ final class FiberOutputBuffer
             return self::$mainNativeNestedBaselines;
         }
 
-        self::$fiberNativeNestedBaselines ??= new \WeakMap();
+        self::$fiberNativeNestedBaselines ??= FiberTeardown::registerStore(new \WeakMap());
         if (!isset(self::$fiberNativeNestedBaselines[$fiber])) {
             self::$fiberNativeNestedBaselines[$fiber] = [];
         }
@@ -782,7 +833,7 @@ final class FiberOutputBuffer
             return;
         }
 
-        self::$fiberCaptureModes ??= new \WeakMap();
+        self::$fiberCaptureModes ??= FiberTeardown::registerStore(new \WeakMap());
         $modes = self::$fiberCaptureModes[$fiber] ?? [];
         $modes[] = $mode;
         self::$fiberCaptureModes[$fiber] = $modes;

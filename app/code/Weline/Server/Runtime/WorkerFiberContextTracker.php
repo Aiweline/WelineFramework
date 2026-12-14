@@ -8,6 +8,30 @@ final class WorkerFiberContextTracker
     private const NANOSECONDS_PER_SECOND = 1_000_000_000;
 
     /**
+     * Active request Fibers that can still observe process-level state.
+     *
+     * A terminated Fiber is only awaiting teardown: it can no longer read
+     * process caches or the native output-buffer stack, so counting it would
+     * permanently block compaction and deferred native ob-layer reclaim.
+     * Entries without a Fiber stay conservative and are counted.
+     *
+     * @param array<int|string, array<string, mixed>> $activeFibers
+     */
+    public static function observableCount(array $activeFibers): int
+    {
+        $count = 0;
+        foreach ($activeFibers as $fiberData) {
+            $fiber = \is_array($fiberData) ? ($fiberData['fiber'] ?? null) : null;
+            if ($fiber instanceof \Fiber && $fiber->isTerminated()) {
+                continue;
+            }
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
      * @param array<int|string, array<string, mixed>> $activeFibers
      */
     public static function restore(array $activeFibers, \Fiber $fiber): void

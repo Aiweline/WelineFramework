@@ -1089,7 +1089,176 @@ function wlsUnwindRequestFiberForCancellation(
 }
 }
 
-if (!\function_exists('wlsCaptureSuspendedRequestFiberOrQuarantine')) {
+if (!\function_exists('wlsPendingFiberRetirements')) {
+/**
+ * Fibers whose cancellation could not finish yet.
+ *
+ * The entry is the strong reference that keeps a still-suspended Fiber alive
+ * for a later retry. Dropping it would force-close the Fiber (finally and
+ * destructors run at an arbitrary point), which is exactly what must not
+ * happen while it still owns request state.
+ *
+ * @return array<int, array{fiber:\Fiber, context:mixed, reason:string, attempts:int}>
+ */
+function &wlsPendingFiberRetirements(): array
+{
+    static $pending = [];
+
+    return $pending;
+}
+}
+
+if (!\function_exists('wlsIsFiberRetiring')) {
+function wlsIsFiberRetiring(\Fiber $fiber): bool
+{
+    return isset(wlsPendingFiberRetirements()[\spl_object_id($fiber)]);
+}
+}
+
+if (!\function_exists('wlsHasPendingFiberRetirement')) {
+function wlsHasPendingFiberRetirement(\Fiber $fiber): bool
+{
+    return wlsIsFiberRetiring($fiber);
+}
+}
+
+if (!\function_exists('wlsFiberBoundaryResultWritable')) {
+/**
+ * A retiring Fiber must not publish boundary results: its connId may already
+ * belong to a new connection by the time a retry resumes it.
+ */
+function wlsFiberBoundaryResultWritable(?\Fiber $fiber): bool
+{
+    return !$fiber instanceof \Fiber || !wlsIsFiberRetiring($fiber);
+}
+}
+
+if (!\function_exists('wlsForgetFiberBoundaryResult')) {
+function wlsForgetFiberBoundaryResult(array &$fiberResults, int|string $connId): void
+{
+    unset($fiberResults[$connId]);
+}
+}
+
+if (!\function_exists('wlsRetireRequestFiber')) {
+/**
+ * Retire one request Fiber: cancel timers, unwind its finally chain, and only
+ * report success once it is really terminated.
+ *
+ * On failure the Fiber stays registered for {@see wlsDrainPendingFiberRetirements()};
+ * callers must NOT unset their entry and must not run teardown yet.
+ */
+function wlsRetireRequestFiber(
+    \Fiber $fiber,
+    mixed $fiberContext = null,
+    string $reason = 'request_cancelled',
+    ?\Weline\Server\Scheduler\FiberScheduler $fiberScheduler = null,
+): bool {
+    if ($fiberScheduler instanceof \Weline\Server\Scheduler\FiberScheduler) {
+        $fiberScheduler->cancelTimersForFiber($fiber);
+    }
+
+    $pending = &wlsPendingFiberRetirements();
+    $key = \spl_object_id($fiber);
+
+    if ($fiber->isTerminated()) {
+        unset($pending[$key]);
+
+        return true;
+    }
+
+    // Register before unwinding so boundary-result writes during the unwind
+    // are suppressed (the connId may be reused while this Fiber is retained).
+    $pending[$key] = [
+        'fiber' => $fiber,
+        'context' => $fiberContext,
+        'reason' => $reason,
+        'attempts' => (int)($pending[$key]['attempts'] ?? 0) + 1,
+    ];
+
+    if (wlsUnwindRequestFiberForCancellation($fiber, $fiberContext, $reason) && $fiber->isTerminated()) {
+        unset($pending[$key]);
+
+        return true;
+    }
+
+    if ($fiber->isTerminated()) {
+        unset($pending[$key]);
+
+        return true;
+    }
+
+    return false;
+}
+}
+
+if (!\function_exists('wlsDrainPendingFiberRetirements')) {
+/**
+ * Retry retained Fiber retirements. Successful entries are torn down and
+ * dropped; the rest stay registered for the next event-loop tick.
+ */
+function wlsDrainPendingFiberRetirements(int $maxPerTick = 8): int
+{
+    $pending = &wlsPendingFiberRetirements();
+    if ($pending === []) {
+        return 0;
+    }
+    if (\Weline\Server\Service\WorkerResponseMemoryGuard::hasDrainAfterResponseRequest()) {
+        // The Worker is retiring anyway; do not burn finally chains in a loop.
+        return 0;
+    }
+
+    $completed = 0;
+    $attempted = 0;
+    foreach ($pending as $key => $entry) {
+        if ($attempted >= $maxPerTick) {
+            break;
+        }
+        $attempted++;
+        $fiber = $entry['fiber'] ?? null;
+        if (!$fiber instanceof \Fiber) {
+            unset($pending[$key]);
+            continue;
+        }
+
+        $terminated = $fiber->isTerminated();
+        if (!$terminated) {
+            $terminated = wlsUnwindRequestFiberForCancellation(
+                $fiber,
+                $entry['context'] ?? null,
+                (string)($entry['reason'] ?? 'request_cancelled'),
+            ) && $fiber->isTerminated();
+        }
+        if (!$terminated) {
+            continue;
+        }
+
+        try {
+            \Weline\Framework\Runtime\FiberTeardown::release($fiber);
+        } catch (\Throwable $throwable) {
+            \Weline\Server\Log\WlsLogger::warning_(
+                'Fiber teardown after retirement failed: ' . $throwable->getMessage()
+            );
+        }
+        unset($pending[$key]);
+        // Drop the last local strong references in this tick.
+        unset($entry, $fiber);
+        $completed++;
+    }
+
+    return $completed;
+}
+}
+
+if (!\function_exists('wlsClearPendingFiberRetirements')) {
+/** @internal Test isolation: drop the retry ledger without touching the Fibers. */
+function wlsClearPendingFiberRetirements(): void
+{
+    $pending = &wlsPendingFiberRetirements();
+    $pending = [];
+}
+}
+
 /**
  * Capture a suspended request Fiber's WlsFiberContext.
  *
@@ -1099,6 +1268,7 @@ if (!\function_exists('wlsCaptureSuspendedRequestFiberOrQuarantine')) {
  * Without a scheduler (legacy), rethrow after quarantine signal — callers must
  * clean up themselves (see worker.php).
  */
+if (!\function_exists('wlsCaptureSuspendedRequestFiberOrQuarantine')) {
 function wlsCaptureSuspendedRequestFiberOrQuarantine(
     \Fiber $fiber,
     ?\Weline\Server\Scheduler\FiberScheduler $fiberScheduler = null,
@@ -1114,16 +1284,16 @@ function wlsCaptureSuspendedRequestFiberOrQuarantine(
             . $throwable->getMessage()
         );
         if ($fiberScheduler instanceof \Weline\Server\Scheduler\FiberScheduler) {
-            try {
-                $fiberScheduler->cancelTimersForFiber($fiber);
-            } catch (\Throwable) {
-            }
-            wlsUnwindRequestFiberForCancellation(
+            if (wlsRetireRequestFiber(
                 $fiber,
                 null,
                 'initial_context_capture_failure',
-            );
-            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($fiber);
+                $fiberScheduler,
+            )) {
+                \Weline\Framework\Runtime\FiberTeardown::release($fiber);
+            }
+            // On failure the retirement ledger retains the Fiber; the caller
+            // closes the transport and the next tick retries the unwind.
             try {
                 $fiberScheduler->unregisterFiber();
             } catch (\Throwable) {

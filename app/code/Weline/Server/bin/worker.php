@@ -972,7 +972,7 @@ $activeFibers = [];
 $fiberTickBudgetMs = (float)(\Weline\Framework\App\Env::get('wls.worker.fiber_tick_budget_ms', 8) ?: 8);
 \Weline\Framework\Runtime\WlsConcurrency::setOtherSuspendedFiberCountProvider(
     static function () use (&$activeFibers): int {
-        return \count($activeFibers);
+        return \Weline\Server\Runtime\WorkerFiberContextTracker::observableCount($activeFibers);
     }
 );
 // Fiber 关联的连接 ID（用于 Fiber 完成后的响应发送）
@@ -2552,6 +2552,7 @@ while (true) {
         }
     }
     wlsResetLongRunningExecutionLimit();
+    wlsDrainPendingFiberRetirements();
     wlsPruneHttpContinueState($http1ContinueSent, $connections);
     if (\function_exists('pcntl_signal_dispatch')) {
         \pcntl_signal_dispatch();
@@ -2849,7 +2850,7 @@ while (true) {
     ] as $bgFiberVar) {
         $bgFiber = ${$bgFiberVar} ?? null;
         if ($bgFiber instanceof \Fiber && $bgFiber->isTerminated()) {
-            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($bgFiber);
+            \Weline\Framework\Runtime\FiberTeardown::release($bgFiber);
             ${$bgFiberVar} = null;
         }
     }
@@ -3132,6 +3133,7 @@ while (true) {
                         (int)$fiberConnectionId,
                         $fiberScheduler,
                         $activeRequests,
+                        $fiberResults,
                     )) {
                         ++$terminatedRequests;
                     }
@@ -3225,7 +3227,8 @@ while (true) {
                     $activeFibers,
                     $connId,
                     $fiberScheduler,
-                    $activeRequests
+                    $activeRequests,
+                    $fiberResults
                 );
             }
         }
@@ -3763,7 +3766,8 @@ while (true) {
         $lastFiberIdleCheck,
         $writeBuffers,
         $writableConnections,
-        $pendingClose
+        $pendingClose,
+        $fiberResults
     );
 
     // Fiber tick 后尽早刷写队列，减轻 SSE 与同 Worker 其它请求之间的写方向头阻塞（与 worker_ssl 一致）
@@ -3966,6 +3970,7 @@ while (true) {
             $masterRuntimeCredential,
             $http1ContinueSent,
             $port,
+            $fiberResults,
         );
         if (($readStep['closed'] ?? false) === true) {
             continue;
@@ -4233,7 +4238,7 @@ function wlsFinalizeTerminatedFiberResponseStep(
                 . $body;
         }
     } finally {
-        \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($fiber);
+        \Weline\Framework\Runtime\FiberTeardown::release($fiber);
     }
 
     $handleDuration = \round((wlsWorkerMonotonicNow() - $handleStartTime) * 1000, 2);
@@ -4419,13 +4424,24 @@ function wlsReleaseIdleFibersStep(
     int|float &$lastFiberIdleCheck,
     array &$writeBuffers,
     array &$writableConnections,
-    array &$pendingClose
+    array &$pendingClose,
+    array &$fiberResults
 ): void {
     $nowMonotonicNs = \Weline\Server\Runtime\WorkerFiberContextTracker::monotonicNowNs();
     $idleCheckInterval = 5;
     $doReleaseIdle = $fiberReleaseIdleRequested
         || ($fiberIdleTtlSec > 0
             && ($nowMonotonicNs - $lastFiberIdleCheck) >= ($idleCheckInterval * 1_000_000_000));
+    if (!$doReleaseIdle) {
+        // A Fiber whose cancel could not finish must be retried even when the
+        // idle TTL is disabled; its entry is the only owner of live state.
+        foreach ($activeFibers as $afScanData) {
+            if (\is_array($afScanData) && ($afScanData['retire_pending'] ?? false) === true) {
+                $doReleaseIdle = true;
+                break;
+            }
+        }
+    }
     if (!$doReleaseIdle || $activeFibers === []) {
         return;
     }
@@ -4441,6 +4457,11 @@ function wlsReleaseIdleFibersStep(
     }
 
     foreach ($activeFibers as $afConnId => $afData) {
+        if (($afData['retire_pending'] ?? false) === true) {
+            // A previous cancel could not finish; keep retrying it.
+            $toRelease[$afConnId] = $afData;
+            continue;
+        }
         $idleDecision = \Weline\Server\Runtime\WorkerFiberContextTracker::idleReleaseDecision(
             $afData,
             $nowMonotonicNs,
@@ -4459,13 +4480,25 @@ function wlsReleaseIdleFibersStep(
 
     foreach ($toRelease as $afConnId => $afData) {
         $releasedFiber = $afData['fiber'];
-        $fiberScheduler->cancelTimersForFiber($releasedFiber);
-        wlsUnwindRequestFiberForCancellation(
+        if (!$releasedFiber instanceof \Fiber) {
+            unset($activeFibers[$afConnId]);
+            continue;
+        }
+        if (!wlsRetireRequestFiber(
             $releasedFiber,
             $afData['context'] ?? null,
             'idle_or_heartbeat_timeout',
-        );
-        \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($releasedFiber);
+            $fiberScheduler,
+        )) {
+            // Keep the entry and its transport: a still-suspended Fiber owns
+            // live request state, so neither counters nor resources may drop.
+            $activeFibers[$afConnId]['retire_pending'] = true;
+            $activeFibers[$afConnId]['retire_reason'] = 'idle_or_heartbeat_timeout';
+            wlsForgetFiberBoundaryResult($fiberResults, $afConnId);
+            continue;
+        }
+        \Weline\Framework\Runtime\FiberTeardown::release($releasedFiber);
+        wlsForgetFiberBoundaryResult($fiberResults, $afConnId);
         if (isset($afData['conn']) && \is_resource($afData['conn'])) {
             @\fclose($afData['conn']);
         }
@@ -4905,25 +4938,37 @@ function wlsCancelActiveFiberForHttpConnection(
     array &$activeFibers,
     int $connectionId,
     \Weline\Server\Scheduler\FiberScheduler $fiberScheduler,
-    int &$activeRequests
+    int &$activeRequests,
+    array &$fiberResults
 ): bool {
     if (!\array_key_exists($connectionId, $activeFibers)) {
         return false;
     }
 
     $state = $activeFibers[$connectionId];
-    unset($activeFibers[$connectionId]);
     $fiber = \is_array($state) ? ($state['fiber'] ?? null) : null;
     if ($fiber instanceof \Fiber) {
-        $fiberScheduler->cancelTimersForFiber($fiber);
-        wlsUnwindRequestFiberForCancellation(
+        if (!wlsRetireRequestFiber(
             $fiber,
             \is_array($state) ? ($state['context'] ?? null) : null,
             'connection_closed',
-        );
-        \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($fiber);
+            $fiberScheduler,
+        )) {
+            // The Fiber still owns live request state; keep it registered for a
+            // later retry instead of force-closing it through unset().
+            $activeFibers[$connectionId]['retire_pending'] = true;
+            $activeFibers[$connectionId]['retire_reason'] = 'connection_closed';
+            // A retiring Fiber cannot publish boundary results, so a stale
+            // connId entry must not survive into the next connection.
+            wlsForgetFiberBoundaryResult($fiberResults, $connectionId);
+
+            return false;
+        }
+        \Weline\Framework\Runtime\FiberTeardown::release($fiber);
         $fiberScheduler->unregisterFiber();
     }
+    unset($activeFibers[$connectionId]);
+    wlsForgetFiberBoundaryResult($fiberResults, $connectionId);
     $activeRequests = \max(0, $activeRequests - 1);
 
     return true;
@@ -5350,7 +5395,8 @@ function wlsHttpReadStep(
             $activeFibers,
             $connId,
             $fiberScheduler,
-            $activeRequests
+            $activeRequests,
+            $fiberResults
         );
         return ['closed' => true, 'request_ready' => false];
     }
@@ -5418,7 +5464,8 @@ function wlsHttpReadStep(
             $activeFibers,
             $connId,
             $fiberScheduler,
-            $activeRequests
+            $activeRequests,
+            $fiberResults
         )) {
             WlsLogger::info_("客户端断开，Fiber 已清理 (connId: {$connId}, 剩余活跃 Fiber: " . \count($activeFibers) . ")");
         }
@@ -5444,7 +5491,8 @@ function wlsHttpReadStep(
                 $activeFibers,
                 $connId,
                 $fiberScheduler,
-                $activeRequests
+                $activeRequests,
+                $fiberResults
             );
             return ['closed' => true, 'request_ready' => false];
         }
@@ -6155,10 +6203,12 @@ function wlsDispatchRequestFiberStep(
                 $admissionWaitMs,
             );
         } catch (\Weline\Framework\Runtime\RequestExitException $e) {
-            $fiberResults[$fiberConnId] = [
-                'request_exit' => true,
-                'exit_code' => $e->getExitCode(),
-            ];
+            if (wlsFiberBoundaryResultWritable(\Fiber::getCurrent())) {
+                $fiberResults[$fiberConnId] = [
+                    'request_exit' => true,
+                    'exit_code' => $e->getExitCode(),
+                ];
+            }
             throw $e;
         } catch (\Error $e) {
             if ($WLS_UOPZ_EXIT_GUARD && \str_contains($e->getMessage(), 'uopz')) {
@@ -6169,10 +6219,14 @@ function wlsDispatchRequestFiberStep(
                     . "Connection: close\r\nContent-Length: 52\r\n\r\n"
                     . "Internal error: exit()/die() not allowed in WLS request\n";
             }
-            $fiberResults[$fiberConnId] = ['failure' => $e];
+            if (wlsFiberBoundaryResultWritable(\Fiber::getCurrent())) {
+                $fiberResults[$fiberConnId] = ['failure' => $e];
+            }
             throw $e;
         } catch (\Throwable $e) {
-            $fiberResults[$fiberConnId] = ['failure' => $e];
+            if (wlsFiberBoundaryResultWritable(\Fiber::getCurrent())) {
+                $fiberResults[$fiberConnId] = ['failure' => $e];
+            }
             throw $e;
         } finally {
             unset($fiberAdmissionWaiters[$fiberConnId]);
@@ -6182,7 +6236,9 @@ function wlsDispatchRequestFiberStep(
                 wlsFiberRequestContextLeave();
             } catch (\Throwable $e) {
                 $leaveFailure = $e;
-                $fiberResults[$fiberConnId] = ['failure' => $e];
+                if (wlsFiberBoundaryResultWritable(\Fiber::getCurrent())) {
+                    $fiberResults[$fiberConnId] = ['failure' => $e];
+                }
             }
             wlsResetLongRunningExecutionLimit();
             if ($leaveFailure !== null) {
@@ -6240,15 +6296,22 @@ function wlsDispatchRequestFiberStep(
             'Initial Request Fiber capture failed; Worker quarantine requested: '
             . $captureFailure->getMessage()
         );
-        $fiberScheduler->cancelTimersForFiber($requestFiber);
-        wlsUnwindRequestFiberForCancellation(
+        $retired = wlsRetireRequestFiber(
             $requestFiber,
             null,
             'initial_context_capture_failure',
+            $fiberScheduler,
         );
-        \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($requestFiber);
+        if ($retired) {
+            \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
+        }
+        // Whether or not the unwind finished, the Fiber is now either dead or
+        // retained by the retirement ledger; dropping the connection tables
+        // can no longer force-close it. A retiring Fiber cannot write boundary
+        // results, so the connId entry is safe to forget for reuse.
         $fiberScheduler->unregisterFiber();
-        unset($fiberResults[$connId], $fiberAdmissionWaiters[$connId]);
+        wlsForgetFiberBoundaryResult($fiberResults, $connId);
+        unset($fiberAdmissionWaiters[$connId]);
         $activeRequests = \max(0, $activeRequests - 1);
         if (\is_resource($conn)) {
             @\fclose($conn);

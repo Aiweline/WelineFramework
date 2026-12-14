@@ -21,6 +21,7 @@ use Weline\Framework\Database\DbManager\ConfigProvider;
 use Weline\Framework\Database\Exception\LinkException;
 use Weline\Framework\Database\Service\DriverRegistry;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\Runtime;
 class ConnectionFactory
 {
@@ -169,6 +170,33 @@ class ConnectionFactory
     }
 
     /**
+     * Close every connector owned by an explicit (terminated) Fiber.
+     *
+     * Called by Fiber teardown before the pool owner is settled: closing the
+     * connector releases its lease, and the pool then returns any remaining
+     * owner-scoped connection. Must never run for a live Fiber.
+     */
+    public static function releaseFiberConnectors(\Fiber $fiber): void
+    {
+        if (self::$fiberConnectors === null || !isset(self::$fiberConnectors[$fiber])) {
+            return;
+        }
+
+        $bag = self::$fiberConnectors[$fiber];
+        unset(self::$fiberConnectors[$fiber]);
+        foreach ($bag as $connector) {
+            if (!$connector instanceof ConnectorInterface) {
+                continue;
+            }
+            try {
+                $connector->close();
+            } catch (\Throwable) {
+                // Teardown continues: the pool settlement below is the backstop.
+            }
+        }
+    }
+
+    /**
      * @DESC          # 获取连接
      * @return ConnectorInterface
      * @deprecated 函数已准备移除 使用 getConnector 代替
@@ -199,7 +227,7 @@ class ConnectionFactory
             // 独立检出连接：共享单例的 lease 归属第一个检出的 Fiber，另一个
             // 活跃 Fiber 再 create() 会命中 database_connector_owner_mismatch。
             // 每 Fiber 独立适配器（WeakMap 持有，Fiber 结束随 GC 归还/关闭）。
-            self::$fiberConnectors ??= new \WeakMap();
+            self::$fiberConnectors ??= FiberTeardown::registerStore(new \WeakMap());
             $bag = self::$fiberConnectors[$fiber] ?? [];
             if (isset($bag[$this->instanceKey])) {
                 return $bag[$this->instanceKey];
@@ -260,7 +288,7 @@ class ConnectionFactory
     private function fiberConnectorForConfig(ConfigProvider $configProvider, string $cacheKey): ConnectorInterface
     {
         $fiber = \Fiber::getCurrent();
-        self::$fiberConnectors ??= new \WeakMap();
+        self::$fiberConnectors ??= FiberTeardown::registerStore(new \WeakMap());
         $bag = self::$fiberConnectors[$fiber] ?? [];
         $key = $this->instanceKey . ':config:' . $cacheKey;
         if (isset($bag[$key])) {

@@ -15,6 +15,7 @@ use Weline\Framework\Cache\RuntimeCachePolicy;
 use Weline\Framework\App\State;
 use Weline\Framework\Cache\KeyBuilder;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\PostResponseCaptureMode;
 use Weline\Framework\Runtime\PostResponseTaskQueue;
 use Weline\Framework\Runtime\RequestContext;
@@ -3527,7 +3528,7 @@ class Partials extends Block
         }
 
         $now = \microtime(true);
-        self::$fiberRenderYieldAt ??= new \WeakMap();
+        self::$fiberRenderYieldAt ??= FiberTeardown::registerStore(new \WeakMap());
         $lastYieldAt = (float)(self::$fiberRenderYieldAt[$fiber] ?? 0.0);
         if ($lastYieldAt <= 0.0) {
             self::$fiberRenderYieldAt[$fiber] = $now;

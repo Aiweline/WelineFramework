@@ -97,4 +97,46 @@ final class NamespaceGenerationCommitCallbacksTest extends TestCase
         self::assertSame(['authority_clock' => 2, 'changes' => ['global/i18n' => 2]], $this->repository->bump('global/i18n'));
         self::assertFalse($this->connector->getWrappedConnection()->inTransaction());
     }
+
+    /**
+     * 每请求一次批读：首个命名空间解析后，权威表即使不可达，后续新命名空间
+     * 也必须从本请求批缓存解析（不得再发查询、不得退化为 0）。
+     */
+    public function testRequestScopedAuthorityRowsAreBatchedOnce(): void
+    {
+        $this->connector->query(
+            "INSERT INTO namespace_versions VALUES ('"
+            . hash('sha256', 'global/i18n/en_US') . "','global/i18n/en_US',3,'2026-01-01 00:00:00')"
+        )->fetch();
+        $this->connector->query(
+            "INSERT INTO namespace_versions VALUES ('"
+            . hash('sha256', 'global/theme') . "','global/theme',7,'2026-01-01 00:00:00')"
+        )->fetch();
+
+        $first = $this->repository->resolveVector(['global/i18n/en_US']);
+        self::assertSame(3, $first['generations']['global/i18n/en_US']);
+
+        // 权威表消失：任何再次查询都会失败/软退 0；批缓存命中才能读到 7。
+        $this->connector->query('DROP TABLE namespace_versions')->fetch();
+        $second = $this->repository->resolveVector(['global/theme']);
+        self::assertSame(7, $second['generations']['global/theme'], '首个向量之后必须复用本请求批读，不得再查库');
+        self::assertSame(0, $second['authority_clock']);
+    }
+
+    /** 本地 bump 必须作废本请求批缓存（读后写可见）。 */
+    public function testRequestScopedAuthorityRowsInvalidatedByLocalBump(): void
+    {
+        $this->connector->query(
+            "INSERT INTO namespace_versions VALUES ('"
+            . hash('sha256', 'global/i18n/en_US') . "','global/i18n/en_US',3,'2026-01-01 00:00:00')"
+        )->fetch();
+
+        self::assertSame(3, $this->repository->resolveVector(['global/i18n/en_US'])['generations']['global/i18n/en_US']);
+        $this->repository->bump('global/i18n/en_US');
+        self::assertSame(4, $this->repository->resolveVector(['global/i18n/en_US'])['generations']['global/i18n/en_US']);
+        self::assertSame(
+            4,
+            (int)$this->connector->query("SELECT generation FROM namespace_versions WHERE namespace = 'global/i18n/en_US'")->fetch()[0]['generation'],
+        );
+    }
 }

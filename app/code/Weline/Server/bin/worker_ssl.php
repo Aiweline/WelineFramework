@@ -2356,7 +2356,7 @@ $fiberTickBudgetMs = (float)(\Weline\Framework\App\Env::get('wls.worker.fiber_ti
 \Weline\Server\Log\WlsLogger::info_("Fiber I/O await 已启用（CoroutineRuntime 驱动）");
 \Weline\Framework\Runtime\WlsConcurrency::setOtherSuspendedFiberCountProvider(
     static function () use (&$activeFibers): int {
-        return \count($activeFibers);
+        return \Weline\Server\Runtime\WorkerFiberContextTracker::observableCount($activeFibers);
     }
 );
 // Fiber 池与长连接治理（与 worker.php 对齐，供 Master IPC 与 Dispatcher 饱和策略使用）
@@ -5323,18 +5323,23 @@ function wlsCancelActiveFibersForConnection(
             continue;
         }
         $state = $activeFibers[$fiberKey];
-        unset($activeFibers[$fiberKey]);
         $fiber = \is_array($state) ? ($state['fiber'] ?? null) : null;
         if ($fiber instanceof \Fiber) {
-            $fiberScheduler->cancelTimersForFiber($fiber);
-            wlsUnwindRequestFiberForCancellation(
+            if (!wlsRetireRequestFiber(
                 $fiber,
                 \is_array($state) ? ($state['context'] ?? null) : null,
                 'tls_connection_closed',
-            );
-            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($fiber);
+                $fiberScheduler,
+            )) {
+                // Retained by the retirement ledger; never force-close here.
+                $activeFibers[$fiberKey]['retire_pending'] = true;
+                $activeFibers[$fiberKey]['retire_reason'] = 'tls_connection_closed';
+                continue;
+            }
+            \Weline\Framework\Runtime\FiberTeardown::release($fiber);
             $fiberScheduler->unregisterFiber();
         }
+        unset($activeFibers[$fiberKey]);
         $activeRequests = \max(0, $activeRequests - 1);
         $cancelled++;
     }
@@ -5364,18 +5369,23 @@ function wlsCancelAllActiveFibersForTlsRetirement(
             continue;
         }
         $state = $activeFibers[$fiberKey];
-        unset($activeFibers[$fiberKey]);
         $fiber = \is_array($state) ? ($state['fiber'] ?? null) : null;
         if ($fiber instanceof \Fiber) {
-            $fiberScheduler->cancelTimersForFiber($fiber);
-            wlsUnwindRequestFiberForCancellation(
+            if (!wlsRetireRequestFiber(
                 $fiber,
                 \is_array($state) ? ($state['context'] ?? null) : null,
                 $cancellationReason,
-            );
-            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($fiber);
+                $fiberScheduler,
+            )) {
+                // Retained by the retirement ledger; never force-close here.
+                $activeFibers[$fiberKey]['retire_pending'] = true;
+                $activeFibers[$fiberKey]['retire_reason'] = $cancellationReason;
+                continue;
+            }
+            \Weline\Framework\Runtime\FiberTeardown::release($fiber);
             $fiberScheduler->unregisterFiber();
         }
+        unset($activeFibers[$fiberKey]);
         $activeRequests = \max(0, $activeRequests - 1);
         $cancelled++;
     }
@@ -5388,6 +5398,7 @@ function wlsCancelAllActiveFibersForTlsRetirement(
 while (true) {
     try {
     wlsResetLongRunningExecutionLimit();
+    wlsDrainPendingFiberRetirements();
     wlsPruneHttpContinueState($http1ContinueSent, $connections);
     if (\function_exists('pcntl_signal_dispatch')) {
         \pcntl_signal_dispatch();
@@ -5744,7 +5755,7 @@ while (true) {
     ] as $bgFiberVar) {
         $bgFiber = ${$bgFiberVar} ?? null;
         if ($bgFiber instanceof \Fiber && $bgFiber->isTerminated()) {
-            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($bgFiber);
+            \Weline\Framework\Runtime\FiberTeardown::release($bgFiber);
             ${$bgFiberVar} = null;
         }
     }
@@ -7317,7 +7328,7 @@ while (true) {
                             $response = (string)($requestFiber->getReturn() ?? '');
                         } catch (\Throwable) {
                         } finally {
-                            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($requestFiber);
+                            \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
                         }
                         wlsHttp3SubmitResponse(
                             $http3Runtime,
@@ -7366,7 +7377,11 @@ while (true) {
                         }
                     } else {
                         $fiberScheduler->unregisterFiber();
-                        \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($requestFiber);
+                        if ($requestFiber->isTerminated()) {
+                            \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
+                        } else {
+                            wlsRetireRequestFiber($requestFiber, null, 'http3_fiber_unfinished', $fiberScheduler);
+                        }
                         unset($fiberAdmissionWaiters[$http3FiberKey]);
                         wlsHttp3SubmitResponse(
                             $http3Runtime,
@@ -7465,7 +7480,7 @@ while (true) {
                     $afResponse = (string)($af->getReturn() ?? '');
                 } catch (\Throwable) {
                 } finally {
-                    \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($af);
+                    \Weline\Framework\Runtime\FiberTeardown::release($af);
                 }
                 $fiberScheduler->unregisterFiber();
                 if (($afData['transport'] ?? '') === 'http3') {
@@ -7547,6 +7562,14 @@ while (true) {
         || ($fiberIdleTtlSec > 0
             && ($nowFiberCheckMonotonicNs - $lastFiberIdleCheck)
                 >= ($idleCheckIntervalSsl * 1_000_000_000));
+    if (!$doReleaseIdleSsl) {
+        foreach ($activeFibers as $afScanDataSsl) {
+            if (\is_array($afScanDataSsl) && ($afScanDataSsl['retire_pending'] ?? false) === true) {
+                $doReleaseIdleSsl = true;
+                break;
+            }
+        }
+    }
     if ($doReleaseIdleSsl && $activeFibers !== []) {
         $lastFiberIdleCheck = $nowFiberCheckMonotonicNs;
         $fiberReleaseIdleRequested = false;
@@ -7557,6 +7580,10 @@ while (true) {
             $fiberHeartbeatTimeoutSsl = (int) $envConfig['wls']['fiber']['heartbeat_timeout'];
         }
         foreach ($activeFibers as $afKeySsl => $afDataSsl) {
+            if (($afDataSsl['retire_pending'] ?? false) === true) {
+                $toReleaseSsl[$afKeySsl] = $afDataSsl;
+                continue;
+            }
             $afConnIdSsl = \Weline\Server\Protocol\Http2\MultiplexScheduler::connectionId($afKeySsl, $afDataSsl);
             $idleDecisionSsl = \Weline\Server\Runtime\WorkerFiberContextTracker::idleReleaseDecision(
                 $afDataSsl,
@@ -7582,13 +7609,17 @@ while (true) {
             }
             $releaseFiberSsl = $releaseStateSsl['fiber'] ?? null;
             if ($releaseFiberSsl instanceof \Fiber) {
-                $fiberScheduler->cancelTimersForFiber($releaseFiberSsl);
-                wlsUnwindRequestFiberForCancellation(
+                if (!wlsRetireRequestFiber(
                     $releaseFiberSsl,
                     $releaseStateSsl['context'] ?? null,
                     'http3_idle_or_heartbeat_timeout',
-                );
-                \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($releaseFiberSsl);
+                    $fiberScheduler,
+                )) {
+                    $activeFibers[$releaseFiberKeySsl]['retire_pending'] = true;
+                    $activeFibers[$releaseFiberKeySsl]['retire_reason'] = 'http3_idle_or_heartbeat_timeout';
+                    continue;
+                }
+                \Weline\Framework\Runtime\FiberTeardown::release($releaseFiberSsl);
                 $fiberScheduler->unregisterFiber();
             }
             try {
@@ -7607,21 +7638,31 @@ while (true) {
             }
         }
         foreach (\array_keys($releaseConnectionsSsl) as $releaseConnIdSsl) {
+            $connectionRetirePendingSsl = false;
             foreach (\Weline\Server\Protocol\Http2\MultiplexScheduler::keysForConnection($activeFibers, (int)$releaseConnIdSsl) as $releaseFiberKeySsl) {
                 $releaseStateSsl = $activeFibers[$releaseFiberKeySsl] ?? null;
                 $releaseFiberSsl = \is_array($releaseStateSsl) ? ($releaseStateSsl['fiber'] ?? null) : null;
                 if ($releaseFiberSsl instanceof \Fiber) {
-                    $fiberScheduler->cancelTimersForFiber($releaseFiberSsl);
-                    wlsUnwindRequestFiberForCancellation(
+                    if (!wlsRetireRequestFiber(
                         $releaseFiberSsl,
                         \is_array($releaseStateSsl) ? ($releaseStateSsl['context'] ?? null) : null,
                         'tls_idle_or_heartbeat_timeout',
-                    );
-                    \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($releaseFiberSsl);
+                        $fiberScheduler,
+                    )) {
+                        $activeFibers[$releaseFiberKeySsl]['retire_pending'] = true;
+                        $activeFibers[$releaseFiberKeySsl]['retire_reason'] = 'tls_idle_or_heartbeat_timeout';
+                        $connectionRetirePendingSsl = true;
+                        continue;
+                    }
+                    \Weline\Framework\Runtime\FiberTeardown::release($releaseFiberSsl);
                     $fiberScheduler->unregisterFiber();
                     $activeRequests = \max(0, $activeRequests - 1);
                 }
                 unset($activeFibers[$releaseFiberKeySsl]);
+            }
+            if ($connectionRetirePendingSsl) {
+                // Keep the transport and its tables until the retained Fiber retires.
+                continue;
             }
             if (isset($connections[$releaseConnIdSsl]) && \is_resource($connections[$releaseConnIdSsl])) {
                 safeCloseStream($connections[$releaseConnIdSsl]);
@@ -8334,13 +8375,17 @@ while (true) {
                         $resetState = $activeFibers[$resetFiberKey] ?? null;
                         $resetFiber = \is_array($resetState) ? ($resetState['fiber'] ?? null) : null;
                         if ($resetFiber instanceof \Fiber) {
-                            $fiberScheduler->cancelTimersForFiber($resetFiber);
-                            wlsUnwindRequestFiberForCancellation(
+                            if (!wlsRetireRequestFiber(
                                 $resetFiber,
                                 \is_array($resetState) ? ($resetState['context'] ?? null) : null,
                                 'http2_stream_reset',
-                            );
-                            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($resetFiber);
+                                $fiberScheduler,
+                            )) {
+                                $activeFibers[$resetFiberKey]['retire_pending'] = true;
+                                $activeFibers[$resetFiberKey]['retire_reason'] = 'http2_stream_reset';
+                                continue;
+                            }
+                            \Weline\Framework\Runtime\FiberTeardown::release($resetFiber);
                             $fiberScheduler->unregisterFiber();
                             $activeRequests = \max(0, $activeRequests - 1);
                         }
@@ -8360,13 +8405,17 @@ while (true) {
                         $closingState = $activeFibers[$closingFiberKey] ?? null;
                         $closingFiber = \is_array($closingState) ? ($closingState['fiber'] ?? null) : null;
                         if ($closingFiber instanceof \Fiber) {
-                            $fiberScheduler->cancelTimersForFiber($closingFiber);
-                            wlsUnwindRequestFiberForCancellation(
+                            if (!wlsRetireRequestFiber(
                                 $closingFiber,
                                 \is_array($closingState) ? ($closingState['context'] ?? null) : null,
                                 'http2_connection_error',
-                            );
-                            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($closingFiber);
+                                $fiberScheduler,
+                            )) {
+                                $activeFibers[$closingFiberKey]['retire_pending'] = true;
+                                $activeFibers[$closingFiberKey]['retire_reason'] = 'http2_connection_error';
+                                continue;
+                            }
+                            \Weline\Framework\Runtime\FiberTeardown::release($closingFiber);
                             $fiberScheduler->unregisterFiber();
                             $activeRequests = \max(0, $activeRequests - 1);
                         }
@@ -9776,7 +9825,7 @@ while (true) {
                 $fiberResponse = (string) ($requestFiber->getReturn() ?? '');
             } catch (\Throwable) {
             } finally {
-                \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($requestFiber);
+                \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
             }
             $handleDurationMs = (wlsWorkerMonotonicNow() - $handleStartTime) * 1000;
             $fiberResponse = injectWlsProcessTimeHeader($fiberResponse, $handleDurationMs);
@@ -9943,7 +9992,11 @@ while (true) {
             }
         } else {
             $fiberScheduler->unregisterFiber();
-            \Weline\Framework\Manager\ObjectManager::clearRequestScopeForFiber($requestFiber);
+            if ($requestFiber->isTerminated()) {
+                \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
+            } else {
+                wlsRetireRequestFiber($requestFiber, null, 'ssl_fiber_unfinished', $fiberScheduler);
+            }
             $activeRequests = \max(0, $activeRequests - 1);
         }
         continue;

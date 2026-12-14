@@ -8,6 +8,7 @@ use Weline\Framework\Context;
 use Weline\Framework\Manager\ContainerInterface;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Manager\ServiceScope;
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\RequestContext;
 
 /**
@@ -173,7 +174,7 @@ final class CompiledContainer implements ContainerInterface
                 ??= $this->createFromDefinition($id, $definition);
         }
 
-        $this->fiberInstances ??= new \WeakMap();
+        $this->fiberInstances ??= FiberTeardown::registerStore(new \WeakMap());
         $bucket = $this->fiberInstances[$fiber] ?? null;
         if (!\is_array($bucket) || ($bucket['scope_key'] ?? null) !== $scopeKey) {
             $bucket = [

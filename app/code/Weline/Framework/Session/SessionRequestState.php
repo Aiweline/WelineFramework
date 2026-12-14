@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\Framework\Session;
 
+use Weline\Framework\Runtime\FiberTeardown;
 use Weline\Framework\Runtime\Runtime;
 
 /**
@@ -37,7 +38,7 @@ final class SessionRequestState
             return self::$mainState ??= new self();
         }
 
-        self::$fiberStates ??= new \WeakMap();
+        self::$fiberStates ??= FiberTeardown::registerStore(new \WeakMap());
         if (!isset(self::$fiberStates[$fiber])) {
             self::$fiberStates[$fiber] = new self();
         }
