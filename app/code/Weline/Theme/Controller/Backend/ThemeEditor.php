@@ -9002,13 +9002,26 @@ HTML;
             if (is_array($response) && empty($response['success'])) {
                 return $response;
             }
+            // 展开异常链：RollbackOnlyException 的 previous 就是当初把事务标记为
+            // 仅回滚的真因（ObserverExecutionPolicy::markCriticalFailure / 保存点守卫等），
+            // 不展开永远只能看到「事务已标记为仅回滚」这句转述。
+            $chain = [];
+            $cursor = $error;
+            $depth = 0;
+            while ($cursor instanceof \Throwable && $depth < 8) {
+                $chain[] = get_class($cursor) . ': ' . substr($cursor->getMessage(), 0, 300)
+                    . ' @' . basename((string)$cursor->getFile()) . ':' . $cursor->getLine();
+                $cursor = $cursor->getPrevious();
+                $depth++;
+            }
             return [
                 'success' => false,
                 'code' => 'theme_scope_publish_commit_failed',
-                'message' => __('发布事务提交失败（已回滚）：%1', [$error->getMessage()]),
+                'message' => __('发布事务提交失败（已回滚）：%{1}', [implode(' <= ', $chain)]),
                 'data' => [
                     'theme_version_id' => $versionId,
                     'exception' => get_class($error),
+                    'chain' => $chain,
                 ],
             ];
         }
