@@ -118,7 +118,7 @@ final class ReleaseTableInstaller
             'autoIncrement' => $column->autoIncrement,
             'default' => $column->default,
             'comment' => $column->comment,
-            'unique' => $column->primaryKey ? $column->unique : false,
+            'unique' => $column->primaryKey ? false : $column->unique,
         ];
     }
 

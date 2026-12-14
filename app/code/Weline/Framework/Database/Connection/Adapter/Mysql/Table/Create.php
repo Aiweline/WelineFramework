@@ -66,20 +66,13 @@ class Create extends AbstractTable implements CreateInterface
         } elseif ($type === TableInterface::column_type_SMALLINT) {
             $type = 'smallint';
         } elseif ($type === TableInterface::column_type_INTEGER) {
+            // 长度只是 MySQL 显示宽度，绝不能据此切换存储类型：
+            // 声明 integer(1) 若被降级成 smallint(1)，物理回读为 smallint，
+            // 与声明 int 永不兼容，RSSE 残余校验每次必报 modify_column。
             if (!$length) {
                 $length = 11;
             }
-            if (is_int($length)) {
-                if ($length <= 2) {
-                    $type = 'smallint';
-                } elseif ($length <= 11) {
-                    $type = 'int';
-                } else {
-                    $type = 'bigint';
-                }
-            } else {
-                $type = 'int';
-            }
+            $type = 'int';
         }
         $type_length = $length ? "{$type}({$length})" : $type;
         $this->fields[$field_name] = "`{$field_name}` {$type_length} {$options} COMMENT '{$comment}'";

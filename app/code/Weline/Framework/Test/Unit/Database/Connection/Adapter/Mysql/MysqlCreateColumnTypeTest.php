@@ -42,6 +42,35 @@ final class MysqlCreateColumnTypeTest extends TestCase
     }
 
     /**
+     * MySQL integer(N) 的 N 只是显示宽度，绝不能据此切换存储类型：
+     * 声明 integer(1) 若被降级成 smallint(1)，物理回读为 smallint，
+     * 与声明 int 永不兼容，RSSE 残余校验每次必报 modify_column。
+     */
+    public function testLegacyIntegerKeepsIntTypeForSmallLength(): void
+    {
+        $fields = $this->fieldsFor('num', TableInterface::column_type_INTEGER, 1);
+
+        self::assertStringContainsString('`num` int(1) ', $fields['num']);
+        self::assertStringNotContainsString('smallint', $fields['num']);
+    }
+
+    public function testLegacyIntegerKeepsIntTypeForMidLength(): void
+    {
+        $fields = $this->fieldsFor('num', TableInterface::column_type_INTEGER, 6);
+
+        self::assertStringContainsString('`num` int(6) ', $fields['num']);
+        self::assertStringNotContainsString('smallint', $fields['num']);
+    }
+
+    public function testLegacyIntegerKeepsIntTypeForLargeLength(): void
+    {
+        $fields = $this->fieldsFor('num', TableInterface::column_type_INTEGER, 25);
+
+        self::assertStringContainsString('`num` int(25) ', $fields['num']);
+        self::assertStringNotContainsString('bigint', $fields['num']);
+    }
+
+    /**
      * @return array<string, string>
      */
     private function fieldsFor(string $name, string $type, int|string|null $length): array
