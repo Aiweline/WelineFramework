@@ -1737,7 +1737,7 @@ $statusLabel = $statusLabelMap[$productStatus] ?? $productStatus;
                                 \Weline\Tax\Model\TaxClass::class,
                             );
                             $taxRows = $taxClassModel->clear()
-                                ->where(\Weline\Tax\Model\TaxClass::schema_fields_WEBSITE_ID, (int)$websiteId)
+                                ->where(\Weline\Tax\Model\TaxClass::schema_fields_WEBSITE_ID, (int)$website_id)
                                 ->where(\Weline\Tax\Model\TaxClass::schema_fields_ENABLED, 1)
                                 ->order(\Weline\Tax\Model\TaxClass::schema_fields_CLASS_CODE, 'ASC')
                                 ->select()
