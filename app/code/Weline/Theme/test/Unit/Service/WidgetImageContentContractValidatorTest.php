@@ -279,4 +279,72 @@ final class WidgetImageContentContractValidatorTest extends TestCase
 
         self::assertTrue(true);
     }
+
+    /**
+     * 禁用/卸载模块的残留部件行必须跳过校验（否则任意一条残留行就把整个编辑器保存锁死，
+     * 实测 D28：Weline_StoreMusic 禁用后其 required default_injections 行让全站保存失败）。
+     */
+    public function testDisabledOrUninstalledModuleRowsAreSkipped(): void
+    {
+        $widgetConfig = $this->createMock(WidgetConfigService::class);
+        $widgetConfig->expects(self::never())->method('getParamDefinitions');
+        $placeables = $this->createMock(ThemePlaceableRegistry::class);
+        $placeables->expects(self::never())->method('find');
+
+        $validator = new WidgetImageContentContractValidator(
+            $widgetConfig,
+            $placeables,
+            new LayoutValueHydrationRegistry(),
+        );
+
+        // Weline_MissingXyz 在任何环境都不存在 → getModuleStatus=false，
+        // 且配置里带非法旧 URL 图片串：若未跳过，assertNoDynamicImageMarkup 会先抛错。
+        $validator->validate([
+            'footer' => [[
+                'widget_module' => 'Weline_MissingXyz',
+                'widget_type' => 'feature',
+                'widget_code' => 'store-music',
+                'config' => [
+                    'enabled' => true,
+                    'html' => '<img src="/media/legacy.png">',
+                ],
+            ]],
+        ], [
+            'page_type' => 'homepage',
+            'layout_area' => 'footer',
+        ]);
+
+        self::assertTrue(true);
+    }
+
+    /**
+     * 活跃模块的未注册部件仍必须抛错（严格性不回退）。
+     * Weline_Framework 是框架基座模块，在任何可用安装中必然激活。
+     */
+    public function testActiveModuleUnregisteredWidgetStillThrows(): void
+    {
+        $widgetConfig = $this->createMock(WidgetConfigService::class);
+        $widgetConfig->method('getParamDefinitions')->willReturn([]);
+
+        $validator = new WidgetImageContentContractValidator(
+            $widgetConfig,
+            $this->createMock(ThemePlaceableRegistry::class),
+            new LayoutValueHydrationRegistry(),
+        );
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/未注册/');
+
+        $validator->validate([
+            'content' => [[
+                'widget_module' => 'Weline_Framework',
+                'widget_type' => 'content',
+                'widget_code' => 'no-such-widget-d28-test',
+                'config' => [],
+            ]],
+        ], [
+            'page_type' => 'homepage',
+            'layout_area' => 'content',
+        ]);
+    }
 }

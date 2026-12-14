@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\Theme\Service;
 
+use Weline\Framework\App\Env;
 use Weline\Theme\Api\Layout\LayoutContentValidatorInterface;
 use Weline\Widget\Service\WidgetConfigService;
 
@@ -55,6 +56,15 @@ final class WidgetImageContentContractValidator implements LayoutContentValidato
                 $ghost = trim((string)($widget['widget_module'] ?? '')) === ''
                     && trim((string)($widget['widget_code'] ?? '')) === '';
                 if ($ghost) {
+                    continue;
+                }
+                // 来源模块被禁用/卸载时校验器查不到部件定义，抛错会把整个编辑器锁死
+                // （实测：Weline_StoreMusic 被禁用后，其 required default_injections 残留行
+                // 让任意无关部件的保存/发布全部失败）。此类行本就是禁用模块的惰性残留，
+                // 与幽灵行同理跳过并留痕，运营侧可在编辑器中可视化卸载清行；
+                // 模块重新启用后定义恢复即回到严格校验。
+                $sourceModule = trim((string)($widget['widget_module'] ?? ''));
+                if ($sourceModule !== '' && !Env::getInstance()->getModuleStatus($sourceModule)) {
                     continue;
                 }
                 $this->assertNoDynamicImageMarkup($config, 0, $nodes);
