@@ -156,20 +156,25 @@ final class ConfigurePhpIni
             file_put_contents($iniPath, "[PHP]\n");
         }
 
-        $extDir = $this->phpDir . '/ext';
-        $extDirReal = str_replace('\\', '/', $extDir);
         $isWindows = (DIRECTORY_SEPARATOR === '\\');
-        $extensionDirValue = $isWindows ? 'ext' : $extDirReal;
+        $extDir = $this->resolveExtensionDir();
         $content = (string) file_get_contents($iniPath);
 
-        $content = preg_replace('/^\s*;?\s*extension_dir\s*=.*$/mi', 'extension_dir = "' . $extensionDirValue . '"', $content, -1, $count);
-        if (($count ?? 0) === 0) {
-            $content = preg_replace('/(\[PHP\])/', '$1' . "\nextension_dir = \"" . $extensionDirValue . "\"\n", $content, 1) ?? $content;
+        // 非 Windows 解析不到真实扩展目录时不写 extension_dir：错误路径会把
+        // extension= 行拐进不存在的目录（fcdc 2026-12-14 实证：ini 指 <prefix>/ext，
+        // brotli.so 实际在 lib/php/extensions/<api>/，编译完也永远加载不到）。
+        // 缺省则回退 PHP 编译期默认（恰好同一路径），严格更好。
+        $extensionDirValue = $isWindows ? 'ext' : $extDir;
+        if (is_string($extensionDirValue) && $extensionDirValue !== '') {
+            $content = preg_replace('/^\s*;?\s*extension_dir\s*=.*$/mi', 'extension_dir = "' . $extensionDirValue . '"', $content, -1, $count);
+            if (($count ?? 0) === 0) {
+                $content = preg_replace('/(\[PHP\])/', '$1' . "\nextension_dir = \"" . $extensionDirValue . "\"\n", $content, 1) ?? $content;
+            }
         }
 
         $extList = array_merge(self::getFrameworkRequiredExtensions(), $this->getExtensionsFromComposer());
         $extList = array_values(array_unique(array_map(static fn(string $ext): string => strtolower(trim($ext)), $extList)));
-        $content = $this->upsertManagedExtensionBlock($content, $extList, $extDirReal, $isWindows);
+        $content = $this->upsertManagedExtensionBlock($content, $extList, $isWindows);
 
         $allowed = $this->getAllowedFunctions($envVars);
         $content = preg_replace_callback(
@@ -188,15 +193,56 @@ final class ConfigurePhpIni
         $this->ensurePublicCaBundle();
         $content = $this->configureLogPaths($content);
         $content = $this->configureSslCaPaths($content);
-        if ($this->isOpcacheAvailable($isWindows)) {
+        if ($this->isOpcacheSharedObjectPresent($isWindows)) {
             $content = $this->ensureZendOpcacheLine($content);
         }
         $content = $this->configureOpcache($content, $isWindows);
         $content = $this->upsertIniDirective($content, 'ffi.enable', 'true');
         file_put_contents($iniPath, $content);
-        file_put_contents($this->phpDir . '/php.installer.ini', $this->buildInstallerIni($extList, $extDirReal, $isWindows));
+        file_put_contents($this->phpDir . '/php.installer.ini', $this->buildInstallerIni($extList, $isWindows));
         $this->ensurePhpAndCliIniPair($iniPath, $content);
         $this->applyEnvDependencyProfileToSiblingInis($iniPath, $isWindows);
+    }
+
+    /**
+     * 解析真实扩展目录。非 Windows 是 <prefix>/lib/php/extensions/no-debug-non-zts-<api>/
+     * （PHP 源码 make install 的布局，亦是 configure 默认 extension_dir），不是 Windows
+     * 语义的 <prefix>/ext。解析失败返回 null：调用方必须省略 extension_dir 行，
+     * 让 PHP 回退编译期默认——写一个错误目录等于把所有共享扩展判死刑。
+     */
+    private function resolveExtensionDir(): ?string
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $winExt = $this->phpDir . '/ext';
+            return is_dir($winExt) ? str_replace('\\', '/', $winExt) : null;
+        }
+        $candidates = glob($this->phpDir . '/lib/php/extensions/no-debug-non-zts-*', GLOB_ONLYDIR) ?: [];
+        if ($candidates === []) {
+            return null;
+        }
+        // 多次重装/变 ABI 时可能并存多个：优先挑含 .so 的，无则取第一个。
+        foreach ($candidates as $dir) {
+            if ((glob(rtrim($dir, '/') . '/*.so') ?: []) !== []) {
+                return $dir;
+            }
+        }
+
+        return $candidates[0];
+    }
+
+    /**
+     * 共享对象是否真实存在于扩展目录。解析不到目录时按不存在处理：
+     * 加载行只会制造每个进程启动的 "Unable to load dynamic library" 噪音。
+     */
+    private function hasSharedObject(string $ext, bool $isWindows): bool
+    {
+        $extDir = $this->resolveExtensionDir();
+        if ($extDir === null) {
+            return false;
+        }
+        $suffix = $isWindows ? 'php_' . $ext . '.dll' : $ext . '.so';
+
+        return is_file($extDir . '/' . $suffix);
     }
 
     /**
@@ -391,7 +437,7 @@ final class ConfigurePhpIni
             }
             $raw = (string) file_get_contents($path);
             $next = $raw;
-            if ($this->isOpcacheAvailable($isWindows)) {
+            if ($this->isOpcacheSharedObjectPresent($isWindows)) {
                 $next = $this->ensureZendOpcacheLine($next);
             }
             $next = $this->configureOpcache($next, $isWindows);
@@ -409,6 +455,18 @@ final class ConfigurePhpIni
         }
 
         return true;
+    }
+
+    /**
+     * zend_extension=opcache 加载行只在 opcache.so/php_opcache.dll 真实存在时才可写：
+     * 静态编译布局下该文件不存在，加载行只会给每个进程制造
+     * "Failed loading Zend extension" 启动噪音（静态编译时模块本已内建）。
+     * 注意与 isOpcacheAvailable 区分：后者决定 opcache.* 指令集是否落地
+     * （静态编译同样需要这些指令才生效），本方法只管「加载行」。
+     */
+    private function isOpcacheSharedObjectPresent(bool $isWindows): bool
+    {
+        return $this->hasSharedObject('opcache', $isWindows);
     }
 
     private function getOpcacheFileCacheDir(): string
@@ -507,24 +565,24 @@ final class ConfigurePhpIni
         return $content . "\n" . $preferredSection . "\n" . $line . "\n";
     }
 
-    private function upsertManagedExtensionBlock(string $content, array $extList, string $extDirReal, bool $isWindows): string
+    private function upsertManagedExtensionBlock(string $content, array $extList, bool $isWindows): string
     {
         $managedLines = [self::MANAGED_EXTENSIONS_BEGIN];
 
+        // 加载行只写给共享对象真实存在的扩展。静态编译（无 .so）时写 extension=
+        // 只会给每个进程制造 "Unable to load dynamic library" 启动噪音；
+        // PECL 后装的扩展由 PhpInstallIniOptimizer/PhpExtensionIniEnabler 按 .so 存在性补写。
         foreach ($extList as $ext) {
             if ($ext === '' || $ext === 'pdo') {
                 continue;
             }
-            if ($isWindows) {
-                $dll = $extDirReal . '/php_' . $ext . '.dll';
-                if (!is_file($dll)) {
-                    continue;
-                }
+            if (!$this->hasSharedObject($ext, $isWindows)) {
+                continue;
             }
             $managedLines[] = 'extension=' . $ext;
         }
 
-        if ($this->isOpcacheAvailable($isWindows)) {
+        if ($this->isOpcacheSharedObjectPresent($isWindows)) {
             $managedLines[] = 'zend_extension=opcache';
         }
 
@@ -573,30 +631,33 @@ final class ConfigurePhpIni
         return $content;
     }
 
-    private function buildInstallerIni(array $extList, string $extDirReal, bool $isWindows): string
+    private function buildInstallerIni(array $extList, bool $isWindows): string
     {
-        $extensionDirValue = $isWindows ? 'ext' : $extDirReal;
+        // 与 apply() 同规则：非 Windows 解析不到真实扩展目录就不写 extension_dir。
+        $extDir = $this->resolveExtensionDir();
+        $extensionDirValue = $isWindows ? 'ext' : $extDir;
         $lines = [
-            'extension_dir = "' . $extensionDirValue . '"',
             'memory_limit = ' . self::INSTALLED_MEMORY_LIMIT,
             'log_errors = On',
         ];
+        if (is_string($extensionDirValue) && $extensionDirValue !== '') {
+            array_unshift($lines, 'extension_dir = "' . $extensionDirValue . '"');
+        }
 
         foreach ($extList as $ext) {
             if ($ext === '' || $ext === 'pdo') {
                 continue;
             }
-            if ($isWindows) {
-                $dll = $extDirReal . '/php_' . $ext . '.dll';
-                if (!is_file($dll)) {
-                    continue;
-                }
+            if (!$this->hasSharedObject($ext, $isWindows)) {
+                continue;
             }
             $lines[] = 'extension=' . $ext;
         }
 
-        if ($this->isOpcacheAvailable($isWindows)) {
+        if ($this->isOpcacheSharedObjectPresent($isWindows)) {
             $lines[] = 'zend_extension=opcache';
+        }
+        if ($this->isOpcacheAvailable($isWindows)) {
             foreach ($this->getOpcacheInstallerIniLines($isWindows) as $opcacheLine) {
                 $lines[] = $opcacheLine;
             }

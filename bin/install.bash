@@ -979,7 +979,9 @@ install_php_from_source() {
   # 缺了 conf.d，brotli/event/opcache 的 ini 就无处写入，PECL 扩展装完也加载不到。
   mkdir -p "$dest/conf.d" || return 1
 
-  if [[ ! -x "$dest/bin/php" ]] && [[ ! -x "$dest/php" ]]; then
+  # 目录同样带执行位：验证必须排除目录（<prefix>/php/ 是 PEAR man 目录），
+  # 否则二进制根本没装上也会误判成功。
+  if { [[ ! -x "$dest/bin/php" ]] || [[ -d "$dest/bin/php" ]]; } && { [[ ! -x "$dest/php" ]] || [[ -d "$dest/php" ]]; }; then
     echo "ERROR: PHP install verification failed at $dest." >&2
     return 1
   fi
@@ -1018,8 +1020,8 @@ optimize_env_php_ini() {
 configure_wls_php_ini() {
   local php_home="$1"
   local php_bin=""
-  [[ -x "$php_home/bin/php" ]] && php_bin="$php_home/bin/php"
-  [[ -z "$php_bin" && -x "$php_home/php" ]] && php_bin="$php_home/php"
+  [[ -x "$php_home/bin/php" && ! -d "$php_home/bin/php" ]] && php_bin="$php_home/bin/php"
+  [[ -z "$php_bin" && -x "$php_home/php" && ! -d "$php_home/php" ]] && php_bin="$php_home/php"
   [[ -z "$php_bin" ]] && return 0
   local bootstrap="$ROOT/setup/server_installer/bootstrap_php_ini.php"
   if [[ -f "$bootstrap" ]]; then
@@ -1290,10 +1292,13 @@ install_php() {
     trap 'restore_php_rebuild_backup "'"$dest"'" "'"$php_rebuild_backup"'"' ERR
     php_exe=""
   else
-  [[ -x "$dest/php.exe" ]] && php_exe="$dest/php.exe"
-  [[ -z "$php_exe" ]] && [[ -x "$dest/php" ]] && php_exe="$dest/php"
-  [[ -z "$php_exe" ]] && [[ -x "$dest/bin/php" ]] && php_exe="$dest/bin/php"
-  [[ -z "$php_exe" ]] && [[ -x "$dest/bin/php.exe" ]] && php_exe="$dest/bin/php.exe"
+  # bash -x 对目录同样为真，而 PHP 源码安装的 prefix 必有 <prefix>/php/（PEAR man 目录）：
+  # 可执行位测试必须排除目录，否则 php_exe 解析成目录，php -m 空输出，
+  # pdo_mysql 检查恒假阴性 → 每次安装都触发无谓重编（fcdc 2026-12-14 实证）。
+  [[ -x "$dest/php.exe" && ! -d "$dest/php.exe" ]] && php_exe="$dest/php.exe"
+  [[ -z "$php_exe" ]] && [[ -x "$dest/php" && ! -d "$dest/php" ]] && php_exe="$dest/php"
+  [[ -z "$php_exe" ]] && [[ -x "$dest/bin/php" && ! -d "$dest/bin/php" ]] && php_exe="$dest/bin/php"
+  [[ -z "$php_exe" ]] && [[ -x "$dest/bin/php.exe" && ! -d "$dest/bin/php.exe" ]] && php_exe="$dest/bin/php.exe"
   fi
   if [[ -n "$php_exe" ]]; then
     local installed
@@ -1325,8 +1330,8 @@ install_php() {
     fi
     configure_wls_php_ini "$dest"
     local php_for_direct=""
-    [[ -x "$dest/bin/php" ]] && php_for_direct="$dest/bin/php"
-    [[ -z "$php_for_direct" && -x "$dest/php" ]] && php_for_direct="$dest/php"
+    [[ -x "$dest/bin/php" && ! -d "$dest/bin/php" ]] && php_for_direct="$dest/bin/php"
+    [[ -z "$php_for_direct" && -x "$dest/php" && ! -d "$dest/php" ]] && php_for_direct="$dest/php"
     [[ -z "$php_for_direct" && -n "$php_exe" ]] && php_for_direct="$php_exe"
     ensure_wls_direct_runtime_extensions "$php_for_direct" || return 1
     if [[ -n "${php_rebuild_backup:-}" ]] && [[ -d "$php_rebuild_backup" ]]; then
@@ -1370,8 +1375,8 @@ install_php() {
   fi
   configure_wls_php_ini "$dest"
   local php_new=""
-  [[ -x "$dest/bin/php" ]] && php_new="$dest/bin/php"
-  [[ -z "$php_new" && -x "$dest/php" ]] && php_new="$dest/php"
+  [[ -x "$dest/bin/php" && ! -d "$dest/bin/php" ]] && php_new="$dest/bin/php"
+  [[ -z "$php_new" && -x "$dest/php" && ! -d "$dest/php" ]] && php_new="$dest/php"
   ensure_wls_direct_runtime_extensions "$php_new" || return 1
     if [[ -n "${php_rebuild_backup:-}" ]] && [[ -d "$php_rebuild_backup" ]]; then
       trap - ERR

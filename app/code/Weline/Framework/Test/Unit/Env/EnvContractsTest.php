@@ -56,6 +56,12 @@ final class EnvContractsTest extends TestCase
             'InstallPhpIniSourceCompile::testApplyStillCopiesPhpIniDevelopmentWhenPresent' => function () {
             $this->assert_InstallPhpIniSourceCompile_testApplyStillCopiesPhpIniDevelopmentWhenPresent();
         },
+            'InstallPhpIniStaticExt::testApplyOmitsLoadLinesWhenSharedObjectMissing' => function () {
+            $this->assert_InstallPhpIniStaticExt_testApplyOmitsLoadLinesWhenSharedObjectMissing();
+        },
+            'InstallPhpExeResolution::testInstallBashNeverTreatsDirectoryAsPhpBinary' => function () {
+            $this->assert_InstallPhpExeResolution_testInstallBashNeverTreatsDirectoryAsPhpBinary();
+        },
             'InstallPhpSodiumConfigure::testPeclPackageNameMapsSodiumToLibsodium' => function () {
             $this->assert_InstallPhpSodiumConfigure_testPeclPackageNameMapsSodiumToLibsodium();
         },
@@ -134,6 +140,11 @@ private function assert_InstallPhpIniSourceCompile_testApplyCreatesPhpIniWhenSou
     $base = sys_get_temp_dir() . '/weline-cfgini-src-' . getmypid() . '-' . bin2hex(random_bytes(4));
     $phpDir = $base . '/php';
     mkdir($phpDir . '/conf.d', 0777, true);
+    // 模拟 Linux 源码编译的真实扩展目录布局（含共享扩展 .so）
+    $extDir = $phpDir . '/lib/php/extensions/no-debug-non-zts-99999999';
+    mkdir($extDir, 0777, true);
+    touch($extDir . '/brotli.so');
+    touch($extDir . '/opcache.so');
 
     $apply = function () use ($base, $phpDir): void {
         (new \ConfigurePhpIni($base, $phpDir))->apply(['PHP_FUNCTIONS' => 'exec']);
@@ -147,6 +158,13 @@ private function assert_InstallPhpIniSourceCompile_testApplyCreatesPhpIniWhenSou
         self::assertStringContainsString('memory_limit = 2048M', $content);
         $cli = (string) file_get_contents($phpDir . '/php-cli.ini');
         self::assertStringContainsString('memory_limit = 2048M', $cli, 'php-cli.ini sibling must carry the same memory floor');
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            // Linux 真身布局：extension_dir 必须解析到 lib/php/extensions/<api>，不是 Windows 语义的 <prefix>/ext
+            self::assertStringContainsString('extension_dir = "' . $extDir . '"', $content, 'extension_dir must resolve to the real lib/php/extensions dir');
+            self::assertStringNotContainsString($phpDir . '/ext"', $content, 'Windows-style <prefix>/ext must not leak into Linux ini');
+            // opcache.so 存在（共享编译）→ zend_extension 行必须写
+            self::assertMatchesRegularExpression('/^zend_extension\s*=\s*opcache\s*$/mi', $content, 'shared opcache.so present: zend_extension line required');
+        }
     } finally {
         $this->removeDirTree($base);
     }
@@ -169,6 +187,43 @@ private function assert_InstallPhpIniSourceCompile_testApplyStillCopiesPhpIniDev
     } finally {
         $this->removeDirTree($base);
     }
+}
+
+private function assert_InstallPhpIniStaticExt_testApplyOmitsLoadLinesWhenSharedObjectMissing(): void
+{
+    // 静态编译布局（.so 全不在扩展目录）：写 extension= / zend_extension= 只会给每个进程
+    // 制造 "Unable to load dynamic library" / "Failed loading Zend extension" 启动噪音，
+    // 加载行必须省略（brotli 等 PECL 扩展后装时由 PhpInstallIniOptimizer 按 .so 存在性补写）。
+    require_once '/Users/weline/Project/Official/框架' . '/setup/server_installer/ConfigurePhpIni.php';
+    $base = sys_get_temp_dir() . '/weline-cfgini-static-' . getmypid() . '-' . bin2hex(random_bytes(4));
+    $phpDir = $base . '/php';
+    mkdir($phpDir . '/conf.d', 0777, true);
+    mkdir($phpDir . '/lib/php/extensions/no-debug-non-zts-99999999', 0777, true); // 空目录：无任何 .so
+
+    try {
+        (new \ConfigurePhpIni($base, $phpDir))->apply(['PHP_FUNCTIONS' => 'exec']);
+        $content = (string) file_get_contents($phpDir . '/php.ini');
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            self::assertDoesNotMatchRegularExpression('/^zend_extension\s*=\s*["\']?(?:.*[\/\\\\])?opcache(?:\.so)?["\']?\s*$/mi', $content, 'no opcache.so: zend_extension load line must be omitted');
+            self::assertDoesNotMatchRegularExpression('/^extension\s*=\s*brotli\s*$/mi', $content, 'no brotli.so yet: extension load line must be omitted');
+        }
+        self::assertStringContainsString('memory_limit = 2048M', $content);
+    } finally {
+        $this->removeDirTree($base);
+    }
+}
+
+private function assert_InstallPhpExeResolution_testInstallBashNeverTreatsDirectoryAsPhpBinary(): void
+{
+    // bash -x 对目录同样为真，而 PHP 源码安装的 prefix 必有 <prefix>/php/（PEAR man 目录）：
+    // 可执行位测试必须排除目录，否则 php_exe 解析成目录，php -m 空输出，
+    // pdo_mysql 检查恒假阴性 → 每次安装都触发 30 分钟的无谓重编（fcdc 2026-12-14 实证）。
+    $bash = (string) file_get_contents('/Users/weline/Project/Official/框架' . '/bin/install.bash');
+    self::assertStringNotContainsString('[[ -x "$dest/php" ]] && php_exe="$dest/php"', $bash, 'bare -x on $dest/php is the directory trap');
+    self::assertStringNotContainsString('[[ -x "$dest/php.exe" ]] && php_exe="$dest/php.exe"', $bash);
+    self::assertStringNotContainsString('[[ -x "$dest/bin/php" ]] && php_exe="$dest/bin/php"', $bash);
+    self::assertStringNotContainsString('[[ -x "$dest/bin/php.exe" ]] && php_exe="$dest/bin/php.exe"', $bash);
+    self::assertStringContainsString('! -d "$dest/php"', $bash, 'php_exe resolution must exclude directories');
 }
 
 private function removeDirTree(string $dir): void
