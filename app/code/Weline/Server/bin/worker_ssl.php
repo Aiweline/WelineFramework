@@ -5547,7 +5547,49 @@ while (true) {
             $ipcReconnectDueTime = wlsWorkerMonotonicNow() + $nextRetryDelay;
         }
     }
-    
+
+    // 重连计数耗尽：关闭监听并退出，交由当前代际 Master 重新拉起。
+    // 与 worker.php 同构（wls-ssl-ipc-exhaustion 2026-12-16）：缺失本段时
+    // 初始 IPC 连接失败的 SSL worker 30 次重连打满后既不重连也不退出，
+    // 成为不占端口的永久僵尸进程（生产实证 pid=550022 空转 4h+，
+    // ipc_connect_failed + should_exit=false + ipc_draining=false）。
+    if (\Weline\Server\Service\Runtime\WorkerIpcReconnectPolicy::scheduledReconnectExhausted(
+        isset($ipcReconnectDueTime),
+        (int)($ipcReconnectAttempts ?? 0),
+        (int)($ipcReconnectMaxAttempts ?? 0),
+    )) {
+        WlsLogger::error_(
+            '[IPC] 与 Master 的计划重连次数已耗尽，关闭监听并退出，交由当前代际 Master 重新拉起'
+        );
+        unset($ipcReconnectDueTime, $ipcReconnectAttempts, $ipcReconnectMaxAttempts);
+        $shouldExit = true;
+        $ipcDraining = true;
+        $maxDrainTime = 1;
+        $drainStartTime = (\hrtime(true) / 1_000_000_000) - $maxDrainTime;
+        if ($socket && \is_resource($socket)) {
+            @\fclose($socket);
+            $socket = null;
+            \Weline\Server\Service\Runtime\WorkerReadinessState::markListenerClosed();
+        }
+    }
+
+    // 运行期 IPC 断连后重新武装重连计划（与 worker.php 同构）：
+    // 没有本段时，运行期掉线只靠 tryReconnect 盲试，永远不会进入
+    // connectAndRegister 的完整重注册路径。
+    if (\Weline\Server\Service\Runtime\WorkerIpcReconnectPolicy::shouldScheduleReconnect(
+        $ipcClient !== null,
+        $ipcClient?->isConnected() ?? false,
+        $ipcReceivedShutdown || $shouldExit,
+        isset($ipcReconnectDueTime),
+    )) {
+        $ipcReconnectAttempts = (int)($ipcReconnectAttempts ?? 0);
+        $ipcReconnectMaxAttempts = (int)($ipcReconnectMaxAttempts ?? 0);
+        if ($ipcReconnectMaxAttempts <= 0) {
+            $ipcReconnectMaxAttempts = 30;
+        }
+        $ipcReconnectDueTime = wlsWorkerMonotonicNow() + 1.0;
+    }
+
     // 如果有 IPC 客户端且连接断开了，尝试重连
     if ($ipcClient && !$ipcClient->isConnected() && !$ipcReceivedShutdown) {
         $ipcClient->tryReconnect();

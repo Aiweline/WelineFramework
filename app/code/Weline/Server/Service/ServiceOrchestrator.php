@@ -479,6 +479,30 @@ class ServiceOrchestrator
      */
     private array $sslCertReloadLaggardDeferredCounts = [];
     private const SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED = 3;
+    /**
+     * Preflight 阶段过渡态滞后计数（client_id => 连续轮次）。
+     *
+     * 与 ACK 路径分开记账：preflight 在 worker 尚未 READY（registered 半转换陷阱）
+     * 时就提前 return deferral，永远到不了 ACK 路径的 laggard 计数——生产实证
+     * （2026-12-15 pb4a2ecba，单日 202 次 preflight deferred）卡 registered 态的
+     * worker 因此 11+ 小时无人替换。计数面严格收窄到 registered 过渡态
+     * （见 SslCertReloadLaggardPolicy），阈值高于 ACK 路径以容忍合法慢启动。
+     */
+    private array $sslCertReloadPreflightDeferredCounts = [];
+    private const SSL_CERT_RELOAD_PREFLIGHT_MAX_CONSECUTIVE_DEFERRED = 10;
+    /**
+     * 孤儿 worker 收割簿记（Master 侧防御纵深兜底，与 worker 自退 D1 相互独立）。
+     *
+     * sightings：pid => 首次目击 monotonic（OrphanWorkerReaperPolicy 两轮目击制）。
+     * termSignaledAt：pid => SIGTERM 投递 monotonic；下一轮仍活着则升级 SIGKILL。
+     * 生产实证（2026-12-15 pb4a2ecba pid=550022）：出生即 ipc_connect_failed、从未注册，
+     * drain 链/liveness 审计全部按注册表驱动天然够不着，空转 4h43m+。
+     */
+    private array $orphanWorkerReapSightings = [];
+    private array $orphanWorkerTermSignaledAt = [];
+    private float $lastOrphanWorkerReapAt = 0.0;
+    private const ORPHAN_WORKER_AGE_GRACE_SECONDS = 1200;
+    private const ORPHAN_WORKER_KILL_ESCALATE_AFTER = 45.0;
     /** Security containment gate: quarantined TLS/H3 slots must not resurrect. */
     private bool $tlsServingQuarantined = false;
 
@@ -14435,6 +14459,23 @@ class ServiceOrchestrator
                 $this->lastSweepAt = $now;
                 if ($this->scheduleMainLoopTask('periodic:orphan_sweep', 'orphan_sweep', function (): void {
                     $this->cleanupOrphanChildProcesses(aggressiveKill: false);
+                })) {
+                    continue;
+                }
+            }
+
+            // 孤儿 worker 收割（防御纵深兜底）：与 worker 自退相互独立。
+            // 复用 liveness 节奏，且不受 periodic_orphan_sweep 开关影响——
+            // 收割判据（未注册+两轮目击+超龄+实例精确匹配）自带足够安全边际。
+            if ($this->startupAcceptanceComplete
+                && !$this->workerEmergencyRestartInProgress
+                && !$this->rollingRestartInProgress
+                && ($now - $this->lastOrphanWorkerReapAt) >= $this->workerLivenessIntervalSec
+                && !$this->hasMainLoopTask('periodic:orphan_worker_reap')
+            ) {
+                $this->lastOrphanWorkerReapAt = $now;
+                if ($this->scheduleMainLoopTask('periodic:orphan_worker_reap', 'orphan_worker_reap', function (): void {
+                    $this->reapOrphanedWorkerProcesses();
                 })) {
                     continue;
                 }
@@ -31527,6 +31568,181 @@ class ServiceOrchestrator
     }
 
     /**
+     * Preflight deferral 阶段的过渡态滞后记账。
+     *
+     * 生产缺陷（2026-12-15 pb4a2ecba）：preflight deferral 提前 return，永远走不到
+     * ACK 路径的 laggard 计数，卡 registered 态的 worker 11+ 小时无人替换
+     * （单日 202 次 preflight deferred）。本方法在 preflight deferral return 前调用，
+     * 用 SslCertReloadLaggardPolicy 推进计数并返回达到阈值的 client_id 列表，
+     * 调用方据此触发与 ACK 路径相同的 fail-stop + 复活替换。
+     *
+     * @param array<int,array<string,mixed>> $preflightFailures 本轮 preflight 失败列表
+     * @return list<int> 达到阈值应被替换的 client_id 列表
+     */
+    private function noteSslCertReloadPreflightDeferral(array $preflightFailures): array
+    {
+        $round = \Weline\Server\Service\Runtime\SslCertReloadLaggardPolicy::notePreflightRound(
+            $this->sslCertReloadPreflightDeferredCounts,
+            $preflightFailures,
+            self::SSL_CERT_RELOAD_PREFLIGHT_MAX_CONSECUTIVE_DEFERRED,
+        );
+        $this->sslCertReloadPreflightDeferredCounts = $round['counts'];
+        return $round['laggards'];
+    }
+
+    /**
+     * 收割从未注册的孤儿业务 worker（Master 侧防御纵深兜底）。
+     *
+     * 生产实证（2026-12-15 pb4a2ecba pid=550022）：worker 出生即 ipc_connect_failed、
+     * 从未注册进控制面；drain 链、liveness 审计、滚动看门狗全部按注册表驱动，天然
+     * 够不着未注册进程 → 空转数小时。本方法与 worker 侧耗尽自退（D1）相互独立：
+     * worker 自退是主，本收割是兜底（含 Master 非受控重启后注册表丢失的场景）。
+     *
+     * 安全约束（宁可漏杀不可错杀，见 OrphanWorkerReaperPolicy）：
+     * 实例名精确后缀匹配 + 注册表排除 + 年龄宽限 1200s + 两轮连续目击才 SIGTERM，
+     * SIGTERM 后超过 45s 仍活着才升级 SIGKILL。cmdline 每轮重验，PID 被系统复用
+     * 成无关进程时 cmdline 必然不匹配，天然免疫 PID 复用误杀。
+     *
+     * @param list<array{pid:int,ppid:int,age_seconds:int,cmdline:string}>|null $processes
+     *        注入的进程快照（测试用）；null 时现场扫描宿主进程表。
+     * @return array{signaled:list<int>,killed:list<int>,scanned:int}
+     */
+    private function reapOrphanedWorkerProcesses(?array $processes = null, ?string $instanceName = null): array
+    {
+        $result = ['signaled' => [], 'killed' => [], 'scanned' => 0];
+        $instanceName ??= (string)($this->context?->instanceName ?: 'default');
+        if ($processes === null) {
+            $processes = $this->scanHostWorkerProcessSnapshot();
+        }
+        $result['scanned'] = \count($processes);
+        if ($processes === []) {
+            // 进程表扫描失败/为空时不做任何动作（fail-safe），也不清目击表：
+            // 扫描失败不等于孤儿消失，下一轮扫描恢复后继续推进。
+            return $result;
+        }
+
+        $registeredPids = [];
+        try {
+            foreach ($this->registry->getInstancesByRole('worker') as $instance) {
+                foreach (\array_filter([
+                    $instance->pid ?? 0,
+                    \method_exists($instance, 'getTrackingPid') ? (int)$instance->getTrackingPid() : 0,
+                ]) as $pid) {
+                    if ((int)$pid > 0) {
+                        $registeredPids[(int)$pid] = true;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // 注册表不可读时 fail-safe：宁可本轮不收割，也不能在盲态下杀进程。
+            return $result;
+        }
+
+        $plan = \Weline\Server\Service\Runtime\OrphanWorkerReaperPolicy::planReap(
+            $processes,
+            $instanceName,
+            $registeredPids,
+            $this->orphanWorkerReapSightings,
+            self::monotonicSeconds(),
+            self::ORPHAN_WORKER_AGE_GRACE_SECONDS,
+        );
+        $this->orphanWorkerReapSightings = $plan['sightings'];
+
+        $livePids = [];
+        foreach ($processes as $proc) {
+            $livePids[(int)($proc['pid'] ?? 0)] = true;
+        }
+
+        $now = self::monotonicSeconds();
+        foreach ($plan['kill'] as $pid) {
+            $termAt = (float)($this->orphanWorkerTermSignaledAt[$pid] ?? 0.0);
+            $escalate = $termAt > 0.0 && ($now - $termAt) >= self::ORPHAN_WORKER_KILL_ESCALATE_AFTER;
+            if ($escalate) {
+                $this->signalOrphanWorkerPid($pid, 9); // SIGKILL
+                unset($this->orphanWorkerTermSignaledAt[$pid]);
+                $result['killed'][] = $pid;
+                WlsLogger::error_(
+                    '[Orchestrator] orphan worker reaped via SIGKILL after SIGTERM grace'
+                    . ' instance=' . $instanceName . ' pid=' . $pid
+                );
+                continue;
+            }
+            if ($termAt > 0.0) {
+                // TERM 已在宽限内，等下一轮再判；本轮不重发。
+                continue;
+            }
+            $this->signalOrphanWorkerPid($pid, 15); // SIGTERM
+            $this->orphanWorkerTermSignaledAt[$pid] = $now;
+            $result['signaled'][] = $pid;
+            WlsLogger::error_(
+                '[Orchestrator] orphan worker SIGTERM (unregistered beyond grace, two consecutive sightings)'
+                . ' instance=' . $instanceName . ' pid=' . $pid
+            );
+        }
+
+        // 已退出进程的 TERM 簿记除名，避免簿记无限增长。
+        foreach (\array_keys($this->orphanWorkerTermSignaledAt) as $pid) {
+            if (!isset($livePids[$pid])) {
+                unset($this->orphanWorkerTermSignaledAt[$pid]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * 扫描宿主进程表，返回全部进程的快照（由策略层按实例/角色过滤）。
+     * 用 ps 全表扫描而非凭据库：本方法与既有凭据体系解耦，任意来源的
+     * 实例 worker 进程都在收割面内；读失败时返回空数组（fail-safe 不收割）。
+     *
+     * @return list<array{pid:int,ppid:int,age_seconds:int,cmdline:string}>
+     */
+    private function scanHostWorkerProcessSnapshot(): array
+    {
+        if (!\function_exists('shell_exec')) {
+            return [];
+        }
+        $output = @\shell_exec('ps -eo pid,ppid,etimes,args 2>/dev/null');
+        if (!\is_string($output) || $output === '') {
+            return [];
+        }
+        $snapshot = [];
+        foreach (\explode("\n", $output) as $line) {
+            if (\preg_match('/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S.*)$/', $line, $matches) !== 1) {
+                continue;
+            }
+            $snapshot[] = [
+                'pid' => (int)$matches[1],
+                'ppid' => (int)$matches[2],
+                'age_seconds' => (int)$matches[3],
+                'cmdline' => (string)$matches[4],
+            ];
+        }
+        return $snapshot;
+    }
+
+    /**
+     * 向孤儿 worker 投递信号。优先 posix_kill（POSIX 平台），Windows 退到 taskkill。
+     * 投递失败只记日志不抛出——收割是 best-effort 兜底，不得影响编排主循环。
+     */
+    private function signalOrphanWorkerPid(int $pid, int $signal): void
+    {
+        if ($pid <= 1) {
+            return;
+        }
+        try {
+            if (\function_exists('posix_kill')) {
+                @\posix_kill($pid, $signal);
+                return;
+            }
+            if (PHP_OS_FAMILY === 'Windows' && $signal === 9) {
+                @\shell_exec('taskkill /F /PID ' . $pid . ' 2>NUL');
+            }
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
      * Replace only the wedged members: fail-stop them through the exact same
      * managed-identity guard the security containment uses, and schedule their
      * resurrection, so the next reload round reaches a full ACK set. Healthy
@@ -32829,11 +33045,34 @@ class ServiceOrchestrator
             if ($this->sslCertReloadFailureIsDeferrable($preflightFailures, false)) {
                 // 有 live target 暂未 READY（例如上一轮 containment 后的补位 worker 仍 STARTING）：
                 // 绝不能再把健康 worker 一起 fail-stop，延迟到下一轮重试。
+                //
+                // 但「暂未 READY」必须有界：卡 registered 态（READY 半转换陷阱）的 worker
+                // 会让 preflight 无限 defer（生产实证 2026-12-15 单日 202 次、11+ 小时）。
+                // 用与 ACK 路径相同的 bounded-retry-then-replace：只 fail-stop 连续滞后的
+                // 过渡态成员并复活，健康成员不受影响。过渡态 worker 不在服务池，
+                // 替换零流量风险。
+                $preflightLaggards = $this->noteSslCertReloadPreflightDeferral($preflightFailures);
+                if ($preflightLaggards !== []) {
+                    $replacement = $this->replaceSslCertReloadLaggards(
+                        $preflightLaggards,
+                        $expectedManifestGeneration,
+                        $expectedManifestDigest,
+                        $expectedTlsRouteCount,
+                        $operationId,
+                    );
+                    if ($replacement !== null && ($replacement['contained'] ?? []) !== []) {
+                        $this->sslCertReloadPreflightDeferredCounts = [];
+                        foreach (($replacement['failures'] ?? []) as $index => $laggardFailure) {
+                            $preflightFailures['laggard_replacement:' . $index] = $laggardFailure;
+                        }
+                        $baseResult['laggard_replacement'] = $replacement;
+                    }
+                }
                 $baseResult['failed_workers'] = $preflightFailures;
                 $baseResult['deferred'] = true;
                 WlsLogger::error_(
                     '[Orchestrator] SSL_CERT_RELOAD preflight deferred (retryable)'
-                    . ' failures=' . \json_encode($preflightFailures)
+                    . ' failures=' . \json_encode(\array_slice(\array_values($preflightFailures), 0, 4))
                 );
                 return [
                     'success' => false,
@@ -33073,6 +33312,9 @@ class ServiceOrchestrator
             // Full ACK set: every laggard converged (or was replaced and
             // caught up) — reset the bounded-retry bookkeeping.
             $this->sslCertReloadLaggardDeferredCounts = [];
+            // preflight 过渡态滞后计数同一笔账：全量成功即全员就绪，一并清零，
+            // 避免健康收敛后残留计数在下一轮误触发替换。
+            $this->sslCertReloadPreflightDeferredCounts = [];
             try {
                 $this->commitSslCertReloadManifestFence(
                     $expectedManifestGeneration,
