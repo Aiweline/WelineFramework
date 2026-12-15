@@ -21,6 +21,7 @@ final class LinuxSystemdAutostartInstaller
         private readonly ?\Closure $fileReader = null,
         private readonly ?\Closure $privilegedRunner = null,
         private readonly string $osFamily = PHP_OS_FAMILY,
+        private readonly ?string $phpBinaryPinPath = null,
     ) {
     }
 
@@ -92,10 +93,7 @@ final class LinuxSystemdAutostartInstaller
     private function buildSpec(array $config, string $instanceName): array
     {
         $projectRoot = \rtrim(\str_replace('\\', '/', (string)BP), '/');
-        $phpBinary = \realpath(PHP_BINARY);
-        if (!\is_string($phpBinary) || $phpBinary === '') {
-            $phpBinary = PHP_BINARY;
-        }
+        $phpBinary = $this->resolvePhpBinary($projectRoot);
         $runUser = \trim((string)(\Weline\Framework\App\Env::get('user') ?: ''));
         if ($runUser === '' && \function_exists('posix_geteuid') && \function_exists('posix_getpwuid')) {
             $info = @\posix_getpwuid((int)\posix_geteuid());
@@ -144,6 +142,48 @@ final class LinuxSystemdAutostartInstaller
             'edge_http_port' => (int)($config['edge_http_port'] ?? 80),
             'edge_https_port' => (int)($config['edge_https_port'] ?? 443),
         ];
+    }
+
+    /**
+     * PHP 二进制锚定（漂移免疫）：systemd 单元是长期文件，把「安装那一刻的 PHP」
+     * 烧进去会在 core:update / PHP 升级换用其它二进制后复发中毒（2026-12-14 生产
+     * manycart.shopify 路径复发判例：launcher 被重新生成回旧二进制）。
+     * 解析顺序：
+     *   1. pin 文件（var/server/php-binary.pin）存在且目标是可执行文件 → 用 pin
+     *      （运维手工修正后的正确锚点由此跨重装持久，不再被重新生成覆盖）；
+     *   2. 否则用本次执行的 PHP_BINARY（不 realpath——保留软链抽象，运维替换
+     *      软链目标即生效）并落 pin，首锚即稳定；
+     *   3. pin 内容失效（指向不可执行）视同缺失，回退 PHP_BINARY 并自愈重写。
+     */
+    private function resolvePhpBinary(string $projectRoot): string
+    {
+        $pinPath = $this->phpBinaryPinPath ?? $projectRoot . '/var/server/php-binary.pin';
+        $pinned = \is_file($pinPath) ? \trim((string)@\file_get_contents($pinPath)) : '';
+        if ($pinned !== '' && \is_file($pinned) && \is_executable($pinned)) {
+            return $pinned;
+        }
+        $binary = PHP_BINARY;
+        if (\is_file($binary) && \is_executable($binary)) {
+            $this->writePinnedPhpBinary($pinPath, $binary);
+        }
+
+        return $binary;
+    }
+
+    private function writePinnedPhpBinary(string $pinPath, string $binary): void
+    {
+        $dir = \dirname($pinPath);
+        if (!\is_dir($dir) && !@\mkdir($dir, 0750, true) && !\is_dir($dir)) {
+            return;
+        }
+        $tmp = $pinPath . '.tmp.' . \bin2hex(\random_bytes(4));
+        if (@\file_put_contents($tmp, $binary . "\n") === false) {
+            return;
+        }
+        @\chmod($tmp, 0640);
+        if (!@\rename($tmp, $pinPath)) {
+            @\unlink($tmp);
+        }
     }
 
     private function readUnitBody(string $unitName): ?string

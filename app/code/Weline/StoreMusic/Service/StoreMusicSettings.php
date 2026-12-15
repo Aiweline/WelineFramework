@@ -96,10 +96,13 @@ class StoreMusicSettings
             : self::currentRequestLocale();
         $source = $this->tracks($scope);
         if ($source === []) {
-            // New websites / scopes may have no SystemConfig playlist yet.
-            // Required default_injection uses tracks=[] + enabled=true and must
-            // still fall back to module etc/default-tracks.php (not stay inactive).
-            $source = self::defaultCatalogTracks();
+            // 目录曲库（etc/default-tracks.php）属于系统默认站（website_id=0 / code=default），
+            // 文件头自述 "Not Global"：非默认站无配置时必须静默，绝不可把默认站品牌曲目
+            // 泄漏到别的站点（2026-12-14 motor 站实测全页嵌入长安汉服曲单的根因）。
+            // 默认站/单站安装（website_id=0 或身份未建立）保持原回退，新站体验不退化。
+            if (self::isDefaultWebsiteRequest()) {
+                $source = self::defaultCatalogTracks();
+            }
         }
         $out = [];
         foreach ($source as $track) {
@@ -401,6 +404,24 @@ class StoreMusicSettings
         }
 
         return true;
+    }
+
+    /**
+     * 当前请求是否属于系统默认站（website_id=0 / code=default）。
+     * 身份未建立（CLI/早期引导/单站安装未解析 website 行）按默认站处理——
+     * 单站安装的默认站体验不退化；只有「已解析出非默认站」才被拦截。
+     */
+    public static function isDefaultWebsiteRequest(): bool
+    {
+        $identity = RequestContext::scopeIdentity();
+        if (!$identity instanceof ScopeIdentity) {
+            return true;
+        }
+        if ($identity->scopeKind === ScopeIdentity::KIND_GLOBAL) {
+            return true;
+        }
+
+        return $identity->websiteId === 0 || $identity->websiteCode === 'default';
     }
 
     /**
