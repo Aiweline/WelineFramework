@@ -1563,6 +1563,11 @@ final class StorefrontCatalogViewService
             $rows[] = [
                 'product_id' => $snapshot->productId ?? $productId,
                 'offer_id' => $snapshot->offerId ?? (int)($offer[Offer::schema_fields_ID] ?? 0),
+                // 分片按 website 物理分表，行内无 website_id 列；投影消费方
+                // （PDP 面包屑/SEO/库存核对）需要站点上下文做后续分片读取，
+                // 在装配点一次性盖章，全部投影路径（project/projectListing/
+                // projectMany/array_merge 透传）随之携带。
+                'website_id' => $websiteId,
                 'provider_code' => $snapshot->offer->providerCode,
                 'global_offer_uuid' => $snapshot->offer->globalOfferUuid,
                 'global_product_uuid' => $productUuidById[$productId] ?? '',
@@ -2385,8 +2390,9 @@ final class StorefrontCatalogViewService
 
                 // Compatibility fallback for legacy projections that predate product slug EAV rows.
                 // Heavy: scans up to 200 published offers — keep last-resort only.
+                // 只需要 slug/product_id，跳过列表详情水合（实测冷态 19–43s → 约 0.6s）。
                 if ($matchedProductId <= 0) {
-                    foreach ($this->publishedOffers(200) as $offer) {
+                    foreach ($this->publishedOffers(200, false) as $offer) {
                         if (\strtolower(\trim((string)($offer['slug'] ?? ''))) !== $slug) {
                             continue;
                         }
