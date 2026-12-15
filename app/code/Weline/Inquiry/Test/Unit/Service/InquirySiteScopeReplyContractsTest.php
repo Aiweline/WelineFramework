@@ -88,6 +88,25 @@ final class InquirySiteScopeReplyContractsTest extends TestCase
         self::assertSame(0, $slot->resolveAccountId(0, 0));
     }
 
+    /**
+     * 回复正文禁止烙死任何品牌字（历史事故：PlayingInChina 串进所有站点的 mailto）：
+     * 品牌来自站点主表 name 参数化，无品牌时用中性文案。
+     */
+    public function testReplyBodyBrandIsParameterizedPerWebsite(): void
+    {
+        $source = (string)file_get_contents((string)(new \ReflectionClass(InquiryMailReplySlotService::class))->getFileName());
+        self::assertStringNotContainsString('PlayingInChina', $source);
+        self::assertStringContainsString('resolveWebsiteBrand', $source);
+
+        $slot = new InquiryMailReplySlotService();
+        $method = new \ReflectionMethod(InquiryMailReplySlotService::class, 'buildBody');
+        $branded = (string)$method->invoke($slot, 'Anna', 'Need 50 units', 'FCDC Motor');
+        self::assertStringContainsString('Thank you for contacting FCDC Motor. Here is our reply:', $branded);
+        self::assertStringNotContainsString('PlayingInChina', $branded);
+        $neutral = (string)$method->invoke($slot, 'Anna', 'Need 50 units', '');
+        self::assertStringContainsString('Thank you for contacting us. Here is our reply:', $neutral);
+    }
+
     private function source(string $relativePath): string
     {
         $path = self::MODULE_ROOT . $relativePath;
