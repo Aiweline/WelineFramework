@@ -1229,6 +1229,115 @@ class ServiceOrchestratorStartupTest extends TestCase
         self::assertStringContainsString('role=worker#1', $persisted['startup_failure_diagnostics'][0] ?? '');
     }
 
+    /**
+     * D6 regression: a READY-timeout with partial fleet readiness must degrade
+     * into the running state instead of throwing into handleStartupFailure's
+     * scuttle path. Production evidence (2026-12-16 pb4a2ecba): 3/4 workers
+     * READY at timeout still took down the serving fleet twice.
+     */
+    public function testStartupAcceptanceTimeoutWithPartialReadinessDegradesInsteadOfScuttling(): void
+    {
+        $instanceName = 'ut-startup-degrade-' . \bin2hex(\random_bytes(4));
+        $manager = new ServerInstanceManager();
+        $instanceFile = $manager->getInstanceFile($instanceName);
+        $context = $this->createWorkerInfraContextForInstance($instanceName);
+        $orchestrator = new ServiceOrchestrator();
+        $orchestrator->setStartupTimeout(1.5);
+        $orchestrator->setStartupMaxDuration(9.0);
+        // Worker 1 is READY and serving; worker 2 is wedged in the STARTING
+        // transitional blind spot exactly like production rounds 1-2.
+        $orchestrator->getRegistry()->addInstance(new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            epoch: $context->epoch,
+            port: $context->getWorkerPort(),
+            pid: 0,
+            state: ServiceInstance::STATE_READY,
+        ));
+        $orchestrator->getRegistry()->addInstance(new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 2,
+            epoch: $context->epoch,
+            port: $context->getWorkerPort() + 1,
+            pid: 0,
+            state: ServiceInstance::STATE_STARTING,
+        ));
+
+        try {
+            $this->invokePrivateWithArgs($orchestrator, 'handleStartupAcceptanceTimeout', [[
+                ControlMessage::ROLE_WORKER => [
+                    'displayName' => 'HTTP Worker',
+                    'expected' => 2,
+                    'minReady' => 2,
+                ],
+            ], $context, 1.75]);
+        } catch (StartupException $exception) {
+            self::fail(
+                'A READY-timeout with partial fleet readiness must not scuttle the '
+                . 'serving fleet: ' . $exception->getMessage()
+            );
+        } finally {
+            $this->registerFileCleanup($instanceFile);
+        }
+
+        self::assertTrue(
+            $this->readPrivateBool($orchestrator, 'startupAcceptanceComplete'),
+            'Degraded startup must enter the running-state maintenance loops.'
+        );
+        $persisted = $manager->getRawInstanceData($instanceName);
+        self::assertIsArray($persisted);
+        self::assertNull(
+            $persisted['startup_failure_class'] ?? null,
+            'Degraded startup is not a startup failure and must not persist as one.'
+        );
+    }
+
+    /**
+     * D6 regression guard: zero readiness for a startup-critical role remains a
+     * genuine boot failure and must keep failing fast.
+     */
+    public function testStartupAcceptanceTimeoutWithZeroReadinessStillFailsFast(): void
+    {
+        $instanceName = 'ut-startup-zero-' . \bin2hex(\random_bytes(4));
+        $manager = new ServerInstanceManager();
+        $instanceFile = $manager->getInstanceFile($instanceName);
+        $context = $this->createWorkerInfraContextForInstance($instanceName);
+        $orchestrator = new ServiceOrchestrator();
+        $orchestrator->setStartupTimeout(1.5);
+        $orchestrator->setStartupMaxDuration(9.0);
+        $orchestrator->getRegistry()->addInstance(new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            epoch: $context->epoch,
+            port: $context->getWorkerPort(),
+            pid: 0,
+            state: ServiceInstance::STATE_STARTING,
+        ));
+        $orchestrator->getRegistry()->addInstance(new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 2,
+            epoch: $context->epoch,
+            port: $context->getWorkerPort() + 1,
+            pid: 0,
+            state: ServiceInstance::STATE_STARTING,
+        ));
+
+        try {
+            $this->invokePrivateWithArgs($orchestrator, 'handleStartupAcceptanceTimeout', [[
+                ControlMessage::ROLE_WORKER => [
+                    'displayName' => 'HTTP Worker',
+                    'expected' => 2,
+                    'minReady' => 2,
+                ],
+            ], $context, 1.75]);
+            self::fail('A READY-timeout with zero readiness must keep failing fast.');
+        } catch (StartupException $exception) {
+            self::assertSame('WLS_STARTUP_READY_TIMEOUT', $exception->getWlsErrorCode());
+        } finally {
+            $this->registerFileCleanup($instanceFile);
+        }
+    }
+
     public function testCloseIpcServerTracksCloseReasonInLifecycleState(): void
     {
         $server = new class extends MasterControlServer {

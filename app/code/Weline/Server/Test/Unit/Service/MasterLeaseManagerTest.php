@@ -610,6 +610,101 @@ final class MasterLeaseManagerTest extends TestCase
         }
     }
 
+    /**
+     * D5 regression: a master killed mid-rename leaves a complete uncommitted
+     * staging leaf as the only after-image of its final write while the paired
+     * lease target is absent. Startup recovery must adopt that valid payload
+     * instead of deadlocking every later generation behind
+     * "paired target is missing or unsafe".
+     */
+    public function testInterruptedFinalWriteStagingIsAdoptedAndEpochLineageSurvives(): void
+    {
+        $now = 10_000.0;
+        $manager = $this->manager($now);
+        $instance = $this->instance('lease-adopt-staging');
+        $pid = (int)\getmypid();
+        $deadOwnerPid = 4_000_000_001;
+        $previousEpoch = 53;
+        $stagingPayload = [
+            'schema' => MasterLeaseManager::SCHEMA,
+            'instance' => $instance,
+            'master_pid' => $deadOwnerPid,
+            'control_port' => 42628,
+            'master_epoch' => $previousEpoch,
+            'master_token' => \str_repeat('f', 64),
+            'state' => MasterLeaseManager::STATE_STOPPING,
+            // Same host boot as the runtime identity under test: only then does
+            // the takeover CAS evaluate the adopted lineage's epoch fence.
+            'host_boot_id' => \str_repeat('9', 64),
+            'updated_monotonic' => 1.0,
+            'lease_sequence' => 42,
+            'master_process_birth' => \str_repeat('8', 64),
+            'pid_namespace_id' => '',
+            'diagnostic_updated_at' => '2026-12-16T02:34:00.000000Z',
+        ];
+        $dir = \dirname(MasterLeaseManager::pathForInstance($instance));
+        if (!\is_dir($dir)) {
+            self::assertTrue(@\mkdir($dir, 0700, true) || \is_dir($dir));
+        }
+        $leasePath = MasterLeaseManager::pathForInstance($instance);
+        $staging = $leasePath . '.tmp-' . \bin2hex(\random_bytes(12));
+        self::assertNotFalse(
+            \file_put_contents($staging, \json_encode($stagingPayload, JSON_PRETTY_PRINT) . "\n")
+        );
+        @\chmod($staging, 0600);
+        $this->recoveryBackups[] = $staging;
+
+        $newToken = \str_repeat('a', 64);
+        // Lineage proof: because the staging was adopted, the takeover CAS
+        // evaluates the interrupted master's epoch. A non-advancing epoch must
+        // be vetoed exactly as if the final write had been committed.
+        try {
+            $manager->writeRunning($instance, $pid, 19095, $previousEpoch, $newToken);
+            self::fail('A non-advancing epoch must be vetoed once the interrupted lineage is adopted.');
+        } catch (MasterLeaseOwnershipLostException) {
+        }
+        self::assertFileDoesNotExist($staging);
+
+        $path = $manager->writeRunning($instance, $pid, 19095, $previousEpoch + 1, $newToken);
+
+        self::assertFileDoesNotExist($staging);
+        $lease = $manager->readProtected($path);
+        self::assertIsArray($lease);
+        self::assertSame($newToken, $lease['master_token']);
+        self::assertSame($previousEpoch + 1, $lease['master_epoch']);
+    }
+
+    /**
+     * D5 regression twin: a malformed staging after-image carries no adoptable
+     * lease state. Recovery must discard it instead of deadlocking, letting a
+     * fresh first publication proceed.
+     */
+    public function testMalformedInterruptedStagingIsDiscardedAndFreshPublicationProceeds(): void
+    {
+        $now = 10_100.0;
+        $manager = $this->manager($now);
+        $instance = $this->instance('lease-discard-staging');
+        $pid = (int)\getmypid();
+        $dir = \dirname(MasterLeaseManager::pathForInstance($instance));
+        if (!\is_dir($dir)) {
+            self::assertTrue(@\mkdir($dir, 0700, true) || \is_dir($dir));
+        }
+        $leasePath = MasterLeaseManager::pathForInstance($instance);
+        $staging = $leasePath . '.tmp-' . \bin2hex(\random_bytes(12));
+        self::assertNotFalse(\file_put_contents($staging, "not-a-lease\n"));
+        @\chmod($staging, 0600);
+        $this->recoveryBackups[] = $staging;
+
+        $newToken = \str_repeat('a', 64);
+        $path = $manager->writeRunning($instance, $pid, 19096, 1, $newToken);
+
+        self::assertFileDoesNotExist($staging);
+        $lease = $manager->readProtected($path);
+        self::assertIsArray($lease);
+        self::assertSame($newToken, $lease['master_token']);
+        self::assertSame(1, $lease['lease_sequence']);
+    }
+
     public function testNewGenerationAfterRaceStillFailsEpochFreshnessAndSchemaValidation(): void
     {
         foreach (['epoch', 'stale', 'schema', 'unsafe'] as $fault) {

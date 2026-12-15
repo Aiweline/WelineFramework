@@ -3745,6 +3745,37 @@ class ServiceOrchestrator
             return;
         }
 
+        // D6（2026-12-16 pb4a2ecba 生产事故立法）：超时残留 pending 不必然是
+        // 启动失败。若每个未达标角色都已有 READY 同袍在服务（部分 READY），
+        // 共享监听已在承接流量，沉掉整支舰队——包括正在服务的实例——造成的
+        // 中断远大于缺口本身。此时降级进入运行态：worker_liveness 审计、
+        // self-audit 与复活队列会在运行态继续补齐缺失槽位。
+        // 反之，任何未达标角色一个 READY 同袍都没有（零就绪）即真正的启动
+        // 失败——fail-fast 语义原样保留，因为根本没有服务能力可以继承。
+        $degraded = true;
+        foreach ($startupAcceptance as $role => $rule) {
+            $readyCount = $this->countRoleStartupReadyInstances((string)$role);
+            if ($readyCount < (int)$rule['minReady'] && $readyCount === 0) {
+                $degraded = false;
+                break;
+            }
+        }
+        if ($degraded) {
+            $pendingLabel = \implode(', ', $pending);
+            $this->traceStartup('startup_acceptance_degraded_after_timeout', [
+                'elapsed_ms' => \max(0, (int) \round($elapsed * 1000)),
+                'pending' => $pending,
+            ]);
+            WlsLogger::error_(
+                '[Orchestrator] 启动验收超时但存在部分 READY 同袍，降级进入运行态（不沉掉服务中的舰队）: '
+                . 'pending=' . $pendingLabel
+                . '；缺失槽位由运行态 worker_liveness/self-audit/复活队列继续补齐，'
+                . '请人工核查 running 翻牌饥饿（D-FW-27b/c）'
+            );
+            $this->startupAcceptanceComplete = true;
+            return;
+        }
+
         $pendingLabel = $pending !== [] ? \implode(', ', $pending) : '(none)';
         $diagnostics = $this->collectStartupAcceptanceFailureDiagnostics($startupAcceptance);
         $exception = StartupException::readyTimeout(

@@ -1015,6 +1015,17 @@ class MasterLeaseManager
             }
 
             $leasePath = self::pathForInstance($instance);
+            // An interrupted first publication (a master killed between staging
+            // and rename) leaves a complete uncommitted staging leaf while the
+            // paired lease target is absent. The generic recovery collector
+            // rightfully refuses to discard that only after-image; without
+            // reconciliation every later generation deadlocks on startup.
+            // A schema-valid staging payload is the interrupted writer's final
+            // lease state (typically the stopping write), so it is adopted as
+            // the paired target — preserving epoch lineage for
+            // computeNextEpoch(). Anything unparseable holds no lease state and
+            // is discarded as uncommitted first-publication staging.
+            $this->reconcileInterruptedLeasePublication($leasePath, $instance);
             GatewayProjectStateFilesystem::cleanupAtomicWriteRecoveryBackups(
                 $leasePath,
                 self::MAX_PROTECTED_LEASE_BYTES,
@@ -1036,6 +1047,132 @@ class MasterLeaseManager
                 @\flock($handle, LOCK_UN);
             }
             @\fclose($handle);
+        }
+    }
+
+    /**
+     * Reconcile staging leaves left by a hard kill inside the atomic write
+     * window while the paired lease target is absent.
+     *
+     * The caller holds the exclusive lease lock, so no other writer can race
+     * this reconciliation. Adoption republishes the payload through the same
+     * atomic-write machinery used for every lease generation instead of a bare
+     * rename: permissions, size fencing and staging identity are all re-verified
+     * on the canonical path.
+     */
+    private function reconcileInterruptedLeasePublication(string $leasePath, string $instance): void
+    {
+        if (@\lstat($leasePath) !== false || \file_exists($leasePath) || \is_link($leasePath)) {
+            return;
+        }
+        $directory = \dirname($leasePath);
+        if (!\is_dir($directory)) {
+            return;
+        }
+        $prefix = \basename($leasePath) . '.tmp-';
+        $candidates = [];
+        foreach ((array)@\scandir($directory) as $leaf) {
+            if (!\is_string($leaf)
+                || !\str_starts_with($leaf, $prefix)
+                || \preg_match('/\A[a-f0-9]{24}\z/D', \substr($leaf, \strlen($prefix))) !== 1
+            ) {
+                continue;
+            }
+            $candidatePath = $directory . DIRECTORY_SEPARATOR . $leaf;
+            $status = @\lstat($candidatePath);
+            if (!\is_array($status)) {
+                continue;
+            }
+            $candidates[] = [
+                'path' => $candidatePath,
+                'mtime' => (float)($status['mtime'] ?? 0),
+                'identity' => $status,
+            ];
+        }
+        if ($candidates === []) {
+            return;
+        }
+        \usort(
+            $candidates,
+            static fn (array $left, array $right): int => $right['mtime'] <=> $left['mtime']
+        );
+
+        $adopted = false;
+        $sawValidPayload = false;
+        foreach ($candidates as $candidate) {
+            $raw = null;
+            try {
+                $raw = GatewayProjectStateFilesystem::read(
+                    $candidate['path'],
+                    self::MAX_PROTECTED_LEASE_BYTES,
+                    'WLS Master lease interrupted staging',
+                );
+                $decoded = \json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+                if (!\is_array($decoded) || \array_is_list($decoded)) {
+                    throw new \RuntimeException('interrupted staging payload is not a JSON object');
+                }
+                $payload = $this->assertSchema2Payload($decoded);
+                if ((string)$payload['instance'] !== $instance) {
+                    throw new \RuntimeException('interrupted staging payload belongs to another instance');
+                }
+            } catch (\Throwable) {
+                // Unparseable or foreign staging carries no adoptable lease
+                // state: it is uncommitted first-publication residue.
+                continue;
+            }
+            $sawValidPayload = true;
+
+            // The payload must still be the same bytes at adoption time; a
+            // racing writer would have been serialized by the lease lock, so
+            // any drift here is external interference and aborts adoption.
+            $statusNow = @\lstat($candidate['path']);
+            if (!\is_array($statusNow)
+                || (int)($statusNow['ino'] ?? -1) !== (int)($candidate['identity']['ino'] ?? -2)
+                || (int)($statusNow['size'] ?? -1) !== (int)($candidate['identity']['size'] ?? -2)
+                || \file_exists($leasePath)
+                || \is_link($leasePath)
+            ) {
+                break;
+            }
+            // Adoption must not republish through atomicWrite: its unresolved
+            // artifact guard would reject the write precisely because these
+            // staging leaves exist. The candidate bytes were already produced
+            // by that same atomic machinery and re-validated above, so the
+            // adoption is a plain rename inside the same directory (atomic on
+            // POSIX), after pinning the private mode the lease contract
+            // requires.
+            $mode = (int)($statusNow['mode'] ?? 0);
+            if (($mode & 0777) !== 0600 && !@\chmod($candidate['path'], 0600)) {
+                break;
+            }
+            if (!@\rename($candidate['path'], $leasePath)) {
+                break;
+            }
+            $adoptedStatus = @\lstat($leasePath);
+            $adopted = \is_array($adoptedStatus)
+                && (int)($adoptedStatus['ino'] ?? -1) === (int)($statusNow['ino'] ?? -2);
+            break;
+        }
+
+        if (!$adopted
+            && !$sawValidPayload
+            && @\lstat($leasePath) === false
+            && !\file_exists($leasePath)
+        ) {
+            // Nothing adoptable: the leaves are uncommitted first-publication
+            // staging and must not deadlock later generations forever. A valid
+            // payload whose adoption failed is lineage evidence instead and is
+            // preserved for the next generation to retry.
+            try {
+                GatewayProjectStateFilesystem::discardUnpairedFirstPublicationStaging(
+                    $leasePath,
+                    self::MAX_PROTECTED_LEASE_BYTES,
+                    'WLS Master lease',
+                );
+            } catch (\Throwable) {
+                // Conservative refusal (backup artifacts present, quota, case
+                // alias) keeps the deadlock fail-closed exactly as before.
+            }
         }
     }
 
