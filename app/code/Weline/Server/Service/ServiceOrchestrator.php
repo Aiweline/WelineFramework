@@ -700,6 +700,14 @@ class ServiceOrchestrator
     private float $lastEmergencyWorkerRestartAt = 0.0;
     private float $workerEmergencyCooldownSec = 20.0;
     /**
+     * 紧急整批拉起的年龄宽限（秒）：REGISTERED/STARTING worker 在此龄期内
+     * 视为仍在暖机，禁止整批杀掉。生产实证（2026-12-15）：旧逻辑复用 60s
+     * 启动宽限，高负载下暖机耗时 >60s，审计宽限一过即整批紧急拉起，
+     * 新 worker 永远暖不完（5 分钟内 33 次注册、0 次 READY），自激风暴。
+     * 启动验收有更长窗口兜底，稳态紧急拉起宽限必须显著大于暖机耗时。
+     */
+    private float $workerEmergencyGraceSec = 180.0;
+    /**
      * Fences every competing Worker recovery writer while the emergency
      * transaction yields between terminating the frozen pool and publishing
      * its replacement generation.
@@ -2525,6 +2533,10 @@ class ServiceOrchestrator
             $this->drainTimeout = 60.0;
         }
         $this->workerEmergencyCooldownSec = (float)$context->getConfig('wls.orchestrator.worker_emergency_cooldown_sec', 20.0);
+        $this->workerEmergencyGraceSec = (float)$context->getConfig('wls.orchestrator.worker_emergency_grace_sec', 180.0);
+        if ($this->workerEmergencyGraceSec < $this->startupGracePeriod) {
+            $this->workerEmergencyGraceSec = $this->startupGracePeriod;
+        }
         $this->masterSelfAuditIntervalSec = (float) ($context->getConfig('wls.orchestrator.master_self_audit_interval_sec', 20.0) ?? 20.0);
         $this->lastMasterSelfAuditAt = 0.0;
         $this->sharedConsumerRenewIntervalSec = (float) ($context->getConfig('wls.orchestrator.shared_consumer_renew_interval_sec', 10.0) ?? 10.0);
@@ -20040,7 +20052,7 @@ class ServiceOrchestrator
             $workerStartedMonotonic = $w->getStartedMonotonic();
             if (\in_array($w->state, [ServiceInstance::STATE_STARTING, ServiceInstance::STATE_REGISTERED], true)
                 && $workerStartedMonotonic > 0.0
-                && ($now - $workerStartedMonotonic) < $this->startupGracePeriod) {
+                && ($now - $workerStartedMonotonic) < $this->workerEmergencyGraceSec) {
                 WlsLogger::info_('[Orchestrator] 仍有 Worker 处于启动宽限内，跳过紧急拉起');
                 return;
             }

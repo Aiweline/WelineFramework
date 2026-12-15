@@ -7136,6 +7136,53 @@ class ServiceOrchestratorStartupTest extends TestCase
         self::assertSame($worker, $orchestrator->getRegistry()->getInstance(ControlMessage::ROLE_WORKER, 1));
     }
 
+    public function testWarmingRegisteredWorkerAt120sPreventsEmergencyRestart(): void
+    {
+        $orchestrator = new ServiceOrchestrator();
+        $worker = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            launchId: 'warming-worker-launch',
+            pid: 0,
+            state: ServiceInstance::STATE_REGISTERED,
+            startedAt: self::monotonicSeconds() - 120.0,
+        );
+        $orchestrator->getRegistry()->addInstance($worker);
+
+        $this->writePrivate($orchestrator, 'context', $this->createWorkerInfraContext());
+        $this->writePrivate($orchestrator, 'controlServer', new class extends MasterControlServer {});
+        $this->writePrivate($orchestrator, 'running', true);
+        $this->writePrivate($orchestrator, 'desiredState', [ControlMessage::ROLE_WORKER => 1]);
+
+        $this->invokePrivate($orchestrator, 'runWorkerLivenessAudit');
+
+        self::assertSame(0.0, $this->readPrivate($orchestrator, 'lastEmergencyWorkerRestartAt'));
+        self::assertSame($worker, $orchestrator->getRegistry()->getInstance(ControlMessage::ROLE_WORKER, 1));
+    }
+
+    public function testStuckRegisteredWorkerPastEmergencyGraceStillTriggersEmergencyRestart(): void
+    {
+        $orchestrator = new ServiceOrchestrator();
+        $worker = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            launchId: 'stuck-worker-launch',
+            pid: 0,
+            state: ServiceInstance::STATE_REGISTERED,
+            startedAt: self::monotonicSeconds() - 300.0,
+        );
+        $orchestrator->getRegistry()->addInstance($worker);
+
+        $this->writePrivate($orchestrator, 'context', $this->createWorkerInfraContext());
+        $this->writePrivate($orchestrator, 'controlServer', new class extends MasterControlServer {});
+        $this->writePrivate($orchestrator, 'running', true);
+        $this->writePrivate($orchestrator, 'desiredState', [ControlMessage::ROLE_WORKER => 1]);
+
+        $this->invokePrivate($orchestrator, 'runWorkerLivenessAudit');
+
+        self::assertGreaterThan(0.0, $this->readPrivate($orchestrator, 'lastEmergencyWorkerRestartAt'));
+    }
+
     public function testWorkerManagedIdentityMismatchReleasesLeaseAndSchedulesResurrection(): void
     {
         $server = new class extends MasterControlServer {
