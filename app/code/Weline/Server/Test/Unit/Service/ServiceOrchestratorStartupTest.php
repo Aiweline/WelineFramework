@@ -4112,6 +4112,286 @@ class ServiceOrchestratorStartupTest extends TestCase
         self::assertSame(\getmypid(), $dispatcherAfter->getRootPid());
     }
 
+    public function testMasterSelfAuditRecyclesStuckAliveRegisteredWorkerWhenPoolHasReadySlot(): void
+    {
+        $server = new class extends MasterControlServer {
+            public array $existingClientIds = [];
+
+            public function getPort(): int
+            {
+                return 19981;
+            }
+
+            public function clientExists(int $clientId): bool
+            {
+                return \in_array($clientId, $this->existingClientIds, true);
+            }
+        };
+
+        $orchestrator = new class extends ServiceOrchestrator {
+            protected function prepareLocalPortForStart(string $role, int $port): bool
+            {
+                unset($role, $port);
+
+                return true;
+            }
+
+            protected function batchCreateProcesses(array $commands): array
+            {
+                unset($commands);
+
+                return ['1' => 0, '2' => 0];
+            }
+        };
+
+        $registry = $orchestrator->getRegistry();
+        if (!$registry->hasProvider(ControlMessage::ROLE_WORKER)) {
+            $registry->registerProvider(new WorkerProvider());
+        }
+
+        $context = $this->createWorkerInfraContext();
+        $now = \hrtime(true) / 1_000_000_000;
+
+        $readyWorker = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            epoch: $context->epoch,
+            launchId: 'worker-ready-1',
+            pid: \getmypid(),
+            port: 18081,
+            state: ServiceInstance::STATE_READY,
+            ipcClientId: 1001,
+            startedAt: $now - 7200.0,
+        );
+        $readyWorker->setProcessTreePids(\getmypid(), \getmypid(), \getmypid());
+
+        $stuckWorker = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 2,
+            epoch: $context->epoch,
+            launchId: 'worker-stuck-registered-2',
+            pid: \getmypid(),
+            port: 18082,
+            state: ServiceInstance::STATE_REGISTERED,
+            ipcClientId: 1002,
+            startedAt: $now - 7200.0,
+        );
+        $stuckWorker->setProcessTreePids(\getmypid(), \getmypid(), \getmypid());
+
+        $registry->addInstance($readyWorker);
+        $registry->addInstance($stuckWorker);
+        $server->existingClientIds = [1001, 1002];
+
+        $this->writePrivate($orchestrator, 'context', $context);
+        $this->writePrivate($orchestrator, 'controlServer', $server);
+        $this->writePrivate($orchestrator, 'running', true);
+        $this->writePrivate($orchestrator, 'desiredState', [
+            ControlMessage::ROLE_WORKER => 2,
+        ]);
+
+        $this->invokePrivate($orchestrator, 'performMasterSelfAudit');
+
+        $healthy = $registry->getInstance(ControlMessage::ROLE_WORKER, 1);
+        self::assertInstanceOf(ServiceInstance::class, $healthy);
+        self::assertSame('worker-ready-1', $healthy->launchId);
+        self::assertSame(ServiceInstance::STATE_READY, $healthy->state);
+
+        $recycled = $registry->getInstance(ControlMessage::ROLE_WORKER, 2);
+        self::assertInstanceOf(ServiceInstance::class, $recycled);
+        self::assertNotSame('worker-stuck-registered-2', $recycled->launchId);
+        self::assertSame(ServiceInstance::STATE_STARTING, $recycled->state);
+    }
+
+    public function testMasterSelfAuditKeepsFreshRegisteredWorkerWithinStartupGrace(): void
+    {
+        $server = new class extends MasterControlServer {
+            public array $existingClientIds = [];
+
+            public function getPort(): int
+            {
+                return 19981;
+            }
+
+            public function clientExists(int $clientId): bool
+            {
+                return \in_array($clientId, $this->existingClientIds, true);
+            }
+        };
+
+        $orchestrator = new class extends ServiceOrchestrator {
+            protected function prepareLocalPortForStart(string $role, int $port): bool
+            {
+                unset($role, $port);
+
+                return true;
+            }
+
+            protected function batchCreateProcesses(array $commands): array
+            {
+                unset($commands);
+
+                return ['1' => 0, '2' => 0];
+            }
+        };
+
+        $registry = $orchestrator->getRegistry();
+        if (!$registry->hasProvider(ControlMessage::ROLE_WORKER)) {
+            $registry->registerProvider(new WorkerProvider());
+        }
+
+        $context = $this->createWorkerInfraContext();
+        $now = \hrtime(true) / 1_000_000_000;
+
+        $readyWorker = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 1,
+            epoch: $context->epoch,
+            launchId: 'worker-ready-1',
+            pid: \getmypid(),
+            port: 18081,
+            state: ServiceInstance::STATE_READY,
+            ipcClientId: 1001,
+            startedAt: $now - 7200.0,
+        );
+        $readyWorker->setProcessTreePids(\getmypid(), \getmypid(), \getmypid());
+
+        $freshWorker = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 2,
+            epoch: $context->epoch,
+            launchId: 'worker-fresh-registered-2',
+            pid: \getmypid(),
+            port: 18082,
+            state: ServiceInstance::STATE_REGISTERED,
+            ipcClientId: 1002,
+            startedAt: $now - 1.0,
+        );
+        $freshWorker->setProcessTreePids(\getmypid(), \getmypid(), \getmypid());
+
+        $registry->addInstance($readyWorker);
+        $registry->addInstance($freshWorker);
+        $server->existingClientIds = [1001, 1002];
+
+        $this->writePrivate($orchestrator, 'context', $context);
+        $this->writePrivate($orchestrator, 'controlServer', $server);
+        $this->writePrivate($orchestrator, 'running', true);
+        $this->writePrivate($orchestrator, 'desiredState', [
+            ControlMessage::ROLE_WORKER => 2,
+        ]);
+
+        $this->invokePrivate($orchestrator, 'performMasterSelfAudit');
+
+        $kept = $registry->getInstance(ControlMessage::ROLE_WORKER, 2);
+        self::assertInstanceOf(ServiceInstance::class, $kept);
+        self::assertSame('worker-fresh-registered-2', $kept->launchId);
+        self::assertSame(ServiceInstance::STATE_REGISTERED, $kept->state);
+    }
+
+    public function testMasterSelfAuditKeepsAllStuckRegisteredWorkersWhenNoReadySlotExists(): void
+    {
+        $server = new class extends MasterControlServer {
+            public array $existingClientIds = [];
+
+            public function getPort(): int
+            {
+                return 19981;
+            }
+
+            public function clientExists(int $clientId): bool
+            {
+                return \in_array($clientId, $this->existingClientIds, true);
+            }
+        };
+
+        $orchestrator = new class extends ServiceOrchestrator {
+            protected function prepareLocalPortForStart(string $role, int $port): bool
+            {
+                unset($role, $port);
+
+                return true;
+            }
+
+            protected function batchCreateProcesses(array $commands): array
+            {
+                unset($commands);
+
+                return ['1' => 0, '2' => 0];
+            }
+        };
+
+        $registry = $orchestrator->getRegistry();
+        if (!$registry->hasProvider(ControlMessage::ROLE_WORKER)) {
+            $registry->registerProvider(new WorkerProvider());
+        }
+
+        $context = $this->createWorkerInfraContext();
+        $now = \hrtime(true) / 1_000_000_000;
+
+        foreach ([1, 2] as $slot) {
+            $worker = new ServiceInstance(
+                role: ControlMessage::ROLE_WORKER,
+                instanceId: $slot,
+                epoch: $context->epoch,
+                launchId: 'worker-stuck-registered-' . $slot,
+                pid: \getmypid(),
+                port: 18080 + $slot,
+                state: ServiceInstance::STATE_REGISTERED,
+                ipcClientId: 1000 + $slot,
+                startedAt: $now - 7200.0,
+            );
+            $worker->setProcessTreePids(\getmypid(), \getmypid(), \getmypid());
+            $registry->addInstance($worker);
+        }
+        $server->existingClientIds = [1001, 1002];
+
+        $this->writePrivate($orchestrator, 'context', $context);
+        $this->writePrivate($orchestrator, 'controlServer', $server);
+        $this->writePrivate($orchestrator, 'running', true);
+        $this->writePrivate($orchestrator, 'desiredState', [
+            ControlMessage::ROLE_WORKER => 2,
+        ]);
+
+        $this->invokePrivate($orchestrator, 'performMasterSelfAudit');
+
+        foreach ([1, 2] as $slot) {
+            $kept = $registry->getInstance(ControlMessage::ROLE_WORKER, $slot);
+            self::assertInstanceOf(ServiceInstance::class, $kept);
+            self::assertSame('worker-stuck-registered-' . $slot, $kept->launchId);
+            self::assertSame(ServiceInstance::STATE_REGISTERED, $kept->state);
+        }
+    }
+
+    public function testMasterSelfAuditGapLogThrottleSuppressesIdenticalSignatureWithinWindow(): void
+    {
+        $orchestrator = new ServiceOrchestrator();
+
+        self::assertTrue($this->invokePrivateWithArgs(
+            $orchestrator,
+            'shouldEmitMasterSelfAuditGapLog',
+            [ControlMessage::ROLE_WORKER, 8, 7],
+        ));
+        self::assertFalse($this->invokePrivateWithArgs(
+            $orchestrator,
+            'shouldEmitMasterSelfAuditGapLog',
+            [ControlMessage::ROLE_WORKER, 8, 7],
+        ));
+        self::assertTrue($this->invokePrivateWithArgs(
+            $orchestrator,
+            'shouldEmitMasterSelfAuditGapLog',
+            [ControlMessage::ROLE_WORKER, 8, 6],
+        ));
+        self::assertFalse($this->invokePrivateWithArgs(
+            $orchestrator,
+            'shouldEmitMasterSelfAuditGapLog',
+            [ControlMessage::ROLE_WORKER, 8, 6],
+        ));
+        self::assertTrue($this->invokePrivateWithArgs(
+            $orchestrator,
+            'shouldEmitMasterSelfAuditGapLog',
+            [ControlMessage::ROLE_DISPATCHER, 1, 0],
+        ));
+    }
+
     public function testShouldLaunchForegroundAllowsWindowsFrontendChildProcessesDuringBootstrapWhenFlagsSet(): void
     {
         $orchestrator = new class extends ServiceOrchestrator {

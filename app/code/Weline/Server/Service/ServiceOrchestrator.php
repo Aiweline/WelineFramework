@@ -666,6 +666,9 @@ class ServiceOrchestrator
 
     private float $lastMasterSelfAuditAt = 0.0;
 
+    /** 自检缺口日志节流：role => [signature, at]，同签名窗口内只记一次 */
+    private array $masterSelfAuditGapLogState = [];
+
     /** 遥测同类异常节流：key => 上次 error 时间 */
     private array $telemetryAnomalyLoggedAt = [];
 
@@ -27508,31 +27511,34 @@ class ServiceOrchestrator
             }
             $ready = $this->countRoleSlotsReadyHealthy($role);
             if ($ready >= $desired) {
+                unset($this->masterSelfAuditGapLogState[$role]);
                 continue;
             }
-            if ($role === ControlMessage::ROLE_WORKER) {
-                WlsLogger::error_(
-                    "[Master自检] Worker 未完备: 期望 {$desired} 槽位 READY，当前 {$ready}，执行补齐"
-                );
-            } elseif ($role === ControlMessage::ROLE_GATEWAY_BACKEND) {
-                WlsLogger::error_(
-                    "[Master自检] Gateway backend pool 未完备: 期望 {$desired} 槽位 READY，当前 {$ready}，执行补齐"
-                );
-            } elseif ($role === 'dispatcher') {
-                WlsLogger::error_(
-                    "[Master自检] Dispatcher 异常或缺失: 期望 {$desired}，就绪 {$ready} — 尝试维护/拉起"
-                );
-            } else {
-                WlsLogger::warning_(
-                    "[Master自检] {$role} 槽位不齐: 期望 {$desired}，就绪 {$ready}，尝试补齐"
-                );
-            }
-            $slotDiagnostics = "[MasterSelfAudit] {$role} slot diagnostics expected={$desired} ready={$ready}: "
-                . $this->formatRoleSlotDiagnostics($role, $desired);
-            if ($role === ControlMessage::ROLE_WORKER && $ready === 0) {
-                WlsLogger::error_($slotDiagnostics);
-            } else {
-                WlsLogger::warning_($slotDiagnostics);
+            if ($this->shouldEmitMasterSelfAuditGapLog($role, $desired, $ready)) {
+                if ($role === ControlMessage::ROLE_WORKER) {
+                    WlsLogger::error_(
+                        "[Master自检] Worker 未完备: 期望 {$desired} 槽位 READY，当前 {$ready}，执行补齐"
+                    );
+                } elseif ($role === ControlMessage::ROLE_GATEWAY_BACKEND) {
+                    WlsLogger::error_(
+                        "[Master自检] Gateway backend pool 未完备: 期望 {$desired} 槽位 READY，当前 {$ready}，执行补齐"
+                    );
+                } elseif ($role === 'dispatcher') {
+                    WlsLogger::error_(
+                        "[Master自检] Dispatcher 异常或缺失: 期望 {$desired}，就绪 {$ready} — 尝试维护/拉起"
+                    );
+                } else {
+                    WlsLogger::warning_(
+                        "[Master自检] {$role} 槽位不齐: 期望 {$desired}，就绪 {$ready}，尝试补齐"
+                    );
+                }
+                $slotDiagnostics = "[MasterSelfAudit] {$role} slot diagnostics expected={$desired} ready={$ready}: "
+                    . $this->formatRoleSlotDiagnostics($role, $desired);
+                if ($role === ControlMessage::ROLE_WORKER && $ready === 0) {
+                    WlsLogger::error_($slotDiagnostics);
+                } else {
+                    WlsLogger::warning_($slotDiagnostics);
+                }
             }
             try {
                 $this->reconcileRoleSlotGaps($role);
@@ -27744,6 +27750,25 @@ class ServiceOrchestrator
                 $this->startInstance($provider, $slot, $this->context);
                 continue;
             }
+            // 存活过渡态卡死：进程活着且 IPC 已连，却长期不晋升 READY。
+            // 旧逻辑只回收「进程已死」的过渡态，存活卡死槽位永远补不上，
+            // 自检每轮只刷「未完备」日志、容量长期缺 1。超过启动宽限后回收重启。
+            if ($this->isStuckTransitionalRoleSlot($instance, $role)) {
+                $this->clearStaleIpcClientIfNeeded($instance);
+                WlsLogger::warning_(
+                    '[Master自检] ' . $role . '#' . (string)$slot
+                    . ' 过渡态进程存活但长期未 READY state=' . $instance->state
+                    . ' age=' . \sprintf('%.0f', \max(0.0, self::monotonicSeconds() - $instance->getStartedMonotonic())) . 's，回收重启'
+                );
+                WlsLogger::warning_(
+                    '[MasterSelfAudit] stuck transitional slot diagnostics '
+                    . $role . '#' . (string)$slot . ': ' . $this->formatInstanceRuntimeDiagnostics($instance)
+                );
+                $this->stopInstanceWithProtocol($instance);
+                $this->registry->removeInstance($role, $slot);
+                $this->startInstance($provider, $slot, $this->context);
+                continue;
+            }
             // READY 但 IPC 已断或进程已死：占槽无效，回收并重启（如 Dispatcher 僵死）
             if ($instance->state === ServiceInstance::STATE_READY) {
                 $ipcBad = $instance->ipcClientId === null
@@ -27780,6 +27805,65 @@ class ServiceOrchestrator
         }
 
         return !$this->isInstanceServiceAlive($instance);
+    }
+
+    /**
+     * 存活过渡态卡死槽位：过渡态（STARTING/REGISTERED 等）进程活着，
+     * 但年龄远超启动宽限仍未晋升 READY（生产实证：worker 已连 IPC 并在服务，
+     * registry 却长期停留在 registered，自检计数恒缺 1 槽）。
+     * 安全闸：同角色必须已有 READY 槽位才回收。全员过渡态时不自动动手
+     * （可能是刚全量拉起、或 IPC 重连把整池打回 registered——年龄用的是
+     * spawn 时刻而非进态时刻，按年龄旁路会误杀整池），只靠日志节流防刷屏，
+     * 等至少一槽晋升 READY 后再逐个回收其余卡死槽。
+     */
+    private function isStuckTransitionalRoleSlot(ServiceInstance $instance, string $role): bool
+    {
+        if (\in_array($instance->state, [
+            ServiceInstance::STATE_READY,
+            ServiceInstance::STATE_DRAINING,
+            ServiceInstance::STATE_STOPPING,
+            ServiceInstance::STATE_STOPPED,
+            ServiceInstance::STATE_FAILED,
+        ], true)) {
+            return false;
+        }
+        if (!$this->isInstanceServiceAlive($instance)) {
+            return false;
+        }
+
+        $startedAt = $instance->getStartedMonotonic();
+        if ($startedAt <= 0.0) {
+            return false;
+        }
+
+        $ageSec = self::monotonicSeconds() - $startedAt;
+        $thresholdSec = \max($this->startupGracePeriod * 2.0, $this->getRegisterTimeoutForRole($role));
+        if ($ageSec <= $thresholdSec) {
+            return false;
+        }
+
+        return $this->countRoleSlotsReadyHealthy($role) > 0;
+    }
+
+    /**
+     * 自检缺口日志节流：相同 (desired, ready) 签名在 300s 窗口内只记一次，
+     * 签名变化（缺口扩大/缩小）或窗口过期立即放行；缺口消除时由调用方清状态。
+     */
+    private function shouldEmitMasterSelfAuditGapLog(string $role, int $desired, int $ready): bool
+    {
+        $now = self::monotonicSeconds();
+        $signature = $desired . ':' . $ready;
+        $previous = $this->masterSelfAuditGapLogState[$role] ?? null;
+        if ($previous !== null
+            && ($previous['signature'] ?? '') === $signature
+            && ($now - (float)($previous['at'] ?? 0.0)) < 300.0
+        ) {
+            return false;
+        }
+
+        $this->masterSelfAuditGapLogState[$role] = ['signature' => $signature, 'at' => $now];
+
+        return true;
     }
 
     private function getTelemetryGateway(): IpcTelemetryGateway
