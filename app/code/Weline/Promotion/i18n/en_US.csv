@@ -33,21 +33,12 @@
 预览条件选品,"Preview conditional selection"
 "mdi mdi-table-eye","mdi mdi-table-eye"
 按筛选规则预览活动命中商品,"Preview campaign hit products by filter rules"
-"Cookie 同意","Cookie 同意"
-"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
-"Cookie 政策","Cookie 政策"
-同意,同意
-稍后,稍后
-促销活动,Promotions
-浏览活动商品，进入商品详情、购物车与结账路径。本页不展示虚假折扣，只承接真实可售商品。,"Browse campaign pieces and continue into product detail, cart and checkout. This page never invents fake discounts — only real sellable products."
-打开,Explore
-收起悬浮,"Collapse floating"
-展开悬浮,"Expand floating"
 时令新章,"Seasonal new arrivals"
 新的活动正在筹备,"New activities are being prepared"
 当前没有可展示的限时活动。您仍可浏览在售商品、配饰与本季新作；活动上线后会在此处集中呈现。,"No limited-time campaigns to show right now. You can still browse products, accessories, and this season’s new pieces; campaigns will appear here when live."
 浏览全部商品,"Shop All"
 查看购物帮助,"View shopping help"
+促销活动,Promotions
 浏览活动商品,"Shop campaign pieces"
 匹配商品,"Matching products"
 活动入口,"Campaign collections"
@@ -56,6 +47,8 @@
 暂无活动商品,"No campaign products yet"
 当前视图没有可展示商品，请稍后再试或从商品列表继续购物。,"There are no products in this collection right now. Try again later or continue from the catalog."
 浏览商品,"Browse products"
+浏览活动商品，进入商品详情、购物车与结账路径。本页不展示虚假折扣，只承接真实可售商品。,"Browse campaign pieces and continue into product detail, cart and checkout. This page never invents fake discounts — only real sellable products."
+打开,Explore
 营销活动运营台,"Campaign Operations Desk"
 把优惠规则、活动商品、投放入口、客服恢复和效果复盘放到同一条后台路径里。当前不伪装完整折扣引擎，先让店长知道活动上线前要核对什么、出问题找哪里、收班交接怎么写。,"Put offer rules, campaign products, spend entries, support recovery, and performance review on one admin path. This is not a full discount engine—help store managers know what to check before launch, where to go when issues hit, and how to write shift handoffs."
 前台活动页,"Storefront campaign page"
@@ -315,6 +308,13 @@ ID,ID
 全部店铺,"All stores"
 全部渠道,"All channels"
 "活动主题 ResourceChange 缺少有效 id","Campaign theme ResourceChange missing valid id"
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+"Cookie 政策","Cookie 政策"
+同意,同意
+稍后,稍后
+收起悬浮,"Collapse floating"
+展开悬浮,"Expand floating"
 促销运营,"Promotion Operations"
 促销运营台,"Promotion Operations Console"
 复查促销运营台,"Review Promotion Operations Console"
