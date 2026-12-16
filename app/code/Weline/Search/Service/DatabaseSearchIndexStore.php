@@ -297,7 +297,16 @@ final class DatabaseSearchIndexStore implements \Weline\Search\Api\SearchIndexEv
 
     public function documentCount(int $websiteId): int
     {
-        return \count($this->documentsForWebsite($websiteId));
+        $generation = (int)$this->watermark($websiteId)[
+            SearchWatermark::schema_fields_ACTIVE_GENERATION
+        ];
+        if ($generation < 1) {
+            return 0;
+        }
+        return $this->newDocument($websiteId)
+            ->clear()
+            ->where(SearchDocument::schema_fields_GENERATION, $generation)
+            ->total();
     }
 
     public function documentsForScope(

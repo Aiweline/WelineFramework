@@ -143,12 +143,21 @@ final class StoreOfferRepository extends AbstractWebsiteShardRepository
         }
 
         $selection = array_fill_keys($offerIds, true);
-        $rows = $this->newModel($websiteId)
-            ->clear()
-            ->where(StoreOffer::schema_fields_STORE_ID, $storeId)
-            ->where(StoreOffer::schema_fields_OFFER_ID, $offerIds, 'IN')
-            ->select()
-            ->fetchArray();
+        // Chunked bounded reads: a full-site IN list can exceed the
+        // unbounded-SELECT row guard (10k) once offer counts grow large.
+        $rows = [];
+        foreach (array_chunk($offerIds, 2000) as $chunk) {
+            $part = $this->newModel($websiteId)
+                ->clear()
+                ->where(StoreOffer::schema_fields_STORE_ID, $storeId)
+                ->where(StoreOffer::schema_fields_OFFER_ID, $chunk, 'IN')
+                ->limit(count($chunk))
+                ->select()
+                ->fetchArray();
+            foreach (is_array($part) ? $part : [] as $row) {
+                $rows[] = $row;
+            }
+        }
         foreach (is_array($rows) ? $rows : [] as $row) {
             $offerId = (int)($row[StoreOffer::schema_fields_OFFER_ID] ?? 0);
             if (isset($selection[$offerId])) {
