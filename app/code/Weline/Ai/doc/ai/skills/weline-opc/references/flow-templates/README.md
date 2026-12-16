@@ -30,6 +30,7 @@
 | `project-run-through` | `project-run-through` + `site-execute` | 给项目即跑通（决策→正式执行→验收） | `formal-changes/` |
 | `product-analysis` | `product-analysis` | 产品/品类分析→决策闸门→执行 | `dispatch/*/decision_record` |
 | `sentiment-watch` | `sentiment-watch` | 舆情监控 | `sentiment/` |
+| `1688-product-import` | `1688-product-import` | 1688 找品→采集→翻译→网站导入→规格图原图→真机验收（默认流程名「1688产品导入」） | `flows/1688-product-import.yaml`、`profile/site-persona.md`、`dispatch/*/evidence_pack/` |
 
 > 模板**不重复工作流定义**，只声明「组合哪些树 + 参数 + 何时推荐 + 可覆写点」。工作流树的权威仍在 `references/workflows/*.yaml`。
 

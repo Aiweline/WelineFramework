@@ -1,0 +1,125 @@
+# 工作流树：1688 产品导入（默认流程模板工作流）
+# 对应系统模板 1688-product-import：从 1688 找品 → 采集 → 翻译 → 网站导入 → 规格图原图 → 真机验收。
+# 既有实证管线：dev/team/mro-consumables-import/（harvest.js 采集器 + 站点根导入器
+# app/design/Weline/mro/scripts/import-1688-catalog.php，幂等 SKU=A2-{item_id}）。
+id: 1688-product-import
+title: 1688 产品导入
+version: 1
+trigger:
+  - 1688产品导入
+  - 导入产品
+  - 从1688导入
+  - import product from 1688
+mode_default: formal_if_authorized
+
+# 树：根完成后按 children 顺序展开；PI_PERSONA 缺画像时条件触发，含用户确认闸门。
+tree:
+  id: PI_ROOT
+  title: 1688 产品导入战役
+  kind: workflow_root
+  children:
+    - id: PI_INTAKE
+      title: 牵头人询单：导入形式与站点凭据
+      kind: step
+      role: OPC
+      action: intake_import_form
+      notes: >
+        默认导入形式=网站导入（调用 Weline 框架网站导入）。本地/同机站点根执行导入器
+        import-1688-catalog.php 无需 token；远端站点须索取导入接口账户+token，
+        token 只记 env 名引用（如 MRO_IMPORT_TOKEN），禁止明文落流程文件/台账。
+        确认流程名（默认「1688产品导入」）与目标语言（默认 en_US）。
+      produce: [import_intake]
+      on_fail: stop
+
+    - id: PI_PERSONA
+      title: （条件）站点画像：缺失则分析成稿，用户确认后存牵头人处
+      kind: conditional_step
+      when: site_persona_missing
+      role: R0_context
+      skills: [solopreneur-context]
+      consume: [import_intake]
+      produce: [site_persona_draft]
+      notes: >
+        无画像时先分析站点（在售类目/人群/价格带/语言面/数据通道），成稿交用户确认；
+        用户确认后存项目资料库流程目录 references/flow-templates/personas/<domain>/site-persona.md（牵头人持有），
+        未确认不得进找品。已有画像直接复用并标 freshness。
+      user_confirm_required: true
+
+    - id: PI_FIND
+      title: ego 找品（按画像在 1688 寻品）
+      kind: step
+      role: R1_research
+      skills: [ego-browser]
+      consume: [import_intake, site_persona_draft]
+      produce: [candidate_products]
+      must_extract:
+        - offer_url
+        - title_zh
+        - price_band_cny
+        - sales_or_repurchase_signal
+        - has_spec_images
+      notes: 用已登录 ego 会话在 1688 搜索画像类目；候选须未在本店重复（SKU=A2-{item_id} 查重）。
+
+    - id: PI_HARVEST
+      title: 采集（harvest.js 全字段：标题/SKU/规格/规格图原图/媒体/详情）
+      kind: step
+      role: R1_research
+      skills: [ego-browser]
+      consume: [candidate_products]
+      produce: [harvest_row]
+      notes: >
+        规格图必须取原图：剥 _sum/尺寸后缀保留 -0-cib 本体（harvest.js specSrc 规范）；
+        主图/详情图落 harvest/media/{item_id}/ 供导入器转 webp。缺图整品跳过记缺口。
+
+    - id: PI_TRANSLATE
+      title: 翻译（标题专用提示 + 规格名/规格值 + 描述；CJK 零容忍）
+      kind: step
+      role: R7_content
+      consume: [harvest_row]
+      produce: [translated_row]
+      notes: >
+        en_US：品名走 copywriter 提示（≤12 词、去填充噪声）、规格键值同批翻译、描述样板清洗
+        后截断；翻译缓存 sha256(zh) 跨批复用；en 缺失或含 CJK 整品跳过记 no_translation。
+        规格名翻译须落 OptionLocalDescription(en_US)，公开 code 由框架派生（o<sha256(zh)[:10]>）。
+
+    - id: PI_IMPORT
+      title: 网站导入执行（站点根导入器，幂等）
+      kind: step
+      role: R4_product
+      consume: [translated_row]
+      produce: [import_report]
+      notes: >
+        执行器按 params.import_executor：local_cli=站点根 php scripts/import-1688-catalog.php
+        （--input/--category-map/--media-dir，SKU=A2-{item_id} 幂等复跑）；
+        remote_ssh_cli=ssh 站点根同命令（weline 身份）；remote_api=站点导入接口
+        （账户+token，env 引用）。全部走 Repository/Service 写入，禁止裸 SQL。
+      on_fail: stop
+
+    - id: PI_SPECIMAGES
+      title: 规格图原图入库与本地化（宽≥300 校验）
+      kind: step
+      role: R4_product
+      consume: [import_report, harvest_row]
+      produce: [spec_image_report]
+      notes: >
+        apply-spec-images.php 存原图 URL 入 option.swatch_image（回读 verified）；
+        localize-swatch-images.php 下原图并以 getimagesizefromstring 校验宽≥300
+        （不达标回退原 URL 计 smallBytes）；已本地化小图用 --upgrade-local 按回填表刷新。
+
+    - id: PI_VERIFY
+      title: 真机验收（PDP：译文/规格大图/画廊切换/URL 反选/价格）
+      kind: step
+      role: R2_verify
+      consume: [import_report, spec_image_report]
+      produce: [evidence_pack]
+      notes: >
+        ego 打开新品 PDP：标题与规格名为目标语言且零 CJK；点规格画廊主图切该规格图且
+        naturalWidth≥300；URL 带规格参数且重开反选命中；价格 sanity（>¥100k 脏值拦截）。
+        未过验收不得计入完成数。
+
+    - id: PI_ARCHIVE
+      title: 归档（证据包 + 台账槽位 + 轮次记录）
+      kind: step
+      role: R12_archive
+      consume: [evidence_pack]
+      produce: [run_record]

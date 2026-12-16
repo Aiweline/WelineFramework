@@ -1,0 +1,75 @@
+# 系统流程模板：1688 产品导入（默认流程）
+tpl_schema: 1
+tpl_id: 1688-product-import
+title: 1688 产品导入（寻品→采集→翻译→网站导入→规格图原图→真机验收）
+inherits: system/_base
+layer: system
+owner_org: weline
+version: 1
+
+workflows:
+  - id: 1688-product-import
+    path: references/workflows/1688-product-import.yaml
+    mode: formal_if_authorized
+    note: 牵头人询单（默认网站导入）→画像确认闸门→ego找品→采集→翻译→导入→规格图→验收→归档
+
+roles:
+  - {id: OPC, inherits_role: OPC, notes: 牵头人：询单开单/确认画像/拍板物化}
+  - {id: R0_context, inherits_role: R0_context, notes: 站点画像分析成稿}
+  - {id: R1_research, inherits_role: R1_research, notes: ego 找品 + harvest 采集}
+  - {id: R7_content, inherits_role: R7_content, notes: 文本与规格名翻译}
+  - {id: R4_product, inherits_role: R4_product, notes: 网站导入执行 + 规格图入库}
+  - {id: R2_verify, inherits_role: R2_verify, notes: PDP 真机验收核数}
+  - {id: R12_archive, inherits_role: R12_archive, notes: 证据包归档}
+
+params:
+  flow_name: {type: string, default: "1688产品导入", note: 默认流程名（开单时可改）}
+  import_mode: {type: enum, values: [website], default: website, note: 默认网站导入（Weline 框架网站导入），询单时确认}
+  import_executor: {type: enum, values: [local_cli, remote_ssh_cli, remote_api], default: local_cli, note: 本地/同机=站点根导入器 CLI；远端须账户+token}
+  site_domain: {type: string, default: "", note: 目标站点域名（物化时填）}
+  site_api_account: {type: string, default: "", note: 远端导入接口账户（local_cli 不需要）}
+  site_api_token_env: {type: string, default: "MRO_IMPORT_TOKEN", note: token 只存 env 名引用，禁止明文落文件}
+  target_locale: {type: enum, values: [en_US], default: en_US}
+  spec_image_min_width: {type: int, default: 300, min: 60, note: 规格图原图宽下限（px），本地化以此校验}
+  persona_confirm_required: {type: bool, default: true, note: 画像缺失时必须用户确认后存牵头人处}
+  mode: {type: enum, values: [simulate, formal], default: simulate}
+
+vars:
+  domain: "{domain}"
+  opc_root: "{local_path}/opc"
+  persona_path: "app/code/Weline/Ai/doc/ai/skills/weline-opc/references/flow-templates/personas/{domain}/site-persona.md"
+
+produces:
+  - {path: "~/.weline-ops/sites/{domain}/flows/1688-product-import.yaml", kind: file, required: true}
+  - {path: "app/code/Weline/Ai/doc/ai/skills/weline-opc/references/flow-templates/personas/{domain}/site-persona.md", kind: file, required: false}
+  - {path: "{opc_root}/dispatch/{run_id}/evidence_pack/", kind: dir, required: true}
+
+applies_when:
+  business_type: [dtc-ecommerce, b2b-manufacturer]
+  money_model: [seo-content-ecommerce, dtc]
+  has_authorization: []
+  requires_data: []
+  intent: [1688产品导入, 1688导入, 导入产品, 从1688导入, import product from 1688, 产品导入]
+
+override_points:
+  - param: import_executor
+  - param: site_domain
+  - param: site_api_account
+  - param: site_api_token_env
+  - param: target_locale
+  - param: spec_image_min_width
+  - param: persona_confirm_required
+  - param: mode
+  - add_step: {title: 组织选品评审, role: R_decision, after: "PI_FIND"}
+
+requires_gaps:
+  - {id: site_persona, when: persona_missing, action: "PI_PERSONA 分析成稿 → 用户确认 → 存项目资料库流程目录 references/flow-templates/personas/<domain>/site-persona.md"}
+  - {id: site_import_credentials, when: import_executor!=local_cli, action: "向站点索取导入接口账户+token（env 引用）"}
+  - {id: translate_endpoint, when: batch_translation, action: "本地翻译端点 MRO_TRANSLATE_URL 可达（单品可用智能体亲译兜底并回填缓存）"}
+
+governance:
+  evidence_policy: references/_shared/evidence-labels.md
+  no_fabricated_data: true
+  external_actions_require_approval: true
+  spec_images_original_only: true
+  translations_cjk_zero_tolerance: true
