@@ -64,7 +64,7 @@ $copy = [
         <h2 data-cart-page-empty-title><?= $escape($copy['emptyTitle']) ?></h2>
         <p class="weline-cart-shell__empty-lead" data-cart-empty-lead data-cart-page-empty-lead><?= $escape($copy['emptyMessage']) ?></p>
         <div class="weline-cart-shell__empty-actions">
-            <a class="weline-cart-shell__continue" href="@url{'products'}"><lang>浏览商品</lang></a>
+            <a class="w-button weline-cart-shell__continue" data-tone="neutral" data-variant="outline" href="@url{'products'}"><lang>浏览商品</lang></a>
             <div class="weline-cart-shell__siblings" data-cart-siblings hidden></div>
         </div>
     </div>
@@ -125,7 +125,7 @@ $copy = [
                  weline-code="cart.cart.money_summary">
                 <?= (string) ($this->getData('money_summary_html') ?? '') ?>
             </div>
-            <a class="weline-cart-shell__checkout" data-cart-checkout href="@url{'checkout'}"><lang>去结算</lang></a>
+            <a class="w-button weline-cart-shell__checkout" data-tone="primary" data-size="lg" data-cart-checkout href="@url{'checkout'}"><lang>去结算</lang></a>
             <w:slot id="cart-summary-help-pay"
                     name="@lang('购物车帮我付')"
                     accept="cart-summary-help-pay,help-pay,helppay"
@@ -134,7 +134,8 @@ $copy = [
                     class="weline-cart-shell__help-pay-slot"
                     weline-code="cart.cart.help_pay_slot">
             </w:slot>
-            <a class="weline-cart-shell__continue weline-cart-shell__summary-continue"
+            <a class="w-button weline-cart-shell__continue weline-cart-shell__summary-continue"
+               data-tone="neutral" data-variant="outline"
                href="@url{'products'}"><lang>继续购物</lang></a>
         </aside>
     </div>
