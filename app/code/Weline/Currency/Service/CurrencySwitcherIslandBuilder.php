@@ -20,6 +20,7 @@ use Weline\Framework\Phrase\Parser;
 use Weline\Framework\Runtime\ProcessSharedInterface;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\I18n\Helper\SwitcherInstanceId;
+use Weline\Websites\Data\WebsiteData;
 
 /**
  * Precomputed currency-switcher options island (HotCache) + request stamp.
@@ -239,7 +240,48 @@ final class CurrencySwitcherIslandBuilder implements ProcessSharedInterface
         }
         \sort($parts, \SORT_STRING);
 
-        return \substr(\sha1($locale . "\n" . \implode("\n", $parts)), 0, 16);
+        // 网站关联集合是 bag 内容的过滤维度：关联变化必须让指纹失效，
+        // 否则 HotCache 会继续吐旧的全站货币列表。
+        $websiteKey = '';
+        $allowlist = $this->websiteCurrencyAllowlist();
+        if ($allowlist !== null) {
+            $websiteKey = 'w:' . \implode(',', \array_keys($allowlist));
+        }
+
+        return \substr(\sha1($locale . "\n" . \implode("\n", $parts) . "\n" . $websiteKey), 0, 16);
+    }
+
+    /**
+     * 网站关联的启用货币码集合（大写 => true）。
+     *
+     * 返回 null 表示「不过滤」：websiteId 解析不到、关联查询为空或异常时，
+     * 调用方回退全站启用货币（保持旧行为，不让选择器变空）。
+     *
+     * @return array<string, true>|null
+     */
+    private function websiteCurrencyAllowlist(): ?array
+    {
+        try {
+            $websiteId = WebsiteData::getWebsiteId();
+            if ($websiteId === null || (int)$websiteId <= 0) {
+                return null;
+            }
+            $codes = WebsiteData::currencyCodesForWebsite((int)$websiteId);
+            if (!\is_array($codes) || $codes === []) {
+                return null;
+            }
+            $map = [];
+            foreach ($codes as $code) {
+                $code = \strtoupper(\trim((string)$code));
+                if ($code !== '') {
+                    $map[$code] = true;
+                }
+            }
+
+            return $map === [] ? null : $map;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -269,6 +311,20 @@ final class CurrencySwitcherIslandBuilder implements ProcessSharedInterface
             }
         } catch (\Throwable) {
             $rows = [];
+        }
+
+        // 前端选择器只广告「网站关联」的启用货币：website 关联集合非空时
+        // 收窄到该集合；解析不到 website 或关联为空时回退全站启用货币（旧行为）。
+        $allowlist = $this->websiteCurrencyAllowlist();
+        if ($allowlist !== null) {
+            $rows = \array_values(\array_filter(
+                $rows,
+                static function (array $row) use ($allowlist): bool {
+                    $code = \strtoupper(\trim((string)($row['code'] ?? '')));
+
+                    return $code !== '' && isset($allowlist[$code]);
+                },
+            ));
         }
 
         if ($rows === []) {

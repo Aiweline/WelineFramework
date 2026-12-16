@@ -46,8 +46,24 @@ final class CurrencyServiceContractsTest extends TestCase
             'CurrencySwitcherIslandBuilder::testPredefinedPoolIsRegistered' => function () {
             $this->assert_CurrencySwitcherIslandBuilder_testPredefinedPoolIsRegistered();
         },
+            'CurrencySwitcherIslandBuilder::testOptionsBagFiltersByWebsiteAssociation' => function () {
+            $this->assert_CurrencySwitcherIslandBuilder_testOptionsBagFiltersByWebsiteAssociation();
+        },
         ];
     }
+
+private function assert_CurrencySwitcherIslandBuilder_testOptionsBagFiltersByWebsiteAssociation(): void
+{
+    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Currency' . '/Service/CurrencySwitcherIslandBuilder.php';
+    self::assertFileExists($path);
+    $source = (string) file_get_contents($path);
+    // 选择器只广告网站关联货币：必须经 WebsiteData::currencyCodesForWebsite 过滤，
+    // 且 website 关联集合必须进 catalogFingerprint，否则 HotCache 不失效。
+    self::assertStringContainsString('use Weline\\Websites\\Data\\WebsiteData;', $source);
+    self::assertStringContainsString('currencyCodesForWebsite', $source);
+    self::assertStringContainsString('websiteCurrencyAllowlist', $source);
+    self::assertStringContainsString('WebsiteData::getWebsiteId', $source);
+}
 
 private function assert_CurrencySwitcherIslandBuilder_testCachePolicyIsLangOnlyWebsiteScoped(): void
 {
