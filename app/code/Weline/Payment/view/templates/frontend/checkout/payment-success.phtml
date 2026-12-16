@@ -17,7 +17,7 @@ $escape = static fn(mixed $value): string => htmlspecialchars((string) $value, E
 $pixelValue = $transaction ? (string) $transaction->getData('amount') : '';
 $pixelCurrency = $transaction ? (string) $transaction->getData('currency') : '';
 ?>
-<main class="amz-order-confirm amz-order-confirm--success weline-pixel::payment_success"
+<main class="w-order-confirm amz-order-confirm w-order-confirm--success amz-order-confirm--success weline-pixel::payment_success"
       weline-code="payment.checkout_success_l1"
       data-testid="payment-success"
       data-weline-load="cart,paymentLifecycle,paymentPixel"
@@ -28,20 +28,20 @@ $pixelCurrency = $transaction ? (string) $transaction->getData('currency') : '';
     data-transaction-id="<?= $escape($transactionNo) ?>"
     data-pixel-value="<?= $escape($pixelValue) ?>"
     data-pixel-currency="<?= $escape($pixelCurrency) ?>">
-    <header class="amz-order-confirm__banner">
-        <div class="amz-order-confirm__banner-inner">
-            <span class="amz-order-confirm__check" aria-hidden="true">✓</span>
-            <div class="amz-order-confirm__banner-copy">
+    <header class="w-order-confirm__banner amz-order-confirm__banner">
+        <div class="w-order-confirm__banner-inner amz-order-confirm__banner-inner">
+            <span class="w-order-confirm__check amz-order-confirm__check" aria-hidden="true">✓</span>
+            <div class="w-order-confirm__banner-copy amz-order-confirm__banner-copy">
                 <h1><lang>支付成功</lang></h1>
                 <p><lang>您的支付已完成。</lang></p>
                 <?php if ($transactionNo !== ''): ?>
-                    <p class="amz-order-confirm__order-no">
+                    <p class="w-order-confirm__order-no amz-order-confirm__order-no">
                         <lang>交易号</lang>：
                         <strong><?= $escape($transactionNo) ?></strong>
                     </p>
                 <?php endif; ?>
                 <?php if ($orderV2DisplayNumber !== ''): ?>
-                    <p class="amz-order-confirm__order-no">
+                    <p class="w-order-confirm__order-no amz-order-confirm__order-no">
                         <lang>订单号</lang>：
                         <strong><?= $escape($orderV2DisplayNumber) ?></strong>
                     </p>
@@ -49,18 +49,18 @@ $pixelCurrency = $transaction ? (string) $transaction->getData('currency') : '';
             </div>
         </div>
     </header>
-    <section class="amz-order-confirm__panel" weline-code="payment.checkout_success_l1.panel">
-        <div class="amz-order-confirm__meta-grid">
-            <div class="amz-order-confirm__meta-block">
+    <section class="w-order-confirm__panel amz-order-confirm__panel" weline-code="payment.checkout_success_l1.panel">
+        <div class="w-order-confirm__meta-grid amz-order-confirm__meta-grid">
+            <div class="w-order-confirm__meta-block amz-order-confirm__meta-block">
                 <h2><lang>支付信息</lang></h2>
                 <?php if ($paymentMethodLabel !== ''): ?>
-                    <p><span class="amz-order-confirm__meta-label"><lang>支付方式</lang></span> <?= $escape($paymentMethodLabel) ?></p>
+                    <p><span class="w-order-confirm__meta-label amz-order-confirm__meta-label"><lang>支付方式</lang></span> <?= $escape($paymentMethodLabel) ?></p>
                 <?php endif; ?>
                 <?php if ($transactionAmountLabel !== ''): ?>
-                    <p><span class="amz-order-confirm__meta-label"><lang>支付金额</lang></span> <?= $escape($transactionAmountLabel) ?></p>
+                    <p><span class="w-order-confirm__meta-label amz-order-confirm__meta-label"><lang>支付金额</lang></span> <?= $escape($transactionAmountLabel) ?></p>
                 <?php endif; ?>
                 <?php if ($paymentPaidAtLabel !== ''): ?>
-                    <p><span class="amz-order-confirm__meta-label"><lang>支付时间</lang></span> <?= $escape($paymentPaidAtLabel) ?></p>
+                    <p><span class="w-order-confirm__meta-label amz-order-confirm__meta-label"><lang>支付时间</lang></span> <?= $escape($paymentPaidAtLabel) ?></p>
                 <?php endif; ?>
             </div>
         </div>
