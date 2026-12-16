@@ -72,18 +72,21 @@ $out['accounts'] = array_map(static fn($r) => [
     'is_system' => (int)($r[MailAccount::schema_fields_IS_SYSTEM] ?? 0),
 ], $accounts);
 
-$websiteId = (int)(getenv('ACQ_WEBSITE_ID') ?: 0);
-if ($websiteId <= 0) {
+$websiteId = getenv('ACQ_WEBSITE_ID') !== false && getenv('ACQ_WEBSITE_ID') !== '' ? (int)getenv('ACQ_WEBSITE_ID') : -1;
+if ($websiteId < 0) {
     foreach ($websiteDomains as $wd) {
-        foreach ($mailDomains as $md) {
-            if (strcasecmp((string)($wd[WebsiteDomain::schema_fields_DOMAIN] ?? ''), (string)($md[MailDomain::schema_fields_DOMAIN_NAME] ?? '')) === 0) {
-                $websiteId = (int)($wd[WebsiteDomain::schema_fields_WEBSITE_ID] ?? 0);
-                break 2;
+        $cand = strtolower(trim((string)($wd[WebsiteDomain::schema_fields_DOMAIN] ?? ''), ' .'));
+        foreach (array_values(array_unique([$cand, preg_replace('/^www\./', '', $cand)])) as $candidate) {
+            foreach ($mailDomains as $md) {
+                if (strcasecmp((string)($md[MailDomain::schema_fields_DOMAIN_NAME] ?? ''), $candidate) === 0) {
+                    $websiteId = (int)($wd[WebsiteDomain::schema_fields_WEBSITE_ID] ?? 0);
+                    break 3;
+                }
             }
         }
     }
 }
-if ($websiteId <= 0) {
+if ($websiteId < 0) {
     $fail('discover', '未找到网站主域名与邮局域名匹配的网站，请显式传 ACQ_WEBSITE_ID');
 }
 $out['website_id'] = $websiteId;
