@@ -302,6 +302,23 @@ class ThemeResourceCatalog
                 continue;
             }
 
+            // Skip dotfiles/dot-segments (macOS AppleDouble ._* companions, editor
+            // backups): they surface as illegal layout options (._default) and
+            // abort every solidify bake touching the catalog. Prod incident
+            // 2026-12-16: 36 such files under the hanfu theme layouts stalled
+            // generation publishing (theme_editor_context_layout_option_invalid).
+            $relativeSegments = explode('/', trim(str_replace($root, '', $file->getPathname()), '/'));
+            $isDotSegment = false;
+            foreach ($relativeSegments as $segment) {
+                if (str_starts_with($segment, '.')) {
+                    $isDotSegment = true;
+                    break;
+                }
+            }
+            if ($isDotSegment) {
+                continue;
+            }
+
             if ($extension === 'css' && strpos($file->getBasename('.css'), '_') !== 0) {
                 continue;
             }
