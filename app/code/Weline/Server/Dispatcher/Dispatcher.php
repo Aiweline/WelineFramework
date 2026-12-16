@@ -1099,6 +1099,13 @@ class Dispatcher
                 return;
             }
 
+            // Direct suspend is exempt from the Worker request-Fiber
+            // cancellation invariant: this runs in the Dispatcher process's
+            // deferred worker-pool Fiber (resumed by DispatchLoop via
+            // $this->deferredWorkerPoolFiber->resume()), not in a WLS request
+            // Fiber. wlsUnwindRequestFiberForCancellation() only exists in
+            // worker.php / worker_ssl.php, so no RequestExitException can be
+            // thrown into this Fiber and no cancellation mark is ever set.
             \Fiber::suspend();
         };
     }

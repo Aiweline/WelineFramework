@@ -138,6 +138,12 @@ class SharedStateClient
                         ? $connection->readUntil($casDeadline)
                         : $connection->read();
                 } catch (\Throwable $error) {
+                    // RequestExitException is Worker control flow (exit()/die()
+                    // in WLS), not an unconfirmed write: wrapping it would keep
+                    // the request Fiber running and defeat cancellation.
+                    if ($error instanceof \Weline\Framework\Runtime\RequestExitException) {
+                        throw $error;
+                    }
                     if ($casDeadline !== null) {
                         throw new AtomicWriteOutcomeUnknownException('Atomic write response was not confirmed.', 0, $error);
                     }
@@ -257,6 +263,9 @@ class SharedStateClient
             $result = $callback($conn);
             $dispose = \is_array($result) ? 'release' : 'invalidate';
         } catch (\Throwable $throwable) {
+            if ($throwable instanceof \Weline\Framework\Runtime\RequestExitException) {
+                throw $throwable;
+            }
             $failure = $throwable;
             $result = null;
         } finally {

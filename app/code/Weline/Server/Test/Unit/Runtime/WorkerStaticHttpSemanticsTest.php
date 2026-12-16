@@ -207,6 +207,48 @@ final class WorkerStaticHttpSemanticsTest extends TestCase
         }
     }
 
+    public function testClosedConnectionCancelReceivesSharedFiberBoundaryResults(): void
+    {
+        $namespace = __NAMESPACE__ . '\\ReadReplayCancel';
+        if (!\function_exists($namespace . '\\wlsHttpReadStep')) {
+            $source = (string)\file_get_contents(BP . 'app/code/Weline/Server/bin/worker.php');
+            $start = \strpos($source, 'function wlsHttpReadStep(');
+            $end = \strpos($source, 'function wlsDispatchRequestFiberStep(', $start);
+            self::assertNotFalse($start);
+            self::assertNotFalse($end);
+            // 与生产同签名的取消助手：$fiberResults 必须是 array，
+            // null 会抛 TypeError 并让请求 Fiber 永远停在 retire_pending。
+            $cancelStub = 'function wlsCancelActiveFiberForHttpConnection('
+                . 'array &$activeFibers, int $connectionId, '
+                . '\\Weline\\Server\\Scheduler\\FiberScheduler $fiberScheduler, '
+                . 'int &$activeRequests, array &$fiberResults): bool { '
+                . '$GLOBALS[\'wlsCancelStubSeen\'] = $fiberResults; return false; } ';
+            eval('namespace ' . $namespace . '; ' . $cancelStub
+                . \substr($source, $start, $end - $start));
+        }
+        [$server, $client] = \stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        \stream_set_blocking($server, false);
+        try {
+            $id = (int)$server;
+            $active = $longLived = $buffers = $activity = $logged = $writes = $writable = $close = $peers = $trusted = $sent = [];
+            // 连接已不在注册表中：读阶段必须走取消分支。
+            $connections = [];
+            $count = $requests = 0;
+            $fiberResults = [$id => ['boundary' => true]];
+            $GLOBALS['wlsCancelStubSeen'] = null;
+            $scheduler = new \Weline\Server\Scheduler\FiberScheduler();
+            $result = ($namespace . '\\wlsHttpReadStep')($server, $id, false, $scheduler, $active, $longLived,
+                $connections, $buffers, $activity, $logged, $count, $requests, $writes, $writable, $close,
+                $peers, $trusted, 8192, 1024, 9216, 'pure', '', $sent, 0, $fiberResults);
+            self::assertTrue($result['closed']);
+            self::assertFalse($result['request_ready']);
+            self::assertSame([$id => ['boundary' => true]], $GLOBALS['wlsCancelStubSeen']);
+        } finally {
+            \fclose($server);
+            \fclose($client);
+        }
+    }
+
     private function owners(): array
     {
         return [__NAMESPACE__ . '\\StaticReplay\\worker\\handleStaticFile', __NAMESPACE__ . '\\StaticReplay\\worker_ssl\\handleStaticFile'];

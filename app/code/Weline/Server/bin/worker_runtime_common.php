@@ -1023,6 +1023,7 @@ function wlsUnwindRequestFiberForCancellation(
     string $reason = 'request_cancelled',
 ): bool {
     if ($fiber->isTerminated()) {
+        \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberCancelling($fiber);
         \Weline\Server\Service\WorkerResponseMemoryGuard::clearIncompleteRequestFiberCancelStreak();
         return true;
     }
@@ -1038,11 +1039,21 @@ function wlsUnwindRequestFiberForCancellation(
         if ($fiber->isTerminated()) {
             break;
         }
+        if (\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber)) {
+            break;
+        }
         if (!$fiber->isSuspended()) {
             \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
                 'request_fiber_cancel_not_suspended'
             );
             return false;
+        }
+        // Cleanup frames that swallow \Throwable park again; while marked,
+        // their next cooperative wait re-throws instead of parking so a finite
+        // finally chain can finish inside this throw's budget.
+        \Weline\Framework\Runtime\SchedulerSystem::markFiberCancelling($fiber);
+        if (!\Weline\Framework\Runtime\SchedulerSystem::beginCancellationThrow($fiber)) {
+            break;
         }
         try {
             if ($fiberContext !== null && \method_exists($fiberContext, 'restoreForFiber')) {
@@ -1063,8 +1074,26 @@ function wlsUnwindRequestFiberForCancellation(
     }
 
     if ($fiber->isTerminated()) {
+        \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberCancelling($fiber);
         \Weline\Server\Service\WorkerResponseMemoryGuard::clearIncompleteRequestFiberCancelStreak();
         return true;
+    }
+
+    if (\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber)) {
+        // The shared wait/throw budget is exhausted: an adversarial catch-all
+        // loop kept re-suspending. The Fiber is parked without a waker and is
+        // retained (never force-closed, so its finally chain is not run at an
+        // arbitrary point). Quarantine now and let the drain/hard deadline
+        // retire the Worker instead of looping on this Fiber.
+        \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
+            'request_fiber_cancel_exhausted'
+        );
+        \Weline\Server\Log\WlsLogger::error_(
+            'Request Fiber cancellation budget exhausted ('
+            . $reason . '); Worker quarantine requested'
+        );
+
+        return false;
     }
 
     $streak = \Weline\Server\Service\WorkerResponseMemoryGuard::noteIncompleteRequestFiberCancel();
@@ -1218,6 +1247,11 @@ function wlsDrainPendingFiberRetirements(int $maxPerTick = 8): int
         $fiber = $entry['fiber'] ?? null;
         if (!$fiber instanceof \Fiber) {
             unset($pending[$key]);
+            continue;
+        }
+        if (\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber)) {
+            // Parked without a waker and quarantined: throwing into it again
+            // would resume the adversarial loop. The Worker drain reclaims it.
             continue;
         }
 

@@ -5376,6 +5376,7 @@ function wlsHttpReadStep(
     string $proxyAuthenticationSecret,
     array &$http1ContinueSent,
     int $workerListenPort = 0,
+    array &$fiberResults = [],
 ): array {
     if (!\is_resource($conn) || !isset($connections[$connId]) || $connections[$connId] !== $conn) {
         unset(

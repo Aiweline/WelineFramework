@@ -143,6 +143,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
                 fn() => $this->memoryFacade()->getCache($this->identity, $key)
             );
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             $this->recordMiss();
             return null;
@@ -173,6 +174,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
                 fn() => $this->memoryFacade()->setCache($this->identity, $key, $value, $ttl)
             );
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             return false;
         }
@@ -218,6 +220,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
                     return $result;
                 }
             } catch (\Throwable $throwable) {
+                $this->rethrowRequestExit($throwable);
                 $this->markRemoteUnavailable($throwable);
             }
         }
@@ -257,6 +260,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             }
             $result = $this->remoteCall(fn(): bool => $facade->setCacheMultiple($this->identity, $values, $ttl));
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             return false;
         }
@@ -296,6 +300,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
                 fn(): bool => $facade->deleteCacheMultiple($this->identity, $uniqueKeys)
             );
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             return true;
         }
@@ -315,6 +320,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             );
             return $result;
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             return true;
         }
@@ -342,6 +348,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             }
             return $result;
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             $this->bumpRemoteEpoch();
             return false;
@@ -369,6 +376,10 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             );
             $this->setCompareAndSetReplyConfirmed(true);
         } catch (AtomicWriteOutcomeUnknownException $error) {
+            // A cancellation wrapped into an outcome-unknown error is still
+            // Worker control flow: handing back the wrapper lets callers retry
+            // the cache op and re-suspend the Fiber.
+            $this->rethrowRequestExit($error);
             $this->logRemoteFailureStage('write_outcome_unknown', $error);
             \Weline\Framework\Runtime\TraceGate::recordSpan('wls.cache.cas.failure', 0, 'wls', meta: [
                 'command' => 'cache_cas', 'failed_stage' => 'write_outcome_unknown', 'exception_class' => $error::class,
@@ -376,6 +387,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             $this->markRemoteUnavailable($error);
             throw $error;
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->logRemoteFailureStage('transport_exception', $throwable);
             \Weline\Framework\Runtime\TraceGate::recordSpan('wls.cache.cas.failure', 0, 'wls', meta: [
                 'command' => 'cache_cas', 'failed_stage' => 'transport_exception', 'exception_class' => $throwable::class,
@@ -498,6 +510,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             );
             return $result;
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             return false;
         }
@@ -837,6 +850,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
                 fn() => $this->memoryFacade()->get(self::EPOCH_NAMESPACE, $this->identity)
             ) ?? 0);
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             return;
         }
@@ -861,6 +875,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             );
             $this->localEpoch = $next !== null ? \max(1, (int)$next) : ($this->localEpoch + 1);
         } catch (\Throwable $throwable) {
+            $this->rethrowRequestExit($throwable);
             $this->markRemoteUnavailable($throwable);
             $this->localEpoch++;
         }
@@ -962,6 +977,20 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
             } catch (\Throwable) {
                 // Diagnostics must not replace the original cache failure.
             }
+        }
+    }
+
+    /**
+     * RequestExitException is Worker control flow (exit()/die() in WLS), never
+     * a cache transport failure. A broad catch must hand it back so the
+     * request Fiber can unwind; converting it into a miss keeps the Fiber
+     * alive and makes the Worker quarantine itself later.
+     */
+    private function rethrowRequestExit(\Throwable $throwable): void
+    {
+        $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($throwable);
+        if ($requestExit !== null) {
+            throw $requestExit;
         }
     }
 

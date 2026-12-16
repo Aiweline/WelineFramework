@@ -140,6 +140,46 @@ final class WorkerRequestFiberCancellationTest extends TestCase
         );
     }
 
+    public function testCancellationBudgetOutlastsCleanupThatSwallowsMoreThanTheThrowLimit(): void
+    {
+        $cleanupWaits = 40; // More than the 16 external throws of one retirement.
+        $swallowed = 0;
+        $fiber = new \Fiber(static function () use ($cleanupWaits, &$swallowed): void {
+            Context::enter(new Context(['meta' => ['id' => 'request']]));
+            try {
+                for ($remaining = $cleanupWaits; $remaining > 0; $remaining--) {
+                    try {
+                        \Weline\Framework\Runtime\SchedulerSystem::yield();
+                    } catch (RequestExitException) {
+                        ++$swallowed;
+                    }
+                }
+            } finally {
+                RequestContext::cleanup();
+                Context::leave();
+            }
+        });
+
+        \Weline\Framework\Runtime\SchedulerSystem::enableScheduler();
+        \Weline\Framework\Runtime\SchedulerSystem::setWaitDispatcher(static function (): void {
+        });
+        try {
+            self::assertNull($fiber->start());
+            self::assertTrue($fiber->isSuspended());
+            $snapshot = WlsFiberContext::captureForFiber($fiber);
+
+            self::assertTrue(
+                wlsUnwindRequestFiberForCancellation($fiber, $snapshot, 'unit_test_cancel_budget')
+            );
+            self::assertTrue($fiber->isTerminated());
+            self::assertSame($cleanupWaits, $swallowed);
+            self::assertFalse(\Weline\Framework\Runtime\SchedulerSystem::isFiberCancelling($fiber));
+        } finally {
+            \Weline\Framework\Runtime\SchedulerSystem::disableScheduler();
+            \Weline\Framework\Runtime\SchedulerSystem::setWaitDispatcher(null);
+        }
+    }
+
     public function testStubbornIncompleteCancelDefersQuarantineUntilStreakThreshold(): void
     {
         $threshold = WorkerResponseMemoryGuard::INCOMPLETE_REQUEST_FIBER_CANCEL_QUARANTINE_STREAK;
@@ -227,6 +267,68 @@ final class WorkerRequestFiberCancellationTest extends TestCase
         self::assertNull($fiber->start());
         self::assertTrue($fiber->isTerminated());
         self::assertSame(0, $fiber->getReturn());
+    }
+
+    public function testAdversarialCatchAllLoopIsHardStoppedAndQuarantinedWithoutForceClose(): void
+    {
+        $caught = 0;
+        $dispatched = 0;
+        $fiber = new \Fiber(static function () use (&$caught): void {
+            Context::enter(new Context(['meta' => ['id' => 'request']]));
+            try {
+                while (true) {
+                    try {
+                        \Weline\Framework\Runtime\SchedulerSystem::yield();
+                    } catch (RequestExitException) {
+                        ++$caught;
+                    }
+                }
+            } finally {
+                RequestContext::cleanup();
+                Context::leave();
+            }
+        });
+
+        \Weline\Framework\Runtime\SchedulerSystem::enableScheduler();
+        \Weline\Framework\Runtime\SchedulerSystem::setWaitDispatcher(
+            static function () use (&$dispatched): void {
+                ++$dispatched;
+            }
+        );
+        try {
+            self::assertNull($fiber->start());
+            self::assertSame(1, $dispatched, 'Only the initial park registers a waker.');
+            $snapshot = WlsFiberContext::captureForFiber($fiber);
+
+            self::assertFalse(wlsRetireRequestFiber($fiber, $snapshot, 'unit_test_adversarial'));
+            self::assertFalse($fiber->isTerminated());
+            self::assertTrue(\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber));
+            self::assertSame(
+                'request_fiber_cancel_exhausted',
+                WorkerResponseMemoryGuard::consumeDrainAfterResponseReason(),
+            );
+            self::assertLessThanOrEqual(
+                \Weline\Framework\Runtime\SchedulerSystem::CANCELLATION_WAIT_BUDGET + 2,
+                $caught,
+                'The catch-all loop is bounded by the cancellation wait budget.',
+            );
+            self::assertSame(1, $dispatched, 'A hard-stopped wait must not register another waker.');
+            self::assertTrue(wlsIsFiberRetiring($fiber));
+
+            $caughtBeforeDrain = $caught;
+            self::assertSame(0, wlsDrainPendingFiberRetirements());
+            self::assertSame(
+                $caughtBeforeDrain,
+                $caught,
+                'A hard-stopped Fiber must never be thrown into again.',
+            );
+            self::assertNull(WorkerResponseMemoryGuard::consumeDrainAfterResponseReason());
+        } finally {
+            \Weline\Framework\Runtime\SchedulerSystem::disableScheduler();
+            \Weline\Framework\Runtime\SchedulerSystem::setWaitDispatcher(null);
+            \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberCancelling($fiber);
+            wlsClearPendingFiberRetirements();
+        }
     }
 
     private function createStubbornCancelFiber(): \Fiber
