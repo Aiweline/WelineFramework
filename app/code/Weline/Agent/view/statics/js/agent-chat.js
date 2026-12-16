@@ -7675,7 +7675,10 @@
         }));
         stream.addEventListener('failed', onPayload(function (p) {
             self.flushAssistantStream();
-            const errText = String((p && (p.error || p.message)) || 'generation failed');
+            // BUG：任务终态 failed 帧载荷是 {status,result,error_code,reason}（ResumableTaskRunnerStore
+            // persistTerminalResult），p.error/p.message 恒空串——恒落成 'generation failed' 裸 fallback。
+            // 参照 ai-chat.js taskFailureMessage 口径：reason 在前、error_code 兜底补齐。
+            const errText = String((p && (p.reason || p.error || p.message)) || (p && p.error_code ? '(' + p.error_code + ')' : '') || 'generation failed');
             // OPS「继续」对齐：工具轮数上限不是普通错误——友好提示 + 一键续跑
             // （后端已把 finish=max_steps 写进最后一条助手消息，刷新后仍可从操作条续跑）
             if (!self._turnVisible()) { finished = true; self.finishTurn({}); return; }
