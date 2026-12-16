@@ -262,7 +262,7 @@ private function assert_CustomerServiceUnreadBreath_testUnreadBadgeTogglesBreath
     $this->assertStringContainsString('getUnreadDebugState', $js);
     $css = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/CustomerService' . '/view/statics/css/customer-service.css');
     $this->assertStringContainsString('weline-social-quick-bar', $css);
-    $this->assertStringContainsString('2147483001', $css);
+    $this->assertStringContainsString('1033', $css);
     $this->assertStringContainsString('.customer-service-widget.has-unread', $css);
     $this->assertStringContainsString('.cs-badge.is-visible', $css);
     $this->assertStringContainsString('勿把 transform 放进 transition', $css);
@@ -293,7 +293,7 @@ private function assert_CustomerServiceUnreadBreath_testUnreadWidgetStacksAboveS
 {
     $css = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/CustomerService' . '/view/statics/css/customer-service.css');
     $this->assertStringContainsString(':has(.cs-chat-button.has-unread)', $css);
-    $this->assertStringContainsString('2147483001', $css);
+    $this->assertStringContainsString('1033', $css);
 }
 
 private function assert_CustomerServiceUnreadBreath_testWidgetLoadsOnlyAfterWindowLoadPlusThreeSeconds(): void

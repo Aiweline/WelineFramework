@@ -60,11 +60,12 @@
         );
     }
 
-    /* 未读或会话打开时盖过社交登录条（其 z-index 为 2147483000） */
+    /* 未读或会话打开时盖过社交登录条（1030）与音乐头像（1032），
+     * 但低于模态抽屉（迷你购物车 1090，2026-12-15 层级裁决） */
     .customer-service-widget.has-unread,
     .customer-service-widget:has(.cs-chat-button.has-unread),
     .customer-service-widget.is-open {
-        z-index: 2147483001;
+        z-index: 1033;
     }
 
     .customer-service-widget.customer-service-widget--mini-cart-open {
@@ -416,6 +417,10 @@
         max-width: 100%;
         margin: 0;
         padding: 0;
+        /* 它是 <button>，会吃到全局 button min-height（实测 40px）把 header 撑成一大块空 navy；
+           身份 chip 只需贴着 xs 字号，显式归零让它回到内容高。 */
+        min-height: 0;
+        height: auto;
         border: 0;
         background: transparent;
         color: var(--cs-text-muted, var(--weline-chrome-body-text-secondary));
@@ -1117,7 +1122,7 @@
     }
 
     .cs-chat-header.w-panel-header {
-        padding: var(--weline-space-4) var(--weline-space-5);
+        padding: var(--weline-space-3) var(--weline-space-4);
         background: var(--cs-header-bg, var(--weline-chrome-bg-dark));
         color: var(--cs-header-text, var(--weline-chrome-text-light));
     }
@@ -1365,7 +1370,8 @@
 .customer-service-widget .cs-chat-header.w-panel-header {
     background: var(--cs-header-bg, var(--weline-chrome-bg-dark));
     color: var(--cs-header-text, var(--weline-chrome-text-light));
-    border-bottom-color: color-mix(in srgb, var(--cs-header-text, var(--weline-chrome-text-light)) 14%, transparent);
+    /* 主题色收边：--cs-accent 解析为站点 primary（mro=#ea580c 橙），各主题自动跟随 */
+    border-bottom: 2px solid var(--cs-accent, var(--weline-chrome-primary));
 }
 
 .customer-service-widget .cs-chat-header.w-panel-header .cs-chat-title,
@@ -1376,6 +1382,12 @@
 .customer-service-widget .cs-chat-header.w-panel-header .cs-status-label {
     background-color: color-mix(in srgb, var(--cs-header-text, var(--weline-chrome-text-light)) 14%, transparent);
     color: var(--cs-header-text-muted, var(--weline-chrome-text-light-secondary));
+}
+
+.customer-service-widget .cs-chat-header.w-panel-header .cs-status-label.cs-status-ai {
+    /* AI 在线态吃主题主色（--cs-accent → 站点 primary）：状态 pill 不再是白灰，主题色统一运用 */
+    background-color: color-mix(in srgb, var(--cs-accent, var(--weline-chrome-primary)) 26%, transparent);
+    color: var(--cs-header-text, var(--weline-chrome-text-light));
 }
 
 .customer-service-widget .cs-chat-header.w-panel-header .cs-status-label.cs-status-offline {
@@ -1394,4 +1406,12 @@
 .customer-service-widget .cs-chat-header.w-panel-header .w-button.cs-btn-icon:hover {
     background: color-mix(in srgb, var(--cs-header-text, var(--weline-chrome-text-light)) 20%, transparent);
     color: var(--cs-header-text, var(--weline-chrome-text-light));
+}
+
+/* 身份 chip 是 <button>：主题/框架的 unlayered button{min-height} 会压过 @layer page 里的
+   min-height:0（实测 chip 被撑到 40px、header 多出一大块空 navy）。必须在 unlayered 段
+   用更高特异性再归零一次。 */
+.customer-service-widget .cs-chat-header .cs-identity-chip {
+    min-height: 0;
+    height: auto;
 }

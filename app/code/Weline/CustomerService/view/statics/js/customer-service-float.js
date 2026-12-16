@@ -138,6 +138,56 @@
     }
 
     window.__WelineLoadCustomerServiceWidget = loadCustomerServiceWidget;
+
+    /* 聊天窗向上开：底边锚在悬浮球上方、高度固定 ~600px。页底悬浮购买条
+     * + 页尾抬升会把浮层（及球）抬高，窗顶超出视口被裁掉（客服标题栏消失）。
+     * 这里按「窗底到视口顶」的实时剩余空间回写 max-height，窗口永远完整可见；
+     * z-index 侧 widget.is-open=1033 已在浮层(1000)>header(100) 之上，无需再抬。 */
+    var csFitBound = false;
+    function syncChatWindowFit() {
+        var widget = document.getElementById('customer-service-widget');
+        var win = document.getElementById('cs-chat-window');
+        if (!widget || !win) { return; }
+        if (!widget.classList.contains('is-open')) {
+            if (win.style.maxHeight) { win.style.maxHeight = ''; }
+            return;
+        }
+        var rect = win.getBoundingClientRect();
+        if (!rect.height) { return; }
+        var topMargin = 12; /* 与视口顶留小缝，避开刘海/状态栏 */
+        var avail = Math.floor(rect.bottom - topMargin);
+        var floor = 160; /* 低于此高度聊天不可用，宁可允许轻微裁剪 */
+        if (avail < floor) { avail = floor; }
+        var next = avail + 'px';
+        if (win.style.maxHeight !== next) { win.style.maxHeight = next; }
+    }
+    function bindChatWindowFit() {
+        if (csFitBound) { return; }
+        csFitBound = true;
+        var widget = document.getElementById('customer-service-widget');
+        if (widget && typeof MutationObserver === 'function') {
+            new MutationObserver(syncChatWindowFit)
+                .observe(widget, { attributes: true, attributeFilter: ['class'] });
+        }
+        window.addEventListener('resize', syncChatWindowFit, { passive: true });
+        /* 滚动时浮层 bottom / 页尾抬升会变，capture 拿所有 scroll */
+        window.addEventListener('scroll', syncChatWindowFit, { passive: true, capture: true });
+        /* 悬浮层高度变化（sticky 购买条 clearance、页尾 lift）→ 球位置变 */
+        var layer = document.getElementById('w-storefront-float-layer');
+        if (layer && typeof ResizeObserver === 'function') {
+            new ResizeObserver(syncChatWindowFit).observe(layer);
+        }
+        /* 字体/图片加载导致的二次布局 */
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(function () { requestAnimationFrame(syncChatWindowFit); });
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindChatWindowFit);
+    } else {
+        bindChatWindowFit();
+    }
+
     var customerServiceChatButton = document.querySelector('[data-cs-toggle-chat]');
     if (customerServiceChatButton) {
         customerServiceChatButton.addEventListener('click', function (event) {
