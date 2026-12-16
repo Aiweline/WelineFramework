@@ -528,22 +528,47 @@
         "跨域 stylesheet 读 cssRules 抛 SecurityError，误判为「样式表为空」",
         "只改本地不验证线上产物存在，部署后仍 404"
       ]
+    },
+    {
+      "name": "PDP瀑布流与多列布局",
+      "capabilities": [
+        "用CSS多列(columns/column-count/column-width)实现变高块瀑布流动填位",
+        "用break-inside:avoid防止卡片在列间碎裂",
+        "移动优先断点：窄屏单列、宽屏2-3列、容器宽度驱动列数",
+        "区分真masonry需JS测高与CSS columns平衡的取舍及读屏顺序"
+      ],
+      "domains": [
+        "design",
+        "frontend"
+      ],
+      "procedure": [
+        "1) 先量现状：各区块DOM顺序、高度、容器宽度与空白来源",
+        "2) 移动优先基线单列，宽屏用columns+column-gap(token)开2-3列",
+        "3) 每块break-inside:avoid，表格/图片max-width:100%防溢出",
+        "4) DOM顺序即逻辑顺序，不用JS重排破坏SEO/读屏",
+        "5) 多视口量测每块x/y/w/h与scrollWidth<=clientWidth",
+        "6) 无JS/旧浏览器回退为普通块级单列"
+      ],
+      "sources": [
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/column-count",
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/break-inside"
+      ],
+      "failureModes": [
+        "原生display:masonry未通用，误用无回退导致单列假瀑布",
+        "columns列平衡把长表劈碎：需break-inside与整块策略",
+        "固定列宽在窄屏横向溢出",
+        "JS测高masonry破坏DOM顺序影响SEO与CLS"
+      ]
     }
   ],
-  "rules": [],
+  "rules": [
+    "禁止在没有生产批准与回滚演练的情况下把实验性 PHP 构建装进生产目录（extend/server/php）；也禁止在生产机跑 phpunit 全量、ASAN 测试、压测脚本。解决缺陷必须先本地闭环，生产只做已验证的最小变更。",
+    "肯定要流畅的瀑布流才行，还有注意响应式情况下",
+    "OPC 门禁 blocked 时内容席禁止写新稿/发布/改站/外发，只出阻塞清单；禁止把 12-12/12-13 旧 verified 信号冒充今日新选题依据，今日无新 verified 必须如实写 0。",
+    "展开后两个按钮反而变大占用了之前的规格信息选择等按钮不合理。双箭头做成渐变不要设置边框，去掉双箭头边框。几次点击后双箭头不见了",
+    "展开后两个按钮不应变大占用规格信息选择等按钮的位置；双箭头做成渐变不要设置边框，去掉双箭头边框；双箭头多次点击后不能消失"
+  ],
   "standards": [
-    {
-      "domain": "frontend",
-      "rules": [
-        "交付地址必须内联已解析的当前真实 FPC 章 w_fpc_pierce，占位符 = 未交付。",
-        "同一字面：探活、上报、交付三处 URL 逐字一致，不探一个给另一个。",
-        "带章自证穿透：带章返回 x-wls-fpc-status: MISS + cache-control no-store，不带章返回 HIT，两者皆 HIT 即章没生效不得交付。",
-        "本回合改过静态资源再叠 _wb_nc=<unix>，与打穿章并存，query 已存在用 & 续接。",
-        "版心/间距只消费主题 token（--weline-layout-content-padding-inline / --weline-space-*），不写裸像素，用 !important 压骨架视为违规。",
-        "响应式改动必须给 320/375/390/430/768 多档实测数值（图宽、左右 inset、scrollWidth），只报一档视为未完成。"
-      ],
-      "sources": []
-    },
     {
       "domain": "content-ops",
       "rules": [
@@ -719,40 +744,6 @@
       "sources": []
     },
     {
-      "domain": "operations",
-      "rules": [
-        "每个数字必须附：完整命令 + 取数时间 ISO8601(+08:00) + 原始输出片段；取不到写 n/a。禁止估算、禁止四舍五入后冒充实测。",
-        "禁止沿用上一轮结论当今日事实：昨天 /product/* 503 只作背景，今日状态必须以本轮 curl 实测 code 为准。",
-        "URL 只能来自真实来源（sitemap.xml / 子图 / 列表页 HTML），禁止手写或推断 slug。",
-        "web_search 失败即如实写 blocked: deepseek 402；站外证据仅用 web_fetch 实测抓到的页面，抓不到写 offsite=missing，禁止用记忆补数。",
-        "只读取证：不改站点、不发帖、不改 app/code/Weline/**、不写状态文件；跑框架命令必须 su -s /bin/sh weline -c。",
-        "findings 每条标 status: verified|unverified|blocked，并附 evidence 原文（命令输出片段），不得只给结论。",
-        "浏览器禁用 Chrome/Playwright/puppeteer；本任务只用 curl + web_fetch + web_search。",
-        "产物落盘后重读校验：JSON 必须能被 json 解析，md 与 JSON 数字一致。",
-        "每个数字必须可追到「命令原文 + 执行时间 + 输出原文」，取不到写 n/a 或 blocked，禁止估算与造数。",
-        "结论分 已验证（有命令+输出原文）/ 推断（写明依据与缺口）/ 未验证（明说不知道）三类，禁止混写。",
-        "只读取证：不得改动站点文件、不得写 status.json、不得发外发消息；SSH 仅 grep/SELECT。",
-        "渲染层结论必须给 file:line 或表.字段证据，找不到就写未验证并指明下一步由谁查。",
-        "复抓禁止照抄上一轮数值，必须本轮实测重新取值并记录 retrieved_at。",
-        "站内缺口必须给页面/计数/命令/时间四项，缺一项判 未验证。",
-        "站外信号只有真抓到才算数；工具失败写 blocked 并附原始错误串，禁止用记忆或行业通例顶替。",
-        "每条痛点必须能回查到具体来源（URL 或 文件:行号 或 命令输出），不能回查的不写入产物。",
-        "结论逐条标 已验证 / 推断 / 未验证，未验证项不计入结论数量。",
-        "只读：不改站、不发布、不修改本轮 dispatch 产物以外的任何文件。",
-        "每个结论必须给命令原文 + 输出原文；SELECT 返回 0 行也必须如实报 0 行，不得省略。",
-        "只读：不 INSERT/UPDATE/DELETE、不清缓存、不改任何源码与站点文件。",
-        "结论分 已验证 / 推断 / 未验证，禁止把推断写成结论；若判定只能改框架代码就直接说，不绕。",
-        "写入路径必须给到表.字段 + service 入口 + 是否需要清缓存；无法确证的部分标未验证。",
-        "只读取证：服务器零写入、零缓存清理、零重启；只写本地 evidence/ 两个文件",
-        "每个数字必须附：完整 SSH 命令原文 + exit code + stdout 原文片段 + ISO8601(+08:00) 取数时间；取不到写 n/a",
-        "禁止沿用上一轮/00_facts 数值当今日事实：全部本轮 SSH 实测重取",
-        "URL 与路径只来自真源（任务书给定的日志路径），禁止推断",
-        "SSH 偶发断连重试 ≤2 次，仍失败该项标 未验证",
-        "findings 每条标 已验证|推断|未验证，附 evidence 原文"
-      ],
-      "sources": []
-    },
-    {
       "domain": "data",
       "rules": [
         "每个数字必须附：完整命令 + 取数时间 ISO8601(+08:00) + 原始输出片段；取不到写 n/a。禁止估算、禁止四舍五入后冒充实测。",
@@ -809,6 +800,103 @@
         "核不动的项一律进 unverified_list.json，写明 why_blocked 与 next_command，不用推测填值。",
         "只读取证：不改站、不发布、不清缓存、不重启、不碰 app/code/Weline/**；框架命令一律 su -s /bin/sh weline -c。",
         "失败的网络抓取记 n/a + 原因，有限重试（最多 2 次），不无限重试拖垮共享机。"
+      ],
+      "sources": []
+    },
+    {
+      "domain": "design",
+      "rules": [
+        "前端改动只消费--weline-* token与既有结构类，不写裸像素绕过版心token、不以!important压骨架；单文件定点编辑、改前后shasum、禁批量替换、禁checkout/restore",
+        "瀑布流必须多列填位：桌面多块分列流动不留大片空白，移动优先单列、DOM顺序即视觉顺序、break-inside避免碎片、无JS渐进可用",
+        "响应式改动必须给320/375/390/768/1024/1920多档实测数值（scrollWidth/clientWidth/块坐标），只报一档视为未完成",
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL与探活URL逐字一致"
+      ],
+      "sources": []
+    },
+    {
+      "domain": "operations",
+      "rules": [
+        "每个数字必须附：完整命令 + 取数时间 ISO8601(+08:00) + 原始输出片段；取不到写 n/a。禁止估算、禁止四舍五入后冒充实测。",
+        "禁止沿用上一轮结论当今日事实：昨天 /product/* 503 只作背景，今日状态必须以本轮 curl 实测 code 为准。",
+        "URL 只能来自真实来源（sitemap.xml / 子图 / 列表页 HTML），禁止手写或推断 slug。",
+        "web_search 失败即如实写 blocked: deepseek 402；站外证据仅用 web_fetch 实测抓到的页面，抓不到写 offsite=missing，禁止用记忆补数。",
+        "只读取证：不改站点、不发帖、不改 app/code/Weline/**、不写状态文件；跑框架命令必须 su -s /bin/sh weline -c。",
+        "findings 每条标 status: verified|unverified|blocked，并附 evidence 原文（命令输出片段），不得只给结论。",
+        "浏览器禁用 Chrome/Playwright/puppeteer；本任务只用 curl + web_fetch + web_search。",
+        "产物落盘后重读校验：JSON 必须能被 json 解析，md 与 JSON 数字一致。",
+        "每个数字必须可追到「命令原文 + 执行时间 + 输出原文」，取不到写 n/a 或 blocked，禁止估算与造数。",
+        "结论分 已验证（有命令+输出原文）/ 推断（写明依据与缺口）/ 未验证（明说不知道）三类，禁止混写。",
+        "只读取证：不得改动站点文件、不得写 status.json、不得发外发消息；SSH 仅 grep/SELECT。",
+        "渲染层结论必须给 file:line 或表.字段证据，找不到就写未验证并指明下一步由谁查。",
+        "复抓禁止照抄上一轮数值，必须本轮实测重新取值并记录 retrieved_at。",
+        "站内缺口必须给页面/计数/命令/时间四项，缺一项判 未验证。",
+        "站外信号只有真抓到才算数；工具失败写 blocked 并附原始错误串，禁止用记忆或行业通例顶替。",
+        "每条痛点必须能回查到具体来源（URL 或 文件:行号 或 命令输出），不能回查的不写入产物。",
+        "结论逐条标 已验证 / 推断 / 未验证，未验证项不计入结论数量。",
+        "只读：不改站、不发布、不修改本轮 dispatch 产物以外的任何文件。",
+        "每个结论必须给命令原文 + 输出原文；SELECT 返回 0 行也必须如实报 0 行，不得省略。",
+        "只读：不 INSERT/UPDATE/DELETE、不清缓存、不改任何源码与站点文件。",
+        "结论分 已验证 / 推断 / 未验证，禁止把推断写成结论；若判定只能改框架代码就直接说，不绕。",
+        "写入路径必须给到表.字段 + service 入口 + 是否需要清缓存；无法确证的部分标未验证。",
+        "只读取证：服务器零写入、零缓存清理、零重启；只写本地 evidence/ 两个文件",
+        "每个数字必须附：完整 SSH 命令原文 + exit code + stdout 原文片段 + ISO8601(+08:00) 取数时间；取不到写 n/a",
+        "禁止沿用上一轮/00_facts 数值当今日事实：全部本轮 SSH 实测重取",
+        "URL 与路径只来自真源（任务书给定的日志路径），禁止推断",
+        "SSH 偶发断连重试 ≤2 次，仍失败该项标 未验证",
+        "findings 每条标 已验证|推断|未验证，附 evidence 原文",
+        "每个数字必须附完整命令+exit code+取数时间ISO8601(+08:00)+原始输出片段，取不到写n/a，禁止估算造数",
+        "结论逐条标已验证/推断/未验证，未验证不计入完成数；命中/落空逐字比对",
+        "只读取证：不改站不发布不改代码，禁本机直curl公网FQDN，回源走ssh+127.0.0.1+Host，间隔≥5s每站≤1次",
+        "产物落盘后重读校验JSON可解析且与md数字一致",
+        "每个数字必须附：完整命令+取数时间ISO8601(+08:00)+原始输出片段；取不到写n/a，禁止估算造数",
+        "结论分已验证/推断/未验证，未验证不计入完成数；抽核逐条命中/落空",
+        "只读取证：不改站不发布不代写他产物，禁本机直curl公网FQDN；落盘后重读校验JSON可解析且与md一致",
+        "onsite/offsite分级与verdict用词严格按三份门禁规则原文；allowed非pass为空数组",
+        "先日志/既有文档圈范围再读代码：一轮最多3个源文件, 超预算必须有日志理由; 每条结论标 已验证/推断/未验证, 已验证必须附命令+exit code+stdout原文",
+        "本回合只诊断不改代码不碰生产: app/code/Weline/** 只读, 禁 checkout/restore/clean/stash, 禁脚本批量替换; 根因必须落到 文件:行号 + 可证伪观察, 读代码不冒充运行期证明",
+        "数字先定口径: master CPU须区分单进程%CPU(etime累计平均)与瞬时占用, 父计时不归给子节点; strace路径未落盘就标未验证不猜路径",
+        "若后续改码: 一文件一定点编辑, 改前lock+shasum-256, php -l 与官方 php bin/w phpunit:run --phpunit 相关单测留原文, 改后server:reload不刷新master需完整重启的约束写清"
+      ],
+      "sources": []
+    },
+    {
+      "domain": "coding",
+      "rules": [
+        "Sticky吸底条语义以用户权威为准：次要按钮流式同行、能放下几个显几个、放不下收起、最右固定更多按钮、点击条内展开全部次要按钮再点收起；偏离此语义任一项即判失败",
+        "浏览器验收必须覆盖375收起/展开、桌面宽无溢出全显、更多按钮真实点击、镜像点击转发到原widget且helppay懒加载后打开dialog，附DOM量测与截图路径+字节数，禁止只看静态代码汇报完成",
+        "前端改动只消费--weline-* token与既有结构类，不写裸像素绕过版心token、不以!important压骨架；单文件定点编辑、改前后shasum、禁批量替换、禁checkout/restore",
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL逐字一致，给375/768/1024/1500多档数值(scrollWidth/clientWidth/dock高/可见镜像数)",
+        "先日志/既有文档圈范围再读代码：一轮最多3个源文件, 超预算必须有日志理由; 每条结论标 已验证/推断/未验证, 已验证必须附命令+exit code+stdout原文",
+        "本回合只诊断不改代码不碰生产: app/code/Weline/** 只读, 禁 checkout/restore/clean/stash, 禁脚本批量替换; 根因必须落到 文件:行号 + 可证伪观察, 读代码不冒充运行期证明",
+        "数字先定口径: master CPU须区分单进程%CPU(etime累计平均)与瞬时占用, 父计时不归给子节点; strace路径未落盘就标未验证不猜路径",
+        "若后续改码: 一文件一定点编辑, 改前lock+shasum-256, php -l 与官方 php bin/w phpunit:run --phpunit 相关单测留原文, 改后server:reload不刷新master需完整重启的约束写清",
+        "worker 生命周期必须有界：任何失连/排水/过渡态必须有硬上限后退出，禁止无界等待",
+        "修复必须是防御纵深最后一层：worker 侧自退为主，master 侧收割为兜底，两层独立",
+        "一文件一定点编辑，改前 filelock + shasum -a 256，禁批量替换",
+        "纯逻辑抽到可测的静态策略类（参照 WorkerIpcReconnectPolicy 既有模式），bin 脚本只接线",
+        "每条结论标 已验证/推断/未验证，已验证必须附命令+exit code+stdout 原文",
+        "生产只做已验证的最小变更：先本地 php -l + 单测闭环再谈部署"
+      ],
+      "sources": []
+    },
+    {
+      "domain": "frontend",
+      "rules": [
+        "交付地址必须内联已解析的当前真实 FPC 章 w_fpc_pierce，占位符 = 未交付。",
+        "同一字面：探活、上报、交付三处 URL 逐字一致，不探一个给另一个。",
+        "带章自证穿透：带章返回 x-wls-fpc-status: MISS + cache-control no-store，不带章返回 HIT，两者皆 HIT 即章没生效不得交付。",
+        "本回合改过静态资源再叠 _wb_nc=<unix>，与打穿章并存，query 已存在用 & 续接。",
+        "版心/间距只消费主题 token（--weline-layout-content-padding-inline / --weline-space-*），不写裸像素，用 !important 压骨架视为违规。",
+        "响应式改动必须给 320/375/390/430/768 多档实测数值（图宽、左右 inset、scrollWidth），只报一档视为未完成。",
+        "Sticky吸底条语义以用户权威为准：次要按钮流式同行、能放下几个显几个、放不下收起、最右固定更多按钮、点击条内展开全部次要按钮再点收起；偏离此语义任一项即判失败",
+        "浏览器验收必须覆盖375收起/展开、桌面宽无溢出全显、更多按钮真实点击、镜像点击转发到原widget且helppay懒加载后打开dialog，附DOM量测与截图路径+字节数，禁止只看静态代码汇报完成",
+        "前端改动只消费--weline-* token与既有结构类，不写裸像素绕过版心token、不以!important压骨架；单文件定点编辑、改前后shasum、禁批量替换、禁checkout/restore",
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL逐字一致，给375/768/1024/1500多档数值(scrollWidth/clientWidth/dock高/可见镜像数)",
+        "瀑布流必须多列填位：桌面多块分列流动不留大片空白，移动优先单列、DOM顺序即视觉顺序、break-inside避免碎片、无JS渐进可用",
+        "响应式改动必须给320/375/390/768/1024/1920多档实测数值（scrollWidth/clientWidth/块坐标），只报一档视为未完成",
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL与探活URL逐字一致",
+        "Translation output keys must exactly equal input set (241 keys), values contain no CJK characters, model/dimension/Latin brand tokens preserved verbatim.",
+        "Write only the target JSON file dev/tmp/en-slice-3.json, then prove with python3 self-check: count=241, set equality, zero CJK in values, exit code 0."
       ],
       "sources": []
     }

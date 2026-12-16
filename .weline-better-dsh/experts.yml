@@ -380,6 +380,37 @@
         "跨域 stylesheet 读 cssRules 抛 SecurityError，误判为「样式表为空」",
         "只改本地不验证线上产物存在，部署后仍 404"
       ]
+    },
+    {
+      "name": "PDP瀑布流与多列布局",
+      "capabilities": [
+        "用CSS多列(columns/column-count/column-width)实现变高块瀑布流动填位",
+        "用break-inside:avoid防止卡片在列间碎裂",
+        "移动优先断点：窄屏单列、宽屏2-3列、容器宽度驱动列数",
+        "区分真masonry需JS测高与CSS columns平衡的取舍及读屏顺序"
+      ],
+      "domains": [
+        "design",
+        "frontend"
+      ],
+      "procedure": [
+        "1) 先量现状：各区块DOM顺序、高度、容器宽度与空白来源",
+        "2) 移动优先基线单列，宽屏用columns+column-gap(token)开2-3列",
+        "3) 每块break-inside:avoid，表格/图片max-width:100%防溢出",
+        "4) DOM顺序即逻辑顺序，不用JS重排破坏SEO/读屏",
+        "5) 多视口量测每块x/y/w/h与scrollWidth<=clientWidth",
+        "6) 无JS/旧浏览器回退为普通块级单列"
+      ],
+      "sources": [
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/column-count",
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/break-inside"
+      ],
+      "failureModes": [
+        "原生display:masonry未通用，误用无回退导致单列假瀑布",
+        "columns列平衡把长表劈碎：需break-inside与整块策略",
+        "固定列宽在窄屏横向溢出",
+        "JS测高masonry破坏DOM顺序影响SEO与CLS"
+      ]
     }
   ]
 }

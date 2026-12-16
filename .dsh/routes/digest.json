@@ -1,0 +1,16 @@
+{
+  "files": {
+    "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261216/00_facts.md": {
+      "summary": "team-ops-20261216 基线: opc-flow exit0 digest sites=3 open_watches=9 today_tickets=42, 上轮 open4/blocked6 续跑",
+      "hash": "5aaf16b6232d2715499b71e3f002b740060066586d0a753dc13fc7dae0c67c95",
+      "size": 4081,
+      "recordedAt": "2026-12-15T20:16:03.379Z"
+    },
+    "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/reports/2026-12-16-team-ops.md": {
+      "summary": "team-ops-20261216 报告: gate blocked, 三站 onsite partial, 通道冲突未验证, RC1-RC6 复测条件",
+      "hash": "97772f28568ed7c4e4be9f14499b1bf45cd247965379d902d608bf89d9db3bf0",
+      "size": 6425,
+      "recordedAt": "2026-12-15T20:16:03.387Z"
+    }
+  }
+}

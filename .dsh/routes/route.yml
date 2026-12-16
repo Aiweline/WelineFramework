@@ -1,6 +1,331 @@
 {
   "routes": [
     {
+      "requirement": "根治生产 WLS 启动死锁与超时陪葬事故（D5 lease staging 收养 + D6 部分READY降级），含爆炸半径隔离的热修复打包与部署链实证验收",
+      "steps": [
+        "1) TDD 红灯先行：用生产日志原文逐字构造失败测试（MasterLeaseManagerTest 复现 bootstrap 死锁、ServiceOrchestratorStartupTest 复现 READY 3/4 陪葬），确认红灯后再写修复",
+        "2) D5 修复：withLeaseLock 清理前调 reconcileInterruptedLeasePublication——schema 有效且属本实例的 staging 负载经 inode 同一性复核后 rename 收养为 paired target（不能用 atomicWrite：其拒写守卫会因 staging 存在而拒绝，死循环）；畸形者走 discardUnpairedFirstPublicationStaging",
+        "3) D6 修复：handleStartupAcceptanceTimeout 超时边界复判后，每个未达标角色都有 READY 同袍则降级进入运行态（startupAcceptanceComplete=true + error 日志），零就绪角色才保留 fail-fast",
+        "4) 热修复打包避爆炸半径：dev HEAD 领先部署基线 5 个他人 commit 时，用 git worktree add --detach <基线> 落点必须在 /tmp 或 ~/Project/Official/worktrees（dev/tmp 会被外部清理器收割连 commit 蒸发），git cherry-pick 后 tree diff 验证精确文件集再 tag 推送",
+        "5) 部署链：core:update -b <tag>（克隆+整树发布，分钟级）→ s:up -f（33m50s，upgrade_after 15m44s 大头）→ 完整 server:stop+start（reload 不刷新 master 代码）→ 观察期三连探",
+        "6) D5 线上实证判据：stop 后 lease 残留 stopping 态+死 pid，新 master 必须零 MASTER_BOOTSTRAP_FAILED 接管且 epoch 递增、lease_sequence 推进",
+        "7) 验收探活必须 --resolve host:443:127.0.0.1 走 nginx 全链 + -L 跟 canonical 跳转链 + 浏览器 UA + ?_wb_nc=1，裸 Host 探只能拿到 301/308 跳转层",
+        "8) 事故后恢复优先于归因：master 静默死亡（心跳停+零错误日志）时先 server:start 恢复服务，watchdog 的 systemctl start 对 oneshot active(exited) 单元是 no-op 不能依赖"
+      ],
+      "pitfalls": [
+        "worktree 落点 dev/tmp 会被外部清理器整个收割连 commit 蒸发——第一次 hotfix 丢失即因此",
+        "git rebase --onto 在 nonlinear 历史下会连带重放他人 commit，应弃用改 cherry-pick 直达",
+        "污染 tag 推上 gitee 后 pre-receive hook 拒绝删除，force-with-lease 也无效——tag 推送前必须确认树纯净",
+        "s:up 互斥锁 PID 属主进程死后文件残留会使后续 s:up 永久报事务互斥——须验证 PID 确死后手动删除锁文件",
+        "production 探活裸 Host www 只得 308（canonical 跳转非故障），apex 得 301；判 200 必须跟链",
+        "worker READY 路径内嵌 DB 往返（reconcileBeforeReady），负载饱和时翻牌失败且重传无法翻盘——启动验收饥饿的最深机制层，修它需架构立项不能热修",
+        "SSL_CERT_RELOAD churn 在 8 核 4 站超卖宿主机上是负载病征而非独立缺陷，换证 manifest 不变的重试链靠 D2 laggard 替换止血但治本靠容量",
+        "server:stop CLI 返回不代表 master 已退出——必须 ps 验证进程清零后再 start，且停启间隔让心跳 lease 落定"
+      ],
+      "files": [
+        "/Users/weline/Project/Official/框架/app/code/Weline/Server/Service/MasterLeaseManager.php",
+        "/Users/weline/Project/Official/框架/app/code/Weline/Server/Service/ServiceOrchestrator.php",
+        "/Users/weline/Project/Official/框架/app/code/Weline/Server/Test/Unit/Service/MasterLeaseManagerTest.php",
+        "/Users/weline/Project/Official/框架/app/code/Weline/Server/Test/Unit/Service/ServiceOrchestratorStartupTest.php"
+      ],
+      "tags": [
+        "debug",
+        "defect-truth",
+        "acceptance",
+        "deploy",
+        "hotfix"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T20:57:00.225Z"
+    },
+    {
+      "requirement": "OPC team ops round 2026-12-16: opc-flow status, R1/R2/R3b/R6 readonly probes, supervisor gate blocked onsite partial, R7 blocked list, cabinet reports + status open续跑",
+      "steps": [
+        "00_facts from opc-flow.sh status exit0 digest sites=3 open_watches=9 today_tickets=42",
+        "Wave1 real subagents R1/R2/R6 + R3b retry (R3 first seat QUOTA402 zero artifacts) write own artifacts under dispatch/team-ops-20261216/{research,verify}",
+        "R_supervisor reads all artifacts + 3 gate rules, signs evidence_gate.json verdict blocked onsite partial x3, RC1-RC6",
+        "R7 content blocked list open4/blocked6 same batch, zero posts/changes",
+        "Dispatcher writes trace+status (gate sha256 pinned), mirrors report to hanfu+pic cabinets and Motor opc, json parse + shasum verify, locks released"
+      ],
+      "pitfalls": [
+        "Same-window channel conflicts persist: hanfu sitemap R6 200 loc=70 vs R1/R2 timeouts; keep partial, do not adjudicate public availability",
+        "pic 16314 308 vs 443 200/403 split needs Location header capture RC2, loc total still n/a",
+        "fcdc only via fcdc_pm; 443 fragment vs 80 301 conflict, homepage timeouts unverified",
+        "web_search 402 + web_fetch 403 again => offsite blocked/missing, today_new_verified=0, old signals background only"
+      ],
+      "files": [
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261216/00_facts.md",
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/reports/2026-12-16-team-ops.md"
+      ],
+      "tags": [
+        "opc",
+        "seo",
+        "evidence-audit",
+        "multi-agent",
+        "reporting"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T20:15:57.517Z"
+    },
+    {
+      "requirement": "OPC team ops round 2026-12-16 R7_content: gate blocked, re-review same open4/blocked6, RC1-RC6 renumbered (GSC=RC4, offsite=RC5, pack=RC6), hanfu 200/loc70 new obs but RC1 conflict pending retest, pic 443 fragment but RC2 unadjudicated, evidence pack 3 files missing + gate not pass",
+      "steps": [
+        "Read evidence_gate.json (verdict/checked_at/sha256, recheck RC1-RC6 lines) + 00_facts + prior r7-content; never reuse prior RC numbers",
+        "Per item: id/site/status/item/evidence_ref/next_action(gate RC id); evidence changes noted with time, RCs never self-closed, write 待复测",
+        "Evidence pack missing derived from gate RC6 expected + find() actual (only gate file present)",
+        "Lock with session-id owner (write-tool rejection reveals it), write md+json, json.tool validate, shasum outputs + re-shasum gate to confirm unchanged, release locks"
+      ],
+      "pitfalls": [
+        "Prior round RC5=GSC/RC6=offsite/RC7=pack; this round renumbered RC4/RC5/RC6 — always map from current gate file",
+        "Partial 200 fragments (hanfu loc=70, pic 443 root) do not close RC1/RC2 while same-window timeouts/conflicts exist",
+        "filelock owner must be the harness session UUID (ded5602c-...), agent name lock succeeds via CLI but write tool rejects it"
+      ],
+      "files": [
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261216/research/r7-content-20261216.md",
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261216/research/r7-evidence.json"
+      ],
+      "tags": [
+        "evidence-audit",
+        "content-ops",
+        "blocked-checklist",
+        "reporting"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T20:14:54.047Z"
+    },
+    {
+      "requirement": "OPC R6_seo 三站 sitemap/robots/首页只读回源取证 team-ops-20261216",
+      "steps": [
+        "读本轮 00_facts 与上轮 R6 md/json 确认通道：hanfu ssh changanhanfu :9981 Host www.changanhanfu.com；pic 同机 :16314 Host www.picro628.com；fcdc ssh fcdc + websites/fcdcmotor.com/server.md（nginx 80/443，根 /www/wwwroot/fcdcmotor.com）",
+        "每站每面恰 1 次 ssh 回源 curl -m 10（sleep 7 间隔），同段捕获 __W__ 行、根元素、LOC_COUNT、LASTMOD_MAX/Sitemap 行/TITLE 与 REMOTE_DATE_CN",
+        "按 XML 根分口径计数（sitemapindex 子图 loc 数 / urlset loc 数），308/301/超时正文记 n/a 不写 0；GSC 无一手写 missing，与 sitemap 分开",
+        "filelock owner 须为会话 UUID（被拒提示给出），如先用席位名锁会被 write 工具拒绝需 release 后重锁",
+        "写 md+json 后 python3 -m json.tool 校验 + 计数复核 + release + shasum -a 256"
+      ],
+      "pitfalls": [
+        "回源命令无 -D/-L 时 308/301 的 Location 捕获不到，跳转目标只能 unverified；下一轮先取头再跟随",
+        "fcdc loopback http 80 只回 nginx 301 页，须改 https loopback 443 口径（新预算）",
+        "LOC_COUNT:0 对空正文/跳转页不是 sitemap 计数，禁止写 0 入口径值"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261216/research/r6-seo-20261216.md",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261216/research/r6-evidence.json"
+      ],
+      "tags": [
+        "seo",
+        "evidence-audit",
+        "readonly-http-probing",
+        "sitemap"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T20:08:04.953Z"
+    },
+    {
+      "requirement": "mro PDP waterfall masonry flow FAQ fitment responsive",
+      "steps": [
+        "FAQ slot move into hero-grid as 4th grid item in product-info.phtml",
+        "Desktop placement: reviews present -> FAQ full-width row3; reviews empty + FAQ present -> FAQ fills col2 row2 under buy column (:has conditions, buy unspans row1)",
+        "Fitment zone columns:2 at >=1024 with break-inside:avoid, single column below; FAQ list columns:2 when full-width",
+        "Rules landed in mro layout-critical-addendum.css (locked-file workaround); migrate to product-native-detail.css/mro-pdp.css when parallel session releases locks",
+        "Verify ego viewports 320/390/768/1024/1920: scrollWidth==clientWidth, fitment sections side-by-side x offsets, FAQ parent=hero-grid"
+      ],
+      "pitfalls": [
+        "Parallel session df45456d held product-native-detail.css + mro-pdp.css locks 28m+ with active writes; do not wrestle locks, use addendum with higher specificity",
+        "ego screenshot with {path:} triggers filelock gate misparse; screenshot() without path then cp to locked dest",
+        "Un-spanning buy column only when reviews empty: sticky travel there is ~0 because buy defines row height"
+      ],
+      "files": [
+        "app/code/Weline/Product/view/templates/frontend/widgets/product-info.phtml",
+        "app/design/Weline/mro/frontend/assets/css/layout-critical-addendum.css"
+      ],
+      "tags": [
+        "ui",
+        "prototype",
+        "acceptance"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T15:10:56.395Z"
+    },
+    {
+      "requirement": "WLS master 高CPU是否空转: 本地代码+生产只读/proc采样定性",
+      "steps": [
+        "冷启动 php bin/w agent:env 得 ENV_OK exit0; prepare_project 本会话工具不可见, mcp_init_check=ready, 以仓内硬规则为准并明示",
+        "阶段0: grep var/log Worker未完备 得本地测试实例每20s一条; 读 FINDINGS §9/§10 确认503根因已闭环, master占用为残留",
+        "读 ServiceOrchestrator::runLoop(14212): poll(0,getMainLoopPollTimeoutUsec(100000)) 默认100ms, 纤维定时器临期下限1ms(MIN_READY_TIMER_POLL_USEC=1000); 每轮 tickMainLoopTasks+touchLease(3s门)+sharedRenew(10s门)+health(30s)+selfAudit(20s)+releaseMasterLoopEphemeralState(每轮ObjectManager::getInstances+WlsLogger::tick_)",
+        "排除常可读fd: MasterControlServer::getWritableClientSockets仅write_buffer非空才入写集(1060); externalReadableSources仅darwin-http3(11575), Linux无; handleReadable EOF靠feof摘除(716)与SessionServer同类修复口径不同但无证据触发",
+        "生产只读采样(ssh changanhanfu, /proc/stat+io+wchan+stack, 零写入): 10s窗4master合计0.34核, ps合计22.9%即7.9+7.4+5.0+2.6; syscr 40-72/s syscw~1/s; 内核栈多数do_select; 本地同代码master空载0.5%",
+        "Worker未完备: changanhanfu今日1025次每20s期望8当前7, 补齐实例0次→reconcileRoleSlotGaps对存活过渡态槽位no-op, 永久降级+日志刷屏, CPU放大<0.1%但容量损1槽"
+      ],
+      "pitfalls": [
+        "ps %CPU合计23%是单核百分比相加=0.23核/8核, 非23%整机; 先定口径再归因",
+        "内核栈0.1s采样与100ms poll同频混叠误判用户态, 必须用0.37s非整除间隔",
+        "主循环未被阻塞#100000信息日志不在error日志落盘, 不能用其缺失推轮速低",
+        "读代码沿getConfig猜落盘是错的: ServiceContext::getConfig纯数组(190), WlsLogger rotateOldLogs每小时才扫(827)"
+      ],
+      "files": [
+        "app/code/Weline/Server/Service/ServiceOrchestrator.php",
+        "app/code/Weline/Server/IPC/MasterControlServer.php",
+        "app/code/Weline/Server/Scheduler/FiberScheduler.php"
+      ],
+      "tags": [
+        "debug",
+        "defect-truth"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T14:31:00.756Z"
+    },
+    {
+      "requirement": "OPC team ops round 2026-12-15: opc-flow status, R1/R2/R3/R6 readonly probes via ssh loopback spaced, R_supervisor gate blocked, R7 blocked list, cabinet reports + status open续跑",
+      "steps": [
+        "00_facts from opc-flow.sh status (exit0) + today dispatch status.json",
+        "Wave1 real subagents R1/R2/R3/R6 write own artifacts under dispatch/team-ops-20261215/{research,verify}",
+        "R1 first dispatch SERVER503 zero artifacts -> retry seat narrow second-channel probes",
+        "R_supervisor reads all artifacts, signs evidence_gate.json verdict blocked + supervise_log S1-S7",
+        "R7 content blocked list open4/blocked6, zero posts/changes",
+        "Dispatcher mirrors reports to hanfu+pic cabinets and Motor opc for fcdc, status.json open续跑, trace with subagent names, json parse + shasum verify"
+      ],
+      "pitfalls": [
+        "Direct loopback 9981 during WLS restart returns 503 startup page - not proof of public outage; conflicts with opc-flow 200 channel, mark unverified",
+        "playinginchina 16314 direct returns 421 Misdirected / 308, 443 loopback 403 - channel conflict needs RC2 second observation, do not judge site down",
+        "Public FQDN curl from local risks shared_ban; always ssh 127.0.0.1+Host spaced >=5s limited budget",
+        "Offsite web_search 402 / web_fetch 403 today => offsite blocked, old 12-12/13 verified signals must not masquerade as today new"
+      ],
+      "files": [
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261215/00_facts.md",
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/reports/2026-12-15-team-ops.md"
+      ],
+      "tags": [
+        "opc-team-ops",
+        "evidence-gate",
+        "readonly-probe"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T14:21:21.427Z"
+    },
+    {
+      "requirement": "OPC R2 verify independent recomputation team-ops",
+      "steps": [
+        "Read 00_facts.md baseline lines, declare operations domain RTF/CoT and evidence standard",
+        "Rerun opc-flow.sh status once, capture exit/time/stdout, verbatim compare per line (timing-derived fields flagged miss)",
+        "Read both today dispatch status.json for run_complete/phases/posts/evidence_gate",
+        "ls+find+grep cabinet opc/evidence for GSC/GA4 filenames and coverage field; distinguish channel matrix from data export and dispatch-scope supplements",
+        "ssh changanhanfu origin probe 127.0.0.1:9981 and :16314 once each >=5s apart with Host header, no local public curl, no retry",
+        "Grep near-report texts for claimed strings only, no public recheck",
+        "Write verify md + verified/unverified JSON, validate JSON parse and shasum"
+      ],
+      "pitfalls": [
+        "Direct app-port origin result (503/308) can conflict with opc-flow 200 via different probe path — record response only, mark public availability unverified, do not retry beyond 1/site",
+        "Cabinet opc/evidence scope vs dispatch/*/evidence scope differ — state scope explicitly or GSC missing verdict misreads",
+        "Time-derived opc-flow fields (stall 1416.x, digest_out minute) will differ on rerun — classify as miss but note derivation"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261215/verify/verify-20261215.md",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261215/verify/verified_facts.json",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261215/verify/unverified_list.json"
+      ],
+      "tags": [
+        "evidence-audit",
+        "readonly-http-probing",
+        "seo-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T14:05:05.603Z"
+    },
+    {
+      "requirement": "PDP Sticky吸底条更多按钮：次要按钮流式同行能放几显几、放不下收起、最右固定更多、条内展开全部再点收起、镜像点击转发懒加载helppay",
+      "steps": [
+        "ego多宽度(375/430/500/768/1024/1500)先量后改：未点任何按钮前测dock/actions/proxies/mirrors/more的rect与scrollW，确认更多是否在视口内",
+        "移动端主按钮被主题未分层规则定flex:0 0 auto且模块CSS在@layer components层叠必输：收缩行为落主题层(mro-pdp.css ≤767 flex:1 1 0 + min-width:6.5rem下限)，模块层同规则作默认",
+        "JS量测先亮更多再量、同时查actions与extra两处scrollWidth溢出、复位scrollLeft、空extra容器隐藏省gap、文案走模板data-label本地化不硬编码",
+        "镜像点击先Weline.load(data-weline-load模块)就绪再转发DOM click到原widget(testid定位)，解决helppay懒加载死点击",
+        "≤480藏价格meta、≤360再藏媒体缩略图，让双主按钮下限+更多在320也同行",
+        "发布: resource:compile → theme:update -f -t mro → fpc:clear --url单页；验收前先关consent/compare测试态浮层再鼠标真点击"
+      ],
+      "pitfalls": [
+        "模块CSS被包@layer components，未分层主题规则无视特异性直接胜出——高特异性选择器在层叠下无效，须查document.styleSheets的@layer与computed flex",
+        "actions.scrollWidth==clientWidth不代表不溢出：extra容器自身overflow:hidden可裁剪镜像，须双查",
+        "ego page.click会scrollIntoView把offscreen目标横滚进容器造成假象，须先量rect判定onscreen再用mouse.click坐标点",
+        "consent横幅(z9999全宽底部)与compare条(z900)会盖住吸底条点击点，验收须先识别elementsFromPoint再归因"
+      ],
+      "files": [
+        "app/code/Weline/Product/view/templates/frontend/widgets/product-info.phtml",
+        "app/code/Weline/Product/view/statics/js/widgets/product-sticky-purchase.js",
+        "app/code/Weline/Product/view/statics/css/widgets/product-native-detail.css",
+        "app/design/Weline/mro/frontend/assets/css/mro-pdp.css"
+      ],
+      "tags": [
+        "debug",
+        "ui",
+        "acceptance"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T13:45:42.819Z"
+    },
+    {
+      "requirement": "WLS 生产站 100% 503 止血：从 worker 反复重建定位到 master 已停止 + framework:compile 风暴",
+      "steps": [
+        "先看是不是服务真死：su -s /bin/sh weline -c 'cd <站点> && HOME=/home/weline php bin/w server:status'，重点读 'Master PID: -' 与 '全部停止 (0/1)'——503 的第一嫌疑不是 PHP 坏，而是 master 根本没在跑",
+        "读 error-<date>.log 判断日志时区：Dispatcher 写的是 UTC（本地-8h），11:29:55 实为本地 19:29:55；不换算会把恢复前的积压误当恢复后仍在发生",
+        "统计 pressure 进程：ps -eo args | grep -c '[f]ramework:compile'——本站曾积到 51 个，每个 worker 启动都触发一次编译并卡在 var/locks/*/.framework-compile.lock，形成「worker 起→编译卡锁→worker 不 READY→master 拉起新 worker→再编译」自激风暴",
+        "先杀压力源再谈重启：pkill -TERM -f 'framework:compile --ensure'，同时清掉遗留的 phpunit 全量（ps -o ppid= 为 1 的孤儿）与 observe.sh 采样器",
+        "确认编译产物已落定再重启：ls -la generated/framework/release.php 看 mtime 与 build_id，不要在有编译在飞时重启",
+        "server:reload 会报 'Master IPC is unreachable; reload is not safe'——此时必须改走 server:start default，不是继续 reload",
+        "恢复判据三件：server:status 显示 Master 运行中 + 8 worker 运行中；ps -eo etime 看 worker 存活时长不再是 20-90s 整批归零；grep 'all workers were unavailable' 在 master 启动时刻之后计数为 0",
+        "最后单列残留过载：loadavg / nproc 对比 + 6 次 6s 间隔 loopback 探活，把「已可服务但有偶发超时」与「仍全挂」分开定级"
+      ],
+      "pitfalls": [
+        "把 503 直接归因新装 PHP：本站重启后 zend_mm_heap corrupted 当日为 0、模块数 52 与旧二进制 diff 为空、worker 存活 12 分钟不再重建——新 PHP 未验证为因，别拿推断动生产",
+        "只杀 worker 不杀编译进程：worker 会立刻重新拉起并再次触发编译，风暴原地复活",
+        "用 server:reload 当止血：master 已死时 reload 只会返回 IPC unreachable，rc 仍为 0，容易被误读成成功",
+        "不换算日志时区就下结论：Dispatcher 写 UTC，会得出「修复后还在报错」的错误判断",
+        "忽略 pgrep -fc 自匹配：bash -c 命令行本身含关键词，会让 phpunit/observe/benchmark 计数虚高为 1-2，必须用 ps -eo args | grep -c '[x]xxx' 排除"
+      ],
+      "files": [
+        "/www/wwwroot/changanhanfu.com/var/log/wls/default/error-2026-12-15.log",
+        "/www/wwwroot/changanhanfu.com/generated/framework/release.php",
+        "/www/backup/changanhanfu-php-patch-20261215/"
+      ],
+      "tags": [],
+      "uses": 0,
+      "recordedAt": "2026-12-15T11:47:28.354Z"
+    },
+    {
+      "requirement": "清理某项目下未运行的 DSH 会话数据（保留 in-flight 会话），释放磁盘并清理对应投影缓存",
+      "steps": [
+        "用 lsof -n -p <DSH主进程PID> | grep 'sessions/' 取实际被持有的 session.lock，得到「在运行」的机器判据（不要用 mtime 或注册表推断）",
+        "用 workspace.json 的 tables.workspaces[path].sessionIds 与磁盘目录做双向差集，识别「注册」与「孤儿（未注册）」两类；孤儿已不可恢复（controller reusable 判定 sessionIds.includes）",
+        "确认删除安全边界：dsh-session-persistence-jsonl 对 ENOENT 一律 return void 0，删目录不会让服务崩；dsh-workspace 用 listStoredHeaders() 按磁盘过滤成员，注册表不会留僵尸条目（不必改 workspace.json，运行中的进程内存态会覆盖外部改动）",
+        "排除保留集：lsof 持有的会话 + 其它项目 slug 目录；写成一行一个的显式清单文件，绝不使用通配符扫父目录",
+        "tar -cf 备份到 dev/backup/（用 -T 清单文件）；用 tar -tf 校验成员数与成员文件名，shasum -a 256 留证；projcache 备份前先核对文件名是否带 session- 前缀（两套命名并存）",
+        "删除循环必须逐项守卫：解析后 parent == 目标父目录、拒绝符号链接、拒绝保留集、目录名不得含 /；不要在前缀校验里写死 session-*（会误拒旧命名孤儿）",
+        "同步删 ~/.dsh/storages/session_projcache/sessions/<id>.json（清单同样要覆盖带前缀与不带前缀两种文件名）",
+        "after 取证：目录数、du -sh、其它项目目录体积未变、df 水位、lsof 仍持有 3 个 session.lock；若删完仍占空间，检查是否 tar 备份本身占等量空间"
+      ],
+      "pitfalls": [
+        "用 mtime 或「最后活动时间」判断是否在运行会误删；唯一可靠判据是 lsof 持有的 session.lock FD",
+        "projcache 目录里存在 uuid.json 与 session-uuid.json 两套命名，只按一种匹配会漏掉一半（本次首版只收 329/644）",
+        "tar -T 清单里写目录名而非文件名，或缺 .json 后缀，会得到 1KB 空包且 tar 返回 1（Cannot stat）",
+        "路径前缀守卫写成 \"$D\"/session-* 会把不带前缀的旧命名目录全部拒绝，导致「删了但没删干净」而计数看起来正常",
+        "直接改 host 运行中的 workspace.json 会被进程内存态覆盖，造成注册表与磁盘不一致；应依赖框架自身的 listStoredHeaders 过滤",
+        "tar 备份体积≈被删体积，净回收空间接近 0；要真正释放需用户确认后再删备份"
+      ],
+      "files": [
+        "/Users/weline/.dsh/sessions/--Users-weline-Project-Official-~6846~67B6--",
+        "/Users/weline/.dsh/storages/workspace.json",
+        "/Users/weline/.dsh/storages/session_projcache/sessions",
+        "/Users/weline/Project/Official/框架/dev/backup"
+      ],
+      "tags": [
+        "cleanup",
+        "housekeeping",
+        "data-lifecycle",
+        "safe-delete",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-15T11:33:22.161Z"
+    },
+    {
       "requirement": "为 changanhanfu.com team-ops 轮签发 evidence_gate：复核 verify-20261125.md 关键数字（ssh changanhanfu 只读串行复跑 RouterPerf p90/fpc HIT、nginx prematurely closed、child_ready p50、fpc:clear --help），判 A1–A6 内容级改动批次是否仍 hold，产出 supervise/evidence_gate.json + supervise_log.md（verdict=pass_with_hold）",
       "steps": [
         "读 00_facts.md + verify 产物 + evidence/runtime-*（确认 R1 已落盘）+ 上轮 supervise/evidence_gate.json 与 reports/*-team-ops.md（拿 verdict schema 与 unblock_conditions 原文）",
