@@ -526,6 +526,7 @@ Global,Global
 "SMTP 用户名未配置","SMTP username is not configured"
 接受者邮箱为空：请正确设置接收邮箱！,"Recipient email is empty: Please set the receiving email correctly!"
 发送者邮箱为空：请正确设置发件邮箱！,"Sender email is empty: please set the sending email correctly!"
+"邮件模板种子：新增 %{1}，更新 %{2}，跳过 %{3}。","邮件模板种子：新增 %{1}，更新 %{2}，跳过 %{3}。"
 "已卸邮局，正在删除目录账户 %{1}…","Mail service removed; deleting directory account %{1}…"
 "已默认创建发信账号 %{1}，密码（仅一次）：%{2}","Outgoing email account %{1} created by default; password (shown only once): %{2}"
 "已默认创建发信账号 %{1}","Sending account %{1} created by default"
