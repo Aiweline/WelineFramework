@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Weline\StoreMusic\Test\Unit\Service;
 
 use PHPUnit\Framework\TestCase;
+use Weline\Framework\Runtime\RequestContext;
+use Weline\Framework\Runtime\ScopeIdentity;
 use Weline\StoreMusic\Service\StoreMusicSettings;
 
 /**
@@ -41,6 +43,9 @@ final class StoreMusicServiceContractsTest extends TestCase
         },
             'StoreMusicSettings::testTracksFromWidgetConfigNormalizesUrlsAndIntros' => function () {
             $this->assert_StoreMusicSettings_testTracksFromWidgetConfigNormalizesUrlsAndIntros();
+        },
+            'StoreMusicSettings::testCatalogFallbackIsGatedToDefaultWebsite' => function () {
+            $this->assert_StoreMusicSettings_testCatalogFallbackIsGatedToDefaultWebsite();
         },
             'StoreMusicSettings::testHookOwnedWidgetConfigStripsAnnotationDefaultPollution' => function () {
             $this->assert_StoreMusicSettings_testHookOwnedWidgetConfigStripsAnnotationDefaultPollution();
@@ -241,6 +246,57 @@ private function assert_StoreMusicSettings_testHookOwnedWidgetConfigStripsAnnota
     $catalogRows = StoreMusicSettings::defaultCatalogTracks();
     self::assertNotEmpty($catalogRows);
     self::assertSame(StoreMusicSettings::normalizeMediaUrl((string) ($catalog[0]['url'] ?? '')), (string) ($catalogRows[0]['url'] ?? ''));
+}
+
+/**
+ * 跨站曲库泄漏防线：etc/default-tracks.php 属系统默认站（文件头自述 Not Global），
+ * 只有默认站（website_id=0/code=default）或身份未建立的请求才允许目录回退；
+ * 已解析的非默认站无配置时必须静默。2026-12-14 motor 站实测全页嵌入长安汉服曲单的根因。
+ */
+private function assert_StoreMusicSettings_testCatalogFallbackIsGatedToDefaultWebsite(): void
+{
+    // 源码级契约：以反射定位本仓实际加载的类文件，不硬编码任何外部路径。
+    $reflection = new \ReflectionClass(StoreMusicSettings::class);
+    $source = (string) file_get_contents((string) $reflection->getFileName());
+    self::assertStringContainsString('function isDefaultWebsiteRequest', $source);
+    self::assertStringContainsString('isDefaultWebsiteRequest()', $source);
+    self::assertStringContainsString('Not Global', $source);
+    self::assertStringContainsString('websiteId === 0', $source);
+    self::assertStringContainsString("websiteCode === 'default'", $source);
+    self::assertStringContainsString('KIND_GLOBAL', $source);
+
+    // 行为级：借 Context 直写（绕过 installScopeIdentity 的请求内冻结）逐分支压测，
+    // 收尾恢复原身份，避免污染同进程其它用例。
+    $constant = new \ReflectionClassConstant(\Weline\Framework\Runtime\RequestContext::class, 'SCOPE_IDENTITY_PATH');
+    $path = (string) $constant->getValue();
+    $context = \Weline\Framework\Context::current();
+    $original = $context->get($path);
+    try {
+        // 身份未建立 → 按默认站处理（CLI/早期引导/单站安装不退化）。
+        $context->remove($path);
+        self::assertNull(RequestContext::scopeIdentity());
+        self::assertTrue(StoreMusicSettings::isDefaultWebsiteRequest());
+
+        // Global 身份 → 默认站语义。
+        $context->set($path, ScopeIdentity::global());
+        self::assertTrue(StoreMusicSettings::isDefaultWebsiteRequest());
+
+        // 系统默认站（id=0/code=default）→ 允许目录回退。
+        $context->set($path, ScopeIdentity::website(0, 'default'));
+        self::assertTrue(StoreMusicSettings::isDefaultWebsiteRequest());
+
+        // 已解析的非默认站 → 拦截：曲库不得泄漏。
+        $context->set($path, ScopeIdentity::website(1, 'www_example_com'));
+        self::assertFalse(StoreMusicSettings::isDefaultWebsiteRequest());
+        // tracksForFrontend 端到端：非默认站且无本站配置时不得回退到默认站曲库。
+        $settings = new StoreMusicSettings(new \Weline\SystemConfig\Api\ConfigReader());
+        self::assertSame([], $settings->tracksForFrontend());
+    } finally {
+        $context->remove($path);
+        if ($original !== null) {
+            $context->set($path, $original);
+        }
+    }
 }
 
 private function assert_StoreMusicSettings_testDoesNotPatchSystemConfigCoreTemplate(): void

@@ -69,7 +69,8 @@ final class InquiryMailReplySlotService
         $name = trim((string)($payload['name'] ?? $payload['contact_name'] ?? $payload['company'] ?? ''));
         $message = trim((string)($payload['message'] ?? ''));
         $subject = $this->buildSubject($formName, $submissionId);
-        $body = $this->buildBody($name, $message);
+        $brand = $this->resolveWebsiteBrand((int)($submission['website_id'] ?? 0));
+        $body = $this->buildBody($name, $message, $brand);
         $mailto = $this->buildMailto($toEmail, $subject, $body);
 
         $mailboxes = $this->listLocalMailboxes();
@@ -187,12 +188,36 @@ final class InquiryMailReplySlotService
         return (string)__('Re: %{1} #%{2}', [$formName, (string)$submissionId]);
     }
 
-    private function buildBody(string $name, string $message): string
+    /**
+     * 询盘所属站点的品牌名：读站点主表 name（websites 共享快照），无配置时回退空串。
+     * 禁止硬编码任何品牌字（历史事故：误烙单一站点品牌，污染所有其它站点）。
+     */
+    private function resolveWebsiteBrand(int $websiteId): string
+    {
+        if ($websiteId <= 0) {
+            return '';
+        }
+        try {
+            if (!class_exists(\Weline\Websites\Data\WebsiteData::class)) {
+                return '';
+            }
+            $snapshot = \Weline\Websites\Data\WebsiteData::readSharedSnapshotById($websiteId);
+            $website = is_array($snapshot['website'] ?? null) ? $snapshot['website'] : [];
+
+            return trim((string)($website['name'] ?? ''));
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private function buildBody(string $name, string $message, string $brand = ''): string
     {
         $lines = [];
         $lines[] = $name !== '' ? (string)__('Hi %{1},', [$name]) : (string)__('Hello,');
         $lines[] = '';
-        $lines[] = (string)__('Thank you for contacting PlayingInChina. Here is our reply:');
+        $lines[] = $brand !== ''
+            ? (string)__('Thank you for contacting %{1}. Here is our reply:', [$brand])
+            : (string)__('Thank you for contacting us. Here is our reply:');
         $lines[] = '';
         if ($message !== '') {
             $lines[] = (string)__('Your message:');

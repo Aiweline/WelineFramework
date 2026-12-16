@@ -93,12 +93,48 @@ final class LinuxSystemdAutostartInstallerSpecTest extends TestCase
     }
 
     /**
+     * PHP 二进制锚定（2026-12-14 生产 manycart.shopify 路径复发判例）：
+     * pin 文件存在且有效 → 烧进单元的是 pin 锚点，运维修正跨重装持久。
+     */
+    public function testPinnedPhpBinaryWinsOverCurrentBinary(): void
+    {
+        $pinPath = $this->tempPinPath();
+        \file_put_contents($pinPath, "/bin/sh\n");
+
+        $spec = $this->buildSpec([], $pinPath);
+        self::assertSame('/bin/sh', $spec['php_binary']);
+    }
+
+    public function testMissingPinFallsBackToPhpBinaryAndSelfHeals(): void
+    {
+        $pinPath = $this->tempPinPath();
+        self::assertFileDoesNotExist($pinPath);
+
+        $spec = $this->buildSpec([], $pinPath);
+        // 不 realpath：单元里烧的是本次执行的二进制原样路径，保留软链抽象。
+        self::assertSame(PHP_BINARY, $spec['php_binary']);
+        // 首锚即稳定：pin 落盘，后续任意二进制重装不再漂移。
+        self::assertFileExists($pinPath);
+        self::assertSame(PHP_BINARY, \trim((string)\file_get_contents($pinPath)));
+    }
+
+    public function testBrokenPinIsIgnoredAndRewritten(): void
+    {
+        $pinPath = $this->tempPinPath();
+        \file_put_contents($pinPath, "/nonexistent/php-binary\n");
+
+        $spec = $this->buildSpec([], $pinPath);
+        self::assertSame(PHP_BINARY, $spec['php_binary']);
+        self::assertSame(PHP_BINARY, \trim((string)\file_get_contents($pinPath)));
+    }
+
+    /**
      * @param array<string,mixed> $config
      * @return array<string,mixed>
      */
-    private function buildSpec(array $config): array
+    private function buildSpec(array $config, ?string $pinPath = null): array
     {
-        $installer = new LinuxSystemdAutostartInstaller();
+        $installer = new LinuxSystemdAutostartInstaller(phpBinaryPinPath: $pinPath ?? $this->tempPinPath());
         $method = new \ReflectionMethod($installer, 'buildSpec');
         $method->setAccessible(true);
 
@@ -106,6 +142,16 @@ final class LinuxSystemdAutostartInstallerSpecTest extends TestCase
         $spec = $method->invoke($installer, $config, 'default');
 
         return $spec;
+    }
+
+    private function tempPinPath(): string
+    {
+        $dir = \sys_get_temp_dir() . '/wls-pin-test-' . \bin2hex(\random_bytes(6));
+        if (!\is_dir($dir)) {
+            \mkdir($dir, 0750, true);
+        }
+
+        return $dir . '/php-binary.pin';
     }
 
     private function selection(EffectiveTopology $effective): RuntimeSelection
