@@ -5279,6 +5279,21 @@
         }
     }
 
+    /* 终态失败文案统一口径：任务终态事件载荷为 {error_code, reason}（runner 结算持久化，
+       ResumableTaskRunnerStore::persistTerminalResult），历史消费端按 p.error/p.message
+       读取恒空串——失败行渲成「回合失败：」空白。归一化补齐兼容字段：
+       reason 是人话正文，error_code 是机器码，括号附原始码便于排查。 */
+    function failureText(p) {
+        p = p && typeof p === 'object' ? p : {};
+        var reason = String(p.reason || p.error || p.message || '').trim();
+        var code = String(p.error_code || '').trim();
+        if (!reason && code) reason = code;
+        if (reason && code && reason.indexOf(code) < 0 && code !== 'agent_turn_failed') {
+            return reason + '（' + code + '）';
+        }
+        return reason;
+    }
+
     FlowApp.prototype.runFlow = function () {
         var self = this;
         var inputText = (this.$input.value || '').trim();
@@ -7108,7 +7123,7 @@
                         }
                     }
                 }
-                if (name === 'failed') procLine('err', '✗ 回合失败：' + (p.error || p.message || ''));
+                if (name === 'failed') procLine('err', '✗ 回合失败：' + (failureText(p) || '未知错误'));
                 return;
             }
         }
@@ -8225,6 +8240,8 @@
         var assistantEl = null;
         var assistantText = '';
         var toolNotes = [];
+        // 回合失败标记：失败终态不补「（无输出）」兜底气泡（失败行本身已说明）
+        var turnFailed = false;
 
         // 过程区：agent_info / tool / thinking / dispatch 等实时过程行，
         // 渲染在最终回答气泡之前，用户能看到「思考等过程」
@@ -8527,24 +8544,32 @@
                 stream.addEventListener('completed', function () { finish(); });
                 stream.addEventListener('failed', function (event) {
                     var p = streamPayload(event);
-                    self.addChatMsg('system', '回合失败：' + ((p && (p.error || p.message)) || ''));
+                    turnFailed = true;
+                    self.addChatMsg('system', '回合失败：' + (failureText(p) || '未知错误'));
                     finish();
                 });
                 stream.addEventListener('cancelled', function () { finish(); });
                 stream.addEventListener('expired', function () { finish(); });
                 stream.addEventListener('terminal', function () { finish(); });
-                if (assistantEl === null) {
-                    // 无文本输出时兜底气泡（如纯工具回合）
-                    var origFinish = finish;
-                    finish = function () {
-                        if (!assistantEl && toolNotes.length) {
+                // 收尾幂等 + 失败态不补空占位（无条件注册，不依赖此刻 assistantEl 是否为空）：
+                // ①失败回合「（无输出）」是噪音——失败行已说明原因，再补一个空气泡就是双气泡病灶；
+                // ②finishedOnce 一次性守卫：failed / terminal / completed 可能先后都到，
+                //   而 chunk 中途到达会把 assistantEl 填上，写成 `if (assistantEl === null)` 包住守卫
+                //   时就不再包住后到的终态事件，同一个失败回合仍会收尾两次（重复渲染）。
+                var origFinish = finish;
+                var finishedOnce = false;
+                finish = function () {
+                    if (finishedOnce) return;
+                    finishedOnce = true;
+                    if (!assistantEl && !turnFailed) {
+                        if (toolNotes.length) {
                             assistantEl = self.addChatMsg('assistant', toolNotes.join('\n'), '');
-                        } else if (!assistantEl) {
+                        } else {
                             self.addChatMsg('assistant', '（无输出）', '');
                         }
-                        origFinish();
-                    };
-                }
+                    }
+                    origFinish();
+                };
                 return Promise.resolve(stream.start && stream.start());
             });
         }).catch(function (err) {
