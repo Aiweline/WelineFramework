@@ -485,6 +485,10 @@ final class ProductCopyDurableCatalogAdapter
                     $targetOffer = $this->offers->create($draft->targetWebsiteId, [
                         Offer::schema_fields_PRODUCT_ID => $targetProductId,
                         Offer::schema_fields_GLOBAL_OFFER_UUID => $offerUuid,
+                        // combination_key 按 product 内局部唯一：跨站复制必须随行携带，
+                        // 否则 configurable 商品多变体 offer 空键互撞唯一索引，复制必炸。
+                        Offer::schema_fields_COMBINATION_KEY => (string)($sourceOffer[Offer::schema_fields_COMBINATION_KEY] ?? ''),
+                        Offer::schema_fields_IS_DEFAULT => (int)($sourceOffer[Offer::schema_fields_IS_DEFAULT] ?? 0),
                     ]);
                     $counts['offers_created']++;
                     $createdOffer = true;

@@ -1,16 +1,16 @@
 /* PDP product-info shell. Tokens only; no hardcoded palette. */
 /* PDP：水墨宣纸气质（兼容 --classic 类名；色值只消费 Theme ink token） */
 .product-native-detail--classic {
-    --amz-text: var(--color-text-primary);
-    --amz-link: var(--color-link);
-    --amz-price: var(--color-primary);
-    --amz-border: var(--color-border-default);
-    --amz-bg-soft: var(--color-bg-secondary);
-    --amz-stock: var(--color-success);
-    --amz-btn-cart: var(--color-primary-bg-subtle);
-    --amz-btn-cart-hover: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-primary));
-    --amz-btn-buy: var(--color-primary);
-    --amz-btn-buy-hover: var(--color-primary-hover);
+    --w-text: var(--color-text-primary);
+    --w-link: var(--color-link);
+    --w-price: var(--color-primary);
+    --w-border: var(--color-border-default);
+    --w-bg-soft: var(--color-bg-secondary);
+    --w-stock: var(--color-success);
+    --w-btn-cart: var(--color-primary-bg-subtle);
+    --w-btn-cart-hover: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-primary));
+    --w-btn-buy: var(--color-primary);
+    --w-btn-buy-hover: var(--color-primary-hover);
     --pdp-radius: var(--radius-sm);
     --pdp-paper: var(--color-bg-primary);
     --pdp-canvas: var(--color-bg-canvas);
@@ -20,7 +20,7 @@
     margin-inline: auto;
     padding-inline: var(--weline-layout-content-padding-inline);
     padding-block: var(--spacing-md) var(--spacing-3xl);
-    color: var(--amz-text, var(--color-text-primary));
+    color: var(--w-text, var(--color-text-primary));
     font-family: var(--font-family-base, var(--weline-font-serif, serif));
     font-size: var(--font-size-sm);
     line-height: 1.65;
@@ -40,29 +40,29 @@
     gap: var(--token-size-0-35rem) var(--spacing-0_45);
     margin: 0 0 var(--spacing-0_85);
     font-size: var(--spacing-3_5);
-    color: var(--amz-text, var(--color-text-primary));
+    color: var(--w-text, var(--color-text-primary));
     line-height: 1.4;
 }
 .product-native-detail__crumb a {
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     text-decoration: none;
 }
 .product-native-detail__crumb a:hover {
     text-decoration: underline;
 }
 .product-native-detail__crumb-sep {
-    color: color-mix(in srgb, var(--amz-text, var(--color-text-primary)) 55%, transparent);
+    color: color-mix(in srgb, var(--w-text, var(--color-text-primary)) 55%, transparent);
     user-select: none;
 }
 .product-native-detail__crumb [aria-current="page"] {
-    color: color-mix(in srgb, var(--amz-text, var(--color-text-primary)) 78%, transparent);
+    color: color-mix(in srgb, var(--w-text, var(--color-text-primary)) 78%, transparent);
 }
 .product-native-detail__back {
     display: inline-flex;
     align-items: center;
     gap: var(--size-scrollbar);
     margin-bottom: var(--spacing-3);
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     font-size: var(--token-size-13px);
     font-weight: 400;
     text-decoration: none;
@@ -80,6 +80,47 @@
     flex-direction: column;
     gap: var(--spacing-3);
     min-width: 0;
+    grid-column: 1;
+    grid-row: 1;
+}
+/* SHEIN 式三格骨架：左列 media(row1)+underflow(row2) 一路向下，右购买栏跨两行 sticky。 */
+.product-native-detail__underflow-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-xl);
+    min-width: 0;
+    grid-column: 1;
+    grid-row: 2;
+}
+.product-native-detail__underflow-column .product-native-detail__detail-sections {
+    margin-top: 0;
+    padding-top: var(--spacing-lg);
+    gap: var(--spacing-xl);
+}
+.product-native-detail__underflow-column .product-native-detail__description h2,
+.product-native-detail__underflow-column .product-native-detail__specifications h2 {
+    text-align: left;
+}
+.product-native-detail__underflow-column .product-native-detail__description h2::after,
+.product-native-detail__underflow-column .product-native-detail__specifications h2::after {
+    margin-inline: 0;
+}
+.product-native-detail__reviews-slot,
+.product-native-detail__faq-slot {
+    width: 100%;
+    min-width: 0;
+}
+/* FAQ 作 hero-grid 第四格瀑布流：行间距由网格 gap 承担，格位规则见下方两档断点块
+   （>=993 整宽行3 / 无评论时填右列行2；<=992 DOM 顺序单列）。空槽 display:none 不占位。 */
+.product-native-detail__reviews-slot > .widget-wrapper,
+.product-native-detail__faq-slot > .widget-wrapper {
+    width: 100%;
+    min-width: 0;
+}
+/* 空槽不占位：评价/FAQ 未注入时左列不出现缝隙 */
+.product-native-detail__reviews-slot:empty,
+.product-native-detail__faq-slot:empty {
+    display: none;
 }
 .product-native-detail__gallery {
     position: relative;
@@ -122,7 +163,7 @@
     width: var(--token-size-52px);
     height: var(--token-size-52px);
     padding: var(--spacing-1);
-    border: var(--border-width-thin) solid var(--amz-border, var(--color-border-default));
+    border: var(--border-width-thin) solid var(--w-border, var(--color-border-default));
     border-radius: var(--pdp-radius, var(--radius-sm));
     background: var(--pdp-paper, var(--color-bg-primary));
     cursor: pointer;
@@ -160,7 +201,7 @@
 .product-native-detail__stage {
     position: relative;
     overflow: hidden;
-    border: var(--border-width-thin) solid var(--amz-border, var(--color-border-default));
+    border: var(--border-width-thin) solid var(--w-border, var(--color-border-default));
     border-radius: var(--pdp-radius, var(--radius-sm));
     background: var(--pdp-paper, var(--color-bg-primary));
     box-shadow: var(--shadow-sm);
@@ -232,7 +273,7 @@
     left: 0;
     width: min(var(--token-size-440px), 42vw);
     height: min(var(--token-size-440px), 42vw);
-    border: var(--border-width-thin) solid var(--amz-border, var(--color-border-default));
+    border: var(--border-width-thin) solid var(--w-border, var(--color-border-default));
     border-radius: var(--spacing-2);
     background-color: var(--color-bg-primary);
     background-repeat: no-repeat;
@@ -245,17 +286,23 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--spacing-5) var(--spacing-6);
     align-items: start;
+    align-content: start;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    /* SHEIN/Amazon 式：滚动浏览左侧评价详情时购买栏始终可见 */
+    position: sticky;
+    top: calc(var(--header-height, var(--size-panel-64, 64px)) + var(--spacing-3));
 }
 .product-native-detail__summary-panel > * { margin: 0; }
 .product-native-detail__summary-panel {
     padding: var(--spacing-md) var(--spacing-md) var(--spacing-sm);
-    border: var(--border-width-thin) solid var(--amz-border, var(--color-border-default));
+    border: var(--border-width-thin) solid var(--w-border, var(--color-border-default));
     border-radius: var(--pdp-radius, var(--radius-sm));
     background: var(--pdp-paper, var(--color-bg-primary));
 }
 .product-native-detail__brand {
     margin-bottom: var(--size-scrollbar);
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     font-size: var(--font-size-sm);
     letter-spacing: var(--token-size-0-06em);
 }
@@ -269,7 +316,7 @@
     color: var(--color-text-secondary);
     font-size: var(--token-size-13px);
 }
-.product-native-detail__supplier span { color: var(--amz-text, var(--color-text-primary)); }
+.product-native-detail__supplier span { color: var(--w-text, var(--color-text-primary)); }
 .product-native-detail__title {
     margin: 0 0 var(--token-size-10px);
     font-family: var(--font-family-display, var(--weline-font-display, serif));
@@ -289,7 +336,7 @@
     font-size: var(--token-size-13px);
 }
 .product-native-detail__reviews-link {
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     text-decoration: none;
 }
 .product-native-detail__reviews-link:hover { color: var(--color-primary-hover); text-decoration: underline; }
@@ -297,7 +344,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--size-scrollbar);
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     text-decoration: none;
 }
 .product-native-detail__rating-link:hover { color: var(--color-primary-hover); text-decoration: underline; }
@@ -377,7 +424,7 @@
 .product-native-detail__price,
 .product-native-detail__buybox-price,
 .product-native-detail__sticky-purchase-price {
-    color: var(--amz-price, var(--color-primary));
+    color: var(--w-price, var(--color-primary));
     font-weight: 400;
     line-height: 1;
     /* 价格数字等宽对齐 + 数字串永不断行/不断字距（D-P1-10 修复）：
@@ -650,7 +697,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     flex-direction: column;
     gap: var(--weline-space-4);
     padding: var(--spacing-md);
-    border: var(--border-width-thin) solid var(--amz-border, var(--color-border-default));
+    border: var(--border-width-thin) solid var(--w-border, var(--color-border-default));
     border-radius: var(--pdp-radius, var(--radius-sm));
     background: var(--pdp-paper, var(--color-bg-primary));
     box-shadow: var(--shadow-sm);
@@ -677,7 +724,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     font-size: var(--token-size-18px);
     font-weight: 400;
 }
-.product-native-detail__stock--in-stock { color: var(--amz-stock, var(--color-success)); }
+.product-native-detail__stock--in-stock { color: var(--w-stock, var(--color-success)); }
 .product-native-detail__stock--out-stock { color: var(--color-danger); }
 .product-native-detail__delivery {
     margin-bottom: 0;
@@ -899,10 +946,10 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 }
 .product-native-detail__add {
     border-color: var(--color-primary);
-    background: var(--amz-btn-cart, var(--color-primary-bg-subtle));
+    background: var(--w-btn-cart, var(--color-primary-bg-subtle));
     color: var(--color-primary-text-emphasis);
 }
-.product-native-detail__add:hover:not(:disabled) { background: var(--amz-btn-cart-hover, color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-primary))); }
+.product-native-detail__add:hover:not(:disabled) { background: var(--w-btn-cart-hover, color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-primary))); }
 .product-native-detail__add.is-loading {
     cursor: wait;
     opacity: 0.78;
@@ -910,17 +957,17 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 .product-native-detail__quote {
     border-color: var(--color-border-default);
     background: var(--color-bg-primary);
-    color: var(--amz-text, var(--color-text-primary));
+    color: var(--w-text, var(--color-text-primary));
     width: 100%;
     margin-bottom: var(--token-size-10px);
 }
 .product-native-detail__quote:hover:not(:disabled) { background: var(--color-surface-hover); }.product-native-detail__quote[hidden]{ display: none; }
 .product-native-detail__buy-now {
     border-color: var(--color-primary-dark);
-    background: var(--amz-btn-buy, var(--color-primary));
+    background: var(--w-btn-buy, var(--color-primary));
     color: var(--color-on-primary);
 }
-.product-native-detail__buy-now:hover:not(:disabled) { background: var(--amz-btn-buy-hover, var(--color-primary-hover)); }
+.product-native-detail__buy-now:hover:not(:disabled) { background: var(--w-btn-buy-hover, var(--color-primary-hover)); }
 .product-native-detail__add:disabled,
 .product-native-detail__buy-now:disabled,
 .product-native-detail__quote:disabled {
@@ -934,7 +981,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 .product-native-detail__cart {
     border-color: var(--color-border-default);
     background: var(--color-bg-primary);
-    color: var(--amz-text, var(--color-text-primary));
+    color: var(--w-text, var(--color-text-primary));
 }
 .product-native-detail__secure {
     color: var(--color-text-secondary, var(--color-text-secondary));
@@ -947,7 +994,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 .product-native-detail__message {
     min-height: var(--spacing-5);
     margin-top: var(--spacing-2);
-    color: var(--amz-stock, var(--color-success));
+    color: var(--w-stock, var(--color-success));
     font-size: var(--token-size-13px);
 }
 .product-native-detail__message.is-loading {
@@ -958,7 +1005,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     display: flex;
     align-items: flex-start;
     gap: var(--size-scrollbar);
-    color: var(--amz-stock, var(--color-success));
+    color: var(--w-stock, var(--color-success));
     font-weight: 700;
 }
 .product-native-detail__message.is-success::before {
@@ -969,7 +1016,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 }
 .product-native-detail__message-cart-link {
     margin-left: var(--spacing-1);
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     font-weight: 400;
     text-decoration: none;
 }
@@ -1848,7 +1895,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 .product-native-detail__spec-label {
     color: var(--color-text-secondary);
     font-weight: 400;
-    background: var(--amz-bg-soft, var(--color-bg-secondary));
+    background: var(--w-bg-soft, var(--color-bg-secondary));
 }
 .product-native-detail__spec-clamp {
     --product-spec-clamp-max: var(--token-size-15-5rem);
@@ -1894,7 +1941,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     padding: var(--spacing-0_2) var(--weline-space-3);
     border: 0;
     background: transparent;
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     font: inherit;
     cursor: pointer;
     pointer-events: auto;
@@ -1930,10 +1977,34 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     color: var(--color-primary-hover);
     text-decoration: underline;
 }
+/* FAQ 瀑布流格（桌面）：有评论整宽行3 接续；无评论且有 FAQ 时上填右列行2
+   （购买栏收回 row1——该分支左列短、购买栏定义行高，sticky 行程本为 0，无损）。 */
+@media (min-width: 993px) {
+    .product-native-detail__hero-grid .product-native-detail__faq-slot {
+        grid-column: 1 / -1;
+        grid-row: 3;
+    }
+    .product-native-detail__hero-grid:has(.product-native-detail__reviews-slot:empty):has(.product-native-detail__faq-slot:not(:empty)) .product-native-detail__buy-column {
+        grid-row: 1;
+    }
+    .product-native-detail__hero-grid:has(.product-native-detail__reviews-slot:empty):has(.product-native-detail__faq-slot:not(:empty)) .product-native-detail__faq-slot {
+        grid-column: 2;
+        grid-row: 2;
+    }
+}
 @media (max-width: 992px) {
     .product-native-detail__hero-grid { grid-template-columns: 1fr; }
-    .product-native-detail__buy-column { grid-template-columns: 1fr; }
-    .product-native-detail__buybox { max-width: var(--size-panel-360); }
+    .product-native-detail__media-column,
+    .product-native-detail__underflow-column,
+    .product-native-detail__faq-slot,
+    .product-native-detail__buy-column {
+        grid-column: 1;
+        grid-row: auto;
+    }
+    .product-native-detail__buy-column {
+        grid-template-columns: 1fr;
+        position: static;
+    }
     .product-native-detail__stage { cursor: default; }.product-native-detail__zoom-lens.product-native-detail__zoom-lens, .product-native-detail__zoom-result.product-native-detail__zoom-result{ display: none; }
 }
 @media (max-width: 640px) {
@@ -2074,7 +2145,7 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 }
 .product-native-detail__quote-submit {
     border-color: var(--color-primary);
-    background: var(--amz-btn-buy, var(--color-primary));
+    background: var(--w-btn-buy, var(--color-primary));
     color: var(--color-on-primary);
 }
 
@@ -2088,8 +2159,14 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
         calc(var(--spacing-sm) + env(safe-area-inset-bottom, 0));
     background: color-mix(in srgb, var(--color-bg-primary) 92%, transparent);
     backdrop-filter: blur(var(--spacing-2));
-    border-top: var(--border-width-thin) solid var(--color-border-default, var(--amz-border));
+    border-top: var(--border-width-thin) solid var(--color-border-default, var(--w-border));
     box-shadow: 0 calc(-1 * var(--spacing-2)) var(--spacing-6) color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+    /* 悬浮条内所有标签共用一个字级：规格 chip / 选规格 / 购买按钮同字号、字重、字距。
+       主题只覆盖这些 token，禁止再按元素改 font-size（否则同一行出现三种字号）。 */
+    --pdp-dock-font-size: var(--font-size-13);
+    --pdp-dock-font-weight: 600;
+    --pdp-dock-letter-spacing: var(--token-size-0-04em);
+    --pdp-dock-line-height: 1.25;
 }.product-native-detail__sticky-purchase[hidden]{
     display: none;
 }
@@ -2124,15 +2201,21 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 .product-native-detail__sticky-purchase-chip {
     display: inline-flex;
     align-items: center;
+    /* 可收缩：窄屏规格区吃不满 chip 自然宽时由 chip-text 省略号截断，
+       而不是被横滚容器硬切半个字符（390 展开态实测）。 */
+    flex: 0 1 auto;
+    min-width: 0;
     gap: var(--token-size-0-3rem);
     max-width: var(--token-size-9-5rem);
     padding: var(--token-size-0-15rem) var(--spacing-0_45) var(--token-size-0-15rem) var(--token-size-0-15rem);
-    border: var(--border-width-thin) solid var(--color-border-default, var(--amz-border));
+    border: var(--border-width-thin) solid var(--color-border-default, var(--w-border));
     border-radius: var(--token-size-999px);
-    background: var(--color-bg-secondary, var(--amz-bg-soft));
-    color: var(--color-text-primary, var(--amz-text));
-    font-size: var(--weline-space-3);
-    line-height: 1.2;
+    background: var(--color-bg-secondary, var(--w-bg-soft));
+    color: var(--color-text-primary, var(--w-text));
+    font-size: var(--pdp-dock-font-size);
+    font-weight: var(--pdp-dock-font-weight);
+    letter-spacing: var(--pdp-dock-letter-spacing);
+    line-height: var(--pdp-dock-line-height);
     white-space: nowrap;
 }
 .product-native-detail__sticky-purchase-chip-img {
@@ -2156,7 +2239,10 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     text-overflow: ellipsis;
 }
 .product-native-detail__sticky-purchase-chip-empty {
-    font-size: var(--weline-space-3);
+    font-size: var(--pdp-dock-font-size);
+    font-weight: var(--pdp-dock-font-weight);
+    letter-spacing: var(--pdp-dock-letter-spacing);
+    line-height: var(--pdp-dock-line-height);
     color: var(--color-text-secondary, var(--color-text-secondary));
     white-space: nowrap;
 }
@@ -2164,27 +2250,37 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     flex: 0 0 auto;
     min-height: var(--weline-space-8);
     padding: 0 var(--weline-space-3);
-    border: var(--border-width-thin) solid var(--color-border-default, var(--amz-border));
+    border: var(--border-width-thin) solid var(--color-border-default, var(--w-border));
     border-radius: var(--token-size-999px);
     background: var(--color-bg-primary);
-    color: var(--color-link, var(--amz-link));
+    color: var(--color-link, var(--w-link));
     font: inherit;
-    font-size: var(--font-size-13);
+    font-size: var(--pdp-dock-font-size);
+    font-weight: var(--pdp-dock-font-weight);
+    letter-spacing: var(--pdp-dock-letter-spacing);
+    line-height: var(--pdp-dock-line-height);
     cursor: pointer;
     white-space: nowrap;
 }
 .product-native-detail__sticky-purchase-jump:hover {
-    background: var(--color-bg-secondary, var(--amz-bg-soft));
+    background: var(--color-bg-secondary, var(--w-bg-soft));
 }.product-native-detail__sticky-purchase-jump[hidden]{
     display: none;
 }
 .product-native-detail__sticky-purchase-meta {
-    display: grid;
-    gap: var(--token-size-0-15rem);
+    /* 标题+价格同行（标题可收缩省略）、次要链接整行挂价格下方 */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--spacing-sm);
+    row-gap: var(--token-size-0-15rem, 0.15rem);
     min-width: 0;
     flex: 0 1 auto;
 }
 .product-native-detail__sticky-purchase-title {
+    /* 基准 0：meta 被动作区地板挤窄时标题先省略收缩，价格不被挤到下一行 */
+    flex: 1 1 0;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2193,10 +2289,11 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     line-height: 1.3;
 }
 .product-native-detail__sticky-purchase-price {
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: baseline;
     gap: var(--token-size-0-05em);
-    color: var(--amz-price, var(--color-primary));
+    color: var(--w-price, var(--color-primary));
     font-weight: 700;
     font-size: var(--token-size-1-0625rem);
     line-height: 1.2;
@@ -2207,13 +2304,110 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 .product-native-detail__sticky-purchase-actions {
     display: flex;
     flex: 0 0 auto;
-    gap: var(--spacing-sm);
+    flex-wrap: nowrap;
+    /* 不设 min-width:0：动作区最小宽=双按钮下限总宽，空间不足时由 meta
+       收缩让位；压到下限以下会让按钮从容器左侧溢出被裁（量测还看不见）。 */
+    max-width: 100%;
+    overflow: hidden;
+    gap: var(--spacing-xs, var(--token-size-0-35rem)) var(--spacing-sm);
     align-items: center;
 }
 .product-native-detail__sticky-purchase-actions .product-native-detail__add,
 .product-native-detail__sticky-purchase-actions .product-native-detail__buy-now {
     min-width: var(--token-size-6-5rem);
     margin: 0;
+    font-size: var(--pdp-dock-font-size);
+    font-weight: var(--pdp-dock-font-weight);
+    letter-spacing: var(--pdp-dock-letter-spacing);
+    line-height: var(--pdp-dock-line-height);
+}
+/* 次要购买动作镜像（helppay 系：share / quick-buy / help-pay）：
+   挂在价格下方的小字行（meta 内整行），不再与主按钮争右侧宽度。 */
+.product-native-detail__sticky-purchase-extra {
+    display: inline-flex;
+    align-items: center;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: var(--token-size-0-25rem, 0.25rem) var(--token-size-0-75rem, 0.75rem);
+    min-width: 0;
+    overflow: hidden;
+}
+.product-native-detail__sticky-purchase-extra[hidden] {
+    display: none;
+}
+.product-native-detail__sticky-purchase-extra-item {
+    display: inline-flex;
+    align-items: center;
+    /* 禁收缩：放不下应由 JS 隐藏次要项，不能把可见镜像压成几像素宽还假装放得下 */
+    flex: 0 0 auto;
+    min-width: 0;
+}
+.product-native-detail__sticky-purchase-extra-item + .product-native-detail__sticky-purchase-extra-item::before {
+    content: "·";
+    margin-inline-end: var(--token-size-0-75rem);
+    color: var(--color-text-tertiary, var(--color-text-secondary));
+    opacity: 0.5;
+}
+.product-native-detail__sticky-purchase-extra-item[hidden] {
+    display: none;
+}
+.product-native-detail__sticky-purchase-extra-item > * {
+    margin: 0;
+    /* 价格下方小字：比主按钮字级小一档、灰色，退居次要信息层 */
+    font-size: var(--weline-font-size-xs, var(--font-size-xs, 0.75rem));
+    font-weight: var(--pdp-dock-font-weight);
+    letter-spacing: var(--pdp-dock-letter-spacing);
+    line-height: var(--pdp-dock-line-height);
+    white-space: nowrap;
+}
+/* 克隆的原元素可能带着 widget 自己的 padding/border/background，
+   在 sticky bar 里降级为文字链接样式，避免视觉上比主 CTA 还抢眼 */
+.product-native-detail__sticky-purchase-meta .product-native-detail__sticky-purchase-extra-item .w-helppay-cta__link,
+.product-native-detail__sticky-purchase-meta .product-native-detail__sticky-purchase-extra-item a,
+.product-native-detail__sticky-purchase-meta .product-native-detail__sticky-purchase-extra-item button {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--token-size-0-1rem) var(--token-size-0-375rem);
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary, var(--color-text-secondary));
+    text-decoration: none;
+    cursor: pointer;
+    font: inherit;
+    height: auto;
+    min-height: 0;
+    min-block-size: 0;
+    min-width: 0;
+}
+.product-native-detail__sticky-purchase-extra-item:first-child > * {
+    padding-inline-start: 0;
+}
+.product-native-detail__sticky-purchase-extra-item .w-helppay-cta__link:hover,
+.product-native-detail__sticky-purchase-extra-item a:hover,
+.product-native-detail__sticky-purchase-extra-item button:hover {
+    color: var(--color-link, var(--w-link));
+    text-decoration: underline;
+}
+.product-native-detail__sticky-purchase-extra-item [disabled],
+.product-native-detail__sticky-purchase-extra-item [aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+/* 展开态小字行允许换行，分隔点跟随换行会落单在行首，展开态整区去点。
+   「更多」展开（is-actions-expanded）同样适用——此前只认规格展开类，
+   点开「更多」时分隔点仍会落单在行首（小屏实测）。 */
+.product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-extra-item::before,
+.product-native-detail__sticky-purchase.is-actions-expanded .product-native-detail__sticky-purchase-extra-item::before {
+    content: none;
+}
+/* 展开时次要项是用户主动点开的可点区：恢复主色与点按纵向内边距，
+   不再是收起小字行的灰色小字（仅 hover 变色会显得其余项像禁用）。
+   现行展开入口是规格展开（:not(.is-collapsed)），与旧「更多」展开类一并覆盖。 */
+.product-native-detail__sticky-purchase.is-actions-expanded .product-native-detail__sticky-purchase-meta .product-native-detail__sticky-purchase-extra-item > *,
+.product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-meta .product-native-detail__sticky-purchase-extra-item > * {
+    color: var(--color-text-primary);
+    padding-block: var(--spacing-2);
 }
 .product-native-detail__sticky-purchase-media {
     flex: 0 0 auto;
@@ -2221,8 +2415,8 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     height: var(--token-size-3-5rem);
     border-radius: var(--radius-sm);
     overflow: hidden;
-    border: var(--border-width-thin) solid var(--color-border-default, var(--amz-border));
-    background: var(--color-bg-secondary, var(--amz-bg-soft));
+    border: var(--border-width-thin) solid var(--color-border-default, var(--w-border));
+    background: var(--color-bg-secondary, var(--w-bg-soft));
 }.product-native-detail__sticky-purchase-media[hidden]{
     display: none;
 }
@@ -2239,6 +2433,183 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     scroll-margin-bottom: calc(var(--token-size-6-5rem) + env(safe-area-inset-bottom, 0));
 }
 /* Clearance token for storefront floats (StoreMusic / CustomerService consume; no cross-module class coupling). */
+/* ── 收起/展开：默认 is-collapsed 只留 媒体+标题价格+按钮；
+   规格 chips 与「选规格」入口收进展开态。顶部细 grabber 把手 +
+   整条上滑/下滑手势（JS），条上缘 ::before 渐变让内容到条体渐渐实体化。 ── */
+.product-native-detail__sticky-purchase {
+    /* 条体上方 14px 渐变带：从条底色渐隐到透明，视觉上内容「渐渐实体化」进条 */
+    isolation: isolate;
+}
+.product-native-detail__sticky-purchase::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 0.875rem;
+    pointer-events: none;
+    background: linear-gradient(
+        to top,
+        color-mix(in srgb, var(--color-bg-primary) 88%, transparent),
+        color-mix(in srgb, var(--color-bg-primary) 40%, transparent) 55%,
+        transparent
+    );
+}
+.product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-specs,
+.product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-jump {
+    display: none;
+}
+/* 收起态默认单行（≥641）：规格隐藏后 meta+动作区同行：标题封顶截断、
+   价格下方小字行放次要链接（放不下由 JS 量测收起，展开把手恢复全显）、动作区
+   吃满右侧剩余宽主按钮伸展。高度只由最高项（缩略图）决定；展开时才
+   允许换行增高（规格区吃满首行剩余宽、「选规格」钉右端，动作落次行），
+   fixed 底栏自下向上长。 */
+@media (min-width: 641px) {
+    .product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-main {
+        flex-wrap: nowrap;
+    }
+    .product-native-detail__sticky-purchase .product-native-detail__sticky-purchase-title {
+        max-width: 20rem;
+    }
+    /* meta 首选宽是三项单行和（~826px），会把动作区压到按钮下限；
+       封顶到小字行自然宽（约 26rem），标题行本就 <26rem，右侧让给按钮。 */
+    .product-native-detail__sticky-purchase .product-native-detail__sticky-purchase-meta {
+        max-width: 26rem;
+    }
+    .product-native-detail__sticky-purchase-actions {
+        flex: 1 1 auto;
+        justify-content: flex-end;
+        /* 动作区最小宽=双按钮下限总宽：overflow:hidden 会让 flex 项自动
+           最小宽归零，只写 flex-basis 0 时按钮下限不参与行尾计算被裁。
+           有了地板，空间不足时由 meta 收缩让位（min-content 可小）。 */
+        min-width: calc(2 * 7.5rem + 1rem);
+    }
+    .product-native-detail__sticky-purchase-actions .product-native-detail__add,
+    .product-native-detail__sticky-purchase-actions .product-native-detail__buy-now {
+        flex: 1 1 0;
+        min-width: 7.5rem;
+        max-width: 15rem;
+    }
+    /* 展开态紧凑流式（用户箭头落点）：规格与「选规格」不再独占首行两头钉，
+       下移与 meta/双按钮同行相邻成簇（放不下时自然换行靠左），行间不留空区；
+       meta 弹性吃满余宽吸收差额，动作区收回自然宽靠左紧贴。 */
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-specs {
+        order: 1;
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: none;
+        margin-inline-start: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-jump {
+        order: 1;
+        margin-inline-start: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-meta {
+        flex: 0 1 auto;
+        min-width: 0;
+    }
+    /* 展开态标题不再被 20rem 上限截断（meta 整行时单行可读全名）。 */
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-title {
+        max-width: none;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions {
+        order: 2;
+        flex: 0 0 auto;
+        justify-content: flex-start;
+    }
+    /* 展开态双主按钮回自然宽：不再 flex 伸展到上限占用规格行（与收起态同尺寸）。 */
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions .product-native-detail__add,
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions .product-native-detail__buy-now {
+        flex: 0 0 auto;
+        max-width: none;
+    }
+    /* 展开态小字行可换行：否则其单行最小宽（约 412px）钉住 meta，
+       第二行放不下「选规格」+双按钮只能互相压盖（768 实测）。 */
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-extra {
+        flex-wrap: wrap;
+        overflow: visible;
+    }
+}
+/* 中宽展开态：meta 独占整行（标题不截断）、规格+选规格+双按钮次行成簇。
+   此前 meta 上限 30vw 把标题压到 ~158px 只剩半句（真机实测 scrollW 598）。 */
+@media (min-width: 641px) and (max-width: 1023px) {
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-meta {
+        flex: 1 1 100%;
+        max-width: none;
+    }
+}
+/* 平板段（641-767）展开：紧凑两行流式——meta 行在上，规格 chip +「选规格」+
+   双按钮下移到次行相邻成簇（用户箭头落点，不再三行钉两头留空区）。
+   meta 弹性收缩防小字行竖排（用户截图实测）。 */
+@media (min-width: 641px) and (max-width: 767px) {
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-specs {
+        order: 1;
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-inline-start: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-jump {
+        order: 1;
+        margin-inline-start: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-meta {
+        order: 0;
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions {
+        order: 2;
+        flex: 0 0 auto;
+    }
+}
+/* 收起态允许条上纵向滑动手势（pan-x 放行横向 chip 滚动）；
+   展开态恢复正常页面滚动，避免高条挡住滚动手势。 */
+.product-native-detail__sticky-purchase.is-collapsed {
+    touch-action: pan-x;
+}
+.product-native-detail__sticky-purchase-toggle {
+    /* 骑缝小拉手：渐变底无边框（用户要求去掉双箭头边框）——箭头浮在条顶
+       渐变带上，不画方框；单一展开开关：收起箭头朝上，展开朝下。 */
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 4.75rem;
+    height: 1.625rem;
+    min-height: 0;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(to top, color-mix(in srgb, var(--color-bg-primary) 92%, transparent), transparent);
+    color: var(--color-text-secondary, var(--color-text-secondary));
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+/* 双箭头指引：展开态朝下=可收起；收起态朝上=可展开。箭头始终实色清晰。 */
+.product-native-detail__sticky-purchase-toggle svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    transition: transform var(--weline-motion-fast, 0.16s) ease;
+    transform: rotate(180deg);
+    opacity: 1;
+}
+.product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-toggle svg {
+    transform: none;
+    opacity: 1;
+}
+.product-native-detail__sticky-purchase-toggle:hover svg,
+.product-native-detail__sticky-purchase-toggle:focus-visible svg {
+    opacity: 1;
+}
+.product-native-detail__sticky-purchase-toggle:focus-visible {
+    outline: 2px solid var(--weline-theme-focus-ring, var(--color-border-focus, var(--w-link)));
+    outline-offset: 2px;
+}
 html.has-product-sticky-purchase {
     --weline-product-sticky-purchase-clearance: var(--token-size-6-5rem);
     scroll-padding-bottom: calc(var(--weline-product-sticky-purchase-clearance, var(--token-size-6-5rem)) + env(safe-area-inset-bottom, 0));
@@ -2262,6 +2633,8 @@ html.has-product-sticky-purchase body {
         order: 1;
         flex: 0 1 auto;
         min-width: 0;
+        /* 价格下小字行不得把 meta 撑出窄屏：上限 62vw，收起时 JS 收次要项（展开恢复） */
+        max-width: min(20rem, 62vw);
     }
     .product-native-detail__sticky-purchase-specs {
         order: 2;
@@ -2277,10 +2650,37 @@ html.has-product-sticky-purchase body {
         width: 100%;
         flex: 1 1 100%;
     }
+    /* 展开态：规格与「选规格」下移到 meta 之后与按钮同行相邻成簇（用户箭头落点），
+       不再钉首行两头留空区；chip 可收缩省略不再被压成细条。 */
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-specs {
+        order: 2;
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-inline-start: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-jump {
+        order: 2;
+        margin-inline-start: 0;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions {
+        order: 3;
+    }
     .product-native-detail__sticky-purchase-actions .product-native-detail__add,
     .product-native-detail__sticky-purchase-actions .product-native-detail__buy-now {
         flex: 1 1 0;
         min-width: 0;
+    }
+    .product-native-detail__sticky-purchase-extra {
+        flex: 1 1 100%;
+        min-width: 0;
+        overflow: hidden;
+    }
+    .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-extra {
+        flex-wrap: wrap;
+        overflow: visible;
+    }
+    .product-native-detail__sticky-purchase-extra-item > * {
+        padding: var(--token-size-0-25rem) var(--token-size-0-5rem);
     }
     .product-native-detail__sticky-purchase-title {
         display: none;
@@ -2289,6 +2689,58 @@ html.has-product-sticky-purchase body {
         align-self: flex-start;
         width: var(--weline-space-12);
         height: var(--weline-space-12);
+    }
+}
+/* ≤767 一行流式：双主按钮等分收缩、次要按钮按 JS 量测见缝插针（收起进把手展开）。
+   注意层叠：本文件被发布器包进 @layer components，未分层主题规则（如 MRO
+   mro-pdp.css）层叠上直接胜出、无视特异性——MRO 的收缩行为落在主题层，此处是
+   模块层默认（无未分层覆盖的主题同样满足语义）。 */
+@media (max-width: 767px) {
+    .product-native-detail--classic .product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-actions {
+        flex: 1 1 auto;
+    }
+    .product-native-detail--classic .product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-actions .product-native-detail__add,
+    .product-native-detail--classic .product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-actions .product-native-detail__buy-now {
+        flex: 1 1 0;
+        min-width: var(--token-size-6-5rem);
+        width: auto;
+        inline-size: auto;
+    }
+    /* 展开态双主按钮回自然宽、不再等分撑满整行挤占规格行（用户实测展开后变大不合理）：
+       动作区收回自然宽靠右，规格/次要行在上方整行，与收起态同尺寸。 */
+    .product-native-detail--classic .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions {
+        flex: 0 0 auto;
+        width: auto;
+        margin-inline-start: auto;
+    }
+    .product-native-detail--classic .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions .product-native-detail__add,
+    .product-native-detail--classic .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-actions .product-native-detail__buy-now {
+        flex: 0 0 auto;
+        width: auto;
+        inline-size: auto;
+    }
+    /* 展开态小屏：main 恢复换行让 meta 整行（次要项仍是价格下 inline 小字行，
+       不再单列清单，避免展开后小字逐行竖排撑高；缩略图全程保留）。 */
+    .product-native-detail--classic .product-native-detail__sticky-purchase:not(.is-collapsed) .product-native-detail__sticky-purchase-main {
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 480px) {
+    /* 窄屏收起态藏价格 meta：媒体+meta 先吃宽度时 actions 连双主按钮下限都放不下
+       （375 实测 actions 仅 213px）。主题未分层规则可再覆盖此取舍。 */
+    .product-native-detail--classic .product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-meta {
+        display: none;
+    }
+    /* 「更多」展开（is-actions-expanded）时 is-collapsed 仍在，meta 不会自动恢复：
+       次要镜像挂在 meta 里，不显式恢复则小屏点开「更多」也看不到次要项（真机实测 rect=0）。 */
+    .product-native-detail--classic .product-native-detail__sticky-purchase.is-collapsed.is-actions-expanded .product-native-detail__sticky-purchase-meta {
+        display: block;
+    }
+}
+@media (max-width: 360px) {
+    /* 320 档再藏媒体缩略图：meta 藏掉后仍差约 21px 放不下双主按钮下限+「更多」。 */
+    .product-native-detail--classic .product-native-detail__sticky-purchase.is-collapsed .product-native-detail__sticky-purchase-media {
+        display: none;
     }
 }
 @media (prefers-reduced-motion: reduce) {

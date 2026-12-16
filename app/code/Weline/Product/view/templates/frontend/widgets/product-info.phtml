@@ -414,7 +414,10 @@ $variantAxes = array_values(array_filter(
     static fn(mixed $axis): bool => is_array($axis)
         && trim((string)($axis['code'] ?? '')) !== '',
 ));
-$hasInteractiveVariants = count($storefrontOffers) > 1
+// 目录 offers 数也算：单 offer 多选项轴会由 shell 合成目录组合，
+// 只数真实 offers 会把可切换规格渲染成不可点 span（规格无法点击切换）。
+$hasInteractiveVariants = (count($storefrontOffers) > 1
+        || count((array)($variantCatalog['offers'] ?? [])) > 1)
     && is_array($variantCatalog['axes'] ?? null)
     && $variantCatalog['axes'] !== [];
 $interactiveVariantAxes = $hasInteractiveVariants
@@ -1221,9 +1224,15 @@ if ($productBreadcrumbs === []) {
                 <p class="product-native-detail__message" data-testid="detail-message" aria-live="polite"></p>
             </aside>
         </div>
-    </div>
 
-    <?php if (!$quickAdd && ($descriptionHtml !== '' || $description !== '' || $specifications !== [])): ?>
+        <?php /* SHEIN 式左列下溢格：画廊下方左列车道依次 = 技术细节/关于该商品 → 评价槽；
+           右购买栏 sticky（CSS grid-row span 2）。评价部件仍按同名 slot id 由
+           Review default_injections 注入——slot id 不变即兼容。
+           FAQ 不在此列：作 hero-grid 第四格瀑布流（见 underflow 后的 product-faq 槽），
+           避免无评论/评论不足时 FAQ 被挤在左半栏、右侧留空。 */ ?>
+        <?php if (!$quickAdd): ?>
+        <div class="product-native-detail__underflow-column">
+        <?php if ($descriptionHtml !== '' || $description !== '' || $specifications !== []): ?>
         <div class="product-native-detail__detail-sections">
             <?php if ($specifications !== []): ?>
                 <section class="product-native-detail__specifications"
@@ -1278,7 +1287,39 @@ if ($productBreadcrumbs === []) {
                 </section>
             <?php endif; ?>
         </div>
-    <?php endif; ?>
+        <?php endif; ?>
+
+        <?php /* 嵌套空槽（机制同 product-selling-mode）：禁在此 fetch 同身份部件，
+           注入由 Review default_injections 按 slot id 匹配完成。 */ ?>
+        <div id="product-reviews" class="product-native-detail__reviews-anchor">
+        <w:slot id="product-reviews"
+                name="@lang('商品评论')"
+                accept="layout-product-reviews,product-reviews,review,reviews"
+                multiple="true"
+                position="content"
+                wrapper="div"
+                class="product-native-detail__reviews-slot"
+                weline-code="product.frontend.detail.reviews">
+        </w:slot>
+        </div>
+        </div>
+        <?php endif; ?>
+
+        <?php if (!$quickAdd): ?>
+        <?php /* FAQ 瀑布流格：作 hero-grid 第四格（CSS Placement）——有评论时整宽第三行接续；
+           无评论且有 FAQ 时上填右列购买栏下方空位（见 product-native-detail.css :has 条件），
+           不再把 FAQ 挤在左半栏、右侧留空；窄屏回 DOM 顺序单列。 */ ?>
+        <w:slot id="product-faq"
+                name="@lang('商品 FAQ')"
+                accept="layout-product-faq,product-faq,faq"
+                multiple="true"
+                position="content"
+                wrapper="div"
+                class="product-native-detail__faq-slot"
+                weline-code="product.frontend.detail.faq">
+        </w:slot>
+        <?php endif; ?>
+    </div>
 
     <?php if ($quoteOnly): ?>
     <div class="product-native-detail__quote-modal"
@@ -1344,7 +1385,7 @@ if ($productBreadcrumbs === []) {
         // Sticky dock proxies live Cart/Checkout CTAs — no second commerce source.
         $stickyAddLabel = ($sellable && $offerUuid !== '') ? __($addToCartPhrase) : __('暂不可售');
         ?>
-        <div class="product-native-detail__sticky-purchase"
+        <div class="product-native-detail__sticky-purchase is-collapsed"
              data-testid="product-sticky-purchase"
              data-sticky-purchase="1"
              data-weline-load="productStickyPurchase"
@@ -1375,6 +1416,11 @@ if ($productBreadcrumbs === []) {
                         <span class="product-native-detail__sticky-purchase-price"
                               data-sticky-price
                               aria-live="polite"><span class="product-native-detail__price-symbol"><?= $escape($currencySymbol) ?></span><span class="product-native-detail__price-whole"><?= $priceWhole ?></span><span class="product-native-detail__price-fraction">.<?= $priceFraction ?></span></span>
+                        <?php /* 次要动作（share/quick-buy/help-pay 镜像）挂价格下方小字行，
+                                 不再占右侧按钮行：右侧只留主按钮，宽度宽裕可伸展。 */ ?>
+                        <span class="product-native-detail__sticky-purchase-extra"
+                              data-sticky-extra-actions
+                              aria-hidden="true"></span>
                     </div>
                     <div class="product-native-detail__sticky-purchase-specs"
                          data-sticky-specs
@@ -1406,6 +1452,14 @@ if ($productBreadcrumbs === []) {
                     </div>
                 </div>
             </div>
+            <button type="button"
+                    class="product-native-detail__sticky-purchase-toggle"
+                    data-sticky-toggle
+                    data-testid="product-sticky-toggle"
+                    aria-expanded="false"
+                    aria-label="@lang('展开或收起购买栏')">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/><path d="M6 9l6-6 6 6"/></svg>
+            </button>
         </div>
     <?php endif; ?>
 

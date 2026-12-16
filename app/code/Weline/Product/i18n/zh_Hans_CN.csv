@@ -382,6 +382,12 @@ check,check
 "0 件结果","0 件结果"
 "0 件商品","0 件商品"
 "（筛选自 %{1} 件）","（筛选自 %{1} 件）"
+我的询价,我的询价
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+"Cookie 政策","Cookie 政策"
+同意,同意
+稍后,稍后
 商品类型,商品类型
 属性集,属性集
 品牌,品牌
@@ -449,22 +455,6 @@ DPI,DPI
 请填写邮箱或手机号,请填写邮箱或手机号
 提交成功，我们会尽快联系您。,提交成功，我们会尽快联系您。
 SKU,存货单位
-根据当前商品为你推荐,根据当前商品为你推荐
-"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
-"Size Guide","Size Guide"
-"Size Education","Size Education"
-"How to measure","How to measure"
-Size,Size
-"Bust (CM/IN)","Bust (CM/IN)"
-"Waist (CM/IN)","Waist (CM/IN)"
-"Height (CM/IN)","Height (CM/IN)"
-"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
-"Quality-guaranteed returns","Quality-guaranteed returns"
-"Secure checkout","Secure checkout"
-"Encrypted & safe.","Encrypted & safe."
-"Accepted payment methods","Accepted payment methods"
-全部商品,全部商品
-浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
 默认排序,默认排序
 价格从低到高,价格从低到高
 价格从高到低,价格从高到低
@@ -472,32 +462,7 @@ Size,Size
 分页,分页
 上一页,上一页
 下一页,下一页
-"Cookie 同意","Cookie 同意"
-"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
-"Cookie 政策","Cookie 政策"
-同意,同意
-稍后,稍后
-面包屑,面包屑
-排序,排序
-该分类下暂无已发布商品。,该分类下暂无已发布商品。
-襦裙系列,襦裙系列
-层叠永恒，廓形优雅——汉服形制的精髓。,层叠永恒，廓形优雅——汉服形制的精髓。
-精品精选,精品精选
-"Page %{1} of %{2}","Page %{1} of %{2}"
-收起悬浮,收起悬浮
-展开悬浮,展开悬浮
-我的询价,我的询价
-抱歉，找不到您要的页面,抱歉，找不到您要的页面
-您访问的链接可能已失效，或该页面已被移除。,您访问的链接可能已失效，或该页面已被移除。
-请检查网址是否输入正确，或返回首页继续购物。,请检查网址是否输入正确，或返回首页继续购物。
-SORRY,SORRY
-前往首页继续购物,前往首页继续购物
-返回上一页,返回上一页
-推荐产品,推荐产品
-"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
-"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
-品类浏览,品类浏览
-按款式探索分类，再进入商品列表选购。,按款式探索分类，再进入商品列表选购。
+根据当前商品为你推荐,根据当前商品为你推荐
 收起悬浮层,收起悬浮层
 展开悬浮层,展开悬浮层
 "筛选器区域 - 由 Filters 部件默认注入","筛选器区域 - 由 Filters 部件默认注入"
@@ -506,6 +471,8 @@ SORRY,SORRY
 "分页区域 - 控制器渲染分页组件","分页区域 - 控制器渲染分页组件"
 关闭筛选,关闭筛选
 筛选条件,筛选条件
+全部商品,全部商品
+浏览当前网站已发布的商品，可按分类与价格筛选。,浏览当前网站已发布的商品，可按分类与价格筛选。
 "Custom category layout","Custom category layout"
 Category,Category
 "分类筛选区域 - 由 Filters 部件默认注入","分类筛选区域 - 由 Filters 部件默认注入"
@@ -538,10 +505,15 @@ Product,Product
 沟通,沟通
 查看沟通,查看沟通
 "询价沟通 #%{1}","询价沟通 #%{1}"
+排序,排序
+该分类下暂无已发布商品。,该分类下暂无已发布商品。
+面包屑,面包屑
 浏览全部商品,浏览全部商品
 暂无可用分类，请先从全部商品浏览。,暂无可用分类，请先从全部商品浏览。
 热门部门,热门部门
 子分类,子分类
+品类浏览,品类浏览
+按款式探索分类，再进入商品列表选购。,按款式探索分类，再进入商品列表选购。
 当前网站暂无已发布商品。,当前网站暂无已发布商品。
 查看购物车,查看购物车
 新作入藏,新作入藏
@@ -888,7 +860,9 @@ ID,ID
 "在主图旁配置本地视频或粘贴 YouTube / Vimeo 链接、iframe 嵌入代码。","在主图旁配置本地视频或粘贴 YouTube / Vimeo 链接、iframe 嵌入代码。"
 添加链接,添加链接
 选择本地视频,选择本地视频
+语种,语种
 视频,视频
+全语种,全语种
 尚未配置商品视频。,尚未配置商品视频。
 图集,图集
 "暂无 FileAsset 图片。可先保存没有图片的草稿。","暂无 FileAsset 图片。可先保存没有图片的草稿。"
@@ -1436,6 +1410,34 @@ SKU（每次新建使用唯一值）,SKU（每次新建使用唯一值）
 "必须与当前 env 配置一致的 mig_clone_* 数据库","必须与当前 env 配置一致的 mig_clone_* 数据库"
 "cutover/rollback 必填的切换状态版本","cutover/rollback 必填的切换状态版本"
 "rollback 目标：dual_read（默认）或 legacy","rollback 目标：dual_read（默认）或 legacy"
+"Ships in 7–12 days worldwide","Ships in 7–12 days worldwide"
+"Size Guide","Size Guide"
+"Size Education","Size Education"
+"How to measure","How to measure"
+Size,Size
+"Bust (CM/IN)","Bust (CM/IN)"
+"Waist (CM/IN)","Waist (CM/IN)"
+"Height (CM/IN)","Height (CM/IN)"
+"Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up.","Tip: Asian/CN sizing — runs small. For a relaxed fit, choose one size up."
+"Quality-guaranteed returns","Quality-guaranteed returns"
+"Secure checkout","Secure checkout"
+"Encrypted & safe.","Encrypted & safe."
+"Accepted payment methods","Accepted payment methods"
+襦裙系列,襦裙系列
+层叠永恒，廓形优雅——汉服形制的精髓。,层叠永恒，廓形优雅——汉服形制的精髓。
+精品精选,精品精选
+"Page %{1} of %{2}","Page %{1} of %{2}"
+收起悬浮,收起悬浮
+展开悬浮,展开悬浮
+抱歉，找不到您要的页面,抱歉，找不到您要的页面
+您访问的链接可能已失效，或该页面已被移除。,您访问的链接可能已失效，或该页面已被移除。
+请检查网址是否输入正确，或返回首页继续购物。,请检查网址是否输入正确，或返回首页继续购物。
+SORRY,SORRY
+前往首页继续购物,前往首页继续购物
+返回上一页,返回上一页
+推荐产品,推荐产品
+"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
+"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
 查看买家评价,查看买家评价
 迷你购物车,迷你购物车
 登录,登录

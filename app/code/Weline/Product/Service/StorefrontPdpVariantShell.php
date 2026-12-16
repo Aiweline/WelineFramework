@@ -58,11 +58,12 @@ final class StorefrontPdpVariantShell
             $display['selection_required'] = false;
         }
 
+        $catalog = $this->expandSingleOfferCombinations(
+            $this->variantSelection->buildCatalog($offers, null),
+            $offers,
+        );
         $catalog = $this->variantSelection->compactCatalogMedia(
-            $this->enrichCatalogOptionCodes(
-                $this->variantSelection->buildCatalog($offers, null),
-                $labels,
-            ),
+            $this->enrichCatalogOptionCodes($catalog, $labels),
         );
 
         return [
@@ -133,6 +134,97 @@ final class StorefrontPdpVariantShell
             'variant_catalog' => $catalog,
             'selection_required' => $requiresExplicitSelection,
         ];
+    }
+
+    /**
+     * Single-offer products may carry a multi-option axis on variant_axes
+     * (imported catalogs: one offer, many color values) with an empty
+     * combination_key. buildCatalog then yields no axes, so PDP renders the
+     * options as inert spans that cannot be clicked. Synthesize one catalog
+     * offer per axis combination (same uuid/price/stock; the combination is
+     * what cart selection_json distinguishes) so the existing interactive
+     * state machine can switch them. Real multi-offer catalogs and
+     * already-combined single offers pass through untouched; the expansion
+     * is capped so pathological axes stay inert instead of exploding.
+     *
+     * @param array{axes?:list<array<string,mixed>>,offers?:list<array<string,mixed>>,selected?:array<string,string>} $catalog
+     * @param list<array<string, mixed>> $offers
+     * @return array{axes:list<array<string,mixed>>,offers:list<array<string,mixed>>,selected:array<string,string>}
+     */
+    private function expandSingleOfferCombinations(array $catalog, array $offers): array
+    {
+        if (count($offers) !== 1 || count((array)($catalog['offers'] ?? [])) !== 1) {
+            return $catalog;
+        }
+        $offer = $offers[0];
+        if ($this->variantSelection->offerCombination($offer) !== []) {
+            return $catalog;
+        }
+
+        $axesRows = [];
+        $total = 1;
+        $hasMulti = false;
+        foreach ((array)($offer['variant_axes'] ?? []) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $code = strtolower(trim((string)($row['code'] ?? '')));
+            $options = [];
+            foreach ((array)($row['options'] ?? []) as $option) {
+                if (!is_array($option)) {
+                    continue;
+                }
+                $value = trim((string)($option['value'] ?? ''));
+                if ($value !== '') {
+                    $options[$value] = [
+                        'value' => $value,
+                        'label' => trim((string)($option['label'] ?? $value)),
+                    ];
+                }
+            }
+            if ($code === '' || $options === []) {
+                continue;
+            }
+            if (count($options) > 1) {
+                $hasMulti = true;
+            }
+            $total *= count($options);
+            if ($total > 256) {
+                return $catalog;
+            }
+            $axesRows[] = [
+                'code' => $code,
+                'label' => trim((string)($row['label'] ?? $code)),
+                'options' => array_values($options),
+            ];
+        }
+        if (!$hasMulti || $axesRows === []) {
+            return $catalog;
+        }
+
+        $base = $catalog['offers'][0];
+        $combinations = [[]];
+        foreach ($axesRows as $axisRow) {
+            $next = [];
+            foreach ($combinations as $combination) {
+                foreach ($axisRow['options'] as $option) {
+                    $expanded = $combination;
+                    $expanded[$axisRow['code']] = $option['value'];
+                    $next[] = $expanded;
+                }
+            }
+            $combinations = $next;
+        }
+        $syntheticOffers = [];
+        foreach ($combinations as $combination) {
+            $clone = $base;
+            $clone['combination'] = $combination;
+            $syntheticOffers[] = $clone;
+        }
+        $catalog['axes'] = $axesRows;
+        $catalog['offers'] = $syntheticOffers;
+
+        return $catalog;
     }
 
     /**

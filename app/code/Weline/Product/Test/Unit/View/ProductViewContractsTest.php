@@ -403,7 +403,8 @@ private function assert_ProductAccountQuotesSignal_testAccountHooksUseEmptySigna
 private function assert_ProductAccountQuotesSignal_testCustomerMenuSignalsAndJsPaintRemainSsrFree(): void
 {
     $query = (string) file_get_contents(BP . 'app/code/Weline/Customer/extends/module/Weline_Framework/Query/AccountQueryProvider.php');
-    $js = (string) file_get_contents(BP . 'app/code/Weline/Frontend/view/statics/js/weline-api-account.js');
+    // account 模块动态挂载于 Customer account-session.js（原 Frontend weline-api-account.js 已迁出）。
+    $js = (string) file_get_contents(BP . 'app/code/Weline/Customer/view/statics/js/account-session.js');
     $header = (string) file_get_contents(BP . 'app/code/Weline/Theme/view/theme/frontend/widgets/header/account/default.phtml');
     $accountJs = (string) file_get_contents(BP . 'app/code/Weline/Customer/view/statics/js/account-index.js');
     self::assertStringContainsString("'menuSignals'", $query);

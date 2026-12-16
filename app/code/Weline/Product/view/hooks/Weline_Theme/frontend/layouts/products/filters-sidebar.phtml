@@ -124,18 +124,18 @@ if ($isDaocharms) {
     data-testid="storefront-products-filter"
 >
     <?php if ($hasActiveFilters): ?>
-        <div class="amz-filter__clear-row">
-            <a class="amz-filter__clear" href="<?= $escape($clearUrl) ?>"><?= __('清除筛选条件') ?></a>
+        <div class="w-filter__clear-row amz-filter__clear-row">
+            <a class="w-filter__clear amz-filter__clear" href="<?= $escape($clearUrl) ?>"><?= __('清除筛选条件') ?></a>
         </div>
     <?php endif; ?>
 
     <?php if ($isDaocharms): ?>
-        <section class="amz-filter__section" weline-code="product-list-intent-filters">
-            <h3 class="amz-filter__heading"><?= __('意图') ?></h3>
-            <ul class="amz-filter__dept">
+        <section class="w-filter__section amz-filter__section" weline-code="product-list-intent-filters">
+            <h3 class="w-filter__heading amz-filter__heading"><?= __('意图') ?></h3>
+            <ul class="w-filter__dept amz-filter__dept">
                 <?php if ($intentRoots === []): ?>
                     <li>
-                        <a class="amz-filter__dept-root" href="<?= $escape($rootDepartmentsUrl) ?>">
+                        <a class="w-filter__dept-root amz-filter__dept-root" href="<?= $escape($rootDepartmentsUrl) ?>">
                             <?= __('浏览全部分类') ?>
                         </a>
                     </li>
@@ -149,12 +149,12 @@ if ($isDaocharms) {
                         ?>
                         <li>
                             <a
-                                class="amz-filter__dept-child"
+                                class="w-filter__dept-child amz-filter__dept-child"
                                 href="<?= $escape($rootUrl) ?>"
                                 data-testid="storefront-products-dept-root"
                             >
-                                <span class="amz-filter__check" aria-hidden="true"></span>
-                                <span class="amz-filter__label"><?= $escape((string)($root['name'] ?? '')) ?></span>
+                                <span class="w-filter__check amz-filter__check" aria-hidden="true"></span>
+                                <span class="w-filter__label amz-filter__label"><?= $escape((string)($root['name'] ?? '')) ?></span>
                             </a>
                         </li>
                     <?php endforeach; ?>
@@ -163,9 +163,9 @@ if ($isDaocharms) {
         </section>
         <?php foreach ($facetGroups as $facetCode => $facet): ?>
             <?php if ($facet['items'] === []) { continue; } ?>
-            <section class="amz-filter__section" weline-code="product-list-<?= $escape($facetCode) ?>-filters">
-                <h3 class="amz-filter__heading"><?= __($facet['title']) ?></h3>
-                <ul class="amz-filter__dept">
+            <section class="w-filter__section amz-filter__section" weline-code="product-list-<?= $escape($facetCode) ?>-filters">
+                <h3 class="w-filter__heading amz-filter__heading"><?= __($facet['title']) ?></h3>
+                <ul class="w-filter__dept amz-filter__dept">
                     <?php foreach ($facet['items'] as $item): ?>
                         <?php
                         if (!is_array($item)) {
@@ -177,9 +177,9 @@ if ($isDaocharms) {
                         }
                         ?>
                         <li>
-                            <a class="amz-filter__dept-child" href="<?= $escape($itemUrl) ?>">
-                                <span class="amz-filter__check" aria-hidden="true"></span>
-                                <span class="amz-filter__label"><?= $escape((string)($item['name'] ?? '')) ?></span>
+                            <a class="w-filter__dept-child amz-filter__dept-child" href="<?= $escape($itemUrl) ?>">
+                                <span class="w-filter__check amz-filter__check" aria-hidden="true"></span>
+                                <span class="w-filter__label amz-filter__label"><?= $escape((string)($item['name'] ?? '')) ?></span>
                             </a>
                         </li>
                     <?php endforeach; ?>
@@ -187,17 +187,17 @@ if ($isDaocharms) {
             </section>
         <?php endforeach; ?>
     <?php else: ?>
-        <section class="amz-filter__section" weline-code="product-list-category-filters">
-            <h3 class="amz-filter__heading"><?= __('分类') ?></h3>
-            <ul class="amz-filter__dept">
+        <section class="w-filter__section amz-filter__section" weline-code="product-list-category-filters">
+            <h3 class="w-filter__heading amz-filter__heading"><?= __('分类') ?></h3>
+            <ul class="w-filter__dept amz-filter__dept">
                 <li>
-                    <span class="amz-filter__dept-current" data-testid="storefront-products-dept-all">
+                    <span class="w-filter__dept-current amz-filter__dept-current" data-testid="storefront-products-dept-all">
                         <?= __('全部商品') ?>
                     </span>
                 </li>
                 <?php if ($roots === []): ?>
                     <li>
-                        <a class="amz-filter__dept-root" href="<?= $escape($rootDepartmentsUrl) ?>">
+                        <a class="w-filter__dept-root amz-filter__dept-root" href="<?= $escape($rootDepartmentsUrl) ?>">
                             <?= __('浏览全部分类') ?>
                         </a>
                     </li>
@@ -214,7 +214,7 @@ if ($isDaocharms) {
                         ?>
                         <li>
                             <a
-                                class="amz-filter__dept-child"
+                                class="w-filter__dept-child amz-filter__dept-child"
                                 href="<?= $escape($rootUrl) ?>"
                                 data-testid="storefront-products-dept-root"
                             >
@@ -227,9 +227,9 @@ if ($isDaocharms) {
         </section>
     <?php endif; ?>
 
-    <section class="amz-filter__section" weline-code="product-list-price-filters">
-        <h3 class="amz-filter__heading"><?= __('价格') ?></h3>
-        <ul class="amz-filter__price">
+    <section class="w-filter__section amz-filter__section" weline-code="product-list-price-filters">
+        <h3 class="w-filter__heading amz-filter__heading"><?= __('价格') ?></h3>
+        <ul class="w-filter__price amz-filter__price">
             <?php foreach ($priceBuckets as $bucket): ?>
                 <?php if ((int)$bucket['count'] <= 0) { continue; } ?>
                 <?php
@@ -246,9 +246,9 @@ if ($isDaocharms) {
                         aria-current="<?= $isActive ? 'true' : 'false' ?>"
                         data-testid="storefront-products-price-filter"
                     >
-                        <span class="amz-filter__radio" aria-hidden="true"></span>
-                        <span class="amz-filter__price-label"><?= $escape($bucket['label']) ?></span>
-                        <span class="amz-filter__price-count"><?= (int)$bucket['count'] ?></span>
+                        <span class="w-filter__radio amz-filter__radio" aria-hidden="true"></span>
+                        <span class="w-filter__price-label amz-filter__price-label"><?= $escape($bucket['label']) ?></span>
+                        <span class="w-filter__price-count amz-filter__price-count"><?= (int)$bucket['count'] ?></span>
                     </a>
                 </li>
             <?php endforeach; ?>

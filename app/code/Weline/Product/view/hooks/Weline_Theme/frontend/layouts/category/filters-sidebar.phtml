@@ -151,7 +151,7 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
         <li class="<?= $isCurrent ? 'is-current' : ($onPath ? 'is-active-path' : '') ?>">
             <?php if ($isCurrent): ?>
                 <span
-                    class="amz-filter__dept-current"
+                    class="w-filter__dept-current amz-filter__dept-current"
                     style="padding-left: <?= $pad ?>px"
                     data-testid="storefront-category-dept-current"
                 ><?= $escape($nodeName) ?></span>
@@ -163,7 +163,7 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
                     data-testid="storefront-category-dept-node"
                 ><?= $escape($nodeName) ?></a>
             <?php else: ?>
-                <span class="amz-filter__dept-node" style="padding-left: <?= $pad ?>px"><?= $escape($nodeName) ?></span>
+                <span class="w-filter__dept-node amz-filter__dept-node" style="padding-left: <?= $pad ?>px"><?= $escape($nodeName) ?></span>
             <?php endif; ?>
         </li>
         <?php
@@ -174,18 +174,18 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
     }
 };
 ?>
-<aside class="amz-filter" data-category-filter-panel="1" data-hook-source="Weline_Product">
+<aside class="w-filter amz-filter" data-category-filter-panel="1" data-hook-source="Weline_Product">
     <?php if ($hasActiveFilters): ?>
-        <div class="amz-filter__clear-row">
-            <a class="amz-filter__clear" href="<?= $escape($clearUrl) ?>"><?= __('清除筛选条件') ?></a>
+        <div class="w-filter__clear-row amz-filter__clear-row">
+            <a class="w-filter__clear amz-filter__clear" href="<?= $escape($clearUrl) ?>"><?= __('清除筛选条件') ?></a>
         </div>
     <?php endif; ?>
 
-    <section class="amz-filter__section" weline-code="product-category-department-filters">
-        <h3 class="amz-filter__heading"><?= __('部门') ?></h3>
-        <ul class="amz-filter__dept" data-testid="storefront-category-dept-tree">
+    <section class="w-filter__section amz-filter__section" weline-code="product-category-department-filters">
+        <h3 class="w-filter__heading amz-filter__heading"><?= __('部门') ?></h3>
+        <ul class="w-filter__dept amz-filter__dept" data-testid="storefront-category-dept-tree">
             <li>
-                <a class="amz-filter__dept-root" href="<?= $escape($rootDepartmentsUrl) ?>" data-testid="storefront-category-dept-root">
+                <a class="w-filter__dept-root amz-filter__dept-root" href="<?= $escape($rootDepartmentsUrl) ?>" data-testid="storefront-category-dept-root">
                     <span aria-hidden="true">‹</span>
                     <?= __('全部类目') ?>
                 </a>
@@ -217,7 +217,7 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
                 ?>
                     <li>
                         <a
-                            class="amz-filter__dept-node is-active-path"
+                            class="w-filter__dept-node amz-filter__dept-node is-active-path"
                             href="<?= $escape($ancestor['url']) ?>"
                             style="padding-left: <?= (int)(12 + ((int)$ancestor['depth'] * 12)) ?>px"
                         ><?= $escape($ancestor['label']) ?></a>
@@ -243,7 +243,7 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
                 ?>
                     <li>
                         <span
-                            class="amz-filter__dept-current"
+                            class="w-filter__dept-current amz-filter__dept-current"
                             style="padding-left: <?= (int)(12 + ($currentDepth * 12)) ?>px"
                             data-testid="storefront-category-dept-current"
                         ><?= $escape($sibling['name'] ?? ($category['name'] ?? __('分类'))) ?></span>
@@ -257,7 +257,7 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
                         ?>
                         <li>
                             <a
-                                class="amz-filter__dept-node"
+                                class="w-filter__dept-node amz-filter__dept-node"
                                 href="<?= $escape($childUrl) ?>"
                                 style="padding-left: <?= (int)(24 + ($currentDepth * 12)) ?>px"
                             ><?= $escape($child['name'] ?? '') ?></a>
@@ -266,7 +266,7 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
                 <?php elseif ($siblingUrl !== ''): ?>
                     <li>
                         <a
-                            class="amz-filter__dept-node"
+                            class="w-filter__dept-node amz-filter__dept-node"
                             href="<?= $escape($siblingUrl) ?>"
                             style="padding-left: <?= (int)(12 + ($currentDepth * 12)) ?>px"
                             data-testid="storefront-category-dept-node"
@@ -280,9 +280,9 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
         </ul>
     </section>
 
-    <section class="amz-filter__section" weline-code="product-category-price-filters">
-        <h3 class="amz-filter__heading"><?= __('价格') ?></h3>
-        <ul class="amz-filter__price">
+    <section class="w-filter__section amz-filter__section" weline-code="product-category-price-filters">
+        <h3 class="w-filter__heading amz-filter__heading"><?= __('价格') ?></h3>
+        <ul class="w-filter__price amz-filter__price">
             <?php foreach ($priceBuckets as $bucket): ?>
                 <?php if ((int)$bucket['count'] <= 0) { continue; } ?>
                 <?php
@@ -298,9 +298,9 @@ $renderDeptNodes = static function (array $nodes, int $depth) use (
                         class="amz-filter__price-item<?= $isActive ? ' is-active' : '' ?>"
                         aria-current="<?= $isActive ? 'true' : 'false' ?>"
                     >
-                        <span class="amz-filter__radio" aria-hidden="true"></span>
-                        <span class="amz-filter__price-label"><?= $escape($bucket['label']) ?></span>
-                        <span class="amz-filter__price-count"><?= (int)$bucket['count'] ?></span>
+                        <span class="w-filter__radio amz-filter__radio" aria-hidden="true"></span>
+                        <span class="w-filter__price-label amz-filter__price-label"><?= $escape($bucket['label']) ?></span>
+                        <span class="w-filter__price-count amz-filter__price-count"><?= (int)$bucket['count'] ?></span>
                     </a>
                 </li>
             <?php endforeach; ?>

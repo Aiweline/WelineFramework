@@ -30,6 +30,9 @@
 
 /* Shelf grids: stretch peers so CTA sticks to a shared baseline per row. */
 .weline-product-card-shelf .products-grid,
+.weline-product-card-shelf.w-plp__grid,
+.weline-product-card-shelf.product-storefront__grid, /* Shelf grids: stretch peers so CTA sticks to a shared baseline per row. */
+.weline-product-card-shelf .products-grid,
 .weline-product-card-shelf.amz-plp__grid,
 .weline-product-card-shelf.product-storefront__grid {
   align-items: stretch;

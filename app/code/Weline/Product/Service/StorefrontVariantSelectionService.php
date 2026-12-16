@@ -11,6 +11,36 @@ namespace Weline\Product\Service;
  */
 final class StorefrontVariantSelectionService
 {
+    /** @var array<string, string> 请求级 swatch 缓存："{productId}\x00{value}" => image */
+    private array $swatchCache = [];
+
+    /**
+     * option 表 swatch 兜底查询（见 buildCatalog 注释与工单 FRAMEWORK-TICKET-swatch-render）。
+     */
+    private function optionSwatchImage(int $productId, string $value): string
+    {
+        $value = trim($value);
+        if ($productId <= 0 || $value === '') {
+            return '';
+        }
+        $key = $productId . "\x00" . $value;
+        if (array_key_exists($key, $this->swatchCache)) {
+            return $this->swatchCache[$key];
+        }
+        $image = '';
+        try {
+            $option = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Eav\Model\EavAttribute\Option::class, [], false);
+            $option->clearQuery()->clearData()
+                ->where(\Weline\Eav\Model\EavAttribute\Option::schema_fields_scope_instance_id, $productId)
+                ->where(\Weline\Eav\Model\EavAttribute\Option::schema_fields_value, $value)
+                ->find()->fetch();
+            $image = trim((string)($option->getData(\Weline\Eav\Model\EavAttribute\Option::schema_fields_swatch_image) ?? ''));
+        } catch (\Throwable) {
+            $image = '';
+        }
+        return $this->swatchCache[$key] = $image;
+    }
+
     /**
      * @return array<string, string>
      */
@@ -302,6 +332,32 @@ final class StorefrontVariantSelectionService
                 'label' => $axes[$code]['label'],
                 'options' => $options,
             ];
+        }
+
+        // swatch 兜底（2026-12-16 工单 FRAMEWORK-TICKET-swatch-render）：
+        // offer 级轴值装配链不带 swatch_image，但 option 表里已有（导入端写入）。
+        // 这里按 (scope=product, value=选项值) 回查补齐，请求级缓存；无数据零行为变化。
+        $swatchProductId = 0;
+        foreach ($offers as $offerRow) {
+            $swatchProductId = max(0, (int)($offerRow['product_id'] ?? 0));
+            if ($swatchProductId > 0) {
+                break;
+            }
+        }
+        if ($swatchProductId > 0) {
+            foreach ($normalizedAxes as &$axisRow) {
+                foreach ($axisRow['options'] as &$optRow) {
+                    if (!empty($optRow['swatch_image'])) {
+                        continue;
+                    }
+                    $swatch = $this->optionSwatchImage($swatchProductId, (string)($optRow['value'] ?? ''));
+                    if ($swatch !== '') {
+                        $optRow['swatch_image'] = $swatch;
+                    }
+                }
+                unset($optRow);
+            }
+            unset($axisRow);
         }
 
         $selected = $selectedOffer !== null

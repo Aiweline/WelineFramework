@@ -54,7 +54,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
     false,
 );
 ?>
-<section class="amz-plp"
+<section class="amz-plp w-plp"
          data-testid="storefront-category-catalog"
          data-storefront-listing="1"
          data-listing-surface="category"
@@ -67,7 +67,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
          weline-code="product.frontend.category.section_1">
 
     <?php if ($breadcrumbs !== []): ?>
-        <nav class="amz-plp__crumb" aria-label="@lang('面包屑')">
+        <nav class="w-plp__crumb amz-plp__crumb" aria-label="@lang('面包屑')">
             <a href="@url{'/'}"><lang>首页</lang></a>
             <?php foreach ($breadcrumbs as $i => $crumb): ?>
                 <?php
@@ -78,7 +78,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                 $url = trim((string)($crumb['url'] ?? ''));
                 $isLast = $i === array_key_last($breadcrumbs);
                 ?>
-                <span class="amz-plp__crumb-sep" aria-hidden="true">›</span>
+                <span class="w-plp__crumb-sep amz-plp__crumb-sep" aria-hidden="true">›</span>
                 <?php if ($isLast || $url === ''): ?>
                     <span aria-current="page"><?= $escape($label) ?></span>
                 <?php else: ?>
@@ -89,7 +89,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
     <?php endif; ?>
 
     <?php if ($categoryBanner !== ''): ?>
-        <div class="amz-plp__banner w-frame" data-ratio="21/9" data-fit="cover" data-testid="storefront-category-banner">
+        <div class="w-plp__banner amz-plp__banner w-frame" data-ratio="21/9" data-fit="cover" data-testid="storefront-category-banner">
             <img src="<?= $escape($categoryBanner) ?>"
                  alt="<?= $escape($categoryName) ?>"
                  width="1500"
@@ -100,10 +100,10 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
     <?php endif; ?>
 
     <?php if ($categoryImage !== '' || $categorySummary !== '' || $categoryDescription !== ''): ?>
-        <header class="amz-plp__intro" data-testid="storefront-category-intro">
-            <h1 class="amz-plp__heading">
+        <header class="w-plp__intro amz-plp__intro" data-testid="storefront-category-intro">
+            <h1 class="w-plp__heading amz-plp__heading">
                 <?php if ($categoryImage !== ''): ?>
-                    <img class="amz-plp__heading-icon"
+                    <img class="w-plp__heading-icon amz-plp__heading-icon"
                          src="<?= $escape($categoryImage) ?>"
                          alt=""
                          width="40"
@@ -113,16 +113,16 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                 <span><?= $escape($categoryName) ?></span>
             </h1>
             <?php if ($categorySummary !== ''): ?>
-                <p class="amz-plp__summary" dir="auto"><?= $escape($categorySummary) ?></p>
+                <p class="w-plp__summary amz-plp__summary" dir="auto"><?= $escape($categorySummary) ?></p>
             <?php endif; ?>
             <?php if ($categoryDescription !== ''): ?>
-                <div class="amz-plp__description" dir="auto"><?= nl2br($escape($categoryDescription)) ?></div>
+                <div class="w-plp__description amz-plp__description" dir="auto"><?= nl2br($escape($categoryDescription)) ?></div>
             <?php endif; ?>
         </header>
     <?php endif; ?>
 
     <?php if ($children !== []): ?>
-        <div class="amz-plp__children" data-testid="storefront-category-children">
+        <div class="w-plp__children amz-plp__children" data-testid="storefront-category-children">
             <?php foreach ($children as $child): ?>
                 <?php
                 if (!is_array($child)) {
@@ -135,7 +135,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                     continue;
                 }
                 ?>
-                <a class="amz-plp__child" href="<?= $escape($childUrl) ?>">
+                <a class="w-plp__child amz-plp__child" href="<?= $escape($childUrl) ?>">
                     <?php if ($childImage !== ''): ?>
                         <img src="<?= $escape($childImage) ?>" alt="" width="48" height="48" loading="lazy" data-layout-exempt="1">
                     <?php endif; ?>
@@ -145,22 +145,22 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
         </div>
     <?php endif; ?>
 
-    <div class="amz-plp__results-bar" data-testid="storefront-category-toolbar">
-        <h2 class="amz-plp__results-text" data-listing-count>
+    <div class="w-plp__results-bar amz-plp__results-bar" data-testid="storefront-category-toolbar">
+        <h2 class="w-plp__results-text amz-plp__results-text" data-listing-count>
             <?php if ($visibleCount > 0): ?>
                 <lang args="[$from, $to, $visibleCount]">第 %{1}–%{2} 件，共 %{3} 件结果</lang>
             <?php else: ?>
                 <lang>0 件结果</lang>
             <?php endif; ?>
-            <span class="amz-plp__results-query">
+            <span class="w-plp__results-query amz-plp__results-query">
                 <?= $escape($categoryName) ?>
             </span>
-            <span class="amz-plp__results-hint" data-listing-count-hint hidden></span>
+            <span class="w-plp__results-hint amz-plp__results-hint" data-listing-count-hint hidden></span>
         </h2>
         <?php if ($sortOptions !== []): ?>
-            <label class="amz-plp__sort">
+            <label class="w-plp__sort amz-plp__sort">
                 <span><lang>排序</lang>:</span>
-                <select class="amz-plp__sort-select"
+                <select class="w-plp__sort-select amz-plp__sort-select"
                         data-testid="storefront-category-sort"
                         data-listing-sort>
                     <?php foreach ($sortOptions as $option): ?>
@@ -193,15 +193,15 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
         <?php endif; ?>
     </div>
 
-    <div class="amz-plp__notice" data-testid="category-message" aria-live="polite"></div>
+    <div class="w-plp__notice amz-plp__notice" data-testid="category-message" aria-live="polite"></div>
 
     <div data-listing-stage>
     <?php if ($offers === []): ?>
-        <div class="amz-plp__empty" data-testid="storefront-category-empty" data-listing-empty>
+        <div class="w-plp__empty amz-plp__empty" data-testid="storefront-category-empty" data-listing-empty>
             <lang>该分类下暂无已发布商品。</lang>
         </div>
     <?php else: ?>
-        <div class="amz-plp__grid weline-product-card-shelf" data-testid="storefront-category-grid" data-listing-grid>
+        <div class="w-plp__grid amz-plp__grid weline-product-card-shelf" data-testid="storefront-category-grid" data-listing-grid>
             <?= ProductCardRenderer::projectFromOffers($offers, [
                 'show_price' => true,
                 'show_add_to_cart' => true,
@@ -215,7 +215,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                 'wishlist_pixel' => true,
             ]) ?>
         </div>
-        <nav class="amz-plp__pager"
+        <nav class="w-plp__pager amz-plp__pager"
              data-testid="storefront-category-pager"
              data-listing-pager
              aria-label="<?= $escape(WidgetI18n::label('分页')) ?>"
@@ -238,7 +238,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                 }
                 if ($type === 'ellipsis') {
                     ?>
-                    <span class="amz-plp__pager-item is-ellipsis" aria-hidden="true"><?= $escape($label) ?></span>
+                    <span class="w-plp__pager-item amz-plp__pager-item is-ellipsis" aria-hidden="true"><?= $escape($label) ?></span>
                     <?php
                     continue;
                 }
@@ -246,12 +246,12 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                     $disabled = !empty($option['disabled']);
                     if ($disabled) {
                         ?>
-                        <span class="amz-plp__pager-item is-nav is-disabled" aria-disabled="true"><?= $escape($label) ?></span>
+                        <span class="w-plp__pager-item amz-plp__pager-item is-nav is-disabled" aria-disabled="true"><?= $escape($label) ?></span>
                         <?php
                     } else {
                         ?>
                         <button type="button"
-                                class="amz-plp__pager-item is-nav"
+                                class="w-plp__pager-item amz-plp__pager-item is-nav"
                                 data-listing-page="<?= $pageNum ?>"><?= $escape($label) ?></button>
                         <?php
                     }
@@ -259,10 +259,10 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
                 }
                 ?>
                 <?php if (!empty($option['selected'])): ?>
-                    <span class="amz-plp__pager-item is-current" aria-current="page"><?= $escape($label) ?></span>
+                    <span class="w-plp__pager-item amz-plp__pager-item is-current" aria-current="page"><?= $escape($label) ?></span>
                 <?php else: ?>
                     <button type="button"
-                            class="amz-plp__pager-item"
+                            class="w-plp__pager-item amz-plp__pager-item"
                             data-listing-page="<?= $pageNum ?>"><?= $escape($label) ?></button>
                 <?php endif; ?>
             <?php endforeach; ?>
@@ -349,6 +349,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
     flex-wrap: wrap;
     align-items: center;
     gap: var(--spacing-1_5);
+    padding-inline: var(--spacing-4);
     margin: 0 0 var(--spacing-2_5);
     font-size: var(--font-size-xs);
     color: var(--color-text-gray);
@@ -366,7 +367,7 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
     justify-content: space-between;
     gap: var(--spacing-2_5) var(--spacing-4);
     margin: 0 0 var(--spacing-3_5);
-    padding: var(--spacing-2) 0 var(--spacing-2_5);
+    padding: var(--spacing-2) var(--spacing-4) var(--spacing-2_5);
     border: 0;
     border-bottom: var(--border-width-thin) solid var(--color-border-muted);
     border-radius: 0;
@@ -398,10 +399,17 @@ $ssrFiltered = (bool)StorefrontPageAssignBag::coalesce(
 }
 .amz-plp__sort-select {
     min-height: var(--control-height-sm);
+    /* 原生箭头贴边且不可控：去掉原生外观，用内嵌 chevron 精确定位。 */
+    appearance: none;
+    -webkit-appearance: none;
     padding: var(--spacing-1) var(--spacing-7) var(--spacing-1) var(--spacing-2_5);
     border: var(--border-width-thin) solid var(--color-border-faint);
     border-radius: var(--radius-lg);
-    background: var(--color-bg-muted);
+    background-color: var(--color-bg-muted);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'><path d='M1 1.5 6 6.5 11 1.5' stroke='%236b7280' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right var(--spacing-2_5) center;
+    background-size: 12px 8px;
     color: inherit;
     font: inherit;
     box-shadow: var(--weline-shadow-md);
