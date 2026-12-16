@@ -18,7 +18,7 @@
      * Parent header [data-surface=inverse] remaps --color-text / body-text to
      * on-dark; without local rebind, title/address rows paint cream-on-cream.
      * Same nail as mini-cart-drawer / header-search: pin foundation literals HERE
-     * first. Never seed --amz-drawer-text from var(--color-text-primary) — under
+     * first. Never seed --w-drawer-text from var(--color-text-primary) — under
      * inverse that token is already cream, and this selector (2 classes) beats
      * theme.css [data-surface=inverse] .delivery-panel (attr+class), so a broken
      * seed wins and erases Theme's #0f1111 raised rebind.
@@ -27,27 +27,27 @@
     --weline-chrome-body-text-secondary: var(--color-text-gray);
     --weline-chrome-body-text-muted: var(--color-text-gray-mid);
     --weline-chrome-body-text-heading: var(--weline-theme-color-text, var(--_paper-text));
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, var(--weline-chrome-body-text));
-    --_paper-muted: var(--amz-drawer-muted, var(--weline-chrome-body-text-secondary));
-    --_inverse-text: var(--_paper-text, var(--amz-drawer-text));
-    --_inverse-muted: var(--_paper-muted, var(--amz-drawer-muted));
-    --weline-theme-text: var(--_paper-text, var(--amz-drawer-text));
-    --weline-theme-text-secondary: var(--_paper-muted, var(--amz-drawer-muted));
-    --weline-theme-text-muted: var(--_paper-muted, var(--amz-drawer-muted));
-    --weline-theme-body-text: var(--_paper-text, var(--amz-drawer-text));
-    --weline-theme-body-text-secondary: var(--_paper-muted, var(--amz-drawer-muted));
-    --weline-theme-body-text-muted: var(--_paper-muted, var(--amz-drawer-muted));
-    --weline-theme-body-text-heading: var(--_paper-text, var(--amz-drawer-text));
-    --color-text: var(--_paper-text, var(--amz-drawer-text));
-    --color-text-primary: var(--_paper-text, var(--amz-drawer-text));
-    --color-text-secondary: var(--_paper-muted, var(--amz-drawer-muted));
-    --color-text-muted: var(--_paper-muted, var(--amz-drawer-muted));
-    --w-surface-fg: var(--_paper-text, var(--amz-drawer-text));
-    --w-surface-fg-muted: var(--_paper-muted, var(--amz-drawer-muted));
-    --w-surface-fg-subtle: var(--_paper-muted, var(--amz-drawer-muted));
-    color: var(--_paper-text, var(--amz-drawer-text));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, var(--weline-chrome-body-text));
+    --_paper-muted: var(--w-drawer-muted, var(--weline-chrome-body-text-secondary));
+    --_inverse-text: var(--_paper-text, var(--w-drawer-text));
+    --_inverse-muted: var(--_paper-muted, var(--w-drawer-muted));
+    --weline-theme-text: var(--_paper-text, var(--w-drawer-text));
+    --weline-theme-text-secondary: var(--_paper-muted, var(--w-drawer-muted));
+    --weline-theme-text-muted: var(--_paper-muted, var(--w-drawer-muted));
+    --weline-theme-body-text: var(--_paper-text, var(--w-drawer-text));
+    --weline-theme-body-text-secondary: var(--_paper-muted, var(--w-drawer-muted));
+    --weline-theme-body-text-muted: var(--_paper-muted, var(--w-drawer-muted));
+    --weline-theme-body-text-heading: var(--_paper-text, var(--w-drawer-text));
+    --color-text: var(--_paper-text, var(--w-drawer-text));
+    --color-text-primary: var(--_paper-text, var(--w-drawer-text));
+    --color-text-secondary: var(--_paper-muted, var(--w-drawer-muted));
+    --color-text-muted: var(--_paper-muted, var(--w-drawer-muted));
+    --w-surface-fg: var(--_paper-text, var(--w-drawer-text));
+    --w-surface-fg-muted: var(--_paper-muted, var(--w-drawer-muted));
+    --w-surface-fg-subtle: var(--_paper-muted, var(--w-drawer-muted));
+    color: var(--_paper-text, var(--w-drawer-text));
     color-scheme: light;
 }
 /*

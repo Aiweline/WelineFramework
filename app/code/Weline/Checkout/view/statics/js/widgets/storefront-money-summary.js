@@ -44,6 +44,36 @@
     return value == null ? '' : String(value);
   }
 
+  /**
+   * 服务端已按当前语言渲染的标签优先，中文源文仅作兜底。
+   * ensure() 为 JS 新建的宿主重造摘要时，页面上通常已有 SSR 摘要（同文本、已翻译）。
+   */
+  function translatedLabel(selector, fallback, i18nKey) {
+    var el = global.document ? global.document.querySelector(selector) : null;
+    var value = el ? text(el.textContent).trim() : '';
+    if (value) {
+      return value;
+    }
+    // 宿主根节点的 data-i18n-* 属性由服务端翻译好；客户端 i18n 包缺键时用它，
+    // 避免 label 回退成源文中文（如迷你车的「商品小计」）。
+    if (i18nKey && global.document) {
+      var attrName = 'data-i18n-' + i18nKey;
+      var host = global.document.querySelector('[' + attrName + ']');
+      var attrValue = host ? text(host.getAttribute(attrName)).trim() : '';
+      if (attrValue) {
+        return attrValue;
+      }
+    }
+    // 客户端 i18n 包有该键时也能翻译（缺键时 __() 原样返回源文，不倒退）。
+    if (typeof global.__ === 'function') {
+      var client = text(global.__(fallback)).trim();
+      if (client) {
+        return client;
+      }
+    }
+    return fallback;
+  }
+
   function toMinor(value) {
     var n = Number(value);
     if (!isFinite(n)) {
@@ -578,6 +608,9 @@
       wrap.setAttribute('data-discounts-disabled', '1');
     }
     var payableLabel = mode === 'cart' || mode === 'mini-cart' ? '小计' : '应付';
+    var labelGoods = translatedLabel('[data-money-summary-goods-label]', '商品小计', 'goods-subtotal');
+    var labelShipping = translatedLabel('[data-money-summary-shipping-label]', '运费');
+    var labelDiscount = translatedLabel('[data-money-summary-discount-label]', '优惠');
     var discountLines = (mode === 'cart' || mode === 'mini-cart')
       ? ('<div class="w-storefront-money-summary__discount-lines"'
         + ' data-money-summary-discount-lines data-cart-discount-lines'
@@ -586,16 +619,16 @@
     var shippingHidden = (mode === 'cart' || mode === 'mini-cart') ? ' hidden' : '';
     wrap.innerHTML =
       '<div class="w-storefront-money-summary__row w-storefront-money-summary__row--goods" role="listitem" data-money-summary-row="goods" data-cart-discount-breakdown>' +
-      '<span data-money-summary-goods-label>商品小计</span>' +
+      '<span data-money-summary-goods-label>' + labelGoods + '</span>' +
       '<strong data-money-summary-goods data-subtotal="" data-cart-goods-subtotal data-helppay-goods-amount data-testid="helppay-payment-goods-amount">—</strong>' +
       '</div>' +
       discountLines +
       '<div class="w-storefront-money-summary__row w-storefront-money-summary__row--shipping" role="listitem" data-money-summary-row="shipping"' + shippingHidden + '>' +
-      '<span data-money-summary-shipping-label data-helppay-ship-label data-label-base="运费">运费</span>' +
+      '<span data-money-summary-shipping-label data-helppay-ship-label data-label-base="' + labelShipping + '">' + labelShipping + '</span>' +
       '<strong data-money-summary-shipping data-shipping-amount="" data-helppay-ship-amount data-testid="helppay-payment-ship-amount">—</strong>' +
       '</div>' +
       '<div class="w-storefront-money-summary__row w-storefront-money-summary__row--discount" role="listitem" data-money-summary-row="discount" data-checkout-discount-row hidden>' +
-      '<span data-money-summary-discount-label data-checkout-discount-label>优惠</span>' +
+      '<span data-money-summary-discount-label data-checkout-discount-label>' + labelDiscount + '</span>' +
       '<strong data-money-summary-discount data-discount-amount="">0.00</strong>' +
       '</div>' +
       '<div class="w-storefront-money-summary__row w-storefront-money-summary__row--deposit" role="listitem" data-money-summary-row="deposit" data-checkout-deposit-row hidden>' +

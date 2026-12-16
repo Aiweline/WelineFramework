@@ -157,14 +157,14 @@ private function assert_CheckoutDeliveryPanelPaperInk_testDeliveryPanelRebindsPa
     self::assertStringContainsString('WO-UI-CONTRAST-INVERSE', $css);
     self::assertStringContainsString('--weline-chrome-body-text: #0f1111', $css);
     self::assertStringContainsString('--weline-chrome-body-text-secondary: #565959', $css);
-    self::assertStringContainsString('--amz-drawer-text: var(--weline-chrome-body-text)', $css);
-    self::assertStringContainsString('--_paper-text: var(--amz-drawer-text)', $css);
+    self::assertStringContainsString('--w-drawer-text: var(--weline-chrome-body-text)', $css);
+    self::assertStringContainsString('--_paper-text: var(--w-drawer-text)', $css);
     self::assertStringContainsString('--color-text: var(--_paper-text)', $css);
     self::assertStringContainsString('--weline-theme-body-text: var(--_paper-text)', $css);
     self::assertStringContainsString('--w-surface-fg: var(--_paper-text)', $css);
     self::assertStringContainsString('color: var(--_paper-text)', $css);
-    self::assertStringNotContainsString('--amz-drawer-text: var(--color-text-primary)', $css);
-    self::assertStringNotContainsString('--amz-drawer-muted: var(--color-text-gray)', $css);
+    self::assertStringNotContainsString('--w-drawer-text: var(--color-text-primary)', $css);
+    self::assertStringNotContainsString('--w-drawer-muted: var(--color-text-gray)', $css);
 }
 
 private function assert_CheckoutDeliveryQuickAddHook_testWidgetDelegatesQuickAddToShippingHook(): void

@@ -399,8 +399,8 @@ private function assert_StorefrontCheckoutTemplate_testSuccessTemplateRendersV2O
     self::assertStringContainsString('checkout-success-page', $template);
     self::assertStringContainsString('amz-order-confirm__banner', $template);
     self::assertStringContainsString('amz-order-confirm__btn--primary', $template);
-    self::assertStringContainsString('--amz-btn-primary-bg: var(--color-primary, #b84a3c)', $template);
-    self::assertStringContainsString('--amz-success: var(--color-success, #067d62)', $template);
+    self::assertStringContainsString('--w-btn-primary-bg: var(--color-primary, #b84a3c)', $template);
+    self::assertStringContainsString('--w-success: var(--color-success, #067d62)', $template);
     self::assertStringContainsString('data-order-uuid="<?= $escape($requestOrderUuid) ?>"', $template);
     self::assertStringContainsString('data-checkout-group-uuid="<?= $escape($requestCheckoutGroupUuid) ?>"', $template);
     self::assertStringContainsString('weline-code="checkout.checkout.success.section_1"', $template);
@@ -434,7 +434,7 @@ private function assert_StorefrontCheckoutTemplate_testSuccessTemplateRendersV2O
     self::assertStringNotContainsString('GuestCheckoutConvertService', $template);
     self::assertStringContainsString('width: min(100%, var(--weline-layout-content-max-width));', $template);
     self::assertStringContainsString('padding: var(--weline-space-5, 24px) var(--weline-layout-content-padding-inline) var(--weline-space-8, 48px);', $template);
-    self::assertStringContainsString('--amz-btn-primary-fg: var(--color-on-primary, #fff)', $template);
+    self::assertStringContainsString('--w-btn-primary-fg: var(--color-on-primary, #fff)', $template);
     self::assertStringContainsString('weline-pixel::continue_shopping', $template);
     self::assertStringContainsString("aria-label=\"<?= \$escape(__('订单操作')) ?>\"", $template);
     self::assertStringNotContainsString('max-width: 980px', $template);
@@ -695,9 +695,9 @@ private function assert_StorefrontMoneySummaryWidget_testMiniCartCssBeatsInverse
 {
     $css = (string) file_get_contents($this->moduleRoot_StorefrontMoneySummaryWidget() . '/view/statics/css/widgets/storefront-money-summary.css');
     self::assertStringContainsString('[data-surface="inverse"] .mini-cart-drawer .w-storefront-money-summary__row strong', $css);
-    self::assertStringContainsString('color: var(--amz-drawer-text, var(--weline-theme-text))', $css);
+    self::assertStringContainsString('color: var(--w-drawer-text, var(--weline-theme-text))', $css);
     self::assertStringContainsString('.w-storefront-money-summary__row--payable .w-storefront-money-summary__grand', $css);
-    self::assertStringContainsString('color: var(--amz-drawer-price, var(--color-primary))', $css);
+    self::assertStringContainsString('color: var(--w-drawer-price, var(--color-primary))', $css);
     // Soft rule above first totals row — separates Tob/note chrome from 小计.
     self::assertMatchesRegularExpression('/\.w-storefront-money-summary\s*\{[^}]*border-top:\s*var\(--border-width-thin,\s*1px\)\s+solid/s', $css);
     // Label left / amount right — full-width flex + amount auto margin.

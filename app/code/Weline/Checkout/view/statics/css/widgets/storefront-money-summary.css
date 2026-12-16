@@ -35,7 +35,7 @@
 .w-storefront-money-summary__row span:first-child {
     /* Paper secondary — never inherit inverse cream muted as “missing” ink. */
     color: var(
-        --amz-drawer-muted,
+        --w-drawer-muted,
         var(--weline-chrome-body-text-secondary, var(--weline-theme-color-text-muted, var(--color-text-muted)))
     );
     flex: 1 1 auto;
@@ -51,7 +51,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: var(
-        --amz-drawer-text,
+        --w-drawer-text,
         var(--weline-chrome-body-text, var(--weline-theme-color-text, var(--color-text)))
     );
 }
@@ -112,11 +112,11 @@
     margin: var(--weline-space-1) 0 0;
     /* Foundation secondary (#565959) — cream paper must stay readable (审图). */
     color: var(
-        --amz-drawer-muted,
+        --w-drawer-muted,
         var(--weline-chrome-body-text-secondary, var(--weline-theme-color-text-muted, var(--color-text-muted)))
     );
     -webkit-text-fill-color: var(
-        --amz-drawer-muted,
+        --w-drawer-muted,
         var(--weline-chrome-body-text-secondary, var(--weline-theme-color-text-muted, var(--color-text-muted)))
     );
     font-size: var(--weline-font-size-xs);
@@ -145,20 +145,20 @@
 .header-cart .mini-cart-drawer .w-storefront-money-summary,
 [data-surface="inverse"] .mini-cart-drawer .w-storefront-money-summary,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
-    border-top-color: var(--amz-drawer-border, var(--weline-theme-border, var(--color-border)));
+    color: var(--w-drawer-text, var(--weline-theme-text));
+    border-top-color: var(--w-drawer-border, var(--weline-theme-border, var(--color-border)));
 }
 
 .header-cart .mini-cart-drawer .w-storefront-money-summary__row,
 [data-surface="inverse"] .mini-cart-drawer .w-storefront-money-summary__row,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__row {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .header-cart .mini-cart-drawer .w-storefront-money-summary__row span:first-child,
 [data-surface="inverse"] .mini-cart-drawer .w-storefront-money-summary__row span:first-child,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__row span:first-child {
-    color: var(--amz-drawer-muted, var(--weline-theme-text-muted));
+    color: var(--w-drawer-muted, var(--weline-theme-text-muted));
 }
 
 .header-cart .mini-cart-drawer .w-storefront-money-summary__row strong,
@@ -170,17 +170,17 @@
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__row strong,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__grand,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__row--payable span:first-child {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .header-cart .mini-cart-drawer .w-storefront-money-summary__row--payable .w-storefront-money-summary__grand,
 [data-surface="inverse"] .mini-cart-drawer .w-storefront-money-summary__row--payable .w-storefront-money-summary__grand,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__row--payable .w-storefront-money-summary__grand {
-    color: var(--amz-drawer-price, var(--color-primary));
+    color: var(--w-drawer-price, var(--color-primary));
 }
 
 .header-cart .mini-cart-drawer .w-storefront-money-summary__note,
 [data-surface="inverse"] .mini-cart-drawer .w-storefront-money-summary__note,
 .w-surface-inverse .mini-cart-drawer .w-storefront-money-summary__note {
-    color: var(--amz-drawer-muted, var(--weline-theme-text-muted));
+    color: var(--w-drawer-muted, var(--weline-theme-text-muted));
 }

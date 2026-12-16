@@ -227,10 +227,10 @@ foreach ($orderItems as $pixelItemRow) {
     data-order-uuid="<?= $escape($requestOrderUuid) ?>"
     data-checkout-group-uuid="<?= $escape($requestCheckoutGroupUuid) ?>"
 >
-    <header class="amz-order-confirm__banner amz-order-confirm__banner--hero">
-        <div class="amz-order-confirm__banner-inner">
-            <span class="amz-order-confirm__check" aria-hidden="true"><?= $paymentCancelled ? '×' : '✓' ?></span>
-            <div class="amz-order-confirm__banner-copy">
+    <header class="w-order-confirm__banner amz-order-confirm__banner w-order-confirm__banner--hero amz-order-confirm__banner--hero">
+        <div class="w-order-confirm__banner-inner amz-order-confirm__banner-inner">
+            <span class="w-order-confirm__check amz-order-confirm__check" aria-hidden="true"><?= $paymentCancelled ? '×' : '✓' ?></span>
+            <div class="w-order-confirm__banner-copy amz-order-confirm__banner-copy">
                 <?php if ($paymentCancelled): ?>
                     <?php if ($cancelAlready): ?>
                         <h1><?= $escape(__('支付已取消')) ?></h1>
@@ -247,13 +247,13 @@ foreach ($orderItems as $pixelItemRow) {
                     <p><?= $escape(__('您的订单已支付成功，我们正在为您准备发货。')) ?></p>
                 <?php endif; ?>
                 <?php if ($orderV2DisplayNumber !== ''): ?>
-                    <p class="amz-order-confirm__order-no">
+                    <p class="w-order-confirm__order-no amz-order-confirm__order-no">
                         <?= $escape(__('订单号')) ?>：
                         <strong><?= $escape($orderV2DisplayNumber) ?></strong>
                     </p>
                 <?php endif; ?>
                 <?php if ($shippingEmail !== '' && !$paymentCancelled): ?>
-                    <p class="amz-order-confirm__email-hint">
+                    <p class="w-order-confirm__email-hint amz-order-confirm__email-hint">
                         <?= $escape(__('确认信息将发送至')) ?> <span><?= $escape($shippingEmail) ?></span>
                     </p>
                 <?php endif; ?>
@@ -262,13 +262,13 @@ foreach ($orderItems as $pixelItemRow) {
     </header>
 
     <?php if (!$paymentCancelled && ($shippingAddress !== [] || $showBillingAddress || $orderV2StatusLabel !== '' || $orderV2TotalLabel !== '')): ?>
-    <section class="amz-order-confirm__panel" weline-code="checkout.checkout.success.meta">
+    <section class="w-order-confirm__panel amz-order-confirm__panel" weline-code="checkout.checkout.success.meta">
         <div class="amz-order-confirm__meta-grid<?= $showBillingAddress ? ' amz-order-confirm__meta-grid--with-billing' : '' ?>">
             <?php if ($shippingAddress !== []): ?>
-            <div class="amz-order-confirm__meta-block" data-testid="checkout-success-shipping-address">
+            <div class="w-order-confirm__meta-block amz-order-confirm__meta-block" data-testid="checkout-success-shipping-address">
                 <h2><?= $escape(__('配送地址')) ?></h2>
                 <?php if ($shippingName !== ''): ?>
-                    <p class="amz-order-confirm__meta-strong"><?= $escape($shippingName) ?></p>
+                    <p class="w-order-confirm__meta-strong amz-order-confirm__meta-strong"><?= $escape($shippingName) ?></p>
                 <?php endif; ?>
                 <?php foreach ($shippingLines as $line): ?>
                     <p><?= $escape($line) ?></p>
@@ -279,13 +279,13 @@ foreach ($orderItems as $pixelItemRow) {
             </div>
             <?php endif; ?>
             <?php if ($showBillingAddress): ?>
-            <div class="amz-order-confirm__meta-block" data-testid="checkout-success-billing-address">
+            <div class="w-order-confirm__meta-block amz-order-confirm__meta-block" data-testid="checkout-success-billing-address">
                 <h2><?= $escape(__('结账地址')) ?></h2>
                 <?php if ($billingSameAsShipping): ?>
-                    <p class="amz-order-confirm__meta-strong"><?= $escape(__('与配送地址相同')) ?></p>
+                    <p class="w-order-confirm__meta-strong amz-order-confirm__meta-strong"><?= $escape(__('与配送地址相同')) ?></p>
                 <?php else: ?>
                     <?php if ($billingName !== ''): ?>
-                        <p class="amz-order-confirm__meta-strong"><?= $escape($billingName) ?></p>
+                        <p class="w-order-confirm__meta-strong amz-order-confirm__meta-strong"><?= $escape($billingName) ?></p>
                     <?php endif; ?>
                     <?php foreach ($billingLines as $line): ?>
                         <p><?= $escape($line) ?></p>
@@ -296,16 +296,16 @@ foreach ($orderItems as $pixelItemRow) {
                 <?php endif; ?>
             </div>
             <?php endif; ?>
-            <div class="amz-order-confirm__meta-block">
+            <div class="w-order-confirm__meta-block amz-order-confirm__meta-block">
                 <h2><?= $escape(__('订单信息')) ?></h2>
                 <?php if ($orderV2Status !== ''): ?>
-                    <p><span class="amz-order-confirm__meta-label"><?= $escape(__('订单状态')) ?></span> <?= $escape($orderV2StatusLabel) ?></p>
+                    <p><span class="w-order-confirm__meta-label amz-order-confirm__meta-label"><?= $escape(__('订单状态')) ?></span> <?= $escape($orderV2StatusLabel) ?></p>
                 <?php endif; ?>
                 <?php if ($orderV2TotalLabel !== ''): ?>
-                    <p><span class="amz-order-confirm__meta-label"><?= $escape(__('订单总额')) ?></span> <?= $escape($orderV2TotalLabel) ?></p>
+                    <p><span class="w-order-confirm__meta-label amz-order-confirm__meta-label"><?= $escape(__('订单总额')) ?></span> <?= $escape($orderV2TotalLabel) ?></p>
                 <?php endif; ?>
                 <?php if ($shippingMethod !== ''): ?>
-                    <p><span class="amz-order-confirm__meta-label"><?= $escape(__('配送方式')) ?></span> <?= $escape(__($shippingMethod)) ?></p>
+                    <p><span class="w-order-confirm__meta-label amz-order-confirm__meta-label"><?= $escape(__('配送方式')) ?></span> <?= $escape(__($shippingMethod)) ?></p>
                 <?php endif; ?>
             </div>
         </div>
@@ -313,23 +313,23 @@ foreach ($orderItems as $pixelItemRow) {
     <?php endif; ?>
 
     <?php if ($orderItems !== []): ?>
-    <section class="amz-order-confirm__panel" weline-code="checkout.checkout.success.items">
-        <header class="amz-order-confirm__panel-head">
+    <section class="w-order-confirm__panel amz-order-confirm__panel" weline-code="checkout.checkout.success.items">
+        <header class="w-order-confirm__panel-head amz-order-confirm__panel-head">
             <h2><?= $escape(__('订单商品')) ?></h2>
             <?php if ($orderV2StatusLabel !== ''): ?>
                 <span class="amz-order-confirm__status-pill amz-order-confirm__status-pill--<?= $escape($paymentCancelled ? 'default' : 'paid') ?>"><?= $escape($orderV2StatusLabel) ?></span>
             <?php endif; ?>
         </header>
         <?php if ($shippingMethod !== ''): ?>
-            <p class="amz-order-confirm__ship-method">
+            <p class="w-order-confirm__ship-method amz-order-confirm__ship-method">
                 <?= $escape(__('配送方式')) ?>：<strong><?= $escape(__($shippingMethod)) ?></strong>
             </p>
         <?php elseif (!$paymentCancelled): ?>
-            <p class="amz-order-confirm__ship-method amz-order-confirm__ship-method--estimate">
+            <p class="w-order-confirm__ship-method amz-order-confirm__ship-method w-order-confirm__ship-method--estimate amz-order-confirm__ship-method--estimate">
                 <?= $escape(__('预计 2–5 个工作日内发货')) ?>
             </p>
         <?php endif; ?>
-        <ul class="amz-order-confirm__items">
+        <ul class="w-order-confirm__items amz-order-confirm__items">
             <?php foreach ($orderItems as $item): ?>
                 <?php if (!is_array($item)) {
                     continue;
@@ -349,13 +349,13 @@ foreach ($orderItems as $pixelItemRow) {
                 $rowLabel = $orderCurrency !== '' ? $formatMoney($orderCurrency, $rowMinor) : '';
                 $itemName = (string)($item['name'] ?? $item['product_name'] ?? $item['sku'] ?? '');
                 ?>
-                <li class="amz-order-confirm__item"
+                <li class="w-order-confirm__item amz-order-confirm__item"
                     data-order-item="1"
                     <?php if ($productId > 0): ?>data-product-id="<?= $escape((string)$productId) ?>"<?php endif; ?>
                     <?php if ($itemName !== ''): ?>data-product-name="<?= $escape($itemName) ?>"<?php endif; ?>
                     <?php if ($unitMinor > 0): ?>data-price="<?= $escape(number_format($unitMinor / 100, 2, '.', '')) ?>"<?php endif; ?>
                     <?php if ($qty > 0): ?>data-qty="<?= $escape((string)$qty) ?>"<?php endif; ?>>
-                    <div class="amz-order-confirm__item-media">
+                    <div class="w-order-confirm__item-media amz-order-confirm__item-media">
                         <?php if ($imageSrc !== ''): ?>
                         <img src="<?= $escape($imageSrc) ?>"
                              alt=""
@@ -365,20 +365,20 @@ foreach ($orderItems as $pixelItemRow) {
                              decoding="async">
                         <?php endif; ?>
                     </div>
-                    <div class="amz-order-confirm__item-main">
-                        <p class="amz-order-confirm__item-title"><?= $escape($itemName) ?></p>
+                    <div class="w-order-confirm__item-main amz-order-confirm__item-main">
+                        <p class="w-order-confirm__item-title amz-order-confirm__item-title"><?= $escape($itemName) ?></p>
                         <?php if ($qty > 0): ?>
-                        <p class="amz-order-confirm__item-qty"><?= $escape(__('数量')) ?>：<?= $escape((string)$qty) ?></p>
+                        <p class="w-order-confirm__item-qty amz-order-confirm__item-qty"><?= $escape(__('数量')) ?>：<?= $escape((string)$qty) ?></p>
                         <?php endif; ?>
                     </div>
                     <?php if ($rowLabel !== ''): ?>
-                    <div class="amz-order-confirm__item-price"><?= $escape($rowLabel) ?></div>
+                    <div class="w-order-confirm__item-price amz-order-confirm__item-price"><?= $escape($rowLabel) ?></div>
                     <?php endif; ?>
                 </li>
             <?php endforeach; ?>
         </ul>
         <?php if ($totalsLines !== []): ?>
-        <div class="amz-order-confirm__totals">
+        <div class="w-order-confirm__totals amz-order-confirm__totals">
             <?php foreach ($totalsLines as $line): ?>
                 <?php
                 $lineLabel = trim((string)($line['label'] ?? ''));
@@ -399,27 +399,27 @@ foreach ($orderItems as $pixelItemRow) {
             <?php endforeach; ?>
         </div>
         <?php elseif ($orderV2TotalLabel !== ''): ?>
-        <footer class="amz-order-confirm__total">
+        <footer class="w-order-confirm__total amz-order-confirm__total">
             <span><?= $escape(__('订单总额')) ?></span>
             <strong><?= $escape($orderV2TotalLabel) ?></strong>
         </footer>
         <?php endif; ?>
     </section>
     <?php elseif (is_array($orderV2) || $orderV2DisplayNumber !== ''): ?>
-    <section class="amz-order-confirm__panel order-info" weline-code="checkout.checkout.success.summary">
+    <section class="w-order-confirm__panel amz-order-confirm__panel order-info" weline-code="checkout.checkout.success.summary">
         <h2><?= $escape(__('订单信息')) ?></h2>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('订单号')) ?></span>
             <strong><?= $escape($orderV2DisplayNumber) ?></strong>
         </div>
         <?php if ($orderV2Status !== ''): ?>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('订单状态')) ?></span>
             <span><?= $escape($orderV2StatusLabel) ?></span>
         </div>
         <?php endif; ?>
         <?php if ($orderV2TotalLabel !== ''): ?>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('订单总额')) ?></span>
             <strong><?= $escape($orderV2TotalLabel) ?></strong>
         </div>
@@ -428,25 +428,25 @@ foreach ($orderItems as $pixelItemRow) {
     <?php endif; ?>
 
     <?php if ($order): ?>
-    <section class="amz-order-confirm__panel order-info" weline-code="checkout.success.order_info">
+    <section class="w-order-confirm__panel amz-order-confirm__panel order-info" weline-code="checkout.success.order_info">
         <h2><?= $escape(__('订单信息')) ?></h2>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('订单号')) ?></span>
             <strong><?= $escape($order->getOrderNumber()) ?></strong>
         </div>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('订单状态')) ?></span>
             <span><?= $escape($order->getStatusText()) ?></span>
         </div>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('支付状态')) ?></span>
             <span><?= $escape($order->getPaymentStatusText()) ?></span>
         </div>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('订单总额')) ?></span>
             <strong><?= $escape($order->getCurrency()) ?> <?= number_format($order->getTotalAmount(), 2) ?></strong>
         </div>
-        <div class="amz-order-confirm__kv info-row">
+        <div class="w-order-confirm__kv amz-order-confirm__kv info-row">
             <span><?= $escape(__('创建时间')) ?></span>
             <span><?= $escape($order->getCreatedTime()) ?></span>
         </div>
@@ -461,18 +461,18 @@ foreach ($orderItems as $pixelItemRow) {
             multiple="false"
             exclusive="true"
             position="content"
-            class="amz-order-confirm__guest-account-slot">
+            class="w-order-confirm__guest-account-slot amz-order-confirm__guest-account-slot">
         <?php
         // Empty slot: Customer checkout-success-guest-convert required default_injection.
         // Do not nest <w:widget> here — stacks with RequiredDefaultInjection overlay.
         ?>
     </w:slot>
 
-    <nav class="amz-order-confirm__actions order-actions" aria-label="<?= $escape(__('订单操作')) ?>">
+    <nav class="w-order-confirm__actions amz-order-confirm__actions order-actions" aria-label="<?= $escape(__('订单操作')) ?>">
         <?php if ($paymentCancelled): ?>
         <?php if ($continuePayAvailable): ?>
         <a href="<?= $escape($continuePayUrl) ?>"
-           class="amz-order-confirm__btn amz-order-confirm__btn--primary w-button"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--primary amz-order-confirm__btn--primary w-button"
            data-tone="primary"
            data-testid="checkout-continue-pay"
            data-continue-pay="1">
@@ -480,52 +480,52 @@ foreach ($orderItems as $pixelItemRow) {
         </a>
         <?php else: ?>
         <a href="@url{'cart'}"
-           class="amz-order-confirm__btn amz-order-confirm__btn--primary w-button"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--primary amz-order-confirm__btn--primary w-button"
            data-tone="primary"
            data-testid="checkout-cancel-back-cart">
             <?= $escape(__('返回购物车')) ?>
         </a>
         <?php endif; ?>
         <a href="@url{'products'}"
-           class="amz-order-confirm__btn amz-order-confirm__btn--secondary w-button weline-pixel::continue_shopping"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--secondary amz-order-confirm__btn--secondary w-button weline-pixel::continue_shopping"
            data-tone="neutral">
             <?= $escape(__('继续购物')) ?>
         </a>
         <a href="@url{'customer/account/index'}#orders"
-           class="amz-order-confirm__btn amz-order-confirm__btn--link weline-pixel::view_orders">
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--link amz-order-confirm__btn--link weline-pixel::view_orders">
             <?= $escape(__('查看订单列表')) ?>
         </a>
         <?php else: ?>
         <?php if ($digitalDeliveryEntries !== []): ?>
             <?php foreach ($digitalDeliveryEntries as $deliveryIndex => $deliveryEntry): ?>
         <a href="<?= $escape((string)$deliveryEntry['href']) ?>"
-           class="amz-order-confirm__btn amz-order-confirm__btn--primary w-button"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--primary amz-order-confirm__btn--primary w-button"
            data-tone="primary"
            data-testid="<?= $deliveryIndex === 0 ? 'checkout-success-digital-delivery' : 'checkout-success-digital-delivery-' . $escape((string)$deliveryIndex) ?>">
             <?= $escape((string)$deliveryEntry['label']) ?>
         </a>
             <?php endforeach; ?>
         <a href="@url{'products'}"
-           class="amz-order-confirm__btn amz-order-confirm__btn--secondary w-button weline-pixel::continue_shopping"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--secondary amz-order-confirm__btn--secondary w-button weline-pixel::continue_shopping"
            data-tone="neutral">
             <?= $escape(__('继续购物')) ?>
         </a>
         <?php else: ?>
         <a href="@url{'products'}"
-           class="amz-order-confirm__btn amz-order-confirm__btn--primary w-button weline-pixel::continue_shopping"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--primary amz-order-confirm__btn--primary w-button weline-pixel::continue_shopping"
            data-tone="primary">
             <?= $escape(__('继续购物')) ?>
         </a>
         <?php endif; ?>
         <?php if ($requestOrderUuid !== ''): ?>
         <a href="@url{'customer/account/index'|['order_uuid' => $requestOrderUuid]}#orders"
-           class="amz-order-confirm__btn amz-order-confirm__btn--secondary w-button weline-pixel::view_order"
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--secondary amz-order-confirm__btn--secondary w-button weline-pixel::view_order"
            data-tone="neutral">
             <?= $escape(__('查看订单详情')) ?>
         </a>
         <?php endif; ?>
         <a href="@url{'customer/account/index'}#orders"
-           class="amz-order-confirm__btn amz-order-confirm__btn--link weline-pixel::view_orders">
+           class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--link amz-order-confirm__btn--link weline-pixel::view_orders">
             <?= $escape(__('查看订单列表')) ?>
         </a>
         <?php endif; ?>
@@ -534,24 +534,24 @@ foreach ($orderItems as $pixelItemRow) {
 
 <style>
 .amz-order-confirm {
-    --amz-text: var(--color-text, #0f1111);
-    --amz-muted: var(--color-text-muted, #565959);
-    --amz-border: var(--color-border, #d5d9d9);
-    --amz-panel-bg: var(--color-surface, #fff);
-    --amz-banner-bg: var(--color-surface-subtle, #f7fafa);
-    --amz-success: var(--color-success, #067d62);
-    --amz-link: var(--color-link);
-    --amz-btn-primary-bg: var(--color-primary, #b84a3c);
-    --amz-btn-primary-border: var(--color-primary-dark, #963b30);
-    --amz-btn-primary-hover: var(--color-primary-hover, #963b30);
-    --amz-btn-primary-fg: var(--color-on-primary, #fff);
+    --w-text: var(--color-text, #0f1111);
+    --w-muted: var(--color-text-muted, #565959);
+    --w-border: var(--color-border, #d5d9d9);
+    --w-panel-bg: var(--color-surface, #fff);
+    --w-banner-bg: var(--color-surface-subtle, #f7fafa);
+    --w-success: var(--color-success, #067d62);
+    --w-link: var(--color-link);
+    --w-btn-primary-bg: var(--color-primary, #b84a3c);
+    --w-btn-primary-border: var(--color-primary-dark, #963b30);
+    --w-btn-primary-hover: var(--color-primary-hover, #963b30);
+    --w-btn-primary-fg: var(--color-on-primary, #fff);
     box-sizing: border-box;
     width: min(100%, var(--weline-layout-content-max-width));
     max-width: 100%;
     min-width: 0;
     margin: 0 auto;
     padding: var(--weline-space-5, 24px) var(--weline-layout-content-padding-inline) var(--weline-space-8, 48px);
-    color: var(--amz-text, var(--color-text, #0f1111));
+    color: var(--w-text, var(--color-text, #0f1111));
     font-size: var(--weline-font-size-sm, 14px);
     line-height: 1.5;
 }
@@ -565,7 +565,7 @@ foreach ($orderItems as $pixelItemRow) {
     text-align: center;
     padding-bottom: var(--weline-space-5, 20px);
     margin-bottom: var(--weline-space-5, 20px);
-    border-bottom: 1px solid var(--amz-border, var(--color-border, #d5d9d9));
+    border-bottom: 1px solid var(--w-border, var(--color-border, #d5d9d9));
 }
 .amz-order-confirm__banner-inner {
     display: flex;
@@ -584,7 +584,7 @@ foreach ($orderItems as $pixelItemRow) {
     place-items: center;
     border-radius: 50%;
     background: var(--weline-theme-success-surface, var(--color-success-surface, #e4efe7));
-    color: var(--amz-success, var(--color-success, #067d62));
+    color: var(--w-success, var(--color-success, #067d62));
     font-size: calc(var(--size-panel-120, 7.5rem) * 0.42);
     font-weight: 700;
     line-height: 1;
@@ -610,12 +610,12 @@ foreach ($orderItems as $pixelItemRow) {
 }
 .amz-order-confirm__banner-copy > p {
     margin-top: var(--weline-space-2, 8px);
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
     font-size: var(--weline-font-size-sm, 14px);
 }
 .amz-order-confirm__order-no {
     margin-top: var(--weline-space-3, 10px) !important;
-    color: var(--amz-text, var(--color-text, #0f1111)) !important;
+    color: var(--w-text, var(--color-text, #0f1111)) !important;
     font-size: var(--weline-font-size-sm, 15px);
 }
 .amz-order-confirm__order-no strong { font-weight: 700; }
@@ -623,10 +623,10 @@ foreach ($orderItems as $pixelItemRow) {
     margin-top: var(--weline-space-1, 4px) !important;
     font-size: var(--weline-font-size-xs, 13px);
 }
-.amz-order-confirm__email-hint span { color: var(--amz-link, var(--color-link)); }
+.amz-order-confirm__email-hint span { color: var(--w-link, var(--color-link)); }
 .amz-order-confirm__panel {
-    background: var(--amz-panel-bg, var(--color-surface, #fff));
-    border: 1px solid var(--amz-border, var(--color-border, #d5d9d9));
+    background: var(--w-panel-bg, var(--color-surface, #fff));
+    border: 1px solid var(--w-border, var(--color-border, #d5d9d9));
     border-radius: 8px;
     padding: 18px 20px;
     margin-bottom: 14px;
@@ -645,15 +645,15 @@ foreach ($orderItems as $pixelItemRow) {
     margin-bottom: 10px;
 }
 .amz-order-confirm__meta-block p {
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
     margin-top: 2px;
 }
 .amz-order-confirm__meta-strong {
-    color: var(--amz-text, var(--color-text, #0f1111)) !important;
+    color: var(--w-text, var(--color-text, #0f1111)) !important;
     font-weight: 700;
 }
 .amz-order-confirm__meta-label {
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
     margin-right: 4px;
 }
 .amz-order-confirm__panel-head {
@@ -671,14 +671,14 @@ foreach ($orderItems as $pixelItemRow) {
     display: inline-flex;
     align-items: center;
     padding: 2px 10px;
-    border: 1px solid var(--amz-border, var(--color-border, #d5d9d9));
+    border: 1px solid var(--w-border, var(--color-border, #d5d9d9));
     border-radius: 999px;
     font-size: 12px;
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
     background: #f0f2f2;
 }
 .amz-order-confirm__status-pill--paid {
-    color: var(--amz-success, var(--color-success, #067d62));
+    color: var(--w-success, var(--color-success, #067d62));
     border-color: #b7e4d8;
     background: #f0faf7;
 }
@@ -686,11 +686,11 @@ foreach ($orderItems as $pixelItemRow) {
     margin: 0 0 12px;
     padding-bottom: 12px;
     border-bottom: 1px solid #e7e7e7;
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
     font-size: 13px;
 }
 .amz-order-confirm__ship-method--estimate {
-    color: var(--amz-success, var(--color-success, #067d62));
+    color: var(--w-success, var(--color-success, #067d62));
     font-weight: 600;
 }
 .amz-order-confirm__items {
@@ -713,7 +713,7 @@ foreach ($orderItems as $pixelItemRow) {
 .amz-order-confirm__item-media {
     width: 80px;
     height: 80px;
-    border: 1px solid var(--amz-border, var(--color-border, #d5d9d9));
+    border: 1px solid var(--w-border, var(--color-border, #d5d9d9));
     border-radius: 4px;
     overflow: hidden;
     background: #fff;
@@ -727,13 +727,13 @@ foreach ($orderItems as $pixelItemRow) {
 .amz-order-confirm__item-title {
     font-size: 14px;
     line-height: 1.45;
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     font-weight: 400;
 }
 .amz-order-confirm__item-qty {
     margin-top: 6px !important;
     font-size: 12px;
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
 }
 .amz-order-confirm__item-price {
     font-size: 14px;
@@ -763,10 +763,10 @@ foreach ($orderItems as $pixelItemRow) {
     gap: 12px;
     padding: 4px 0;
     font-size: 14px;
-    color: var(--amz-muted, var(--color-text-muted, #565959));
+    color: var(--w-muted, var(--color-text-muted, #565959));
 }
 .amz-order-confirm__total-row strong {
-    color: var(--amz-text, var(--color-text, #0f1111));
+    color: var(--w-text, var(--color-text, #0f1111));
     font-size: 14px;
     font-weight: 600;
     min-width: 96px;
@@ -776,7 +776,7 @@ foreach ($orderItems as $pixelItemRow) {
     margin-top: 8px;
     padding-top: 10px;
     border-top: 1px solid #e7e7e7;
-    color: var(--amz-text, var(--color-text, #0f1111));
+    color: var(--w-text, var(--color-text, #0f1111));
     font-size: 15px;
 }
 .amz-order-confirm__total-row--grand strong {
@@ -792,7 +792,7 @@ foreach ($orderItems as $pixelItemRow) {
     border-top: 1px solid #e7e7e7;
 }
 .amz-order-confirm__kv:first-of-type { border-top: none; }
-.amz-order-confirm__kv span:first-child { color: var(--amz-muted, var(--color-text-muted, #565959)); }
+.amz-order-confirm__kv span:first-child { color: var(--w-muted, var(--color-text-muted, #565959)); }
 .amz-order-confirm__actions {
     display: flex;
     flex-wrap: wrap;
@@ -817,35 +817,35 @@ foreach ($orderItems as $pixelItemRow) {
     box-shadow: none;
 }
 .amz-order-confirm__btn--primary {
-    background: var(--amz-btn-primary-bg, var(--color-primary, #b84a3c));
-    border: 1px solid var(--amz-btn-primary-border, var(--color-primary-dark, #963b30));
-    color: var(--amz-btn-primary-fg, var(--color-on-primary, #fff));
+    background: var(--w-btn-primary-bg, var(--color-primary, #b84a3c));
+    border: 1px solid var(--w-btn-primary-border, var(--color-primary-dark, #963b30));
+    color: var(--w-btn-primary-fg, var(--color-on-primary, #fff));
 }
 .amz-order-confirm__btn--primary:hover {
-    background: var(--amz-btn-primary-hover, var(--color-primary-hover, #963b30));
-    color: var(--amz-btn-primary-fg, var(--color-on-primary, #fff));
+    background: var(--w-btn-primary-hover, var(--color-primary-hover, #963b30));
+    color: var(--w-btn-primary-fg, var(--color-on-primary, #fff));
 }
 .amz-order-confirm__btn--secondary {
-    background: var(--amz-panel-bg, var(--color-surface, #fff));
-    border: 1px solid var(--amz-border, var(--color-border, #d5d9d9));
-    color: var(--amz-text, var(--color-text, #0f1111));
+    background: var(--w-panel-bg, var(--color-surface, #fff));
+    border: 1px solid var(--w-border, var(--color-border, #d5d9d9));
+    color: var(--w-text, var(--color-text, #0f1111));
 }
 .amz-order-confirm__btn--secondary:hover {
-    background: var(--amz-banner-bg, var(--color-surface-subtle, #f7fafa));
-    color: var(--amz-text, var(--color-text, #0f1111));
+    background: var(--w-banner-bg, var(--color-surface-subtle, #f7fafa));
+    color: var(--w-text, var(--color-text, #0f1111));
 }
 .amz-order-confirm__btn--link {
     background: transparent;
     border: none;
     box-shadow: none;
-    color: var(--amz-link, var(--color-link));
+    color: var(--w-link, var(--color-link));
     padding: 0 var(--weline-space-1, 4px);
     min-height: 2.5rem;
     font-weight: 500;
     margin-inline-start: 0;
 }
 .amz-order-confirm__btn--link:hover {
-    color: var(--color-link-hover, var(--amz-link));
+    color: var(--color-link-hover, var(--w-link));
     text-decoration: underline;
 }
 @media (max-width: 720px) {
