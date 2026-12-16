@@ -2113,6 +2113,96 @@ final class AgentEngineTest extends TestCase
         $this->assertTrue($result->success, '自然完成的交付不得被截断闸误伤: ' . (string)$result->error);
     }
 
+    /**
+     * 模态护栏（2026-12-16 生产定罪回潮）：角色被绑到 primary_modality=text2image
+     * 的模型时，resolveModelCode 必须拒绝直用并落回场景默认解析——
+     * 生产实证 general/assistant 绑 gemini-2.5-flash-image 导致全部文本回合 circuit_open 全灭。
+     */
+    public function testResolveModelCodeFallsBackWhenBoundModelIsNotTextToText(): void
+    {
+        $aiModelPrototype = $this->createMock(\Weline\Ai\Model\AiModel::class);
+        $aiModelPrototype->method('load')->willReturnSelf();
+        $aiModelPrototype->method('getId')->willReturn(14);
+        $aiModelPrototype->method('getPrimaryModality')->willReturn('text2image');
+        $aiModelPrototype->method('supportsPrimaryModality')->willReturnCallback(
+            static fn (string $m): bool => $m !== \Weline\Ai\Model\AiModel::PRIMARY_MODALITY_TEXT_TO_TEXT
+        );
+        $aiModelPrototype->method('getData')->willReturnCallback(static function (string $field): mixed {
+            return match ($field) {
+                \Weline\Ai\Model\AiModel::schema_fields_MODEL_CODE => 'gemini-2.5-flash-image',
+                \Weline\Ai\Model\AiModel::schema_fields_PRIMARY_MODALITY => 'text2image',
+                default => null,
+            };
+        });
+
+        $aiService = $this->getMockBuilder(AiService::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['generateStructured', 'resolveModel'])
+            ->getMock();
+        // 场景默认解析出 text2text 模型——护栏验证点在 generateStructured 的 modelCode 入参：
+        // 护栏缺席时将是 gemini-2.5-flash-image（text2image 直杀文本回合）
+        $aiService->method('resolveModel')->willReturn(['model_code' => 'deepseek-chat', 'code' => 'deepseek-chat']);
+        $aiService->method('generateStructured')->willReturn([
+            'content' => 'ok',
+            'tool_calls' => [],
+            'finish_reason' => 'stop',
+        ]);
+
+        $engine = new AgentEngine(
+            aiService: $aiService,
+            sessionManager: $this->sessionManager,
+            memoryService: $this->memoryService,
+            skillManager: $this->skillManager,
+            permissionValidator: $this->permissionValidator,
+            contextBuilder: $this->contextBuilder,
+            toolCallModel: $this->toolCallModel,
+            aiModel: $aiModelPrototype,
+        );
+
+        $role = $this->createMock(AgentRole::class);
+        $role->method('getId')->willReturn(7);
+        $role->method('getSkills')->willReturn([]);
+        $role->method('getPermissions')->willReturn(['*']);
+        $role->method('getModelConfig')->willReturn(['temperature' => 0.25, 'max_tokens' => 2048]);
+        $role->method('getData')->willReturnCallback(static function (string $field): mixed {
+            return match ($field) {
+                AgentRole::schema_fields_CODE => 'general',
+                AgentRole::schema_fields_NAME => '通用助手',
+                AgentRole::schema_fields_SCENARIO_ADAPTER_CODE => '',
+                AgentRole::schema_fields_MODEL_ID => 14,
+                default => null,
+            };
+        });
+
+        $session = $this->createSessionDouble();
+        $messageRecord = $this->createStub(AgentChatMessage::class);
+
+        $this->memoryService->method('getRelevantMemories')->willReturn([]);
+        $this->contextBuilder->method('build')->willReturn([
+            ['role' => 'system', 'content' => 'sys'],
+            ['role' => 'user', 'content' => 'hello'],
+        ]);
+        $this->skillManager->method('getToolsForRole')->willReturn([]);
+        $this->sessionManager->method('addMessage')->willReturn($messageRecord);
+
+        $capturedModelCode = null;
+        $aiService->method('generateStructured')->willReturnCallback(
+            function (string $prompt, ?string $modelCode) use (&$capturedModelCode): array {
+                $capturedModelCode = $modelCode;
+                return ['content' => 'ok', 'tool_calls' => [], 'finish_reason' => 'stop'];
+            }
+        );
+
+        $result = $engine->execute('hello', $role, $session);
+
+        $this->assertTrue($result->success, (string)$result->error);
+        $this->assertSame(
+            'deepseek-chat',
+            $capturedModelCode,
+            'text2image 绑定模型必须落回场景默认解析，不得直用（生产全灭病灶回潮防护）'
+        );
+    }
+
     private function createRoleDouble(): AgentRole
     {
         $role = $this->createMock(AgentRole::class);

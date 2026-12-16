@@ -1504,7 +1504,37 @@ class AgentEngine
             return null;
         }
 
-        return (string)$model->getData(AiModel::schema_fields_MODEL_CODE);
+        $boundCode = (string)$model->getData(AiModel::schema_fields_MODEL_CODE);
+        // 模态护栏（2026-12-16，生产定罪）：角色被绑到 text2image/text2video/embedding
+        // 等主营模态非 text2text 的模型时，所有文本回合注定 provider 404/invalid——
+        // 生产实证 general/assistant 默认角色被绑 gemini-2.5-flash-image（text2image），
+        // 画布全部回合 circuit_open 全灭。绑错不是「用户意志要尊重」，是配置病：
+        // 文本引擎拿非文本模型没有任何合法用途。落回场景默认解析（与未绑模型同路
+        // 径），并留日志让运维发现配置漂移。
+        if (!$model->supportsPrimaryModality(AiModel::PRIMARY_MODALITY_TEXT_TO_TEXT)) {
+            try {
+                \w_log_warning(sprintf(
+                    '[Weline_Agent] role(id=%d, code=%s) bound model #%d %s has primary_modality=%s, not text2text; falling back to scenario default resolution',
+                    (int)$role->getId(),
+                    (string)$role->getData(AgentRole::schema_fields_CODE),
+                    $modelId,
+                    $boundCode,
+                    (string)$model->getPrimaryModality()
+                ));
+            } catch (\Throwable) {
+            }
+            try {
+                $resolved = $this->aiService->resolveModel(null, $this->resolveScenarioCode($role));
+                $code = trim((string)($resolved['model_code'] ?? $resolved['code'] ?? ''));
+                if ($code !== '') {
+                    return $code;
+                }
+            } catch (\Throwable) {
+            }
+            return null;
+        }
+
+        return $boundCode;
     }
 
     /**
