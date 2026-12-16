@@ -138,6 +138,34 @@
     sort="20"
 >
     <w:config:field
+        key="ai_acquisition/outreach/auto_enabled"
+        label="启用自动首次触达"
+        description="开启后，新线索创建即由内置流程经其所属网站的内置邮箱发出首封外联邮件（本地域名自动模拟发送）；需线索勾选「AI 自动回复」且标记为外联目标。"
+        type="switch"
+        value-type="bool"
+        default="0"
+        scope="global,website"
+    />
+    <w:config:field
+        key="ai_acquisition/outreach/daily_limit"
+        label="每日首次触达上限"
+        description="全部线索合计当日首次触达封数上限，防止超发。"
+        type="number"
+        value-type="int"
+        default="50"
+        scope="global,website"
+        validation="min:1|max:10000"
+    />
+    <w:config:field
+        key="ai_acquisition/outreach/first_touch_body"
+        label="首次触达正文模板"
+        description="留空时依次回落按线索类型的提示词模板与默认模板，再回落内置通用文案。变量：{company} {contact} {country} {type} {evidence} {site} {email}。禁止写入价格/MOQ/交期承诺。"
+        type="textarea"
+        value-type="string"
+        default=""
+        scope="global,website"
+    />
+    <w:config:field
         key="ai_acquisition/outreach/mail_account_id"
         label="外发邮箱账户 ID"
         description="企业邮箱启账户 ID（企业邮箱模块的 account_id）。填 0 表示使用缺省账户（contact@changanhanfu.com 对应的启用账户）。"

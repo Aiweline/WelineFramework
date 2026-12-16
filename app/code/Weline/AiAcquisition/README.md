@@ -41,4 +41,4 @@ AI 获客模块：把公开网络上找到的潜客沉淀为可跟进线索，�
 
 ## 扩展下载
 
-`view/statics/downloads/ai-acquisition-extension.zip`（v1.1.0）由后台静态链接提供；改扩展代码后需重新打包。
+扩展 ZIP 由后台运行时打包提供（`ai_acquisition/frontend/extension-package/zip`，按 `extension/` 源目录 mtime 失效缓存）；改扩展代码后无需手动打包，下次下载即为新版。`view/statics/downloads/` 下的同名 zip 是被 gitignore 的本地遗留文件，不作为下载源。

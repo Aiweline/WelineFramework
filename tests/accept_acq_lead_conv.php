@@ -71,7 +71,7 @@ $has('AiAcquisition/Service/AutoReplyEngine.php',
     'ai_acquisition/auto_reply/enabled', 'ai_acquisition/auto_reply/cooldown_days',
     'ai_acquisition/auto_reply/daily_limit', 'ai_acquisition/outreach/mail_account_id',
     'ai_acquisition/prompt/default', 'HARD_CONSTRAINTS',
-    'MailComposerService', 'MOQ', 'contact@changanhanfu.com',
+    'MailComposerService', 'MOQ', '绝不报价', '绝不报 MOQ', '绝不承诺交期',
 );
 
 // T6 InboundLeadMailBinder

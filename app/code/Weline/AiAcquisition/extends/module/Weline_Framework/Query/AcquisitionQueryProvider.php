@@ -47,6 +47,7 @@ final class AcquisitionQueryProvider implements QueryProviderInterface
                 'leadBulkStatus' => $this->leadBulkStatus($params),
                 'leadBulkDelete' => $this->leadBulkDelete($params),
                 'leadStats' => $this->leadService->stats(),
+                'leadOutreachTouch' => $this->leadOutreachTouch($params),
                 'promptList' => $this->promptList(),
                 'promptSave' => $this->promptSave($params),
                 'promptDelete' => $this->promptDelete($params),
@@ -105,6 +106,21 @@ final class AcquisitionQueryProvider implements QueryProviderInterface
         }
 
         return ['success' => true];
+    }
+
+    private function leadOutreachTouch(array $params): array
+    {
+        $leadId = $this->positiveInt($params, 'lead_id');
+        $lead = (clone ObjectManager::getInstance(LeadModel::class))->load($leadId);
+        if (!$lead->getId()) {
+            throw new \InvalidArgumentException((string)__('线索不存在。'));
+        }
+        $force = !empty($params['force']);
+        $result = ObjectManager::getInstance(\Weline\AiAcquisition\Service\Outreach\OutreachService::class)
+            ->touchLead($lead, !$force);
+        $skipped = isset($result['skipped']);
+
+        return ['success' => !$skipped] + $result;
     }
 
     private function leadBulkStatus(array $params): array
@@ -363,6 +379,7 @@ final class AcquisitionQueryProvider implements QueryProviderInterface
                 $this->op('leadBulkStatus', 'inspection', 'write', $leadAcl, ['ids', 'status']),
                 $this->op('leadBulkDelete', 'inspection', 'write', $leadAcl, ['ids']),
                 $this->op('leadStats', 'inspection', 'read', $leadAcl, []),
+                $this->op('leadOutreachTouch', 'inspection', 'write', $leadAcl, ['lead_id', 'force']),
                 $this->op('promptList', 'inspection', 'read', $leadAcl, []),
                 $this->op('promptSave', 'inspection', 'write', $leadAcl, ['payload']),
                 $this->op('promptDelete', 'inspection', 'write', $leadAcl, ['id']),

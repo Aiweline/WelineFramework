@@ -107,7 +107,7 @@ user-plus,user-plus
 暂无往来记录，发送第一封邮件后显示。,"No history yet. It will appear after the first email is sent."
 发出,Outbound
 收到,Received
-【%1】合作跟进,"[%1] Partnership follow-up"
+【%{1}】合作跟进,"[%{1}] Partnership follow-up"
 公司名,"Company Name"
 回复：%{1},回复：%{1}
 "请回复上一条客户消息（不报价、不提 MOQ/交期/库存）。客户原文已入会话账本。","请回复上一条客户消息（不报价、不提 MOQ/交期/库存）。客户原文已入会话账本。"
@@ -125,7 +125,7 @@ user-plus,user-plus
 模型代码不能为空。,"Model code cannot be empty."
 模型不存在：%{1},"Model does not exist: %{1}"
 请根据以上线索上下文，撰写一封面向该客户的英文跟进邮件正文。,"Based on the lead context above, write the body of an English follow-up email for this customer."
-"【%1】感谢您的关注 — 跟进","[%1] Thank you for your interest — follow-up"
+"【%{1}】感谢您的关注 — 跟进","[%{1}] Thank you for your interest — follow-up"
 模型运行方式不支持：%{1},"Model execution mode not supported: %{1}"
 "没有可用的文本模型，请先在 AI 模块配置模型：%{1}","No text model is available. Configure a model in the AI module first: %{1}"
 请填写本地模型服务地址（http/https）。,"Please enter the local model service address (http/https)."

@@ -22,6 +22,7 @@ final class AcquisitionRoleSeeder
         'acq.inspect_page',
         'acq.save_lead',
         'acq.list_existing',
+        'lead.outreach.touch',
         // CN 出口搜索通道不稳定（Bing 本地化降级/站点封锁），寻客取证须保留真实浏览器后路
         'browser.ego',
     ];

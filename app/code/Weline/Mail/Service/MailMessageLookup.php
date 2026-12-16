@@ -21,7 +21,7 @@ final class MailMessageLookup implements MailMessageLookupInterface
                 ->where(MailMessage::schema_fields_SOURCE, $source)
                 ->where(MailMessage::schema_fields_SOURCE_ID, $sourceId)
                 ->order(MailMessage::schema_fields_ID, 'DESC')
-                ->find();
+                ->find()->fetch();
             return (int)$message->getId();
         } catch (\Throwable) {
             return 0;

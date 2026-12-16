@@ -47,7 +47,7 @@ $has('AiAcquisition/Setup/Upgrade.php',
 $moduleXml = (string)file_get_contents($base . '/AiAcquisition/etc/module.xml');
 if (!str_contains($moduleXml, 'setup_version="1.0.2"')) { $fail('module.xml setup_version 未升到 1.0.2'); }
 $modulePhp = (string)file_get_contents($base . '/AiAcquisition/etc/module.php');
-if (!str_contains($modulePhp, "'version' => '1.0.2'")) { $fail('module.php version 未升到 1.0.2'); }
+if (!preg_match("/'version'\\s*=>\\s*'([^']+)'/", $modulePhp, $vm) || version_compare($vm[1], '1.0.2', '<')) { $fail('module.php version 低于 1.0.2'); }
 
 // ── T2 Normalizer / Service / Tool ──────────────────────────────
 $has('AiAcquisition/Service/Lead/LeadNormalizer.php',

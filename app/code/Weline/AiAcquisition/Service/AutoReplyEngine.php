@@ -166,7 +166,7 @@ class AutoReplyEngine
 
         // 发送（AI 生成即发送，无人工确认步骤；require_approval 默认 1 仅作记录标记）
         $requireApproval = (int)$this->config('ai_acquisition/auto_reply/require_approval', 1);
-        $subject = (string)__('【%1】感谢您的关注 — 跟进', [(string)$lead->getData(Lead::schema_fields_COMPANY_NAME) ?: $to]);
+        $subject = (string)__('【%{1}】感谢您的关注 — 跟进', [(string)$lead->getData(Lead::schema_fields_COMPANY_NAME) ?: $to]);
         $sendResult = ObjectManager::getInstance(MailCompositionInterface::class)->send(
             $accountId,
             $to,

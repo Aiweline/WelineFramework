@@ -665,7 +665,7 @@ $selectedWebsiteId = isset($selectedWebsiteId) ? (int)$selectedWebsiteId : null;
             }).catch(function (error) { setText('lead-status', errorText(error, '删除失败')); });
         };
         if (window.Weline && Weline.UI && Weline.UI.dialog && Weline.UI.dialog.confirm) {
-            Weline.UI.dialog.confirm(confirmText, { title: '删除线索', confirmLabel: '删除', cancelLabel: '取消', onConfirm: run, tone: 'danger' });
+            Weline.UI.dialog.confirm(confirmText, { title: '删除线索', confirmLabel: '删除', cancelLabel: '取消', tone: 'danger' }).then(function (confirmed) { if (confirmed) { run(); } });
         } else if (window.confirm) {
             if (window.confirm(confirmText)) { run(); }
         }
@@ -764,7 +764,7 @@ $selectedWebsiteId = isset($selectedWebsiteId) ? (int)$selectedWebsiteId : null;
             }).catch(function (error) { setText('lead-status', errorText(error, '转化失败')); });
         };
         if (window.Weline && Weline.UI && Weline.UI.dialog && Weline.UI.dialog.confirm) {
-            Weline.UI.dialog.confirm('确定把线索 #' + leadId + ' 转为客户？', { title: '转为客户', confirmLabel: '转为客户', cancelLabel: '取消', onConfirm: run });
+            Weline.UI.dialog.confirm('确定把线索 #' + leadId + ' 转为客户？', { title: '转为客户', confirmLabel: '转为客户', cancelLabel: '取消' }).then(function (confirmed) { if (confirmed) { run(); } });
         } else if (window.confirm && window.confirm('确定把线索 #' + leadId + ' 转为客户？')) {
             run();
         }
@@ -821,7 +821,7 @@ $selectedWebsiteId = isset($selectedWebsiteId) ? (int)$selectedWebsiteId : null;
             }).catch(function (error) { setText('lead-status', errorText(error, '批量删除失败')); });
         };
         if (window.Weline && Weline.UI && Weline.UI.dialog && Weline.UI.dialog.confirm) {
-            Weline.UI.dialog.confirm('确定删除选中的 ' + ids.length + ' 条线索？', { title: '批量删除', confirmLabel: '删除', cancelLabel: '取消', onConfirm: run, tone: 'danger' });
+            Weline.UI.dialog.confirm('确定删除选中的 ' + ids.length + ' 条线索？', { title: '批量删除', confirmLabel: '删除', cancelLabel: '取消', tone: 'danger' }).then(function (confirmed) { if (confirmed) { run(); } });
         } else if (window.confirm && window.confirm('确定删除选中的 ' + ids.length + ' 条线索？')) {
             run();
         }
