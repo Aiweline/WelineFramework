@@ -872,8 +872,8 @@
 .w-b2b-checkout-credit__amount-label {
     margin: 0;
     /* 额度标签须可读：禁止 tertiary/#a6a6a6 级浅灰 */
-    color: var(--amz-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
-    -webkit-text-fill-color: var(--amz-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
+    color: var(--w-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
+    -webkit-text-fill-color: var(--w-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
     opacity: 1;
 }
 
@@ -910,8 +910,8 @@
 }/* 信用说明/额度/定金：纸面白底上必须主色墨水；同时覆盖 .w-text[data-tone=muted] 与抽屉 remapped muted */
 .weline-checkout .w-b2b-checkout-credit__fx.w-b2b-checkout-credit__fx, .w-b2b-checkout-credit__fx.w-b2b-checkout-credit__fx, .weline-checkout .w-b2b-checkout-credit__blurb.w-b2b-checkout-credit__blurb, .w-b2b-checkout-credit__blurb.w-b2b-checkout-credit__blurb, .weline-checkout .w-b2b-checkout-credit__cash.w-b2b-checkout-credit__cash, .w-b2b-checkout-credit__cash.w-b2b-checkout-credit__cash, .header-cart .w-b2b-checkout-credit__fx.w-b2b-checkout-credit__fx, .header-cart .w-b2b-checkout-credit__blurb.w-b2b-checkout-credit__blurb, .header-cart .w-b2b-checkout-credit__cash.w-b2b-checkout-credit__cash, .header-cart .w-b2b-checkout-credit__amount-label.w-b2b-checkout-credit__amount-label, .header-cart .w-b2b-checkout-credit__currency.w-b2b-checkout-credit__currency, .weline-cart-shell .w-b2b-checkout-credit__fx.w-b2b-checkout-credit__fx, .weline-cart-shell .w-b2b-checkout-credit__blurb.w-b2b-checkout-credit__blurb, .weline-cart-shell .w-b2b-checkout-credit__cash.w-b2b-checkout-credit__cash{
     margin: 0 0 var(--weline-space-2, var(--weline-space-2));
-    color: var(--amz-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
-    -webkit-text-fill-color: var(--amz-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
+    color: var(--w-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
+    -webkit-text-fill-color: var(--w-drawer-text, var(--weline-theme-text, var(--color-text-primary)));
     opacity: 1;
 }
 
@@ -1101,9 +1101,9 @@
     align-items: stretch;
     width: max-content;
     max-width: 100%;
-    border: var(--border-width-thin) solid var(--amz-drawer-border, var(--weline-theme-border));
+    border: var(--border-width-thin) solid var(--w-drawer-border, var(--weline-theme-border));
     border-radius: var(--weline-theme-radius-md);
-    background: var(--amz-drawer-surface, var(--weline-theme-surface));
+    background: var(--w-drawer-surface, var(--weline-theme-surface));
     overflow: hidden;
     gap: 0;
 }
@@ -1120,27 +1120,27 @@
     font-weight: 500;
     line-height: 1.2;
     white-space: nowrap;
-    color: var(--amz-drawer-muted, var(--weline-theme-text-muted));
+    color: var(--w-drawer-muted, var(--weline-theme-text-muted));
     background: transparent;
     cursor: pointer;
 }
 
 .b2b-mini-cart-type-option + .b2b-mini-cart-type-option {
-    border-inline-start: 1px solid var(--amz-drawer-border, var(--weline-theme-border));
+    border-inline-start: 1px solid var(--w-drawer-border, var(--weline-theme-border));
 }
 
 .b2b-mini-cart-type-option:hover {
-    background: var(--amz-drawer-surface-muted, var(--weline-theme-surface-muted));
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    background: var(--w-drawer-surface-muted, var(--weline-theme-surface-muted));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }button.b2b-mini-cart-type-option.is-selected.is-selected, .b2b-mini-cart-type-option.is-selected.is-selected, .b2b-mini-cart-type-option[data-state="active"], .b2b-mini-cart-type-option[aria-pressed="true"]{
     font-weight: 700;
     /* Active label = primary emphasis ink; !important beats inverse button color: inherit.
      * 用 --color-primary-text-emphasis 而不是 --color-primary：本元素底色是
      * --weline-theme-surface-muted(#e2e8f0) 灰底，--color-primary(#2563eb) 实测 4.19:1 < 4.5:1；
      * emphasis 档 #1d4ed8 在同底 5.44:1。该 token 是盘中既有叶子（_light.css:104），非新增色。 */
-    color: var(--color-primary-text-emphasis, var(--color-primary, var(--amz-drawer-cta-bg, var(--weline-theme-primary))));
-    -webkit-text-fill-color: var(--color-primary-text-emphasis, var(--color-primary, var(--amz-drawer-cta-bg, var(--weline-theme-primary))));
-    background: var(--amz-drawer-surface-muted, var(--weline-theme-surface-muted));
+    color: var(--color-primary-text-emphasis, var(--color-primary, var(--w-drawer-cta-bg, var(--weline-theme-primary))));
+    -webkit-text-fill-color: var(--color-primary-text-emphasis, var(--color-primary, var(--w-drawer-cta-bg, var(--weline-theme-primary))));
+    background: var(--w-drawer-surface-muted, var(--weline-theme-surface-muted));
     box-shadow: var(--weline-shadow-lg);
 }.header-cart[data-cart-type="tob"] [data-mini-cart-discount-breakdown], .header-cart.is-cart-type-tob [data-mini-cart-discount-breakdown], [data-weline-cart][data-cart-type="tob"] [data-cart-discount-breakdown], [data-weline-cart].is-cart-type-tob [data-cart-discount-breakdown]{
     display: none;

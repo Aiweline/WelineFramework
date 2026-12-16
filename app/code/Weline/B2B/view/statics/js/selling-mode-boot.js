@@ -142,4 +142,57 @@
     applyRetailOnlyHints();
     w.addEventListener('weline:selling-mode-changed', applyRetailOnlyHints);
     w.addEventListener('weline:cart-type-changed', applyRetailOnlyHints);
+
+    /**
+     * 身份水合兜底：页头账号位是 interaction 加载（保 FPC），B2B boot 在首屏读不到登录态。
+     * 这里只针对 B2B boot 节点自身调一次 account.current + membership.status，不动全局加载策略。
+     */
+    function hydrateB2BBootIdentity() {
+        var boot = d.querySelector('[data-b2b-mini-cart-type="1"]');
+        if (!boot || !w.Weline || !w.Weline.Api || typeof w.Weline.Api.resource !== 'function') {
+            return;
+        }
+        var wid = Number(boot.getAttribute('data-website-id') || 0);
+        Promise.resolve(typeof w.Weline.load === 'function' ? w.Weline.load('api') : null)
+            .then(function () { return w.Weline.Api.resource('account'); })
+            .then(function (account) {
+                if (!account || typeof account.current !== 'function') {
+                    return null;
+                }
+                return account.current({}, { silent: true });
+            })
+            .then(function (result) {
+                var user = result && (result.user || (result.data && result.data.user));
+                if (!user || !user.user_id) {
+                    return null;
+                }
+                boot.setAttribute('data-customer-logged-in', '1');
+                boot.setAttribute('data-customer-id', String(user.user_id));
+                return Promise.resolve(w.Weline.Api.resource('b2b')).then(function (b2b) {
+                    if (!b2b || typeof b2b['membership.status'] !== 'function') {
+                        return null;
+                    }
+                    return b2b['membership.status']({ website_id: wid }, { silent: true });
+                }).then(function (statusResult) {
+                    var status = statusResult && statusResult.status;
+                    if (!status) {
+                        return;
+                    }
+                    boot.setAttribute('data-has-membership', status.membership_active ? '1' : '0');
+                    boot.setAttribute('data-membership-ui-state', String(status.ui_state || ''));
+                    boot.setAttribute('data-membership-resolved', '1');
+                    try {
+                        w.dispatchEvent(new CustomEvent('weline:account-hydrated', {
+                            detail: {
+                                user_id: user.user_id,
+                                membership_active: !!status.membership_active,
+                                group_id: String(status.group_id || '')
+                            }
+                        }));
+                    } catch (eEv) {}
+                });
+            })
+            .catch(function () {});
+    }
+    hydrateB2BBootIdentity();
 })(window, document);

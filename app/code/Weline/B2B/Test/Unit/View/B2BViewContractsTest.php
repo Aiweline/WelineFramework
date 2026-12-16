@@ -604,7 +604,7 @@ private function assert_B2BStorefrontThemeUi_testKeyTemplatesContainThemeMarkers
     self::assertStringContainsString('cart-page-type-segment', $jsContent);
     $cssContent = (string) file_get_contents($css);
     self::assertStringContainsString('.b2b-mini-cart-type-seg', $cssContent);
-    self::assertStringContainsString('--amz-drawer-cta-bg', $cssContent);
+    self::assertStringContainsString('--w-drawer-cta-bg', $cssContent);
     self::assertStringContainsString('.b2b-hang-payment', $cssContent);
     self::assertStringContainsString('b2b-hang-payment__columns', $cssContent);
     self::assertStringContainsString('minmax(0, 1.4fr)', $cssContent);
