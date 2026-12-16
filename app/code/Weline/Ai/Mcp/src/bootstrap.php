@@ -52,6 +52,7 @@ require_once __DIR__ . '/Analyzer.php';
 require_once __DIR__ . '/OpenAIAnalyzer.php';
 require_once __DIR__ . '/SessionLifecycleService.php';
 require_once __DIR__ . '/Worker.php';
+require_once __DIR__ . '/ImageContent.php';
 require_once __DIR__ . '/ToolService.php';
 require_once __DIR__ . '/McpServer.php';
 require_once __DIR__ . '/Scheduler.php';

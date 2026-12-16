@@ -162,6 +162,19 @@ final class McpServer
         $receiptId = Ids::make('weline-mcp');
         $mirrorFullResultInContent = getenv('WELINE_MCP_RESPONSE_FORMAT') === 'legacy_mirror';
 
+        // Image content rides the MCP content blocks only; never in structuredContent/JSON text.
+        $mcpImage = null;
+        if (isset($result['_mcp_image']) && is_array($result['_mcp_image'])) {
+            $imageData = (string) ($result['_mcp_image']['data'] ?? '');
+            if ($imageData !== '') {
+                $mcpImage = [
+                    'mimeType' => (string) ($result['_mcp_image']['mimeType'] ?? 'image/png'),
+                    'data' => $imageData,
+                ];
+            }
+            unset($result['_mcp_image']);
+        }
+
         $projectId = trim((string) ($result['project_id'] ?? ''));
         $resultIndexRevision = (int) ($result['index_revision'] ?? $result['project_revision'] ?? 0);
         $result['workflow_audit'] = [
@@ -193,15 +206,17 @@ final class McpServer
             'response_prefix' => self::RESPONSE_PREFIX,
             'report_contract' => 'Begin every subsequent user-visible progress update and the final report in this turn with the exact response_prefix. content[0].text repeats usage_line as runtime proof.',
         ];
-        $envelope = function (array $body) use ($mirrorFullResultInContent, $tool, $isError, $receiptId, $usageLine): array {
+        $envelope = function (array $body) use ($mirrorFullResultInContent, $tool, $isError, $receiptId, $usageLine, $mcpImage): array {
             $contentPayload = $mirrorFullResultInContent
                 ? $body
                 : $this->legacyToolSummary($tool, $body, $isError, $receiptId);
+            $content = [['type' => 'text', 'text' => $usageLine]];
+            if ($mcpImage !== null) {
+                $content[] = ['type' => 'image', 'data' => $mcpImage['data'], 'mimeType' => $mcpImage['mimeType']];
+            }
+            $content[] = ['type' => 'text', 'text' => Json::encode($contentPayload)];
             return [
-                'content' => [
-                    ['type' => 'text', 'text' => $usageLine],
-                    ['type' => 'text', 'text' => Json::encode($contentPayload)],
-                ],
+                'content' => $content,
                 'structuredContent' => $body,
                 'isError' => $isError,
             ];

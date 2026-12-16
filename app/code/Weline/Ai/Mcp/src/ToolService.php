@@ -247,7 +247,18 @@ final class ToolService
                 'Report PHP runtime, learning storage, project-index capabilities, queue state, analyzer mode, and periodic-worker configuration.',
                 self::objectSchema([]),
                 $readOnly,
-            )
+            ),
+            self::tool(
+                'view_image',
+                'View a local image (size-capped)',
+                'Read a local image inside the project and return it as MCP image content so a vision-capable model can actually see it (visual acceptance of screenshots). Bytes are hard-capped: downscaled to max_dimension (default 1024) and JPEG-recompressed under 120KB. inline defaults to false (metadata only); pass inline=true to receive the image. Only png/jpeg/webp/gif inside the project boundary.',
+                self::objectSchema([
+                    'path' => self::stringSchema('Repository-relative (or project-internal absolute) image path.'),
+                    'inline' => ['type' => 'boolean', 'description' => 'Return the image content (default false = metadata only).'],
+                    'max_dimension' => ['type' => 'integer', 'minimum' => 64, 'maximum' => ImageContent::MAX_DIMENSION, 'description' => 'Longest-edge cap (default 1024).'],
+                ], ['path']),
+                $readOnly,
+            ),
         ];
 
         $exempt = array_fill_keys(['health', 'project_index_status', 'prepare_project', 'repair_project_docs'], true);
@@ -282,6 +293,7 @@ final class ToolService
             'resolve_skill',
             'get_skill',
             'code_graph_query',
+            'view_image',
             'health',
         ], true);
 
@@ -335,6 +347,7 @@ final class ToolService
             'check_document_drift' => $this->intelligence->call($name, $arguments),
             'cognition' => $this->cognition($arguments),
             'code_graph_query' => $this->codeGraphQuery($arguments),
+            'view_image' => $this->viewImage($arguments),
             'health' => $this->health(),
             default => throw new ToolException('NOT_FOUND', 'Unknown tool: ' . $name, false, ['tool' => $name]),
         };
@@ -363,6 +376,56 @@ final class ToolService
     public function close(): void
     {
         $this->intelligence->close();
+    }
+
+    /** @param array<string, mixed> $input
+     *  @return array<string, mixed>
+     */
+    private function viewImage(array $input): array
+    {
+        $repository = $this->resolveProjectRepository($input);
+        $root = rtrim((string) realpath($repository), DIRECTORY_SEPARATOR);
+        $relative = trim((string) ($input['path'] ?? ''));
+        if ($relative === '') {
+            throw new ToolException('VALIDATION_FAILED', 'path is required');
+        }
+        $candidate = str_starts_with($relative, DIRECTORY_SEPARATOR)
+            ? $relative
+            : $root . DIRECTORY_SEPARATOR . $relative;
+        $real = realpath($candidate);
+        if ($real === false || !is_file($real)) {
+            throw new ToolException('NOT_FOUND', 'Image file not found: ' . $relative, false);
+        }
+        if ($real !== $root && !str_starts_with($real, $root . DIRECTORY_SEPARATOR)) {
+            throw new ToolException('PATH_OUTSIDE_PROJECT', 'Image path escapes the project boundary', false);
+        }
+        $maxDimension = (int) ($input['max_dimension'] ?? ImageContent::DEFAULT_MAX_DIMENSION);
+        try {
+            $prepared = ImageContent::prepare($real, $maxDimension);
+        } catch (\RuntimeException $exception) {
+            throw new ToolException('IMAGE_UNREADABLE', $exception->getMessage(), false);
+        }
+        $inline = (bool) ($input['inline'] ?? false);
+        $relativePath = ltrim(str_replace($root, '', $real), DIRECTORY_SEPARATOR);
+        $result = [
+            'schema_version' => 'image-view.v1',
+            'path' => $relativePath,
+            'mime_type' => $prepared['mimeType'],
+            'source_mime' => $prepared['source_mime'],
+            'width' => $prepared['width'],
+            'height' => $prepared['height'],
+            'byte_size' => $prepared['byte_size'],
+            'max_bytes' => ImageContent::DEFAULT_MAX_BYTES,
+            'inlined' => $inline,
+        ];
+        if ($inline) {
+            $result['_mcp_image'] = ['mimeType' => $prepared['mimeType'], 'data' => $prepared['data']];
+            $result['message'] = 'Image inlined as size-capped MCP image content.';
+        } else {
+            $result['message'] = 'Image metadata only. Pass inline=true to return the size-capped image content.';
+        }
+
+        return $result;
     }
 
     private function cognition(array $input): array
