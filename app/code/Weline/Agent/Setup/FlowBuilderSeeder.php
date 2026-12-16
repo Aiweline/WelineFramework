@@ -44,6 +44,7 @@ TXT;
         $this->ensureSkill();
         $this->ensureRunSkill();
         $this->ensureRole();
+        $this->ensureDefaultRoleCanvasSkills();
     }
 
     /** flow.run 工具的 LLM 参数 schema（与 FlowRunSkill::getParameters 同口径） */
@@ -192,6 +193,40 @@ TXT;
         if ($dirty) {
             $skill->setData('updated_at', $now);
             $skill->save();
+        }
+    }
+
+    /**
+     * 默认全局助手（is_default=1，如 general）同样绑 flow.canvas/flow.run：
+     * 专用助手 flow_builder 缺失时画布会话回落默认助手（用户立法 2026-12-16），
+     * 无技能绑定则回落后读不了也改不了画布——绑定只补缺失项，不动既有技能集。
+     */
+    private function ensureDefaultRoleCanvasSkills(): void
+    {
+        try {
+            $prototype = ObjectManager::getInstance(AgentRole::class);
+        } catch (\Throwable) {
+            return;
+        }
+        $role = clone $prototype;
+        $role->reset()->clearQuery()
+            ->where(AgentRole::schema_fields_IS_DEFAULT, 1)
+            ->find()->fetch();
+        if (!$role->getId()) {
+            return;
+        }
+        $skills = $role->getSkills();
+        $dirty = false;
+        foreach ([self::SKILL_CODE, self::SKILL_RUN_CODE] as $code) {
+            if (!in_array($code, $skills, true)) {
+                $skills[] = $code;
+                $dirty = true;
+            }
+        }
+        if ($dirty) {
+            $role->setSkills(array_values(array_unique($skills)));
+            $role->setData('updated_at', time());
+            $role->save();
         }
     }
 

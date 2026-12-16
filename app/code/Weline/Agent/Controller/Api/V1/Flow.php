@@ -2239,6 +2239,16 @@ class Flow extends FrontendController
                 ->where(AgentRole::schema_fields_STATUS, AgentRole::STATUS_ENABLED)
                 ->find()->fetch();
             if (!$role->getId()) {
+                // 专用助手缺失时回落系统默认全局助手（general，is_default=1）：
+                // 默认助手即协助用户建流程的缺省角色，画布上下文按会话 flow_scope
+                // 注入，与角色无关——在范围内直接能读，不硬报错阻断。
+                $role = clone $this->roleModel;
+                $role->reset()->clearQuery()
+                    ->where(AgentRole::schema_fields_IS_DEFAULT, 1)
+                    ->where(AgentRole::schema_fields_STATUS, AgentRole::STATUS_ENABLED)
+                    ->find()->fetch();
+            }
+            if (!$role->getId()) {
                 return $this->fetchJson(['success' => false, 'msg' => __('流程生成助手角色未就绪，请先运行模块升级')]);
             }
         }
