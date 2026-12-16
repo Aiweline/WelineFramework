@@ -48,6 +48,11 @@ class TranslationCollector implements TranslationCollectorInterface
         }
 
         if (class_exists(\Fiber::class) && \Fiber::getCurrent() !== null) {
+            // Exempt from the request-Fiber cancellation invariant: this
+            // branch is only reachable when SchedulerSystem does not exist
+            // (standalone extraction). Without the framework runtime there is
+            // no WLS request Fiber, no retirement path and no cancellation
+            // mark, so a bare suspend cannot lose a cancellation wakeup.
             \Fiber::suspend();
         }
     }
