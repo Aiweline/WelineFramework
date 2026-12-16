@@ -644,7 +644,7 @@ class Flow extends FrontendController
             // 2) 运行会话：meta_json 精确片段匹配（meta_json 写入端格式固定 {"flow_run_id":N,"node_key":"K"}）
             //    LIKE 双片段各自独立，顺序无关、对空白宽松
             $msgModel = ObjectManager::getInstance(\Weline\Agent\Model\AgentChatMessage::class);
-            $likeNode = '%"node_key":"' . $nodeKey . '"%';
+            $likeNode = '%"node_key":"' . addcslashes($nodeKey, '\\%_') . '"%';
             $likeRun = '%"flow_run_id":%';
             $msgRows = (clone $msgModel)->reset()->clearQuery()
                 ->where(\Weline\Agent\Model\AgentChatMessage::schema_fields_META_JSON, $likeNode, 'LIKE')
@@ -710,9 +710,10 @@ class Flow extends FrontendController
         if ($flowId <= 0 || $nodeKey === '') {
             return $this->fetchJson(['success' => false, 'msg' => __('参数缺失')]);
         }
-        // BUG-200：node_key 直拼 LIKE 片段，%/_ 通配符注入会跨节点误匹配
-        // （合法 key 为生成式 slug，不可能含通配符——拒绝语义优于转义）
-        if (strpbrk($nodeKey, '%_\\') !== false) {
+        // BUG-200：node_key 直拼 LIKE 片段，通配符会跨节点误匹配。
+        // 存量键带下划线为合法数据（如 N0_intake），拒绝 _ 会误伤存量流程：
+        // 改为只拒 % 与反斜杠（永不出现在合法键），下划线放行并在 LIKE 处转义。
+        if (strpbrk($nodeKey, '%\\') !== false) {
             return $this->fetchJson(['success' => false, 'msg' => __('节点标识含非法字符')]);
         }
         try {
@@ -899,7 +900,7 @@ class Flow extends FrontendController
                     $runSessId = (int)($sessRows[0][AgentChatSession::schema_fields_SESSION_ID] ?? 0);
                 }
                 if ($runSessId > 0) {
-                    $likeNode = '%"node_key":"' . $nodeKey . '"%';
+                    $likeNode = '%"node_key":"' . addcslashes($nodeKey, '\\%_') . '"%';
                     $convRows = (clone $msgModel)->reset()->clearQuery()
                         ->where(\Weline\Agent\Model\AgentChatMessage::schema_fields_SESSION_ID, $runSessId)
                         ->where(\Weline\Agent\Model\AgentChatMessage::schema_fields_META_JSON, $likeNode, 'LIKE')
@@ -1827,7 +1828,7 @@ class Flow extends FrontendController
 
         // ②③ 轨迹类：payload LIKE node_key 粗筛，再按 flow_run_id ∈ 本流程 run 精确过滤
         try {
-            $likeNode = '%"node_key":"' . $nodeKey . '"%';
+            $likeNode = '%"node_key":"' . addcslashes($nodeKey, '\\%_') . '"%';
             $tjRows = (clone ObjectManager::getInstance(\Weline\Agent\Model\AgentTrajectory::class))
                 ->reset()->clearQuery()
                 ->where(\Weline\Agent\Model\AgentTrajectory::schema_fields_PAYLOAD_JSON, $likeNode, 'LIKE')
