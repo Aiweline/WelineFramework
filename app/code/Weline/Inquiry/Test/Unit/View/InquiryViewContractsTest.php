@@ -154,6 +154,18 @@ private function assert_SupplierApplication_testRendererSupportsSupplierSkinOpti
     self::assertStringNotContainsString('for:"country",', $src);
     self::assertStringNotContainsString('names:{country:name}', $src);
     self::assertStringNotContainsString('cascade:false', $src);
+    // 2026-12-15 主题化契约：弹层/表单基础样式必须走主题 token，禁回退硬编码白底裸控件。
+    self::assertStringContainsString('var(--weline-theme-surface-raised', $src);
+    self::assertStringContainsString('var(--weline-theme-overlay', $src);
+    self::assertStringContainsString('var(--weline-theme-border,', $src);
+    self::assertStringContainsString('var(--weline-theme-primary,', $src);
+    self::assertStringContainsString('var(--weline-theme-on-primary,', $src);
+    self::assertStringContainsString('var(--weline-radius-lg,', $src);
+    self::assertStringContainsString('var(--weline-space-4,', $src);
+    self::assertStringContainsString('.weline-inquiry__submit', $src);
+    self::assertStringNotContainsString('background:#fff;color:#171717', $src);
+    self::assertStringNotContainsString('border:1px solid #a5a5a5', $src);
+    self::assertStringNotContainsString('background:rgba(0,0,0,.72)}', $src);
 }
 
 private function assert_SupplierApplication_testSupplierGuideEnglishCsvKeysAreUnquoted(): void
@@ -217,7 +229,10 @@ private function assert_SupplierApplication_testBackendEditorExposesCountryField
     self::assertStringContainsString('.is-country', $cssSrc);
     self::assertStringContainsString('grid-template-areas', $cssSrc);
     self::assertStringContainsString('w-inquiry-editor__cell--key', $src);
-    self::assertStringContainsString('data-inquiry-editor-responsive', $src);
+    // 响应式规则已外置到 inquiry-editor.css（commit 5392c56d9c）：契约改为断言静态文件承接，不再要求页内 data-inquiry-editor-responsive 内联块。
+    self::assertStringContainsString('.w-inquiry-editor__field-main', $cssSrc);
+    self::assertMatchesRegularExpression('/@media \(min-width: 900px\)/', $cssSrc);
+    self::assertMatchesRegularExpression('/@media \(min-width: 560px\) and \(max-width: 899px\)/', $cssSrc);
 }
 
 private function assert_SupplierApplication_testBackendEditorExposesAiTranslateAction(): void
