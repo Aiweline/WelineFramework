@@ -4,11 +4,11 @@
   --w-store-music-surface: var(--color-surface);
   --w-store-music-muted: color-mix(in srgb, var(--w-store-music-ink) 55%, transparent);
   --w-store-music-shadow: var(--weline-theme-shadow-lg, 0 14px 32px color-mix(in srgb, var(--w-store-music-ink) 18%, transparent));
-  /* Below Customer social (2147483000) / StoreMusic widget; ABOVE page chrome.
-   * z=8 left bars painted but buried under opaque sections → 「开了波形却看不见」. */
-  --w-store-music-z-wave: 2147482900;
-  /* Above Customer social quick bar (2147483000) so avatar is not covered */
-  --w-store-music-z-widget: 2147483001;
+  /* 波形是背景氛围：压在页面 chrome（overlay 900）之下、float 容器（1000）之下，
+   * 高于普通页面内容（2026-12-15 层级裁决：浮层只比 body 高一层）。 */
+  --w-store-music-z-wave: 890;
+  /* 社交快捷条 1030 → 头像 1032，盖过即可；模态抽屉（1090）必须高过它。 */
+  --w-store-music-z-widget: 1032;
 }
 
 .w-store-music-wave {

@@ -321,7 +321,7 @@ private function assert_StoreMusicPlaybackPrefs_testTemplateHasDesignSkinAndClos
     self::assertStringContainsString('#w-storefront-float-layer .w-storefront-float-layer__slot--start:has(.w-store-music)', $css);
     self::assertStringContainsString('.w-store-music.is-playing.is-avatar-spin .w-store-music__face', $css);
     self::assertStringContainsString('--w-store-music-level', $css);
-    self::assertStringContainsString('--w-store-music-z-wave: 2147482900', $css);
+    self::assertStringContainsString('--w-store-music-z-wave: 890', $css);
     self::assertStringNotContainsString('--w-store-music-z-wave: 8;', $css);
     self::assertStringNotContainsString('w-store-music-edge-pulse', $css);
     self::assertStringNotContainsString('w-store-music__ripple', $css);
