@@ -745,6 +745,7 @@ class Widget implements TaglibInterface
             $renderer = ObjectManager::getInstance(WidgetRuntimeTemplateRenderer::class);
             return $renderer->renderContent($templateContent, $params);
         } catch (\Throwable $e) {
+            self::rethrowRequestExit($e);
             w_log_error("Widget 运行时模板渲染错误: " . $e->getMessage(), [], 'WidgetTaglib');
             return '<!-- Widget 错误: ' . htmlspecialchars($e->getMessage()) . ' -->';
         }
@@ -773,6 +774,7 @@ class Widget implements TaglibInterface
 
             return '<!-- Widget 错误: Block 类缺少 render() 方法 -->';
         } catch (\Throwable $e) {
+            self::rethrowRequestExit($e);
             w_log_error("Widget Block 渲染错误: " . $e->getMessage(), [], 'WidgetTaglib');
             return '<!-- Widget 错误: ' . htmlspecialchars($e->getMessage()) . ' -->';
         }
@@ -811,28 +813,27 @@ class Widget implements TaglibInterface
             $result = $template->fetchHtml($templatePath, $params);
             return is_string($result) ? $result : '';
         } catch (\Throwable $e) {
-            if ($e instanceof \Weline\Framework\Runtime\RequestExitException) {
-                // 临时诊断：定位 RequestExit 在模板渲染期的真实抛出点（捕获点不含原栈）
-                w_log_error(
-                    "Widget 模板渲染错误: " . $e->getMessage()
-                    . " origin=" . $e->getFile() . ':' . $e->getLine()
-                    . ' trace=' . implode(' <- ', array_map(
-                        static fn (array $f): string => ($f['file'] ?? '?') . ':' . ($f['line'] ?? '?')
-                            . '#' . ($f['function'] ?? '?'),
-                        array_slice($e->getTrace(), 0, 12)
-                    )),
-                    [],
-                    'WidgetTaglib'
-                );
-            } else {
-                w_log_error("Widget 模板渲染错误: " . $e->getMessage(), [], 'WidgetTaglib');
-            }
+            self::rethrowRequestExit($e);
+            w_log_error("Widget 模板渲染错误: " . $e->getMessage(), [], 'WidgetTaglib');
             return '<!-- Widget 错误: ' . htmlspecialchars($e->getMessage()) . ' -->';
         } finally {
             $state = self::requestState();
             $state['render_depth'] = max(0, $state['render_depth'] - 1);
             unset($state['rendering_templates'][$templateKey]);
             self::storeRequestState($state);
+        }
+    }
+
+    /**
+     * exit()/die() and Worker cancellation travel as RequestExitException.
+     * A best-effort rendering catch must not turn them into an error
+     * placeholder: doing so resumes the request Fiber after it was told to
+     * stop and can park it again, which defeats cancellation.
+     */
+    private static function rethrowRequestExit(\Throwable $error): void
+    {
+        if ($error instanceof \Weline\Framework\Runtime\RequestExitException) {
+            throw $error;
         }
     }
 
