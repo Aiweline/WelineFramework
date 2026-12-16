@@ -115,8 +115,9 @@
 .app-download__modal {
   position: fixed;
   inset: 0;
-  /* 高于悬浮层(2147482900)与其内部部件(如进店音乐 2147483001)，弹窗不能被压在下层 */
-  z-index: 2147483100;
+  /* 高于浮层容器(1000)与浮层部件(音乐 1032/客服 1033)，也高于迷你购物车抽屉(1090)——
+   * 弹窗不能被压在下层（2026-12-15 层级裁决：浮层只比 body 高一层）。 */
+  z-index: 1100;
   display: grid;
   place-items: center;
   padding: var(--weline-space-5);
