@@ -33,6 +33,7 @@ class EavAttributeSchema extends AbstractSchema
 
     public const FIELD_DATA_IS_MULTIPLE = 'data_is_multiple';
     public const FIELD_DATA_HAS_OPTION = 'data_has_option';
+    public const FIELD_SCOPE_PRODUCT_ID = 'scope_product_id';
 
     /** @deprecated use FIELD_DATA_IS_MULTIPLE */
     public const FIELD_MULTIPLE_VALUED = 'data_is_multiple';
@@ -78,6 +79,7 @@ class EavAttributeSchema extends AbstractSchema
             self::FIELD_COMPARE_MODE => $this->varchar('Compare Mode', 32, "not null default 'none'"),
             self::FIELD_DATA_IS_MULTIPLE => $this->boolean('Is Multiple', false),
             self::FIELD_DATA_HAS_OPTION => $this->boolean('Has Option', false),
+            self::FIELD_SCOPE_PRODUCT_ID => $this->integer('Scope Product ID(0/null=共享,>0=产品私有)', 'default null'),
         ];
     }
 

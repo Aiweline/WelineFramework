@@ -29,6 +29,7 @@ class EavAttributeGroupSchema extends AbstractSchema
     public const FIELD_NAME = 'name';
     public const FIELD_SET_ID = 'set_id';
     public const FIELD_EAV_ENTITY_ID = 'eav_entity_id';
+    public const FIELD_SCOPE_PRODUCT_ID = 'scope_product_id';
 
     public function getTableName(): string
     {
@@ -49,6 +50,7 @@ class EavAttributeGroupSchema extends AbstractSchema
             self::FIELD_NAME => $this->varchar('属性组名', 255, 'not null'),
             // 修复: eav_entity_id 改为 INTEGER 类型，与 EavEntity.eav_entity_id 主键类型一致
             self::FIELD_EAV_ENTITY_ID => $this->integer('EAV实体ID', 'not null'),
+            self::FIELD_SCOPE_PRODUCT_ID => $this->integer('Scope Product ID(0/null=共享,>0=产品私有)', 'default null'),
         ];
     }
 
