@@ -23,13 +23,13 @@ $esc = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES |
         <div class="weline-captcha-stack">
             <div class="weline-captcha-visual weline-captcha-row">
                 <?= $image ?>
+                <span class="weline-captcha-field">
+                    <input class="w-input" id="<?= $esc($inputId) ?>" type="text" name="captcha_response" required maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" aria-label="<lang>请输入图片中的验证码</lang>" placeholder="······">
+                </span>
                 <button type="button" class="w-button weline-captcha-refresh" data-weline-captcha-refresh data-tone="quiet" data-size="sm" aria-label="@lang('刷新验证码')" title="<lang>刷新验证码</lang>">
-                    <lang>刷新</lang>
+                    <svg class="weline-captcha-refresh__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"/></svg>
                 </button>
             </div>
-            <span class="weline-captcha-field">
-                <input class="w-input" id="<?= $esc($inputId) ?>" type="text" name="captcha_response" required maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" aria-label="<lang>请输入图片中的验证码</lang>" placeholder="······">
-            </span>
         </div>
     </div>
 </div>
