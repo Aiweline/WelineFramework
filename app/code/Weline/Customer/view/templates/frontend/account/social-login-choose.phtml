@@ -75,13 +75,13 @@ if ($suggestedEmail !== '' && str_ends_with(strtolower($suggestedEmail), '@socia
             <p class="social-choose__hint"><?= $safe($bindHint) ?></p>
         <?php endif; ?>
         <input type="hidden" name="token" value="<?= $safe($token) ?>">
-        <div class="w-field social-choose__field">
+        <div class="w-field social-choose__field" data-label-layout="stacked">
             <label class="w-field__label" for="social-choose-username"><lang>本站用户名或邮箱</lang></label>
             <input class="w-input" id="social-choose-username" name="username" type="text" required autocomplete="username"
                    placeholder="@lang('例如本站已注册邮箱')"
                    value="<?= $safe($suggestedEmail) ?>">
         </div>
-        <div class="w-field social-choose__field">
+        <div class="w-field social-choose__field" data-label-layout="stacked">
             <label class="w-field__label" for="social-choose-password"><lang>本站密码</lang></label>
             <input class="w-input" id="social-choose-password" name="password" type="password" required autocomplete="current-password"
                    placeholder="@lang('不是 Google 密码')">

@@ -9,17 +9,17 @@
       --navy: #1b2430;
       --slate: #37475a;
       --amber: #e08a2a;
-      --amz-yellow: linear-gradient(180deg, #ffe08a 0%, #ffd814 100%);
-      --amz-border: #d5d9d9;
-      --amz-text: #0f1111;
-      --amz-muted: #565959;
-      --amz-link: #007185;
+      --w-yellow: linear-gradient(180deg, #ffe08a 0%, #ffd814 100%);
+      --w-border: #d5d9d9;
+      --w-text: #0f1111;
+      --w-muted: #565959;
+      --w-link: #007185;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: "Weline Ember", "Helvetica Neue", Arial, sans-serif;
-      color: var(--amz-text);
+      color: var(--w-text);
       background: #111;
     }
     .proto-note {
@@ -124,7 +124,7 @@
 
     .login-card {
       background: #fff;
-      border: 1px solid var(--amz-border);
+      border: 1px solid var(--w-border);
       border-radius: 12px;
       overflow: hidden;
     }
@@ -137,7 +137,7 @@
     .login-card__head p {
       margin: 0;
       font-size: 0.8125rem;
-      color: var(--amz-muted);
+      color: var(--w-muted);
     }
     .login-card__body {
       display: grid;
@@ -168,14 +168,14 @@
       align-items: center;
       gap: 0.75rem;
       padding: 0.55rem 0.7rem;
-      border: 1px solid var(--amz-border);
+      border: 1px solid var(--w-border);
       border-radius: 4px;
       background: #f0f2f2;
       font-size: 0.8125rem;
       font-weight: 650;
     }
     .link {
-      color: var(--amz-link);
+      color: var(--w-link);
       font-size: 0.8125rem;
       text-decoration: none;
     }
@@ -200,7 +200,7 @@
       min-height: 2.15rem;
       border: 1px solid #fcd200;
       border-radius: 20px;
-      background: var(--amz-yellow);
+      background: var(--w-yellow);
       font-weight: 650;
       cursor: pointer;
     }
@@ -223,13 +223,13 @@
       gap: 0.75rem;
       align-items: center;
       margin: 0.35rem 0 0;
-      color: var(--amz-muted);
+      color: var(--w-muted);
       font-size: 0.75rem;
     }
     .divider::before, .divider::after {
       content: "";
       height: 1px;
-      background: var(--amz-border);
+      background: var(--w-border);
     }
 
     @media (max-width: 47.99rem) {

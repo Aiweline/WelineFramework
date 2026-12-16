@@ -125,13 +125,13 @@ $loginUrl = '@url{\'customer/account/login\'}';
     </div>
     <div class="checkout-success-guest-convert__actions">
         <?php if ($outcome === 'login_required'): ?>
-        <a class="amz-order-confirm__btn amz-order-confirm__btn--primary w-button"
+        <a class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--primary amz-order-confirm__btn--primary w-button"
            data-tone="primary"
            data-testid="guest-convert-login"
            href="<?= $loginUrl ?>"><?= $esc($loginLabel) ?></a>
         <?php else: ?>
         <button type="button"
-                class="amz-order-confirm__btn amz-order-confirm__btn--primary w-button"
+                class="w-order-confirm__btn amz-order-confirm__btn w-order-confirm__btn--primary amz-order-confirm__btn--primary w-button"
                 data-tone="primary"
                 data-testid="guest-convert-submit"
                 data-guest-convert-submit>

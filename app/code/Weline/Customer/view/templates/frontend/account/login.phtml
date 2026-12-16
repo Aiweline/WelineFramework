@@ -108,7 +108,7 @@ $subheading = trim((string)($this->getData('login_widget_subtitle') ?? ''));
             <?= $this->getFormKey('customer/account/login') ?>
             <input type="hidden" name="redirect_url" value="<?= $safe($redirectUrl) ?>">
 
-            <div class="w-field">
+            <div class="w-field" data-label-layout="stacked">
                 <label class="w-field__label" for="username">
                     <w:icon name="user" size="md"></w:icon><lang>用户名或邮箱</lang>
                 </label>
@@ -117,7 +117,7 @@ $subheading = trim((string)($this->getData('login_widget_subtitle') ?? ''));
                        required autocomplete="username" autofocus>
             </div>
 
-            <div class="w-field">
+            <div class="w-field" data-label-layout="stacked">
                 <label class="w-field__label" for="password">
                     <w:icon name="lock" size="md"></w:icon><lang>密码</lang>
                 </label>
@@ -140,7 +140,7 @@ $subheading = trim((string)($this->getData('login_widget_subtitle') ?? ''));
 
             <div class="w-auth-login__meta">
                 <div class="w-auth-login__meta-tools">
-                    <div class="w-field w-auth-login__remember">
+                    <div class="w-field w-auth-login__remember" data-label-layout="stacked">
                         <label class="w-field__label" for="remember_duration">
                             <w:icon name="clock" size="md"></w:icon><lang>记住</lang>
                         </label>

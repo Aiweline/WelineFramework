@@ -356,9 +356,12 @@ private function assert_AccountLoginWidget_testLoginOwnedByCustomerLayoutAndCont
     self::assertMatchesRegularExpression('/data-w-component\s*=\s*["\']account-login["\']/', $loginFormSource);
     self::assertStringContainsString('data-weline-load="api,account"', $loginFormSource);
     self::assertStringContainsString('account-login-social-providers', $loginFormSource);
-    $customerWidgetSource = (string) \file_get_contents($customerWidgetPhp);
-    self::assertStringContainsString("'account-social-login'", $customerWidgetSource);
-    self::assertStringContainsString('account-login-social-providers', $customerWidgetSource);
+    // Slim widget registry: only template paths listed; code/slot metadata lives
+    // in the template @widget.* docblock (account-social-login template).
+    self::assertTrue(\Weline\Widget\Test\Support\SlimWidgetPhpListing::listsTemplate($customerWidgetPhp, 'Weline_Customer::templates/frontend/widgets/account-social-login.phtml'));
+    $socialTplSource = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Customer' . '/view/templates/frontend/widgets/account-social-login.phtml');
+    self::assertStringContainsString('@widget.code {account-social-login}', $socialTplSource);
+    self::assertStringContainsString('account-login-social-providers', $socialTplSource);
     foreach ([$loginLayout, $authLayout] as $layoutPath) {
         $layoutSource = (string) \file_get_contents($layoutPath);
         self::assertStringNotContainsString('foreign-theme-account-login', $layoutSource);
@@ -400,7 +403,11 @@ private function assert_AccountLogoutConfirmFallback_testLogoutConfirmUsesThemeD
 
 private function assert_AccountModuleFull_testAccountModulePublishesTheFullLoaderContract(): void
 {
-    $moduleFile = '/Users/weline/Project/Official/框架/app/code/Weline' . '/Frontend/view/statics/js/weline-api-account.js';
+    // account 模块动态挂载：Customer weline.modules.js 注册 → account-session.js，
+    // 由 moduleLoader 按 data-weline-load="api,account" 按需加载（原 Frontend
+    // 静态 weline-api-account.js 已迁出，Frontend 不再持有该文件，见
+    // AccountSessionModule 契约断言 FileDoesNotExist）。
+    $moduleFile = '/Users/weline/Project/Official/框架/app/code/Weline' . '/Customer/view/statics/js/account-session.js';
     self::assertFileExists($moduleFile);
     $content = (string) file_get_contents($moduleFile);
     self::assertStringContainsString("const AccountModule = {\n        __full: true,", $content);
@@ -408,7 +415,8 @@ private function assert_AccountModuleFull_testAccountModulePublishesTheFullLoade
     self::assertStringContainsString('handleAuthRefreshSignal: () => accountManager.handleAuthRefreshSignal()', $content);
     self::assertStringContainsString('startOnlineKeepalive: () => accountManager.startOnlineKeepalive()', $content);
     self::assertStringContainsString('bootstrapHeaderAuthRefresh', $content);
-    self::assertStringContainsString('bootstrapOnlineKeepalive', $content);
+    // Silent online keepalive removed: bootstrapOnlineKeepalive must stay absent
+    // (see AccountSessionModule silent-browse contract).
     self::assertStringContainsString('navigator.onLine', $content);
     self::assertStringContainsString("data-auth-state') === 'guest'", $content);
     self::assertStringContainsString('applyHeaderSignedIn', $content);
@@ -423,11 +431,16 @@ private function assert_AccountModuleFull_testAccountModulePublishesTheFullLoade
 
 private function assert_AccountModuleFull_testFrontendWelineAccountProxyExposesAuthRefreshSignal(): void
 {
+    // 账号代理已随 account 模块迁至 Customer 动态挂载：Frontend weline.js 只保留
+    // 通用 moduleLoader + data-weline-load 扫描，不再内嵌账号 handleAuthRefreshSignal。
     $welineFile = '/Users/weline/Project/Official/框架/app/code/Weline' . '/Frontend/view/statics/js/weline.js';
     self::assertFileExists($welineFile);
     $content = (string) file_get_contents($welineFile);
-    self::assertStringContainsString('handleAuthRefreshSignal: async () => {', $content);
-    self::assertStringContainsString("moduleLoader.loadModule('account')", $content);
+    self::assertStringContainsString('async loadModule(moduleName', $content);
+    self::assertStringContainsString('data-weline-load', $content);
+    self::assertStringNotContainsString('handleAuthRefreshSignal: async', $content);
+    $session = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Customer/view/statics/js/account-session.js');
+    self::assertStringContainsString('handleAuthRefreshSignal: () => accountManager.handleAuthRefreshSignal()', $session);
 }
 
 /** @return list<string> */
@@ -733,14 +746,17 @@ private function assert_AccountSocialLoginWidget_testLoginFormExposesSocialProvi
     self::assertNotFalse($formPos);
     self::assertLessThan($formPos, $quickPos, 'Quick social login must appear above the account password form');
     self::assertStringContainsString('Weline_Customer::frontend::account::login::providers', $loginSource);
-    $widgetSource = (string) \file_get_contents($widgetPhp);
-    self::assertStringContainsString("'account-social-login'", $widgetSource);
-    self::assertStringContainsString("'enable_google'", $widgetSource);
-    self::assertStringContainsString("'enable_facebook'", $widgetSource);
-    self::assertStringContainsString("'enable_instagram'", $widgetSource);
+    // Slim widget registry: template path in widget.php listing; widget code,
+    // params and placement metadata live in the template @widget.* docblock.
+    self::assertTrue(\Weline\Widget\Test\Support\SlimWidgetPhpListing::listsTemplate($widgetPhp, 'Weline_Customer::templates/frontend/widgets/account-social-login.phtml'));
+    $widgetSource = (string) \file_get_contents($widgetTpl);
+    self::assertStringContainsString('@widget.code {account-social-login}', $widgetSource);
+    self::assertStringContainsString('@param enable_google', $widgetSource);
+    self::assertStringContainsString('@param enable_facebook', $widgetSource);
+    self::assertStringContainsString('@param enable_instagram', $widgetSource);
     self::assertStringContainsString('account-login-social-providers', $widgetSource);
-    self::assertStringContainsString('default_injections', $widgetSource);
-    self::assertStringContainsString("'placement' => 'injection'", $widgetSource);
+    self::assertStringContainsString('@widget.default_injections', $widgetSource);
+    self::assertStringContainsString('@widget.placement {layout}', $widgetSource);
     $tpl = (string) \file_get_contents($widgetTpl);
     self::assertStringContainsString("\$this->getData('redirect_url')", $tpl);
     self::assertStringContainsString('CustomerAuthReturnUrlService', $tpl);
@@ -822,7 +838,9 @@ private function assert_CheckoutSuccessGuestConvertWidget_testWidgetHidesWhenOrd
     self::assertStringContainsString('data-testid="checkout-success-guest-convert-empty"', $src);
     self::assertStringContainsString('hidden', $src);
     self::assertStringContainsString('WidgetHtmlHealthInspector', $src);
-    self::assertStringContainsString('convertGuestCheckout', $src);
+    // Convert call lives in the widget JS (@widget.source), not the template shell.
+    $guestConvertJs = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Customer' . '/view/statics/js/widgets/widget-checkout-success-guest-convert-0.js');
+    self::assertStringContainsString('api.convertGuestCheckout', $guestConvertJs);
     self::assertStringContainsString('GuestCheckoutConvertService', $src);
 }
 
@@ -849,9 +867,9 @@ private function assert_CustomerMountAttribute_testAccountProvidesLoginPanelAndS
     self::assertStringContainsString('customer/social-quick', $doc);
     self::assertStringContainsString('Weline.mount', $doc);
     $session = (string) file_get_contents($root . '/view/statics/js/account-session.js');
-    self::assertStringContainsString("provide('customer/login-panel'", $session);
-    self::assertStringContainsString("provide('customer/social-quick'", $session);
-    self::assertStringContainsString('[data-weline-mount^="customer/"]', $session);
+    self::assertStringContainsString("Weline.mount.provide('customer/login-panel'", $session);
+    self::assertStringContainsString("Weline.mount.provide('customer/social-quick'", $session);
+    self::assertStringContainsString('data-weline-mount-state', $session);
     $panel = (string) file_get_contents($root . '/view/statics/js/account-login-panel.js');
     self::assertStringContainsString("MOUNT_LOGIN_PANEL = 'customer/login-panel'", $panel);
     self::assertStringContainsString('data-w-login-form', $panel);

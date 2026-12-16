@@ -56,14 +56,14 @@ $safe = static fn(mixed $value): string => htmlspecialchars((string)$value, ENT_
         <?= $this->getFormKey('customer/account/challenge') ?>
         <input type="hidden" name="challenge_token" value="<?= $safe($challengeToken) ?>" data-w-challenge-token>
 
-        <div class="w-field">
+        <div class="w-field" data-label-layout="stacked">
             <p class="w-auth-login__hint">
                 <w:icon name="device-mobile" size="md"></w:icon>
                 <span><lang>打开身份验证器应用，获取最新的6位数字验证码；也可以输入8位备用恢复码。</lang></span>
             </p>
         </div>
 
-        <div class="w-field">
+        <div class="w-field" data-label-layout="stacked">
             <label class="w-field__label" for="code">
                 <w:icon name="key" size="md"></w:icon><lang>验证码</lang>
             </label>

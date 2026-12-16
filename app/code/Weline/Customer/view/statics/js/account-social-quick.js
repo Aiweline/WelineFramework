@@ -474,7 +474,7 @@
         style.id = 'weline-social-quick-fallback-style';
         style.textContent = [
           /* 面板走水墨/主题 Token；Google/Facebook 钮保留官方识别色（OAuth 约定） */
-          '.weline-social-quick-bar{position:fixed;z-index:2147483000;right:var(--weline-space-4,16px);bottom:var(--weline-space-4,16px);',
+          '.weline-social-quick-bar{position:fixed;z-index:1030;right:var(--weline-space-4,16px);bottom:var(--weline-space-4,16px);',
           'box-sizing:border-box;width:min(280px,calc(100vw - 32px));',
           'background:var(--color-bg-dark,var(--weline-chrome-bg-dark,#1f2124));',
           'color:var(--color-text-on-dark,var(--color-text-light,#f7f4ef));',
@@ -835,7 +835,7 @@
       var style = document.createElement('style');
       style.id = 'weline-social-quick-fallback-style';
       style.textContent = [
-        '.weline-social-quick-bar{position:fixed;z-index:2147483000;right:var(--weline-space-4,16px);bottom:var(--weline-space-4,16px);',
+        '.weline-social-quick-bar{position:fixed;z-index:1030;right:var(--weline-space-4,16px);bottom:var(--weline-space-4,16px);',
         'box-sizing:border-box;width:min(280px,calc(100vw - 32px));',
         'background:var(--color-bg-dark,var(--weline-chrome-bg-dark,#1f2124));',
         'color:var(--color-text-on-dark,var(--color-text-light,#f7f4ef));',

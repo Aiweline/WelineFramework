@@ -2,12 +2,19 @@
 /* Split: 左快捷 / 右账密；≤39.99rem 账密优先再快捷。 */
 /* 禁止 `.var(--…)`：无效声明会被浏览器丢弃，导致卡内贴边。 */
 
-[data-w-component="account-login"].w-auth-login--classic.w-auth-login--split.w-auth-login--split{
+.w-auth-login.w-auth-login--classic.w-auth-login--split.w-auth-login--split{
     width: min(var(--token-size-40rem),calc(100% - var(--weline-space-8)));
     max-width:var(--token-size-40rem);
 }
 
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split{
+/* 单栏经典卡（注册/找回/设密）：宽度必须在组件层钉死——布局包未加载时会
+   按内容 max-content 收缩（注册模式分段控件自然宽 ~30rem），窄屏直接溢出。 */
+.w-auth-login.w-auth-login--classic{
+    width: min(var(--token-size-30rem,30rem),calc(100% - var(--weline-space-8)));
+    max-width:var(--token-size-30rem,30rem);
+}
+
+.w-auth-login.w-auth-login--classic .w-auth-login__split{
     display:grid;
     grid-template-columns:minmax(var(--token-size-8-75rem),.88fr) auto minmax(var(--token-size-16rem),1.4fr);
     align-items:stretch;
@@ -17,7 +24,7 @@
     box-sizing:border-box;
 }
 
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule{
+.w-auth-login.w-auth-login--classic .w-auth-login__split-rule{
     display:flex;
     flex-direction:column;
     align-items:center;
@@ -31,8 +38,8 @@
     white-space:nowrap;
 }
 
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule::before,
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule::after{
+.w-auth-login.w-auth-login--classic .w-auth-login__split-rule::before,
+.w-auth-login.w-auth-login--classic .w-auth-login__split-rule::after{
     content:"";
     flex:1 1 auto;
     width:var(--border-width-thin);
@@ -40,8 +47,8 @@
     background:var(--color-border,var(--weline-theme-border-color));
 }
 
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule-text--long{display:none;}
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule-text--short{display:inline;}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__social.w-auth-login__social{
+.w-auth-login.w-auth-login--classic .w-auth-login__split-rule-text--long{display:none;}
+.w-auth-login.w-auth-login--classic .w-auth-login__split-rule-text--short{display:inline;}.w-auth-login.w-auth-login--classic .w-auth-login__social.w-auth-login__social{
     display: flex;
     flex-direction:column;
     align-items:center;
@@ -53,7 +60,7 @@
     text-align:center;
 }
 
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__social-title{
+.w-auth-login.w-auth-login--classic .w-auth-login__social-title{
     display:block;
     margin:0;
     color:var(--color-text-gray);
@@ -61,90 +68,275 @@
     text-align:center;
 }
 
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__form{
+.w-auth-login.w-auth-login--classic .w-auth-login__form{
     gap:var(--spacing-0_7);
     min-width:0;
     padding: var(--token-size-0-35rem) var(--weline-space-5) var(--weline-space-4) var(--weline-space-4);
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__meta.w-auth-login__meta{
+}.w-auth-login.w-auth-login--classic .w-auth-login__meta.w-auth-login__meta{
     display: block;width:100%;min-width:0;
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__meta-tools.w-auth-login__meta-tools{
+}.w-auth-login.w-auth-login--classic .w-auth-login__meta-tools.w-auth-login__meta-tools{
     display: flex;flex-direction: row;flex-wrap: nowrap;
     align-items:center;justify-content:space-between;gap:var(--weline-space-3);min-width:0;width:100%;
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__remember.w-auth-login__remember{
+}.w-auth-login.w-auth-login--classic .w-auth-login__remember.w-auth-login__remember{
     display: grid;flex: 1 1 auto;min-width: 0;max-width: var(--token-size-12-5rem);width: auto;
     gap: 0;align-items: stretch;align-self: center;margin: 0;
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__remember .w-field__label.w-field__label{
+}.w-auth-login.w-auth-login--classic .w-auth-login__remember .w-field__label.w-field__label{
     display: inline-flex;align-items:center;gap:var(--weline-space-1);
 }
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__remember .w-field__label .w-icon{
+.w-auth-login.w-auth-login--classic .w-auth-login__remember .w-field__label .w-icon{
     width:var(--weline-space-4);height:var(--weline-space-4);min-width:var(--weline-space-4);min-height:var(--weline-space-4);flex:0 0 var(--weline-space-4);
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__remember .w-select.w-select{
+}.w-auth-login.w-auth-login--classic .w-auth-login__remember .w-select.w-select{
     width: 100%;min-width: 0;max-width: none;
     border: var(--border-width-thin) solid var(--color-border,var(--weline-theme-border-color));
     border-radius: var(--weline-radius-md);
     background-color: var(--weline-theme-field-label-bg,var(--weline-theme-surface));
-    background-image: url();
-    background-repeat: no-repeat;
-    background-position: right var(--weline-space-4) center;
-    background-size: var(--weline-space-3) var(--weline-space-2);
     box-shadow: none;min-height: var(--weline-control-height);
     padding-block: var(--weline-space-2);padding-inline-start: var(--weline-space-3);
     padding-inline-end: calc(var(--weline-space-4) + var(--token-size-1-15rem));
     font-size: var(--weline-font-size-sm);
     appearance: none;-webkit-appearance: none;
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__forgot.w-auth-login__forgot{
+}.w-auth-login.w-auth-login--classic .w-auth-login__forgot.w-auth-login__forgot{
     display: flex;flex: 0 0 auto;width: auto;margin: 0;
     align-items:center;justify-content:flex-end;align-self: center;padding-block-end: 0;
 }
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__forgot-link{
+.w-auth-login.w-auth-login--classic .w-auth-login__forgot-link{
     color:var(--color-link);font-size:var(--font-size-xs);font-weight:650;line-height:1.2;text-decoration:none;white-space:nowrap;
     display:inline-flex;align-items:center;min-height:var(--weline-control-height);
 }
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__forgot-link:hover{color:var(--color-link-hover);text-decoration:underline;}
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__password>.w-button{
-    border: 0;background: transparent;box-shadow: none;color: var(--color-link);
+.w-auth-login.w-auth-login--classic .w-auth-login__forgot-link:hover{color:var(--color-link-hover);text-decoration:underline;}
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button{
+    border: 0;background: transparent;box-shadow: none;
+    color: var(--weline-theme-text-muted, var(--color-text-gray));
 }
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__header{
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button:hover,
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button:focus-visible{
+    background: var(--weline-theme-surface-hover, rgba(15,17,17,.04));
+    color: var(--weline-theme-primary, var(--color-primary));
+    outline: none;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__header{
     padding: var(--token-size-1-15rem) var(--weline-space-5) var(--token-size-0-35rem);
     gap:var(--weline-space-1);
 }
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__footer{
+.w-auth-login.w-auth-login--classic .w-auth-login__footer{
     padding: var(--token-size-0-1rem) var(--weline-space-5) var(--token-size-1-1rem);
     gap:var(--spacing-0_45);
 }
 
 /* 无社媒入口：收成单栏账密 */
-[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split:not(:has(.auth-form__provider,.account-social-login__item,.account-social-login__btn--logo)){
+.w-auth-login.w-auth-login--classic .w-auth-login__split:not(:has(.auth-form__provider,.account-social-login__item,.account-social-login__btn--logo)){
     grid-template-columns:1fr;
-}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__split:not(:has(.auth-form__provider.auth-form__provider, .account-social-login__item.account-social-login__item, .account-social-login__btn--logo)) .w-auth-login__social.w-auth-login__social, [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split:not(:has(.auth-form__provider.auth-form__provider, .account-social-login__item.account-social-login__item, .account-social-login__btn--logo)) .w-auth-login__split-rule.w-auth-login__split-rule{
+}.w-auth-login.w-auth-login--classic .w-auth-login__split:not(:has(.auth-form__provider.auth-form__provider, .account-social-login__item.account-social-login__item, .account-social-login__btn--logo)) .w-auth-login__social.w-auth-login__social, .w-auth-login.w-auth-login--classic .w-auth-login__split:not(:has(.auth-form__provider.auth-form__provider, .account-social-login__item.account-social-login__item, .account-social-login__btn--logo)) .w-auth-login__split-rule.w-auth-login__split-rule{
     display: none;
 }
 
 /* @media 断点须字面量：自定义属性在 media 条件中不解析，会导致窄屏仍三列挤扁。 */
-@media (max-width: 39.99rem){[data-w-component="account-login"].w-auth-login--classic.w-auth-login--split.w-auth-login--split{
+@media (max-width: 39.99rem){.w-auth-login.w-auth-login--classic{width:min(calc(100% - 1rem),var(--token-size-30rem,30rem));}.w-auth-login.w-auth-login--classic.w-auth-login--split.w-auth-login--split{
         width: min(100% - var(--weline-space-4),var(--token-size-24rem));
     }
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split{
+    .w-auth-login.w-auth-login--classic .w-auth-login__split{
         grid-template-columns:1fr;
     }
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__form{order:1;padding-inline: var(--weline-space-4);}
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule{
+    .w-auth-login.w-auth-login--classic .w-auth-login__form{order:1;padding-inline: var(--weline-space-4);}
+    .w-auth-login.w-auth-login--classic .w-auth-login__split-rule{
         order:2;
         flex-direction:row;
         padding:var(--token-size-0-35rem) var(--weline-space-4);
         gap:var(--spacing-0_65);
     }
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule::before,
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule::after{
+    .w-auth-login.w-auth-login--classic .w-auth-login__split-rule::before,
+    .w-auth-login.w-auth-login--classic .w-auth-login__split-rule::after{
         width:auto;
         height:var(--border-width-thin);
         min-height:0;
         flex:1 1 auto;
     }
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule-text--short{display:none;}
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__split-rule-text--long{display:inline;}
-    [data-w-component="account-login"].w-auth-login--classic .w-auth-login__social{
+    .w-auth-login.w-auth-login--classic .w-auth-login__split-rule-text--short{display:none;}
+    .w-auth-login.w-auth-login--classic .w-auth-login__split-rule-text--long{display:inline;}
+    .w-auth-login.w-auth-login--classic .w-auth-login__social{
         order:3;
         padding: 0 var(--weline-space-4) var(--weline-space-4);
-    }[data-w-component="account-login"].w-auth-login--classic .w-auth-login__meta-tools.w-auth-login__meta-tools{flex-wrap: wrap;}[data-w-component="account-login"].w-auth-login--classic .w-auth-login__remember.w-auth-login__remember{max-width: none;}
+    }.w-auth-login.w-auth-login--classic .w-auth-login__meta-tools.w-auth-login__meta-tools{flex-wrap: wrap;}.w-auth-login.w-auth-login--classic .w-auth-login__remember.w-auth-login__remember{max-width: none;}
+}
+
+/* ── 经典壳的共享排版（页头/标题/副标题、密码眼睛、页脚分隔线）──
+   这些规则原先只存在于未随部件加载的页面 CSS，导致任何主题下密码眼睛
+   掉到输入框下方、页脚分隔线消失。此处用主题 token 补齐，主题零覆写。 */
+.w-auth-login.w-auth-login--classic .w-auth-login__header{
+    display:grid;
+    justify-items:start;
+    gap:var(--weline-space-1);
+    text-align:start;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__title{
+    margin:0;
+    font-size:var(--weline-font-size-2xl,1.5rem);
+    font-weight:700;
+    line-height:1.2;
+    color:var(--weline-theme-text,var(--color-text));
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__subtitle{
+    margin:0;
+    font-size:var(--weline-font-size-sm,.8125rem);
+    line-height:1.4;
+    color:var(--weline-theme-text-muted,var(--color-text-muted));
+}
+.w-auth-login.w-auth-login--classic .w-field__label{
+    display:inline-flex;
+    align-items:center;
+    gap:var(--weline-space-1);
+}
+/* 经典壳标签一律堆叠在输入框上方：撤销 foundation 浮动标签（空态标签会压进
+   输入框与 placeholder 叠字、聚焦态骑在边框线上）。模板侧另有
+   data-label-layout="stacked" 同步声明；此处无层级样式对层叠的 foundation
+   规则天然胜出，主题覆盖模板漏标时也不会回退漂移。 */
+.w-auth-login.w-auth-login--classic .w-field{
+    position:static;
+}
+.w-auth-login.w-auth-login--classic .w-field__label{
+    position:static;
+    translate:none;
+    inset-block-start:auto;
+    inset-inline-start:auto;
+    max-inline-size:none;
+    padding:0;
+    background:transparent;
+    overflow:visible;
+    text-overflow:clip;
+    white-space:normal;
+    pointer-events:auto;
+}
+/* 登录按钮图标+文字同行：模板把二者包在 [data-w-login-idle-label] 内层 span，
+   只给按钮 display:flex 时内层仍是块级堆叠（注册页按钮是直子元素、无此病）。 */
+.w-auth-login.w-auth-login--classic .w-auth-login__submit [data-w-login-idle-label],
+.w-auth-login.w-auth-login--classic .w-auth-login__submit [data-w-login-busy-label]{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:var(--weline-space-2);
+}
+.w-auth-login.w-auth-login--classic .w-field__label .w-icon,
+.w-auth-login.w-auth-login--classic .w-auth-login__submit .w-icon{
+    width:1.125rem;
+    height:1.125rem;
+    min-width:1.125rem;
+    min-height:1.125rem;
+    flex:0 0 1.125rem;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__password{
+    position:relative;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__password .w-input{
+    padding-inline-end:2.75rem;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button{
+    position:absolute;
+    inset-block-start:50%;
+    inset-inline-end:.1rem;
+    translate:0 -50%;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:1.85rem;
+    height:1.85rem;
+    min-width:1.85rem;
+    padding:0;
+    border-radius:var(--weline-radius-sm,3px);
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button [data-w-password-show],
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button [data-w-password-hide]{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    line-height:0;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button [data-w-password-hide][hidden],
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button [data-w-password-show][hidden]{
+    display:none!important;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__password>.w-button .w-icon{
+    width:1.125rem;
+    height:1.125rem;
+    min-width:1.125rem;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__footer{
+    display:grid;
+    gap:var(--spacing-0_55,.55rem);
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__divider{
+    display:grid;
+    align-items:center;
+    grid-template-columns:1fr auto 1fr;
+    gap:var(--weline-space-3);
+    margin:0;
+    color:var(--weline-theme-text-muted,var(--color-text-muted));
+    font-size:var(--weline-font-size-xs,.75rem);
+    text-align:center;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__divider::before,
+.w-auth-login.w-auth-login--classic .w-auth-login__divider::after{
+    content:"";
+    height:var(--border-width-thin);
+    background:var(--weline-theme-border,var(--color-border,#d5d9d9));
+}
+.w-auth-login.w-auth-login--classic .w-button.w-auth-login__register{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:var(--weline-space-2);
+    width:100%;
+    box-sizing:border-box;
+}
+.w-auth-login.w-auth-login--classic .w-button.w-auth-login__submit{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:var(--weline-space-2);
+}
+
+/* ── 经典壳的共享布局：姓名两列、条款面板 ──
+   原实现只存在于未随模板加载的页面 CSS（weline-customer-account-login.css），
+   导致注册页姓名字段堆叠、条款区退化成裸行内文本。 */
+.w-auth-login.w-auth-login--classic .w-auth-login__row{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:var(--weline-space-3);
+    min-width:0;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__row>.w-field{
+    min-width:0;
+}
+@media (max-width:34rem){
+    .w-auth-login.w-auth-login--classic .w-auth-login__row{
+        grid-template-columns:minmax(0,1fr);
+    }
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__terms{
+    box-sizing:border-box;
+    width:100%;
+    max-width:100%;
+    padding:var(--weline-space-2) var(--weline-space-3);
+    border:var(--border-width-thin) solid var(--weline-theme-border,var(--color-border,#d5d9d9));
+    border-radius:var(--weline-radius-md);
+    background:var(--weline-theme-surface-muted,var(--color-bg-secondary));
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__terms-label{
+    display:flex;
+    align-items:flex-start;
+    gap:var(--weline-space-2);
+    margin:0;
+    font-size:var(--weline-font-size-sm,.8125rem);
+    line-height:1.45;
+    cursor:pointer;
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__terms-checkbox{
+    flex:0 0 auto;
+    inline-size:1rem;
+    block-size:1rem;
+    margin-block-start:.15rem;
+    accent-color:var(--weline-theme-primary,var(--color-primary));
+}
+.w-auth-login.w-auth-login--classic .w-auth-login__terms-link{
+    color:var(--weline-theme-link,var(--color-link));
+    text-decoration:underline;
 }
