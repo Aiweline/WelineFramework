@@ -200,6 +200,22 @@
 "在 request_collected 监听者（含面板注入）完成之后、响应返回之前触发一次。监听者应将当前请求的 compact 链路写入跨 Worker 共享缓存（非进程内存态），供任意 worker 按 request_id 读取。禁止边收集边写入。","在 request_collected 监听者（含面板注入）完成之后、响应返回之前触发一次。监听者应将当前请求的 compact 链路写入跨 Worker 共享缓存（非进程内存态），供任意 worker 按 request_id 读取。禁止边收集边写入。"
 URL解析后,URL解析后
 URL解析后，你可以在这里做一些后续操作。,URL解析后，你可以在这里做一些后续操作。
+店面非法路由前缀,店面非法路由前缀
+"路径首段形似货币/语言但被站点启用清单拒绝时触发（确定性攻击信号）。WLS 观察者据此计数并执行 ban 阶梯；正规爬虫按 rDNS 双向验证豁免。","路径首段形似货币/语言但被站点启用清单拒绝时触发（确定性攻击信号）。WLS 观察者据此计数并执行 ban 阶梯；正规爬虫按 rDNS 双向验证豁免。"
+"bad_currency_prefix | bad_language_prefix","bad_currency_prefix | bad_language_prefix"
+被拒绝的前缀段原文。,被拒绝的前缀段原文。
+"原始请求 URI（≤512 字节）。","原始请求 URI（≤512 字节）。"
+"请求 Host。","请求 Host。"
+"规范化的客户端 IP（WLS_CANONICAL_REMOTE_ADDR 已落到 REMOTE_ADDR）。","规范化的客户端 IP（WLS_CANONICAL_REMOTE_ADDR 已落到 REMOTE_ADDR）。"
+"observe | enforce；observe 下 WLS 只观测不封禁。","observe | enforce；observe 下 WLS 只观测不封禁。"
+被拒货币码，无则空串。,被拒货币码，无则空串。
+被拒语言码，无则空串。,被拒语言码，无则空串。
+触发时间戳。,触发时间戳。
+店面路由未命中,店面路由未命中
+"路由器在店面请求上给出权威 404 结论时触发（路由表 + 重写 + 动态匹配全部未命中）。WLS 观察者据此识别扫描面；陈旧死链与正规爬虫有豁免/宽阈值。","路由器在店面请求上给出权威 404 结论时触发（路由表 + 重写 + 动态匹配全部未命中）。WLS 观察者据此识别扫描面；陈旧死链与正规爬虫有豁免/宽阈值。"
+"固定 unknown_route。","固定 unknown_route。"
+"原始请求 URI。","原始请求 URI。"
+"规范化客户端 IP。","规范化客户端 IP。"
 获取翻译文件,获取翻译文件
 在获取国际化翻译文件时触发，允许其他模块自定义翻译文件路径。,在获取国际化翻译文件时触发，允许其他模块自定义翻译文件路径。
 "Phrase 词典编译","Phrase 词典编译"

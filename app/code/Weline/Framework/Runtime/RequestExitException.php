@@ -21,4 +21,23 @@ class RequestExitException extends \Error
     {
         return $this->exitCode;
     }
+
+    /**
+     * Find this control-flow exception anywhere in an exception chain.
+     *
+     * Wrapping layers (transport outcome-unknown wrappers, query errors) may
+     * bury it as `previous`. Rethrowing the original exception keeps the
+     * request Fiber unwinding instead of letting a caller treat the wrapper
+     * as an ordinary retryable failure.
+     */
+    public static function findInChain(\Throwable $throwable): ?self
+    {
+        for ($current = $throwable; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof self) {
+                return $current;
+            }
+        }
+
+        return null;
+    }
 }

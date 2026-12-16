@@ -333,6 +333,11 @@ class Taglib
             try {
                 $replacement = $callback($tagKey, $tagConfig, $tagData, [], $template);
             } catch (\Throwable $e) {
+                if ($e instanceof \Weline\Framework\Runtime\RequestExitException) {
+                    // Request exit / Worker cancellation is control flow, not a
+                    // best-effort tag failure: keep unwinding the request Fiber.
+                    throw $e;
+                }
                 // 回调异常时保留原文不替换，继续扫描
                 $offset = $pos + strlen($raw);
                 continue;
@@ -375,8 +380,10 @@ class Taglib
     }
 
     /**
-     * title="@lang(词)" → attribute emit(true), consuming surrounding quotes.
-     * Consume surrounding HTML attribute quotes and force attribute marker mode.
+     * title="@lang(词)" → attribute emit(true)，保留成对引号。
+     * 引号必须保留：InlinePhraseMarker::emit 无论 true/false 都只返回裸文本
+     * （HTML-safe marker 协议），吞引号会让含空格的译文变成裸属性值被截断
+     * （placeholder=Please enter… 只剩首词）。JS 字符串同理保留引号。
      *
      * @return array{0:int,1:string,2:string}
      */
@@ -412,7 +419,11 @@ class Taglib
                 . $close;
         }
 
-        return [$pos - 1, $before . $raw . $after, $replacement];
+        // Keep surrounding quotes: emit() returns bare text in both modes, so
+        // consuming them truncates any translation containing spaces at the
+        // first word (placeholder=Please enter… → "Please"). Quotes stay in
+        // the source; emit(..., true) only selects attribute marker mode.
+        return [$pos, $raw, $replacement];
     }
 
     /**

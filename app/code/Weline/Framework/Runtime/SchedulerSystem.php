@@ -59,6 +59,30 @@ class SchedulerSystem
     private static int $nextSuppressedSchedulerFrameId = 0;
 
     /**
+     * Request Fibers being retired.
+     *
+     * A retirement throws RequestExitException into the Fiber so its finally
+     * chain unwinds. Cleanup frames may swallow every \Throwable and then park
+     * again. While marked, a cooperative wait re-throws RequestExitException
+     * instead of parking, so a finite finally chain finishes without one
+     * external throw per park.
+     *
+     * The budget is shared by every throw of one retirement (it is never reset
+     * by a retry): an adversarial catch-all loop cannot convert waits forever.
+     * Once the wait or throw budget is exhausted the Fiber is hard-stopped:
+     * its next wait parks WITHOUT registering a waker, the retirement stops
+     * throwing into it, and the Worker quarantines + drains instead of
+     * spinning. The Fiber is never force-closed, so its finally chain is not
+     * run at an arbitrary point.
+     *
+     * @var \WeakMap<\Fiber, array{remaining_waits:int, remaining_throws:int, hard_stopped:bool}>|null
+     */
+    private static ?\WeakMap $cancellingFibers = null;
+
+    public const CANCELLATION_WAIT_BUDGET = 64;
+    public const CANCELLATION_THROW_BUDGET = 64;
+
+    /**
      * WLS 全局调度已激活时，暂停其全局标记与 waitDispatcher，便于
      * {@see \Weline\Framework\Php\FiberTaskRunner} / {@see \Weline\Ai\Service\AiService::runCooperativeSessionTasks()}
      * 安装本地 Fiber 等待环与并发池。返回的闭包必须在 finally 中调用以恢复。
@@ -168,6 +192,14 @@ class SchedulerSystem
         if (!self::prepareCurrentFiberForSuspend()) {
             return false;
         }
+        $cancellationAction = self::consumeCancellationWait($fiber);
+        if ($cancellationAction === 'throw') {
+            throw new RequestExitException();
+        }
+        if ($cancellationAction === 'park') {
+            self::suspendCurrentFiber();
+            throw new RequestExitException();
+        }
 
         $dispatcher('yield', ['fiber' => $fiber]);
         self::suspendCurrentFiber();
@@ -234,6 +266,138 @@ class SchedulerSystem
     public static function isIoWaitEnabled(): bool
     {
         return self::$ioWaitEnabled;
+    }
+
+    /**
+     * Mark a request Fiber as being retired.
+     *
+     * The first call initializes the shared budget; later calls (one per
+     * external throw or per tick retry) never reset it. That is what turns the
+     * budget into a hard bound for an adversarial catch-all loop instead of a
+     * per-throw allowance.
+     */
+    public static function markFiberCancelling(
+        \Fiber $fiber,
+        int $waitBudget = self::CANCELLATION_WAIT_BUDGET,
+        int $throwBudget = self::CANCELLATION_THROW_BUDGET
+    ): void {
+        self::$cancellingFibers ??= FiberTeardown::registerStore(new \WeakMap());
+        if (isset(self::$cancellingFibers[$fiber])) {
+            return;
+        }
+        self::$cancellingFibers[$fiber] = [
+            'remaining_waits' => \max(1, $waitBudget),
+            'remaining_throws' => \max(1, $throwBudget),
+            'hard_stopped' => false,
+        ];
+    }
+
+    public static function unmarkFiberCancelling(\Fiber $fiber): void
+    {
+        if (self::$cancellingFibers !== null) {
+            unset(self::$cancellingFibers[$fiber]);
+        }
+    }
+
+    public static function isFiberCancelling(\Fiber $fiber): bool
+    {
+        return self::$cancellingFibers !== null && isset(self::$cancellingFibers[$fiber]);
+    }
+
+    /**
+     * True once the shared wait/throw budget of a retirement is exhausted.
+     *
+     * Callers must stop throwing into such a Fiber: it is parked without a
+     * waker and only the Worker drain (process exit) may reclaim it.
+     */
+    public static function isFiberCancellationHardStopped(\Fiber $fiber): bool
+    {
+        return self::$cancellingFibers !== null
+            && (bool)(self::$cancellingFibers[$fiber]['hard_stopped'] ?? false);
+    }
+
+    /**
+     * Account for one external cancellation throw.
+     *
+     * @return bool false when the Fiber is already hard-stopped (do not throw)
+     */
+    public static function beginCancellationThrow(\Fiber $fiber): bool
+    {
+        if (self::$cancellingFibers === null || !isset(self::$cancellingFibers[$fiber])) {
+            return true;
+        }
+        $state = self::$cancellingFibers[$fiber];
+        if ((bool)($state['hard_stopped'] ?? false)) {
+            return false;
+        }
+        $remaining = (int)($state['remaining_throws'] ?? 0);
+        if ($remaining <= 1) {
+            $state['remaining_throws'] = 0;
+            $state['hard_stopped'] = true;
+        } else {
+            $state['remaining_throws'] = $remaining - 1;
+        }
+        self::$cancellingFibers[$fiber] = $state;
+
+        return true;
+    }
+
+    /**
+     * Classify the current cooperative wait of a retiring Fiber.
+     *
+     * - none: not retiring, park normally.
+     * - throw: budget left, throw RequestExitException instead of parking.
+     * - park: budget exhausted (hard stop), park without a waker. The caller
+     *   must not register a timer/IO waiter for this suspension.
+     *
+     * @return 'none'|'throw'|'park'
+     */
+    private static function consumeCancellationWait(\Fiber $fiber): string
+    {
+        if (self::$cancellingFibers === null || !isset(self::$cancellingFibers[$fiber])) {
+            return 'none';
+        }
+        $state = self::$cancellingFibers[$fiber];
+        if ((bool)($state['hard_stopped'] ?? false)) {
+            return 'park';
+        }
+        $remaining = (int)($state['remaining_waits'] ?? 0);
+        if ($remaining <= 0) {
+            $state['hard_stopped'] = true;
+            self::$cancellingFibers[$fiber] = $state;
+
+            return 'park';
+        }
+        $state['remaining_waits'] = $remaining - 1;
+        self::$cancellingFibers[$fiber] = $state;
+
+        return 'throw';
+    }
+
+    /**
+     * Cooperative suspend for call sites that bypass dispatchWait() (for
+     * example {@see \Weline\Framework\Php\FiberTaskRunner::yield()}).
+     *
+     * A retiring Fiber gets the same invariant as scheduler waits: throw while
+     * the budget lasts, then park without a waker. A resumed hard-stopped Fiber
+     * throws again instead of continuing as if nothing happened.
+     */
+    public static function suspendWithCancellation(mixed $value = null): mixed
+    {
+        $fiber = \Fiber::getCurrent();
+        if (!$fiber instanceof \Fiber) {
+            return \Fiber::suspend($value);
+        }
+        $cancellationAction = self::consumeCancellationWait($fiber);
+        if ($cancellationAction === 'throw') {
+            throw new RequestExitException();
+        }
+        $resumed = \Fiber::suspend($value);
+        if ($cancellationAction === 'park') {
+            throw new RequestExitException();
+        }
+
+        return $resumed;
     }
 
     /**
@@ -485,6 +649,21 @@ class SchedulerSystem
      */
     private static function dispatchWait(string $type, array $params): void
     {
+        $fiber = \Fiber::getCurrent();
+        if ($fiber instanceof \Fiber) {
+            $cancellationAction = self::consumeCancellationWait($fiber);
+            if ($cancellationAction === 'throw') {
+                throw new RequestExitException();
+            }
+            if ($cancellationAction === 'park') {
+                // Hard stop: no waker is registered, so this Fiber can only
+                // run again if something explicitly resumes it. A resumed
+                // hard-stopped Fiber must not continue as a normal request.
+                self::suspendCurrentFiber();
+                throw new RequestExitException();
+            }
+        }
+
         if (\is_callable(self::$waitDispatcher)) {
             (self::$waitDispatcher)($type, $params);
             return;
@@ -675,6 +854,14 @@ class SchedulerSystem
 
     private static ?\WeakMap $editorCanvasSuspendSites = null;
 
+    /**
+     * The only Fiber::suspend() primitive of this class.
+     *
+     * Every caller inside SchedulerSystem runs consumeCancellationWait()
+     * first (directly or through dispatchWait()/yieldToSuppressedScheduler()),
+     * so a retiring Fiber never parks here with a waker: the wait either
+     * throws RequestExitException or parks without registering one.
+     */
     private static function suspendCurrentFiber(): mixed
     {
         self::rememberEditorCanvasSuspendSite();

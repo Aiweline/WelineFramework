@@ -264,7 +264,7 @@ final class StorefrontRenderContextInstaller
         }
 
         $websiteLocal = $this->projectWebsiteLocal((int)$websiteId);
-        $localeCatalog = $this->resolveLocaleCatalog();
+        $localeCatalog = $this->resolveLocaleCatalog((int)$websiteId);
 
         return new StorefrontRenderContext(
             (int)$websiteId,
@@ -303,19 +303,37 @@ final class StorefrontRenderContextInstaller
     }
 
     /** @return array{active:list<string>,installed:list<string>} */
-    private function resolveLocaleCatalog(): array
+    private function resolveLocaleCatalog(int $websiteId = 0): array
     {
         // Authority: ResolvedLanguageCatalog process bag / LocalizationProviderRegistry.
         // No parallel RequestContext locale-catalog staging bag.
+        //
+        // $websiteId 必须来自快照目标网站：warmSnapshot() 在 Worker 启动期预热
+        // 全站快照时没有请求 ScopeIdentity，RequestContext::getWelineWebsiteId()=0，
+        // 若仍从 RequestContext 取 id，w_query(website_id=0) 会返回默认网站的
+        // 全量已安装语言目录（website_id=0 关联行），把 40 种语言烤进每个网站的
+        // localeCatalog.active —— 前端语言选择器据此展示未激活语言。
         $active = [];
         $installed = [];
         try {
             /** @var LocalizationProviderRegistry $registry */
             $registry = ObjectManager::getInstance(LocalizationProviderRegistry::class);
             // active = resolved Website→Store→Channel order when Query available.
-            $resolved = $this->tryResolvedLanguageCodes();
+            $resolved = $this->tryResolvedLanguageCodes($websiteId);
             if ($resolved !== []) {
                 $active = $resolved;
+            } elseif ($websiteId > 0) {
+                // Website-scoped fallback: 该网站的关联并集，绝不回退全站
+                // installed 目录（installed 属于下方 installed 槽位）。
+                try {
+                    $union = \w_query('websites', 'getWebsiteLanguageCodes', [
+                        'website_id' => $websiteId,
+                    ]);
+                    if (\is_array($union)) {
+                        $active = \array_values(\array_map('strval', $union));
+                    }
+                } catch (\Throwable) {
+                }
             } else {
                 $codes = $registry->preferredLanguageCodes();
                 if (\is_array($codes)) {
@@ -344,17 +362,22 @@ final class StorefrontRenderContextInstaller
     /**
      * @return list<string>
      */
-    private function tryResolvedLanguageCodes(): array
+    private function tryResolvedLanguageCodes(int $websiteId = 0): array
     {
         try {
             if (!\function_exists('w_query') || !Context::hasCurrent()) {
                 return [];
             }
-            $websiteId = RequestContext::getWelineWebsiteId();
+            // 快照目标网站优先；仅当未指定（旧调用）时回退 RequestContext。
+            // warmSnapshot 预热路径 RequestContext ids 全为 0，必须用入参 websiteId，
+            // 否则 website_id=0 的默认网站目录会污染本站快照（见 resolveLocaleCatalog）。
+            $wid = $websiteId > 0 ? $websiteId : RequestContext::getWelineWebsiteId();
+            $storeId = RequestContext::getWelineStoreId();
+            $channelId = RequestContext::getWelineChannelId();
             $result = \w_query('websites', 'getResolvedLanguageCodes', [
-                'website_id' => $websiteId,
-                'store_id' => RequestContext::getWelineStoreId(),
-                'channel_id' => RequestContext::getWelineChannelId(),
+                'website_id' => $wid,
+                'store_id' => $storeId > 0 ? $storeId : null,
+                'channel_id' => $channelId > 0 ? $channelId : null,
             ]);
             if (!\is_array($result) || $result === []) {
                 return [];

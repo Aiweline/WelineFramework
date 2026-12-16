@@ -70,8 +70,8 @@ final class LangTag
     private static function lowerInline(InlineNode $node): Stmt
     {
         $content = \trim($node->bodyRaw());
-        // 旧 `adjustLangInlineAttributeContext()`：token 被成对引号包住时消费引号，
-        // 并把 `emit(..., false)` 改成 `emit(..., true)`（JS 字符串里也会发生）。
+        // 成对引号只切换 emit 的 attribute 标记模式，引号本身留在源码文本里
+        // （emit 两种模式都产出裸文本；吞引号会截断含空格的译文）。
         $forAttribute = $node->quoted();
 
         if (\preg_match('/^([^,]+?)\s*,\s*(.+)$/', $content, $matches) === 1) {

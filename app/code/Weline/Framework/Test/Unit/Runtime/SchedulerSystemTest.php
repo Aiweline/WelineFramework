@@ -102,9 +102,46 @@ final class SchedulerSystemTest extends TestCase
         self::assertTrue(SchedulerSystem::isSchedulerActive());
     }
 
-    public function testGenericYieldUsesFrameOwnedByCurrentFiberAfterNestedFiberReturnsControl(): void
+    public function testSuppressedSchedulerYieldParksWithoutWakerAfterCancellationBudget(): void
     {
-        $workerWaits = [];
+        $parentWaits = 0;
+        SchedulerSystem::enableScheduler();
+        SchedulerSystem::setWaitDispatcher(static function (): void {
+        });
+        $restoreParent = SchedulerSystem::suppressGlobalSchedulerMomentarily();
+        SchedulerSystem::enableScheduler();
+        SchedulerSystem::setWaitDispatcher(static function () use (&$parentWaits): void {
+            ++$parentWaits;
+        });
+
+        $caught = 0;
+        $fiber = new \Fiber(static function () use (&$caught): void {
+            for ($attempt = 0; $attempt < 2; $attempt++) {
+                try {
+                    SchedulerSystem::yieldToSuppressedScheduler();
+                } catch (\Weline\Framework\Runtime\RequestExitException) {
+                    ++$caught;
+                }
+            }
+        });
+        SchedulerSystem::markFiberCancelling($fiber, 1);
+
+        try {
+            $fiber->start();
+
+            self::assertSame(1, $caught);
+            self::assertSame(0, $parentWaits, 'A retiring Fiber must not register a parent waker.');
+            self::assertTrue($fiber->isSuspended());
+            self::assertTrue(SchedulerSystem::isFiberCancellationHardStopped($fiber));
+        } finally {
+            SchedulerSystem::unmarkFiberCancelling($fiber);
+            SchedulerSystem::disableScheduler();
+            $restoreParent();
+        }
+    }
+
+    public function testGenericYieldUsesFrameOwnedByCurrentFiberAfterNestedFiberReturnsControl(): void
+    {        $workerWaits = [];
         $nestedWaits = [];
         SchedulerSystem::enableScheduler();
         SchedulerSystem::setWaitDispatcher(

@@ -140,9 +140,9 @@ final class Parser
                         $search = $at + 1;
                         continue;
                     }
-                    // 旧编译器对 `'@lang(词)'` / `"@lang(词)"` 会消费成对引号并切到
-                    // 属性标记模式（`InlinePhraseMarker::emit(词, true)`）；这会出现在
-                    // HTML 属性、JS 字符串等所有文本上下文，不只是 block 属性。
+                    // 成对引号只标记属性上下文（quoted → emit(..., true)），引号本身
+                    // 保留在源码里：emit 无论 true/false 都只产出裸文本，吞引号会让
+                    // 含空格的译文在 HTML 属性里被截断为首词（且 JS 字符串同样受害）。
                     $start = $at;
                     $length = $inline['length'];
                     $quoted = false;
@@ -153,8 +153,6 @@ final class Parser
                         $after = $text[$at + $length];
                         if (($before === '"' || $before === "'") && $before === $after) {
                             $quoted = true;
-                            $start = $at - 1;
-                            $length += 2;
                         }
                     }
 

@@ -127,7 +127,11 @@ final class FiberTaskRunner
             return null;
         }
 
-        return \Fiber::suspend($value);
+        // Direct suspend site: a request Fiber being retired must not park in
+        // the local pool (the WLS scheduler has no waker for it). The guard
+        // throws RequestExitException while the budget lasts and parks without
+        // a waker after the hard stop.
+        return SchedulerSystem::suspendWithCancellation($value);
     }
 
     /**
