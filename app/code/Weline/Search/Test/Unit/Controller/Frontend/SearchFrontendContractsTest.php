@@ -86,7 +86,7 @@ private function assert_SearchIndexTemplate_testSearchTemplateIsFpcShellWithAsyn
     self::assertStringContainsString('renderProductOfferCard', $js);
     self::assertStringContainsString('storefront_offer', $js);
     self::assertStringContainsString("\$keepPh('搜索：%{1}')", $template);
-    self::assertStringContainsString("\$keepPh('共 %{1} 条')", $template);
+    self::assertStringContainsString("\$keepPh('Total %{1} items')", $template);
     self::assertStringNotContainsString('search-layout__grid', $template);
     self::assertStringContainsString('search_hit_templates', $controller);
     self::assertStringContainsString('hitTemplateMap()', $controller);
