@@ -106,6 +106,25 @@ window.WelineWidgetAssets.register('product-product-info-0', function (widgetScr
         });
     })();
 
+    // 无图不渲染：色卡图加载失败（热链被拦/404）时整块摘掉，只留文字规格。
+    (function pruneBrokenSwatchImages() {
+        root.querySelectorAll('.product-native-detail__variant-swatch-image').forEach(function (img) {
+            var frame = img.closest('.w-frame');
+            var drop = function () {
+                if (frame && frame.parentNode) {
+                    frame.parentNode.removeChild(frame);
+                } else if (img.parentNode) {
+                    img.parentNode.removeChild(img);
+                }
+            };
+            if (img.complete && img.naturalWidth === 0) {
+                drop();
+                return;
+            }
+            img.addEventListener('error', drop);
+        });
+    })();
+
     const primaryImage = root.querySelector('.product-native-detail__primary-image');
     const primaryVideo = root.querySelector('.product-native-detail__primary-video');
 
@@ -1565,12 +1584,25 @@ window.WelineWidgetAssets.register('product-product-info-0', function (widgetScr
     }
 
     function syncUrl(current) {
-        // Path-only PDP: selection stays in-page; do not rewrite axis/offer query.
-        void current;
+        // 规格写入 URL 查询（轴 code → 公开 token），与初始化读参反选对称；
+        // quote=1 报价态保留，其余非规格参数不动。
         const params = new URLSearchParams(window.location.search || '');
         if (params.get('quote') !== '1') {
             params.delete('quote');
         }
+        const picked = normalizeSelection(current);
+        axes.forEach(function (axis) {
+            const axisCode = String(axis.code || '').trim();
+            if (axisCode === '') {
+                return;
+            }
+            const token = publicCodeFor(axisCode, picked[axisCode] || '');
+            if (token !== '') {
+                params.set(axisCode, token);
+            } else {
+                params.delete(axisCode);
+            }
+        });
         const hash = window.location.hash || '';
         const nextUrl = basePath + (params.toString() ? ('?' + params.toString()) : '') + hash;
         if (window.location.pathname + window.location.search + window.location.hash !== nextUrl) {

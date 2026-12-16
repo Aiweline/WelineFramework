@@ -96,7 +96,7 @@
         chip.className = 'product-native-detail__sticky-purchase-chip';
         chip.setAttribute('data-sticky-spec-chip', '1');
 
-        if (img && img.getAttribute('src')) {
+        if (img && img.getAttribute('src') && img.complete && img.naturalWidth > 0) {
             var thumb = document.createElement('img');
             thumb.className = 'product-native-detail__sticky-purchase-chip-img';
             thumb.src = img.currentSrc || img.src;
@@ -104,6 +104,7 @@
             thumb.width = 28;
             thumb.height = 28;
             thumb.loading = 'lazy';
+            thumb.onerror = function () { thumb.remove(); };
             chip.appendChild(thumb);
         } else if (color) {
             var swatch = document.createElement('span');

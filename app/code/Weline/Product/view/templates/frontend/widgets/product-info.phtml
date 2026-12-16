@@ -884,6 +884,10 @@ if ($productBreadcrumbs === []) {
                                             $optionValue = trim((string)($option['value'] ?? ''));
                                             $optionLabel = trim((string)($option['label'] ?? $optionValue));
                                             $swatchImage = trim((string)($option['swatch_image'] ?? ''));
+                                            // 无图不渲染：远程热链图浏览器多被防盗链拦成破图，只渲染本站本地路径图。
+                                            if ($swatchImage !== '' && preg_match('#^/(?!/)#', $swatchImage) !== 1) {
+                                                $swatchImage = '';
+                                            }
                                             $swatchColor = trim((string)($option['swatch_color'] ?? $option['swatch'] ?? ''));
                                             $isSwatch = $swatchImage !== '' || $swatchColor !== '';
                                             $isSelected = $optionValue !== '' && $optionValue === $selectedValue;

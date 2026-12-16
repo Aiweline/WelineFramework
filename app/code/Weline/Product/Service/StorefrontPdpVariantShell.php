@@ -65,6 +65,7 @@ final class StorefrontPdpVariantShell
         $catalog = $this->variantSelection->compactCatalogMedia(
             $this->enrichCatalogOptionCodes($catalog, $labels),
         );
+        $catalog = $this->applySharedPrimarySwatch($catalog, $productId);
 
         return [
             'display_offer' => $display,
@@ -124,6 +125,7 @@ final class StorefrontPdpVariantShell
                 $labels,
             ),
         );
+        $catalog = $this->applySharedPrimarySwatch($catalog, $productId);
 
         return [
             'display_offer' => $displayOffer,
@@ -134,6 +136,94 @@ final class StorefrontPdpVariantShell
             'variant_catalog' => $catalog,
             'selection_required' => $requiresExplicitSelection,
         ];
+    }
+
+    /**
+     * 本站本地规格图映射：Option 表 color 轴行按 code 与 value 双键索引
+     * （目录组合值域为源语言名，公开 code 亦建索引），仅本地路径图入表。
+     *
+     * @return array<string, string>
+     */
+    private function swatchMapByOptionKeys(int $productId): array
+    {
+        if ($productId <= 0) {
+            return [];
+        }
+        $map = [];
+        try {
+            $optProbe = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Eav\Model\EavAttribute\Option::class, [], false);
+            $optRows = (clone $optProbe)->clearQuery()->clearData()
+                ->where(\Weline\Eav\Model\EavAttribute\Option::schema_fields_scope_instance_id, $productId)
+                ->where(\Weline\Eav\Model\EavAttribute\Option::schema_fields_attribute_id, 4)
+                ->limit(500)->select()->fetchArray();
+            foreach ((array)$optRows as $optRow) {
+                $sw = trim((string)($optRow[\Weline\Eav\Model\EavAttribute\Option::schema_fields_swatch_image] ?? ''));
+                if ($sw === '' || $sw[0] !== '/') {
+                    continue;
+                }
+                foreach ([\Weline\Eav\Model\EavAttribute\Option::schema_fields_code, \Weline\Eav\Model\EavAttribute\Option::schema_fields_value] as $keyField) {
+                    $key = trim((string)($optRow[$keyField] ?? ''));
+                    if ($key !== '') {
+                        $map[$key] = $sw;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return $map;
+    }
+
+    /**
+     * All offers sharing one primary image (imported per-spec offers whose
+     * gallery never varies): promote each combination's local spec image to
+     * the offer primary so the gallery focuses it on selection / URL load.
+     * Catalogs with genuinely distinct primaries are left untouched.
+     *
+     * @param array{axes?:list<array<string,mixed>>,offers?:list<array<string,mixed>>} $catalog
+     * @return array{axes?:list<array<string,mixed>>,offers?:list<array<string,mixed>>}
+     */
+    private function applySharedPrimarySwatch(array $catalog, int $productId): array
+    {
+        $offers = array_values(array_filter((array)($catalog['offers'] ?? []), 'is_array'));
+        if ($productId <= 0 || count($offers) < 2) {
+            return $catalog;
+        }
+        $primaries = [];
+        foreach ($offers as $offerRow) {
+            $primaries[trim((string)($offerRow['image'] ?? ''))] = true;
+        }
+        if (count($primaries) !== 1 || isset($primaries[''])) {
+            return $catalog;
+        }
+        $shared = (string)array_key_first($primaries);
+        $map = $this->swatchMapByOptionKeys($productId);
+        if ($map === []) {
+            return $catalog;
+        }
+        foreach ((array)($catalog['offers'] ?? []) as $index => $offerRow) {
+            if (!is_array($offerRow)) {
+                continue;
+            }
+            $swatch = '';
+            foreach ((array)($offerRow['combination'] ?? []) as $axisValue) {
+                if (isset($map[(string)$axisValue])) {
+                    $swatch = $map[(string)$axisValue];
+                    break;
+                }
+            }
+            if ($swatch === '') {
+                continue;
+            }
+            $extras = array_values(array_filter(array_map(
+                static fn(mixed $path): string => trim((string)$path),
+                (array)($offerRow['images'] ?? []),
+            ), static fn(string $path): bool => $path !== '' && $path !== $shared));
+            $catalog['offers'][$index]['image'] = $swatch;
+            $catalog['offers'][$index]['images'] = array_values(array_unique(array_merge([$swatch], $extras)));
+        }
+
+        return $catalog;
     }
 
     /**
@@ -161,6 +251,10 @@ final class StorefrontPdpVariantShell
             return $catalog;
         }
 
+        // 每规格本地色卡图（Option 表按 code 查，仅本站本地路径）：合成 offer
+        // 以之为画廊主图，选项行带 swatch_image 供组件 spec 项聚焦；无本地图保持原画廊。
+        $swatchByCode = $this->swatchMapByOptionKeys((int)($offer['product_id'] ?? 0));
+
         $axesRows = [];
         $total = 1;
         $hasMulti = false;
@@ -176,10 +270,14 @@ final class StorefrontPdpVariantShell
                 }
                 $value = trim((string)($option['value'] ?? ''));
                 if ($value !== '') {
-                    $options[$value] = [
+                    $entry = [
                         'value' => $value,
                         'label' => trim((string)($option['label'] ?? $value)),
                     ];
+                    if (isset($swatchByCode[$value])) {
+                        $entry['swatch_image'] = $swatchByCode[$value];
+                    }
+                    $options[$value] = $entry;
                 }
             }
             if ($code === '' || $options === []) {
@@ -215,10 +313,25 @@ final class StorefrontPdpVariantShell
             }
             $combinations = $next;
         }
+        $baseImages = array_values(array_filter(array_map(
+            static fn(mixed $path): string => trim((string)$path),
+            (array)($base['images'] ?? []),
+        )));
         $syntheticOffers = [];
         foreach ($combinations as $combination) {
             $clone = $base;
             $clone['combination'] = $combination;
+            $swatch = '';
+            foreach ($combination as $axisValue) {
+                if (isset($swatchByCode[(string)$axisValue])) {
+                    $swatch = $swatchByCode[(string)$axisValue];
+                    break;
+                }
+            }
+            if ($swatch !== '') {
+                $clone['image'] = $swatch;
+                $clone['images'] = array_values(array_unique(array_merge([$swatch], $baseImages)));
+            }
             $syntheticOffers[] = $clone;
         }
         $catalog['axes'] = $axesRows;
