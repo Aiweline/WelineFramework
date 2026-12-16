@@ -14,7 +14,7 @@ Excluded: backend area (S3), prototypes (S4), vendor app shells (S5), tests/gene
           and Weline_Theme itself (the provider is guarded by Theme's own suites).
 
 Allow-listed exceptions (per Theme docs, not "debt"):
-  - inverse paper ink pins: #0f1111 / #565959 / #666666 bound to --weline-chrome-body-text* / --amz-drawer-text / *paper-text
+  - inverse paper ink pins: #0f1111 / #565959 / #666666 bound to --weline-chrome-body-text* / --w-drawer-text / *paper-text
   - @media breakpoint literals
   - !important on [hidden] { display: none } and inside @media (prefers-reduced-motion: reduce)
 
@@ -710,7 +710,7 @@ def main() -> int:
             "",
             "| 例外 | 依据 |",
             "|---|---|",
-            "| 纸面钉 `#0f1111` / `#565959` / `#666666` 绑 `--weline-chrome-body-text*` / `--amz-drawer-text` / `*paper-text` | theme-css-variables-only.md §8 |",
+            "| 纸面钉 `#0f1111` / `#565959` / `#666666` 绑 `--weline-chrome-body-text*` / `--w-drawer-text` / `*paper-text` | theme-css-variables-only.md §8 |",
             "| `@media` 断点字面量 | theme-css-variables-only.md §7 |",
             "| `[hidden] { display: none !important }` | theme-css-variables-only.md 例外表 |",
             "| `@media (prefers-reduced-motion: reduce)` 内 `!important` | theme-css-variables-only.md 例外表 |",

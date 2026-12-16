@@ -12,7 +12,9 @@
   left: 0;
   right: 0;
   bottom: var(--weline-product-sticky-purchase-clearance, 0px);
-  z-index: 2147482900;
+  /* 浮层容器只比 body 文档高一层（2026-12-15 层级裁决）：模态抽屉（迷你购物车 1090）
+   * 必须盖过全部常驻浮层；原 2147482900 顶档位让浮层永远压在模态之上。 */
+  z-index: 1000;
   box-sizing: border-box;
   pointer-events: none;
   transition: bottom var(--weline-motion-normal, 0.2s) ease;

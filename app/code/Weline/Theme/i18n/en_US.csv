@@ -884,17 +884,29 @@ FAQ/常见问题,FAQ
 参数保存成功,"Parameters saved successfully"
 参数保存失败,"Failed to save parameters"
 分类,Classification
-分类展示图,"Category showcase image"
-查看全部,"View all"
-"浏览 %{1} 相关商品与配件","Browse %{1} products and accessories"
-打开所有类别菜单,"Open all categories menu"
-回到顶部,"Back to top"
-站点偏好,"Site preferences"
-法律与政策,"Law and Policy"
+"Page %{1} of %{2}","Page %{1} of %{2}"
+收起悬浮,"Collapse float"
+展开悬浮,"Expand float"
+面包屑,"bread crumbs"
+查看更多,"View more"
+卡片内容,"Card content"
+拖入表单、表格、文本或按钮,"Drag in a form, table, text or button"
+卡片底部,"Card Bottom"
+拖入按钮或操作区,"Drag into button or action area"
+加载中,loading
+"WelineFramework Admin","WelineFramework Admin"
+抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
+您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
+请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
+SORRY,SORRY
+前往首页继续购物,"Continue shopping on the home page"
+返回上一页,"Go back"
+推荐产品,"Recommended product"
 展开社交媒体,"Expand social media"
 收起社交媒体,"Collapse social media"
 官方社交媒体,"Official social media"
-保留所有权利,"All rights reserved."
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
 商品,Products
 查看商品图,"View product image"
 查看规格图,"View spec images"
@@ -927,95 +939,6 @@ FAQ/常见问题,FAQ
 已享包邮,"You've unlocked free shipping"
 展开明细,"Expand details"
 零售,Retail
-…,…
-登录,"Log in"
-注册,Register
-您好,Hello
-"您好, %{1}","Hello, %{1}"
-我的账户,"My account"
-我的订单,"My orders"
-地址管理,"Address Management"
-退出登录,"Log out"
-欢迎回来,"Welcome back"
-面包屑,"bread crumbs"
-查看更多,"View more"
-推荐产品,"Recommended product"
-"Path lost in the mist","Path lost in the mist"
-"This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path.","This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path."
-"页不在 · 园仍在","Page gone · garden remains"
-"Back to Home →","Back to Home →"
-"Browse Shop","Browse Shop"
-Shop,Shop
-"New arrivals & sets","New arrivals & sets"
-Forms,Forms
-"Ruqun · Mamian · Plus","Ruqun · Mamian · Plus"
-"Size Guide","Size Guide"
-"CM tables & fit tips","CM tables & fit tips"
-Journal,Journal
-"Essays on silhouette","Essays on silhouette"
-返回上一页,"Go back"
-捷径,捷径
-收起悬浮层,收起悬浮层
-展开悬浮层,展开悬浮层
-抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
-您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
-请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
-SORRY,SORRY
-前往首页继续购物,"Continue shopping on the home page"
-收起悬浮,"Collapse float"
-展开悬浮,"Expand float"
-帮助中心,"Help Center"
-关闭通知,"Close notification"
-订单跟踪,"Order Tracking"
-精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。,精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。
-"周一至周五 9:00 - 18:00（法定节假日除外）","Monday to Friday 9:00 AM - 6:00 PM (excluding public holidays)"
-长安汉服,长安汉服
-即刻寻衣,即刻寻衣
-品牌概览,"Brand snapshot"
-为什么选择长安,为什么选择长安
-快捷入口,"Quick links"
-加入我们,"Join Us"
-前往帮助中心,"Go to help center"
-"Cookie 同意","Cookie 同意"
-"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
-同意,同意
-稍后,稍后
-"周一至周五，9:00 - 18:00","Monday to Friday, 9:00 - 18:00"
-客户支持,"Customer support"
-打开在线客服,打开在线客服
-发送邮件,"Send email"
-查看我的账户,"View my account"
-联系方式,"Contact information"
-邮箱,Email
-电话,Phone
-服务时间,"Service hours"
-公司地址,公司地址
-提交前请确认,"Please confirm before submitting"
-订单与物流,"Orders and shipping"
-请提供订单号和下单邮箱，便于核对发货与签收进度。,"Please share the order number and the email used at checkout so we can check shipping and delivery."
-尺码与形制,"Size and cut"
-说明身高、体重、胸围/腰围，以及明制、宋制或唐制偏好，可减少试穿往返。,"Height, weight, bust or waist, and a Ming, Song, or Tang cut preference help us reduce fitting back-and-forth."
-退换货,"Returns & exchanges"
-商品照片、包装照片和物流凭证可以帮助团队更快处理退换货请求。,"Photos of the garment, the packaging, and the shipping receipt help the team process a return faster."
-留言咨询,留言咨询
-留下姓名、邮箱和问题描述，支持团队会尽快回复。也可以直接邮件联系页面公布的企业邮箱。,留下姓名、邮箱和问题描述，支持团队会尽快回复。也可以直接邮件联系页面公布的企业邮箱。
-"Page %{1} of %{2}","Page %{1} of %{2}"
-卡片内容,"Card content"
-拖入表单、表格、文本或按钮,"Drag in a form, table, text or button"
-卡片底部,"Card Bottom"
-拖入按钮或操作区,"Drag into button or action area"
-加载中,loading
-"WelineFramework Admin","WelineFramework Admin"
-件商品,"items of goods"
-设备选型提示,"Equipment selection tips"
-提交工况询盘,"Submit operating condition inquiry"
-指南,Guide
-"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
-"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
-距离结束,"Ends in"
-时,Hour
-分,Minute
-秒,Second
 数据卡片,"data card"
 "近 7 日访问量 +18%","Number of visits in the past 7 days +18%"
 概览,Overview
@@ -1063,11 +986,22 @@ NEW,NEW
 上一页,"Previous page"
 下一页,"Next page"
 末页,"Last page"
+指南,Guide
+"周一至周五，9:00 - 18:00","Monday to Friday, 9:00 - 18:00"
+客户支持,"Customer support"
+发送邮件,"Send email"
+查看我的账户,"View my account"
 需要订单支持？,"Need order support?"
 请附上订单号、邮箱和简短问题描述，方便团队快速分派处理。,"Please include your order number, email address and a brief problem description so the team can route it quickly."
 进入支持中心,"Enter the support center"
+联系方式,"Contact information"
+邮箱,Email
+电话,Phone
+服务时间,"Service hours"
+提交前请确认,"Please confirm before submitting"
 订单问题,"Order issues"
 请提供订单号和下单时使用的邮箱。,"Please provide the order number and the email address used when placing the order."
+退换货,"Returns & exchanges"
 商品照片和物流信息可以帮助团队更快处理退换货请求。,"Product photos and logistics information help the team process return and exchange requests faster."
 发送消息,"Send message"
 请尽量提供完整背景，减少客服再次确认基础信息的等待时间。,"Please provide as complete a background as possible to reduce wait time for basic reconfirmation."
@@ -1090,6 +1024,7 @@ NEW,NEW
 问答,Q&A
 7×24,24/7
 精选优质商品与可靠服务，覆盖日常选购与礼赠场景。,"Curated quality products and reliable service for everyday shopping and gifting."
+"周一至周五 9:00 - 18:00（法定节假日除外）","Monday to Friday 9:00 AM - 6:00 PM (excluding public holidays)"
 精选货架,精选货架
 日常品类,日常品类
 真实可售,真实可售
@@ -1111,17 +1046,23 @@ NEW,NEW
 浏览商品,"Browse products"
 我们的承诺,"Our promise"
 规格清晰、价格真实、售后有指引——让每一次选购都踏实从容。,规格清晰、价格真实、售后有指引——让每一次选购都踏实从容。
+品牌概览,"Brand snapshot"
 我们的故事,"Our story"
 从货架整理到日常可用，我们把顾客的疑问沉淀成更清晰的选购路径与更可靠的履约体验。,从货架整理到日常可用，我们把顾客的疑问沉淀成更清晰的选购路径与更可靠的履约体验。
 为什么选择我们,"Why shop with us"
 好的购物体验不靠运气：规格标注清楚、材质说明可信、尺码有据、物流可追踪。,好的购物体验不靠运气：规格标注清楚、材质说明可信、尺码有据、物流可追踪。
 团队围绕「买得到、用得上」打磨每一个关键路径——从首页发现到订单完成。,团队围绕「买得到、用得上」打磨每一个关键路径——从首页发现到订单完成。
+快捷入口,"Quick links"
+帮助中心,"Help Center"
+订单跟踪,"Order Tracking"
+加入我们,"Join Us"
 我们的价值观,"Our values"
 这些原则指导我们如何选品上架、如何服务顾客，以及如何持续打磨独立站体验。,这些原则指导我们如何选品上架、如何服务顾客，以及如何持续打磨独立站体验。
 发展历程,"Our journey"
 关键节点记录我们如何把兴趣走进可上线的国际化商城。,"Key milestones of how we turned a neighborhood idea into a live international storefront."
 准备好挑选第一件心仪商品了吗？,准备好挑选第一件心仪商品了吗？
 从热销爆款到日常精选，挑选适合你的商品，或联系我们了解尺码与售后。,从热销爆款到日常精选，挑选适合你的商品，或联系我们了解尺码与售后。
+前往帮助中心,"Go to help center"
 服务暂时不可用,"Service temporarily unavailable"
 我们正在处理问题，请稍后再试。,"We are working on the issue; please try again later."
 您可以返回首页继续浏览，或稍后刷新本页。,"You can return home to keep browsing, or refresh this page later."
@@ -1140,7 +1081,9 @@ ERROR,ERROR
 我的,mine
 账户及心愿单,"Accounts and Wishlists"
 账户,Account
+我的订单,"My orders"
 账户设置,"Account settings"
+退出登录,"Log out"
 语言,language
 货币,currency
 Weline,Weline
@@ -1148,10 +1091,15 @@ Weline,Weline
 搜索商品...,"Search products..."
 切换语言,"Switch Language"
 切换货币,"Switch Currency"
+"浏览 %{1} 相关商品与配件","Browse %{1} products and accessories"
 "打开 %{1} 页面","Open the %{1} page"
+分类展示图,"Category showcase image"
+查看全部,"View all"
 导航菜单,"Navigation menu"
+我的账户,"My account"
 我的收藏,"My Favorites"
 浏览历史,"Browsing History"
+地址管理,"Address Management"
 账户安全,"Account security"
 "示例商品 1","Example Item 1"
 "示例商品 2","Example Item 2"
@@ -1192,6 +1140,7 @@ Weline,Weline
 "YouTube 视频","YouTube video"
 "Vimeo 视频","Vimeo video"
 "在左侧「视频地址」填入 YouTube / Vimeo 链接后即可预览","Enter a YouTube / Vimeo link in “Video URL” on the left to preview"
+欢迎回来,"Welcome back"
 登录后继续浏览优惠与订单,"Continue browsing deals and orders after signing in"
 "安全登录 · 订单与优惠同步","Secure sign-in · Orders and offers stay in sync"
 登录品牌文案,"Sign-in brand copy"
@@ -1224,6 +1173,7 @@ Weline,Weline
 婚礼与礼服,"Wedding & Ceremonial"
 节庆活动,"Holiday campaigns"
 日常通勤,"Everyday commute"
+件商品,"items of goods"
 暂无匹配的问题,"No matching questions"
 搜索问题,"Search questions"
 今日特价,"Today's Deals"
@@ -1231,10 +1181,14 @@ Weline,Weline
 主导航,"Main navigation"
 分类菜单,"Category menu"
 快捷导航,"Quick navigation"
+打开所有类别菜单,"Open all categories menu"
 请在部件配置中添加真实内容,"Add your verified content in the block settings"
 限时活动,"Limited-Time Event"
 活动已结束,"Event Ended"
 天,Day(s)
+时,Hour
+分,Minute
+秒,Second
 内容标题,"Section title"
 请选择真实图片,"Choose an authentic image"
 图文标题,"Image and text"
@@ -1252,8 +1206,13 @@ Weline,Weline
 全部加入购物车,"Add All to Cart"
 请至少选择一个商品,"Please select at least one product"
 已添加,Added
+距离结束,"Ends in"
 精选轮播,"Featured Carousel"
+回到顶部,"Back to top"
 在线留言,"Leave a message"
+站点偏好,"Site preferences"
+法律与政策,"Law and Policy"
+保留所有权利,"All rights reserved."
 "Hero 轮播区域","Hero Carousel Area"
 拖放轮播图或促销横幅到此处,"Drag and drop carousel or promotion banner here"
 推荐区域,"Recommended Area"
@@ -1275,6 +1234,7 @@ Logo,Logo
 下一条,Next
 评分：%{1}/5,"Rating: %{1}/5"
 面包屑导航,Breadcrumbs
+关闭通知,"Close notification"
 国际配送，售后有保障,"International shipping with reliable after-sales support"
 收藏,Favorite
 热门分类,"Popular Categories"
@@ -1284,6 +1244,11 @@ Logo,Logo
 热卖,"Hot selling."
 新品,"New Product"
 促销活动,Promotions
+…,…
+登录,"Log in"
+注册,Register
+您好,Hello
+"您好, %{1}","Hello, %{1}"
 暂停轮播,"Pause slideshow"
 播放轮播,"Play slideshow"
 2026春季新品上市,"2026 spring new product launch"
@@ -2532,6 +2497,41 @@ zone,zone
 "把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！","Sync the auto-materialized copies of layout-critical files for each design theme to the current baseline (forked themes are skipped)!"
 "主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！","Theme spec validation (head budget / above-the-fold image / fonts / SEO single entry)!"
 编译主题资源（less、weline.modules.js等）,"Compile Theme Resources (less, weline.modules.js, etc.)"
+"Path lost in the mist","Path lost in the mist"
+"This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path.","This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path."
+"页不在 · 园仍在","Page gone · garden remains"
+"Back to Home →","Back to Home →"
+"Browse Shop","Browse Shop"
+Shop,Shop
+"New arrivals & sets","New arrivals & sets"
+Forms,Forms
+"Ruqun · Mamian · Plus","Ruqun · Mamian · Plus"
+"Size Guide","Size Guide"
+"CM tables & fit tips","CM tables & fit tips"
+Journal,Journal
+"Essays on silhouette","Essays on silhouette"
+捷径,捷径
+精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。,精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。
+长安汉服,长安汉服
+即刻寻衣,即刻寻衣
+为什么选择长安,为什么选择长安
+"Cookie 同意","Cookie 同意"
+"我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。","我们使用 Cookie 以改善体验。您可以同意或稍后管理偏好。"
+同意,同意
+稍后,稍后
+打开在线客服,打开在线客服
+公司地址,公司地址
+订单与物流,"Orders and shipping"
+请提供订单号和下单邮箱，便于核对发货与签收进度。,"Please share the order number and the email used at checkout so we can check shipping and delivery."
+尺码与形制,"Size and cut"
+说明身高、体重、胸围/腰围，以及明制、宋制或唐制偏好，可减少试穿往返。,"Height, weight, bust or waist, and a Ming, Song, or Tang cut preference help us reduce fitting back-and-forth."
+商品照片、包装照片和物流凭证可以帮助团队更快处理退换货请求。,"Photos of the garment, the packaging, and the shipping receipt help the team process a return faster."
+留言咨询,留言咨询
+留下姓名、邮箱和问题描述，支持团队会尽快回复。也可以直接邮件联系页面公布的企业邮箱。,留下姓名、邮箱和问题描述，支持团队会尽快回复。也可以直接邮件联系页面公布的企业邮箱。
+设备选型提示,"Equipment selection tips"
+提交工况询盘,"Submit operating condition inquiry"
+"Decision information pack · Digital delivery after payment","Decision information pack · Digital delivery after payment"
+"Attraction ticket · Handpicked for independent travelers","Attraction ticket · Handpicked for independent travelers"
 "请用 --sites=a.test,b.test 给出目标站点","Please specify target sites with --sites=a.test,b.test"
 尺码,Size
 US,US

@@ -255,6 +255,16 @@ final class StorefrontNotFoundRenderer
         $isolatedQuery['page_type'] = self::PAGE_TYPE;
         $isolatedContext->set('input.query', $isolatedQuery);
 
+        // 404 布局路由键还必须钉进 REQUEST_LAYOUT_NAME_KEY：ThemeHeadChromeCssPack
+        // 的 overlay 解析与 RebaseOverlayPackLink（fetch_file_after 重钉）都只读
+        // 该 pin；input.query 不在其读取链上。不钉则 overlay 永远按 common 解析，
+        // 主题 layouts['not_found'] 叶子（如 mro-notfound.css）缺席。
+        // 隔离 Context 随 render() 结束整体丢弃，无需恢复。
+        \Weline\Framework\Runtime\RequestContext::set(
+            \Weline\Widget\Cache\WidgetOutputCache::REQUEST_LAYOUT_NAME_KEY,
+            self::LAYOUT_TYPE . '.' . self::LAYOUT_OPTION,
+        );
+
         $meta = [
             'title' => $title,
             'pageTitle' => $title,

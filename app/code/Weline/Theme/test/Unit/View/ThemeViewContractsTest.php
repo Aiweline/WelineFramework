@@ -1000,14 +1000,14 @@ private function assert_HeaderAccountPaperInk_testAccountDropdownRebindsPaperInk
     self::assertStringContainsString('WO-UI-CONTRAST-INVERSE', $css);
     self::assertMatchesRegularExpression('/--weline-chrome-body-text:\s*#0f1111/', $css);
     self::assertMatchesRegularExpression('/--weline-chrome-body-text-secondary:\s*#565959/', $css);
-    self::assertMatchesRegularExpression('/--amz-drawer-text:\s*var\(--weline-chrome-body-text\)/', $css);
-    self::assertMatchesRegularExpression('/--_paper-text:\s*var\(--amz-drawer-text/', $css);
+    self::assertMatchesRegularExpression('/--w-drawer-text:\s*var\(--weline-chrome-body-text\)/', $css);
+    self::assertMatchesRegularExpression('/--_paper-text:\s*var\(--w-drawer-text/', $css);
     self::assertMatchesRegularExpression('/--color-text:\s*var\(--_paper-text/', $css);
     self::assertMatchesRegularExpression('/--weline-theme-body-text:\s*var\(--_paper-text/', $css);
     self::assertMatchesRegularExpression('/--w-surface-fg:\s*var\(--_paper-text/', $css);
     self::assertMatchesRegularExpression('/\bcolor:\s*var\(--_paper-text/', $css);
-    self::assertStringNotContainsString('--amz-drawer-text: var(--color-text-primary)', $css);
-    self::assertStringNotContainsString('--amz-drawer-muted: var(--color-text-gray)', $css);
+    self::assertStringNotContainsString('--w-drawer-text: var(--color-text-primary)', $css);
+    self::assertStringNotContainsString('--w-drawer-muted: var(--color-text-gray)', $css);
 }
 
 private function assert_HeaderBeltFullBleedBackground_testChromeHeaderContainerIsFullBleedWithContentOnBeltInner(): void

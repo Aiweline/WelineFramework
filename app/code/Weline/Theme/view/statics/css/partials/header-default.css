@@ -600,25 +600,25 @@ textarea::-webkit-scrollbar-thumb:hover,
      */
     --weline-chrome-body-text: #0f1111;
     --weline-chrome-body-text-secondary: #565959;
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, #0f1111);
-    --_paper-muted: var(--amz-drawer-muted, #565959);
-    --_inverse-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --_inverse-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --color-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --color-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text-placeholder: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-chrome-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --weline-chrome-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-chrome-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-theme-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --weline-theme-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-theme-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --w-surface-fg: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, #0f1111);
+    --_paper-muted: var(--w-drawer-muted, #565959);
+    --_inverse-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --_inverse-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --color-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --color-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text-placeholder: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-chrome-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --weline-chrome-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-chrome-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-theme-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --weline-theme-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-theme-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --w-surface-fg: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
 }
 
 /* 聚焦时整条搜索栏统一高亮，避免中段单独描边造成断裂感 */
@@ -782,11 +782,11 @@ textarea::-webkit-scrollbar-thumb:hover,
 .search-type-menu.search-category-menu {
     --weline-chrome-body-text: #0f1111;
     --weline-chrome-body-text-secondary: #565959;
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, #0f1111);
-    --_paper-muted: var(--amz-drawer-muted, #565959);
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, #0f1111);
+    --_paper-muted: var(--w-drawer-muted, #565959);
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
 }
 
 /* Category tree flies right; opaque paper surface (not transparent inline stack). */
@@ -810,7 +810,7 @@ textarea::-webkit-scrollbar-thumb:hover,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch {
     background: var(--weline-theme-surface-hover, rgba(15, 17, 17, 0.06));
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
     outline: 0;
 }
 
@@ -822,7 +822,7 @@ textarea::-webkit-scrollbar-thumb:hover,
 .search-type-menu.search-category-menu .search-type-submenu .w-menu__item:focus-visible .search-type-option-chevron,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch .search-type-option-chevron,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch .search-type-option-chevron {
-    color: var(--_paper-muted, var(--amz-drawer-muted, #565959));
+    color: var(--_paper-muted, var(--w-drawer-muted, #565959));
 }
 
 /* 搜索建议下拉 */

@@ -111,6 +111,17 @@ final class WidgetAssetHtmlPlacement
         ) {
             return $tag;
         }
+        // 认证页首屏关键样式永不延迟：登录/注册页整页即一张卡，异步 CSS 必然
+        // 先裸渲染（浮动标签/三列网格未就位）再跳版。由 auth 布局内联关键 CSS
+        // 兜底的同时，这几张源样式表保持阻塞加载，首帧即最终布局。
+        if (\preg_match('/\bhref=(["\'])([^"\']+)\1/i', $tag, $hrefMatch) === 1) {
+            $href = (string)$hrefMatch[2];
+            foreach (['widget-account-login.css', 'widget-account-register.css', 'widget-account-social-login.css'] as $criticalCss) {
+                if (\str_contains($href, $criticalCss)) {
+                    return $tag;
+                }
+            }
+        }
         // Already deferred upstream: WidgetAssetOptimizer late-source CSS emits one compound
         // string (media="print" + onload + own <noscript> fallback). Re-deferring must not
         // happen: the end-anchored onload injection below lands on the enclosing </noscript>

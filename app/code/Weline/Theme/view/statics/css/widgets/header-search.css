@@ -57,14 +57,14 @@
      * Pin foundation literals so All / placeholder stay readable on white chip. */
     --weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text));
     --weline-chrome-body-text-secondary: var(--color-text-gray);
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, #0f1111);
-    --_paper-muted: var(--amz-drawer-muted, #565959);
-    --weline-chrome-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --weline-chrome-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-chrome-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text-placeholder: var(--_paper-muted, var(--amz-drawer-muted, #565959));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, #0f1111);
+    --_paper-muted: var(--w-drawer-muted, #565959);
+    --weline-chrome-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --weline-chrome-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-chrome-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text-placeholder: var(--_paper-muted, var(--w-drawer-muted, #565959));
     color: var(--_paper-text, #0f1111);
 }
 
@@ -176,18 +176,18 @@
 .search-type-menu.search-category-menu {
     --weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text));
     --weline-chrome-body-text-secondary: var(--color-text-gray);
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, #0f1111);
-    --_paper-muted: var(--amz-drawer-muted, #565959);
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, #0f1111);
+    --_paper-muted: var(--w-drawer-muted, #565959);
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
 }
 
 /* Category tree still flies right (absolute); opaque paper surface, not inline stack. */
 .w-menu.search-type-menu.search-category-menu .search-type-submenu,
 .search-type-menu.search-category-menu .search-type-submenu {
     background: var(--color-bg-primary);
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
     box-shadow: var(--weline-theme-shadow-lg);
 }
 
@@ -204,7 +204,7 @@
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch {
     background: var(--weline-theme-surface-hover) !important;
-    color: var(--_paper-text, var(--amz-drawer-text)) !important;
+    color: var(--_paper-text, var(--w-drawer-text)) !important;
     outline: 0;
 }
 
@@ -216,7 +216,7 @@
 .search-type-menu.search-category-menu .search-type-submenu .w-menu__item:focus-visible .search-type-option-chevron,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch .search-type-option-chevron,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch .search-type-option-chevron {
-    color: var(--_paper-muted, var(--amz-drawer-muted)) !important;
+    color: var(--_paper-muted, var(--w-drawer-muted)) !important;
 }
 
 .w-menu.search-type-menu.search-category-menu .search-type-submenu .w-menu__item.is-active .search-type-option-check,

@@ -473,7 +473,7 @@
 .weline-header .header-top-bar-locale .w-language-switcher__panel,
 .weline-header .header-top-bar-locale .w-currency-switcher__menu,
 .weline-header .header-top-bar-locale .w-currency-switcher__panel {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .weline-header .header-top-bar-locale .w-language-switcher__menu a,
@@ -482,7 +482,7 @@
 .weline-header .header-top-bar-locale .w-currency-switcher__menu a,
 .weline-header .header-top-bar-locale .w-currency-switcher__menu a:visited,
 .weline-header .header-top-bar-locale .w-currency-switcher__menu span {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .weline-header .header-site-notice-links .wishlist-count,
@@ -818,27 +818,27 @@
     --weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text));
     --weline-chrome-body-text-secondary: var(--color-text-gray);
     --weline-chrome-body-text-muted: var(--color-text-gray-mid);
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, #0f1111);
-    --_paper-muted: var(--amz-drawer-muted, #565959);
-    --_inverse-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --_inverse-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --color-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --color-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --color-text-placeholder: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-chrome-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --weline-chrome-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-chrome-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-theme-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --weline-theme-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-theme-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --weline-theme-color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --weline-theme-color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-    --w-surface-fg: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-    --w-surface-fg-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, #0f1111);
+    --_paper-muted: var(--w-drawer-muted, #565959);
+    --_inverse-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --_inverse-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --color-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --color-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --color-text-placeholder: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-chrome-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --weline-chrome-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-chrome-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-theme-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --weline-theme-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-theme-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --weline-theme-color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --weline-theme-color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+    --w-surface-fg: var(--_paper-text, var(--w-drawer-text, #0f1111));
+    --w-surface-fg-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
     color: var(--_paper-text, #0f1111);
 }
 
@@ -983,18 +983,18 @@
 .search-type-menu.search-category-menu {
     --weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text));
     --weline-chrome-body-text-secondary: var(--color-text-gray);
-    --amz-drawer-text: var(--weline-chrome-body-text);
-    --amz-drawer-muted: var(--weline-chrome-body-text-secondary);
-    --_paper-text: var(--amz-drawer-text, #0f1111);
-    --_paper-muted: var(--amz-drawer-muted, #565959);
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    --w-drawer-text: var(--weline-chrome-body-text);
+    --w-drawer-muted: var(--weline-chrome-body-text-secondary);
+    --_paper-text: var(--w-drawer-text, #0f1111);
+    --_paper-muted: var(--w-drawer-muted, #565959);
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
 }
 
 /* Category tree flies right; opaque paper surface (not transparent inline stack). */
 .w-menu.search-type-menu.search-category-menu .search-type-submenu,
 .search-type-menu.search-category-menu .search-type-submenu {
     background: var(--color-bg-primary);
-    color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+    color: var(--_paper-text, var(--w-drawer-text, #0f1111));
     box-shadow: var(--weline-theme-shadow-lg);
 }
 
@@ -1011,7 +1011,7 @@
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch {
     background: var(--weline-theme-surface-hover) !important;
-    color: var(--_paper-text, var(--amz-drawer-text)) !important;
+    color: var(--_paper-text, var(--w-drawer-text)) !important;
     outline: 0;
 }
 
@@ -1023,7 +1023,7 @@
 .search-type-menu.search-category-menu .search-type-submenu .w-menu__item:focus-visible .search-type-option-chevron,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch .search-type-option-chevron,
 .search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch .search-type-option-chevron {
-    color: var(--_paper-muted, var(--amz-drawer-muted)) !important;
+    color: var(--_paper-muted, var(--w-drawer-muted)) !important;
 }
 
 .w-menu.search-type-menu.search-category-menu .search-type-submenu .w-menu__item.is-active .search-type-option-check,
@@ -1466,22 +1466,22 @@ body > .categories-overflow-panel.w-surface-body:not(.is-megamenu) {
 /* Mini-cart primary CTA uses on-primary; chrome inverse inherit must not force dark drawer text. */
 .weline-header .header-actions .mini-cart-drawer a.mini-cart-drawer__btn--primary,
 .weline-header .header-actions .mini-cart-drawer a.mini-cart-drawer__btn--primary:visited {
-    color: var(--amz-drawer-cta-text, var(--color-on-primary));
+    color: var(--w-drawer-cta-text, var(--color-on-primary));
 }
 
 /* Raised account panel sits on light surface; do not inherit chrome light text.
- * Prefer panel-local --amz-drawer-text (set on .account-dropdown) over remapped
+ * Prefer panel-local --w-drawer-text (set on .account-dropdown) over remapped
  * --weline-theme-text from [data-surface=inverse] (WO-UI-CONTRAST-INVERSE). */
 .weline-header .header-actions .account-dropdown,
 .weline-header .header-user-area .account-dropdown {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .weline-header .header-actions .account-dropdown a,
 .weline-header .header-actions .account-dropdown a:visited,
 .weline-header .header-user-area .account-dropdown a,
 .weline-header .header-user-area .account-dropdown a:visited {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 /* Scope switcher: densify under chrome until layout bake emits widget source CSS. */
@@ -1515,7 +1515,7 @@ body > .categories-overflow-panel.w-surface-body:not(.is-megamenu) {
 .weline-header .header-top-bar-rights-slot .w-scope-switcher__panel,
 .weline-header .header-scope-switcher .w-scope-switcher__menu,
 .weline-header .header-scope-switcher .w-scope-switcher__panel {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .weline-header .header-actions .w-scope-switcher__menu a,
@@ -1536,7 +1536,7 @@ body > .categories-overflow-panel.w-surface-body:not(.is-megamenu) {
 .weline-header .header-scope-switcher .w-scope-switcher__panel a,
 .weline-header .header-scope-switcher .w-scope-switcher__panel a:visited,
 .weline-header .header-scope-switcher .w-scope-switcher__panel span {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
 }
 
 .weline-header .header-actions .account-dropdown a.logout-link,
@@ -1564,7 +1564,7 @@ body > .categories-overflow-panel.w-surface-body:not(.is-megamenu) {
 .weline-header .header-user-area .mini-cart-drawer .w-icon,
 .weline-header .header-actions .mini-cart-drawer svg.w-icon,
 .weline-header .header-user-area .mini-cart-drawer svg.w-icon {
-    color: var(--amz-drawer-text, var(--weline-theme-text));
+    color: var(--w-drawer-text, var(--weline-theme-text));
     stroke: currentColor;
 }
 

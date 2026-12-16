@@ -51,7 +51,10 @@
 }
 
 /* Secondary action: add to cart. */
-.product-card-purchase-actions--amz-card .amz-card__add,
+.product-card-purchase-actions--w-card .w-card__add,
+.product-card-purchase-actions--storefront .product-storefront__add,
+.product-card-purchase-actions--cta .btn-add-to-cart, /* Secondary action: add to cart. */
+.product-card-purchase-actions--w-card .amz-card__add,
 .product-card-purchase-actions--storefront .product-storefront__add,
 .product-card-purchase-actions--cta .btn-add-to-cart {
     border: var(--weline-theme-border-width) var(--weline-theme-border-style) var(--weline-theme-primary);
@@ -59,7 +62,9 @@
     color: var(--weline-theme-primary-text-emphasis);
 }
 
-.product-card-purchase-actions--amz-card .amz-card__add:hover:not(:disabled):not([aria-disabled="true"]),
+.product-card-purchase-actions--w-card .w-card__add:hover:not(:disabled):not([aria-disabled="true"]),
+.product-card-purchase-actions--storefront .product-storefront__add:hover:not(:disabled):not([aria-disabled="true"]),
+.product-card-purchase-actions--cta .btn-add-to-cart:hover:not(:disabled):not([aria-disabled="true"]), .product-card-purchase-actions--w-card .amz-card__add:hover:not(:disabled):not([aria-disabled="true"]),
 .product-card-purchase-actions--storefront .product-storefront__add:hover:not(:disabled):not([aria-disabled="true"]),
 .product-card-purchase-actions--cta .btn-add-to-cart:hover:not(:disabled):not([aria-disabled="true"]) {
     border-color: var(--weline-theme-primary-hover);
@@ -68,7 +73,10 @@
 }
 
 /* Primary conversion action: buy now. */
-.product-card-purchase-actions--amz-card .amz-card__buy-now,
+.product-card-purchase-actions--w-card .w-card__buy-now,
+.product-card-purchase-actions--storefront .product-storefront__buy-now,
+.product-card-purchase-actions--cta .btn-buy-now, /* Primary conversion action: buy now. */
+.product-card-purchase-actions--w-card .amz-card__buy-now,
 .product-card-purchase-actions--storefront .product-storefront__buy-now,
 .product-card-purchase-actions--cta .btn-buy-now {
     border: var(--weline-theme-border-width) var(--weline-theme-border-style) var(--weline-theme-primary);
@@ -76,7 +84,9 @@
     color: var(--weline-theme-on-primary);
 }
 
-.product-card-purchase-actions--amz-card .amz-card__buy-now:hover:not(:disabled),
+.product-card-purchase-actions--w-card .w-card__buy-now:hover:not(:disabled),
+.product-card-purchase-actions--storefront .product-storefront__buy-now:hover:not(:disabled),
+.product-card-purchase-actions--cta .btn-buy-now:hover:not(:disabled), .product-card-purchase-actions--w-card .amz-card__buy-now:hover:not(:disabled),
 .product-card-purchase-actions--storefront .product-storefront__buy-now:hover:not(:disabled),
 .product-card-purchase-actions--cta .btn-buy-now:hover:not(:disabled) {
     border-color: var(--weline-theme-primary-hover);
@@ -85,7 +95,10 @@
 }
 
 /* Quote-only inquiry CTA: raised surface + primary text (no solid red fill). */
-.product-card-purchase-actions--amz-card .amz-card__quote,
+.product-card-purchase-actions--w-card .w-card__quote,
+.product-card-purchase-actions--storefront .product-storefront__quote,
+.product-card-purchase-actions--cta .btn-quote, /* Quote-only inquiry CTA: raised surface + primary text (no solid red fill). */
+.product-card-purchase-actions--w-card .amz-card__quote,
 .product-card-purchase-actions--storefront .product-storefront__quote,
 .product-card-purchase-actions--cta .btn-quote {
     border: var(--weline-theme-border-width) var(--weline-theme-border-style) var(--weline-theme-primary);
@@ -93,7 +106,9 @@
     color: var(--weline-theme-primary-text-emphasis);
 }
 
-.product-card-purchase-actions--amz-card .amz-card__quote:hover:not([aria-disabled="true"]),
+.product-card-purchase-actions--w-card .w-card__quote:hover:not([aria-disabled="true"]),
+.product-card-purchase-actions--storefront .product-storefront__quote:hover:not([aria-disabled="true"]),
+.product-card-purchase-actions--cta .btn-quote:hover:not([aria-disabled="true"]), .product-card-purchase-actions--w-card .amz-card__quote:hover:not([aria-disabled="true"]),
 .product-card-purchase-actions--storefront .product-storefront__quote:hover:not([aria-disabled="true"]),
 .product-card-purchase-actions--cta .btn-quote:hover:not([aria-disabled="true"]) {
     border-color: var(--weline-theme-primary-hover);
@@ -106,17 +121,28 @@
     color: inherit;
 }
 
-.product-card-purchase-actions--amz-card .amz-card__add.is-added {
+.product-card-purchase-actions--w-card .w-card__add.is-added, .product-card-purchase-actions--w-card .amz-card__add.is-added {
     border-color: var(--weline-theme-success);
     background: var(--weline-theme-success-surface);
     color: var(--weline-theme-success-text-emphasis);
     box-shadow: none;
 }
 
-.product-card-purchase-actions--amz-card .amz-card__add:disabled,
-.product-card-purchase-actions--amz-card .amz-card__add[aria-disabled="true"],
-.product-card-purchase-actions--amz-card .amz-card__buy-now:disabled,
-.product-card-purchase-actions--amz-card .amz-card__quote[aria-disabled="true"],
+.product-card-purchase-actions--w-card .w-card__add:disabled,
+.product-card-purchase-actions--w-card .w-card__add[aria-disabled="true"],
+.product-card-purchase-actions--w-card .w-card__buy-now:disabled,
+.product-card-purchase-actions--w-card .w-card__quote[aria-disabled="true"],
+.product-card-purchase-actions--storefront .product-storefront__add:disabled,
+.product-card-purchase-actions--storefront .product-storefront__add[aria-disabled="true"],
+.product-card-purchase-actions--storefront .product-storefront__buy-now:disabled,
+.product-card-purchase-actions--storefront .product-storefront__quote[aria-disabled="true"],
+.product-card-purchase-actions--cta .btn-add-to-cart:disabled,
+.product-card-purchase-actions--cta .btn-add-to-cart[aria-disabled="true"],
+.product-card-purchase-actions--cta .btn-buy-now:disabled,
+.product-card-purchase-actions--cta .btn-quote[aria-disabled="true"], .product-card-purchase-actions--w-card .amz-card__add:disabled,
+.product-card-purchase-actions--w-card .amz-card__add[aria-disabled="true"],
+.product-card-purchase-actions--w-card .amz-card__buy-now:disabled,
+.product-card-purchase-actions--w-card .amz-card__quote[aria-disabled="true"],
 .product-card-purchase-actions--storefront .product-storefront__add:disabled,
 .product-card-purchase-actions--storefront .product-storefront__add[aria-disabled="true"],
 .product-card-purchase-actions--storefront .product-storefront__buy-now:disabled,

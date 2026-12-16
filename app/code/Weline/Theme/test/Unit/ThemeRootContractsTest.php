@@ -3759,8 +3759,8 @@ private function assert_MiniCartShopifyDrawer_testMiniCartIconUsesCommerceDrawer
     self::assertStringNotContainsString('mini-cart-icon.js', $source);
     self::assertStringContainsString('mini-cart-drawer__busy-overlay', $css);
     self::assertStringContainsString('mini-cart-drawer__fs-progress', $css);
-    self::assertStringContainsString('--amz-drawer-price:', $css);
-    self::assertStringContainsString('--amz-drawer-cta-bg:', $css);
+    self::assertStringContainsString('--w-drawer-price:', $css);
+    self::assertStringContainsString('--w-drawer-cta-bg:', $css);
     // Collapsed footer still keeps a Theme body floor; expanded qty-hit gate is Cart-owned.
     self::assertStringContainsString('min-height: min(40vh, var(--token-size-12rem))', $css);
     self::assertMatchesRegularExpression('/\.header-cart \.mini-cart-drawer__footer\s*\{[^}]*max-height:\s*calc\(\s*100%\s*-\s*var\(--token-size-100px\)/s', $css);
@@ -3853,9 +3853,9 @@ private function assert_MiniCartShopifyDrawer_testMiniCartDrawerRebindsPaperInkU
     // drawer 现经 token 间接绑定（chrome-body-text → theme-color-text），hex 钉死已退役。
     self::assertStringContainsString('--weline-chrome-body-text: var(--weline-theme-color-text)', $css);
     self::assertStringContainsString('--weline-chrome-body-text-secondary: var(--color-text-gray)', $css);
-    self::assertStringContainsString('--_paper-text: var(--amz-drawer-text)', $css);
-    self::assertStringContainsString('--amz-drawer-text: var(--weline-chrome-body-text)', $css);
-    self::assertStringNotContainsString('--amz-drawer-text: var(--color-text-primary)', $css);
+    self::assertStringContainsString('--_paper-text: var(--w-drawer-text)', $css);
+    self::assertStringContainsString('--w-drawer-text: var(--weline-chrome-body-text)', $css);
+    self::assertStringNotContainsString('--w-drawer-text: var(--color-text-primary)', $css);
     self::assertStringContainsString('--color-text: var(--_paper-text)', $css);
     self::assertStringContainsString('--weline-theme-color-text: var(--_paper-text)', $css);
     self::assertStringContainsString('--_inverse-text: var(--_paper-text)', $css);
@@ -8093,7 +8093,7 @@ private function assert_ThemeSurfaceTextRoles_testHeaderSearchFormRebindsPaperIn
     self::assertStringContainsString('[data-surface="inverse"] .w-dialog[data-language-request-modal] :is(p, li, small, span, label, h2)', $themeCss);
     $chrome = $this->read_ThemeSurfaceTextRoles('app/code/Weline/Theme/view/statics/css/widgets/header-chrome.css');
     self::assertStringContainsString('--weline-chrome-body-text: var(--weline-theme-color-text, var(--_paper-text))', $chrome);
-    self::assertStringContainsString('--_paper-text: var(--amz-drawer-text, #0f1111)', $chrome);
+    self::assertStringContainsString('--_paper-text: var(--w-drawer-text, #0f1111)', $chrome);
     self::assertMatchesRegularExpression('/--weline-chrome-text-primary:\s*var\(--_paper-text/', $chrome);
     self::assertStringContainsString('-webkit-text-fill-color: var(--_paper-text', $chrome);
     // Phone must keep type selector (All / Products / Blog); nest flyouts, do not hide.
@@ -8107,17 +8107,17 @@ private function assert_ThemeSurfaceTextRoles_testHeaderSearchFormRebindsPaperIn
     self::assertStringNotContainsString('left: calc(100% - var(--border-width-medium))', $searchCss);
     // Published layout head loads this partial; chrome may be absent.
     $headerDefault = $this->read_ThemeSurfaceTextRoles('app/code/Weline/Theme/view/statics/css/partials/header-default.css');
-    self::assertStringContainsString('--_paper-text: var(--amz-drawer-text, #0f1111)', $headerDefault);
+    self::assertStringContainsString('--_paper-text: var(--w-drawer-text, #0f1111)', $headerDefault);
     self::assertStringContainsString('.header-search-form .search-input::placeholder', $headerDefault);
     self::assertMatchesRegularExpression('/\.header-search-form \.search-input\s*\{[^}]*-webkit-text-fill-color:\s*var\(--_paper-text/s', $headerDefault);
     // Open branch parents in light category tree must stay paper ink.
     self::assertStringContainsString('.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch', $headerDefault);
-    self::assertStringContainsString('color: var(--_paper-text, var(--amz-drawer-text, #0f1111))', $headerDefault);
-    self::assertStringNotContainsString('color: var(--_paper-text, var(--amz-drawer-text, #0f1111)) !important', $headerDefault);
+    self::assertStringContainsString('color: var(--_paper-text, var(--w-drawer-text, #0f1111))', $headerDefault);
+    self::assertStringNotContainsString('color: var(--_paper-text, var(--w-drawer-text, #0f1111)) !important', $headerDefault);
     $foundation = $this->read_ThemeSurfaceTextRoles('app/code/Weline/Theme/view/ui/css/foundation.css');
     self::assertStringContainsString('.w-language-switcher__menu', $foundation);
     self::assertStringContainsString('.w-dialog[data-language-request-modal]', $foundation);
-    self::assertStringContainsString('--_paper-text: var(--amz-drawer-text, #0f1111)', $foundation);
+    self::assertStringContainsString('--_paper-text: var(--w-drawer-text, #0f1111)', $foundation);
     self::assertMatchesRegularExpression('/--weline-theme-text-subtle:\s*var\(--_paper-muted/', $foundation);
     self::assertStringContainsString('-webkit-text-fill-color: var(--weline-theme-text)', $foundation);
     self::assertStringContainsString('.w-input:-webkit-autofill', $foundation);

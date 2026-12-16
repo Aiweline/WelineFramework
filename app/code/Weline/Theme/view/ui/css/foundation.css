@@ -122,8 +122,8 @@
         --weline-z-menu: 700;
         --weline-z-overlay: 900;
         --weline-z-toast: 1100;
-        /* Mini-cart drawer open: lift .weline-header stacking above store music (2147483001), below theme editor (2147483100+). */
-        --weline-z-mini-cart-modal: 2147483010;
+        /* Mini-cart drawer open: lift .weline-header stacking above store music (1032), below theme editor (2147483100+). */
+        --weline-z-mini-cart-modal: 1090;
         /* Amazon / storefront body copy (overridden by theme variables/_colors.css when loaded) */
         --weline-chrome-body-text: #0f1111;
         --weline-chrome-body-text-secondary: #565959;
@@ -1537,14 +1537,14 @@
     .w-menu.search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch,
     .w-menu.search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch {
         background: var(--weline-theme-surface-hover, rgba(15, 17, 17, 0.06));
-        color: var(--amz-drawer-text, #0f1111);
+        color: var(--w-drawer-text, #0f1111);
         outline: 0;
     }
     .w-menu.search-type-menu.search-category-menu .search-type-submenu .w-menu__item:hover .search-type-option-chevron,
     .w-menu.search-type-menu.search-category-menu .search-type-submenu .w-menu__item:focus-visible .search-type-option-chevron,
     .w-menu.search-type-menu.search-category-menu .search-type-submenu .search-type-node.is-open > .search-type-option--branch .search-type-option-chevron,
     .w-menu.search-type-menu.search-category-menu .search-type-submenu .search-type-node[data-state="open"] > .search-type-option--branch .search-type-option-chevron {
-        color: var(--amz-drawer-muted, #565959);
+        color: var(--w-drawer-muted, #565959);
     }
     .w-menu:not(.search-category-menu) .search-type-submenu .w-menu__item:hover,
     .w-menu:not(.search-category-menu) .search-type-submenu .w-menu__item:focus-visible,
@@ -1596,29 +1596,29 @@
          * on-dark; this menu is surface-raised cream → must restore ink locally
          * (same contract as account-dropdown / mini-cart-drawer).
          */
-        --_paper-text: var(--amz-drawer-text, #0f1111);
-        --_paper-muted: var(--amz-drawer-muted, #565959);
-        --_inverse-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --_inverse-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-text-subtle: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-body-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-body-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-body-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-body-text-heading: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --color-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --color-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --color-text-placeholder: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --w-surface-fg: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --w-surface-fg-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --w-surface-fg-subtle: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+        --_paper-text: var(--w-drawer-text, #0f1111);
+        --_paper-muted: var(--w-drawer-muted, #565959);
+        --_inverse-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --_inverse-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-text-subtle: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-body-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-body-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-body-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-body-text-heading: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --color-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --color-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --color-text-placeholder: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --w-surface-fg: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --w-surface-fg-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --w-surface-fg-subtle: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        color: var(--_paper-text, var(--w-drawer-text, #0f1111));
         color-scheme: light;
     }
     /*
@@ -1631,29 +1631,29 @@
     dialog.w-dialog[data-language-request-modal],
     .w-dialog[data-i18n-unsupported-lang],
     dialog.w-dialog[data-i18n-unsupported-lang] {
-        --_paper-text: var(--amz-drawer-text, #0f1111);
-        --_paper-muted: var(--amz-drawer-muted, #565959);
-        --_inverse-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --_inverse-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-text-subtle: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-body-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-body-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-body-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --weline-theme-body-text-heading: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --weline-theme-color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --color-text: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --color-text-primary: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --color-text-secondary: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --color-text-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --color-text-placeholder: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --w-surface-fg: var(--_paper-text, var(--amz-drawer-text, #0f1111));
-        --w-surface-fg-muted: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        --w-surface-fg-subtle: var(--_paper-muted, var(--amz-drawer-muted, #565959));
-        color: var(--_paper-text, var(--amz-drawer-text, #0f1111));
+        --_paper-text: var(--w-drawer-text, #0f1111);
+        --_paper-muted: var(--w-drawer-muted, #565959);
+        --_inverse-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --_inverse-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-text-subtle: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-body-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-body-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-body-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --weline-theme-body-text-heading: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --weline-theme-color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --color-text: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --color-text-primary: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --color-text-secondary: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --color-text-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --color-text-placeholder: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --w-surface-fg: var(--_paper-text, var(--w-drawer-text, #0f1111));
+        --w-surface-fg-muted: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        --w-surface-fg-subtle: var(--_paper-muted, var(--w-drawer-muted, #565959));
+        color: var(--_paper-text, var(--w-drawer-text, #0f1111));
         color-scheme: light;
     }
     .w-language-switcher__search-wrap {
