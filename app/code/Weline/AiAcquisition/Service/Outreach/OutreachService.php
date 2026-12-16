@@ -238,40 +238,53 @@ final class OutreachService
             if ($domainName === '') {
                 continue;
             }
-            $mailDomainId = 0;
-            $defaultAccountId = 0;
+            // 网站域名常带 www.，邮局域名为裸域：两种形态都尝试匹配
+            $candidates = array_values(array_unique([$domainName, preg_replace('/^www\./', '', $domainName)]));
+            foreach ($candidates as $candidate) {
+                $resolved = $this->accountIdByMailDomain($candidate);
+                if ($resolved > 0) {
+                    return $resolved;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private function accountIdByMailDomain(string $domainName): int
+    {
+        $mailDomainId = 0;
+        $defaultAccountId = 0;
+        try {
+            $mdRows = (clone ObjectManager::getInstance(MailDomain::class))
+                ->reset()->clearQuery()
+                ->where(MailDomain::schema_fields_DOMAIN_NAME, $domainName)
+                ->limit(1)
+                ->select()->fetchArray();
+            $md = (array)($mdRows[0] ?? []);
+            $mailDomainId = (int)($md[MailDomain::schema_fields_ID] ?? 0);
+            $defaultAccountId = (int)($md[MailDomain::schema_fields_DEFAULT_SMTP_ACCOUNT_ID] ?? 0);
+        } catch (\Throwable) {
+            return 0;
+        }
+        if ($defaultAccountId > 0 && $this->accountIsActive($defaultAccountId)) {
+            return $defaultAccountId;
+        }
+        if ($mailDomainId > 0) {
             try {
-                $mdRows = (clone ObjectManager::getInstance(MailDomain::class))
+                $accounts = (clone ObjectManager::getInstance(MailAccount::class))
                     ->reset()->clearQuery()
-                    ->where(MailDomain::schema_fields_DOMAIN_NAME, $domainName)
+                    ->where(MailAccount::schema_fields_DOMAIN_ID, $mailDomainId)
+                    ->where(MailAccount::schema_fields_IS_SYSTEM, 1)
+                    ->where(MailAccount::schema_fields_STATUS, 'active')
+                    ->order(MailAccount::schema_fields_ID, 'ASC')
                     ->limit(1)
                     ->select()->fetchArray();
-                $md = (array)($mdRows[0] ?? []);
-                $mailDomainId = (int)($md[MailDomain::schema_fields_ID] ?? 0);
-                $defaultAccountId = (int)($md[MailDomain::schema_fields_DEFAULT_SMTP_ACCOUNT_ID] ?? 0);
-            } catch (\Throwable) {
-                continue;
-            }
-            if ($defaultAccountId > 0 && $this->accountIsActive($defaultAccountId)) {
-                return $defaultAccountId;
-            }
-            if ($mailDomainId > 0) {
-                try {
-                    $accounts = (clone ObjectManager::getInstance(MailAccount::class))
-                        ->reset()->clearQuery()
-                        ->where(MailAccount::schema_fields_DOMAIN_ID, $mailDomainId)
-                        ->where(MailAccount::schema_fields_IS_SYSTEM, 1)
-                        ->where(MailAccount::schema_fields_STATUS, 'active')
-                        ->order(MailAccount::schema_fields_ID, 'ASC')
-                        ->limit(1)
-                        ->select()->fetchArray();
-                    $id = (int)(($accounts[0] ?? [])[MailAccount::schema_fields_ID] ?? 0);
-                    if ($id > 0) {
-                        return $id;
-                    }
-                } catch (\Throwable) {
-                    // 继续尝试下一域名
+                $id = (int)(($accounts[0] ?? [])[MailAccount::schema_fields_ID] ?? 0);
+                if ($id > 0) {
+                    return $id;
                 }
+            } catch (\Throwable) {
+                // 继续尝试下一域名
             }
         }
         return 0;
