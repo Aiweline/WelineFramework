@@ -6,12 +6,13 @@ namespace Weline\Framework\Cron;
 
 use Weline\Framework\Http\Fpc\FpcHtmlDiskStore;
 use Weline\Framework\Http\Fpc\FpcPurgeWatermark;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 
 /**
  * 删除超过保留天数的 FPC 世代目录和缓存文件。
  * 当前 live 世代和正在写入的 staging 不删。过期世代个数上限在轮转时保持为 3。
  */
-class FpcGenerationGc implements CronTaskInterface
+class FpcGenerationGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function name(): string
     {
@@ -55,5 +56,13 @@ class FpcGenerationGc implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 10;
+    }
+
+    /**
+     * 主机高负载 shed 豁免：FPC 世代目录 GC 属轻量清理任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

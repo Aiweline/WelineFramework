@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Weline\Meta\Cron;
 
 use Weline\Cron\CronTaskInterface;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Meta\Service\MetaLocalStaleGcService;
 
 /**
  * MetaLocal 老旧/孤儿轻量流式 GC（与翻译 cron 分离）。
  */
-class MetaLocalStaleGc implements CronTaskInterface
+class MetaLocalStaleGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function __construct(
         private readonly MetaLocalStaleGcService $staleGcService,
@@ -56,5 +57,13 @@ class MetaLocalStaleGc implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 15;
+    }
+
+    /**
+     * 主机高负载 shed 豁免：Meta 陈旧产物 GC 属轻量清理任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Agent\Cron;
 
 use Weline\Cron\CronTaskInterface;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Agent\Service\MemoryService;
 
 /**
@@ -11,7 +12,7 @@ use Weline\Agent\Service\MemoryService;
  *
  * 清理过期和低价值的记忆
  */
-class MemoryCleanup implements CronTaskInterface
+class MemoryCleanup implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function __construct(
         private readonly MemoryService $memoryService,
@@ -46,5 +47,13 @@ class MemoryCleanup implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 10;
+    }
+
+    /**
+     * 主机高负载 shed 豁免：Agent 记忆清理属轻量 GC 任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

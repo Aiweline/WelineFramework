@@ -6,8 +6,9 @@ namespace Weline\StorageOss\Cron;
 
 use Weline\Framework\Cron\CronTaskInterface;
 use Weline\StorageOss\Service\OssMultipartCleanupProcessor;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 
-final class MultipartCleanup implements CronTaskInterface
+final class MultipartCleanup implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function __construct(private readonly OssMultipartCleanupProcessor $processor)
     {
@@ -27,5 +28,13 @@ final class MultipartCleanup implements CronTaskInterface
             $result['failed'],
             $result['dead'],
         ]);
+    }
+
+    /**
+     * 主机高负载 shed 豁免：OSS multipart 残留清理属轻量 GC 任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

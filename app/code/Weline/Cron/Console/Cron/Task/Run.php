@@ -16,6 +16,7 @@ namespace Weline\Cron\Console\Cron\Task;
 use Cron\CronExpression;
 use Weline\Framework\Cron\CronTaskInterface;
 use Weline\Cron\CronTaskPreflightInterface;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Cron\Helper\CronStatus;
 use Weline\Cron\Helper\Process;
 use Weline\Cron\Model\CronTask;
@@ -277,7 +278,19 @@ class Run implements CommandInterface
                 $tasks,
                 static function ($taskModel) use ($cronHostLoadGate): bool {
                     $executeName = (string)$taskModel->getData($taskModel::schema_fields_EXECUTE_NAME);
-                    return $cronHostLoadGate->isExempt($executeName);
+                    if ($cronHostLoadGate->isExempt($executeName)) {
+                        return true;
+                    }
+                    // 类自声明豁免：GC/清理类任务实现 CronTaskHostLoadExemptInterface
+                    // 并返回 true 即放行，不再依赖 execute_name 名单登记
+                    // （2026-12-17 实证：cache_cleanup 不在名单，连续多日 02:00 被 shed）。
+                    $class = (string)$taskModel->getData($taskModel::schema_fields_CLASS);
+                    if ($class === '' || !\is_subclass_of($class, CronTaskHostLoadExemptInterface::class)) {
+                        return false;
+                    }
+                    $instance = ObjectManager::getInstance($class);
+                    return $instance instanceof CronTaskHostLoadExemptInterface
+                        && $instance->isHostLoadExempt();
                 },
             ));
             if ($tasks === []) {

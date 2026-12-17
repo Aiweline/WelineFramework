@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Weline\CacheManager\Cron;
 
 use Weline\Framework\Cron\CronTaskInterface;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Cache\Console\Cache\Flush;
 
@@ -19,7 +20,7 @@ use Weline\Framework\Cache\Console\Cache\Flush;
  * 缓存清理定时任务
  * 自动清理过期的缓存文件，防止缓存目录过大
  */
-class CacheCleanup implements CronTaskInterface
+class CacheCleanup implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     /**
      * 任务名称
@@ -66,6 +67,14 @@ class CacheCleanup implements CronTaskInterface
             w_log_error(__("缓存清理任务执行失败: %{1}", $e->getMessage()));
             return __("缓存清理失败: %{1}", $e->getMessage());
         }
+    }
+
+    /**
+     * 主机高负载 shed 豁免：过期缓存清理属 GC 类轻量任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 
     /**

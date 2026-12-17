@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Framework\Cron;
 
 use Weline\Framework\System\Process\Processer;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 
 /**
  * 进程管理器 GC 定时任务
@@ -14,7 +15,7 @@ use Weline\Framework\System\Process\Processer;
  *
  * @package Weline\Framework\Cron
  */
-class ProcessGc implements CronTaskInterface
+class ProcessGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     /** 日志保留天数 */
     private const LOG_RETENTION_DAYS = 7;
@@ -56,5 +57,13 @@ class ProcessGc implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 5;
+    }
+
+    /**
+     * 主机高负载 shed 豁免：进程管理器 GC 属轻量清理任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

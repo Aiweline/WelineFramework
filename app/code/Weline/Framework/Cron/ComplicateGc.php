@@ -13,6 +13,7 @@ namespace Weline\Framework\Cron;
 
 use Weline\Framework\Cache\Console\Cache\ComplicateGc as ComplicateGcCommand;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 
 /**
  * 模板编译产物（generated/complicate）磁盘回收定时任务。
@@ -21,7 +22,7 @@ use Weline\Framework\Manager\ObjectManager;
  * 之前该命令只能手动执行，产物树只增不减（实测 prod 1.5G）。
  * 每 6 小时执行：保留 6 小时窗口 + 按内容硬链接去重 + 清理孤儿 opcache 字节码。
  */
-class ComplicateGc implements CronTaskInterface
+class ComplicateGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function name(): string
     {
@@ -55,5 +56,13 @@ class ComplicateGc implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 10;
+    }
+
+    /**
+     * 主机高负载 shed 豁免：模板编译产物 GC 属轻量清理任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

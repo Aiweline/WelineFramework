@@ -6,6 +6,7 @@ namespace Weline\Framework\Cron;
 
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Service\Log\LogDirectoryGcService;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 
 /**
  * 应用日志目录 GC 定时任务
@@ -13,7 +14,7 @@ use Weline\Framework\Service\Log\LogDirectoryGcService;
  * 每 30 分钟对 var/log 与 var/cron.log 执行超限 copytruncate，并 prune 轮转归档。
  * 与 process_gc（进程生命周期日志）职责分离。
  */
-class LogGc implements CronTaskInterface
+class LogGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function name(): string
     {
@@ -56,5 +57,13 @@ class LogGc implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 5;
+    }
+
+    /**
+     * 主机高负载 shed 豁免：日志目录 GC 属轻量清理任务，必须跑。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }
