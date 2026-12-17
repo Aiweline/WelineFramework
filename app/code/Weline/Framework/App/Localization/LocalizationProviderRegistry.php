@@ -239,6 +239,7 @@ final class LocalizationProviderRegistry implements ProcessSharedInterface
      */
     private function memoGet(string $key): ?array
     {
+        $key = $this->scopedMemoKey($key);
         $token = $this->currentMemoToken();
         if ($token === '') {
             $this->memo = [];
@@ -257,6 +258,7 @@ final class LocalizationProviderRegistry implements ProcessSharedInterface
     /** @param array<int, string> $value @return list<string> */
     private function memoSet(string $key, array $value): array
     {
+        $key = $this->scopedMemoKey($key);
         $token = $this->currentMemoToken();
         if ($token === '') {
             return $value;
@@ -267,6 +269,26 @@ final class LocalizationProviderRegistry implements ProcessSharedInterface
         }
 
         return $this->memo[$key] = $value;
+    }
+
+    /**
+     * Provider answers (notably the Website provider) depend on the active website
+     * scope. A process-wide memo let a website-0 warmup (CNY-only) poison website 1
+     * and reject /USD/ routes as unknown. Partition the memo with State's own
+     * localization scope key so every website keeps its own catalogue answer.
+     */
+    private function scopedMemoKey(string $key): string
+    {
+        return $this->memoScopeKey() . "\0" . $key;
+    }
+
+    private function memoScopeKey(): string
+    {
+        try {
+            return \Weline\Framework\App\State::localizationScopeKey();
+        } catch (\Throwable) {
+            return 'none';
+        }
     }
 
     private function currentMemoToken(): string

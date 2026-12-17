@@ -8,6 +8,9 @@ use PHPUnit\Framework\TestCase;
 use Weline\Framework\App\Localization\LocalizationProviderInterface;
 use Weline\Framework\App\Localization\LocalizationProviderRegistry;
 use Weline\Framework\Compilation\ServiceProviderRegistry;
+use Weline\Framework\Context;
+use Weline\Framework\Runtime\RequestContext;
+use Weline\Framework\Runtime\ScopeIdentity;
 
 \defined('BP') || \define('BP', \dirname(__DIR__, 7) . \DIRECTORY_SEPARATOR);
 \defined('DS') || \define('DS', \DIRECTORY_SEPARATOR);
@@ -70,6 +73,40 @@ final class LocalizationProviderRegistryTest extends TestCase
         self::assertNull($registry->preferredDefaultLanguageWithMinPriority(300));
     }
 
+    public function testProcessMemoIsIsolatedPerWebsiteScope(): void
+    {
+        $registry = $this->registry([
+            'localization_provider.scoped' => ScopedWebsiteLocalizationProvider::class,
+        ]);
+
+        $context0 = new Context();
+        $context0->set(
+            'runtime.request_context.scope_identity',
+            ScopeIdentity::website(0, 'default'),
+        );
+        Context::enter($context0);
+        try {
+            self::assertSame(['CNY'], $registry->preferredCurrencyCodes());
+            self::assertSame(['zh_Hans_CN'], $registry->preferredLanguageCodes());
+        } finally {
+            Context::leave();
+        }
+
+        $context1 = new Context();
+        $context1->set(
+            'runtime.request_context.scope_identity',
+            ScopeIdentity::website(1, 'mro-demo'),
+        );
+        Context::enter($context1);
+        try {
+            // A prior website-0 warmup/compute must not poison website 1's catalogue memo.
+            self::assertSame(['CNY', 'USD'], $registry->preferredCurrencyCodes());
+            self::assertSame(['zh_Hans_CN', 'en_US'], $registry->preferredLanguageCodes());
+        } finally {
+            Context::leave();
+        }
+    }
+
     /** @param array<string, class-string> $provides */
     private function registry(array $provides): LocalizationProviderRegistry
     {
@@ -106,6 +143,28 @@ final class GlobalLocalizationProvider implements LocalizationProviderInterface
     public function supportsLanguage(string $code): ?bool { return $code === 'en_US'; }
     public function supportsCurrency(string $code): ?bool { return $code === 'USD'; }
     public function installedLanguageCodes(): ?array { return ['en_US', 'fr_FR']; }
+}
+
+final class ScopedWebsiteLocalizationProvider implements LocalizationProviderInterface
+{
+    public function priority(): int { return 100; }
+    public function languageCodes(): array
+    {
+        return ((RequestContext::scopeIdentity()?->websiteId) === 0)
+            ? ['zh_Hans_CN']
+            : ['zh_Hans_CN', 'en_US'];
+    }
+    public function currencyCodes(): array
+    {
+        return ((RequestContext::scopeIdentity()?->websiteId) === 0)
+            ? ['CNY']
+            : ['CNY', 'USD'];
+    }
+    public function defaultLanguage(): ?string { return 'zh_Hans_CN'; }
+    public function defaultCurrency(): ?string { return 'CNY'; }
+    public function supportsLanguage(string $code): ?bool { return null; }
+    public function supportsCurrency(string $code): ?bool { return null; }
+    public function installedLanguageCodes(): ?array { return null; }
 }
 
 final class BackendTierLocalizationProvider implements LocalizationProviderInterface

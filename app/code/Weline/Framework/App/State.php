@@ -1120,6 +1120,16 @@ class State extends DataObject
     }
 
     /**
+     * 进程级本地化缓存作用域键（与 State 允许表同口径）。
+     * LocalizationProviderRegistry 的目录 memo 必须按此隔离，否则站点 A 的
+     * 语言/货币答案（如仅 CNY）会污染同进程中站点 B 的白名单。
+     */
+    public static function localizationScopeKey(): string
+    {
+        return self::currentWebsiteScopeKey();
+    }
+
+    /**
      * 进程级网站 scope：请求事实只认 Context 里冻结的 ScopeIdentity（请求初始化时写入），
      * 无请求身份（CLI / 单测）时才回落到 env 推导。State 只读，不持有自己的身份缓存。
      */

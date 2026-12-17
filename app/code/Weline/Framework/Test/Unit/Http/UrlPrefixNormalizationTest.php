@@ -118,7 +118,8 @@ final class UrlPrefixNormalizationTest extends TestCase
             WelineEnv::set('website.language', 'zh_Hans_CN', 'locale prefix contract');
             WelineEnv::set('user.lang', 'bg_BG', 'locale prefix contract');
             WelineEnv::set('user.currency', 'CNY', 'locale prefix contract');
-            Env::getInstance()->applyRuntimeConfig(['seo' => false, 'currency' => 'CNY', 'locale' => 'zh_Hans_CN']);
+            // dev_auto_pierce 是本机 env 开关：测试必须与环境无关，显式钉死关闭。
+            Env::getInstance()->applyRuntimeConfig(['seo' => false, 'currency' => 'CNY', 'locale' => 'zh_Hans_CN', 'wls' => ['fpc' => ['dev_auto_pierce_enabled' => false]]]);
 
             $request = $this->createMock(Request::class);
             $request->method('getBaseHost')->willReturn('https://fixture.test');
@@ -150,6 +151,44 @@ final class UrlPrefixNormalizationTest extends TestCase
             }
             $runtimeProp->setValue($this->configStore(), $runtimeBackup);
             (new ReflectionClass(Env::class))->getMethod('rebuildEffectiveConfig')->invoke(Env::getInstance());
+        }
+    }
+
+    public function testPrefixMemoIsIsolatedAcrossInterleavedRequestFibers(): void
+    {
+        $previousContext = Context::getCurrent();
+        $prefixes = [];
+
+        $makeFiber = static function (string $tag, string $currency, string $language) use (&$prefixes): \Fiber {
+            return new \Fiber(static function () use ($tag, $currency, $language, &$prefixes): void {
+                Context::enter(new Context());
+                WelineEnv::set('website.currency', 'CNY', 'fiber memo test');
+                WelineEnv::set('website.language', 'zh_Hans_CN', 'fiber memo test');
+                WelineEnv::set('user.currency', $currency, 'fiber memo test');
+                WelineEnv::set('user.lang', $language, 'fiber memo test');
+                // Let the other request Fiber write its own localization facts first.
+                \Fiber::suspend();
+                $prefixes[$tag] = Url::getPrefix();
+            });
+        };
+
+        try {
+            $first = $makeFiber('first', 'USD', 'en_US');
+            $second = $makeFiber('second', 'CNY', 'zh_Hans_CN');
+
+            $first->start();
+            $second->start();
+            // Second Fiber wrote WelineEnv last; first must still render its own prefix.
+            $first->resume();
+            $second->resume();
+
+            self::assertSame('/USD/en_US', $prefixes['first'] ?? null);
+            self::assertSame('', $prefixes['second'] ?? null);
+        } finally {
+            Context::leave();
+            if ($previousContext !== null) {
+                Context::enter($previousContext);
+            }
         }
     }
 

@@ -92,15 +92,16 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
     private static string $parserSitesVersion = '';
     private static float $parserSitesVersionCheckedAt = 0.0;
     /**
-     * 请求级本地化前缀 memo：失效键 = State::localizationGeneration()。
-     * 同一代次内输入被视为不变（所有写入入口都会 bump 代次），代次变化即整袋失效。
+     * 本地化前缀 memo：键 = 站点 scope + 当前请求语/币 + 站点默认语/币。
+     * WLS 常驻 worker 内多个请求 Fiber 交错执行；State::localizationGeneration()
+     * 是进程级递增计数器，不能代表「当前 Fiber 的输入未变」——只按代次缓存输入
+     * 会让后写 WelineEnv 的 Fiber 污染同进程所有并发请求的 getUrl() 前缀
+     * （例如 hi_IN 页面生成 es_ES canonical/hreflang）。
      *
      * @var array<string, string>
      */
     private static array $localePrefixMemo = [];
     private static int $localePrefixMemoGeneration = -1;
-    /** @var array{currency: string, language: string, websiteCurrency: string, websiteLanguage: string} */
-    private static array $localePrefixMemoInputs = [];
     private const LOCALE_PREFIX_MEMO_MAX = 64;
     
     /**
@@ -976,25 +977,25 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
 
     static function getPrefix()
     {
-        // 请求级 memo：本地化代次是唯一失效键（WelineEnv 写入与 State 重置都会递增）。
-        // 同一代次内输入只读一次（P7：w_env 合并读取），代次变化后整袋重建。
+        // 并发 Fiber 各自拥有 Context 里的语/币事实；每次读取当前上下文（命中
+        // Context 缓存，开销 O(1)），再用完整输入作 memo 键，绝不复用其他 Fiber
+        // 上次写入 WelineEnv 时留下的静态快照。
         $generation = State::localizationGeneration();
         if ($generation !== self::$localePrefixMemoGeneration) {
             self::$localePrefixMemoGeneration = $generation;
-            self::$localePrefixMemoInputs = [
-                'currency' => WelineEnv::getCurrency(),
-                'language' => WelineEnv::getLang(),
-                'websiteCurrency' => (string)w_env('website.currency', ''),
-                'websiteLanguage' => (string)w_env('website.language', ''),
-            ];
             self::$localePrefixMemo = [];
         }
 
-        $currency = self::$localePrefixMemoInputs['currency'];
-        $language = self::$localePrefixMemoInputs['language'];
-        $websiteCurrency = self::$localePrefixMemoInputs['websiteCurrency'];
-        $websiteLanguage = self::$localePrefixMemoInputs['websiteLanguage'];
-        $memoKey = $currency . '|' . $language . '|' . $websiteCurrency . '|' . $websiteLanguage;
+        $scope = 'none';
+        try {
+            $scope = State::localizationScopeKey();
+        } catch (\Throwable) {
+        }
+        $currency = WelineEnv::getCurrency();
+        $language = WelineEnv::getLang();
+        $websiteCurrency = (string)w_env('website.currency', '');
+        $websiteLanguage = (string)w_env('website.language', '');
+        $memoKey = $scope . '|' . $currency . '|' . $language . '|' . $websiteCurrency . '|' . $websiteLanguage;
         if (\array_key_exists($memoKey, self::$localePrefixMemo)) {
             return self::$localePrefixMemo[$memoKey];
         }
