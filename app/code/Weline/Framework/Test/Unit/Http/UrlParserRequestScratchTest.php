@@ -159,4 +159,84 @@ final class UrlParserRequestScratchTest extends TestCase
         self::assertTrue($found, 'expected fiber parser state to remain addressable in WeakMap');
         $fiber->resume();
     }
+
+    public function testClearRequestScratchResetsCurrentnessFlag(): void
+    {
+        $state = $this->newParserState();
+        $state->isCurrentRequestParse = true;
+        $state->parserServer = ['WELINE_USER_LANG' => 'fr_FR'];
+
+        $state->clearRequestScratch(true);
+
+        self::assertNull($state->isCurrentRequestParse);
+        self::assertSame([], $state->parserServer);
+    }
+
+    public function testInCurrentRequestParseIsFalseOutsideParserWindow(): void
+    {
+        Runtime::setMode('wls');
+        $inCurrentRequestParse = new \ReflectionMethod(Url::class, 'inCurrentRequestParse');
+        $inCurrentRequestParse->setAccessible(true);
+
+        // main 线程、不在 parser 窗口内：null 一律 false（请求事实最终写入归
+        // syncParserServerToCurrentContext / App::synchronizeParsedLocalization）。
+        self::assertFalse($inCurrentRequestParse->invoke(null));
+
+        $insideFiber = null;
+        $fiber = new \Fiber(static function () use ($inCurrentRequestParse, &$insideFiber): void {
+            $insideFiber = $inCurrentRequestParse->invoke(null);
+        });
+        $fiber->start();
+        self::assertFalse($insideFiber, 'fiber 内但无 parser 窗口也必须视为非当前请求解析');
+    }
+
+    public function testInCurrentRequestParseReflectsFiberScopedFlag(): void
+    {
+        Runtime::setMode('wls');
+        $inCurrentRequestParse = new \ReflectionMethod(Url::class, 'inCurrentRequestParse');
+        $inCurrentRequestParse->setAccessible(true);
+        $parserState = new \ReflectionMethod(Url::class, 'parserState');
+        $parserState->setAccessible(true);
+
+        $observed = [];
+        $fiber = new \Fiber(static function () use ($inCurrentRequestParse, $parserState, &$observed): void {
+            $state = $parserState->invoke(null);
+            $state->isCurrentRequestParse = true;
+            $observed['flagged_true'] = $inCurrentRequestParse->invoke(null);
+            $state->isCurrentRequestParse = false;
+            $observed['flagged_false'] = $inCurrentRequestParse->invoke(null);
+        });
+        $fiber->start();
+
+        self::assertTrue($observed['flagged_true']);
+        self::assertFalse($observed['flagged_false']);
+        // fiber 态旗标不得泄漏到 main 态。
+        self::assertFalse($inCurrentRequestParse->invoke(null));
+    }
+
+    public function testScopedParserServerPrefersFiberStateOverLiveStaticsOutsideWindow(): void
+    {
+        Runtime::setMode('wls');
+        $scoped = new \ReflectionMethod(Url::class, 'scopedParserServer');
+        $scoped->setAccessible(true);
+        $parserState = new \ReflectionMethod(Url::class, 'parserState');
+        $parserState->setAccessible(true);
+
+        // live statics 模拟邻居 fiber 的工作副本（交错执行污染现场）。
+        Url::$parserServer = ['WELINE_USER_LANG' => 'ar_SA', 'WELINE_WEBSITE_ID' => '9'];
+
+        $fiberWebsite = null;
+        $fiber = new \Fiber(static function () use ($scoped, $parserState, &$fiberWebsite): void {
+            $state = $parserState->invoke(null);
+            $state->parserServer = ['WELINE_WEBSITE_ID' => '3'];
+            // 窗口外（fiberScratchWindowDepth=0）：必须读本 fiber 持久 state，
+            // 而不是 live statics 上邻居 fiber 的工作副本。
+            $fiberWebsite = $scoped->invoke(null)['WELINE_WEBSITE_ID'] ?? null;
+        });
+        $fiber->start();
+
+        self::assertSame('3', $fiberWebsite);
+        // main 线程非 fiber：live statics 归本执行者所有，照读。
+        self::assertSame('9', $scoped->invoke(null)['WELINE_WEBSITE_ID'] ?? null);
+    }
 }

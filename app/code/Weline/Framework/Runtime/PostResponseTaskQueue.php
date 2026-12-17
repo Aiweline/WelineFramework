@@ -589,6 +589,16 @@ final class PostResponseTaskQueue
                 RequestResetException::append($failures, 'state_manager', $e);
             }
         }
+        // drain 在 worker 主循环（无 fiber）跑，restore(false) + 任务执行期的 URL 解析
+        // 全部落在 live statics 上；此处不清会让上一请求的语/币/站事实滞留到
+        // 下一请求重建之前——后置任务 parser 无 fiber 隔离，是主态唯一写入通道。
+        try {
+            if (\class_exists(\Weline\Framework\Http\Url::class, false)) {
+                \Weline\Framework\Http\Url::resetParserRequestCaches();
+            }
+        } catch (\Throwable $e) {
+            RequestResetException::append($failures, 'url_parser_scratch', $e);
+        }
         if ($previousContext !== null) {
             if (Context::getCurrent() !== $previousContext) {
                 try {

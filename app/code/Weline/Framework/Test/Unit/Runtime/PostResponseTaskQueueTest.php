@@ -83,4 +83,22 @@ final class PostResponseTaskQueueTest extends TestCase
         self::assertSame(1, PostResponseTaskQueue::drain(100.0, 10));
         self::assertTrue($processed);
     }
+
+    public function testDrainClearsParserRequestStaticsAfterTask(): void
+    {
+        // drain 在 worker 主循环（无 fiber）跑：任务内的 URL 解析落在 live statics
+        // 上，cleanup 必须清掉，否则上一请求的语/币滞留到下一请求重建之前
+        // （locale 篡位事故 R4 通路）。
+        PostResponseTaskQueue::enqueue('parser-polluter', static function (): void {
+            \Weline\Framework\Http\Url::$parserServer = [
+                'WELINE_USER_LANG' => 'ar_SA',
+                'WELINE_USER_CURRENCY' => 'USD',
+                'WELINE_WEBSITE_ID' => '7',
+            ];
+        });
+
+        PostResponseTaskQueue::drain(100.0, 10);
+
+        self::assertSame([], \Weline\Framework\Http\Url::$parserServer);
+    }
 }

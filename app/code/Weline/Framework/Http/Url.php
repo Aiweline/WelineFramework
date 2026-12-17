@@ -35,6 +35,14 @@ final class UrlParserRequestState
     public array $splitUrlCache = [];
     public array $parserSiteMatchs = [];
     public bool $parsingInProgress = false;
+    /**
+     * parser() 本次解析是否针对当前请求 URI（fiber 态，随窗口进出备份/恢复）。
+     * null = 不在 parser 窗口内（如 decode_url 独立调用）。非当前请求的解析
+     * （渲染期生成 hreflang/canonical/站内链接）严禁写 RequestContext/$_SERVER/
+     * WelineEnv 的请求事实——外文 URL 的 locale 只能进解析返回值，不得覆写
+     * 本 fiber 的 route.language，否则渲染中途 locale 突变（locale 篡位事故根因）。
+     */
+    public ?bool $isCurrentRequestParse = null;
     /** 当前请求 ID —— 用于检测 WLS 多请求复用 Fiber 时的状态泄漏 */
     public ?string $requestId = null;
 
@@ -43,6 +51,7 @@ final class UrlParserRequestState
         $this->parserServer = [];
         $this->decodeUrls = [];
         $this->parsingInProgress = false;
+        $this->isCurrentRequestParse = null;
         if (!$includingCaches) {
             return;
         }
@@ -271,7 +280,15 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
         if ($code === '') {
             return;
         }
+        // 解析器账本（scratch）始终记录被解析 URL 的语言事实——解析返回值需要它。
         self::$parserServer['WELINE_USER_LANG'] = $code;
+        // 请求事实（RequestContext / $_SERVER）只在解析当前请求 URI 时写：
+        // 渲染期为别的 locale 生成 hreflang/canonical/站内链接也会进 detectLanguage，
+        // 若外文 locale 覆写本 fiber 的 route.language，之后所有 getLang() 读点
+        // 与已钉住的 memo 分叉——生产 locale 篡位事故的写入侧根因。
+        if (!self::inCurrentRequestParse()) {
+            return;
+        }
         if (!\class_exists(\Weline\Framework\Runtime\Runtime::class)
             || !\Weline\Framework\Runtime\Runtime::isPersistent()
         ) {
@@ -282,6 +299,21 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
                 \Weline\Framework\Runtime\RequestContext::locale($code);
             } catch (\Throwable) {
             }
+        }
+    }
+
+    /**
+     * 当前是否处于「解析本请求 URI」的窗口内。不在 parser 窗口（null，如
+     * decode_url 独立调用）一律视为非当前请求：请求事实的最终写入归
+     * syncParserServerToCurrentContext / App::synchronizeParsedLocalization，
+     * 旁路写入只会制造分叉。
+     */
+    private static function inCurrentRequestParse(): bool
+    {
+        try {
+            return self::parserState()->isCurrentRequestParse === true;
+        } catch (\Throwable) {
+            return false;
         }
     }
 
@@ -306,6 +338,11 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
      */
     private static function lockVisitorFacingRequestUri(string $uri): void
     {
+        // 「访客面向 URI」只有当前请求才有意义：外文 URL 解析时锁它会污染
+        // ORIGIN/VISITOR 键并顺带写 locale 进请求上下文。
+        if (!self::inCurrentRequestParse()) {
+            return;
+        }
         $uri = \trim($uri);
         if ($uri === '') {
             return;
@@ -1595,10 +1632,31 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
      *
      * @return array{website_id:string,lookup_path:string,host:string,area:string}
      */
+    /**
+     * 按当前执行环境读取 parser 事实，三层口径：
+     * 窗口内（fiberScratchWindowDepth>0）—— live statics 就是本 fiber scratch 的工作副本；
+     * 窗口外但在 fiber 内 —— 必须读本 fiber 的持久 state，live statics 此时可能是
+     *   邻居 fiber 的工作副本（交错执行下是稳定污染源）；
+     * 非 fiber（FPM/CLI/main）—— live statics 本就归本执行者所有。
+     */
+    private static function scopedParserServer(): array
+    {
+        if (self::$fiberScratchWindowDepth > 0) {
+            return self::$parserServer;
+        }
+        try {
+            if (self::currentParserFiber() !== null) {
+                return self::parserState()->parserServer;
+            }
+        } catch (\Throwable) {
+        }
+        return self::$parserServer;
+    }
+
     private static function seoDecodeLookupIdentity(string $url, string $websiteId = ''): array
     {
         $currentServer = self::currentServer();
-        $parserServer = self::$parserServer;
+        $parserServer = self::scopedParserServer();
         $contextValue = static function (string $key, string $fallback = '') use ($currentServer, $parserServer): string {
             $value = (string)($parserServer[$key] ?? '');
             if ($value !== '') {
@@ -1762,8 +1820,19 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
         $perfMark = static function (string $name) use (&$perfMarks, $perfStart): void {
             $perfMarks[$name] = \round((\microtime(true) - $perfStart) * 1000, 2);
         };
+        // currentness 进 fiber 态而非进程 static：WLS fiber 交错下进程旗标会被
+        // 另一 fiber 的并发解析覆写。嵌套解析（窗口 depth>1）先存外层旗标，
+        // finally 里先恢复旗标再退窗——外层解析恢复自己的口径。
         $parserScratchBackup = self::enterFiberScratchWindow();
-        
+        $parserFlagState = self::parserState();
+        $prevIsCurrentRequestParse = $parserFlagState->isCurrentRequestParse;
+        $parserFlagState->isCurrentRequestParse = $isCurrentRequestParse;
+        // 非当前请求的解析对 scratch 是事务性的：其产物只属于返回值（与命中缓存），
+        // 退出时原样归还 parserServer。否则渲染期 hreflang/canonical/站内链接生成
+        // 会把外文 URL 的 WELINE_USER_LANG/WEBSITE_ID 等事实留在本 fiber scratch，
+        // 迟到的当前请求解析（或同 fiber 下一次解析）读到即整体篡位。
+        $foreignParserServerBackup = $isCurrentRequestParse ? null : self::$parserServer;
+
         // 防止重入：如果正在解析中，直接返回URL，避免无限循环
         try {
         if (self::$parsingInProgress) {
@@ -2168,13 +2237,13 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
                     self::$parserServer['REQUEST_URI'] = $url;
                     $matchResult['server'] = self::$parserServer;
                 }
-                $matchResult = self::rehydrateVisitorLocaleOnParseResult($matchResult, (string)$uri);
-                $matchResult = self::alignParseResultWithLiveParserServer(
-                    $matchResult,
-                    (string)$uri,
-                    (string)$url
-                );
                 if ($isCurrentRequestParse) {
+                    $matchResult = self::rehydrateVisitorLocaleOnParseResult($matchResult, (string)$uri);
+                    $matchResult = self::alignParseResultWithLiveParserServer(
+                        $matchResult,
+                        (string)$uri,
+                        (string)$url
+                    );
                     self::syncParserServerToCurrentContext();
                 }
                 if ($key) {
@@ -2186,16 +2255,17 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
         # 完全url匹配  比如只有语言，或者只有货币的情况
         if (isset(self::$parserCache[$parserCacheKey])) {
             $cached = self::$parserCache[$parserCacheKey];
-            if (\is_array($cached)) {
+            if (\is_array($cached) && $isCurrentRequestParse) {
+                // rehydrate/align 的语义是把「本请求的访客面向事实」补回命中缓存的
+                // 解析结果；非当前请求解析走这条链只会把本请求 URI/locale 涂改到
+                // 外文 URL 的返回值里（locale 篡位事故读取侧通路）。
                 $cached = self::rehydrateVisitorLocaleOnParseResult($cached, (string)$uri);
                 $cached = self::alignParseResultWithLiveParserServer(
                     $cached,
                     (string)$uri,
                     (string)($cached['url'] ?? $url)
                 );
-                if ($isCurrentRequestParse) {
-                    self::syncParserServerToCurrentContext();
-                }
+                self::syncParserServerToCurrentContext();
             }
             if ($key) {
                 return \is_array($cached) ? ($cached[$key] ?? '') : '';
@@ -2554,6 +2624,10 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
 
         return $data;
         } finally {
+            if ($foreignParserServerBackup !== null) {
+                self::$parserServer = $foreignParserServerBackup;
+            }
+            $parserFlagState->isCurrentRequestParse = $prevIsCurrentRequestParse;
             self::leaveFiberScratchWindow($parserScratchBackup);
         }
     }
@@ -2864,7 +2938,8 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
 
     public static function decode_url(string $url): string
     {
-        $websiteId = (string)(self::currentServer()['WELINE_WEBSITE_ID'] ?? self::$parserServer['WELINE_WEBSITE_ID'] ?? '');
+        $scopedParserServer = self::scopedParserServer();
+        $websiteId = (string)(self::currentServer()['WELINE_WEBSITE_ID'] ?? $scopedParserServer['WELINE_WEBSITE_ID'] ?? '');
         // Request + process L1 share lookup-path identity (not raw URL / lang).
         $decodeCacheKey = self::buildUrlProcessDecodeCacheKey($url, $websiteId);
         if (isset(self::$decode_urls[$decodeCacheKey])) {
@@ -3903,6 +3978,12 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
 
     private static function updateCurrentServerVar(string $key, mixed $value): void
     {
+        // 请求事实的旁路写入只属当前请求：渲染期为别的 locale/站点生成链接时，
+        // 解析结果里也有自己的 website/lang 事实，但它们只能活在解析返回值中，
+        // 写进 WelineEnv/Context 会让后续读点集体叛变。
+        if (!self::inCurrentRequestParse()) {
+            return;
+        }
         \Weline\Framework\Env\WelineEnv::setServer($key, $value, 'Url::parser current request sync');
 
         $context = Context::getCurrent();
@@ -3953,6 +4034,12 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
         // Never fall back to the previous request's route.language / route.currency.
         // Unprefixed paths get Website default from App::synchronizeParsedLocalization;
         // empty here must stay empty (or website default) until that write runs.
+        // 语/币落进上下文时必须走失效通道：getLang()/getLangLocal()/getCurrency()
+        // 的上下文 memo 挂在 State::resetLangLocalCache() 信号上，裸写会让渲染中途
+        // 重密封后 memo 与 route.language 分叉（locale 篡位事故读侧根因之一）。
+        $prevLanguage = (string)$context->get('route.language', '');
+        $prevCurrency = (string)$context->get('route.currency', '');
+        $localizationChanged = false;
         $syncedLanguage = \trim((string)(self::$parserServer['WELINE_USER_LANG'] ?? ''));
         if ($syncedLanguage === '') {
             try {
@@ -3963,6 +4050,9 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
         }
         if ($syncedLanguage !== '') {
             $context->set('route.language', $syncedLanguage);
+            if ($prevLanguage !== '' && $prevLanguage !== $syncedLanguage) {
+                $localizationChanged = true;
+            }
         }
         $syncedCurrency = \trim((string)(self::$parserServer['WELINE_USER_CURRENCY'] ?? ''));
         if ($syncedCurrency === '') {
@@ -3974,6 +4064,15 @@ class Url extends UrlProcessParserBags implements UrlInterface, \Weline\Framewor
         }
         if ($syncedCurrency !== '') {
             $context->set('route.currency', $syncedCurrency);
+            if ($prevCurrency !== '' && $prevCurrency !== $syncedCurrency) {
+                $localizationChanged = true;
+            }
+        }
+        if ($localizationChanged) {
+            try {
+                \Weline\Framework\App\State::resetLangLocalCache();
+            } catch (\Throwable) {
+            }
         }
 
         if (\class_exists(\Weline\Framework\Env\WelineEnv::class, false)) {

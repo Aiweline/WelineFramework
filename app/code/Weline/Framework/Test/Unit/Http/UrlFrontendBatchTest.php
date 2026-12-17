@@ -55,7 +55,8 @@ final class UrlFrontendBatchTest extends TestCase
         // prefix rules compare it against the website defaults above.
         WelineEnv::setLang('en_US');
         WelineEnv::setCurrency('CNY');
-        Env::getInstance()->applyRuntimeConfig(['seo' => true, 'currency' => 'CNY', 'locale' => 'zh_Hans_CN']);
+        // dev_auto_pierce 是本机 env 开关：测试必须与环境无关，显式钉死关闭。
+        Env::getInstance()->applyRuntimeConfig(['seo' => true, 'currency' => 'CNY', 'locale' => 'zh_Hans_CN', 'wls' => ['fpc' => ['dev_auto_pierce_enabled' => false]]]);
         RequestContext::setId('url-frontend-batch-fixture');
         StorefrontCacheKeyContext::install(new StorefrontCacheKeyContext(
             ScopeIdentity::channel(7, 'fixture', 'store', 'channel', ScopeIdentity::MODE_NORMAL),

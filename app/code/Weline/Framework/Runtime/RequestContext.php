@@ -1775,8 +1775,17 @@ class RequestContext
         $context->set('route.store_mode', $storeMode);
         $context->set('route.channel_id', $channelId);
         $context->set('route.channel_code', $channelCode);
+        // 语/币被重密封时必须走失效通道：同 Fiber 内 WelineEnv::getLang()/getLangLocal()
+        // 的上下文 memo 挂在 State::resetLangLocalCache() 信号上。此处若裸写，渲染中途
+        // 重同步（如 WLS 解析完成后 applyParsedUrl）会让先钉住的 memo 与 route.language
+        // 分叉，Url::getPrefix() 等读点相互矛盾——生产事故实证（locale 篡位）。
+        $prevLang = (string)$context->get('route.language', '');
+        $prevCurrency = (string)$context->get('route.currency', '');
         $context->set('route.language', $userLang);
         $context->set('route.currency', $userCurrency);
+        if (($prevLang !== '' && $prevLang !== $userLang) || ($prevCurrency !== '' && $prevCurrency !== $userCurrency)) {
+            \Weline\Framework\App\State::resetLangLocalCache();
+        }
         $context->set('route.is_backend', $isBackend);
         $context->set('route.is_static', $isStatic);
         $context->set('route.is_media', $isMedia);

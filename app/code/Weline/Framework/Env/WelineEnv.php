@@ -994,6 +994,11 @@ class WelineEnv
             'REQUEST_SCHEME' => $context->set('input.scheme', (string)$value),
             'HTTP_HOST', 'SERVER_NAME' => $context->set('input.host', (string)$value),
             'REMOTE_ADDR' => $context->set('input.ip', (string)$value),
+            // WELINE_USER_LANG/CURRENCY 是 route.language/currency 的 server 镜像：
+            // 只写镜像不同步路由事实会让 getLang() 的 memo 与 server 层分叉。
+            // 变化即失效（resetLangLocalCache），与 setWelineUserLang 同口径。
+            'WELINE_USER_LANG' => self::syncRouteLocalizationFromServer($context, 'route.language', (string)$value),
+            'WELINE_USER_CURRENCY' => self::syncRouteLocalizationFromServer($context, 'route.currency', (string)$value),
             default => null,
         };
 
@@ -1002,6 +1007,29 @@ class WelineEnv
             $headerKey = \str_starts_with($key, 'HTTP_') ? \substr($key, 5) : $key;
             $headers[\str_replace('_', '-', $headerKey)] = $value;
             $context->set('input.headers', $headers);
+        }
+    }
+
+    /**
+     * server 镜像写入带动 route 事实同步；值变化时走 State 失效信号，
+     * 否则同请求内先钉住的 getLang()/getLangLocal() memo 永不重算。
+     */
+    private static function syncRouteLocalizationFromServer(Context $context, string $routeKey, string $value): void
+    {
+        $value = \trim($value);
+        if ($value === '') {
+            return;
+        }
+        $prev = (string)$context->get($routeKey, '');
+        if ($prev === $value) {
+            return;
+        }
+        $context->set($routeKey, $value);
+        if ($prev !== '') {
+            try {
+                \Weline\Framework\App\State::resetLangLocalCache();
+            } catch (\Throwable) {
+            }
         }
     }
 
