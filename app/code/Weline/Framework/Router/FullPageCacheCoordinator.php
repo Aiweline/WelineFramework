@@ -4778,11 +4778,26 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         ?string $cacheKey = null,
     ): array {
         $plain = $this->resolvePlaintextBody($cached) ?? '';
+        // 缓存 HIT 组装必须走与活渲染同一道全局区注入：HIT 分支用 Response::fromContent
+        // 绕过 setBody 的注入钩，socket 层又对压缩响应跳过注入——烘焙期缺席全局区的页面
+        // （实测 daocharms 2026-12-17：pixel bootstrap/GA4 在全部 html-disk 命中页缺失）
+        // 会永远以裸 HTML 送达访客。injector::ensure 幂等（注释标记守卫），已注入页零成本直通。
+        $served = $this->injectGlobalRegionsIntoHitPlaintext($plain);
+        $injectedDiffers = $served !== $plain;
+        $plain = $served;
         $encoding = $this->resolveHitContentEncoding($acceptEncoding, $cached);
         if ($encoding === ContentEncodingNegotiator::ENCODING_BROTLI) {
-            $body = $this->resolveCachedBrotliBody($cached);
-            if ($body !== null) {
-                return [$body, ContentEncodingNegotiator::ENCODING_BROTLI];
+            if (!$injectedDiffers) {
+                $body = $this->resolveCachedBrotliBody($cached);
+                if ($body !== null) {
+                    return [$body, ContentEncodingNegotiator::ENCODING_BROTLI];
+                }
+            } else {
+                // 注入改变了内容：缓存压缩字节已失真，从注入后 plaintext 现场重压缩。
+                $body = ContentEncodingNegotiator::encode($plain, ContentEncodingNegotiator::ENCODING_BROTLI);
+                if ($body !== null) {
+                    return [$body, ContentEncodingNegotiator::ENCODING_BROTLI];
+                }
             }
         }
         if ($encoding === ContentEncodingNegotiator::ENCODING_GZIP
@@ -4790,7 +4805,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             if (!ContentEncodingNegotiator::accepts($acceptEncoding, ContentEncodingNegotiator::ENCODING_GZIP)) {
                 return [$plain, null];
             }
-            $stored = $this->resolveCachedGzipBody($cached);
+            $stored = $injectedDiffers ? null : $this->resolveCachedGzipBody($cached);
             if ($stored !== null) {
                 if ($cacheKey !== null) {
                     $this->recordGzipDemand($cacheKey);
@@ -4799,7 +4814,9 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                 return [$stored, ContentEncodingNegotiator::ENCODING_GZIP];
             }
 
-            $gzipBody = $this->transcodeToGzipBody($cached, $plain);
+            $gzipBody = $injectedDiffers
+                ? ContentEncodingNegotiator::encode($plain, ContentEncodingNegotiator::ENCODING_GZIP)
+                : $this->transcodeToGzipBody($cached, $plain);
             if ($gzipBody !== null) {
                 if ($cacheKey !== null) {
                     $count = $this->recordGzipDemand($cacheKey);
@@ -4813,6 +4830,31 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
 
         return [$plain, null];
+    }
+
+    /**
+     * 缓存命中 plaintext 的全局区注入收口：与活渲染（Response::setBody /
+     * FiberOutputBuffer::endCapture）同一条契约，保证 HIT 与 MISS 送达访客的字节一致。
+     * 注入器不可用时原样放行——缓存命中服务不得因注入器故障而中断（与 setBody 钩同一容错语义）。
+     */
+    private function injectGlobalRegionsIntoHitPlaintext(string $plain): string
+    {
+        if ($plain === '') {
+            return $plain;
+        }
+        try {
+            // 必须先清请求内 region memo：GlobalRegion::render 一次命中后永久标记
+            // 已渲染（含「渲染结果为空」），同一常驻 worker 里此前的 MISS/预热会把
+            // memo 污染，HIT 注入若不 reset 拿到的永远是空 region——实测 daocharms
+            // 2026-12-17 注入执行但产出为零。此契约与 WlsRuntime::withGlobalRegions 一致。
+            \Weline\Theme\Region\GlobalRegion::reset();
+            /** @var \Weline\Framework\Runtime\GlobalRegionInjectorInterface $injector */
+            $injector = ObjectManager::getInstance(\Weline\Framework\Runtime\GlobalRegionInjectorInterface::class);
+
+            return $injector->ensure($plain, 'frontend');
+        } catch (\Throwable) {
+            return $plain;
+        }
     }
 
     /**

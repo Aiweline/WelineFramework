@@ -569,6 +569,258 @@ final class FullPageCacheCoordinatorTest extends TestCase
         self::assertTrue($coordinator->shouldBypassCachedResponseForClientCacheControl());
     }
 
+    public function testCachedHitInjectsGlobalRegionsIntoPlaintextBody(): void
+    {
+        // Production defect (daocharms 2026-12-17): html-disk/FPC HIT bodies bypass
+        // Response::setBody and the socket injector skips compressed responses, so a
+        // baked page that missed compile-time region inlining serves visitors without
+        // the pixel bootstrap (GA4 never fires on cached pages). The HIT assembly must
+        // run the same idempotent injector the live-render path runs.
+        $injector = new class implements \Weline\Framework\Runtime\GlobalRegionInjectorInterface {
+            public function ensure(string $html, string $area = 'frontend'): string
+            {
+                return str_replace('</head>', '<!--data-weline-global-region:head--><script data-weline-pixel-bootstrap="1"></script></head>', $html);
+            }
+
+            public function render(string $region): string
+            {
+                return '';
+            }
+
+            public function resetRegions(): void
+            {
+            }
+        };
+        \Weline\Framework\Manager\ObjectManager::setInstance(
+            \Weline\Framework\Runtime\GlobalRegionInjectorInterface::class,
+            $injector
+        );
+
+        $pool = new InMemoryCachePool();
+        $coordinator = $this->coordinator($pool);
+        $rawHtml = '<html><head><title>t</title></head><body>cached</body></html>';
+
+        // Plain-identity HIT assembly: resolveEncodedHitBody is the single chokepoint
+        // every cached-hit branch (html-disk / shared / process) passes through.
+        $encodingMethod = new \ReflectionMethod($coordinator, 'resolveEncodedHitBody');
+        $encodingMethod->setAccessible(true);
+        [$body, $encoding] = $encodingMethod->invoke(
+            $coordinator,
+            [
+                KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
+                KeyBuilder::UNIFIED_CACHE_FPC_KEY => $rawHtml,
+            ],
+            '',
+            null
+        );
+
+        self::assertNull($encoding, 'no Accept-Encoding must stay identity');
+        self::assertStringContainsString(
+            'data-weline-pixel-bootstrap',
+            $body,
+            'HIT plaintext body must carry the injected global region markup'
+        );
+        self::assertNotSame($rawHtml, $body, 'body must not be the raw cache entry');
+    }
+
+    public function testCachedHitCompressionRoundTripsInjectedRegions(): void
+    {
+        $injector = new class implements \Weline\Framework\Runtime\GlobalRegionInjectorInterface {
+            public function ensure(string $html, string $area = 'frontend'): string
+            {
+                return str_replace('</head>', '<!--data-weline-global-region:head--><script data-weline-pixel-bootstrap="1"></script></head>', $html);
+            }
+
+            public function render(string $region): string
+            {
+                return '';
+            }
+
+            public function resetRegions(): void
+            {
+            }
+        };
+        \Weline\Framework\Manager\ObjectManager::setInstance(
+            \Weline\Framework\Runtime\GlobalRegionInjectorInterface::class,
+            $injector
+        );
+
+        $pool = new InMemoryCachePool();
+        $coordinator = $this->coordinator($pool);
+        $rawHtml = '<html><head><title>t</title></head><body>cached</body></html>';
+        $pool->set(
+            $this->buildCurrentUnifiedFpcCacheKey($coordinator, 'GET'),
+            [
+                KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
+                KeyBuilder::UNIFIED_CACHE_FPC_KEY => $rawHtml,
+                KeyBuilder::UNIFIED_CACHE_HEADERS_KEY => ['Content-Type: text/html; charset=utf-8'],
+            ]
+        );
+
+        // Client that only accepts gzip must receive a compressed body that
+        // decodes back to the INJECTED plaintext, never the raw cache entry.
+        $encodingMethod = new \ReflectionMethod($coordinator, 'resolveEncodedHitBody');
+        $encodingMethod->setAccessible(true);
+        [$body, $encoding] = $encodingMethod->invoke(
+            $coordinator,
+            [
+                KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
+                KeyBuilder::UNIFIED_CACHE_FPC_KEY => $rawHtml,
+            ],
+            'gzip',
+            'unit-test-key'
+        );
+
+        if ($encoding === 'gzip') {
+            $decoded = \Weline\Framework\Http\ContentEncodingNegotiator::decode(
+                $body,
+                \Weline\Framework\Http\ContentEncodingNegotiator::ENCODING_GZIP
+            );
+            self::assertIsString($decoded);
+            self::assertStringContainsString(
+                'data-weline-pixel-bootstrap',
+                $decoded,
+                'gzip hit body must decode to injected plaintext, not the raw cache entry'
+            );
+        } else {
+            self::assertStringContainsString('data-weline-pixel-bootstrap', $body);
+        }
+    }
+
+    public function testCachedHitDoesNotDoubleInjectRegionsWhenMarkupAlreadyPresent(): void
+    {
+        $calls = 0;
+        $injector = new class($calls) implements \Weline\Framework\Runtime\GlobalRegionInjectorInterface {
+            public function __construct(private int &$calls)
+            {
+            }
+
+            public function ensure(string $html, string $area = 'frontend'): string
+            {
+                $this->calls++;
+                if (str_contains($html, '<!--data-weline-global-region:')) {
+                    return $html;
+                }
+
+                return str_replace('</head>', '<!--data-weline-global-region:head--><script data-weline-pixel-bootstrap="1"></script></head>', $html);
+            }
+
+            public function render(string $region): string
+            {
+                return '';
+            }
+
+            public function resetRegions(): void
+            {
+            }
+        };
+        \Weline\Framework\Manager\ObjectManager::setInstance(
+            \Weline\Framework\Runtime\GlobalRegionInjectorInterface::class,
+            $injector
+        );
+
+        $alreadyInjected = '<html><head><title>t</title><!--data-weline-global-region:head--><script data-weline-pixel-bootstrap="1"></script></head><body>cached</body></html>';
+        $encodingMethod = null;
+        $pool = new InMemoryCachePool();
+        $coordinator = $this->coordinator($pool);
+        $encodingMethod = new \ReflectionMethod($coordinator, 'resolveEncodedHitBody');
+        $encodingMethod->setAccessible(true);
+        [$body] = $encodingMethod->invoke(
+            $coordinator,
+            [
+                KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
+                KeyBuilder::UNIFIED_CACHE_FPC_KEY => $alreadyInjected,
+            ],
+            '',
+            null
+        );
+
+        self::assertSame(
+            1,
+            substr_count($body, 'data-weline-pixel-bootstrap'),
+            'already-injected hit body must not gain a second region copy'
+        );
+    }
+
+    public function testCachedHitInjectionSurvivesPollutedGlobalRegionMemo(): void
+    {
+        // Production defect root cause (daocharms 2026-12-17): GlobalRegion::render()
+        // memoizes per region permanently inside the persistent worker. Once any earlier
+        // MISS render (or warmup) touches a region, the memo is polluted; hit-time
+        // injection without a reset then receives empty regions forever — the wire HIT
+        // body lost the pixel bootstrap even though the injector itself was healthy.
+        $injector = new class implements \Weline\Framework\Runtime\GlobalRegionInjectorInterface {
+            public function ensure(string $html, string $area = 'frontend'): string
+            {
+                // Mimic the real injector contract: regions render through GlobalRegion,
+                // which the memo pollutes; a hit-time assembly that forgets the reset
+                // would inject nothing.
+                $headMarkup = \Weline\Theme\Region\GlobalRegion::render(\Weline\Theme\Region\GlobalRegionSourceRewriter::REGION_HEAD);
+                if ($headMarkup !== '') {
+                    $html = \str_replace('</head>', '<!--data-weline-global-region:head-->' . $headMarkup . '</head>', $html);
+                }
+
+                return $html;
+            }
+
+            public function render(string $region): string
+            {
+                return '';
+            }
+
+            public function resetRegions(): void
+            {
+            }
+        };
+        \Weline\Framework\Manager\ObjectManager::setInstance(
+            \Weline\Framework\Runtime\GlobalRegionInjectorInterface::class,
+            $injector
+        );
+
+        // Register a fragment provider that always yields a head contribution, then
+        // simulate the polluted memo state by pre-rendering it once (as a MISS would).
+        \Weline\Theme\Region\GlobalRegion::reset();
+        \Weline\Theme\Region\GlobalRegion::register(new class implements \Weline\Theme\Region\GlobalRegionProviderInterface {
+            public function region(): string
+            {
+                return \Weline\Theme\Region\GlobalRegionSourceRewriter::REGION_HEAD;
+            }
+
+            public function render(): string
+            {
+                return '<script data-weline-pixel-bootstrap="1"></script>';
+            }
+        });
+        try {
+            \Weline\Theme\Region\GlobalRegion::render(\Weline\Theme\Region\GlobalRegionSourceRewriter::REGION_HEAD);
+        } catch (\Throwable) {
+            self::markTestSkipped('GlobalRegion render requires runtime context');
+        }
+
+        $pool = new InMemoryCachePool();
+        $coordinator = $this->coordinator($pool);
+        $rawHtml = '<html><head><title>t</title></head><body>cached</body></html>';
+        $encodingMethod = new \ReflectionMethod($coordinator, 'resolveEncodedHitBody');
+        $encodingMethod->setAccessible(true);
+        [$body] = $encodingMethod->invoke(
+            $coordinator,
+            [
+                KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
+                KeyBuilder::UNIFIED_CACHE_FPC_KEY => $rawHtml,
+            ],
+            '',
+            null
+        );
+
+        self::assertStringContainsString(
+            'data-weline-pixel-bootstrap',
+            $body,
+            'hit assembly must reset the polluted GlobalRegion memo before injecting'
+        );
+
+        \Weline\Theme\Region\GlobalRegion::reset();
+    }
+
     public function testPreRouterSessionCheckUsesFullUriAuthorityAndFailsClosedForInvalidSid(): void
     {
         $coordinator = $this->coordinator(new InMemoryCachePool());
