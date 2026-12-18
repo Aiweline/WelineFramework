@@ -73,10 +73,11 @@ final class WidgetAssetHtmlPlacement
         $assets = $ordered;
         $layoutHead = [];
         $groups = ['head' => [], 'footer' => [], 'body' => []];
-        // Layout CSS → after theme/disk/overlay; source → near </head> (other CSS last).
+        // Layout CSS → after theme/disk/overlay and **blocking** (首帧即最终布局);
+        // source CSS → near </head> (other CSS last) and may defer.
         foreach ($assets as $asset) {
             if (($asset['kind'] ?? '') === 'layout' && ($asset['position'] ?? '') === 'head') {
-                $layoutHead[] = $this->deferStylesheetTag((string)$asset['tag']);
+                $layoutHead[] = (string)$asset['tag'];
                 continue;
             }
             $groups[$asset['position']][] = $this->deferStylesheetTag((string)$asset['tag']);
@@ -100,9 +101,9 @@ final class WidgetAssetHtmlPlacement
     }
 
     /**
-     * Widget/layout CSS is non-critical when layout-critical already reserves the
-     * header/hero geometry (default Theme does). Emit preload + onload instead of a
+     * Widget/source CSS is non-layout-critical: emit preload + onload instead of a
      * render-blocking stylesheet; keep a noscript fallback for JS-disabled clients.
+     * `kind=layout` assets never reach here (they stay blocking, first paint = final).
      */
     private function deferStylesheetTag(string $tag): string
     {

@@ -185,7 +185,7 @@ final class RebaseOverlayPackLinkTest extends TestCase
 
         self::assertStringContainsString('\\class_exists(ThemeHeadChromeCssPack::class)', $source);
         self::assertStringContainsString(
-            "\\method_exists(ThemeHeadChromeCssPack::class, 'tryPreloadLinkHtml')",
+            "\\method_exists(ThemeHeadChromeCssPack::class, 'tryLinkHtml')",
             $source,
         );
         self::assertStringContainsString(

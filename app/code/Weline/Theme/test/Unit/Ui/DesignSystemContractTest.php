@@ -169,16 +169,19 @@ final class DesignSystemContractTest extends TestCase
         self::assertStringContainsString('var(--weline-theme-active-text)', $backendCss);
     }
 
-    public function testCriticalCssHeadBlocksOnlyTokens(): void
+    public function testCriticalCssHeadFollowsLayoutFirstPolicy(): void
     {
         $pack = (string)file_get_contents(BP . 'app/code/Weline/Theme/Service/ThemeHeadChromeCssPack.php');
-        // 非阻塞能力必须存在，且策略收口在服务层：storefront/overlay 由 tryLinkHtml 内部
-        // 改走 preload，模板（默认主题 + 所有自定义主题）无需逐个修改。
+        // 布局优先（CSS关键路径契约）：tokens/storefront/overlay 一律阻塞，
+        // 策略收口在服务层；非布局批量仍保留 preload 能力。
         self::assertStringContainsString('function tryInlineCssHtml', $pack);
         self::assertStringContainsString('function tryPreloadLinkHtml', $pack);
         self::assertStringContainsString('rel="preload" as="style"', $pack);
-        self::assertStringContainsString('if ($pack === self::PACK_STOREFRONT || $pack === self::PACK_OVERLAY)', $pack);
-        self::assertStringContainsString('return $this->tryPreloadLinkHtml($area, $pack, $options);', $pack);
+        self::assertStringNotContainsString(
+            'return $this->tryPreloadLinkHtml($area, $pack, $options);',
+            $pack,
+            'Layout packs must not be downgraded to preload inside tryLinkHtml.'
+        );
 
         $backendHead = (string)file_get_contents(
             BP . 'app/code/Weline/Theme/view/theme/backend/partials/head/default.phtml'
@@ -192,11 +195,20 @@ final class DesignSystemContractTest extends TestCase
             BP . 'app/code/Weline/Theme/view/theme/frontend/partials/head/assets-prefix.phtml'
         );
         self::assertStringContainsString('tryLinkHtml', $frontendPrefix);
-        self::assertStringContainsString('tryPreloadLinkHtml', $frontendPrefix, 'Storefront base/overlay must not block LCP.');
+        self::assertStringNotContainsString('tryPreloadLinkHtml', $frontendPrefix, 'Storefront base/overlay must block (zero shift).');
         self::assertStringNotContainsString('renderInlineStyle', $frontendPrefix);
         // tokens 仍然是阻塞包（首屏变量必须同步到位）。
         self::assertMatchesRegularExpression(
             '/tryLinkHtml\(\s*\'frontend\',\s*\\\\Weline\\\\Theme\\\\Service\\\\ThemeHeadChromeCssPack::PACK_TOKENS/',
+            $frontendPrefix
+        );
+        // storefront / overlay 同样走阻塞 tryLinkHtml。
+        self::assertMatchesRegularExpression(
+            '/tryLinkHtml\(\s*\'frontend\',\s*\\\\Weline\\\\Theme\\\\Service\\\\ThemeHeadChromeCssPack::PACK_STOREFRONT/',
+            $frontendPrefix
+        );
+        self::assertMatchesRegularExpression(
+            '/tryLinkHtml\(\s*\'frontend\',\s*\\\\Weline\\\\Theme\\\\Service\\\\ThemeHeadChromeCssPack::PACK_OVERLAY/',
             $frontendPrefix
         );
 
@@ -232,8 +244,8 @@ final class DesignSystemContractTest extends TestCase
             $rel = str_replace(BP, '', $file);
             // 注释里的 PACK_* 提及不算发射；只在真实代码上断言。
             $code = (string)preg_replace(['#/\*.*?\*/#s', '#//[^\n]*#'], '', $src);
-            // 阻塞策略收口在 ThemeHeadChromeCssPack：设计主题直接调 tryLinkHtml 即可，
-            // 服务层会把 storefront/overlay 改走 preload。禁止的是「主题自己内联 pack CSS」。
+            // 布局优先策略收口在 ThemeHeadChromeCssPack：设计主题直接调 tryLinkHtml 即可。
+            // 禁止的是「主题自己内联 pack CSS」。
             self::assertStringNotContainsString('tryInlineCssHtml', $code, 'Design theme must not inline pack CSS: ' . $rel);
             self::assertStringNotContainsString('renderInlineStyle', $code, 'Design theme must not inline component CSS: ' . $rel);
             if (str_contains($code, 'PACK_STOREFRONT') && preg_match('/->try[A-Za-z]*LinkHtml\(/', $code) === 1) {

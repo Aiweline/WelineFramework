@@ -99,6 +99,31 @@ final class ThemeUpdateBatchServiceContractTest extends TestCase
         }
     }
 
+    /**
+     * 主题发版必须推进 publish_state 的主题代次：否则 w_pg 恢复车道 token 不变，
+     * 「更新到最新版本」只会取回同一份旧世代 HTML（2026-12-17 specpartssupply 409 死循环）。
+     */
+    public function testPromoteAdvancesPublishedThemeGeneration(): void
+    {
+        $source = (string)\file_get_contents(
+            BP . 'app/code/Weline/Theme/Service/ThemeUpdate/ThemeUpdateBatchService.php'
+        );
+        self::assertStringContainsString('$this->promotePageGenerationForThemeRelease($themeId, $websiteId, $area, $batchId);', $source);
+        self::assertStringContainsString('ThemeReleaseManager::stage(', $source);
+        self::assertStringContainsString('ThemeReleaseManager::promote(', $source);
+    }
+
+    public function testReleaseGenerationSegmentCarriesBatchSoEveryPublishMovesToken(): void
+    {
+        $first = ThemeUpdateBatchService::releaseGenerationSegment('mro/v1', 'tu-20261217-130213-b8b713');
+        $second = ThemeUpdateBatchService::releaseGenerationSegment('mro/v1', 'tu-20261217-184912-1a40f1');
+        self::assertSame('mro/v1~tu-20261217-130213-b8b713', $first);
+        // 同一已发布版本号下，两次发版必须产出不同代次段（否则 w_pg 不换代 → 409 死循环）。
+        self::assertNotSame($first, $second);
+        self::assertSame('mro/v1', ThemeUpdateBatchService::releaseGenerationSegment('mro/v1', ''));
+        self::assertSame('', ThemeUpdateBatchService::releaseGenerationSegment('', 'tu-x'));
+    }
+
     public function testBatchServableRequiresVerifiedManifest(): void
     {
         $batch = new ThemeUpdateBatch();

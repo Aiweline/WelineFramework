@@ -769,6 +769,7 @@ final class ThemeUpdateBatchService
         $pinnedBuild = self::pinnedStaticBuildForBatch($batchId);
         $this->commitPointer($row, $websiteId, $themeId, $area, $next, (int)$state['epoch'], $batchId);
         $this->persistPointerConfig($websiteId, $themeId, $area, $batch, $next['epoch'], $pinnedBuild);
+        $this->promotePageGenerationForThemeRelease($themeId, $websiteId, $area, $batchId);
         $this->mirrorThemeStaticToDeploy($batchId, $pinnedBuild);
         // Batch promote writes theme statics into the live tree, but `theme:update` never
         // ran the framework-side static compile (`deploy:upgrade` does): weline-core.js
@@ -778,6 +779,8 @@ final class ThemeUpdateBatchService
         // Must run AFTER the mirror so the build id covers the freshly mirrored files.
         $this->compileStaticRuntime();
         $this->rotateStorefrontHtmlGeneration();
+        // rotate 把 live 翻到空世代，pg/current 由第一个请求按 worker 的
+        // pageGenerationToken() 重新初始化（请求期唯一写入权，见 FpcHtmlDiskStore::pageDirectory）。
         $errors = $this->invalidateThemeCaches($themeId, 'theme_update_promote');
         // 自动回收历史代次，避免批次目录无界增长（失败不影响切换，但必须上报）
         try {
@@ -788,6 +791,62 @@ final class ThemeUpdateBatchService
         }
 
         return $next + ['post_switch_errors' => $errors];
+    }
+
+    /**
+     * 主题发版推进 publish_state 的主题代次（`theme_generation`，即 w_pg 页代次车道）。
+     *
+     * 注意：这不是 `themePublishedVersionId`（Scope 已发布版本轴，仅编辑器发布换代）。
+     * 店面 HTML 世代身份是前者，而客户端「更新到最新版本」的恢复车道用
+     * `w_pg` = hash(GenerationRegistry::generationUid())。若 `theme_generation`
+     * 一直为空，主题发版后 generationUid 不变 → w_pg 不变 → 按钮只会反复取回同一份
+     * 旧世代 HTML（409 死循环，2026-12-17 specpartssupply 实测）。
+     *
+     * 与 rollback 口径一致：stage 只写 target，promote 校验页桶存在后切 active。
+     * 失败不影响主题切换本身（旧 active 继续服务），由下一次发版/系统更新补齐。
+     */
+    private function promotePageGenerationForThemeRelease(int $themeId, int $websiteId, string $area, string $batchId): void
+    {
+        try {
+            if (!\class_exists(ThemeReleaseManager::class)) {
+                return;
+            }
+            $pair = $this->themePairSegment($batchId);
+            if ($pair === []) {
+                return;
+            }
+            $generation = self::releaseGenerationSegment($pair[0] . '/v' . $pair[1], $batchId);
+            if ($generation === '') {
+                return;
+            }
+            // 页桶必须真实存在：复用当前正在服务的 token（新桶由渲染按新 token 产出）。
+            $token = \Weline\Framework\Deploy\PublishStateStore::existingPageToken();
+            if ($token === '') {
+                $token = \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::pageGenerationToken();
+            }
+            ThemeReleaseManager::stage($themeId, $websiteId, $area, $generation, 'theme', $token);
+            ThemeReleaseManager::promote($themeId, $websiteId, $area);
+            ThemeUpdateRuntime::reset();
+        } catch (\Throwable) {
+            // 代次推进失败不影响主题切换；active 保持旧值，下次发版再试。
+        }
+    }
+
+    /**
+     * publish_state 的主题代次段：`{theme}/v{n}~{batch_id}`。
+     *
+     * 必须带批次：同一已发布版本号下的第二次 theme:update 若只写回 `{theme}/v{n}`，
+     * generationUid 与 w_pg 都不变，「更新到最新版本」会再次落回旧页桶。
+     */
+    public static function releaseGenerationSegment(string $pairSegment, string $batchId): string
+    {
+        $pair = \trim($pairSegment);
+        $batch = \trim($batchId);
+        if ($pair === '') {
+            return '';
+        }
+
+        return $batch === '' ? $pair : $pair . '~' . $batch;
     }
 
     /**
@@ -819,6 +878,8 @@ final class ThemeUpdateBatchService
             if ($pairSegment === '') {
                 $pairSegment = \trim((string)$next['current']);
             }
+            // 与 promote 同口径带上批次：回滚到旧批次也必须让 w_pg 换代。
+            $pairSegment = self::releaseGenerationSegment($pairSegment, $next['current']);
             if ($pairSegment !== '' && \class_exists(ThemeReleaseManager::class)) {
                 $liveToken = \Weline\Framework\Deploy\PublishStateStore::existingPageToken();
                 if ($liveToken === '') {

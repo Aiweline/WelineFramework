@@ -169,13 +169,13 @@ final class RebaseOverlayPackLink implements ObserverInterface
             // 返回 null = 保留烘焙态原文（安全阀语义，与 publish 失败同通道）。
             // 类名引用经 use 是惰性的不会 fatal，但常量访问会——先显式探测。
             if (!\class_exists(ThemeHeadChromeCssPack::class)
-                || !\method_exists(ThemeHeadChromeCssPack::class, 'tryPreloadLinkHtml')
+                || !\method_exists(ThemeHeadChromeCssPack::class, 'tryLinkHtml')
                 || !\defined(ThemeHeadChromeCssPack::class . '::PACK_OVERLAY')) {
                 return null;
             }
             /** @var ThemeHeadChromeCssPack $pack */
             $pack = ObjectManager::getInstance(ThemeHeadChromeCssPack::class);
-            return $pack->tryPreloadLinkHtml('frontend', ThemeHeadChromeCssPack::PACK_OVERLAY, [
+            return $pack->tryLinkHtml('frontend', ThemeHeadChromeCssPack::PACK_OVERLAY, [
                 'include_disk' => false,
                 'include_theme_overlay' => true,
             ]);

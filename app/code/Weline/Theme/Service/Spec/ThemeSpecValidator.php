@@ -281,7 +281,7 @@ final class ThemeSpecValidator
                     'S2',
                     $origin,
                     0,
-                    sprintf('Head carries %d blocking stylesheets (max %d); switch storefront/overlay packs to preload.', $stylesheets, self::MAX_HEAD_STYLESHEETS)
+                    sprintf('Head carries %d blocking stylesheets (max %d); layout CSS may block, non-layout bulk must preload.', $stylesheets, self::MAX_HEAD_STYLESHEETS)
                 );
             }
         }
@@ -467,7 +467,7 @@ final class ThemeSpecValidator
             // S2：head 阻塞样式表 / 业务 JS 外链
             $stylesheets = count($this->blockingStylesheetTags($source));
             if ($stylesheets > self::MAX_HEAD_STYLESHEETS) {
-                $violations[] = $this->violation('S2', $path, 1, sprintf('Head partial emits %d stylesheet links (max %d).', $stylesheets, self::MAX_HEAD_STYLESHEETS), 'Only tokens/backend packs stay blocking; everything else must preload.');
+                $violations[] = $this->violation('S2', $path, 1, sprintf('Head partial emits %d stylesheet links (max %d).', $stylesheets, self::MAX_HEAD_STYLESHEETS), 'Layout-bearing packs (tokens/storefront/overlay/layout) may block; non-layout bulk must preload.');
             }
             if ($isFrontend && preg_match_all('/<link\b[^>]*rel\s*=\s*["\']stylesheet["\'][^>]*>/i', $source, $literalLinks)) {
                 foreach ($literalLinks[0] as $tag) {
@@ -475,8 +475,9 @@ final class ThemeSpecValidator
                         continue; // rel=preload ... this.rel='stylesheet' is the compliant form
                     }
                     if (str_contains($tag, 'data-weline-theme-tokens="1"')
+                        || str_contains($tag, 'data-weline-theme-head-pack="')
                         || str_contains($tag, 'data-weline-preload-fallback="1"')) {
-                        continue; // tokens pack and <noscript> fallbacks are the only allowed blocking links
+                        continue; // framework layout packs + <noscript> fallbacks are the allowed blocking links
                     }
                     $violations[] = $this->violation(
                         'S2',

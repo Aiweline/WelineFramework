@@ -34,13 +34,13 @@ use Weline\Theme\Service\LayoutEntity\WidgetAssetArtifactPublisher;
  * Artifacts publish under the **active theme** static namespace and are keyed by
  * **application scope** (+ layout_type for overlay) so themes/scopes/layouts never cross-pollute.
  *
- * FOUC policy (progressive): progressive paint, no whole-page body hide.
- * Blocking policy: ONLY PACK_TOKENS blocks (variables must exist before first paint).
- * PACK_STOREFRONT / PACK_OVERLAY are emitted via tryPreloadLinkHtml (rel=preload as=style
- * + onload switch + noscript fallback) so LCP is not serialized behind CSS.
- * First-paint shell stability is owned by layout-critical (<= 14 KB budget), not by
- * blocking links. media=print defer remains reserved for widget late source only
+ * FOUC policy (layout-first, zero shift): layout-bearing CSS is render-blocking.
+ * Blocking policy: PACK_TOKENS + PACK_STOREFRONT + PACK_OVERLAY block. They are
+ * layout/skin CSS: painting before they arrive guarantees a large layout shift
+ * (measured CLS ~1 on MRO storefront). Non-layout bulk (widget source CSS) stays
+ * on preload/onload; media=print defer remains reserved for widget late source only
  * (WidgetAssetOptimizer) — never for chrome packs.
+ * Contract: Theme/doc/设计系统/CSS关键路径契约.md（布局 CSS 必须首屏阻塞）。
  *
  * work_mode=theme_module_runtime
  */
@@ -48,7 +48,7 @@ final class ThemeHeadChromeCssPack
 {
     /** ① Theme variables / light color tokens (blocking first link). */
     public const PACK_TOKENS = 'tokens';
-    /** ② Global base elements + theme.css + dark tokens (preload+onload; not blocking). */
+    /** ② Global base elements + theme.css + dark tokens (layout-bearing; blocking). */
     public const PACK_STOREFRONT = 'storefront';
     public const PACK_BACKEND = 'backend';
     public const PACK_TOKENS_PRE = 'tokens-pre';
@@ -166,14 +166,10 @@ final class ThemeHeadChromeCssPack
      */
     public function tryLinkHtml(string $area, string $pack, array $options = []): ?string
     {
-        // Enforced standard (theme-spec-gates S1): only PACK_TOKENS may block.
-        // Storefront / overlay are route-invariant bulk CSS — emitting them as blocking
-        // links serializes LCP behind ~50 KB (measured 1,200 ms on mobile). Templates
-        // (default + every custom design theme) keep calling tryLinkHtml, so the policy
-        // is applied in one place instead of 20 head partials.
-        if ($pack === self::PACK_STOREFRONT || $pack === self::PACK_OVERLAY) {
-            return $this->tryPreloadLinkHtml($area, $pack, $options);
-        }
+        // Layout-first (CSS关键路径契约): tokens/storefront/overlay are layout-bearing
+        // and must block first paint. Painting before them arrives is not a faster
+        // page, it is an unstyled page that reflows (MRO CLS ~1 measured 2026-12-17).
+        // Callers keep one API (tryLinkHtml); only non-layout bulk uses tryPreloadLinkHtml.
 
         // PACK_TOKENS：改用内联「已发布产物字节」（2026-10-29 起；2026-10-30 复测确认内联优于 preload：
         // 内联 74 分 / preload 72 分、FCP 3.3s vs 3.6s —— FCP 由 TTFB 主导，省一轮 RTT 更划算）。
@@ -205,7 +201,7 @@ final class ThemeHeadChromeCssPack
             return null;
         }
         $safe = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        // progressive FOUC: only tokens/backend reach here and stay blocking.
+        // Layout-first: tokens/storefront/overlay/backend are blocking by design.
         // media=print onload is reserved for widget late source (WidgetAssetOptimizer).
         $attrs = ' rel="stylesheet" type="text/css" data-weline-theme-head-pack="'
             . htmlspecialchars($pack, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';

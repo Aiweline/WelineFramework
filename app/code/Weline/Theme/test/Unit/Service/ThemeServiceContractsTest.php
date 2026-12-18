@@ -3561,8 +3561,8 @@ private function assert_ThemeHeadChromeCssPack_testStorefrontPackIsBaseOnlyAndTo
     // Pin attribute assignment only — comments may mention media="print" as forbidden.
     self::assertDoesNotMatchRegularExpression('/\$attrs\s*(?:\.=|=)\s*[\'"][^\'"]*\bmedia\s*=/', $tryLinkAttrs, 'commerce-progressive: chrome packs must not set media= (print-defer reserved for widget late source)');
     self::assertDoesNotMatchRegularExpression('/return\s+[\'"]<link[^\'"]*\bmedia\s*=/', $tryLinkAttrs, 'commerce-progressive: tryLinkHtml return must stay blocking stylesheet (no media=)');
-    // FOUC 策略 marker 已收敛为注释语义「progressive paint」（源码 37/167 行），不再带 commerce- 前缀字面。
-    self::assertStringContainsString('progressive paint', $src);
+    // FOUC 策略 marker：布局优先（layout-first）——布局类 CSS 阻塞首帧，非布局批量才异步。
+    self::assertStringContainsString('Layout-first', $src);
     self::assertStringContainsString('WidgetAssetOptimizer', $src);
 }
 

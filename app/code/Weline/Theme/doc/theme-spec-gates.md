@@ -14,8 +14,7 @@ rethrow）：降级 head 会丢整个 suffix 皮肤 CSS/JS 却仍 200 返回，�
 
 ## 为什么存在
 
-默认主题与自定义主题共用同一份 head 合同：head 只允许「tokens / 后台」阻塞，
-首屏外壳必须内联，图片必须预留盒模型，字体必须 `swap`，SEO 只能从 `<w:seo>` 出。
+默认主题与自定义主题共用同一份 head 合同：布局类 CSS（tokens / storefront / overlay / widget layout）必须首帧阻塞，非布局批量样式才可异步；首屏外壳必须内联，图片必须预留盒模型，字体必须 `swap`，SEO 只能从 `<w:seo>` 出。
 过去这些要求只写在文档里，靠人工 review 漏检，最终以 PageSpeed render-blocking、
 CLS、重复 og、跨站 llms.txt 品牌串台的形式在生产暴露。
 
@@ -24,7 +23,7 @@ CLS、重复 og、跨站 llms.txt 品牌串台的形式在生产暴露。
 | 规则 | 范围 | 硬/软 | 内容 | 违反后果 |
 |------|------|-------|------|----------|
 | **S1** | 前端 head partial | 硬 | 禁止 `media="print"` 伪装非阻塞 CSS | 抛异常 |
-| **S2** | 前端 head partial | 硬 | 只允许 tokens pack（`data-weline-theme-tokens="1"`）与 `<noscript>` 回退（`data-weline-preload-fallback="1"`）阻塞；其余样式表必须 `rel="preload" as="style"` + onload 切换；业务 JS 仅允许 `defer`/`async`/`module` | 抛异常 |
+| **S2** | 前端 head partial | 硬 | 布局类样式表可阻塞（tokens / storefront / overlay / widget layout 包，带 `data-weline-theme-head-pack` 或 `data-weline-widget-asset="layout"`）；非布局批量样式（widget source）必须 `rel="preload" as="style"` + onload 切换；`<noscript>` 回退除外。业务 JS 仅允许 `defer`/`async`/`module` | 抛异常 |
 | **S3** | 默认主题 head | 硬 | `default.phtml` / `assets-prefix.phtml` / `minimal.phtml` 必须包含 `<theme:layout-critical>` | 抛异常 |
 | **S4** | `layout-critical*.css` | 硬 | 两层预算：（a）**单文件** ≤ **14,336 字节**（`MAX_LAYOUT_CRITICAL_BYTES`）；（b）**composed** ≤ **16,384 字节**（`MAX_COMPOSED_LAYOUT_CRITICAL_BYTES`）—— 判的是「一个 area 目录实际会内联多少」，即 `override 快照|基线 + addendum` 合起来，逐文件判会假通过 | 抛异常 |
 | **S5** | 首屏图 | 硬 | 标 `data-weline-first-screen` 或 class 含 hero/lcp/banner/cover 的 `<img>` 必须带 `width`+`height` | 抛异常 |

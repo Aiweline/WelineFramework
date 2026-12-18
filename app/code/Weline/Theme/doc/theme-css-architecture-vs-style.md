@@ -200,16 +200,18 @@ body {
 - 背景图/渐变上的文字无法用纯色公式判定时，必须截图人工确认，不得默认通过。
 - 修复后复跑同一审计，低对比条目清零才算通过；不得只改根 token 就宣称全站通过。
 
-## head 阻塞策略（2026-10 起，S1–S3）
+## head 阻塞策略（2026-10 起 S1–S3；2026-12-17 重申布局优先）
 
-head 只允许两类阻塞样式表：
+布局类 CSS 一律首帧阻塞（零偏移优先）：
 
 1. tokens pack（`data-weline-theme-tokens="1"`，首屏变量必须同步到位）；
-2. backend pack（仅 `/backend/`，管理界面不在 S2 范围）。
+2. storefront / overlay 包（`data-weline-theme-head-pack`，骨架与皮肤几何）；
+3. widget layout 合并包（`data-weline-widget-asset="layout"`）；
+4. backend pack（仅 `/backend/`，管理界面不在 S2 范围）。
 
-storefront / overlay / 设计主题皮肤 / 第三方字体 CSS 一律
+只有**非布局批量**（widget source 等装饰/内容样式）才允许
 `rel="preload" as="style"` + `onload` 切换 + `<noscript data-weline-preload-fallback="1">`。
-策略收口在 `ThemeHeadChromeCssPack::tryLinkHtml()`（storefront/overlay 内部转 preload），
+策略收口在 `ThemeHeadChromeCssPack::tryLinkHtml()` 与 `WidgetAssetHtmlPlacement`，
 模板不必逐个改；自定义主题皮肤里的手写字面量链接由门禁 S2 兜底。
 
 首屏外壳由 `<theme:layout-critical>` 内联兜住（`.w-container` / hero 宽高比 / 字号阶梯 /

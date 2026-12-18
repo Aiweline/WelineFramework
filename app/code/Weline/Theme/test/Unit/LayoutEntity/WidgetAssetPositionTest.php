@@ -133,9 +133,9 @@ final class WidgetAssetPositionTest extends TestCase
             self::assertNotFalse($scriptClose);
             self::assertFalse($scriptOpen < $layoutPos && $layoutPos < $scriptClose);
         }
-        // Deferred layout pack = preload + <noscript> fallback (one pair, no double injection).
-        self::assertSame(2, substr_count($html, 'href="/layout.css"'));
-        self::assertSame(1, substr_count($html, '<noscript>'));
+        // Layout pack stays blocking (layout-first): single link, no preload pair.
+        self::assertSame(1, substr_count($html, 'href="/layout.css"'));
+        self::assertSame(0, substr_count($html, '<noscript>'));
     }
 
     public function testLayoutPackPrefersExplicitHeadLayoutAssetsSlot(): void
@@ -159,7 +159,8 @@ final class WidgetAssetPositionTest extends TestCase
         self::assertLessThan($runtimePos, $layoutPos);
         self::assertLessThan($overlayPos, $layoutPos);
         self::assertStringNotContainsString('weline:head-layout-assets', $html);
-        self::assertSame(2, substr_count($html, 'href="/layout.css"'));
-        self::assertSame(1, substr_count($html, '<noscript>'));
+        // Layout pack stays blocking (layout-first): single link, no preload pair.
+        self::assertSame(1, substr_count($html, 'href="/layout.css"'));
+        self::assertSame(0, substr_count($html, '<noscript>'));
     }
 }
