@@ -696,9 +696,12 @@ final class FpcWarmReplicationService
         // 建库
         $sql = 'CREATE DATABASE IF NOT EXISTS `' . $replicaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci';
         \exec('mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1');
-        // dump|import 流式（GTID_PURGED 随 dump 写入，供 AUTO_POSITION 接续）；
+        // dump|import 流式。MariaDB 的 GTID 引导参数是 --gtid --master-data=1
+        // （dump 尾部输出 SET GLOBAL gtid_slave_pos='domain-server-seq'，
+        // 导入即把从库已执行位点对齐到快照时刻，AUTO_POSITION 从该点续传；
+        // --set-gtid-purged 是 MySQL 语法，MariaDB mysqldump 不认）。
         // 两端 stderr 都进 err 文件，失败可查。
-        $dumpCmd = 'mysqldump --single-transaction --quick --hex-blob --gtid --set-gtid-purged=ON'
+        $dumpCmd = 'mysqldump --gtid --master-data=1 --single-transaction --quick --hex-blob'
             . ' --no-tablespaces --default-character-set=utf8mb4 ' . \escapeshellarg($prodDb);
         $importCmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot '
             . \escapeshellarg($replicaDb);
