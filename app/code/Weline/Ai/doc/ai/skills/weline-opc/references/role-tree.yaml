@@ -96,6 +96,10 @@ root:
             - name: analyst-research
               purpose: light/medium/heavy 研报
               status: core
+            - name: 1688-official
+              purpose: 1688 官方开放平台找品/采集（clawhub vendor skill，需 ALI1688_* 凭据；缺凭据回退 ego-browser DOM）
+              status: optional
+              requires_key: true
             - name: brief-generator
               purpose: 主题观察简报（content/brief-generator，原 topic-brief）
               status: optional

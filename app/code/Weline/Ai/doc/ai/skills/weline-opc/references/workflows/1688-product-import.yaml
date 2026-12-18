@@ -46,10 +46,10 @@ tree:
       user_confirm_required: true
 
     - id: PI_FIND
-      title: ego 找品（按画像在 1688 寻品）
+      title: 找品（官方开放平台 API 优先，ego DOM 降级）
       kind: step
       role: R1_research
-      skills: [ego-browser]
+      skills: [1688-official, ego-browser]
       consume: [import_intake, site_persona_draft]
       produce: [candidate_products]
       must_extract:
@@ -58,16 +58,28 @@ tree:
         - price_band_cny
         - sales_or_repurchase_signal
         - has_spec_images
-      notes: 用已登录 ego 会话在 1688 搜索画像类目；候选须未在本店重复（SKU=A2-{item_id} 查重）。
+      notes: >
+        首选 capabilities/product/1688-official 官方开放平台（1688-product-search /
+        1688智能选品）：结构化 JSON、无风控。先跑凭据前置检查（ALI1688_APP_KEY/
+        APP_SECRET/REFRESH_TOKEN 三件套 + skill 已安装），齐则用 product_search.py
+        keyword-search/image-search/category 取候选；缺凭据或用户接受时回退 ego-browser
+        在 1688 搜索画像类目（harvest.js）。候选须未在本店重复（SKU=A2-{item_id} 查重）。
+        官方 API 结果与 ego 抓取结果在台账必须分标 source=1688-openapi / ego-dom-fallback，
+        禁止把 ego 抓取冒充官方 API。
 
     - id: PI_HARVEST
-      title: 采集（harvest.js 全字段：标题/SKU/规格/规格图原图/媒体/详情）
+      title: 采集（官方 API 优先，harvest.js 降级；全字段：标题/SKU/规格/规格图原图/媒体/详情）
       kind: step
       role: R1_research
-      skills: [ego-browser]
+      skills: [1688-official, ego-browser]
       consume: [candidate_products]
       produce: [harvest_row]
       notes: >
+        官方 API 路径：1688-api-to-harvest.py --offer-ids/--keyword 调 vendor
+        product_detail()，逐字段映射到 harvest_row（item_id=offerId、title、specs、
+        price_cny、media_files、source_url、supplier_*），原图落 harvest/media/{item_id}/。
+        降级路径：凭据缺失且用户接受时用 harvest.js（ego DOM）采集同一 harvest_row 契约，
+        台账标 source=ego-dom-fallback。
         规格图必须取原图：剥 _sum/尺寸后缀保留 -0-cib 本体（harvest.js specSrc 规范）；
         主图/详情图落 harvest/media/{item_id}/ 供导入器转 webp。缺图整品跳过记缺口。
 

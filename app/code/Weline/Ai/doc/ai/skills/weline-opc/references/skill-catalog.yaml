@@ -358,6 +358,21 @@ catalog:
       **唯一浏览器执行通道**（外部 ego-skills symlink，保留独立）。
       ego_doctor → ego_recall → ego_run → 收口 keep:false。
       禁 puppeteer/Playwright/headless；禁抢焦点；禁读 Cookie。
+  # —— 产品/货源（capabilities/product/）——
+  - id: 1688-official
+    status: optional
+    role: R1_research
+    path: capabilities/product/1688-official
+    requires_key: true
+    when: 1688产品导入 / 1688找品/选品/采集 / import product from 1688
+    note: >
+      官方开放平台 API（clawhub.1688.com vendor skill：1688-product-search 等，
+      装到 ~/.agents/skills/）。凭据三件套 ALI1688_APP_KEY/APP_SECRET/REFRESH_TOKEN
+      缺一即 blocked（申请指引见 references/1688-open-platform-setup.md）；
+      scripts/1688-api-to-harvest.py 把官方 detail JSON 映射成 importer 契约
+      harvest_row JSONL。凭据缺失且用户接受时回退 ego-browser DOM 抓取
+      （source=ego-dom-fallback，禁冒充官方 API）。workflow 1688-product-import
+      的 PI_FIND/PI_HARVEST 已挂本技能。
   - id: postiz-publisher
     status: out
     role: R_social_publish
