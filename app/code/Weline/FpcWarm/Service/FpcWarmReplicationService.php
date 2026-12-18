@@ -590,8 +590,12 @@ final class FpcWarmReplicationService
     /** 创建复制账号（127.0.0.1 与 localhost 两个 host 通吃隧道来源）。 */
     private function sshCreateReplUser(string $sshTarget, string $user, string $pass): bool
     {
+        // CREATE IF NOT EXISTS + ALTER IDENTIFIED BY：幂等且保证口令与 state 一致
+        // （仅 CREATE 时已存在账号不会改密，会与 state 里的新密码失配）。
         $sql = "CREATE USER IF NOT EXISTS '{$user}'@'127.0.0.1' IDENTIFIED BY '{$pass}';"
             . "CREATE USER IF NOT EXISTS '{$user}'@'localhost' IDENTIFIED BY '{$pass}';"
+            . "ALTER USER '{$user}'@'127.0.0.1' IDENTIFIED BY '{$pass}';"
+            . "ALTER USER '{$user}'@'localhost' IDENTIFIED BY '{$pass}';"
             . "GRANT REPLICATION SLAVE ON *.* TO '{$user}'@'127.0.0.1';"
             . "GRANT REPLICATION SLAVE ON *.* TO '{$user}'@'localhost';"
             . 'FLUSH PRIVILEGES;';
@@ -662,6 +666,8 @@ final class FpcWarmReplicationService
         }
         $sql = "CREATE USER IF NOT EXISTS '{$user}'@'127.0.0.1' IDENTIFIED BY '{$pass}';"
             . "CREATE USER IF NOT EXISTS '{$user}'@'localhost' IDENTIFIED BY '{$pass}';"
+            . "ALTER USER '{$user}'@'127.0.0.1' IDENTIFIED BY '{$pass}';"
+            . "ALTER USER '{$user}'@'localhost' IDENTIFIED BY '{$pass}';"
             . "GRANT ALL PRIVILEGES ON `{$db}`.* TO '{$user}'@'127.0.0.1';"
             . "GRANT ALL PRIVILEGES ON `{$db}`.* TO '{$user}'@'localhost';"
             // 管理面 TCP 账号：skip-name-resolve 下 127.0.0.1 ≠ localhost，
