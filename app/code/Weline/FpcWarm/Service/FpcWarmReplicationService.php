@@ -237,12 +237,15 @@ final class FpcWarmReplicationService
         }
         $io = (string)($st['Slave_IO_Running'] ?? '');
         $sql = (string)($st['Slave_SQL_Running'] ?? '');
-        $lag = (int)($st['Seconds_Behind_Source'] ?? -1);
+        // MariaDB 字段名是 Seconds_Behind_Master（MySQL 8 才是 _Source）。
+        $lag = (int)($st['Seconds_Behind_Master'] ?? $st['Seconds_Behind_Source'] ?? -1);
         $out['lag'] = $lag;
+        // 指纹用「已执行位点」：Relay_Master_Log_File|Exec_Master_Log_Pos|gtid_slave_pos，
+        // 只在 SQL 线程真正应用了新事件时变化——这正是「主从是否更新」的判据。
         $fingerprint = \sha1(
-            (string)($st['Relay_Source_Log_File'] ?? '') . '|'
-            . (string)($st['Relay_Source_Log_Pos'] ?? '') . '|'
-            . \substr((string)($st['Executed_Gtid'] ?? ''), -96)
+            (string)($st['Relay_Master_Log_File'] ?? '') . '|'
+            . (string)($st['Exec_Master_Log_Pos'] ?? '') . '|'
+            . \substr((string)($st['gtid_slave_pos'] ?? ''), -96)
         );
         $out['fingerprint'] = $fingerprint;
 
@@ -350,7 +353,10 @@ final class FpcWarmReplicationService
 
                 return ['ok' => false, 'reason' => 'remote_db_name_missing'];
             }
-            $replicaDb = $prodDb . '_replica';
+            // 副本库名必须与主库同名：binlog 行事件/语句事件里的库名是生产名，
+            // 不加后缀才能直接落到本地同名 schema（实例间以 3307 端口隔离，
+            // 不存在与 mysql@8.4 的库名冲突）。加 replicate-rewrite-db 反而更脆。
+            $replicaDb = $prodDb;
             $prefix = \preg_replace('/[^A-Za-z0-9_]/', '', (string)($remote['db_prefix'] ?? 'w_')) ?: 'w_';
 
             // 3) binlog 未开 → 写 cnf + 重启 mariadb（线上 root ssh 通道）
@@ -377,8 +383,8 @@ final class FpcWarmReplicationService
 
                 return ['ok' => false, 'reason' => 'repl_user_create_failed'];
             }
-            // 5) 本机 MariaDB 实例
-            if (!$this->ensureLocalMariadb()) {
+            // 5) 本机 MariaDB 实例（cnf 需带库过滤，故传 prodDb）
+            if (!$this->ensureLocalMariadb($prodDb)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'local_mariadb_start_failed']);
 
                 return ['ok' => false, 'reason' => 'local_mariadb_start_failed'];
@@ -605,7 +611,7 @@ final class FpcWarmReplicationService
     }
 
     /** 本机 MariaDB 实例：端口不通则初始化 datadir 并拉起 mariadbd。 */
-    private function ensureLocalMariadb(): bool
+    private function ensureLocalMariadb(string $prodDb): bool
     {
         if ($this->portAlive('127.0.0.1', $this->mariadbPort())) {
             return true;
@@ -626,20 +632,21 @@ final class FpcWarmReplicationService
                 return false;
             }
         }
-        if (!\is_file($this->mariadbCnf())) {
-            $cnf = "[mysqld]\n"
-                . 'datadir=' . $datadir . "\n"
-                . 'port=' . $this->mariadbPort() . "\n"
-                . 'socket=' . $this->mariadbSocket() . "\n"
-                . "bind-address=127.0.0.1\n"
-                . "skip-name-resolve\n"
-                . 'server_id=2\n'
-                . 'log-error=' . \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/mariadb-error.log' . "\n"
-                . 'pid-file=' . \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/mariadb.pid' . "\n"
-                . "innodb_buffer_pool_size=512M\n"
-                . "max_allowed_packet=512M\n";
-            @\file_put_contents($this->mariadbCnf(), $cnf);
-        }
+        // cnf 每次重写（幂等）：replicate-wild-do-table 必须随 prodDb 更新，
+        // 同实例 mysqld 的 binlog 含同机其它库的写入，过滤是必需不是可选。
+        $cnf = "[mysqld]\n"
+            . 'datadir=' . $datadir . "\n"
+            . 'port=' . $this->mariadbPort() . "\n"
+            . 'socket=' . $this->mariadbSocket() . "\n"
+            . "bind-address=127.0.0.1\n"
+            . "skip-name-resolve\n"
+            . 'server_id=2\n'
+            . 'replicate-wild-do-table=' . $prodDb . ".%\n"
+            . 'log-error=' . \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/mariadb-error.log' . "\n"
+            . 'pid-file=' . \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/mariadb.pid' . "\n"
+            . "innodb_buffer_pool_size=512M\n"
+            . "max_allowed_packet=512M\n";
+        @\file_put_contents($this->mariadbCnf(), $cnf);
         if (!\is_file($this->mariadbBin())) {
             return false;
         }
@@ -693,12 +700,14 @@ final class FpcWarmReplicationService
     private function ensureReplicaDatabase(string $sshTarget, string $prodDb, string $replicaDb): bool
     {
         $exists = $this->localDbExists($replicaDb);
-        if ($exists === true) {
-            return true;
-        }
         if ($exists === null) {
             return false; // 连不上本机库，无法判断
         }
+        if ($exists === true && $this->localDbTableCount($replicaDb) > 0) {
+            return true; // 已有数据的库视为引导完成（dump|import 约 50 分钟，不重跑）
+        }
+        // 库不存在或空壳（上次中断）→ 走 mysqldump|mysql 全量引导；
+        // dump 自带 DROP TABLE IF EXISTS，重复导入幂等。
         // 建库
         $sql = 'CREATE DATABASE IF NOT EXISTS `' . $replicaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci';
         \exec('mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1');
@@ -744,15 +753,37 @@ final class FpcWarmReplicationService
         return \in_array($db, \array_map('trim', $out), true);
     }
 
-    /** SHOW REPLICA STATUS（本机 mariadb，socket 优先）。 */
+    /** 本机 mariadb 里库的表数量；连不上返回 -1。 */
+    private function localDbTableCount(string $db): int
+    {
+        $db = \preg_replace('/[^A-Za-z0-9_]/', '', $db);
+        $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -N -e '
+            . \escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$db}'") . ' 2>/dev/null';
+        $out = [];
+        \exec($cmd, $out, $code);
+        if ($code !== 0 || !isset($out[0])) {
+            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -N -e '
+                . \escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$db}'") . ' 2>/dev/null';
+            $out = [];
+            \exec($cmd, $out, $code);
+            if ($code !== 0 || !isset($out[0])) {
+                return -1;
+            }
+        }
+
+        return (int)\trim((string)$out[0]);
+    }
+
+    /** SHOW SLAVE STATUS（本机 mariadb，socket 优先）。 */
     private function replicaStatus(): ?array
     {
+        // 注意不能带 -N：-N 会让 \G 只输出值不带字段名，解析会拿到空 map。
         $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket())
-            . ' -uroot -N -e "SHOW REPLICA STATUS\\G" 2>/dev/null';
+            . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
         $out = [];
         \exec($cmd, $out, $code);
         if ($code !== 0 || $out === []) {
-            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -N -e "SHOW REPLICA STATUS\\G" 2>/dev/null';
+            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
             $out = [];
             \exec($cmd, $out, $code);
             if ($code !== 0) {
@@ -765,6 +796,17 @@ final class FpcWarmReplicationService
                 $map[$m[1]] = \trim($m[2]);
             }
         }
+        if ($map === []) {
+            return $map;
+        }
+        // SHOW SLAVE STATUS 不含已执行 GTID 位点，单独取全局变量补进指纹。
+        $gtidCmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket())
+            . ' -uroot -N -e "SELECT @@global.gtid_slave_pos" 2>/dev/null';
+        $gtidOut = [];
+        \exec($gtidCmd, $gtidOut, $gtidCode);
+        if ($gtidCode === 0 && isset($gtidOut[0])) {
+            $map['gtid_slave_pos'] = \trim((string)$gtidOut[0]);
+        }
 
         return $map;
     }
@@ -776,11 +818,14 @@ final class FpcWarmReplicationService
         if ($this->localDbExists($db) !== true) {
             return false;
         }
-        // STOP REPLICA 未配置时会报错但不影响后续 CHANGE——单独执行忽略返回码。
-        \exec('mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e "STOP REPLICA" 2>/dev/null');
-        $sql = "CHANGE REPLICATION SOURCE TO SOURCE_HOST='127.0.0.1',SOURCE_PORT={$this->tunnelPort()},"
-            . "SOURCE_USER='{$user}',SOURCE_PASSWORD='{$pass}',SOURCE_AUTO_POSITION=1,SOURCE_CONNECT_RETRY=10;"
-            . "START REPLICA;";
+        // STOP SLAVE 未配置时会报错但不影响后续 CHANGE——单独执行忽略返回码。
+        \exec('mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e "STOP SLAVE" 2>/dev/null');
+        // MariaDB 语法（与 MySQL 的 CHANGE REPLICATION SOURCE/AUTO_POSITION 不同）：
+        // MASTER_USE_GTID=slave_pos 即 GTID 自动位点；MASTER_SSL=0 因为
+        // MariaDB 11.4 复制客户端默认要 SSL 而 MariaDB 10.11 主库未启用。
+        $sql = "CHANGE MASTER TO MASTER_HOST='127.0.0.1',MASTER_PORT={$this->tunnelPort()},"
+            . "MASTER_USER='{$user}',MASTER_PASSWORD='{$pass}',MASTER_USE_GTID=slave_pos,MASTER_SSL=0;"
+            . "START SLAVE;";
         // CHANGE/START 是服务器级命令，root 经 socket 执行
         $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
         $out = [];
