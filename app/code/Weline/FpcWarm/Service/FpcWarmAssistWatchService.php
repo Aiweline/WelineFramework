@@ -1,0 +1,246 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\FpcWarm\Service;
+
+use Weline\Framework\App\Env;
+
+/**
+ * 协助预热巡检（每 5 分钟由 cron 任务驱动）：
+ *
+ * 判定「是否需要协助线上预热」并在需要时拉起 warm/push 子进程。
+ * 本类只做取数与拉起，不实现渲染/回传——决策纯函数在
+ * {@see FpcWarmAssistWatchPolicy}，执行体仍是既有 `fpc:warm` CLI
+ * （warm/push 自带站点 flock 互斥，重复拉起会被 site_*_busy 挡下）。
+ *
+ * 繁忙门禁：sync_url 为回环地址（SSH 隧道）时，用与 sync 同源的
+ * loopback 端点 + 目标站 Host 头 + 穿章参数实测一次 TTFB，
+ * 超过 wls.fpc_warm.assist_probe_max_ttfb 秒判定目标机繁忙、本轮跳过。
+ * 非回环 sync_url 不做探针（避免从本机打公网 FQDN 触发限流封禁），
+ * remote_busy 记 null 交给策略层不拦截。
+ */
+final class FpcWarmAssistWatchService
+{
+    private readonly string $bp;
+    private readonly FpcWarmEnvProfile $envProfile;
+    private readonly FpcWarmAssistService $assistService;
+    private readonly FpcWarmSenderService $senderService;
+
+    public function __construct(?string $bp = null, ?FpcWarmEnvProfile $envProfile = null)
+    {
+        $this->bp = $bp ?? (string)\BP;
+        $this->envProfile = $envProfile ?? new FpcWarmEnvProfile($this->bp);
+        $this->assistService = new FpcWarmAssistService($this->bp, $this->envProfile);
+        $this->senderService = new FpcWarmSenderService($this->bp, $this->envProfile);
+    }
+
+    /**
+     * 跑一轮巡检。
+     *
+     * @return array{enabled:bool,assists:list<array<string,mixed>>,spawned:int}
+     */
+    public function tick(): array
+    {
+        $report = ['enabled' => true, 'assists' => [], 'spawned' => 0];
+        if (!self::watchEnabled()) {
+            $report['enabled'] = false;
+
+            return $report;
+        }
+
+        foreach ($this->assistService->listAll() as $row) {
+            $entry = $this->tickAssist($row);
+            $report['assists'][] = $entry;
+            if (!empty($entry['spawned'])) {
+                $report['spawned']++;
+            }
+        }
+
+        return $report;
+    }
+
+    /** 巡检总开关（wls.fpc_warm.assist_watch_enabled，默认开）。 */
+    public static function watchEnabled(): bool
+    {
+        return (bool)Env::get('wls.fpc_warm.assist_watch_enabled', true);
+    }
+
+    /** @param array<string,mixed> $row listAll() 的一行 */
+    private function tickAssist(array $row): array
+    {
+        $assistId = (int)($row['assist_id'] ?? 0);
+        $site = (string)($row['target_website'] ?? '');
+        $syncUrl = (string)($row['sync_url'] ?? '');
+        $status = (string)($row['status'] ?? '');
+        $mode = (string)($row['mode'] ?? 'online');
+        $sshTarget = (string)($row['ssh_target'] ?? '');
+        $entry = [
+            'assist_id' => $assistId,
+            'target_website' => $site,
+            'action' => 'none',
+            'reason' => '',
+            'spawned' => false,
+            'log' => '',
+        ];
+        if ($assistId <= 0 || $site === '' || $syncUrl === '') {
+            $entry['reason'] = 'assist_incomplete';
+
+            return $entry;
+        }
+        // stopped = 人工停用：巡检不得擅自复活，尊重操作者的 halt。
+        if ($status === 'stopped') {
+            $entry['reason'] = 'assist_stopped';
+
+            return $entry;
+        }
+        // mode=ssh 但 ssh_target/ssh_app_root 没配全：push 结构性不可能成功
+        // （ssh_lane_not_configured），warm 只会让 outbox 越积越多——整条协助跳过。
+        if ($mode === 'ssh' && ($sshTarget === '' || (string)($row['ssh_app_root'] ?? '') === '')) {
+            $entry['reason'] = 'unpushable_ssh_lane';
+
+            return $entry;
+        }
+        // 烘焙 env 不在=本机不是该协助的执行端（如生产机自身的登记行）：直接跳过。
+        if (!$this->envProfile->exists($site)) {
+            $entry['reason'] = 'no_env_profile';
+
+            return $entry;
+        }
+
+        $warmBusy = $this->senderService->isSiteBusy($site, 'warm');
+        $pushBusy = $this->senderService->isSiteBusy($site, 'push');
+        $outboxPending = $this->assistService->outboxPending($assistId);
+        $renderComplete = $this->senderService->hasRenderComplete($site);
+        $pushNeeded = $outboxPending > 0 || $renderComplete;
+
+        // 只在「可能要拉起」时才付盘点/探针成本：
+        // push 需求已明确，或排空且 warm 空闲时才查 inventory。
+        $warmPending = -1;
+        if (!$pushNeeded && !$warmBusy) {
+            $inventory = $this->assistService->inventory($assistId);
+            if (empty($inventory['ok'])) {
+                $entry['reason'] = 'inventory_fail:' . (string)($inventory['reason'] ?? 'unknown');
+
+                return $entry;
+            }
+            $warmPending = (int)($inventory['missing'] ?? 0) + (int)($inventory['expired'] ?? 0);
+        }
+
+        $needProbe = ($pushNeeded && !$pushBusy) || (!$pushNeeded && !$warmBusy && $warmPending > 0);
+        $remoteBusy = $needProbe ? $this->probeRemoteBusy($row) : null;
+
+        $decision = FpcWarmAssistWatchPolicy::decide([
+            'warm_busy' => $warmBusy,
+            'push_busy' => $pushBusy,
+            'outbox_pending' => $outboxPending,
+            'render_complete' => $renderComplete,
+            'warm_pending' => $warmPending,
+            'remote_busy' => $remoteBusy,
+        ]);
+        $entry['action'] = (string)$decision['action'];
+        $entry['reason'] = (string)$decision['reason'];
+
+        if ($entry['action'] === FpcWarmAssistWatchPolicy::ACTION_NONE) {
+            return $entry;
+        }
+
+        $entry['log'] = $this->spawn($assistId, (string)$entry['action'], $site);
+        $entry['spawned'] = true;
+
+        return $entry;
+    }
+
+    /**
+     * 目标机繁忙探针：回环 sync_url 时实测 storefront TTFB。
+     *
+     * @param array<string,mixed> $row
+     * @return bool|null true=繁忙应跳过；false=正常；null=不可测（不拦截）
+     */
+    private function probeRemoteBusy(array $row): ?bool
+    {
+        if (!(bool)Env::get('wls.fpc_warm.assist_probe_enabled', true)) {
+            return null;
+        }
+        $syncUrl = (string)($row['sync_url'] ?? '');
+        $parts = \parse_url($syncUrl);
+        if (!\is_array($parts)) {
+            return null;
+        }
+        $host = \strtolower((string)($parts['host'] ?? ''));
+        // 只对回环 sync（SSH 隧道/本机直连）探测；公网 sync 一律不打，
+        // 避免诊断流量触发目标站 WAF/限流封禁。
+        if (!\in_array($host, ['127.0.0.1', 'localhost', '::1'], true)) {
+            return null;
+        }
+        $scheme = \strtolower((string)($parts['scheme'] ?? 'http'));
+        $port = (int)($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
+        $base = $scheme . '://' . $host . ($port !== ($scheme === 'https' ? 443 : 80) ? ':' . $port : '');
+
+        $targetHost = \parse_url((string)($row['target_origin'] ?? ''), \PHP_URL_HOST);
+        if (!\is_string($targetHost) || $targetHost === '') {
+            return null;
+        }
+
+        // 穿章参数强制绕过 FPC 直出真实渲染路径，测的是 worker 排队而非缓存命中。
+        $url = $base . '/?_wb_nc=' . \time();
+        $ch = \curl_init($url);
+        if ($ch === false) {
+            return null;
+        }
+        \curl_setopt_array($ch, [
+            \CURLOPT_RETURNTRANSFER => true,
+            \CURLOPT_CONNECTTIMEOUT => 5,
+            \CURLOPT_TIMEOUT => 20,
+            \CURLOPT_FOLLOWLOCATION => false,
+            \CURLOPT_HTTPHEADER => [
+                'Host: ' . $targetHost,
+                'X-Forwarded-Proto: https',
+                'X-Forwarded-Port: 443',
+                'User-Agent: WelineFpcWarmWatch/1.0',
+            ],
+            \CURLOPT_SSL_VERIFYPEER => false,
+            \CURLOPT_SSL_VERIFYHOST => 0,
+        ]);
+        \curl_exec($ch);
+        $ttfb = (float)\curl_getinfo($ch, \CURLINFO_STARTTRANSFER_TIME);
+        $errno = (int)\curl_errno($ch);
+        \curl_close($ch);
+
+        // 连接级失败（隧道断等）不是「繁忙」：返回 null 让策略层不拦截，
+        // 各传输通道自己处理可达性。
+        if ($errno !== 0 || $ttfb <= 0.0) {
+            return null;
+        }
+
+        $threshold = (float)Env::get('wls.fpc_warm.assist_probe_max_ttfb', 10.0);
+
+        return $ttfb > $threshold;
+    }
+
+    /**
+     * 拉起 detached 的 fpc:warm 子进程（warm 带 --missing-only）。
+     * 输出落 var/fpc-warm/watch-*.log；进程脱离本 cron worker 存活。
+     */
+    private function spawn(int $assistId, string $action, string $site): string
+    {
+        $logName = 'watch-' . \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site) . '-' . $assistId . '-' . $action . '-' . \date('YmdHis') . '.log';
+        $logPath = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm' . \DIRECTORY_SEPARATOR . $logName;
+        $dir = \dirname($logPath);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        $binW = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'bin' . \DIRECTORY_SEPARATOR . 'w';
+        $sub = $action === FpcWarmAssistWatchPolicy::ACTION_WARM
+            ? 'warm --assist-id=' . $assistId . ' --missing-only'
+            : 'push --assist-id=' . $assistId;
+        // & 后台化：cron worker 立即返回，warm/push 由 flock 保证不重复。
+        $cmd = \escapeshellarg(\PHP_BINARY)
+            . ' -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
+            . ' ' . \escapeshellarg($binW) . ' fpc:warm ' . $sub
+            . ' > ' . \escapeshellarg($logPath) . ' 2>&1 &';
+        \exec($cmd, $out, $code);
+
+        return $logPath;
+    }
+}

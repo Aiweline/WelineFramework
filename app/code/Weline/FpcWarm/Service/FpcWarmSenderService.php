@@ -808,18 +808,48 @@ final class FpcWarmSenderService
     }
 
     /**
+     * 站点级任务是否在跑（只探测、不持有锁）：巡检等外部调度用它判断
+     * 「本 tick 还要不要拉起 warm/push」，避免对运行中的实例发起重复启动。
+     * 无法打开锁文件时按忙处理（fail-safe：宁可跳过一轮，也不误启动并发实例）。
+     */
+    public function isSiteBusy(string $websiteCode, string $kind): bool
+    {
+        $kind = \in_array($kind, ['warm', 'push'], true) ? $kind : 'warm';
+        $path = $this->siteLockPath($websiteCode, $kind);
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            return false;
+        }
+        $fh = @\fopen($path, 'c');
+        if ($fh === false) {
+            return true;
+        }
+        $busy = !\flock($fh, \LOCK_EX | \LOCK_NB);
+        if (!$busy) {
+            \flock($fh, \LOCK_UN);
+        }
+        @\fclose($fh);
+
+        return $busy;
+    }
+
+    /** 渲染完成、待 activate 的标记是否存在（巡检判定 push 需求用）。 */
+    public function hasRenderComplete(string $websiteCode): bool
+    {
+        return \is_file($this->renderCompletePath($websiteCode));
+    }
+
+    /**
      * 站点级互斥锁（flock，进程退出自动释放）：一站一进程，避免同站多实例串资源。
      * warm 与 push 用不同的锁，允许边烤边传。
      */
     private function acquireSiteLock(string $websiteCode, string $kind): bool
     {
-        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
-        $key = $kind . ':' . $safe;
+        $key = $kind . ':' . $websiteCode;
         if (isset(self::$siteLocks[$key])) {
             return true;
         }
-        $path = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm'
-            . \DIRECTORY_SEPARATOR . $safe . '.' . $kind . '.lock';
+        $path = $this->siteLockPath($websiteCode, $kind);
         $dir = \dirname($path);
         if (!\is_dir($dir)) {
             @\mkdir($dir, 0775, true);
@@ -836,6 +866,15 @@ final class FpcWarmSenderService
         self::$siteLocks[$key] = $fh;
 
         return true;
+    }
+
+    /** 站点级锁文件路径（warm/push 各一把；文件名规则与 acquireSiteLock 一致）。 */
+    private function siteLockPath(string $websiteCode, string $kind): string
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+
+        return \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm'
+            . \DIRECTORY_SEPARATOR . $safe . '.' . $kind . '.lock';
     }
 
     /** payload 内容寻址落盘 + outbox 入队（只存路径映射，不存 HTML 本体）。 */
