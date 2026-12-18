@@ -12,6 +12,17 @@ metadata: {"author": "weline", "version": "1.0.0", "discipline": "product-sourci
 
 把 clawhub.1688.com 官方「1688 Skill Hub」的电商 skill 接进 weline-opc，替代自写 `harvest.js` 的 ego DOM 抓取，解决「导入 1688 经常出问题」。
 
+## 双轨定位（2026-12-18 裁决：clawhub 先行 + 开放平台并行申请）
+
+| 轨 | 通道 | 鉴权 | 状态 | 节点分工 |
+|---|---|---|---|---|
+| **A. clawhub 网关** `1688-product-find` | skills-gateway.1688.com 官方 AI 搜索（text/image/link/compare） | AK 单钥（已配置，`cli.py get_ak` 可浏览器 OAuth 自动拿） | ✅ 已实测端到端通 | **PI_FIND 找品唯一通道**——不需要开放平台三件套 |
+| **B. 开放平台跨境 API** `1688-product-search` | gw.open.1688.com fenxiao.crossborder 9 接口 | AppKey+AppSecret+refresh_token 三件套 | ⏳ 等用户申请 | **PI_HARVEST 采集目标态**（product-detail，原生英文 subjectTrans）+ PI_FIND 备选 |
+
+操作细则+硬约束+反模式台账：`references/1688-official-sourcing.md`（先读）。
+本 capability（1688-official）= 轨道 B 的执行封装：vendor 安装 + adapter + 凭据检查。
+**PI_FIND 不依赖本 capability**——轨道 A 的 AK 今天就能跑；浏览器扫列表波寻品已全面禁止（不是降级选项）。
+
 ## 为什么换官方 API
 
 现有 `1688-product-import` workflow 的 `PI_FIND`/`PI_HARVEST` 靠 `harvest.js` 用 ego 登录态 + DOM 选择器 + URL 过滤器参数硬刚 1688 详情页：风控滑块频发、规格表锚点脆、图片 URL 后缀需剥离、字段靠正则猜。官方开放平台（`gw.open.1688.com` fenxiao.crossborder）返回**结构化 JSON**（标题/规格/SKU/价格/图片/供应商），无风控、字段稳定。
@@ -76,7 +87,17 @@ bash capabilities/product/1688-official/scripts/install-1688-skills.sh
 
 ### 2. 找品（PI_FIND 数据源）
 
-优先官方 API（结构化、无风控）：
+**现役通道=clawhub 网关 AK（轨道 A，无需三件套）**：
+
+```bash
+python3 ~/.agents/skills/1688-product-find/cli.py text_search \
+  --query "<类目+场景+材质+形态+用途，正向属性富化>" --sort sold_desc --limit 20
+```
+
+- query 排除意图**禁写显式负词**（"不要XX"实测召回崩塌 8→1）——转正向属性表达，细则见 `references/1688-official-sourcing.md`。
+- 命令执行前置：先读 `~/.agents/skills/1688-product-find/references/capabilities/text_search.md`（官方硬要求）。
+
+开放平台备选（轨道 B 凭据到位后）：
 
 ```bash
 cd ~/.agents/skills/1688-product-search
@@ -112,12 +133,14 @@ adapter 调官方 `product-search` 的 detail 接口，逐字段映射到 import
 
 规格图原图规则不变：剥 `_sum/尺寸` 后缀保留 `-0-cib` 本体（同 harvest.js specSrc 规范）。
 
-### 4. 降级路径（凭据缺失时）
+### 4. 兜底路径（凭据缺失时 · 仅采集）
 
-仅当 `CRED_MISSING` 且用户明确接受时，回退到现有 ego DOM 管线：
+找品无降级——PI_FIND 的 AK 通道不依赖开放平台凭据，**浏览器扫列表波寻品已全面禁止**（不是降级选项，是病灶本身）。
 
-- `harvest.js`（`dev/team/mro-consumables-import/harvest/`）找品+采集，产出同一 `harvest_row` JSONL。
-- 降级必须在台账标 `source=ego-dom-fallback`，且报告注明「非官方 API、风控风险自担」。
+仅 PI_HARVEST 采集环节，`CRED_MISSING` 期间用现有 ego DOM 管线兜底：
+
+- `harvest.js`（`dev/team/mro-consumables-import/harvest/`）只访问 PI_FIND 已选定的 detail 页采集，产出同一 `harvest_row` JSONL。
+- 兜底必须在台账标 `source=ego-dom-fallback`，且报告注明「非官方 API、风控风险自担」。
 - **禁止**把 ego 抓取结果标为「官方 API 成功」。
 
 ## 数据契约（对齐 channel/import.md）

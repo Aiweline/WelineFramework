@@ -11,12 +11,12 @@ workflows:
   - id: 1688-product-import
     path: references/workflows/1688-product-import.yaml
     mode: formal_if_authorized
-    note: 牵头人询单（默认网站导入）→画像确认闸门→ego找品→采集→翻译→导入→规格图→验收→归档
+    note: 牵头人询单（默认网站导入）→画像确认闸门→官方API找品(clawhub)→采集(API优先/浏览器兜底)→翻译→导入→规格图→验收→归档
 
 roles:
   - {id: OPC, inherits_role: OPC, notes: 牵头人：询单开单/确认画像/拍板物化}
   - {id: R0_context, inherits_role: R0_context, notes: 站点画像分析成稿}
-  - {id: R1_research, inherits_role: R1_research, notes: ego 找品 + harvest 采集}
+  - {id: R1_research, inherits_role: R1_research, notes: 官方 API 找品（clawhub 1688-product-find）+ 采集（跨境 API 优先/harvest 浏览器兜底）}
   - {id: R7_content, inherits_role: R7_content, notes: 文本与规格名翻译}
   - {id: R4_product, inherits_role: R4_product, notes: 网站导入执行 + 规格图入库}
   - {id: R2_verify, inherits_role: R2_verify, notes: PDP 真机验收核数}

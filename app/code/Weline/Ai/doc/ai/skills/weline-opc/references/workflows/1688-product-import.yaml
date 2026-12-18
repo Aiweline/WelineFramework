@@ -46,10 +46,10 @@ tree:
       user_confirm_required: true
 
     - id: PI_FIND
-      title: 找品（官方开放平台 API 优先，ego DOM 降级）
+      title: 官方 API 找品（clawhub 网关优先 · 禁浏览器扫列表波）
       kind: step
       role: R1_research
-      skills: [1688-official, ego-browser]
+      skills: [1688-product-find, 1688-official]
       consume: [import_intake, site_persona_draft]
       produce: [candidate_products]
       must_extract:
@@ -59,27 +59,36 @@ tree:
         - sales_or_repurchase_signal
         - has_spec_images
       notes: >
-        首选 capabilities/product/1688-official 官方开放平台（1688-product-search /
-        1688智能选品）：结构化 JSON、无风控。先跑凭据前置检查（ALI1688_APP_KEY/
-        APP_SECRET/REFRESH_TOKEN 三件套 + skill 已安装），齐则用 product_search.py
-        keyword-search/image-search/category 取候选；缺凭据或用户接受时回退 ego-browser
-        在 1688 搜索画像类目（harvest.js）。候选须未在本店重复（SKU=A2-{item_id} 查重）。
-        官方 API 结果与 ego 抓取结果在台账必须分标 source=1688-openapi / ego-dom-fallback，
-        禁止把 ego 抓取冒充官方 API。
+        【API 优先 · 2026-12-18 裁决】找品一律走官方 API，禁止浏览器扫列表波（风控墙/超时/慢）。
+        首选=clawhub 官方网关 1688-product-find（AK 已配置并实测端到端通）：
+        python3 ~/.agents/skills/1688-product-find/cli.py text_search --query "..." --sort sold_desc，
+        操作细则+硬约束见 references/1688-official-sourcing.md。
+        query 自然语言完整保留意图：类目+场景+材质+形态+用途属性富化+价格带+排序。
+        排除条件禁写显式负词（"不要XX"实测召回崩塌 8→1）——转正向属性表达，
+        仅正向仍串扰时才谨慎加排除词并复测召回数。
+        备选（凭据到位后）：capabilities/product/1688-official 开放平台 keyword-search
+        （ALI1688_APP_KEY/APP_SECRET/REFRESH_TOKEN 三件套）。
+        AK 缺失时先 cli.py get_ak（浏览器 OAuth）再提示用户，禁止编造搜索结果。
+        候选须未在本店重复（SKU=A2-{item_id} 查重）。
+        has_spec_images 由 sku_title 多值特征推断，不确定标 unknown 交 PI_HARVEST 实采判定。
+        台账标 source=1688-clawhub / 1688-openapi；禁止任何 ego DOM 结果充当找品候选。
 
     - id: PI_HARVEST
-      title: 采集（官方 API 优先，harvest.js 降级；全字段：标题/SKU/规格/规格图原图/媒体/详情）
+      title: 采集（API 优先 · 浏览器 harvest.js 兜底：标题/SKU/规格/规格图原图/媒体/详情）
       kind: step
       role: R1_research
-      skills: [1688-official, ego-browser]
+      skills: [1688-official, 1688-product-find, ego-browser]
       consume: [candidate_products]
       produce: [harvest_row]
       notes: >
-        官方 API 路径：1688-api-to-harvest.py --offer-ids/--keyword 调 vendor
-        product_detail()，逐字段映射到 harvest_row（item_id=offerId、title、specs、
-        price_cny、media_files、source_url、supplier_*），原图落 harvest/media/{item_id}/。
-        降级路径：凭据缺失且用户接受时用 harvest.js（ego DOM）采集同一 harvest_row 契约，
-        台账标 source=ego-dom-fallback。
+        【双态 · 2026-12-18 裁决】目标态=开放平台跨境 API product-detail 直采：
+        1688-api-to-harvest.py --offer-ids/--keyword 调 vendor product_detail()，
+        逐字段映射到 harvest_row（item_id=offerId、title、specs、price_cny、media_files、
+        source_url、supplier_*），原生英文 subjectTrans，PI_TRANSLATE 标题环节可简化，
+        凭证 ALI1688_APP_KEY/APP_SECRET/REFRESH_TOKEN 到位即切换（env 引用禁明文，
+        申请指引见 references/1688-official-sourcing.md）。
+        凭证未到位前浏览器 harvest.js 继续服役，但只访问 PI_FIND 已选定的 detail 页
+        （不再浏览器扫列表波，曝光面降一个数量级），台账标 source=ego-dom-fallback。
         规格图必须取原图：剥 _sum/尺寸后缀保留 -0-cib 本体（harvest.js specSrc 规范）；
         主图/详情图落 harvest/media/{item_id}/ 供导入器转 webp。缺图整品跳过记缺口。
 

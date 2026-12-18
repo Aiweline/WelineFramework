@@ -96,8 +96,11 @@ root:
             - name: analyst-research
               purpose: light/medium/heavy 研报
               status: core
+            - name: 1688-product-find
+              purpose: 1688 官方 API 找品/图搜/比价（clawhub 网关轨道 A，AK 已通，PI_FIND 唯一通道）
+              status: core
             - name: 1688-official
-              purpose: 1688 官方开放平台找品/采集（clawhub vendor skill，需 ALI1688_* 凭据；缺凭据回退 ego-browser DOM）
+              purpose: 1688 开放平台跨境 API 采集/备选找品（轨道 B，需 ALI1688_* 凭据；采集兜底 ego harvest.js 只采已选定 detail 页）
               status: optional
               requires_key: true
             - name: brief-generator

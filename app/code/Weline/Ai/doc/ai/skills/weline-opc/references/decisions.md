@@ -27,6 +27,13 @@
 
 ## Active decisions
 
+### [2026-12-18] 1688 官方技能双轨接入：clawhub 搜索先行 + 开放平台跨境 API 详情并行
+- **decision**: ① 安装 clawhub 官方技能 `1688-product-find`（v1.7.0）到 `~/.agents/skills/`，AK 已配置并实测端到端通（text_search 返回 price/sku/supplier/sold_count/yx_index 结构化数据）；② PI_FIND 节点改为官方 API 找品唯一通道（禁浏览器扫列表波——扫列表不是降级选项，是病灶本身），query 自然语言完整保留意图含排除条件（排除条件转正向属性表达，非显式负词——实测「不要XX」召回崩塌 8→1）——根治浏览器负词 query 被引擎改喂热搜消费品的召回崩塌病灶；③ PI_HARVEST 双态：浏览器 harvest.js 兜底（只采已选定 detail 页），开放平台跨境 API（product-detail，原生英文 subjectTrans，capabilities/product/1688-official adapter）为切换目标，等用户申请 AppKey/AppSecret/refresh_token（注册应用+订购跨境ERP/独立站SaaS方案+OAuth）；④ 新建 `references/1688-official-sourcing.md` 操作细则+硬约束+反模式台账；⑤ skill-catalog 注册 1688-product-find core（R1_research），role-tree R1_research 补技能位
+- **reason**: 用户原话「clawhub 是官方的，应该能解决导入1688经常出问题」——浏览器爬虫管线实证病灶：NEEDS_HANDOFF 风控墙、NAV_RETRY 45s 超时潮、单波仅 8-10 品+40-58s 长暂停、负词 query 召回崩塌。官方 API 搜索自然语言原生支持排除/排序/价格带，无需本地过滤拼接
+- **scope**: 全局技能层（weline-opc 1688-product-import 流程全部站点）
+- **superseded_by**: null
+- **evidence**: 实测 `cli.py text_search --query "304 stainless steel flange bolt torx"` 2026-12-18 返回 5 条结构化商品（含 ¥0.15-3.2 价格带+供应商+销量）；负词实证「工业无尘擦拭纸」plain 8/8 命中 vs 加「不要家用不要厨房用纸」崩塌 8→1 vs 正向富化满召 8 条；clawhub 官方技能页面作者均「1688官方」；用户裁决「双轨：clawhub 先行+开放平台并行申请 / ego 半自动授权」
+
 ### [2026-12-07] 依赖预检布局感知 + 热话题/分析通道实况矩阵（真机验证）
 - **decision**: ① `check-dependencies.py` 改为布局感知（扫 `weline-opc/capabilities/**` + `tools/**` + 本体），旧技能名走别名映射（seo-geo→keyword-miner / content-strategy→strategist / copywriting→copywriter / my-opc-os→weline-opc…），修复 site-daily-ops 每天把 11 core 判 missing 的假 blocked；② runner `site-daily-ops.sh` 的 prompt「先 Read」改指合并后的权威技能 `~/.agents/skills/weline-opc`（旧独立 my-opc-os 仅回退），并引入 `OPC_SKILL` 变量；③ 新建 `references/hot-topic-and-analytics-channels.md` 通道实况矩阵 + `site-daily-ops.yaml` 加 `SD_P1_TREND` 热话题节点、P3 GSC/GA4 改 ego 通道且 GA4 记 n/a 规则；④ 站点 config `ga4_status=unavailable_no_property_no_tag`。
 - **reason**: 用户原话「可以真机验证，要真会，你修改技能。新开会话验证。目标长安汉服运营，我全面运营」——此前日更 formal 开局即 `blocked: missing_core_skills`（预检器只认旧平铺布局，找不到合并后的 capabilities）；且 workflow 空喊「GSC/GA4/Trends」却没写本机哪条腿真能跑。真机实测：GSC(ego)✅ 80clicks+4610页5xx未收录、Trends(ego)✅ rouge hanfu/changshan 等 rising、anysearch✅ Mastodon✅；GA4 仅 FCDC property（本站无埋点）→ n/a。

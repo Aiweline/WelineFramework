@@ -359,6 +359,19 @@ catalog:
       ego_doctor → ego_recall → ego_run → 收口 keep:false。
       禁 puppeteer/Playwright/headless；禁抢焦点；禁读 Cookie。
   # —— 产品/货源（capabilities/product/）——
+  - id: 1688-product-find
+    status: core
+    role: R1_research
+    external: true
+    when: 1688 找品 / 1688 寻品 / 1688 搜商品 / 找同款 / 以图搜货 / 1688 比价 / 1688产品导入
+    note: >
+      1688 官方 AI 选品技能（clawhub.1688.com 官方发布，v1.7.0，装于 ~/.agents/skills/1688-product-find）。
+      PI_FIND 找品唯一通道：text_search/image_search/link_search/compare 走 skills-gateway.1688.com 官方 API。
+      AK 已配置（2026-12-18 实测端到端通）；缺失时 cli.py get_ak 浏览器 OAuth。
+      query 完整保留自然语言意图（排除意图转正向属性富化，禁显式负词——实测召回崩塌 8→1）。
+      禁编造商品数据、禁搜索引擎替代、禁浏览器降级冒充搜索。
+      操作细则+硬约束+反模式台账：references/1688-official-sourcing.md。
+    refs: [references/1688-official-sourcing.md]
   - id: 1688-official
     status: optional
     role: R1_research
@@ -366,12 +379,14 @@ catalog:
     requires_key: true
     when: 1688产品导入 / 1688找品/选品/采集 / import product from 1688
     note: >
-      官方开放平台 API（clawhub.1688.com vendor skill：1688-product-search 等，
+      官方开放平台跨境 API（轨道 B，clawhub vendor skill：1688-product-search，
       装到 ~/.agents/skills/）。凭据三件套 ALI1688_APP_KEY/APP_SECRET/REFRESH_TOKEN
       缺一即 blocked（申请指引见 references/1688-open-platform-setup.md）；
       scripts/1688-api-to-harvest.py 把官方 detail JSON 映射成 importer 契约
-      harvest_row JSONL。凭据缺失且用户接受时回退 ego-browser DOM 抓取
-      （source=ego-dom-fallback，禁冒充官方 API）。workflow 1688-product-import
+      harvest_row JSONL。分工：PI_HARVEST 采集目标态（product-detail 原生英文
+      subjectTrans）+ PI_FIND 备选；PI_HARVEST 凭据未到位前 ego harvest.js 兜底
+      只采已选定 detail 页（source=ego-dom-fallback，禁冒充官方 API）；
+      找品主通道是 1688-product-find（轨道 A，AK 已通）。workflow 1688-product-import
       的 PI_FIND/PI_HARVEST 已挂本技能。
   - id: postiz-publisher
     status: out

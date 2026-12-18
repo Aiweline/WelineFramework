@@ -21,6 +21,7 @@
 | agent 可读性/llms.txt/WebMCP | capabilities/seo/agentic-doctor/SKILL.md | 上游 seo-agentic/references 全量 |
 | 社媒需求词/词库对比/gap 选题 | **social-demand-mining.md**（三合一合同全文）· sop-four-phase.md §3 · capabilities/seo/keyword-miner/SKILL.md §0.5 | 其余 |
 | 竞品/调研/市场分析 | **deep-research.md**（数据驱动标准·先读）· capabilities/research/<对应>/SKILL.md · evidence-real-web.md | 其余 |
+| 1688 找品/导入/同款/比价 | **1688-official-sourcing.md**（硬约束+反模式·先读）· capabilities/product/1688-official/SKILL.md · workflows/1688-product-import.yaml 对应节点 · `~/.agents/skills/1688-product-find/references/capabilities/<命令>.md`（命令执行前置·官方要求） | 其余 workflows |
 | 定价/变现/决策 | decision-money.md · capabilities/decision/<对应>/SKILL.md · **红队触发时 + red-team/SKILL.md** | seo/* |
 | 跑通/正式/干活 | workflows/project-run-through.yaml · ticket-contract.md · owner-operate-ship-accept.md | 其余 workflows |
 | 周运/复盘 | workflows/weekly-ops.yaml · report-money-front.md · metrics/aarrr | site-daily-ops.yaml |
