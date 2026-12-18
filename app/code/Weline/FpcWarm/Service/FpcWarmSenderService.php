@@ -1558,34 +1558,7 @@ final class FpcWarmSenderService
     /** 解封本地保存的 token（与 AssistService 的 sealToken 对称：HKDF 密钥流异或）。 */
     private function unsealToken(string $sealed): string
     {
-        if (!\str_starts_with($sealed, 'sealed:')) {
-            return '';
-        }
-        $raw = \base64_decode(\substr($sealed, 7), true);
-        if (!\is_string($raw) || $raw === '') {
-            return '';
-        }
-        $key = $this->localKey();
-        if ($key === '') {
-            return '';
-        }
-        $stream = \hash_hkdf('sha256', $key, \strlen($raw), 'fpcwarm-token-v1');
-
-        return $raw ^ \substr($stream, 0, \strlen($raw));
-    }
-
-    private function localKey(): string
-    {
-        $path = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm'
-            . \DIRECTORY_SEPARATOR . '.key';
-        if (\is_file($path)) {
-            $raw = (string)@\file_get_contents($path);
-            if (\strlen($raw) >= 32) {
-                return \substr($raw, 0, 32);
-            }
-        }
-
-        return '';
+        return FpcWarmTokenCipher::unseal($this->bp, $sealed);
     }
 
     /**

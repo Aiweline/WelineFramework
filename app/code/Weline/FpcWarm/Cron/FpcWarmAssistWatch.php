@@ -9,9 +9,10 @@ use Weline\FpcWarm\Service\FpcWarmAssistWatchService;
 use Weline\Framework\Manager\ObjectManager;
 
 /**
- * FPC 协助预热巡检：每 5 分钟判定各协助关系是否需要续跑 warm/push，
+ * FPC 协助预热巡检：每分钟判定各协助关系是否需要续跑 warm/push，
  * 需要时以 detached 子进程拉起既有 `fpc:warm` CLI；目标机实测繁忙自动跳过。
- * 详见 {@see FpcWarmAssistWatchService}。
+ * 纳管协助（ssh+本地 mysql 副本）先过主从健康门禁：从库断流/落后超阈值
+ * 本轮不渲染，按需拉起 replication setup 修复。详见 {@see FpcWarmAssistWatchService}。
  */
 class FpcWarmAssistWatch implements CronTaskInterface
 {
@@ -27,12 +28,12 @@ class FpcWarmAssistWatch implements CronTaskInterface
 
     public function tip(): string
     {
-        return '每 5 分钟巡检协助预热：有待传页/待激活拉起 push，排空且有缺失页拉起 warm；目标机 TTFB 超阈值繁忙时跳过。';
+        return '每分钟巡检协助预热：主从健康门禁→有待传页/待激活拉起 push，排空且有缺失页拉起 warm；目标机 TTFB 超阈值繁忙时跳过。';
     }
 
     public function cron_time(): string
     {
-        return '*/5 * * * *';
+        return '* * * * *';
     }
 
     public function execute(): string

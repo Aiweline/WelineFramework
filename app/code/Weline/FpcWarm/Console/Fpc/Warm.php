@@ -21,7 +21,7 @@ use Weline\Framework\Manager\ObjectManager;
  */
 final class Warm extends CommandAbstract implements CommandInterface
 {
-    public const ACTIONS = ['register', 'warm', 'push', 'purge', 'stage', 'activate', 'rollback', 'list'];
+    public const ACTIONS = ['register', 'warm', 'push', 'purge', 'stage', 'activate', 'rollback', 'list', 'replication'];
 
     public function tip(): string
     {
@@ -76,7 +76,45 @@ final class Warm extends CommandAbstract implements CommandInterface
             'activate' => $this->doActivate($args, $data),
             'rollback' => $this->doRollback(),
             'list' => $this->doList(),
+            'replication' => $this->doReplication($args, $data),
         };
+    }
+
+    /**
+     * 主从复制链路：--op=status（只读状态）| setup（建立/修复，detached 重活入口）。
+     * 巡检每分钟只走 probe（本地廉价检查）；setup 由巡检按需拉起或手动执行。
+     */
+    private function doReplication(array $args, array $data): int
+    {
+        $assistId = (int)$this->opt($args, $data, 'assist-id', '0');
+        if ($assistId <= 0) {
+            $this->printer->error((string)__('Required: --assist-id'));
+
+            return 2;
+        }
+        $op = \strtolower($this->opt($args, $data, 'op', 'status'));
+        /** @var \Weline\FpcWarm\Service\FpcWarmReplicationService $svc */
+        $svc = ObjectManager::getInstance(\Weline\FpcWarm\Service\FpcWarmReplicationService::class);
+        if ($op === 'setup') {
+            $res = $svc->ensure($assistId);
+            if (empty($res['ok'])) {
+                $this->printer->error((string)__('Replication setup failed: %{1}', [(string)($res['reason'] ?? '')]));
+
+                return 1;
+            }
+            $this->printer->success((string)__('Replication ready: state=%{1}', [(string)($res['state'] ?? '')]));
+
+            return 0;
+        }
+        $res = $svc->status($assistId);
+        if (empty($res['ok'])) {
+            $this->printer->error((string)__('Replication status failed: %{1}', [(string)($res['reason'] ?? '')]));
+
+            return 1;
+        }
+        $this->printer->printing(\json_encode($res, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRETTY_PRINT));
+
+        return 0;
     }
 
     private function doRegister(array $args, array $data): int

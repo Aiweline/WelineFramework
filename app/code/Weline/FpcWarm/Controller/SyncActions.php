@@ -53,6 +53,7 @@ trait SyncActions
             'activate' => $this->doActivate($grant),
             'rollback' => $this->doRollback($grant),
             'status' => $this->doStatus($grant),
+            'replication_status' => $this->doReplicationStatus($grant),
             default => $this->jsonError('unknown_action:' . $action, 400),
         };
     }
@@ -678,6 +679,69 @@ trait SyncActions
             'theme_build_id' => $this->currentThemeBuildId(),
             'jobs' => $this->recentJobs(),
         ]);
+    }
+
+    /**
+     * replication_status：协助方建主从前的只读上报。
+     * 只报可从会话级读到的量（binlog/server_id/gtid/版本/库名），
+     * 不做任何写操作；需要 root 的 binlog 开启与复制账号由协助方走 ssh 通道完成。
+     *
+     * @param array<string,mixed> $grant
+     */
+    private function doReplicationStatus(array $grant): string
+    {
+        $out = [
+            'ok' => true,
+            'website_code' => (string)($grant['website_code'] ?? ''),
+            'log_bin' => 'unknown',
+            'server_id' => 0,
+            'gtid_domain_id' => 0,
+            'binlog_format' => '',
+            'version' => '',
+            'db_name' => '',
+            'db_prefix' => 'w_',
+            'mysql_port' => 3306,
+        ];
+        try {
+            $master = (array)\Weline\Framework\App\Env::get('db.master', []);
+            $out['db_name'] = (string)($master['database'] ?? '');
+            $out['db_prefix'] = (string)($master['prefix'] ?? 'w_');
+            $port = (int)($master['hostport'] ?? 3306);
+            $out['mysql_port'] = $port > 0 ? $port : 3306;
+            if ($out['db_name'] === '') {
+                return $this->fetchJson($out + ['ok' => false, 'error' => 'db_name_missing']);
+            }
+            mysqli_report(\MYSQLI_REPORT_OFF);
+            $mysqli = @new \mysqli(
+                (string)($master['hostname'] ?? '127.0.0.1'),
+                (string)($master['username'] ?? ''),
+                (string)($master['password'] ?? ''),
+                $out['db_name'],
+                $port
+            );
+            if ($mysqli->connect_errno !== 0) {
+                return $this->fetchJson($out + ['ok' => false, 'error' => 'db_connect_failed:' . $mysqli->connect_error]);
+            }
+            $res = $mysqli->query(
+                'SELECT @@global.log_bin AS log_bin, @@global.server_id AS server_id,'
+                . ' @@global.gtid_domain_id AS gtid_domain_id, @@global.binlog_format AS binlog_format,'
+                . ' VERSION() AS version'
+            );
+            $row = $res ? $res->fetch_assoc() : null;
+            $mysqli->close();
+            if (!\is_array($row)) {
+                return $this->fetchJson($out + ['ok' => false, 'error' => 'vars_query_failed']);
+            }
+            $out['log_bin'] = (string)$row['log_bin'];
+            $out['server_id'] = (int)$row['server_id'];
+            $out['gtid_domain_id'] = (int)$row['gtid_domain_id'];
+            $out['binlog_format'] = (string)$row['binlog_format'];
+            $out['version'] = (string)$row['version'];
+        } catch (\Throwable $e) {
+            return $this->fetchJson($out + ['ok' => false, 'error' => 'exception:' . $e->getMessage()]);
+        }
+
+        return $this->fetchJson($out);
     }
 
     private function bearerToken(): string

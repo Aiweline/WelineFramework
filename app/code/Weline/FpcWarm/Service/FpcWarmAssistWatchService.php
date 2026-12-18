@@ -7,7 +7,7 @@ namespace Weline\FpcWarm\Service;
 use Weline\Framework\App\Env;
 
 /**
- * 协助预热巡检（每 5 分钟由 cron 任务驱动）：
+ * 协助预热巡检（每分钟由 cron 任务驱动）：
  *
  * 判定「是否需要协助线上预热」并在需要时拉起 warm/push 子进程。
  * 本类只做取数与拉起，不实现渲染/回传——决策纯函数在
@@ -26,6 +26,7 @@ final class FpcWarmAssistWatchService
     private readonly FpcWarmEnvProfile $envProfile;
     private readonly FpcWarmAssistService $assistService;
     private readonly FpcWarmSenderService $senderService;
+    private readonly FpcWarmReplicationService $replication;
 
     public function __construct(?string $bp = null, ?FpcWarmEnvProfile $envProfile = null)
     {
@@ -33,6 +34,7 @@ final class FpcWarmAssistWatchService
         $this->envProfile = $envProfile ?? new FpcWarmEnvProfile($this->bp);
         $this->assistService = new FpcWarmAssistService($this->bp, $this->envProfile);
         $this->senderService = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $this->replication = new FpcWarmReplicationService($this->bp, $this->envProfile);
     }
 
     /**
@@ -118,6 +120,27 @@ final class FpcWarmAssistWatchService
         // push 需求已明确，或排空且 warm 空闲时才查 inventory。
         $warmPending = -1;
         if (!$pushNeeded && !$warmBusy) {
+            // 主从门禁（纳管协助）：渲染数据源是本机 MariaDB 从库。
+            // 从库断流/落后超阈值时渲染出来的是陈旧数据——宁可跳过本轮，
+            // 也不把旧库渲染的 HTML 推上生产。probe 只走本地廉价检查
+            // （隧道端口+本机 mariadb+SHOW REPLICA STATUS），不打远程。
+            $repl = $this->replication->probe($row);
+            $entry['replication'] = (string)$repl['state']
+                . (!empty($repl['reason']) && $repl['reason'] !== 'ok' ? '(' . $repl['reason'] . ')' : '');
+            if (!empty($repl['managed']) && empty($repl['healthy'])) {
+                if ($this->replication->shouldSpawnSetup($site)) {
+                    $this->replication->markSpawned($site);
+                    $entry['action'] = 'replication_setup';
+                    $entry['reason'] = 'replica_' . (string)$repl['state'];
+                    $entry['log'] = $this->spawnReplicationSetup($assistId, $site);
+                    $entry['spawned'] = true;
+
+                    return $entry;
+                }
+                $entry['reason'] = 'replica_' . (string)$repl['state'] . '_throttled';
+
+                return $entry;
+            }
             $inventory = $this->assistService->inventory($assistId);
             if (empty($inventory['ok'])) {
                 $entry['reason'] = 'inventory_fail:' . (string)($inventory['reason'] ?? 'unknown');
@@ -238,6 +261,30 @@ final class FpcWarmAssistWatchService
         $cmd = \escapeshellarg(\PHP_BINARY)
             . ' -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
             . ' ' . \escapeshellarg($binW) . ' fpc:warm ' . $sub
+            . ' > ' . \escapeshellarg($logPath) . ' 2>&1 &';
+        \exec($cmd, $out, $code);
+
+        return $logPath;
+    }
+
+    /**
+     * 拉起 detached 的主从建立/修复子进程（fpc:warm replication --op=setup）。
+     * 建库 dump|import 是分钟级重活，只在这里跑；tick 永远不等待它。
+     */
+    private function spawnReplicationSetup(int $assistId, string $site): string
+    {
+        $logName = 'watch-' . \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site) . '-' . $assistId
+            . '-replsetup-' . \date('YmdHis') . '.log';
+        $logPath = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR
+            . 'fpc-warm' . \DIRECTORY_SEPARATOR . $logName;
+        $dir = \dirname($logPath);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        $binW = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'bin' . \DIRECTORY_SEPARATOR . 'w';
+        $cmd = \escapeshellarg(\PHP_BINARY)
+            . ' -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
+            . ' ' . \escapeshellarg($binW) . ' fpc:warm replication --assist-id=' . $assistId . ' --op=setup'
             . ' > ' . \escapeshellarg($logPath) . ' 2>&1 &';
         \exec($cmd, $out, $code);
 

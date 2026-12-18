@@ -644,31 +644,6 @@ final class FpcWarmAssistService
      */
     private function sealToken(string $token): string
     {
-        $key = $this->localKey();
-        $stream = \hash_hkdf('sha256', $key, \strlen($token), 'fpcwarm-token-v1');
-        $xored = $token ^ \substr($stream, 0, \strlen($token));
-
-        return 'sealed:' . \base64_encode($xored);
-    }
-
-    private function localKey(): string
-    {
-        $path = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm'
-            . \DIRECTORY_SEPARATOR . '.key';
-        if (\is_file($path)) {
-            $raw = (string)@\file_get_contents($path);
-            if (\strlen($raw) >= 32) {
-                return \substr($raw, 0, 32);
-            }
-        }
-        $dir = \dirname($path);
-        if (!\is_dir($dir)) {
-            @\mkdir($dir, 0700, true);
-        }
-        $key = \bin2hex(\random_bytes(32));
-        @\file_put_contents($path, $key, \LOCK_EX);
-        @\chmod($path, 0600);
-
-        return \substr($key, 0, 32);
+        return FpcWarmTokenCipher::seal($this->bp, $token);
     }
 }
