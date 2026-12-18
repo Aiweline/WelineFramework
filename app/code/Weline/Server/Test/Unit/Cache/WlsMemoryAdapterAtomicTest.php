@@ -89,7 +89,9 @@ final class WlsMemoryAdapterAtomicTest extends TestCase
 
         self::assertNull($theme->get('token'));
         self::assertFalse($theme->isAvailable());
-        self::assertFalse($worker->isAvailable());
+        // A single pool transport failure must remain local to that pool; the
+        // peer pool stays eligible to probe the shared service independently.
+        self::assertTrue($worker->isAvailable());
 
         $shared->fail = false;
         $worker->recoverRemoteProbe();

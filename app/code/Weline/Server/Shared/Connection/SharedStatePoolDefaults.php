@@ -68,20 +68,21 @@ final class SharedStatePoolDefaults
     /**
      * Prewarm uses the same connect/read budgets as the business Memory facade.
      *
-     * @param array<string, mixed> $policyOverrides optional RuntimeCachePolicy values (ignored when stricter defaults apply)
+     * Explicit cache.runtime_policy.memory budgets are authoritative (both
+     * tightening and widening) so a pool created by prewarm does not clamp the
+     * business facade back to the fail-fast defaults via the lower-timeout merge.
+     *
+     * @param array<string, mixed> $policyOverrides optional configured RuntimeCachePolicy values
      * @return array<string, mixed>
      */
     public static function memoryPrewarmOptions(array $policyOverrides = []): array
     {
         $base = self::memoryClientOptions(true);
-        // Prefer the unified WLS budgets; only allow policy to tighten further.
-        $connect = (float) ($policyOverrides['connect_timeout'] ?? $base['connect_timeout']);
-        $timeout = (float) ($policyOverrides['timeout'] ?? $base['timeout']);
-        $acquire = (float) ($policyOverrides['acquire_timeout'] ?? $base['acquire_timeout']);
-
-        $base['connect_timeout'] = \min($base['connect_timeout'], \max(0.001, $connect));
-        $base['timeout'] = \min($base['timeout'], \max(0.001, $timeout));
-        $base['acquire_timeout'] = \min($base['acquire_timeout'], \max(0.001, $acquire));
+        foreach (['connect_timeout', 'timeout', 'acquire_timeout'] as $key) {
+            if (isset($policyOverrides[$key]) && \is_numeric($policyOverrides[$key])) {
+                $base[$key] = \min(5.0, \max(0.001, (float)$policyOverrides[$key]));
+            }
+        }
 
         return $base;
     }

@@ -50,9 +50,25 @@ final class WorkerConnectionIdlePolicyTest extends TestCase
             WorkerConnectionIdlePolicy::ACTION_KEEP,
             WorkerConnectionIdlePolicy::decide(44.0, 45.0, 20.0, false, true),
         );
+        // Cold SSR renders can exceed the 45s keep-alive window; only the
+        // dedicated active-request ceiling may abort them.
+        self::assertSame(
+            WorkerConnectionIdlePolicy::ACTION_KEEP,
+            WorkerConnectionIdlePolicy::decide(45.0, 45.0, 20.0, false, true),
+        );
+        self::assertSame(
+            WorkerConnectionIdlePolicy::ACTION_KEEP,
+            WorkerConnectionIdlePolicy::decide(119.0, 45.0, 20.0, false, true),
+        );
         self::assertSame(
             WorkerConnectionIdlePolicy::ACTION_CLOSE_STALL,
-            WorkerConnectionIdlePolicy::decide(45.0, 45.0, 20.0, false, true),
+            WorkerConnectionIdlePolicy::decide(
+                WorkerConnectionIdlePolicy::DEFAULT_ACTIVE_REQUEST_STALL_SEC,
+                45.0,
+                20.0,
+                false,
+                true,
+            ),
         );
     }
 
@@ -68,8 +84,19 @@ final class WorkerConnectionIdlePolicyTest extends TestCase
             WorkerConnectionIdlePolicy::decide(2.0, 45.0, 20.0, true, false, 20.0),
         );
         self::assertSame(
-            WorkerConnectionIdlePolicy::ACTION_CLOSE_STALL,
+            WorkerConnectionIdlePolicy::ACTION_KEEP,
             WorkerConnectionIdlePolicy::decide(2.0, 45.0, 20.0, false, true, 45.0),
+        );
+        self::assertSame(
+            WorkerConnectionIdlePolicy::ACTION_CLOSE_STALL,
+            WorkerConnectionIdlePolicy::decide(
+                2.0,
+                45.0,
+                20.0,
+                false,
+                true,
+                (float)WorkerConnectionIdlePolicy::DEFAULT_ACTIVE_REQUEST_STALL_SEC,
+            ),
         );
     }
 

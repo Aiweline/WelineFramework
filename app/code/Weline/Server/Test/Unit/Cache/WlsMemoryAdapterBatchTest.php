@@ -95,11 +95,11 @@ final class WlsMemoryAdapterBatchTest extends TestCase
         self::assertSame('peer-present', $peer->get('value'));
     }
 
-    public function testBatchTransportExceptionStillBlocksOtherPoolsInTheRequest(): void
+    public function testBatchTransportExceptionStaysLocalToFailedPoolInSameRequest(): void
     {
         $shared = $this->createMock(SharedCacheBatchStateInterface::class);
         $shared->expects(self::once())->method('getCacheMultiple')->willThrowException(new \RuntimeException('transport failed'));
-        $shared->expects(self::never())->method('getCache');
+        $shared->expects(self::once())->method('getCache')->willReturn('present');
         $shared->expects(self::never())->method('setCacheMultiple');
         $shared->expects(self::never())->method('deleteCacheMultiple');
         $first = new WlsMemoryAdapter('failed_batch', ['local_cache_size' => 0], $shared);
@@ -107,8 +107,10 @@ final class WlsMemoryAdapterBatchTest extends TestCase
 
         self::assertSame(['missing' => null], $first->getMultiple(['missing']));
         self::assertFalse($first->isAvailable());
-        self::assertNull($peer->get('present'));
-        self::assertFalse($peer->setMultiple(['value' => false]));
+        // The same-request peer pool must still be allowed to probe the shared
+        // sidecar; only the failed pool wears the cooldown.
+        self::assertTrue($peer->isAvailable());
+        self::assertSame('present', $peer->get('present'));
     }
 
     public function testDisabledAndEmptyBatchesDoNotAccessSharedStorage(): void

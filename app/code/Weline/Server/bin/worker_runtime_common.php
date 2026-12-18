@@ -1027,6 +1027,13 @@ function wlsUnwindRequestFiberForCancellation(
         \Weline\Server\Service\WorkerResponseMemoryGuard::clearIncompleteRequestFiberCancelStreak();
         return true;
     }
+    if (\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber)) {
+        // Already quarantined and parked without a waker: only the Worker
+        // drain (hard deadline) may reclaim it. Re-requesting drain here on
+        // every retry tick resets drainStartTime and turns the quarantine into
+        // a zombie Worker that closed its listener but never exits.
+        return false;
+    }
     if (!$fiber->isSuspended()) {
         \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
             'request_fiber_cancel_not_suspended'
@@ -1194,6 +1201,11 @@ function wlsRetireRequestFiber(
         unset($pending[$key]);
 
         return true;
+    }
+    if (\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber)) {
+        // Hard-stopped Fibers are idempotently left for the Worker drain;
+        // retries must not throw again, log again, or re-arm the drain clock.
+        return false;
     }
 
     // Register before unwinding so boundary-result writes during the unwind

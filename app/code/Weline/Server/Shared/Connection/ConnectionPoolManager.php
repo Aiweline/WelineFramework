@@ -170,10 +170,12 @@ class ConnectionPoolManager implements ConnectionPoolInterface
         if (isset($incoming['service_type']) && \trim((string)$incoming['service_type']) !== '') {
             $merged['service_type'] = (string)$incoming['service_type'];
         }
-        $timeoutsTightened = $merged['connect_timeout'] < (float)($a['connect_timeout'] ?? $merged['connect_timeout'])
-            || $merged['timeout'] < (float)($a['timeout'] ?? $merged['timeout']);
+        $timeoutsChanged = !\array_key_exists('connect_timeout', $a)
+            || !\array_key_exists('timeout', $a)
+            || (float)$a['connect_timeout'] !== $merged['connect_timeout']
+            || (float)$a['timeout'] !== $merged['timeout'];
         $this->options = $merged;
-        if ($timeoutsTightened) {
+        if ($timeoutsChanged) {
             $this->refreshIdleConnectionTimeouts();
         }
         $this->ensureMinIdleConnections();
@@ -635,18 +637,30 @@ class ConnectionPoolManager implements ConnectionPoolInterface
         return \basename(\str_replace('\\', '/', $tokenFileName));
     }
 
+    /**
+     * Merge explicit timeout options with lower-wins semantics. A missing or
+     * non-positive option is "not configured" and must not be replaced by the
+     * fallback before comparing: otherwise a first caller that omitted timeout
+     * pins the shared pool to the fallback and clamps later explicit budgets
+     * (e.g. env runtime_policy memory.timeout=3.0 -> 2.0).
+     */
     private static function mergeFloatOptionPreferLower(mixed $current, mixed $incoming, float $fallback): float
     {
-        $left = (float)($current ?? $fallback);
-        $right = (float)($incoming ?? $fallback);
-        if ($left <= 0.0) {
-            $left = $fallback;
+        $values = [];
+        foreach ([$current, $incoming] as $candidate) {
+            if ($candidate === null || !\is_numeric($candidate)) {
+                continue;
+            }
+            $value = (float)$candidate;
+            if ($value > 0.0) {
+                $values[] = $value;
+            }
         }
-        if ($right <= 0.0) {
-            $right = $fallback;
+        if ($values === []) {
+            return $fallback;
         }
 
-        return \min($left, $right);
+        return \min($values);
     }
 
     /**

@@ -251,6 +251,9 @@ class BackendStatusService
             return new SharedStateClient('127.0.0.1', $port, [
                 'token_file_name' => $tokenFileName,
                 'acquire_timeout' => 0.3,
+                // 状态探测不得与业务请求共享连接池：其缺省读超时会把业务池
+                // merge 后的显式预算（env runtime_policy.memory.timeout）压小。
+                'pool_profile' => 'backend_status_probe',
             ]);
         } catch (\Throwable) {
             return null;

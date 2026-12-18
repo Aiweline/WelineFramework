@@ -323,11 +323,54 @@ final class WorkerRequestFiberCancellationTest extends TestCase
                 'A hard-stopped Fiber must never be thrown into again.',
             );
             self::assertNull(WorkerResponseMemoryGuard::consumeDrainAfterResponseReason());
+
+            // Regression: retrying retirement on a hard-stopped Fiber must be
+            // a silent no-op. Re-emitting drain on every tick used to reset
+            // drainStartTime and keep the Worker alive with its listener closed.
+            self::assertFalse(wlsRetireRequestFiber($fiber, $snapshot, 'unit_test_adversarial_retry'));
+            self::assertSame($caughtBeforeDrain, $caught);
+            self::assertNull(
+                WorkerResponseMemoryGuard::consumeDrainAfterResponseReason(),
+                'Hard-stopped retirement retry must not re-request drain.',
+            );
         } finally {
             \Weline\Framework\Runtime\SchedulerSystem::disableScheduler();
             \Weline\Framework\Runtime\SchedulerSystem::setWaitDispatcher(null);
             \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberCancelling($fiber);
             wlsClearPendingFiberRetirements();
+        }
+    }
+
+    public function testRequestExitControlFlowIsNeverSwallowedByRuntimeOrWidgets(): void
+    {
+        $runtimeSource = (string)\file_get_contents(BP . 'app/code/Weline/Server/Runtime/WlsRuntime.php');
+        self::assertStringContainsString(
+            'RequestExitException::findInChain($e)',
+            $runtimeSource,
+            'WlsRuntime must rethrow RequestExitException instead of logging a fake request error.'
+        );
+        self::assertMatchesRegularExpression(
+            '/catch \(\\\\Throwable \$e\) \{\s*\/\/.*?\s*\$requestExit = \\\\Weline\\\\Framework\\\\Runtime\\\\RequestExitException::findInChain\(\$e\);\s*if \(\$requestExit !== null\) \{\s*throw \$requestExit;\s*\}/s',
+            $runtimeSource
+        );
+
+        $widgetSource = (string)\file_get_contents(BP . 'app/code/Weline/Widget/Taglib/Widget.php');
+        self::assertMatchesRegularExpression(
+            "/self::rethrowRequestExit\(\\\$e\);\s*w_log_error\('Widget runtime inline 渲染错误/",
+            $widgetSource
+        );
+        self::assertMatchesRegularExpression(
+            '/self::rethrowRequestExit\(\$e\);\s*w_log_error\("Widget 标签渲染错误/',
+            $widgetSource
+        );
+
+        foreach (['worker.php', 'worker_ssl.php'] as $workerFile) {
+            $workerSource = (string)\file_get_contents(BP . 'app/code/Weline/Server/bin/' . $workerFile);
+            self::assertGreaterThanOrEqual(
+                2,
+                \substr_count($workerSource, 'RequestExitException::findInChain('),
+                $workerFile . ' must rethrow RequestExitException from handleRequest catches instead of logging a fake error/500.'
+            );
         }
     }
 

@@ -167,19 +167,19 @@ final class SharedRuntimeConnectionWarmup
                 'wls.shared_state.prewarm_connect_timeout',
                 (float) $defaults['connect_timeout'],
                 0.001,
-                2.0
+                5.0
             ),
             'timeout' => $isSession ? (float) $defaults['timeout'] : self::floatConfig(
                 'wls.shared_state.prewarm_timeout',
                 (float) $defaults['timeout'],
                 0.001,
-                2.0
+                5.0
             ),
             'acquire_timeout' => $isSession ? (float) $defaults['acquire_timeout'] : self::floatConfig(
                 'wls.shared_state.prewarm_acquire_timeout',
                 (float) $defaults['acquire_timeout'],
                 0.001,
-                2.0
+                5.0
             ),
             'idle_timeout' => self::floatConfig('wls.shared_state.prewarm_idle_timeout', 86400.0, 1.0, 604800.0),
             'pool_health_ping_idle' => false,
@@ -259,14 +259,13 @@ final class SharedRuntimeConnectionWarmup
     private static function policyMemoryOptions(): array
     {
         try {
-            return ObjectManager::getInstance(RuntimeCachePolicy::class)->memoryOptions([]);
+            // Explicit cache.runtime_policy.memory values only. Built-in dev
+            // defaults (0.08/0.12/0.08) must not override the WLS shared-state
+            // base budgets when the operator did not configure memory policy.
+            return ObjectManager::getInstance(RuntimeCachePolicy::class)->configuredMemoryOptions();
         } catch (\Throwable $e) {
             WlsLogger::warning_('[SharedStateWarmup] runtime cache policy unavailable: ' . $e->getMessage());
-            return [
-                'connect_timeout' => 0.05,
-                'timeout' => 0.05,
-                'acquire_timeout' => 0.01,
-            ];
+            return [];
         }
     }
 

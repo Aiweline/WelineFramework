@@ -32,8 +32,13 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
      * 共享服务真实传输失败后保留短暂的进程级冷却，避免后续缓存池重复等待故障服务。
      */
     private static float $remoteGloballyUnavailableUntil = 0.0;
-    /** 已观察到真实共享服务故障的请求 ID。 */
-    private static ?string $remoteSlowRequestId = null;
+    /**
+     * 进程级共享服务故障窗口：只有多个独立缓存池在同一短窗口内都发生
+     * 传输失败时，才认为 Memory 侧车整体不可用；单个池的超时只影响该池。
+     *
+     * @var array<string, float>
+     */
+    private static array $remoteGlobalFailureIdentities = [];
     /**
      * @var array<string, int>
      */
@@ -45,7 +50,10 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
      */
     private static array $remoteFailureLogIndex = [];
     private const REMOTE_FAILURE_COOLDOWN_BASE_SECONDS = 2.0;
-    private const REMOTE_FAILURE_COOLDOWN_MAX_SECONDS = 60.0;
+    private const REMOTE_FAILURE_COOLDOWN_MAX_SECONDS = 10.0;
+    private const REMOTE_GLOBAL_FAILURE_WINDOW_SECONDS = 2.0;
+    private const REMOTE_GLOBAL_COOLDOWN_SECONDS = 2.0;
+    private const REMOTE_GLOBAL_FAILURE_MIN_IDENTITIES = 2;
     private const EPOCH_NAMESPACE = 'wls_adapter_local_epoch';
 
     /** 进程内缓存（减少网络请求） */
@@ -448,12 +456,12 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
         if ($this->remoteOperationSucceeded && !$this->isRemoteUnavailable()) {
             return;
         }
-        // Ordinary cache reads keep the 2s/request fail-fast. Worker session
+        // Ordinary cache reads keep the per-pool fail-fast. Worker session
         // writes must be allowed to reopen the Memory channel on this request.
         // Drop any half-open facade so the next call reconnects cleanly —
         // otherwise a prior disconnect can leave a dead client while the
         // circuit flags already look healthy (first backend HTML attestation).
-        self::$remoteSlowRequestId = null;
+        self::$remoteGlobalFailureIdentities = [];
         self::$remoteGloballyUnavailableUntil = 0.0;
         unset(self::$remoteUnavailableUntil[$this->identity]);
         unset(self::$remoteFailureCounts[$this->identity], self::$remoteFailureLogIndex[$this->identity]);
@@ -685,7 +693,7 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
         self::$remoteFailureCounts = [];
         self::$remoteFailureLogIndex = [];
         self::$remoteGloballyUnavailableUntil = 0.0;
-        self::$remoteSlowRequestId = null;
+        self::$remoteGlobalFailureIdentities = [];
     }
 
     private array $config = [];
@@ -904,11 +912,6 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
 
     private function isRemoteUnavailable(): bool
     {
-        $requestId = $this->currentRequestId();
-        if ($requestId !== null && self::$remoteSlowRequestId === $requestId) {
-            return true;
-        }
-
         $now = self::monotonicSeconds();
         if (self::$remoteGloballyUnavailableUntil > $now) {
             return true;
@@ -945,12 +948,21 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
         ]);
         unset($throwable);
         $this->remoteOperationSucceeded = false;
-        $until = self::monotonicSeconds() + $cooldown;
-        self::$remoteUnavailableUntil[$this->identity] = $until;
-        self::$remoteGloballyUnavailableUntil = \max(self::$remoteGloballyUnavailableUntil, $until);
-        $requestId = $this->currentRequestId();
-        if ($requestId !== null) {
-            self::$remoteSlowRequestId = $requestId;
+        self::$remoteUnavailableUntil[$this->identity] = $now + $cooldown;
+        // A single pool timeout under CPU contention must stay local to that
+        // pool. Only multiple independent pools failing inside a short window
+        // proves the shared Memory sidecar itself is unreachable.
+        self::$remoteGlobalFailureIdentities[$this->identity] = $now;
+        foreach (self::$remoteGlobalFailureIdentities as $identity => $failedAt) {
+            if (($now - $failedAt) > self::REMOTE_GLOBAL_FAILURE_WINDOW_SECONDS) {
+                unset(self::$remoteGlobalFailureIdentities[$identity]);
+            }
+        }
+        if (\count(self::$remoteGlobalFailureIdentities) >= self::REMOTE_GLOBAL_FAILURE_MIN_IDENTITIES) {
+            self::$remoteGloballyUnavailableUntil = \max(
+                self::$remoteGloballyUnavailableUntil,
+                $now + self::REMOTE_GLOBAL_COOLDOWN_SECONDS
+            );
         }
         if ($this->memoryFacade !== null) {
             $this->memoryFacade->disconnect();
@@ -998,6 +1010,9 @@ class WlsMemoryAdapter implements AtomicCacheConfirmationInterface, BatchCacheAd
     {
         unset(self::$remoteUnavailableUntil[$this->identity]);
         unset(self::$remoteFailureCounts[$this->identity], self::$remoteFailureLogIndex[$this->identity]);
+        // One successful round trip proves the sidecar is serving again.
+        self::$remoteGlobalFailureIdentities = [];
+        self::$remoteGloballyUnavailableUntil = 0.0;
     }
 
     /**

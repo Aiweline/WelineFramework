@@ -6017,6 +6017,14 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
             return $terminateEx->toHttpString();
             
         } catch (\Throwable $e) {
+            // RequestExitException (System::exit / Fiber cancellation) is control
+            // flow owned by the Worker Fiber boundary. Swallowing it here logged a
+            // bogus request error and turned a closed/retired connection into a 500.
+            $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($e);
+            if ($requestExit !== null) {
+                throw $requestExit;
+            }
+
             // 302 等响应终止异常若落入此处（不应发生），按正常响应处理，不记错误
             if ($e instanceof \Weline\Framework\Http\ResponseTerminateException) {
                 return $e->toHttpString();

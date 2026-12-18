@@ -2084,6 +2084,7 @@ $startTime = wlsWorkerMonotonicNow(); // 进程内 uptime 的 monotonic 起点
 
 // Keep-Alive 连接超时配置（秒）——电商店面默认
 $keepAliveTimeout = \Weline\Server\Service\WorkerConnectionIdlePolicy::DEFAULT_KEEP_ALIVE_SEC;
+$responseWriteStallTimeout = \Weline\Server\Service\WorkerConnectionIdlePolicy::DEFAULT_WRITE_STALL_SEC;
 $connectionTimeoutCheckInterval = \Weline\Server\Service\WorkerConnectionIdlePolicy::DEFAULT_TIMEOUT_CHECK_INTERVAL_SEC;
 $lastTimeoutCheck = wlsWorkerMonotonicNow();
 if (\defined('BP') && \is_file(BP . 'app' . \DIRECTORY_SEPARATOR . 'etc' . \DIRECTORY_SEPARATOR . 'env.php')) {
@@ -2097,6 +2098,15 @@ if (\defined('BP') && \is_file(BP . 'app' . \DIRECTORY_SEPARATOR . 'etc' . \DIRE
         $configuredKeepAliveTimeout = (int)$configuredKeepAliveTimeout;
         if ($configuredKeepAliveTimeout > 0) {
             $keepAliveTimeout = $configuredKeepAliveTimeout;
+        }
+    }
+    $configuredWriteStallTimeout = $wlsInstance['response_write_stall_timeout']
+        ?? $wls['response_write_stall_timeout']
+        ?? null;
+    if (\is_numeric($configuredWriteStallTimeout)) {
+        $configuredWriteStallTimeout = (int)$configuredWriteStallTimeout;
+        if ($configuredWriteStallTimeout > 0) {
+            $responseWriteStallTimeout = $configuredWriteStallTimeout;
         }
     }
 }
@@ -3203,34 +3213,56 @@ while (true) {
         }
     }
     
-    // Keep-Alive 连接超时清理（定期检查并关闭空闲连接）
+    // Keep-Alive / 写停滞清理（与 worker_ssl 共用策略）：只关闭真正空闲的连接，
+    // 在途请求按独立进度预算放行，不能在 45s 把仍在渲染的冷页面掐断。
     if ($now - $lastTimeoutCheck >= $connectionTimeoutCheckInterval) {
         $lastTimeoutCheck = $now;
         foreach ($connections as $connId => $conn) {
             $lastActivity = $connectionLastActivity[$connId] ?? $now;
             $idleTime = $now - $lastActivity;
-            
-            // 如果连接空闲时间超过超时时间，关闭连接
-            if ($idleTime >= $keepAliveTimeout) {
-                @\fclose($conn);
-                unset($connections[$connId]);
-                unset($requestBuffers[$connId]);
-                unset($connectionLastActivity[$connId]);
-                unset($requestLogged[$connId]);
-                unset($writeBuffers[$connId]);
-                unset($writableConnections[$connId]);
-                unset($pendingClose[$connId]);
-                if (isset($longLivedConnections[$connId])) {
-                    unset($longLivedConnections[$connId]);
-                }
-                wlsCancelActiveFiberForHttpConnection(
-                    $activeFibers,
-                    $connId,
-                    $fiberScheduler,
-                    $activeRequests,
-                    $fiberResults
+            $hasBufferedData = isset($writeBuffers[$connId]) && $writeBuffers[$connId] !== '';
+            $hasActiveRequestWork = isset($activeFibers[$connId])
+                || ($requestBuffers[$connId] ?? '') !== ''
+                || isset($longLivedConnections[$connId]);
+            $idleAction = \Weline\Server\Service\WorkerConnectionIdlePolicy::decide(
+                (float)$idleTime,
+                (float)$keepAliveTimeout,
+                (float)$responseWriteStallTimeout,
+                $hasBufferedData,
+                $hasActiveRequestWork && !$hasBufferedData,
+                (float)$idleTime,
+            );
+            if ($idleAction === \Weline\Server\Service\WorkerConnectionIdlePolicy::ACTION_KEEP) {
+                continue;
+            }
+
+            if ($idleAction === \Weline\Server\Service\WorkerConnectionIdlePolicy::ACTION_CLOSE_STALL) {
+                WlsLogger::warning_(
+                    'HTTP 连接写停滞/无进展，强制关闭以防浏览器永久 pending'
+                    . " (connId: {$connId}, idle: " . \round($idleTime, 1)
+                    . 's, buffered: ' . \strlen((string)($writeBuffers[$connId] ?? ''))
+                    . ', active_request: ' . ($hasActiveRequestWork ? '1' : '0') . ')'
                 );
             }
+
+            @\fclose($conn);
+            unset($connections[$connId]);
+            unset($requestBuffers[$connId]);
+            unset($connectionLastActivity[$connId]);
+            unset($requestLogged[$connId]);
+            unset($writeBuffers[$connId]);
+            unset($writableConnections[$connId]);
+            unset($pendingClose[$connId]);
+            if (isset($longLivedConnections[$connId])) {
+                unset($longLivedConnections[$connId]);
+            }
+            wlsCancelActiveFiberForHttpConnection(
+                $activeFibers,
+                $connId,
+                $fiberScheduler,
+                $activeRequests,
+                $fiberResults
+            );
         }
     }
     
@@ -4117,10 +4149,17 @@ function wlsHttpDrainAfterResponseIfRequested(
     if ($reason === null) {
         return false;
     }
+    $alreadyDraining = $shouldExit && $ipcDraining;
     if (!\Weline\Server\Service\WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse(
         $reason,
-        $shouldExit && $ipcDraining,
+        $alreadyDraining,
     )) {
+        return true;
+    }
+    if ($alreadyDraining) {
+        // A repeat quarantine request while already draining must never reset
+        // drainStartTime / maxDrainTime; otherwise a repeatable reason keeps
+        // the Worker alive with its listener closed forever (zombie drain).
         return true;
     }
 
@@ -4435,8 +4474,17 @@ function wlsReleaseIdleFibersStep(
     if (!$doReleaseIdle) {
         // A Fiber whose cancel could not finish must be retried even when the
         // idle TTL is disabled; its entry is the only owner of live state.
+        // Hard-stopped Fibers are parked for the Worker drain only: retrying
+        // them here would re-request quarantine on every tick and reset the
+        // drain hard deadline forever.
         foreach ($activeFibers as $afScanData) {
             if (\is_array($afScanData) && ($afScanData['retire_pending'] ?? false) === true) {
+                $afScanFiber = $afScanData['fiber'] ?? null;
+                if ($afScanFiber instanceof \Fiber
+                    && \Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($afScanFiber)
+                ) {
+                    continue;
+                }
                 $doReleaseIdle = true;
                 break;
             }
@@ -4458,6 +4506,13 @@ function wlsReleaseIdleFibersStep(
 
     foreach ($activeFibers as $afConnId => $afData) {
         if (($afData['retire_pending'] ?? false) === true) {
+            $afPendingFiber = $afData['fiber'] ?? null;
+            if ($afPendingFiber instanceof \Fiber
+                && \Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($afPendingFiber)
+            ) {
+                // Parked without a waker: leave it for the Worker hard deadline.
+                continue;
+            }
             // A previous cancel could not finish; keep retrying it.
             $toRelease[$afConnId] = $afData;
             continue;
@@ -7231,6 +7286,12 @@ function handleRequest(
                 WlsLogger::info_("runtime->handle() 完成，耗时: {$handleDuration}ms，结果类型: " . \gettype($result));
             }
         } catch (\Throwable $handleE) {
+            // RequestExitException is Fiber-boundary control flow (System::exit /
+            // Fiber retirement); never log it as a request failure.
+            $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($handleE);
+            if ($requestExit !== null) {
+                throw $requestExit;
+            }
             $streamedMarker = $request->consumeStreamedResponseMarker();
             if ($streamedMarker !== null) {
                 $runtime->consumePendingCookies();
@@ -7526,6 +7587,13 @@ function handleRequest(
         
         return wlsInjectGlobalRegions($httpResponse, $uri);
     } catch (\Throwable $e) {
+        // RequestExitException is control flow owned by the Fiber boundary
+        // (204 close-cleanup). Rethrow before logging/rescue so it is never
+        // turned into a bogus 500 response.
+        $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($e);
+        if ($requestExit !== null) {
+            throw $requestExit;
+        }
         // 302 等响应终止为正常控制流，不记错误
         if (!$e instanceof \Weline\Framework\Http\ResponseTerminateException) {
             WlsLogger::error_("请求处理错误: " . $e->getMessage() . " (文件: " . $e->getFile() . ":" . $e->getLine() . ")");

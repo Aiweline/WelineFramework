@@ -7607,6 +7607,12 @@ while (true) {
     if (!$doReleaseIdleSsl) {
         foreach ($activeFibers as $afScanDataSsl) {
             if (\is_array($afScanDataSsl) && ($afScanDataSsl['retire_pending'] ?? false) === true) {
+                $afScanFiberSsl = $afScanDataSsl['fiber'] ?? null;
+                if ($afScanFiberSsl instanceof \Fiber
+                    && \Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($afScanFiberSsl)
+                ) {
+                    continue;
+                }
                 $doReleaseIdleSsl = true;
                 break;
             }
@@ -7623,6 +7629,12 @@ while (true) {
         }
         foreach ($activeFibers as $afKeySsl => $afDataSsl) {
             if (($afDataSsl['retire_pending'] ?? false) === true) {
+                $afPendingFiberSsl = $afDataSsl['fiber'] ?? null;
+                if ($afPendingFiberSsl instanceof \Fiber
+                    && \Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($afPendingFiberSsl)
+                ) {
+                    continue;
+                }
                 $toReleaseSsl[$afKeySsl] = $afDataSsl;
                 continue;
             }
@@ -11577,10 +11589,16 @@ function wlsDrainAfterResponseIfRequested(
     if ($reason === null) {
         return;
     }
+    $alreadyDraining = $shouldExit && $ipcDraining;
     if (!\Weline\Server\Service\WorkerResponseMemoryGuard::shouldRestartDrainAfterResponse(
         $reason,
-        $shouldExit && $ipcDraining,
+        $alreadyDraining,
     )) {
+        return;
+    }
+    if ($alreadyDraining) {
+        // Repeat quarantine while already draining: keep the original drain
+        // clock/deadline (resetting it forever yields a zombie Worker).
         return;
     }
 
@@ -12544,6 +12562,10 @@ function handleRequest(
                 static fn() => $runtime->handle($request)
             );
         } catch (\Throwable $runtimeFailure) {
+            $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($runtimeFailure);
+            if ($requestExit !== null) {
+                throw $requestExit;
+            }
             $streamedMarker = $request->consumeStreamedResponseMarker();
             if ($streamedMarker !== null) {
                 $runtime->consumePendingCookies();
@@ -12779,6 +12801,12 @@ function handleRequest(
         return wlsInjectGlobalRegions($httpString, $uri);
         
     } catch (\Throwable $e) {
+        // RequestExitException is control flow owned by the Fiber boundary;
+        // rethrow before logging/rescue/500 conversion.
+        $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($e);
+        if ($requestExit !== null) {
+            throw $requestExit;
+        }
         // 302 等响应终止为正常控制流，不记错误
         if (!$e instanceof \Weline\Framework\Http\ResponseTerminateException) {
             WlsLogger::error_("请求处理错误: " . $e->getMessage() . " (文件: " . $e->getFile() . ":" . $e->getLine() . ")");

@@ -10,7 +10,9 @@ use Weline\Server\Cache\Adapter\WlsMemoryAdapter;
 
 /**
  * 固化 WlsMemoryAdapter 远端故障冷却行为（wls-lease-resilience T4）：
- *  - 连续失败冷却指数退避：2.0s 基准 ×2^n，封顶 REMOTE_FAILURE_COOLDOWN_MAX_SECONDS(60s)；
+ *  - 单池连续失败冷却指数退避：2.0s 基准 ×2^n，封顶 REMOTE_FAILURE_COOLDOWN_MAX_SECONDS(10s)；
+ *  - 单个池失败只冷却该池，不污染同 Worker 其它缓存池；多个独立池在短窗口内
+ *    同时失败才触发短暂的进程级冷却；
  *  - 任一池成功操作后冷却与失败计数整体复位；
  *  - 冷却窗口内同 identity 的故障日志只记第一条（去噪）。
  */
@@ -77,7 +79,7 @@ final class WlsMemoryAdapterCooldownTest extends TestCase
         );
     }
 
-    public function testCooldownCapsAtSixtySeconds(): void
+    public function testCooldownCapsAtTenSeconds(): void
     {
         $shared = new FailingSharedCacheStateDouble();
         $adapter = new WlsMemoryAdapter('cooldown_cap', [], $shared);
@@ -110,20 +112,40 @@ final class WlsMemoryAdapterCooldownTest extends TestCase
         }
 
         self::assertSame(10, $this->failureCount('cooldown_cap'));
-        // 2.0 × 2^9 = 1024 → 封顶 60：最后一次窗口相对当前时刻不得超过 60s + 漂移。
+        // 2.0 × 2^9 = 1024 → 封顶 10：最后一次窗口相对当前时刻不得超过 10s + 漂移。
         self::assertGreaterThan(0.0, $lastNow);
         // 封顶验证：第 10 次失败后（窗口已被 recover 清空），重放一次失败并断言
-        // 冷却不超过 60s 上限。直接对 helper 延迟函数做封闭断言：
+        // 冷却不超过 10s 上限。直接对 helper 延迟函数做封闭断言：
         $count = $this->failureCount('cooldown_cap');
-        $expectedCap = 60.0;
+        $expectedCap = 10.0;
         $naive = 2.0 * (2 ** ($count - 1));
         self::assertGreaterThan($expectedCap, $naive, 'fixture sanity: naive 2^n must exceed the cap');
-        // 实际实现中第 10 次的窗口（recover 前的 lastNow）距失败时刻不得大于 60s+漂移：
+        // 实际实现中第 10 次的窗口（recover 前的 lastNow）距失败时刻不得大于 10s+漂移：
         self::assertLessThanOrEqual(
-            61.0,
+            11.0,
             $this->lastCooldownSeconds,
             'cooldown must be capped at REMOTE_FAILURE_COOLDOWN_MAX_SECONDS',
         );
+    }
+
+    public function testSinglePoolFailureDoesNotPoisonOtherPools(): void
+    {
+        $shared = new FailingSharedCacheStateDouble();
+        $first = new WlsMemoryAdapter('local_failure_first', [], $shared);
+        $second = new WlsMemoryAdapter('local_failure_second', [], $shared);
+        $third = new WlsMemoryAdapter('local_failure_third', [], $shared);
+
+        self::assertNull($first->get('key'));
+        self::assertFalse($first->isAvailable());
+        self::assertTrue(
+            $second->isAvailable(),
+            'one pool failure must not poison unrelated cache pools in the same Worker',
+        );
+
+        // A second independent pool failing inside the short window proves the
+        // shared sidecar itself is unreachable and engages the brief global cooldown.
+        self::assertNull($second->get('key'));
+        self::assertFalse($third->isAvailable());
     }
 
     public function testCooldownResetsAfterSuccessfulOperation(): void

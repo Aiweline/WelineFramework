@@ -613,6 +613,8 @@ class SharedStateAdminService
                 'connect_timeout' => 0.5,
                 'timeout' => 1.0,
                 'log_connect_fail' => false,
+                // 管理探测使用独立连接池，不得用 1.0s 预算压低业务共享池。
+                'pool_profile' => 'shared_state_admin_probe',
             ]);
         } catch (\Throwable) {
             return null;

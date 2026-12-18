@@ -194,6 +194,7 @@ class Widget implements TaglibInterface
                     . var_export($spec, true)
                     . ') ?>';
             } catch (\Throwable $e) {
+                self::rethrowRequestExit($e);
                 w_log_error("Widget 标签渲染错误: " . $e->getMessage(), [], 'WidgetTaglib');
                 return "<!-- Widget 错误: " . htmlspecialchars($e->getMessage()) . " -->";
             }
@@ -406,6 +407,7 @@ class Widget implements TaglibInterface
 
             return self::wrapTemplateInlineWidget($html, $templateRef, $type, $code !== '' ? $code : $name, $module, $params);
         } catch (\Throwable $e) {
+            self::rethrowRequestExit($e);
             w_log_error('Widget runtime inline 渲染错误: ' . $e->getMessage(), [], 'WidgetTaglib');
 
             return '<!-- Widget 错误: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . ' -->';

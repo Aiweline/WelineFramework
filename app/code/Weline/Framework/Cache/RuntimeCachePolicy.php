@@ -28,9 +28,32 @@ final class RuntimeCachePolicy implements \Weline\Framework\Runtime\ProcessShare
 
     public function memoryOptions(array $options = []): array
     {
-        $options['connect_timeout'] = $this->secondsFloat('memory.connect_timeout', 0.08);
-        $options['timeout'] = $this->secondsFloat('memory.timeout', 0.12);
-        $options['acquire_timeout'] = $this->secondsFloat('memory.acquire_timeout', 0.08);
+        $configured = $this->configuredMemoryOptions();
+        $options['connect_timeout'] = $configured['connect_timeout'] ?? 0.08;
+        $options['timeout'] = $configured['timeout'] ?? 0.12;
+        $options['acquire_timeout'] = $configured['acquire_timeout'] ?? 0.08;
+        return $options;
+    }
+
+    /**
+     * Explicit cache.runtime_policy.memory overrides only (no built-in
+     * defaults). Shared-state clients that have their own base budgets merge
+     * these without being tightened to this class's dev-oriented defaults.
+     *
+     * @return array{connect_timeout?:float,timeout?:float,acquire_timeout?:float}
+     */
+    public function configuredMemoryOptions(): array
+    {
+        $cacheConfig = (array)Env::getInstance()->getConfig('cache');
+        $memory = \is_array($cacheConfig['runtime_policy']['memory'] ?? null)
+            ? $cacheConfig['runtime_policy']['memory']
+            : [];
+        $options = [];
+        foreach (['connect_timeout', 'timeout', 'acquire_timeout'] as $key) {
+            if (isset($memory[$key]) && \is_numeric($memory[$key])) {
+                $options[$key] = \max(0.001, \min(5.0, (float)$memory[$key]));
+            }
+        }
         return $options;
     }
 

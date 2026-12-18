@@ -299,6 +299,16 @@ class MemoryStateFacade implements MemoryStateFacadeInterface, SharedCacheBatchS
     {
         $wlsMode = \defined('WLS_MODE') && WLS_MODE;
         $defaults = \Weline\Server\Shared\Connection\SharedStatePoolDefaults::memoryClientOptions($wlsMode);
+        try {
+            // env.php cache.runtime_policy.memory is the operator-configured
+            // budget; the WLS defaults are only the fallback when it is absent.
+            $defaults = \array_merge(
+                $defaults,
+                (new \Weline\Framework\Cache\RuntimeCachePolicy())->configuredMemoryOptions()
+            );
+        } catch (\Throwable) {
+            // Keep the WLS defaults if the runtime policy config is unavailable.
+        }
 
         $options = [
             'connect_timeout' => (float) ($config['connect_timeout'] ?? $defaults['connect_timeout']),

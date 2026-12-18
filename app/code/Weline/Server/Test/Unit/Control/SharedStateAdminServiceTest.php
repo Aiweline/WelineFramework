@@ -4,14 +4,46 @@ declare(strict_types=1);
 namespace Weline\Server\Test\Unit\Control;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Weline\Server\Service\Control\SharedStateAdminService;
 use Weline\Server\Service\MemoryStateFacade;
 use Weline\Server\Service\SessionStateFacade;
 use Weline\Server\Service\SharedStateServiceManager;
 use Weline\Server\Shared\Client\SharedStateClient;
+use Weline\Server\Shared\Connection\ConnectionPoolManager;
 
 final class SharedStateAdminServiceTest extends TestCase
 {
+    public function testProbeClientUsesIsolatedPoolProfileAndKeepsProbeBudget(): void
+    {
+        $service = new class extends SharedStateAdminService {
+            public function buildForTest(string $host, int $port, string $tokenFileName): ?SharedStateClient
+            {
+                return $this->buildStateClient($host, $port, $tokenFileName);
+            }
+        };
+
+        try {
+            $client = $service->buildForTest('127.0.0.1', 47992, 'shared_state_admin_probe.token');
+            self::assertNotNull($client);
+            $poolProperty = (new ReflectionClass(SharedStateClient::class))->getProperty('pool');
+            $poolProperty->setAccessible(true);
+            $pool = $poolProperty->getValue($client);
+            $optionsProperty = (new ReflectionClass(ConnectionPoolManager::class))->getProperty('options');
+            $optionsProperty->setAccessible(true);
+            $options = $optionsProperty->getValue($pool);
+            self::assertSame('shared_state_admin_probe', $options['pool_profile'] ?? null);
+            self::assertSame(1.0, (float)($options['timeout'] ?? 0.0));
+        } finally {
+            ConnectionPoolManager::discardPool(
+                '127.0.0.1',
+                47992,
+                'shared_state_admin_probe.token',
+                'shared_state_admin_probe'
+            );
+        }
+    }
+
     public function testOverviewUsesProbePathWithoutEnsuringFacade(): void
     {
         $sessionFacade = $this->createMock(SessionStateFacade::class);

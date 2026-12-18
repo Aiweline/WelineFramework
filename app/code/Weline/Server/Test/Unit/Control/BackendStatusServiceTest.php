@@ -4,13 +4,39 @@ declare(strict_types=1);
 namespace Weline\Server\Test\Unit\Control;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Weline\Server\Service\Control\BackendStatusService;
 use Weline\Server\Service\Control\IpcControlGateway;
 use Weline\Server\Service\SharedStateRuntimeScope;
 use Weline\Server\Shared\Client\SharedStateClient;
+use Weline\Server\Shared\Connection\ConnectionPoolManager;
 
 final class BackendStatusServiceTest extends TestCase
 {
+    public function testStateClientUsesIsolatedProbePoolProfile(): void
+    {
+        $service = new class($this->createMock(IpcControlGateway::class)) extends BackendStatusService {
+            public function buildForTest(int $port, string $tokenFileName): ?SharedStateClient
+            {
+                return $this->buildStateClient($port, $tokenFileName);
+            }
+        };
+
+        try {
+            $client = $service->buildForTest(47991, 'backend_status_probe.token');
+            self::assertNotNull($client);
+            $poolProperty = (new ReflectionClass(SharedStateClient::class))->getProperty('pool');
+            $poolProperty->setAccessible(true);
+            $pool = $poolProperty->getValue($client);
+            $optionsProperty = (new ReflectionClass(ConnectionPoolManager::class))->getProperty('options');
+            $optionsProperty->setAccessible(true);
+            $options = $optionsProperty->getValue($pool);
+            self::assertSame('backend_status_probe', $options['pool_profile'] ?? null);
+        } finally {
+            ConnectionPoolManager::discardPool('127.0.0.1', 47991, 'backend_status_probe.token', 'backend_status_probe');
+        }
+    }
+
     public function testSidecarHealthChecksUseRuntimeTokenFileNameFromMetadata(): void
     {
         $gateway = new class extends IpcControlGateway {

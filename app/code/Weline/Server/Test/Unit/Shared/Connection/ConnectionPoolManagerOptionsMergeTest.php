@@ -18,6 +18,7 @@ final class ConnectionPoolManagerOptionsMergeTest extends TestCase
         ConnectionPoolManager::discardPool('127.0.0.1', 47383, 'merge_timeout.token');
         ConnectionPoolManager::discardPool('127.0.0.1', 47384, 'authority.token');
         ConnectionPoolManager::discardPool('127.0.0.1', 47385, 'session-client-authority.token');
+        ConnectionPoolManager::discardPool('127.0.0.1', 47386, 'merge_missing_timeout.token');
         parent::tearDown();
     }
 
@@ -45,6 +46,30 @@ final class ConnectionPoolManagerOptionsMergeTest extends TestCase
 
         self::assertSame(0.35, (float)($options['connect_timeout'] ?? 0.0));
         self::assertSame(0.8, (float)($options['timeout'] ?? 0.0));
+    }
+
+    public function testOptionlessFirstCallerDoesNotClampLaterExplicitTimeouts(): void
+    {
+        $pool = ConnectionPoolManager::getInstance('127.0.0.1', 47386, [
+            'token_file_name' => 'merge_missing_timeout.token',
+            'min_idle' => 0,
+            'max_size' => 1,
+        ]);
+
+        ConnectionPoolManager::getInstance('127.0.0.1', 47386, [
+            'token_file_name' => 'merge_missing_timeout.token',
+            'connect_timeout' => 1.0,
+            'timeout' => 3.0,
+            'min_idle' => 0,
+            'max_size' => 1,
+        ]);
+
+        $optionsProperty = (new ReflectionClass(ConnectionPoolManager::class))->getProperty('options');
+        $optionsProperty->setAccessible(true);
+        $options = $optionsProperty->getValue($pool);
+
+        self::assertSame(1.0, (float)($options['connect_timeout'] ?? 0.0));
+        self::assertSame(3.0, (float)($options['timeout'] ?? 0.0));
     }
 
     public function testAuthorityInstanceIsPartOfPoolIdentityAndReachesConnection(): void
