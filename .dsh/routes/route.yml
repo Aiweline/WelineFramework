@@ -1,6 +1,156 @@
 {
   "routes": [
     {
+      "requirement": "汉服 R71 hanfu-calligraphy-guide 穿汉服写书法（能不能/形制/动作/拍照/心态）zh=2670 en=2671 id=2672 全 try1 200",
+      "steps": [
+        "SSH SELECT 簇核查：calligraphy/brush/writing/poetry/poem/interview/work-hanfu/professional/business/meeting/job/career 全 0（office/commute 已有指南）→ 选「书法×汉服」簇",
+        "filelock 锁 4 件",
+        "写 sources.md S1–S5（能不能/形制/动作/拍照/心态）",
+        "写 content.php（zh+en 五段：能不能/形制/动作/拍照/心态），预检 zh title=129/en=108 <255",
+        "python3 从上轮 seed 复制替换，php -l + SECRET=2 复核",
+        "写 id_ID batch JSON，json.load title_len=107 <255",
+        "Cleveland 封面：搜 scholar writing 得 160136《Writing Books under the Pine Trees》元松阴著书图 3400×2390→sips -Z 1400→-c 600→audience-r70/cover-calligraphy.jpg",
+        "线上备份；rsync 5 件 + chown weline:weline + chmod 644",
+        "seed（weline 身份）created=2（zh 2670/en 2671）→ local 仍不写 → 手动 INSERT IGNORE 补 6 行 → id upsert 补 created_at/updated_at → 2672 + 3 行 local",
+        "探活 www 三语全 try1 200，zh title 原文命中",
+        "台账 + route + filelock release 4 件"
+      ],
+      "pitfalls": [
+        "seed 的 postAdmin->save 不写 w_weline_blog_post_local（create/update 均不写）——必须手动 INSERT IGNORE 补（每 post_id 3 行 en_US/id_ID/zh-Hans）",
+        "id upsert 直写 SQL 须显式 created_at/updated_at（post 表无默认值，报 1364）",
+        "ssh 偶发 Connection reset by peer——scp 被打断后 local 没写，重传脚本重跑",
+        "探活必须带 www Host：裸域 changanhanfu.com 恒 301→www",
+        "Cleveland 搜 scholar writing/writing books 得文人著书图；calligraphy 直搜多是单幅字画横幅太扁"
+      ],
+      "files": [],
+      "tags": [
+        "content-ops",
+        "hanfu",
+        "blog-seed",
+        "locale-pack"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T06:23:21.350Z"
+    },
+    {
+      "requirement": "OPC agent 流程产出异常：根因定位与修复（票据链断裂 + ego profile pin 漂移）",
+      "steps": [
+        "分层取证：launchd 触发端（loaded/日志原文）→ inbox 票据积压计数 → 各站 dispatch 目录 run_complete 分布 → 对照组（team-ops 有 DSH schedule 故正常）",
+        "根因1：opc_emit_ticket 只写文件无投递（10-28 拆外部执行器后的设计性断链），修复用 DSH 原生 schedule_create target=new_once 建消费会话，消费约定 mv 到 inbox/processed/（gc 不清）",
+        "根因2：社媒 blocked_browser 实为 ego-profile.json pin 的 profileId 失效（ego 重建后编号漂移），用 profiles() API 枚举真实 id 复测后改 pin",
+        "端到端验证：手动消费一张票据（取证落盘 evidence/onsite_metrics.json + 回写 watch attempts+1 + mv 票据到 processed/）证明契约可行"
+      ],
+      "pitfalls": [
+        "ego probe 裸跑 nodejs 通过≠探针脚本通过：探针带 profileId 参数才暴露 Profile not found",
+        "不要把 992 张积压票当根因——gc 只清 7 天前的，积压是症状不是病因",
+        "target=new 会每次开新会话 fan-out 失控；用 new_once 同一会话串行，错过投递只补最新一次"
+      ],
+      "files": [
+        "/Users/weline/OPC/config/ego-profile.json",
+        "/Users/weline/OPC/scripts/lib/ego_probe.py",
+        "/Users/weline/OPC/scripts/lib/native-exec.sh",
+        "/Users/weline/OPC/scripts/task-own-loop.sh",
+        "/Users/weline/Project/Official/框架/websites/playinginchina.com/opc/dispatch/daily-ops-20261218/T-daily-ops.watch.json"
+      ],
+      "tags": [
+        "debug",
+        "no-coverup",
+        "legacy-cleanup"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T06:22:40.777Z"
+    },
+    {
+      "requirement": "汉服 R70 hanfu-festival-guide 穿汉服过传统节日（春节/元宵/七夕/中秋/端午+形制+仪式感）zh=2667 en=2668 id=2669 全 try1 200",
+      "steps": [
+        "SSH SELECT 簇核查：lantern/spring-festival/mid-autumn/dragon-boat/qixi/double-ninth/holidays/celebration/parade 全 0（festival=20 是婚礼/日常场合非传统节日）→ 选「传统节日」簇",
+        "filelock 锁 4 件（sources.md + content.php + seed.php + id batch JSON）",
+        "写 sources.md S1–S5 断言表（春节红金/元宵看灯/七夕浪漫/中秋素雅/端午青绿+仪式感）",
+        "写 content.php（zh+en，五段：春节/元宵/七夕/形制/仪式感），php -r 预检 zh title=99/en=131 <255",
+        "python3 从上轮 seed 复制替换（r68-tea-museum→r69-festival、R69→R70、audience-r68→audience-r69），php -l + SECRET=2 复核",
+        "写 id_ID batch JSON，json.load 校验 title_len=143 <255",
+        "Cleveland 封面：lantern festival 搜得 136668 元钟馗提灯夜游 3400×231 太扁弃；palace ladies 得 131793 清仕女群像 3400×899→sips -Z 1400→-c 500→audience-r69/cover-festival.jpg",
+        "线上备份 /tmp/dump-blog.php；rsync 5 件 + chown weline:weline + chmod 644",
+        "seed（weline 身份）→ 两轮卡 D 态 IO（zh 2667 入库、en 2668 入库但 local 未写）→ 杀进程重跑幂等（slug 已占用走 update）→ 手动 INSERT IGNORE 补 2667/2668 各 3 行 local → id upsert（需补 created_at/updated_at NOW()）→ 2669 + 3 行 local",
+        "探活：裸域 301→www 才 200；三语 zh/en/id 全 try1 200，title 原文命中",
+        "台账 round-ledger.md + route + digest，filelock release 4 件"
+      ],
+      "pitfalls": [
+        "裸域 changanhanfu.com 301→www：探活必须带 www Host",
+        "seed 卡 D 态 IO（uninterruptible）：post 行已 SELECT 可见即已提交，但 local 行未写——杀进程重跑幂等后需手动 INSERT IGNORE 补 local（每 post_id 3 行 en_US/id_ID/zh-Hans）",
+        "id upsert 直写 SQL 须显式 created_at/updated_at（post 表无默认值）",
+        "update 路径不写 w_weline_blog_post_local——只有 create 写",
+        "Cleveland 手卷 3400×231/3400×899 太扁：先 sips -Z 1400 再 -c <高> <宽> 裁横幅",
+        "搜 festival/lantern/new year 图太扁或西洋画——改搜 palace ladies/court ladies 仕女群像"
+      ],
+      "files": [],
+      "tags": [
+        "content-ops",
+        "hanfu",
+        "blog-seed",
+        "locale-pack"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T06:10:22.631Z"
+    },
+    {
+      "requirement": "Weline 框架内实现 FPC 协助预热的定时巡检（每5分钟检查是否需要协助线上预热，繁忙跳过）",
+      "steps": [
+        "确认缺陷：FpcWarm 协助只有手动 CLI（fpc:warm warm/push），跑完一次就停，无定时巡检",
+        "摸清框架 cron 机制：模块 Cron/ 目录下实现 CronTaskInterface 的类由 cron:task:collect �globals 扫描登记进 w_weline_cron_task，系统 cron 每分钟跑 cron:task:run 按 cron_time 派发；本机负载超 70% 时框架自带 shed 机制自动跳过非豁免任务（即用户要的本地繁忙跳过）",
+        "设计分层：Cron 适配类（薄）→ WatchService（取数+拉起，IO）→ WatchPolicy（纯函数决策，可单测）；执行体复用既有 fpc:warm CLI detached 子进程，站点 flock 天然防重",
+        "繁忙门禁：sync_url 为回环（SSH 隧道）时用同源 loopback + Host 头 + X-Forwarded-Proto + ?_wb_nc= 穿章参数实测 TTFB，超阈值跳过；非回环不同步（防 shared_ban）",
+        "首跑暴露并修复：多 assist 共享 target_website 时按行独立评估、stopped 不复活、mode=ssh 缺 ssh_target/app_root 整条跳过、日志名带 assist_id 防同秒覆盖",
+        "验证：phpunit:run --module=FpcWarm 33 测全绿；cron:task:collect 登记 id=123；cron:task:run 手动触发实测输出逐 assist 决策正确，push 子进程真实拉起 rsync 上传"
+      ],
+      "pitfalls": [],
+      "files": [],
+      "tags": [
+        "fpc",
+        "warmup",
+        "cron",
+        "scheduler",
+        "framework-code"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T05:42:00.564Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R69：穿汉服去博物馆/喝茶 hanfu-tea-museum-guide 三语 seed 上线（seed 卡 D 态 IO 等待处置）",
+      "steps": [
+        "SSH SELECT 簇核查：%museum%/%gallery%/%exhibition%/%exhibit%/%artifact%/%teahouse%/%matcha%/%pu-erh%/%music%/%instrument%/%archery%/%book%/%reading%/%library% 全 0——博物馆/喝茶日常文化场景真 0（tea-ceremony=10 是婚礼敬茶）",
+        "filelock 锁 4 件 → sources.md（S1–S5：能不能/形制/茶馆/注意/心态）",
+        "content.php → php -r 预检 title_len：zh 149 / en 97 全 <255",
+        "python3 -c 从上轮 seed 复制替换（r67-travel-transit→r68-tea-museum、R68→R69、audience-r67→audience-r68）→ php -l + SECRET=2",
+        "id pack title_len=92<255 → json.load",
+        "封面 Cleveland 160128《Drinking in the Moonlight》南宋月下饮酒图 3400×2926→裁横幅 1400×576",
+        "线上备份 → rsync 5 件 → chown+chmod → seed（卡 D 态 IO 21 分钟）→ SELECT 验证 post_id 2664/2665 → kill -9 残留进程",
+        "local 行 3×3 → id upsert → 补 2666 local",
+        "探活：zh/en/id 全 try1 一次 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "seed 进程卡 D 态（uninterruptible IO）21 分钟：行已 SELECT 可见即已提交，kill -9 残留进程后继续，不影响数据",
+        "Cleveland 搜 tea/tea ceremony/lady tea 空——搜 drinking 得 160128 Drinking in the Moonlight 南宋月下饮酒图可用",
+        "COVER CANDIDATE: 饮茶/饮酒 160128 Drinking in the Moonlight 南宋 3400×2926 横图可裁"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-tea-museum-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r68-tea-museum-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r68-tea-museum-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r68-tea-museum-20261218.json",
+        "pub/media/blog/hanfu/audience-r68/cover-tea-museum.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T05:06:14.414Z"
+    },
+    {
       "requirement": "汉服运营轮次 R68：穿汉服旅行 hanfu-travel-transit-guide 三语 seed 上线",
       "steps": [
         "SSH SELECT 簇核查：%airport%/%flight%/%train%/%metro%/%subway%/%transit%/%bus%/%taxi%/%drive%/%road-trip%/%cruise%/%ferry%/%visa%/%abroad%/%overseas%/%tourist%/%sightsee%/%museum-visit%/%landmark%/%scenic%/%attraction%/%airport-security%/%plane-ride%/%train-ride%/%travel-hanfu%/%hanfu-travel%/%hanfu-trip%/%travel-guide%/%trip-guide%/%journey%/%adventure% 全 0——旅行交通工具真 0（commute=13 daily-commute 已覆盖）",

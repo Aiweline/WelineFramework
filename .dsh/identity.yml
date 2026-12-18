@@ -715,7 +715,9 @@
     "短视频复刻禁止静态图推拉+机器人TTS配音的人机味组合；优先真人动态素材/音乐节拍卡点/真实细节特写节奏",
     "线上 var/cache 目录属主必须保持 weline:weline：任何 root 身份的清理/备份操作重建目录后必须立即 chown 回 weline，否则 router-fpc-locks 等 FPC 锁目录不可写 → acquireBuildLock 全灭 → 页面永不发布 html-disk → 未缓存页全站 503。",
     "站点文件系统任何 root 身份操作（不限于 bin/w 与 housekeeping：手工 mv/mkdir/rsync/scp 均算）结束后，凡触及的目录必须 chown 回 weline:weline 并用 ls -lad 复核；deploy/housekeeping 只管命令身份，属主复原是独立义务。",
-    "filelock 的 owner 必须用 write 插件拒绝时报出的本会话 id（如 ec739ed7-…），不可用压缩摘要或派单预挂的旧 session 串，否则反复被拒且陷入 release/relock 死循环"
+    "filelock 的 owner 必须用 write 插件拒绝时报出的本会话 id（如 ec739ed7-…），不可用压缩摘要或派单预挂的旧 session 串，否则反复被拒且陷入 release/relock 死循环",
+    "框架能力缺失时优先修改框架代码实现（注册为框架 cron task / service），不要另起 shell 脚本或 launchd 任务绕过。",
+    "MariaDB 主从引导：mysqldump 用 --gtid --master-data=1（dump 尾部输出 SET GLOBAL gtid_slave_pos 对齐快照位点），--set-gtid-purged 是 MySQL 语法 MariaDB 报 unknown variable；mariadb-install-db 必须加 --no-defaults，否则读到 mysql@8.4 的 /opt/homebrew/etc/my.cnf 里 mysqlx-* 变量直接中止。"
   ],
   "standards": [
     {

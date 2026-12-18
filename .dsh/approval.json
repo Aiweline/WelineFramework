@@ -1,6 +1,6 @@
 {
-  "reason": "建议 housekeeping 清理",
+  "reason": "用户要求改用框架代码方案并撤销脚本方案：需要卸载我建的 launchd 任务、删除其 plist，并清理我在 changanhanfu /tmp 留下的 weline-replica-*.sql.gz/.err 残留",
   "scope": "all",
-  "at": "2026-12-17T03:12:18.731Z",
-  "expiresAt": "2026-12-17T03:42:18.731Z"
+  "at": "2026-12-18T05:28:11.709Z",
+  "expiresAt": ""
 }

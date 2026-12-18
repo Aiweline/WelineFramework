@@ -1,8 +1,28 @@
 {
   "categories": [
     {
+      "name": "operations",
+      "uses": 172,
+      "frameworks": {
+        "RTF": 42,
+        "CO-STAR": 43,
+        "CRISPE": 5,
+        "ICIO": 79
+      },
+      "thinking": {
+        "CoT": 167,
+        "ToT": 3
+      },
+      "experts": [
+        "前端 i18n 客户端译文下发与回退排查",
+        "生产站点负载与超时分层归因",
+        "Weline 主题部署与真机验收"
+      ],
+      "lastAt": "2026-12-18T06:04:49.333Z"
+    },
+    {
       "name": "coding",
-      "uses": 102,
+      "uses": 105,
       "frameworks": {
         "RTF": 11,
         "CRISPE": 13,
@@ -18,27 +38,46 @@
         "小步改动与自测验收",
         "生产站点负载与超时分层归因"
       ],
-      "lastAt": "2026-12-18T04:27:41.623Z"
+      "lastAt": "2026-12-18T06:04:49.333Z"
     },
     {
-      "name": "operations",
-      "uses": 170,
+      "name": "writing",
+      "uses": 35,
       "frameworks": {
-        "RTF": 41,
-        "CO-STAR": 43,
-        "CRISPE": 5,
-        "ICIO": 79
+        "RTF": 8,
+        "CO-STAR": 8,
+        "CRISPE": 4,
+        "ICIO": 15
       },
       "thinking": {
-        "CoT": 166,
-        "ToT": 3
+        "CoT": 34,
+        "ToT": 1
       },
       "experts": [
-        "前端 i18n 客户端译文下发与回退排查",
         "生产站点负载与超时分层归因",
-        "Weline 主题部署与真机验收"
+        "前端 i18n 客户端译文下发与回退排查",
+        "站点可持续性抓取与 sitemap/robots 取证",
+        "站点内容盘点与覆盖缺口取证分析"
       ],
-      "lastAt": "2026-12-18T03:20:08.267Z"
+      "lastAt": "2026-12-18T05:21:18.127Z"
+    },
+    {
+      "name": "research",
+      "uses": 14,
+      "frameworks": {
+        "RTF": 4,
+        "CO-STAR": 8,
+        "CRISPE": 1,
+        "ICIO": 1
+      },
+      "thinking": {
+        "CoT": 14
+      },
+      "experts": [
+        "站点可持续性抓取与 sitemap/robots 取证",
+        "生产站点负载与超时分层归因"
+      ],
+      "lastAt": "2026-12-18T05:21:18.127Z"
     },
     {
       "name": "site-operations",
@@ -166,27 +205,6 @@
       "lastAt": "2026-12-18T02:42:35.054Z"
     },
     {
-      "name": "writing",
-      "uses": 34,
-      "frameworks": {
-        "RTF": 7,
-        "CO-STAR": 8,
-        "CRISPE": 4,
-        "ICIO": 15
-      },
-      "thinking": {
-        "CoT": 33,
-        "ToT": 1
-      },
-      "experts": [
-        "生产站点负载与超时分层归因",
-        "前端 i18n 客户端译文下发与回退排查",
-        "站点可持续性抓取与 sitemap/robots 取证",
-        "站点内容盘点与覆盖缺口取证分析"
-      ],
-      "lastAt": "2026-12-17T20:13:21.970Z"
-    },
-    {
       "name": "design",
       "uses": 14,
       "frameworks": {
@@ -247,24 +265,6 @@
       },
       "experts": [],
       "lastAt": "2026-12-17T05:45:03.391Z"
-    },
-    {
-      "name": "research",
-      "uses": 13,
-      "frameworks": {
-        "RTF": 3,
-        "CO-STAR": 8,
-        "CRISPE": 1,
-        "ICIO": 1
-      },
-      "thinking": {
-        "CoT": 13
-      },
-      "experts": [
-        "站点可持续性抓取与 sitemap/robots 取证",
-        "生产站点负载与超时分层归因"
-      ],
-      "lastAt": "2026-12-17T04:52:14.508Z"
     },
     {
       "name": "seo-research",

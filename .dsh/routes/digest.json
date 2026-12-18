@@ -1661,6 +1661,36 @@
       "hash": "2677495bbe510f278fdb562066ddf035598fec1a13bf90d8df587a6250fc7796",
       "size": 405438,
       "recordedAt": "2026-12-18T04:34:07.760Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-tea-museum-sources.md": {
+      "summary": "R69 博物馆/喝茶簇断言表（S1–S5）：能不能/形制/茶馆/注意/心态，博物馆最合适茶馆主场",
+      "hash": "20abf44825af2ec6f77b30ca93db2c5cacfdfab7c0f1cdce337006cb986f514e",
+      "size": 4995,
+      "recordedAt": "2026-12-18T05:06:15.089Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r68-tea-museum-content.php": {
+      "summary": "hanfu-tea-museum-guide zh+en 内容数组；zh 149/en 97 title_len<255",
+      "hash": "b35870fde3d46e831b1f46fc4c2cf8efcab406381151dac8ec2fc4c5492e5149",
+      "size": 17329,
+      "recordedAt": "2026-12-18T05:06:15.135Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r68-tea-museum-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值；进程卡 D 态 IO 等待但行已提交入库",
+      "hash": "bdaf7984981a726d615e0d2e90ca8cea39982a478c6428763a163a23ae79296d",
+      "size": 4212,
+      "recordedAt": "2026-12-18T05:06:15.205Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r68-tea-museum-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-tea-museum-guide-id 译文（title_len=92），入库 post_id=2666 已上线",
+      "hash": "18d8803b27c39683d569f567fde1ef29e69da2c37d3a516dc0a865df477e84fd",
+      "size": 8925,
+      "recordedAt": "2026-12-18T05:06:15.356Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r68/cover-tea-museum.jpg": {
+      "summary": "hanfu-tea-museum-guide 封面：Cleveland 160128《Drinking in the Moonlight》南宋月下饮酒图 1400×576",
+      "hash": "8973f1ee8002d14c554fd8679b50dd43df6a9bacc467d3fbcab336d0f8d794d2",
+      "size": 214606,
+      "recordedAt": "2026-12-18T05:06:15.500Z"
     }
   }
 }
