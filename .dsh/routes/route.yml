@@ -1,6 +1,2814 @@
 {
   "routes": [
     {
+      "requirement": "汉服运营轮次 R68：穿汉服旅行 hanfu-travel-transit-guide 三语 seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：%airport%/%flight%/%train%/%metro%/%subway%/%transit%/%bus%/%taxi%/%drive%/%road-trip%/%cruise%/%ferry%/%visa%/%abroad%/%overseas%/%tourist%/%sightsee%/%museum-visit%/%landmark%/%scenic%/%attraction%/%airport-security%/%plane-ride%/%train-ride%/%travel-hanfu%/%hanfu-travel%/%hanfu-trip%/%travel-guide%/%trip-guide%/%journey%/%adventure% 全 0——旅行交通工具真 0（commute=13 daily-commute 已覆盖）",
+        "filelock 锁 4 件 → sources.md（S1–S5：能不能/安检/舒适/场景/心态）",
+        "content.php → php -r 预检 title_len：zh 137 / en 83 全 <255",
+        "python3 -c 从上轮 seed 复制替换（r66-date→r67-travel-transit、R67→R68、audience-r66→audience-r67）→ php -l + SECRET=2",
+        "id pack title_len=85<255 → json.load",
+        "封面 Cleveland 149620《Travelers in an Autumn Landscape》明行旅图 3007×3400 竖幅→裁横幅 1400×652",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2661/2662",
+        "local 行 3×3 → id upsert → 补 2663 local",
+        "探活：zh/en/id 全 try1 一次 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "配饰首饰族（earring/necklace/bracelet/pendant/tassel）已被 hanfu-jewelry-guide+hanfu-jewelry-types-guide 覆盖——同簇不重复开页，换穿汉服旅行",
+        "Cleveland 行旅/旅途搜 travelers/journey/travel figures 命中少——149620 Travelers in an Autumn Landscape 明行旅图可用",
+        "COVER CANDIDATE: 行旅/旅途 149620 Travelers in an Autumn Landscape 明 3007×3400 竖幅可裁横幅"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-travel-transit-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r67-travel-transit-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r67-travel-transit-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r67-travel-transit-20261218.json",
+        "pub/media/blog/hanfu/audience-r67/cover-travel-transit.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T04:34:07.684Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R67：汉服约会 hanfu-date-guide 三语 seed 上线（InnoDB Lock wait timeout 排查）",
+      "steps": [
+        "SSH SELECT 簇核查：%date%/%party%/%banquet%/%dinner%/%reception%/%gala%/%celebration%/%calligraphy%/%brush%/%mahjong%/%chess%/%weiqi%/%airport%/%flight%/%train%/%subway%/%metro%/%transit%/%bus%/%drive%/%road-trip%/%cruise%/%ferry%/%visa%/%abroad%/%overseas%/%tourist%/%sightsee%/%museum%/%exhibition%/%gallery%/%landmark%/%scenic%/%attraction% 全 0——约会真 0（board-game=3 综合）",
+        "filelock 锁 4 件 → sources.md（S1–S5：能不能/形制/穿法/场景/心态）",
+        "content.php → php -r 预检 title_len：zh 131 / en 78 全 <255",
+        "python3 -c 从上轮 seed 复制替换（r65-hair-accessories→r66-date、R66→R67、audience-r65→audience-r66）→ php -l + SECRET=2",
+        "id pack title_len=76<255 → json.load",
+        "封面 Cleveland 679111《Music in the Jade Palace》清姑苏庭院人物 1773×3400 竖幅→裁横幅 1400×1105",
+        "线上备份 → rsync 5 件 → chown+chmod → seed（前两次遇 Lock wait timeout，第三次通过）→ SELECT post_id 2658/2659",
+        "local 行 3×3 → id upsert → 补 2660 local",
+        "探活：zh try11 200 / en try5 200 / id try1 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "InnoDB Lock wait timeout：seed 前两次 1205 锁等待超时——非残留 seed 进程，是运行时 worker 持事务；第三次重跑通过；DB 用户无 PROCESS 权限查不了 innodb_trx，直接重跑即可",
+        "Cleveland 仕女/情侣搜 court lovers/courting/love scene 命中少——679111 Music in the Jade Palace 姑苏庭院人物可用",
+        "COVER CANDIDATE: 约会/庭院 679111 Music in the Jade Palace 清姑苏庭院人物 1773×3400 竖幅可裁横幅"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-date-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r66-date-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r66-date-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r66-date-20261218.json",
+        "pub/media/blog/hanfu/audience-r66/cover-date.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T03:33:36.831Z"
+    },
+    {
+      "requirement": "OPC team-ops 定时轮：多角色取证+证据门禁+收口汇报（含子智能体事故处置）",
+      "steps": [
+        "1) 读上轮报告+门禁规则+opc-flow status 落 00_facts.md（含上轮 next_round_requirements 逐条转任务）",
+        "2) filelock 预锁全部计划产物文件（owner=本会话 sessionId，插件报错里的串）",
+        "3) 并行派 R1（站内 SSH 取证）+R3（站外信号）真 subagent；任务书必须写：批量执行纪律（每次 bash 打包多命令）、先落盘后回复、真实 owner 以插件报错为准、探针 X-Forwarded 头规则",
+        "4) R1/R3 产物齐后派 R2 独立复跑抽核（checker 不采信自报）",
+        "5) 派 R_supervisor 读三份门禁规则原文+独立抽核后签发 evidence_gate.json（非 pass 时 allowed_actions=[]）",
+        "6) 调度方复核产物主张↔来源，写 status.json（open/blocked 续跑同一批）+02_invocation_trace.json（含全部 subagent 名与事故记录）",
+        "7) 报告落 opc/reports/ 并复制到 playinginchina.com 柜 diff -q 校验，全部 filelock release+json.load 校验",
+        "8) 收口汇报：结果先行、三态分类、未验证不计入完成"
+      ],
+      "pitfalls": [
+        "子智能体步数耗尽零产物：任务书必须显式写「批量执行+调用次数预算+先落盘后回复」，否则只产出需求复述；零产物即作废重派不补救",
+        "QUOTA failure 报告可能是假死：rsup-1218-1000 被报 failed 但实际存活持锁写作中——重派前先 send_message 探活，撞席时裁决「持锁在先者完成、后备席转独立复核（不写产物）」，maker-checker 证据链反而增强",
+        "派单预挂 filelock owner 与子智能体真实 owner 不一致：子智能体按 30 分钟协议 --force 接管即可，任务书写明以插件报错自报 owner 为准",
+        "bash  chained 命令（lock && cp && release）会被插件整链拒绝：拆成独立 bash 调用逐条执行",
+        "bash 命令里用 $VAR 变量写文件路径会被插件按字面拒绝：必须写完整绝对路径",
+        "digest 探活「ok http=200」只测缓存层，与渲染死可并存；opc-flow sitemap_http_0 多为裸 curl UA 被 attack_guard 拦而非应用故障"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-1000/00_facts.md",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-1000/status.json",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-1000/02_invocation_trace.json",
+        "websites/changanhanfu.com/opc/reports/2026-12-18-team-ops-1000.md"
+      ],
+      "tags": [
+        "team-orchestration",
+        "evidence-gate",
+        "opc-dispatch",
+        "subagent-management"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T03:16:22.894Z"
+    },
+    {
+      "requirement": "OPC team-ops run 的 R_supervisor 证据门禁签发：盘点产物、独立抽核、签发 evidence_gate.json 与 supervise_log.md（verdict pass/fail/blocked）",
+      "steps": [
+        "1) 读三份门禁规则原文（site-optimize-evidence-gate/supervisor-5min/evidence-real-web）+ 参照上一轮 gate json 学结构不沿用结论",
+        "2) find -type f 盘点 run 目录全部产物记字节数；区分 不存在/存在但不足；python3 json.load 校验全部 JSON 可解析",
+        "3) 独立抽核不采信自报：SSH 回源 curl 带 X-Forwarded-Proto/Port（≤3次会话）复测关键 URL 状态码/字节/缓存头；sitemap cat <loc> 计数闭环复算；mysql -N 直查 DB 行复现数据通道结论；anysearch 本机 MCP 复测通道可用性",
+        "4) 定级：onsite ok/partial/missing 按有无落到具体URL的可复算实测；offsite 按证据文件存在性+层级分布（price/body/today_new 为零则 partial 非 ok）；verdict 只看 站内一手+站外一手能否支撑内容级排序，取数通道未整体受阻则 fail 非 blocked；非 pass 时 allowed_actions 必须空数组",
+        "5) filelock lock（owner 用 $DSH_SESSION_ID 实测值）→ write 两产物 → json.load 校验 + grep 交叉核对 md/json 数字一致 → shasum -a 256 → release 锁",
+        "6) send_message 给 lead ≤8 行收口：verdict/onsite/offsite/抽核命中/产物路径+字节数/next_round 摘要"
+      ],
+      "pitfalls": [
+        "派单预挂锁 owner 是旧 session 串会被 filelock 反复拒绝：必须用本会话 $DSH_SESSION_ID 实测值；失联锁 age>30min 按协议 --force 接管并记录接管依据",
+        "席位被重派（rsup-b）时先查证产物目录与锁实况再决定写/让位：回 still-writing + lead 仲裁，禁止两个席位双写同一 gate 文件",
+        "agent 消息末尾写问号会被门禁插件当「向用户提问」拒绝工具调用：用陈述句而非疑问句",
+        "today_new_verified_signals 为 0 时必须如实写 0（LEARNED 硬规则），不得用旧轮 verified 信号冒充今日新信号",
+        "SSH 回源预算 ≤3 次会话：把多个探针合并进同一次 ssh 会话执行，单 URL 探活与 sitemap/DB 查询分批合并"
+      ],
+      "files": [],
+      "tags": [
+        "opc-supervisor",
+        "evidence-gate",
+        "spotcheck",
+        "readonly-probe",
+        "lock-coordination"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T03:12:02.080Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R66：汉服发饰 hanfu-hair-accessories-guide 三语 seed 上线（SSH 断连幂等重跑）",
+      "steps": [
+        "SSH SELECT 簇核查：%calligraphy%/%weiqi%/%chess%/%mahjong%/%huadian%/%bun%/%hairpin%/%hair-accessor%/%earring%/%necklace%/%bracelet%/%pendant%/%tassel%/%party%/%banquet%/%dinner%/%reception%/%club%/%bar%/%night%/%date%/%valentine%/%romantic%/%city%/%street%/%metro%/%subway%/%airport%/%flight%/%train%/%bus%/%drive% 全 0（board/game=3 综合）——汉服发饰真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：种类/佩戴/搭配/场合/心态）",
+        "content.php → php -r 预检 title_len：zh 150 / en 75 全 <255",
+        "python3 -c 从上轮 seed 复制替换（r64-outdoor→r65-hair-accessories、R65→R66、audience-r64→audience-r65）→ php -l + SECRET=2",
+        "id pack title_len=77<255 → json.load",
+        "封面 Cleveland 135001《Lady Holding a Vase》北宋仕女像 2512×3400 竖幅→裁横幅 1400×780（148395 宫廷手卷太扁弃）",
+        "线上备份 → rsync 5 件 → chown+chmod → seed（SSH 断连重跑幂等正确挡下 zh 重复，留第一次的 2651/2652）→ SELECT post_id",
+        "local 行 3×3 → id upsert → 补 2653 local",
+        "探活：zh/en/id 全 try1 一次 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "Cleveland 仕女头饰搜 court lady hairpin/lady hair ornament 全空——换 court lady/court beauty/lady portrait/palace lady 命中；148395 In the Palace 是 3400×329 手卷长条封面太扁弃用",
+        "SSH seed 断连重跑幂等正确：zh slug 重复被挡下只留第一次的 post_id，DB 最终只有 2651/2652——重跑安全",
+        "COVER CANDIDATE: 仕女/头饰 135001 Lady Holding a Vase 北宋仕女像 2512×3400 竖幅可用"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-hair-accessories-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r65-hair-accessories-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r65-hair-accessories-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r65-hair-accessories-20261218.json",
+        "pub/media/blog/hanfu/audience-r65/cover-hair-accessories.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T02:49:27.532Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R65：汉服户外 hanfu-outdoor-guide 三语 seed 上线（sips 横竖幅封面处理）",
+      "steps": [
+        "SSH SELECT 簇核查：%sport%/%hiking%/%outdoor%/%exercise%/%rain%/%weather%/%breathable%/%cold%/%cotton%/%linen%/%collar%/%neckline%/%lining%/%embroidered%/%material% 全 0（fabric/silk/sleeve/embroidery/winter/summer/layer/undergarment 已覆盖）——汉服户外真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：能不能/形制/穿法/场景/心态）",
+        "content.php → php -r 预检 title_len：zh 147 / en 69 全 <255",
+        "python3 -c 从上轮 seed 复制替换（r63-guqin→r64-outdoor、R64→R65、audience-r63→audience-r64）→ php -l + SECRET=2",
+        "id pack title_len=76<255 → json.load",
+        "封面 Cleveland 139831《Travelers in Autumn Mountains》元代行旅图 3400×2802→1400×1153",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2648/2649",
+        "local 行 3×3 → id upsert → 补 2650 local",
+        "探活：zh/en/id 全 try1 一次 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "横幅素材（宽>高）直接 sips -Z 1400 即出 1400×N 横幅——无需先裁；竖幅素材才需 sips -c <高> <宽> 先裁横幅（R64 guqin 竖幅教训）",
+        "COVER CANDIDATE: guqin 搜 guqin/qin/zither 命中 Cleveland 144829 幽谷抚琴；outdoor 搜 traveler+mountain/landscape+journey 命中 Cleveland 139831 元代行旅图——主题词+x/行旅/山水是 Cleveland 传统画搜法"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-outdoor-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r64-outdoor-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r64-outdoor-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r64-outdoor-20261218.json",
+        "pub/media/blog/hanfu/audience-r64/cover-outdoor.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T02:36:41.642Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R64：古琴×汉服 hanfu-guqin-guide 三语 seed 上线（含 WLS 站点事故处置）",
+      "steps": [
+        "SSH SELECT 簇核查：%guqin%/%calligraphy%/%weiqi%/%mahjong%/%brush%/%huadian% 全 0（occasions/commute/festival 已覆盖、literati/four-arts 是综述非古琴单项）——古琴×汉服真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：形制/姿势/场合/琴具/心态）",
+        "content.php → php -r 预检 title_len：zh 124 / en 77 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=70<255 → json.load",
+        "封面 Cleveland 144829《Playing the Qin in a Secluded Valley》明代幽谷抚琴图 1493×3400 竖幅→sips -c 750 1493 裁横幅→1400×703",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2645/2646",
+        "local 行 3×3 → id upsert → 补 2647 local",
+        "探活：zh/en/id 全 try1 一次 200（站点恢复后正常）",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "竖幅封面素材需 sips -c <高> <宽> 先裁横幅再 -Z 1400 缩——直接 -Z 会出 614×1400 竖图与系列封面不一致",
+        "WLS 站点 503→000 全灭排查链：x-wls-edge-unavailable=回源不可达 → worker /proc/net/tcp 各 ~1344 CLOSE_WAIT 半死连接积压 → server:reload surge 220s 超时无效 → 处置=kill -9 卡死 worker 让 master 逐个重建即恢复；原因=worker fd 泄漏/连接回收失败（request_quarantine 反复触发），记录 wls-ops 待查"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-guqin-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r63-guqin-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r63-guqin-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r63-guqin-20261218.json",
+        "pub/media/blog/hanfu/audience-r63/cover-guqin.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T02:27:25.235Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R63：汉服文人雅集 hanfu-literati-guide 三语（zh/en/id_ID）seed 上线（id 页生产降级 503）",
+      "steps": [
+        "SSH SELECT 簇核查：%weiqi%/%xiangqi%/%mahjong%/%guqin%/%calligraphy%/%painting%/%literati%/%scholar%/%incense% 全 0；tea-ceremony-hanfu-wedding-guide 是婚礼敬茶非文人雅集；four-arts-guide 是四艺综述非雅集场景——文人雅集真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：形制/琴棋书画/香道茶席/场景/心态）",
+        "content.php → php -r 预检 title_len：zh 192 / en 80 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=78<255 → json.load",
+        "封面 Cleveland 147976《Gathering at Lanting (Orchid Pavilion)》明代兰亭雅集图 3400×1783→1400×734 → audience-r62/cover-literati.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2642/2643",
+        "local 行 3×3 → id upsert → 补 2644 local",
+        "探活：zh try5/en try4 全 200；id 页 503→000 近 2h（x-wls-edge-unavailable: origin）",
+        "release 锁 → 台账 → route+digest → 报告（id 页已入库 created=1 但生产降级未达 200）"
+      ],
+      "pitfalls": [
+        "%bro%/%sis% 子串误中核 slug 原文；%tea-ceremony% 命中要核是婚礼敬茶还是文人雅集——先核覆盖边界再写",
+        "生产降级时区分本轮引入 vs 既有：整站所有页面（含已发布）都 503→000=站点级降级非本轮引入——worker 4/4 高 CPU 跑 literati-id 渲染后负载 9.8 级，php_error 最后行 07:52 无新行，x-wls-edge-unavailable: origin=nginx 回源不可达",
+        "id 页探活可超 try30 且演变为 000 超时——生产降级期探活无意义，等站点恢复再复核"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-literati-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r62-literati-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r62-literati-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r62-literati-20261218.json",
+        "pub/media/blog/hanfu/audience-r62/cover-literati.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T01:38:08.782Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R62：闺蜜/兄妹汉服 hanfu-bestie-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：%sibling%/%brother%/%sister%/%bestie%/%bff%/%friend%/%guimi%/%best-friend%/%girlfriend%/%twin-set%/%matching-friends% 全 0；%bro%/%sis% 子串误中核 slug 原文非兄妹款；couple-guide 是情侣、family-matching 是亲子——闺蜜/兄妹款真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：同款同色/同款不同色/同形制不同朝代/拍照/心态）",
+        "content.php → php -r 预检 title_len：zh 145 / en 122 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=118<255 → json.load",
+        "封面 Cleveland 131793《Palace Ladies》清代仕女群像 3400×899→1400×370 → audience-r61/cover-bestie.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2639/2640",
+        "local 行 3×3 → id upsert → 补 2641 local",
+        "探活：zh try13/en try10/id try5 全 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "%bro%/%sis% 子串误中（broader/brother/sister 前缀 slug）——命中要核 slug 原文判定是兄妹款还是前缀误中",
+        "闺蜜文跟情侣文不重复：couple-guide 是情侣款（男圆领袍+女齐胸大唐 CP），bestie-guide 是闺蜜/兄妹款（同款同色闺蜜装/男圆领袍+女齐胸唐风兄妹）",
+        "zh 探活可超 try15——本轮 zh try13/en try10/id try5 全在 15 内"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-bestie-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r61-bestie-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r61-bestie-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r61-bestie-20261218.json",
+        "pub/media/blog/hanfu/audience-r61/cover-bestie.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T23:29:57.624Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R61：情侣汉服 hanfu-couple-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：%couple%=2 只有 chinese-wedding-hanfu-couple 婚服专文+hanfu-family-matching-outfits 亲子装——日常情侣穿搭未覆盖；%siblings%/%lovers%/%parent-child%/%mother-daughter%/%twin%/%亲子%/%partner% 全 0——情侣汉服真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：形制/颜色/场景/拍照/心态）",
+        "content.php → php -r 预检 title_len：zh 178 / en 83 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=82<255 → json.load",
+        "封面 Cleveland 130130《Cup with Daoist Figures》清代乾隆人物杯 3400×1897→1400×781 → audience-r60/cover-couple.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2636/2637",
+        "local 行 3×3 → id upsert → 补 2638 local",
+        "探活：zh try19/en try1/id try9 全 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "%couple%=2 命中要逐个看 slug——wedding-couple 是婚服、family-matching 是亲子装，日常情侣穿搭未覆盖（先核覆盖边界再写）",
+        "zh 探活可超 try15——本轮 zh try19 才 200，en try1 快——长尾随机轮内不等失败追加探测",
+        "情侣文跟婚服文不重复：wedding-couple 是凤冠霞帔婚服专文，couple-guide 是日常情侣穿搭"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-couple-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r60-couple-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r60-couple-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r60-couple-20261218.json",
+        "pub/media/blog/hanfu/audience-r60/cover-couple.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T23:06:46.189Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R60：女童汉服 hanfu-girl-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：%girl%/%little-girl%/%toddler%/%daughter%/%princess%/%female-child%/%children%/%child% 全 0；%kids%=2 只有 kids-school 团购尺码——女童汉服真 0",
+        "filelock 锁 4 件 → sources.md（S1–S5：形制/朝代/尺码安全/发型配饰/场景心态）",
+        "content.php → php -r 预检 title_len：zh 167 / en 101 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=106<255 → json.load",
+        "封面 Cleveland 137121《Lady Xuanwen Giving Instruction》明代仕女 1167×3400→480×1400 → audience-r59/cover-girl.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2633/2634",
+        "local 行 3×3 → id upsert → 补 2635 local",
+        "探活：zh try3/en try22（最长记录）/id try6 全 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "en 探活可超 try15——本轮 en try22 才 200，上限 15 次后要追加探测不等失败",
+        "童装女童跟男童姊妹篇：男童 R58 讲利落款（直裰/曳撒/飞鱼服），女童 R60 讲齐胸襦裙/袄裙/马面裙女款——形制互补不重复",
+        "明代仕女图（137121 Lady Xuanwen）是女童封面的合题素材——明袄裙是女童经典款"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-girl-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r59-girl-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r59-girl-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r59-girl-20261218.json",
+        "pub/media/blog/hanfu/audience-r59/cover-girl.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T22:42:10.999Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R59：大码汉服穿搭 hanfu-plus-size-styling-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：配饰簇已满（jewelry/accessories/hairstyle/phoenix-crown 全有）→ 转大码穿搭；%plus-size%=2 是选购文（plus-size-hanfu/where-to-buy）非穿搭；%fat%/%big%/%curvy%/%chubby% 全 0——大码穿搭空点成立",
+        "filelock 锁 4 件 → sources.md（S1–S5：形制/身材分型/裙型面料/细节/心态）",
+        "content.php → php -r 预检 title_len：zh 145 / en 96 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=89<255 → json.load",
+        "封面 Cleveland 151414《Court Lady with High Chignon》唐代仕女俑 2494×3400→1027×1400 → audience-r58/cover-plus-size-styling.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2630/2631",
+        "local 行 3×3 → id upsert → 补 2632 local",
+        "探活：zh try1/en try11/id try2 全 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "选题要先核覆盖边界：%plus-size%=2 命中的是 plus-size-hanfu/where-to-buy（选购文）非穿搭——先取 title/slug 看是买还是穿",
+        "post_local 表无 title 列（只有 post_id/local_code/keywords）——title 在别处，别 join 错列",
+        "唐代仕女俑（151414/151403）是「丰腴美」考据的最佳封面素材——唐代以丰腴为美"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-plus-size-styling-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r58-plus-size-styling-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r58-plus-size-styling-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r58-plus-size-styling-20261218.json",
+        "pub/media/blog/hanfu/audience-r58/cover-plus-size-styling.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T22:14:59.004Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R58：男童汉服 hanfu-boy-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：%boy%/%toddler%/%little-boy%/%male-child%/%grandson% 全 0；%son%=23 全误中（celadon-song/seasonal/tang-song-ming）——男童汉服空点成立；kids-school 是团购尺码非男童形制",
+        "filelock 锁 4 件 → sources.md（S1–S5：形制/朝代/尺码活动/发型配饰/场景心态）",
+        "content.php → php -r 预检 title_len：zh 149 / en 96 全 <255",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=102<255 → json.load",
+        "封面 Cleveland 136759《One Hundred Children at Play》南宋百子图 3400×2836→1400×1167 → audience-r57/cover-boy.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2627/2628",
+        "local 行 3×3 → id upsert → 补 2629 local",
+        "探活 ssh loopback 穿章：zh try4/en try4/id try3 全 200",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "%son% 簇命中要逐个看 slug——celadon-song/seasonal/tang-song-ming 全误中，不能看计数就下结论",
+        "探活上限放宽到 try15 后本轮反而快（zh/en try4、id try3）——长尾随机",
+        "封面选 Cleveland 136759 南宋百子图——男童群像比单男童图更贴"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-boy-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r57-boy-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r57-boy-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r57-boy-20261218.json",
+        "pub/media/blog/hanfu/audience-r57/cover-boy.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T21:59:28.592Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R57：长辈汉服 hanfu-elderly-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查：%elder%/%senior%/%grandma%/%grandpa%/%old%/%aged%/%parent%/%father%/%mother% 全 0（%old% 命中是 fu-ze 纹样误中）——长辈汉服空点成立；family-matching 是年轻+小孩不覆盖长辈",
+        "filelock 锁 4 件 → sources.md（S1–S5：为什么火/怎么选/保暖合身/全家福/心态）",
+        "content.php → php -r 预检 title_len：zh 140 / en 425→压到 97（本轮头一次英语标题大幅超限，用短标题重写）",
+        "python3 -c 从上轮 seed 复制替换 → php -l + SECRET=2",
+        "id pack title_len=107<255 → json.load",
+        "封面 Cleveland 311962《Ancestor Group Portrait》清嘉庆祖先群像 822×1400 → audience-r56/cover-elderly.jpg",
+        "线上备份 → rsync 5 件 → chown+chmod → seed → SELECT post_id 2624/2625",
+        "local 行 3×3 → id upsert → 补 2626 local",
+        "探活：zh try6、en try15、id try11 全 200——冷渲染长尾最长记录",
+        "release 锁 → 台账 → route+digest → 报告"
+      ],
+      "pitfalls": [
+        "en title_len=425>255 大幅超限：英语内容重排标题极易超 255，短标题（主题词+五段结构名）最稳",
+        "冷渲染长尾拉长：en try15/id try11 才 200——探活 8 次上限不够，需允许到 try15",
+        "簇核查注意 %old% 误中纹样专名（fu-ze），判定要区分语义"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-elderly-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r56-elderly-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r56-elderly-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r56-elderly-20261218.json",
+        "pub/media/blog/hanfu/audience-r56/cover-elderly.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T21:45:50.033Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R56：汉服鞋履词典 hanfu-shoe-types-guide 三语（zh/en/id_ID）seed 上线",
+      "steps": [
+        "SSH SELECT 簇核查确认 %yuntou%/%sandal%/%boot%/%xie%/%footwear%/%funeral%/%mourning%/%weiqi%/%xiangqi%/%mahjong%/%calligraphy%/%guqin% 全 0——鞋履词典深分成立（shoe-guide/shoes-for-women 是通用选购非词典）",
+        "filelock 锁 4 件 → 写 sources.md（S1–S5：履/靴/弓鞋/屐/现代配法）",
+        "写 content.php → php -r 预检 title_len：zh 108 / en 302→压到 207",
+        "python3 -c 从上轮 seed 复制替换（r54→r55、pet→shoe-types、R55→R56）→ php -l 两件 + SECRET 计数=2",
+        "写 id_ID pack → json.load + title_len=189<255",
+        "封面 Cleveland 157004《Pair of Boots》辽代 3400×2399→1400×988 → pub/media/blog/hanfu/audience-r55/cover-shoe-types.jpg",
+        "线上备份 → rsync 5 件 → chown weline:weline + chmod 644 → 跑 seed → SELECT post_id 2621/2622",
+        "插 local 行 2621/2622 各 3 行 → id upsert created=1 → 补 2623 3 行 local",
+        "探活 ssh loopback 穿章：三语各 try1 全 200 title 命中",
+        "release 锁 → 台账 append → route+digest → 报告五标签+三态+人话+3 穿章 URL"
+      ],
+      "pitfalls": [
+        "en title_len=302>255 首轮超限压到 207——英语长标题每轮都要预检",
+        "R55 教训沿用：post_id 查询用精确 slug 模式 '%shoe-types-guide%'（上轮 %pet% 误中 tall-petite 污染 60 行已清）",
+        "zh 内容笔误（日式下駄源自中国木日式下駄源自中国木屐）——写完先重读复核再上传"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-shoe-types-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r55-shoe-types-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r55-shoe-types-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r55-shoe-types-20261218.json",
+        "pub/media/blog/hanfu/audience-r55/cover-shoe-types.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T21:19:46.126Z"
+    },
+    {
+      "requirement": "汉服运营轮次 R55：宠物汉服专文 hanfu-pet-guide 三语（zh/en/id_ID）seed 上线 + local 行补齐",
+      "steps": [
+        "SSH SELECT 簇核查确认 %pet-hanfu%/%cat-hanfu%/%dog-hanfu%/%animal%/%dog%/%puppy%/%kitten%/%doll% 全 0（%pet%=20 全是 tall-petite 误中；family-matching 是人亲子非宠物）——专文成立",
+        "filelock 锁 4 件 → 写 sources.md（S1–S5：是什么/怎么选/安全舒适/人宠亲子/拍摄场景）",
+        "写 content.php（zh+en 数组）→ php -r 预检 title_len：zh 93 / en 252 <255",
+        "python3 -c 从上轮 seed 复制替换（r53→r54、games→pet、R54→R55）→ php -l 两件 + SECRET 计数=2",
+        "写 id_ID pack → json.load + title_len 预检（首版 287>255 被 upsert skipped=1 → 改 163 重跑 created=1）",
+        "封面 Cleveland 152829《Cat and Butterfly》1788清代 → sips -Z 1400 → pub/media/blog/hanfu/audience-r54/cover-pet.jpg",
+        "线上备份 → rsync 5 件 → chown weline:weline + chmod 644 → 跑 seed → SELECT 验证 post_id 2618/2619 入库",
+        "插 local 行（每 post_id 3 行 zh-Hans/en_US/id_ID）→ id upsert created=1 → 补 id post_id 2620 3 行 local",
+        "探活 ssh loopback 穿章：zh try2 200 / en try2 200 / id try1 200 全 title 命中",
+        "release 锁 → 台账 append → route+digest → 报告五标签+三态+人话+3 穿章 URL"
+      ],
+      "pitfalls": [
+        "fixpt.php 用 LIKE '%pet%' 匹配 post_id 误中 tall-petite 系列 20 个旧 post_id 插入 60 行污染 local——post_id 查询必须用精确 slug 模式（如 '%pet-guide%'）禁宽泛子串；污染用 DELETE WHERE post_id IN (...) AND local_code IN ('zh-Hans','en_US','id_ID') 清理（60 行已删，原帖 local 本就为 0）",
+        "id_ID title_len=287>255 被 upsert skipped=1——title 超 varchar(255) 静默跳过不报错，必须预检三语 title_len（含 id）再上传",
+        "local_code 有两种写法：旧帖用 zh_Hans_CN（=zh_Hans_CN 一类），新帖本轮用 zh-Hans/en_US/id_ID 三行；insert 撞 PRIMARY KEY 会报错回滚，注意先 SELECT 看该 post_id 已有几行",
+        "en_US 页 FPC 冷渲染长尾：R54 要 try8 才 200，探活循环至少留 8 次间隔 15s"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-pet-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r54-pet-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r54-pet-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r54-pet-20261218.json",
+        "pub/media/blog/hanfu/audience-r54/cover-pet.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations",
+        "seo-research",
+        "operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T21:11:40.059Z"
+    },
+    {
+      "requirement": "OPC 团队运营定时轮（team-ops-20261218-0400）：调度方派 R1/R2/R3/Rsup 四个真子智能体只读取证+证据门禁，verdict=fail 时只出报告零改站，收口三件套+pic 镜像双柜落盘",
+      "steps": [
+        "开 run 目录写 00_facts.md+opcflow 状态快照",
+        "四席并行派单：R1 站点取证/R2 核数/R3 站外需求/Rsup 门禁，任务书写明绝对路径+filelock owner=sessionId+站点根真实路径 /www/wwwroot/",
+        "收产物后复核引用↔原文，supervisor 抽核 SC1-SC6 独立复跑关键命令",
+        "verdict=fail 则 allowed_actions=[] 零改站，写 status.json(open/blocked 续跑不新开)+02_invocation_trace.json+报告 md",
+        "三件套+报告复制到 pic 柜镜像，diff -q 校验 identical，json.load 校验可解析，全部锁释放",
+        "websites/ 在 .gitignore 无 git 义务，最终汇报结果先行+证据原文+下一轮首位行动"
+      ],
+      "pitfalls": [
+        "cp 镜像时源文件也须先 filelock lock（插件把 cp 源路径也计入写判定），六个文件全锁再复制一次通过",
+        "裸 loopback 不带 X-Forwarded-Proto/Port 打动态页恒 409 是探针缺陷非站点事实；只用首页探活会误判全站健康（首页 FPC HIT 而 blog 渲染死）",
+        "任务书写的 /home/weline/www/ 站点根是错的，真实根 /www/wwwroot/changanhanfu.com/，任务书必须预先更正否则子智能体全空跑",
+        "digest 探活 ok http=200 只测缓存层，与渲染死并存，不得当健康证据",
+        "DB 探针 catch (Throwable $x){} 静默吞异常会使 hits=0 证据力降级——写探针不许静默 catch"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/status.json",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/02_invocation_trace.json",
+        "websites/changanhanfu.com/opc/reports/2026-12-18-team-ops-0400.md"
+      ],
+      "tags": [
+        "team-orchestration",
+        "evidence-audit",
+        "readonly-http-probing",
+        "seo-operations",
+        "reporting"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T21:09:41.096Z"
+    },
+    {
+      "requirement": "OPC 运营轮次督导席（changanhanfu team-ops-20261218-0400）：读门禁规则、盘点产物、抽核复跑关键命令、签发 evidence_gate.json 与 supervise_log.md（verdict=fail）",
+      "steps": [
+        "读三份门禁规则原文（/Users/weline/OPC/plugin/my-opc-os/skills/my-opc-os/references/ 首选路径）+ 00_facts.md + 本轮全部产物 + 上轮 evidence_gate.json 学结构不沿用结论",
+        "find -type f 盘点 run 目录，ls -la 取字节数，python3 json.load 批量校验 5 份 JSON 可解析性，区分不存在/存在但不足",
+        "SSH 回源复测预算每站 ≤2 次：合并首页 curl -D - + loadavg + ps top 进同一会话；动态页必带 X-Forwarded-Proto/Port 否则恒 409；本地 opc-flow.sh status 直跑不重用定向",
+        "审查 R1 DB 探针源码发现 catch (Throwable $x) {} 静默吞异常——hits=0 证据力降级，认可其 inferred 定级并否决当 verified 执行",
+        "filelock owner 用 $DSH_SESSION_ID 实测值；evidence_gate.json 结构对照上轮（run_id/signed_at/onsite/offsite/verdict/verdict_reasons/allowed/blocked/next_round_requirements/recheck_log）",
+        "落盘后 python3 json.load 重读校验 + grep 交叉核对 md 与 JSON 数字一致 + release 双锁"
+      ],
+      "pitfalls": [
+        "<<<WBD:STAGE>>> 标记必须独立纯文本行才生效——夹带在解释句中两次写入被拒，单独成行后成功",
+        "bash 命令内 > 重定向会被插件误判为本地写入——诊断类命令直跑用终端输出代替文件落盘",
+        "SSH 复测每站 ≤2 次上限要精打细算：把 loadavg/ps 并进 curl 会话而非单独占用一次",
+        "digest 探活 ok http=200 只测缓存层，与渲染层 503 并存不矛盾——判 verdict 必须用动态页实测"
+      ],
+      "files": [
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/supervise/evidence_gate.json",
+        "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/supervise/supervise_log.md"
+      ],
+      "tags": [
+        "evidence-audit",
+        "opc-supervision",
+        "readonly-http-probing"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T21:00:53.989Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服×传统游戏 zh+en+id 上线（R54 hanfu-board-games-guide）",
+      "steps": [
+        "%game%/%chess%/%xiangqi%/%mahjong%/%weiqi%/%board%/%calligraphy%/%guqin%/%instrument% 簇全空（four-arts 只是四艺综述非游戏专文）——专文成立",
+        "结构：围棋（尧造围棋/四艺之棋）→象棋（楚辞雏形/宋定型楚河汉界）→六博/投壶/双陆（马王堆/礼记/双陆图）→斗草/藏钩/麻将（红楼梦/清中叶）→现代场景（雅集/麻将汉服/博物馆）",
+        "封面：Cleveland 140294 Dish with Two Men Playing Go 江户围棋图 1400×1261——围棋正合主题",
+        "三语 title_len 预检：zh 70 / en 219 / id 235 全 <255 一次过",
+        "zh locale 第三十七次一次对；local 行三 post_id 各 3 行",
+        "探活 zh try6 / en try1+8 / id try2 全 200（en 首轮 6 次 503 重试第 8 次过——FPC 冷渲染长尾比上轮更长）"
+      ],
+      "pitfalls": [
+        "four-arts（R51）只是「琴棋书画」四艺综述——不含六博/投壶/斗草/麻将等游戏专文，「汉服×传统游戏」是独立主题",
+        "en 页 FPC 冷渲染长尾：首轮 6 次 503 后重试第 8 次才 200——探活要留更长尾",
+        "Cleveland 140294 是日本江户围棋图——围棋主题正合"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-board-games-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r53-games-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r53-games-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r53-games-20261218.json",
+        "pub/media/blog/hanfu/audience-r53/cover-games.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T20:58:40.164Z"
+    },
+    {
+      "requirement": "changanhanfu.com 外景拍摄地点 zh+en+id 上线（R53 hanfu-photoshoot-location-guide）",
+      "steps": [
+        "%park%/%pagoda%/%temple%/%ancient-town%/%old-town%/%architecture%/%building%/%palace%/%gugong%/%forbidden%/%museum%/%photo-spot%/%location%/%place%/%spot%/%city%/%nanjing%/%beijing%/%suzhou%/%hangzhou%/%chengdu% 簇全空（garden 只有 weekly stroll；luoyang 是租衣攻略非选址）——专文成立",
+        "结构：园林（拙政园/颐和园/避暑山庄）→古建（故宫/明城墙/大雁塔/雷峰塔）→古城（大唐不夜城/洛邑古城/老门东/平江路/凤凰/乌镇）→公园（西湖/北海/玄武湖/浣花溪/植物园）→怎么选（朝代+光线+人流）",
+        "封面：Cleveland 149414 《独乐园》明代园林图 1400×33 极窄横版——园林场景正合主题",
+        "三语 title_len 预检：zh 72 / en 233 / id 201 全 <255 一次过",
+        "zh locale 第三十六次一次对；local 行三 post_id 各 3 行",
+        "探活 zh try3 / en try1 / id try1 全 200"
+      ],
+      "pitfalls": [
+        "%garden% 撞 hanfu-occasion-garden-daily-week2——只是「周未园林散步穿搭」不是「外景拍摄地点类型」，专文成立",
+        "xian-luoyang 是租衣+拍摄攻略（古城向）——选址类型通用文是独立主题",
+        "Cleveland 149414 是《独乐园》明代园林图——园林场景正合主题"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-photoshoot-location-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r52-location-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r52-location-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r52-location-20261218.json",
+        "pub/media/blog/hanfu/audience-r52/cover-location.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T20:36:17.991Z"
+    },
+    {
+      "requirement": "OPC 团队运营轮次 R2_verify 独立复算调度方 00_facts：复跑 opc-flow status、核对 inbox 票据、daily-ops status、open watches、GSC/GA4 evidence、loadavg 出处，落盘 verify 报告与 JSON",
+      "steps": [
+        "先读 00_facts + 调度方留存的 opc-flow 原文 txt + 上轮 R2 verify 产物学格式判级口径 + opc-pending-digest.sh L60-80 确认票据口径（mtime 落今日+前缀白名单）",
+        "复跑 bash opc-flow.sh status 用 shell 变量捕获 stdout 与 exit code，python3 datetime.now().astimezone().isoformat 取 +08:00 时间戳，逐字比对 digest 与三站表行",
+        "票据计数用 python3 按 digest 同口径复算（mtime+白名单+by_kind），同时 find|wc -l 记 inbox 现存总数，区分两个分母",
+        "python3 json.load 逐份打印 daily-ops status.json 的 run_complete/posts_published/evidence_gate/handoff.mode/updated_at/runner_active，不存在写 MISSING",
+        "open watches 不要依赖 ~/OPC/locks（那里只有 digest 自身 .lock）：真源是 opc/dispatch/**/*.watch.json，按 digest 同口径（排除 paused/run_until_done=false/closed/cancelled）清点",
+        "GSC/GA4 通道按 ls opc/evidence/ 文件名核实，无则 missing，注明范围限定",
+        "历史数字出处用 grep -rn 跨 run 目录查找，注意区分正文精确区间与约数表述",
+        "写产物前 filelock.py lock --owner $DSH_SESSION_ID（禁用席位名），写完 release，python3 json.load 校验并报字节数",
+        "时间派生字段（today_tickets、停滞小时）落空标注「时间派生」而非缺陷"
+      ],
+      "pitfalls": [
+        "不要在报告里手写「更正/手抄误植」块——第一版写错就直接整文件重写干净版，禁止补丁式更正（违反只用原文铁律）",
+        "opc/daily-ops/ 路径不存在，status.json 真源在 opc/dispatch/daily-ops-*/",
+        "opc-flow status 复跑会写新的 outbox/pending-<stamp>.md 并发系统通知，这是任务书要求的复跑行为，不算越界",
+        "evidence_gate 键存在但值为 null 不等于缺失键，判读时区分",
+        "分段命中计数要与总计一致（核验1 是 14 行中 11 命中 3 落空，不要误写 12）"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/verify/verify-20261218-0400.md",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/verify/verified_facts.json",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/verify/unverified_list.json"
+      ],
+      "tags": [
+        "evidence-audit",
+        "opc",
+        "verification",
+        "ticket-ledger"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T20:25:26.743Z"
+    },
+    {
+      "requirement": "OPC 团队运营轮次 R3_demand 站外需求信号与竞品内容页只读取证，通道矩阵、today_new_verified_signals、offsite_signals.json 落盘",
+      "steps": [
+        "读本轮 00_facts.md 与上轮 r3 报告/offsite_signals.json 取口径与 URL 清单",
+        "web_search 单次实测记录原始错误串；magpie run_code 试 anysearch/magpie-web-search 各一次",
+        "web_fetch 复抓上轮 200 的竞品/内容页 URL + 补 1-2 条新源，逐条记 HTTP 码/标题/截断级别",
+        "Reddit json/公开页与 HN Algolia 探今日新信号，全 blocked 或零相关则 today_new_verified_signals=0",
+        "filelock 上锁（owner=DSH_SESSION_ID）→ 写 md+json → json.load 校验数字一致 → release",
+        "回报只给路径+字节数+通道矩阵+信号数+异常项"
+      ],
+      "pitfalls": [
+        "python3 -c 含中文字符串的代码会被宿主插件误判为写入路径拒止 → 改用 grep 只读查证",
+        "web_fetch 回执大多截断至 title 级：价格/正文/日期不可见时一律写未验证，禁止沿用上一轮价格当现值",
+        "HTTP 200 空体（qyresearch）不等于内容可读，级别定 fetch_failed 而非 title-only",
+        "Reddit 三条路径（www json 403×2 + old.reddit 登录墙 302）全灭才算 reddit blocked",
+        "HN Algolia query=hanfu 全是 handful/Hangul 子串误配，通道可用≠有品类信号"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/research/r3-demand-20261218-0400.md",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/research/offsite_signals.json"
+      ],
+      "tags": [
+        "seo-operations",
+        "evidence-audit",
+        "readonly-http-probing",
+        "offsite-research",
+        "reporting"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T20:21:28.809Z"
+    },
+    {
+      "requirement": "changanhanfu.com 武侠仙侠 vs 考据汉服 zh+en+id 上线（R52 hanfu-wuxia-vs-authentic-guide）",
+      "steps": [
+        "%wuxia%/%xianxia%/%drama%/%cdrama%/%tv%/%movie%/%film%/%game%/%anime%/%manga%/%costume-drama%/%period-drama%/%fantasy% 簇全空（cosplay 只有 ebay 二手；dance-stage 是舞台舞蹈非影视）——专文成立",
+        "结构：武侠（金庸古龙唐宋劲装）→仙侠（仙剑花千骨陈情令飘逸大袖）→戏服 vs 汉服（镜头 vs 形制）→怎么分辨（形制+结构+配件）→光谱关系（影视带火汉服复兴）",
+        "封面：Cleveland 1946.238《二桃杀三士》汉代画像砖 1400×711 横版——武侠/侠义故事题材正合",
+        "三语 title_len 预检（上轮教训固化）：zh 66 / en 213 / id 219 全 <255 一次过",
+        "zh locale 第三十五次一次对；local 行三 post_id 各 3 行",
+        "探活 zh/en/id 全 try1 200"
+      ],
+      "pitfalls": [
+        "上轮教训固化：三语 title 都 varchar(255)——zh/en/id 都预检 title_len，不止 id",
+        "dance-stage 是舞台舞蹈不是影视——影视游戏服装 vs 考据汉服是独立主题",
+        "cosplay 只有 ebay 二手购买指南——影视服装辨析是独立主题"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-wuxia-vs-hanfu-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r51-wuxia-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r51-wuxia-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r51-wuxia-20261218.json",
+        "pub/media/blog/hanfu/audience-r51/cover-wuxia.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T20:19:20.159Z"
+    },
+    {
+      "requirement": "changanhanfu.com 四艺雅集 zh+en+id 上线（R51 hanfu-four-arts-guide）",
+      "steps": [
+        "%guqin%/%weiqi%/%chess%/%xiangqi%/%calligraphy%/%shufa%/%painting%/%four-arts%/%literati%/%incense%/%tea-art%/%flower%/%ikebana%/%elegant-gathering%/%yaji% 簇全空（tea-ceremony 是婚礼敬茶非茶道）——专文成立",
+        "结构：四艺（琴棋书画）→各是什么（瑶琴/手谈/翰墨/丹青）→宋人四闲事（点茶焚香插花挂画）→雅集（兰亭/西园）→现代汉服怎么搭（茶会/琴会/书画/雅集）",
+        "封面：Cleveland 1979.72 《兴安九日雅集图》清代文人雅集图 1400×227 超宽横版——雅集实物正合主题",
+        "三语 title_len 预检（上轮 en>255 踩坑后）：zh 59 / en 227 / id 203 全 <255 一次过",
+        "zh locale 第三十四次一次对；local 行三 post_id 各 3 行",
+        "探活 zh try2 / en try1 / id try2 全 200"
+      ],
+      "pitfalls": [
+        "上轮教训固化：三语 title 都 varchar(255)——zh/en/id 都预检 title_len，不止 id",
+        "tea-ceremony 是婚礼敬茶不是茶道——茶道/点茶是独立主题，四闲事专文成立",
+        "Cleveland 兴安九日雅集图是清代文人雅集实物——正合「雅集」主题"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-four-arts-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r50-four-arts-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r50-four-arts-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r50-four-arts-20261218.json",
+        "pub/media/blog/hanfu/audience-r50/cover-arts.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T20:10:12.412Z"
+    },
+    {
+      "requirement": "changanhanfu.com 补子蟒袍 zh+en+id 上线（R50 hanfu-rank-badge-dragon-guide）",
+      "steps": [
+        "%rank-badge%/%buzi%/%mang-robe%/%python-robe%/%official%/%court-dress%/%guanfu%/%longwen%/%motif-meaning%/%auspicious% 簇全空（motif-symbolism 只总览不讲补子/蟒袍）——专文成立",
+        "结构：补子→文禽武兽→蟒袍（四爪蟒）→品色服→现代礼服",
+        "封面：Cleveland 1985.32 明代补子 1400×1233 横版——补子实物正合主题",
+        "实踩 en title>255 坑：SQLSTATE 22001 插失败 + seed `+ create` 虚报；补救：修短→rsync→seed 重跑→en 入库；id title 284>255 预检后修短到 136",
+        "local 行结构确认：每个 post_id 三行 local（zh-Hans/en_US/id_ID）——zh/en/id 各 3 行",
+        "zh locale 第三十三次一次对；探活三语全 try1 200"
+      ],
+      "pitfalls": [
+        "三语 title 都 varchar(255)：en title 274>255 插失败 + seed `+ create` 虚报（插失败仍打印 created）——三语 title_len 都要预检，不止 id",
+        "seed `+ create`/`created=2` 输出不可信——插失败也打印；必须 SELECT 验证行真的入库",
+        "post_local 行结构：每个 post_id 都三行 local（不是只 zh 三行）——en/id post 也要各 3 行"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-rank-badge-dragon-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r49-rank-badge-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r49-rank-badge-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r49-rank-badge-20261218.json",
+        "pub/media/blog/hanfu/audience-r49/cover-buzi.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T19:54:49.969Z"
+    },
+    {
+      "requirement": "changanhanfu.com 凤冠霞帔 zh+en+id 上线（R49 hanfu-phoenix-crown-xiapei-guide）",
+      "steps": [
+        "%phoenix-crown%/%fengguan%/%xiapei%/%mang%/%honggai%/%red-veil% 簇全空（wedding-styling/tea-ceremony/couple/guest 均通用婚礼非凤冠霞帔专文）——专文成立",
+        "结构：凤冠+霞帔两件套→凤冠的凤→霞帔的霞→谁穿（命妇）→现代婚礼明/宋/唐怎么选",
+        "封面：Cleveland 1942.1083 唐代对凤纺织饰件 1400×943 横版——凤饰实物合主题（凤冠实物图 Cleveland 无，用唐代凤纹纺织件语义近邻）",
+        "id title 预防：title_len=204<255 预检通过后 upsert，一次过",
+        "zh locale 第三十二次一次对；post_id 动态 SELECT 第二十七轮",
+        "探活：zh try5 / en try2 / id try3 全 200（FPC 冷渲染锁常态）"
+      ],
+      "pitfalls": [
+        "Cleveland 无凤冠/霞帔实物——换语义近邻件（唐代对凤纺织饰件）即可，主题仍切题",
+        "wedding 簇很多通用文（styling/tea-ceremony/couple/guest）——要分辨「通用婚礼」与「凤冠霞帔专文」，专文仍成立",
+        "新 slug zh 页 FPC 冷渲染 503×4 才 200（本轮 try5）——探活 try1~6 间隔 15s 是常态"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-phoenix-crown-xiapei-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r48-phoenix-crown-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r48-phoenix-crown-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r48-phoenix-crown-20261218.json",
+        "pub/media/blog/hanfu/audience-r48/cover-phoenix.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T19:34:26.401Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服舞蹈/水袖 zh+en+id 上线（R48 hanfu-dance-stage-guide）",
+      "steps": [
+        "%dance%/%stage%/%perform%/%sleeve-dance%/%shuixiu%/%classic-dance%/%hanfu-dance% 簇全空（%dance% hit 是店名 newmoondance）——汉服舞蹈专文成立",
+        "结构：长袖善舞→水袖舞→汉服舞 vs 戏曲舞→舞台汉服→入门（袖法+身韵）",
+        "封面：Cleveland 1921.263 唐代修定寺砖·舞者浮雕 1153×1400 竖版——舞者实物正合主题",
+        "id title 预防：title_len=223<255 预检通过后 upsert，一次过",
+        "zh locale 第三十一次一次对；post_id 动态 SELECT 第二十六轮",
+        "探活：zh try4 200（FPC 冷渲染锁常态），en/id try1 200"
+      ],
+      "pitfalls": [
+        "%dance% 关键词会命中店名（newmoondance-hanfu-review）——簇核查要分辨命中是否为真匹配",
+        "新 slug zh 页 FPC 冷渲染可能 503×N 才 200（本轮 try4）——探活 try1~6 间隔 15s 是常态不是故障",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-dance-stage-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r47-dance-stage-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r47-dance-stage-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r47-dance-stage-20261218.json",
+        "pub/media/blog/hanfu/audience-r47/cover-dance.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T19:14:37.509Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服室内陈设 zh+en+id 上线（R47 hanfu-interior-decor-guide）",
+      "steps": [
+        "%furniture%/%screen%/%couch%/%mat%/%cushion%/%table%/%curtain%/%canopy%/%bed%/%tent%/%interior%/%decor% 簇全空（%zhang%/%an%/%ji%/%ta% hits 是 false positive）——室内陈设专文成立",
+        "结构：四件套（屏榻几案）→屏风（折与插）→榻（坐与卧）→几案（小与大）→现代怎么搭",
+        "封面：Cleveland 1964.243 乾隆屏风 1240×1400 竖版——屏风实物正合主题",
+        "id title 预防：title_len=210<255 预检通过后 upsert，一次过",
+        "zh locale 第三十次一次对；post_id 动态 SELECT 第二十五轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "%mat%/%zhang%/%an%/%ji%/%ta% 关键词 hit 是 false positive（mat→family、zhang→zhanguopao、an/ji/ta→ethnic/通用词）——簇核查要结合上下文判定",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 三十轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-interior-decor-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r46-interior-decor-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r46-interior-decor-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r46-interior-decor-20261218.json",
+        "pub/media/blog/hanfu/audience-r46/cover-interior.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T18:55:02.256Z"
+    },
+    {
+      "requirement": "changanhanfu.com 香囊 zh+en+id 上线（R46 hanfu-sachet-what-guide）",
+      "steps": [
+        "%sachet%/%xiangnang%/%xiangbao%/%incense%/%scent%/%aromatic%/%perfume% 簇全空；hanfu-bag-pouch-guide 是囊袋不是香囊——香囊专文成立",
+        "结构：是什么→装什么→怎么佩→送香囊寓意→现代怎么选",
+        "封面：Cleveland 1942.617 清代香具 1400×1177 横版——装香之器正合「装什么」",
+        "id title 预防：title_len=115<255 预检通过后 upsert，一次过",
+        "zh locale 第二十九次一次对；post_id 动态 SELECT 第二十四轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "Cleveland print.url 文件名不能硬拼（对象号≠文件名），必须动态取 API 的 images.print.url",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十九轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-sachet-what-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r45-sachet-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r45-sachet-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r45-sachet-20261218.json",
+        "pub/media/blog/hanfu/audience-r45/cover-sachet.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T18:46:19.780Z"
+    },
+    {
+      "requirement": "changanhanfu.com 宽袍大袖 zh+en+id 上线（R45 hanfu-wide-sleeves-what-guide）",
+      "steps": [
+        "%drag%/%mopping%/%sweep%/%trail%/%hem%/%bell%/%wide%/%flowy%/%voluminous%/%kuanpao%/%dazhu%/%tuodi% 簇全空；蝴蝶袖/婚礼袖是局部——宽袍大袖专文成立",
+        "结构：是什么→为什么→谁穿→为什么不能日常→现代怎么选",
+        "封面：Cleveland 1987.57 明代僧袍·宽袖 1400×582 横版——宽袖僧袍正合主题",
+        "id title 预防：title_len=149<255 预检通过后 upsert，一次过",
+        "zh locale 第二十八次一次对；post_id 动态 SELECT 第二十三轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "Cleveland print.url 文件名不能硬拼（对象号≠文件名），必须动态取 API 的 images.print.url",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十八轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-wide-sleeves-what-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r44-wide-sleeves-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r44-wide-sleeves-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r44-wide-sleeves-20261218.json",
+        "pub/media/blog/hanfu/audience-r44/cover-wide-sleeves.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T18:37:36.242Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服定制 zh+en+id 上线（R44 hanfu-custom-vs-ready-made-guide）",
+      "steps": [
+        "%made-to-order%/%made-to-measure%/%bespoke%/%liangshen%/%dingzhi%/%jahit%/%kustom% 簇全空；Etsy 手工定制是平台介绍——汉服定制指南专文成立",
+        "结构：定制 vs 成衣→量身六处→定制六步→工期→现代选择",
+        "封面：Cleveland 1976.1088.a 清代未裁袍料·袖片 804×1400 竖版——「未裁」正合「定制裁剪前」",
+        "id title 预防：title_len=106<255 预检通过后 upsert，一次过",
+        "zh locale 第二十七次一次对；post_id 动态 SELECT 第二十二轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "Cleveland print.url 文件名不能硬拼（对象号≠文件名），必须动态取 API 的 images.print.url",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十七轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-custom-vs-ready-made-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r43-custom-guide-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r43-custom-guide-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r43-custom-guide-20261218.json",
+        "pub/media/blog/hanfu/audience-r43/cover-custom-guide.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T18:29:40.414Z"
+    },
+    {
+      "requirement": "changanhanfu.com 中国四大名绣 zh+en+id 上线（R43 hanfu-embroidery-types-guide）",
+      "steps": [
+        "%suxiu%/%xiangxiu%/%shuxiu%/%yuexiu%/%jingxiu%/%four-famous% 簇全空；面料+环保制造已做——四大名绣专文成立",
+        "结构：苏绣→湘绣→蜀绣→粤绣→现代选择，各带七字诀/八字诀/五针法",
+        "封面：Cleveland 1993.10 元明过渡云肩刺绣·山海牡丹 1319×1400 竖版",
+        "id title 预防：title_len=128<255 预检通过后 upsert，一次过",
+        "zh locale 第二十六次一次对；post_id 动态 SELECT 第二十一轮",
+        "探活：zh/id try1 200，en try2 200"
+      ],
+      "pitfalls": [
+        "Cleveland print.url 文件名不能硬拼（对象号≠文件名），必须动态取 API 的 images.print.url",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十六轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-embroidery-types-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r42-embroidery-types-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r42-embroidery-types-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r42-embroidery-types-20261218.json",
+        "pub/media/blog/hanfu/audience-r42/cover-embroidery-types.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T18:22:14.469Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服传统面料 zh+en+id 上线（R42 hanfu-silk-fabric-types-guide）",
+      "steps": [
+        "%songjin%/%yunjin%/%luo%/%chou%/%duan%/%sha%/%juan%/%damask%/%brocade% 簇全空；涤纶/丝缎对比已做——传统丝织品类专文成立",
+        "结构：绫罗绸缎→锦→纱绢绡→缂丝→现代选择",
+        "封面：Cleveland 1994.292 金代翔凤云纹锦 1400×1260 横版——文件名动态取 API print.url",
+        "id title 预防：title_len=122<255 预检通过后 upsert，一次过",
+        "zh locale 第二十五次一次对；post_id 动态 SELECT 第二十轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "Cleveland print.url 文件名不能硬拼（对象号≠文件名），必须动态取 API 的 images.print.url",
+        "id title 必须≤255——R38 踩坑后连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十五轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-silk-fabric-types-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r41-silk-fabric-types-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r41-silk-fabric-types-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r41-silk-fabric-types-20261218.json",
+        "pub/media/blog/hanfu/audience-r41/cover-silk-fabric-types.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T18:13:12.122Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服四季旅拍 zh+en+id 上线（R41 hanfu-seasonal-photography-guide）",
+      "steps": [
+        "%blossom%/%lotus%/%maple%/%snow%/%lantern%/%night% 簇全空；旅拍通用+姿势已做——四季配色专文成立",
+        "结构：春花→夏荷→秋枫→冬雪→夜景灯市，配色+衣式+道具",
+        "封面：Cleveland 1952.283 明《桃花源图》 1331×1400 竖版——文件名要动态取 API print.url（硬拼 1951.576 404）",
+        "id title 预防：title_len=194<255 预检通过后 upsert，一次过",
+        "zh locale 第二十四次一次对；post_id 动态 SELECT 第十九轮",
+        "探活：zh/id try1 200，en try3 200"
+      ],
+      "pitfalls": [
+        "Cleveland print.url 文件名不能硬拼（对象号≠文件名），必须动态取 API 的 images.print.url",
+        "id title 必须≤255——R38 踩坑后 R39/R40/R41 连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十四轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-seasonal-photography-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r40-seasonal-photography-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r40-seasonal-photography-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r40-seasonal-photography-20261218.json",
+        "pub/media/blog/hanfu/audience-r40/cover-seasonal-photography.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T17:48:50.778Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服女子首服 zh+en+id 上线（R40 hanfu-womens-headwear-guide）",
+      "steps": [
+        "%fengguan%/%phoenix%/%huasheng%/%toumian%/%bun%/%jiaji% 簇全空；R37 男系已做——女系首服专文成立",
+        "结构：凤冠→花冠→头面→发髻→现代选择",
+        "封面：Cleveland 1983.25 唐仕女高髻俑 1027×1400 竖版",
+        "id title 预防：title_len=140<255 预检通过后 upsert，一次过（R38 教训持续用）",
+        "zh locale 第二十三次一次对；post_id 动态 SELECT 第十八轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "id title 必须≤255——R38 踩坑后 R39/R40 连续预防性 title_len 检查",
+        "zh locale zh_Hans_CN 二十三轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-womens-headwear-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r39-womens-headwear-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r39-womens-headwear-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r39-womens-headwear-20261218.json",
+        "pub/media/blog/hanfu/audience-r39/cover-womens-headwear.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T17:36:33.338Z"
+    },
+    {
+      "requirement": "changanhanfu.com 穿汉服仪态礼仪 zh+en+id 上线（R39 hanfu-wearing-etiquette-guide）",
+      "steps": [
+        "%pose%/%graceful%/%walk%/%bow% 簇全空；etiquette 两篇仅左襟压右+外国人穿——仪态专文成立",
+        "结构：站姿→走姿→坐姿→行礼三式→现代分寸",
+        "封面：Cleveland 1983.24 唐代仕女俑（高髻仪态实物）998×1400 竖版",
+        "id title 预防：提前查 title_len=133<255 再 upsert，一次通过（R38 教训已用）",
+        "zh locale 第二十二次一次对；post_id 动态 SELECT 第十七轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "R38 教训已用：id title 必须≤255，提前查 title_len 再 upsert",
+        "zh locale zh_Hans_CN 二十二轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-wearing-etiquette-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r38-wearing-etiquette-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r38-wearing-etiquette-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r38-wearing-etiquette-20261218.json",
+        "pub/media/blog/hanfu/audience-r38/cover-wearing-etiquette.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T17:28:38.214Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服首饰类型详解 zh+en+id 上线（R38 hanfu-jewelry-types-guide）",
+      "steps": [
+        "%buyao%/%yingluo%/%sachet% 簇全空；jewelry-guide 总览未按类型详解——专文成立",
+        "结构：头饰三件→花胜→耳饰项饰腰饰→香囊荷包→现代选择",
+        "封面：Cleveland 2001.179.10 清代头饰实物 933×1400 竖版",
+        "新坑：id title 261>varchar(255) SQLSTATE[22001] → 修短 130 后 created",
+        "zh locale 第二十一次一次对；post_id 动态 SELECT 第十六轮",
+        "zh try2 200（try1 503 FPC 锁）、en/id try1 200"
+      ],
+      "pitfalls": [
+        "id title 必须≤255 字符——超了 SQLSTATE[22001] 1406 Data too long",
+        "zh locale zh_Hans_CN 二十一轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-jewelry-types-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r37-jewelry-types-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r37-jewelry-types-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r37-jewelry-types-20261218.json",
+        "pub/media/blog/hanfu/audience-r37/cover-jewelry-types.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T17:19:18.775Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服首服（冠帽巾帻四类）zh+en+id 上线（R37 hanfu-headwear-guide）",
+      "steps": [
+        "%futou%/%headdress%/%crown% 簇全空；%cap% 仅 weimao——专文成立",
+        "结构：四类区分→幞头唐宋标志→士人巾帽→贵贱场合→现代戴法",
+        "封面：Cleveland 1975.95 清代士人观瀑图 657×1400 竖版",
+        "zh locale 第二十次一次对；post_id 动态 SELECT 第十五轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 二十轮连续一次对",
+        "首服考据用沈从文《中国古代服饰研究》+《礼记》《明史·舆服志》"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-headwear-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r36-headwear-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r36-headwear-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r36-headwear-20261218.json",
+        "pub/media/blog/hanfu/audience-r36/cover-headwear.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T17:07:57.432Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服内衣（中衣中裤抹胸三件式）zh+en+id 上线（R36 hanfu-undergarments-guide）",
+      "steps": [
+        "%under%/%zhongyi%/%moxiong% 簇全空；%inner% 仅一笔带过——专文成立",
+        "结构：三件式→层次规则→朝代演变（抱腹→抹胸→裹肚→主腰）→现代选择→不露讲究",
+        "封面：Cleveland 1983.32 清代吉服袍 1400×1022 横版",
+        "zh locale 第十九次一次对；post_id 动态 SELECT 第十四轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 十九轮连续一次对",
+        "内衣名考据用《中国古代服饰史》+《礼记·内则》——学术有据"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-undergarments-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r35-undergarments-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r35-undergarments-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r35-undergarments-20261218.json",
+        "pub/media/blog/hanfu/audience-r35/cover-undergarments.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:59:09.934Z"
+    },
+    {
+      "requirement": "changanhanfu.com 古代成人礼（冠礼笄礼）zh+en+id 上线（R35 hanfu-coming-of-age-ceremony-guide）",
+      "steps": [
+        "%guanli%/%adult%/%coming-of-age%/%ritual% 簇全空；%ceremony% 仅婚礼——专文成立",
+        "结构：冠笄定义（三加弥尊）→三加冠顺序寓意→流程五步→笄礼→现代复刻三事",
+        "封面：Cleveland 1982.35 明清官员正容像 885×1400 竖版",
+        "zh locale 第十八次一次对；post_id 动态 SELECT 第十三轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 十八轮连续一次对",
+        "考据用《仪礼·士冠礼》《礼记·冠义》原文——学术有据非编造"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-guanli-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r34-guanli-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r34-guanli-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r34-guanli-20261218.json",
+        "pub/media/blog/hanfu/audience-r34/cover-guanli.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:45:00.417Z"
+    },
+    {
+      "requirement": "OPC 团队运营定时轮（team-ops）：调度方派 R1/R2/R3/R_supervisor 真子智能体只读取证 + 证据门禁签发 + status/trace/报告三件套收口（verdict=fail 时 allowed=[] 零改动）",
+      "steps": [
+        "opc-flow.sh status + 探活取基线落 00_facts.md（记录实际取数时间与标称不一致时如实写）",
+        "一角色一真 subagent 派单：R1 站内取证（ssh+127.0.0.1+Host，间隔≥5s）、R2 核数复跑、R3 站外需求、R_supervisor 门禁签发；任务书写清 filelock owner 用插件 sessionId 而非 subagent 名",
+        "子智能体进程崩溃处置：检查产物目录为空 → 重派新席位 → 僵尸锁 filelock --force 接管 → 正常释放，范式有效",
+        "supervisor 抽核独立重跑关键命令：本轮 SC2b 复测 loadavg 9.45 推翻 R1「趋势下行」判读——核数席复测能纠正生成席的错误判读",
+        "verdict=fail 三重复合判据：offsite partial 不支撑排序 + 候选改动写入通道未判定 + 站点降级态（缓存供给+渲染慢+高载波动）；取数未全面受阻故非 blocked",
+        "收口三件套逐文件 filelock lock→write→release→json.load/重读校验：status.json（open/blocked 续跑同一批不新开）、02_invocation_trace.json（含崩溃重派 notes）、报告 md（结构照上轮同构）",
+        "报告复制到第二站点柜（playinginchina.com/opc/reports/）diff -q 校验 identical",
+        "首页 200 判定必须看 X-Weline-Fpc 响应头：HIT/html-disk 说明缓存供给 PHP 未执行，不能单独证明渲染路径恢复"
+      ],
+      "pitfalls": [
+        "filelock owner 用 subagent 名会被插件判「他人持有」拒绝写入——必须用插件返回的 sessionId",
+        "R1 把 loadavg 下行趋势当结论被 supervisor 复测推翻——趋势判读必须等核数席复测确认",
+        "任务书给定的 opc/daily-ops/ 路径实际不存在，状态真源在 opc/dispatch/daily-ops-*/status.json——派单前先验证路径",
+        "web_search 超时型 blocked 与配置型 endpoint_not_configured 是两种失败口径，勿合并统计",
+        "websites/ 整目录在 .gitignore 内，OPC 产物无 git commit 义务，勿强行 git add -f"
+      ],
+      "files": [],
+      "tags": [
+        "opc",
+        "team-orchestration",
+        "evidence-gate",
+        "site-operations",
+        "reporting"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:41:47.925Z"
+    },
+    {
+      "requirement": "changanhanfu.com 送汉服爱好者什么礼物 zh+en+id 上线（R34 hanfu-gift-guide）",
+      "steps": [
+        "%gift% 簇空；「礼物」关键词仅散见 3 篇各 1 次——专文成立",
+        "结构：配饰优于成衣（三坑）+预算分层+安全款前五+禁忌四条+体验/手作非标",
+        "封面：Cleveland 1969.78.1 唐宋镜盒镶嵌仕女 1400×904",
+        "zh locale 第十七次一次对；post_id 动态 SELECT 第十二轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 十七轮连续一次对",
+        "禁忌用谐音文化考据（伞=散/钟=送终/鞋=走人/白=丧仪）——有学术依据非瞎编"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-gift-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r33-gift-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r33-gift-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r33-gift-20261218.json",
+        "pub/media/blog/hanfu/audience-r33/cover-gift.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:28:16.958Z"
+    },
+    {
+      "requirement": "changanhanfu.com 第一次参加汉服聚会 zh+en+id 上线（R33 hanfu-meetup-guide）",
+      "steps": [
+        "%meetup%/%party%/%event% 簇空；hanfu-gathering-guide 是雅集主人视角非参与者视角——专文成立",
+        "结构：四类型（雅集/出行/拍照/茶会）+三找法（QQ/微博/汉服店）+穿日常款+融入三招+合影散场",
+        "封面：Cleveland 2025.83 瑶池奏乐群像 1400×945 横幅（聚会主题）",
+        "zh locale 第十六次一次对；post_id 动态 SELECT 第十一轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 十六轮连续一次对",
+        "gathering vs meetup 边界：前者是主人视角组织雅集，后者是参与者视角参加聚会"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-meetup-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r32-meetup-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r32-meetup-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r32-meetup-20261218.json",
+        "pub/media/blog/hanfu/audience-r32/cover-meetup.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:19:19.177Z"
+    },
+    {
+      "requirement": "changanhanfu.com 帷帽怎么戴 zh+en+id 上线（R32 hanfu-weimao-guide）",
+      "steps": [
+        "%weimao% 簇空；hairstyle-diy 帷帽 0 次、hair-makeup 1 次一句带过——专文成立",
+        "结构：来历（冪籬→帷帽→露脸的开放史）+三分法+选三看（纱长/纱质/帽形）+戴法两式+现代用法",
+        "封面：Cleveland 1983.24 唐高髻仕女陶俑 998×1400",
+        "zh locale 第十五次一次对；post_id 动态 SELECT 第十轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 十五轮连续一次对",
+        "content 含 & 转义为 &#039;（en title 内单引号转义，正常）"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-weimao-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r31-weimao-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r31-weimao-20261218.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r31-weimao-20261218.json",
+        "pub/media/blog/hanfu/audience-r31/cover-weimao.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:09:52.854Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服斗篷怎么选 zh+en+id 上线（R31 hanfu-cape-guide）",
+      "steps": [
+        "%cape%/%cloak% 簇空但 hanfu-winter-warm-guide 已提斗篷——读其正文确认只一句带过（防风不保暖），专文空间成立",
+        "结构：斗篷/披风/披帛三分法+来历+选三看（长度/材质/有帽）+搭配（内裙外蓬）+防风不保暖的现实",
+        "封面：Cleveland 2025.43 清乾隆仕女 873×1400（换图：1961.89 太窄 480px）",
+        "zh locale 第十四次一次对；post_id 动态 SELECT 第九轮",
+        "三页 try1 全 200"
+      ],
+      "pitfalls": [
+        "既有文只一句带过≠已覆盖：winter-warm 提斗篷一句但非专文——读正文 h2 确认覆盖深度再定稿",
+        "1961.89 明代仕女 480×1400 太窄——换 2025.43 清代仕女 873×1400",
+        "zh locale zh_Hans_CN 十四轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-cape-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r30-cape-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r30-cape-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r30-cape-20261217.json",
+        "pub/media/blog/hanfu/audience-r30/cover-cape.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T16:00:03.892Z"
+    },
+    {
+      "requirement": "changanhanfu.com 披帛怎么披 zh+en+id 上线（R30 hanfu-pibo-guide）",
+      "steps": [
+        "%sew% 簇实为 hanfu-diy-guide 完整覆盖（选形制/纸样/面料/缝纫）——撞题放弃；%pibo% 空——披帛是唐制标志配饰",
+        "结构：丝路来历+披法三式（绕臂/搭肩/缠肘）+选披帛三看（长度/材质/颜色）+现代用法",
+        "封面：Cleveland 1983.25 唐高髻仕女 1027×1400（读 API print URL）",
+        "zh locale 第十三次一次对；post_id 动态 SELECT 第八轮",
+        "三页 zh try2 / en try2 / id try1 全 200"
+      ],
+      "pitfalls": [
+        "簇核空须读既有文内容：%sew% 被 hanfu-diy-guide 完整覆盖——簇名空不等于话题空，先查既有文再定稿",
+        "zh locale zh_Hans_CN 十三轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-pibo-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r29-pibo-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r29-pibo-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r29-pibo-20261217.json",
+        "pub/media/blog/hanfu/audience-r29/cover-pibo.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T15:48:50.470Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服腰带怎么系 zh+en+id 上线（R29 hanfu-belt-guide）",
+      "steps": [
+        "%belt% 簇空——「襦裙系带怎么打结」是新手拿到裙后第一个实操痛点",
+        "结构：传统四类（腰绳/宫绦/革带/丝绦）+系带法四式（正前/侧系/背结/垂绦）+按形制配腰带+系腰带三要点",
+        "封面：Cleveland 1952.575 西周玉腰带饰 1400×1046（读 API print URL）",
+        "zh locale 第十二次一次对；post_id 动态 SELECT 第七轮",
+        "三页 zh try3 / en try1 / id try2 全 200"
+      ],
+      "pitfalls": [
+        "腰带是「功能配饰」——与首饰(R26)/鞋(R27)/发型(R21)互补不撞题",
+        "zh locale zh_Hans_CN 十二轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-belt-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r28-belt-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r28-belt-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r28-belt-20261217.json",
+        "pub/media/blog/hanfu/audience-r28/cover-belt.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T15:37:00.605Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服配伞 zh+en+id 上线（R28 hanfu-umbrella-guide）",
+      "steps": [
+        "%umbrella% 簇空——油纸伞「上镜之王」高频痛点",
+        "结构：伞面/伞骨/伞柄三看+撑伞四式（正撑/侧撑/遮面/收持）+按场景配伞+不撑四用法",
+        "封面：Cleveland 2004.1.4 南宋道士出行 1400×1332（读 API print URL）",
+        "zh locale 第十一次一次对；post_id 动态 SELECT 第六轮",
+        "三页 try1=200 全通"
+      ],
+      "pitfalls": [
+        "油纸伞与 hanfu-fan-guide（扇）/hanfu-bag-pouch-guide（包）/hanfu-jewelry-guide（首饰）均为手持道具互补不撞题",
+        "zh locale zh_Hans_CN 十一轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-umbrella-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r27-umbrella-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r27-umbrella-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r27-umbrella-20261217.json",
+        "pub/media/blog/hanfu/audience-r27/cover-umbrella.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T15:21:59.294Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服配鞋 zh+en+id 上线（R27 hanfu-shoe-guide）",
+      "steps": [
+        "%shoe% 簇实为产品分类 hanfu-shoes-for-women 不是博客文——鞋履指南仍空",
+        "结构：古人三类（翘头履/绣花鞋/木屐）+现代四选一（绣花鞋/改良鞋/帆布/布靴）+按形制配鞋+选鞋三要点",
+        "封面：Cleveland 1931.450 唐竖琴女 965×1400 竖卷（读 API print URL）",
+        "zh locale 第十次一次对；post_id 动态 SELECT 第五轮",
+        "三页 try1=200 全通"
+      ],
+      "pitfalls": [
+        "簇名注意：%shoe% 撞产品分类 hanfu-shoes-for-women——slugs 里有产品分类不等于博客文已覆盖，博客文是 hanfu-shoe-guide",
+        "zh locale zh_Hans_CN 十轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-shoe-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r26-shoe-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r26-shoe-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r26-shoe-20261217.json",
+        "pub/media/blog/hanfu/audience-r26/cover-shoe.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T15:12:19.571Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服首饰 zh+en+id 上线（R26 hanfu-jewelry-guide）",
+      "steps": [
+        "jewelry 簇仍空——耳饰/手镯/项链「配什么怎么选」真实痛点",
+        "结构：耳饰出片+腕饰第二层+颈饰看领口+按朝代气质选材",
+        "封面：Cleveland 1952.487 汉决玉佩 1400×1289（读 API print URL）",
+        "zh locale 第九次一次对；post_id 动态 SELECT 第四轮",
+        "三页 try1=200 全通"
+      ],
+      "pitfalls": [
+        "zh locale zh_Hans_CN 九轮连续一次对；Cleveland print URL 必须读 API 字段（第三次确认）"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-jewelry-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r25-jewelry-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r25-jewelry-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r25-jewelry-20261217.json",
+        "pub/media/blog/hanfu/audience-r25/cover-jewelry.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T15:02:28.714Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服配扇 zh+en+id 上线（R25 hanfu-fan-guide）",
+      "steps": [
+        "fan/umbrella/necklace/earring/bracelet/sew 簇仍空——扇子「配团扇还是折扇/怎么拿」真实痛点",
+        "结构：团扇闺秀 vs 折扇文人 + 选扇三看 + 拿扇四式 + 形制配扇 + 别腰/赠礼/道具",
+        "封面：Cleveland 1964.154 南宋竹虫扇面 1400×1242（读 API print URL）",
+        "zh locale 第八次一次对；post_id 动态 SELECT 第三轮",
+        "zh try3=200（冷渲染锁），en/id try1=200"
+      ],
+      "pitfalls": [
+        "FPC 冷渲染锁仍在：新 slug 第一次穿章 503×2 后 try3 才 200——重试循环是常态不是故障",
+        "zh locale zh_Hans_CN 八轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-fan-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r24-fan-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r24-fan-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r24-fan-20261217.json",
+        "pub/media/blog/hanfu/audience-r24/cover-fan.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T14:49:36.898Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服包袋荷包 zh+en+id 上线（R24 hanfu-bag-pouch-guide）",
+      "steps": [
+        "bag/pouch/sachet/purse/tote/pocket 簇全空——「汉服没口袋手机放哪」真实痛点",
+        "结构：古人三件套（荷包/香囊/袖袋/褡裢）+现代四选一（手提袋/腰包荷包/斜挎小包/帆布袋）+按形制配包+选购三要点",
+        "封面：Cleveland 1942.1083 唐凤凰织物 1400×943——再次验证 accession≠print URL，必须读 API 字段",
+        "zh locale 第七次一次对；post_id 动态 SELECT 第二轮",
+        "三页 try1=200 全通"
+      ],
+      "pitfalls": [
+        "Cleveland accession 第二次坑：artworks/121207 的 accession_number 是 1994.206.1 但 print URL 是 1942.1083/1942.1083_print.jpg——猜 accession 拼 URL 下到 HTML 错误页（pixelWidth nil）",
+        "zh locale zh_Hans_CN 七轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-bag-pouch-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r23-bag-pouch-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r23-bag-pouch-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r23-bag-pouch-20261217.json",
+        "pub/media/blog/hanfu/audience-r23/cover-bag-pouch.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T14:34:41.755Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服雅集入门五问 zh+en+id 上线（R23 hanfu-gathering-guide）",
+      "steps": [
+        "gathering/party/event 簇全空（global-hanfu-community-map 是社群地图非雅集教程）→ 选「第一次参加雅集」痛点",
+        "五问结构：是什么（兰亭集/西园雅集典故）/做什么（品茗园游手工技艺分享）/去哪找（社团高校商业）/穿什么（淡雅日常款）/礼仪四要四忌",
+        "封面：Cleveland 1954.263 Conversation in Autumn（清横卷取竖画心）——print URL 必须读 API 响应字段，猜 accession 会下错图",
+        "zh locale 第六次一次对；local 补行改「先 SELECT post_id 再 INSERT」根除硬编码坑",
+        "三页 try1=200 全通"
+      ],
+      "pitfalls": [
+        "Cleveland accession 与 print URL 不一定同号：artworks/{id} 的 accession_number 可能 ≠ images.print.url 里的 accession——必须从 API 响应的 images.print.url 取，下错 accession 会拿到另一幅画的图",
+        "local 行 post_id 用 SELECT 取出再 INSERT——硬编码上轮 post_id 会把行插到别的文章上",
+        "zh locale zh_Hans_CN 六轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-gathering-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r22-gathering-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r22-gathering-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r22-gathering-20261217.json",
+        "pub/media/blog/hanfu/audience-r22/cover-gathering.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T14:15:07.846Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服配色 5 原则 zh+en+id 上线（R22 hanfu-color-pairing-guide）",
+      "steps": [
+        "配色簇（palette/pairing/fan/umbrella 全空）选 hanfu-color-pairing-guide——知乎「怎么配色不显土」痛点",
+        "5 原则：同色系深浅/邻近色/对比色控面积/中性色打底/朝代色配气质；与 fabric-color（面料色）、dye-lot（染色批次）、wedding-guest-color（场合禁忌）划清边界",
+        "封面：Cleveland 1954.581 Saying Farewell at Xunyang（明横卷）1400×1293",
+        "zh locale 第五次一次对；三页 try1=200",
+        "教训：local 行 post_id 必须先 SELECT 取出再 INSERT——硬编码 2518 误插到 hairstyle-diy 的 id_ID 行，DELETE 回退后正确"
+      ],
+      "pitfalls": [
+        "post_id 硬编码是坑：fix 脚本里的 2518 是上一轮 hairstyle-diy 的 id_ID post_id，本轮 color-pairing zh 是 2519——先 SELECT 取 id 再插",
+        "ROLLBACK 后 DELETE 不生效：事务里 DELETE+INSERT 撞 PK 回滚会连 DELETE 一起回退，分开跑",
+        "zh locale zh_Hans_CN 五轮连续一次对"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-color-pairing-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r21-color-pairing-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r21-color-pairing-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r21-color-pairing-20261217.json",
+        "pub/media/blog/hanfu/audience-r21/cover-color-pairing.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T14:04:29.687Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服发型 DIY zh+en+id 上线（R21 hanfu-hairstyle-diy-guide）",
+      "steps": [
+        "中文侧社媒取证第九篇——anysearch 配额耗尽后用知乎/小红书共识：入门三选一（低盘发/高丸子/半扎）+扭转/倒转/发网三不编发法+U型夹/一字夹/皮筋三不簪发法+倒梳/蓬松粉/分区盘三不假发片法+朝代配发型",
+        "封面：Cleveland 唐·Harpist（2589×3400 竖卷，乐伎高髻）",
+        "zh locale 第四次成功——zh_Hans_CN 真值一次对，三页 try1/try3=200 全通",
+        "释锁+台账+route+digest 收口"
+      ],
+      "pitfalls": [
+        "zh locale 第四次成功——post.locale=zh_Hans_CN（hex 7A685F48616E735F434E）一次对，四轮连续",
+        "local_code 用 zh-Hans 对，post.locale 用 zh_Hans_CN——两个不同值混淆即 404",
+        "seed '+ create' 输出不可信——try-catch 吞 InvalidArgumentException 后仍 echo + create；必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——只插 w_weline_blog_post 不插 local 行前端 404"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-hairstyle-diy-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r20-hairstyle-diy-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r20-hairstyle-diy-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r20-hairstyle-diy-20261217.json",
+        "pub/media/blog/hanfu/audience-r20/cover-hairstyle-diy.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T13:50:52.635Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服术语速查 zh+en+id 上线（R20 hanfu-glossary-guide）",
+      "steps": [
+        "中文侧社媒取证第八篇——anysearch 配额耗尽后用既有知乎/站内文证据：领型 4 种/袖型 4 种/裙型 4 种/外衣 5 种/命名规律=朝代+领型+袖型+裙型",
+        "封面：Cleveland 唐·Court Lady with High Chignon（2494×3400 竖卷，朴素端庄）",
+        "zh locale 第三次成功——zh_Hans_CN 真值一次对，三页 try1=200 全通",
+        "释锁+台账+route+digest 收口"
+      ],
+      "pitfalls": [
+        "zh locale 第三次成功——post.locale=zh_Hans_CN（hex 7A685F48616E735F434E）一次对，前两次 zh-Hans（hex 7A682D48616E73）错",
+        "local_code 用 zh-Hans 对，post.locale 用 zh_Hans_CN——两个不同值混淆即 404",
+        "seed '+ create' 输出不可信——try-catch 吞 InvalidArgumentException 后仍 echo + create；必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——只插 w_weline_blog_post 不插 local 行前端 404"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-glossary-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r19-glossary-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r19-glossary-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r19-glossary-20261217.json",
+        "pub/media/blog/hanfu/audience-r19/cover-glossary.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T13:39:43.295Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服身材适配 zh+en+id 上线（R19 hanfu-body-shape-guide）",
+      "steps": [
+        "中文侧社媒取证第七篇——anysearch 配额耗尽后用既有知乎证据：藏肉不显瘦/矮垂直线/丰满避开齐胸/梨形上松下紧/明制万能牌",
+        "封面：Cleveland 乾隆·Lady watching a swallow（2159×3400 竖卷，朴素仕女）",
+        "zh locale 第二次成功——zh_Hans_CN 真值一次对，三页 try1=200 全通",
+        "释锁+台账+route+digest 收口"
+      ],
+      "pitfalls": [
+        "zh locale 第二次成功——post.locale=zh_Hans_CN（hex 7A685F48616E735F434E）一次对，前两次 zh-Hans（hex 7A682D48616E73）错",
+        "local_code 用 zh-Hans 对，post.locale 用 zh_Hans_CN——两个不同值混淆即 404",
+        "seed '+ create' 输出不可信——try-catch 吞 InvalidArgumentException 后仍 echo + create；必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——只插 w_weline_blog_post 不插 local 行前端 404"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-body-shape-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r18-body-shape-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r18-body-shape-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r18-body-shape-20261217.json",
+        "pub/media/blog/hanfu/audience-r18/cover-body-shape.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T13:29:46.954Z"
+    },
+    {
+      "requirement": "changanhanfu.com 职场汉服通勤 zh+en+id 上线（R18 hanfu-office-commute-guide）",
+      "steps": [
+        "中文侧社媒取证第六篇——anysearch 取知乎职场簇（配额空前最后一批）：形制像时装/袖型避坑/行业分级/面试不穿/被说后三路径",
+        "封面：Cleveland 北宋·Lady Holding a Vase（2512×3400 竖卷，朴素仕女符通勤气质）",
+        "zh locale 第三次终于对——seed locale 直接写 zh_Hans_CN 真值，一次通过 zh try1=200",
+        "探活三页：zh try1=200/en try2=200/id try1=200"
+      ],
+      "pitfalls": [
+        "zh locale 三次迭代——第一次 zh-Hans（错，hex 7A682D48616E73），第二次 zh-Hans（错），第三次 zh_Hans_CN（对，hex 7A685F48616E735F434E）——post.locale 必须写真值",
+        "local_code 用 zh-Hans 对，post.locale 用 zh_Hans_CN——两个不同值混淆即 404",
+        "seed '+ create' 输出不可信——try-catch 吞 InvalidArgumentException 后仍 echo + create；必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——只插 w_weline_blog_post 不插 local 行前端 404"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-office-commute-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r17-office-commute-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r17-office-commute-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r17-office-commute-20261217.json",
+        "pub/media/blog/hanfu/audience-r17/cover-office-commute.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T13:14:21.967Z"
+    },
+    {
+      "requirement": "changanhanfu.com 冬季汉服保暖 zh+en+id 上线（R17 hanfu-winter-warm-guide，中文侧社媒取证）",
+      "steps": [
+        "中文侧社媒取证第五篇——anysearch 取知乎冬季簇：三层内搭/形制避坑/斗篷一般/通勤混搭/南北分级",
+        "封面：Cleveland 乾隆·Gusu Beauty–Winter（2090×3400 竖卷）",
+        "zh locale 第二次复发——seed 写 zh-Hans 而非 zh_Hans_CN → 404；UPDATE locale=zh_Hans_CN 修",
+        "探活三页：zh try3=200/en try1=200/id try1=200"
+      ],
+      "pitfalls": [
+        "zh locale 第二次复发——post.locale 真值 zh_Hans_CN（hex 7A685F48616E735F434E）非 zh-Hans；local_code 用 zh-Hans 对，post.locale 必须 zh_Hans_CN——混淆即 404",
+        "seed '+ create' 输出不可信——try-catch 吞 InvalidArgumentException 后仍 echo + create；必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——local_code 用 local_code 列不是 slug 列",
+        "sips --out 目录不存在时把目录名写成文件——先 mkdir -p"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-winter-warm-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r16-winter-warm-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r16-winter-warm-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r16-winter-warm-20261217.json",
+        "pub/media/blog/hanfu/audience-r16/cover-winter-warm.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T13:02:49.702Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服形制唐宋明区别 zh+en+id 上线（R16 hanfu-dynasty-forms-guide，中文侧社媒取证）",
+      "steps": [
+        "中文侧社媒取证第四篇——anysearch 取知乎形制簇：唐华丽/宋清雅/明端庄，领袖裙配色四点区分+资料丰富度+选购取向",
+        "封面：Cleveland 元·Court Ladies in the Imperial Palace（1662×3400 竖卷）",
+        "教训：sips --out 目录不存在时把目录名写成文件——先 mkdir -p",
+        "zh locale 复发——seed 首轮 zh 写 zh-Hans 而非 zh-Hans → 404；修法=UNHEX + 补 local 行",
+        "探活三页均 try1=200"
+      ],
+      "pitfalls": [
+        "sips --out 落不存在的目录时把目录名写成 JPEG 文件——先 mkdir -p 再 sips",
+        "zh locale 复发——post.locale 真值 zh-Hans（hex 7A685F48616E735F434E），seed 首轮写 zh-Hans 或工具占位符 → 前端 404；修法=UNHEX + 补 w_weline_blog_post_local 三行",
+        "seed '+ create' 输出不可信——postAdmin->save 抛 InvalidArgumentException（slug 冲突）被 catch 吞后仍 echo + create；必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——只插 w_weline_blog_post 不插 local 行前端 404；local_code 用 local_code 列不是 slug 列",
+        "选题前必核 slug+内容双重叠——men-guide 撞 menswear-guide+mens-shapes（簇重叠），hairstyle 撞 hair-makeup-accessories-guide（内容重叠）"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-dynasty-forms-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r15-dynasty-forms-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r15-dynasty-forms-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r15-dynasty-forms-20261217.json",
+        "pub/media/blog/hanfu/audience-r15/cover-dynasty-forms.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T12:46:44.222Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服拍照指南 zh+en+id 上线（R15 hanfu-photo-guide，中文侧社媒取证）+ locale 真值根因",
+      "steps": [
+        "中文侧社媒取证第三篇——anysearch 取知乎拍照簇：pose 四类+动态/园林取景/约拍流程/白庙文化禁忌",
+        "封面：Cleveland 清·Palace Ladies（3400×899 横卷）",
+        "seed 卡关：zh 页 404 因 locale 错——DB 真值 zh-Hans 被工具显示为 {{SECRET}} 占位符，seed 传字面量 'zh-Hans' 或 '{{SECRET}}' 都错；修法=写 'zh-Hans' 字面值或 UNHEX('7A685F48616E735F434E')",
+        "两轮回滚：men-guide 撞 menswear-guide + mens-shapes（簇重叠），hairstyle 撞 hair-makeup-accessories-guide——选题前必核 slug+内容双重叠",
+        "修 post_id=2500 locale 为 zh-Hans + local_code zh-Hans → zh 页 200",
+        "探活三页均 try1=200"
+      ],
+      "pitfalls": [
+        "w_weline_blog_post.locale 真值是 zh-Hans（hex 7A685F48616E735F434E）——工具显示为 {{SECRET}} 占位符，seed 文件里 '{{SECRET}}' 不是字面量而是占位符；传 'zh-Hans' 或 '{{SECRET}}' 都会让前端 404，正确值是 'zh-Hans'",
+        "簇重叠比 slug 撞更隐蔽：hanfu-men-guide 与 hanfu-menswear-guide slug 不撞但内容高度重叠；hanfu-hairstyle-guide 与 hanfu-hair-makeup-accessories-guide 同——选题前必须双核（slug 相似+内容重叠）",
+        "seed 失败被 try-catch 吞：postAdmin->save 抛 InvalidArgumentException（slug 冲突/locale 错）被 catch 只 echo 不 die——+ create 输出不可信，必须探活验证",
+        "w_weline_blog_post_local 需 post_id+local_code 双行——只插 w_weline_blog_post 不插 local 行前端 404；local_code 用 local_code 列不是 slug 列",
+        "zh locale 坑连续三轮都踩——下次 seed 前必须查 DB 真值（HEX(locale)）而非凭工具显示"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-photo-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r14-photo-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r14-photo-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r14-photo-20261217.json",
+        "pub/media/blog/hanfu/audience-r14/cover-photo.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T12:26:24.680Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服圈内禁忌文 zh+en+id 上线（R14 hanfu-insider-rules，中文侧社媒取证）",
+      "steps": [
+        "中文侧社媒取证首次落地——用 anysearch（web_search blocked: deepseek 402）取知乎真实提问：清形制排斥/仙鹤纹样/三重衣/每套起名/日常化不像 cosplay",
+        "「入了圈才知道」与 R7「剧服 vs 真汉服」区分：不是分辨真假，是圈内边界共识（清形制为何不算/仙鹤能不能穿/三重衣是不是必须/每套起名为什么/穿出去不像 cosplay）",
+        "封面：Cleveland 明·迎春节庆画（Greeting the Spring 1600 3400×826 横幅）",
+        "id pack 直接写目标路径再 rsync",
+        "seed created=2 → upsert created=1 → 三页穿章探活",
+        "探活三页均 try1=200"
+      ],
+      "pitfalls": [
+        "中文侧社媒取证：web_search 会 402 blocked，换 anysearch（magpie MCP）——知乎/小红书/贴吧原文可经 anysearch 取回；xhs 页面 JS 渲染抓不到结果，B站搜索被劫持回默认页，需走 anysearch 或具体笔记 URL",
+        "「圈内禁忌」不是「分辨真假」（R7 已覆盖），是「边界共识」——清形制为何不算/仙鹤能不能穿/三重衣是不是必须，都是入了圈才知道的默契非法律条文",
+        "知乎来源用 anysearch 可拿到真实 question URL + 回答摘要，比记忆伪造 URL 可信；但 anysearch 一次 batch 限 5 query"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-etiquette-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r13-etiquette-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r13-etiquette-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r13-etiquette-20261217.json",
+        "pub/media/blog/hanfu/audience-r13/cover-etiquette.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T11:16:39.283Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服到手养护文 zh+en+id 上线（R13 hanfu-wrinkle-press-guide，care 集群收口）",
+      "steps": [
+        "care-maintenance 集群收口——现有 4 篇均 B2B/售前向，补「到手后养护」空白",
+        "用户向结构：先挂让重力干活→面料分档（真丝低温蒸汽/涤纶中温熨/棉麻高温湿布/绣花只背面）→褶裙只补折不烫面→无熨斗急救（浴室蒸汽/挂烫机/吹风机）→「明天要穿」隔夜抢救→防皱比救皱省心",
+        "封面：Cleveland Liao 女袍实物图（Woman's Robe 1995.20 2048×1623）——Liao 日常衣料比清代礼袍更贴「用户日常」",
+        "id pack 直接写目标路径再 rsync",
+        "seed created=2 → upsert created=1 → 三页穿章探活",
+        "探活三页均 try1=200"
+      ],
+      "pitfalls": [
+        "Cleveland 对象 id≠asset id：查 artworks/{id} 返回的 images.print.url 才是真实路径，不能按 url 模式猜",
+        "「日常衣料/女袍实物」类封面比「礼袍/宫廷画」更贴「用户到手养护」主题——不是「穿出去」是「救回来」",
+        "R1 矩阵全部集群收口后，剩余选题只剩「站点调整建议」（blocked）与「新 locale」（vi/th/ja 需用户决策）"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-wrinkle-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r12-wrinkle-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r12-wrinkle-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r12-wrinkle-20261217.json",
+        "pub/media/blog/hanfu/audience-r12/cover-wrinkle.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T11:01:41.777Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服租vs买决策文 zh+en+id 上线（R12 hanfu-rent-vs-buy，马来ms信号）",
+      "steps": [
+        "R1 矩阵取马来 ms 行（sewa baju hanfu TikTok 租衣店 verified）——ms locale 缺，用 id_ID 覆盖印尼+马来华人读者（sewa 是印尼语借词）",
+        "决策文结构：频率决策树（≤2次租/≥4次买/3次看拥有欲）→经济账（租三次≈买一件）→租的优势与坑→买的优势与坑→渠道分层→租前五问清单",
+        "封面：Cleveland 礼服实物图（Buddhist Priest's Ceremonial Robe 明 3400×1413 横幅可用）",
+        "id pack 直接写目标路径再 rsync",
+        "seed created=2 → upsert created=1 → 三页穿章探活",
+        "探活期间 zh 页 503 一次后转 200"
+      ],
+      "pitfalls": [
+        "决策类文封面用「实物衣料图」比「人物穿汉服」更贴主题——租/买不是「穿什么」是「该不该拥有」",
+        "ms locale 缺时 id_ID 可以覆盖：sewa 是印尼语借词，马来华人读者同样能读；id 版把马来检索词也写进正文",
+        "高负载下 seed ~2min 无 output 属正常，job_output wait:true 等到 created=2 再跑 upsert"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-rentbuy-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r11-rentbuy-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r11-rentbuy-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r11-rentbuy-20261217.json",
+        "pub/media/blog/hanfu/audience-r11/cover-rentbuy.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T10:50:53.984Z"
+    },
+    {
+      "requirement": "changanhanfu.com 春节汉服穿搭文 zh+en+id 上线（R11 hanfu-imlek-outfit，id_ID 市场定向）",
+      "steps": [
+        "R1 矩阵取「印尼 id」行（international-markets.md verified：Tokopedia/Shopee/Lazada 三平台在售+hanfu imlek 词）——本轮唯一「市场语种定向」选题",
+        "节日选封面：Cleveland 华丽宫装图（Yang Guifei Leaving the Bath 清 1584×3400 竖向）",
+        "内容结构：为什么春节穿→形制按场合（庙会马面裙/聚餐褙子/拜年圆领袍）→配色红金→纹样吉祥话→妆发配饰→印尼选购词+物流窗口",
+        "id pack 直接写目标路径 app/code/.../id_ID/ 再 rsync（不再 /tmp 中转）",
+        "seed created=2 → upsert created=1 → 三页穿章探活",
+        "探活期间 SSH 断连（load 12）重连后探活三页 200"
+      ],
+      "pitfalls": [
+        "高负载期（load≥12）SSH 会被 reset 出 Broken pipe——断在 seed 后探活前不丢进度，重连补探活即可",
+        "节日类封面用「宫装/华丽人物」比「节庆物（灯笼/红包）」更贴汉服主题——关键词搜 chinese robe red 比 chinese new year 命中率高",
+        "市场定向选题的三语分工：zh+en 通用，id 版要把本地检索词（baju hanfu/kostum hanfu/hanfu imlek）写进正文教读者搜"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-imlek-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r10-imlek-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r10-imlek-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r10-imlek-20261217.json",
+        "pub/media/blog/hanfu/audience-r10/cover-imlek.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T10:35:09.531Z"
+    },
+    {
+      "requirement": "changanhanfu.com 分类页\"界面很乱\"：根因是 category description EAV 被 PDP 商品详情 HTML 污染（data-weline-product-description marker，40 分类×2 locale=80 行），主题模板本身按设计渲染富文本。修复=数据修复：remediate 脚本用 ProductCategoryAttributeService::composeDefaultDescription+writeDescription 写回框架标准文案（Browse X products and accessories / 浏览X相关商品与配件），备份 JSON 落 dev/backup/，然后 cache:clear -f + server:reload + 逐 path fpc:clear，穿章 curl 验证 marker=0。",
+      "steps": [
+        "症状定位：ego 截图+DOM 快照发现 .amz-plp__description 渲染了 PDP 详情块（weline-detail-bento/prose/figure-stack），确认是数据污染而非主题 bug",
+        "DB 取证：w_product_ws_0_attribute_value 表 entity_type=category attribute_code=description，value_text LIKE '%data-weline-product-description%' 命中 80 行（40 分类×en_US+zh locale）",
+        "写 remediate 脚本 app/design/Weline/hanfu/scripts/：PDO 只读发现 + ProductCategoryAttributeService::readNameMap/composeDefaultDescription/writeDescription 写回框架标准文案，写前 JSON 备份到 dev/backup/",
+        "--apply 执行：written=80 failed=0；随后 cache:clear -f → server:reload 滚动重启 workers",
+        "逐路径清 FPC：从备份 JSON 提取 40 个 path，循环 bin/w fpc:clear -w changanhanfu.com --path /category<path>（--path 覆盖全部域名与 locale 前缀变体）",
+        "穿章验收：curl 127.0.0.1:9981 带 Host+X-Forwarded-Proto+浏览器 UA+w_fpc_pierce，grep -c data-weline-product-description=0 且标准文案在场；en/zh 各抽查 jin+ming"
+      ],
+      "pitfalls": [
+        "ProductStorefrontCacheInvalidator::purgeForUrls() 在 CLI 下拿不到请求期页代 token，会删错 pg/{token} 桶——页面仍 HIT；正解是 bin/w fpc:clear -w <站点> --path /category<path>（覆盖全域名与 locale 前缀变体）",
+        "StorefrontScopeHotCache::forgetPolicyAcrossGenerations 在 CLI 返回 0——WLS memory 共享池 CLI 够不到；catalog_category Changed 发布又被『唯一活动事务连接』守卫挡下；最终 cache:clear -f + server:reload 滚动重启后页面即干净",
+        "分类 description 污染排查：先查 w_product_ws_0_attribute_value（entity_type=category, attribute_code=description），EAV 空表 w_eav_category_* 是陷阱；marker 用 data-weline-product-description 判定"
+      ],
+      "files": [],
+      "tags": [
+        "debug",
+        "data-fix",
+        "fpc",
+        "wls",
+        "category"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T10:19:47.738Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服人群画像文 zh+en+id 上线（R10 hanfu-who-wears 五类同袍）",
+      "steps": [
+        "R1 矩阵取人群/动机簇（婚礼715/462/442+文化认同1.07M+cosplay157/81/42+日常76/138+非华人16/138）",
+        "核 slug 查重（who-wears-hanfu/hanfu-community-guide 等全 0；global-hanfu-community-map 已存在但定位不同：地图≠画像）",
+        "五画像结构：婚礼客/文化认同者/cosplay入坑/日常穿搭/非华人好奇，每类=动机+穿什么+入门路径+卡在哪",
+        "与已有文互链式引用（R5为什么叫汉服/R7剧服vs真汉服/R8 DIY）不重复写内容",
+        "封面：Cleveland 单人仕女图（2025.42 Lady watching a swallow 清乾隆，2159×3400竖向）",
+        "id pack 必须先落到 app/code/.../id_ID/ 目标路径再 rsync（先写/tmp再cp会漏）",
+        "seed created=2 → upsert created=1 → 三页穿章探活200"
+      ],
+      "pitfalls": [
+        "Cleveland 群像/宫廷画多为横幅（Palace Ladies 3400×899）——人群文不一定用群像，单人仕女图竖向即可用",
+        "id pack 文件先写 /tmp 再 cp 到目标路径会漏 rsync（(l)stat No such file）——内容直接写到真实目标路径",
+        "rsync 报错后 upsert 会在 seed 之前跑——顺序：先确认所有文件 rsync 成功再跑 seed/upsert"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-who-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r9-who-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r9-who-20261217.php",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r9-who-20261217.json",
+        "pub/media/blog/hanfu/audience-r9/cover-who.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T10:17:00.335Z"
+    },
+    {
+      "requirement": "changanhanfu.com 汉服花卉纹样字典文 zh+en+id 上线（R9 hanfu-floral-motifs）",
+      "steps": [
+        "R1 矩阵取 pattern-symbolism gap（「totem/pattern meaning」8+dragon46+feiyufu14）",
+        "先查 localeSlugSuffixMap 核 id_ID 在白名单（vi/th/ja 缺）",
+        "与 hanfu-motif（总体纹样十大）互补——本文专讲花卉：牡丹/莲/梅/兰/菊/宝相花/缠枝/折枝八种+朝代偏爱+组合寓意+速查法",
+        "封面：Cleveland 1942.716 明景德镇梅瓶（莲纹+梅瓶双关，竖向 2211×3400 可用；横向 3400×180 弃用）",
+        "本地 seed created=2 → 线上备份+rsync+weline seed created=2 + id upsert created=1",
+        "探活：穿章 zh-Hans/blog/hanfu-floral-motifs + en_US/-en + id_ID/-id 三页 200+title",
+        "释锁+台账+报告"
+      ],
+      "pitfalls": [
+        "cc0 图必须验 pixelWidth×pixelHeight——3400×180 横幅/长条图当封面会裁坏，先 sips -g 核尺寸再下",
+        "并行两个 job（备份+rsync 与 seed+upsert 分离跑）会撞 Lock wait timeout——尽量串行或等前一个完成再跑下一个",
+        "upsert 在 lock timeout 后重跑能补 update（id_ID 已 update 而非 create——同文无害）"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/seed-blog-audience-r8-flower-20261217.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r8-flower-content.php",
+        "app/design/Weline/hanfu/data/hanfu-flower-sources.md",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r8-flower-20261217.json",
+        "pub/media/blog/hanfu/audience-r8/cover-flower.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T10:07:29.768Z"
+    },
+    {
+      "requirement": "changanhanfu.com 剧服vs真汉服文 zh+en+id 上线（R7 hanfu-vs-costume）",
+      "steps": [
+        "R1 矩阵取 authentic-vs-costume gap（用户原始第4问 + 266分最高帖）",
+        "先查 localeSlugSuffixMap 核 id_ID 在白名单（vi/th/ja 缺）",
+        "seed-content zh+en：先解释剧组为什么不考据（上镜/预算/考据团队/题材），再 5 失真点（袖型/放量/面料/工艺/结构），最后剧服元素可不可入真汉服",
+        "封面：Cleveland 2023.98 东汉舞伎俑（舞台表演服主题契合）1400px",
+        "本地 seed created=2 → 线上备份+rsync+weline seed created=2 + id upsert created=1",
+        "探活：穿章 zh-Hans/blog/hanfu-vs-costume + en_US/-en + id_ID/-id 三页 200+title",
+        "释锁+台账+报告"
+      ],
+      "pitfalls": [
+        "upsert-blog-locale-packs.php 单文件跑约 10 分钟（一度 000 探活中断），等即可非死锁",
+        "禁把 slug 写成 hanfu-authentic-vs-costume-*——已有 elastic-flatlay 同前缀，新 slug 必须独立",
+        "剧服文的考据判据只给 5 点不给逐剧评分——评分属未验证易过期"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/seed-blog-audience-r5-costume-20261217.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r5-costume-content.php",
+        "app/design/Weline/hanfu/data/hanfu-costume-sources.md",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r5-costume-20261217.json",
+        "pub/media/blog/hanfu/audience-r5/cover-costume.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T09:29:42.587Z"
+    },
+    {
+      "requirement": "changanhanfu.com 词源文「为什么叫汉服」zh+en 上线（R5 hanfu-name-origin）；vi_VN 版因 resolver 白名单 unsupported 放弃",
+      "steps": [
+        "R1 矩阵取 name-etymology gap（用户点名 + 半覆盖），写断言表 sources.md",
+        "先查 localeSlugSuffixMap（app/code/Weline/Blog/Service/BlogContentResolver.php:380）核目标语是否在白名单——vi/th/ja/ko 全缺，只 zh+en+既有10语可落",
+        "seed-content zh+en（词源拆解：汉=汉族非汉朝、2003 复兴定名、hanbok/kimono/qipao/áo dài 边界）+ Met 36445 史晨碑拓片 CC0 封面",
+        "本地 seed created=2 → zh/en 探活 200",
+        "线上备份+rsync+weline seed created=2",
+        "若目标语在 map 外：pack 写好但放弃 upsert（unsupported locale），留仓待 locale 开通",
+        "探活：冷渲染 503 重试；遇全站 000/503 时 server:reload 滚动重启排水恢复"
+      ],
+      "pitfalls": [
+        "i18n:locals 注册 ≠ Blog locale-pack 放行：localeSlugSuffixMap 是独立白名单，缺 vi/th/ja/ko/zh变体",
+        "先选市场再查白名单 = 浪费翻译；应先核 map 再选题",
+        "全站 code=000/503 且 dispatcher 9981 直打也超时 → WLS 卡死非冷渲染，server:reload 排水恢复",
+        "URL 前缀 zh-Hans 大写 H；写错恒 000"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/seed-blog-audience-r3-name-20261217.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r3-name-content.php",
+        "app/design/Weline/hanfu/data/hanfu-name-etymology-sources.md",
+        "app/code/Weline/Blog/data/locale-packs/vi_VN/batch-audience-r3-name-20261217.json",
+        "pub/media/blog/hanfu/audience-r3/cover-name-origin.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T08:57:31.729Z"
+    },
+    {
+      "requirement": "changanhanfu.com 缺口博文上线：本地 seed zh+en → 线上 seed → 8 locale-pack 翻译+upsert → 穿章探活 10/10 200（R4 why-is-hanfu-popular）",
+      "steps": [
+        "R1 选题矩阵取最高优先 gap（audience-why-interested），写断言表+sources.md",
+        "seed-content.php（zh+en，AI 腔 grep=0，php -l）+ seed 脚本 + CC0 封面（sips 转 JPEG，本机无 libwebp）",
+        "本地跑 seed created=2 → 本地 10 locale 探活",
+        "线上 mysqldump 备份（/tmp/dump-blog.php PDO 读 db.master）→ rsync seed 三件 → su weline 跑 seed created=2",
+        "en 源导出 /tmp/why-en-source.json → 两个翻译子智能体各产 4 份 locale-pack（契约 locale/batch/items[base_slug,title,excerpt,keywords,content]，HTML 块 1:1，专名白名单）",
+        "json.load 校验 8 份 → rsync -azR --checksum 上线 → chown weline:weline 644",
+        "线上逐文件 upsert-blog-locale-packs.php（php -d opcache.enable_cli=0，单份 60-90s，禁整目录）",
+        "ssh 127.0.0.1 + Host 头 + w_fpc_pierce=1 探活 10 页：冷渲染 503 属正常，sleep 10 重试转 200"
+      ],
+      "pitfalls": [
+        "公网 FQDN 循环 curl 触发 shared_ban → 全程走 ssh loopback",
+        "冷渲染首次 503 → 重试脚本带 sleep 10 + 最多 3 次",
+        "ssh 偶发断连（kex reset）→ sleep 15 重试一次即恢复",
+        "翻译子智能体连续两轮无视任务书自发 git commit+push → 任务书需显式 DO-NOT 重申"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/seed-blog-audience-r2-why-20261217.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r2-why-content.php",
+        "app/design/Weline/hanfu/data/hanfu-why-interested-sources.md",
+        "app/code/Weline/Blog/data/locale-packs/*/batch-audience-r2-why-20261217.json",
+        "pub/media/blog/hanfu/audience-r2/cover-why-interested-70588.jpg"
+      ],
+      "tags": [
+        "content-ops",
+        "site-operations"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T07:33:10.988Z"
+    },
+    {
+      "requirement": "Weline 站点 GSC+GA4 配置全链路：写入 GA4 系统配置 → 修复框架级 FPC HIT 注入缺口（全局区缺失）→ 排查浏览器端 GA4 不触发的 consent 门禁并修复配置。",
+      "steps": [
+        "用 ConfigStore::setScopedConfig 写 visitor/tracking/ga4_measurement_id、ga4_enabled、pixel_enabled（官方后台同路径），然后 invalidateAfterMutation 升 revision",
+        "GSC：HTML meta 验证串注入主题 head partial（daocharms-skin.phtml），theme:update --force 换代后线上验证 meta 在 head 中，GSC 后台点验证，再提交 sitemap.xml",
+        "FPC 根因：缓存 HIT 页永远缺全局区注入——(1) HIT 分支用 Response::fromContent 绕过 setBody 注入钩；(2) GlobalRegion::render() 进程内永久 memo，worker 内任何 MISS 渲染污染后 HIT 注入拿到空 region",
+        "修复：resolveEncodedHitBody 对所有 HIT plaintext 调 injectGlobalRegionsIntoHitPlaintext，内中先 GlobalRegion::reset() 再 ensure($plain,'frontend')；注入改变内容时绕过缓存压缩字节、从注入后 plaintext 现场用 ContentEncodingNegotiator::encode 重编码",
+        "部署：本地改完后 scp 到服务器 /tmp（注意 scp 落点是 root 属主，weline 读不了，必须 chmod 644+chown weline:weline），su weline 覆盖生产文件后 server:stop+server:start（server:reload 对 daocharms 实测不换代），逐页 loopback curl 验证 x-weline-fpc:HIT 页解码含 pixel 与 ga4id",
+        "GA4 仍不触发的第二层归因：浏览器 ego 读 window.__SITE_GA4__.blockedReasons=['consent_denied']——consent_mode_enabled=false（无横幅可点同意）+ consent_default_deny 默认 true = 所有访客永远拒绝，GA4 全站不采集",
+        "consent 修复：consent_default_deny=0 经同一 ConfigStore 通道写入；EEA/GB/CH 与未知地区由框架 fail-closed 强制拒绝不受此开关影响（isForcedDefaultDenyRegion），GDPR 姿态不变",
+        "验证：fpc:clear --url 按范围清两页 → ego 新开页面加载首页 → window.dataLayer≥1、typeof gtag==='function'、performance entries 含 googletagmanager.com/gtag/js 与 google-analytics.com/g/collect?page_view，__SITE_GA4__.eventsWillFire=true"
+      ],
+      "pitfalls": [
+        "scp 到 /home/weline/ 的文件是 root:root 且可能 600——su weline 读不到，必须先 chmod/chown",
+        "server:reload 对 daocharms 实测不换 worker 代（etime 不重置），代码变更生效必须 stop+start",
+        "ego-lite：task.close 不存在，关闭用 task.finish({keep:[]})；page 无 .on()；task.pages() 返回 undefined，用 task.page(id)",
+        "consent region 判定：region 空/XX 走 fail-closed 强制拒绝，但 region 有值（CN）时仍受 defaultDeny=true 全局门禁拦截——两者语义不同，别混淆",
+        "CLI opcache 默认开，验证脚本必须 php -d opcache.enable_cli=0 否则跑旧字节码",
+        "本机出口 IP 被 WLS shared_ban，禁本机直 curl 公网 FQDN，一律 ssh 后 loopback 127.0.0.1+Host 头"
+      ],
+      "files": [],
+      "tags": [
+        "operations",
+        "ga4",
+        "gsc",
+        "fpc",
+        "consent",
+        "deployment"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T07:27:09.187Z"
+    },
+    {
+      "requirement": "把英文源 JSON 逐段译为 fr_FR/pt_BR/id_ID/ur_PK 四份 locale-pack batch 文件并落盘",
+      "steps": [
+        "读源 JSON 与既有 batch 样例（es_ES/batch-audience-r1-motif-20261217.json）确认顶层键序 locale/batch/items 与 item 键序 base_slug,title,excerpt,keywords,content",
+        "filelock.py lock 时 --owner 用裸 $DSH_SESSION_ID（不要加 session- 前缀，前缀形式被插件拒绝）",
+        "每份文件逐段全量翻译，HTML 块一一对应（p/h2/ul/li/strong/em/aside 保留），专名/拼音/URL/引用的英文贴题保留拉丁原文",
+        "RTL 语种（ur_PK）正文用乌尔都文，拉丁专名不翻转；写完再 grep 一遍拉丁词拼写（本批抓到 apropriation/ملین_views/715/462/462 三处笔误并定点修掉）",
+        "每写一份立即 json.load 校验 + filelock release，四份齐后用 h2/p/ul/aside 计数比对源文结构骨架（26 块全一致）",
+        "汇报给路径+字节数+title 原文+json 校验输出，不回贴全文"
+      ],
+      "pitfalls": [
+        "filelock owner 加 session- 前缀会被拒 → 用裸 $DSH_SESSION_ID",
+        "RTL 乌尔都文内手抖的拉丁词错拼与数字串错位（715/462/462）grep 正则扫残量再修",
+        "batch 字段与文件名一致（含 batch- 前缀），样例文件命名与字段值口径不同以任务书为准"
+      ],
+      "files": [
+        "app/code/Weline/Blog/data/locale-packs/fr_FR/batch-audience-r2-why-20261217.json",
+        "app/code/Weline/Blog/data/locale-packs/pt_BR/batch-audience-r2-why-20261217.json",
+        "app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r2-why-20261217.json",
+        "app/code/Weline/Blog/data/locale-packs/ur_PK/batch-audience-r2-why-20261217.json"
+      ],
+      "tags": [
+        "writing",
+        "localization",
+        "locale-pack",
+        "translation"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T07:14:23.538Z"
+    },
+    {
+      "requirement": "translate English blog source JSON into 4 locale-pack batch JSON files (ar_SA hi_IN bn_BD es_ES) preserving HTML structure and proper nouns",
+      "steps": [
+        "Extract source JSON content field to /tmp HTML file and read it fully (read tool truncates long JSON lines)",
+        "Check an existing batch file of the same batch-family for schema contract (items keys: base_slug,title,excerpt,keywords,content)",
+        "Check existing pack titles in each locale for transliteration conventions (هانفو/हानफू/হানফু/hanfu)",
+        "Per file: filelock lock → write → release (subcommand is release not unlock)",
+        "Validate: json.load all 4, compare HTML tag counts vs source for 1:1 block parity, grep -o whitelist terms"
+      ],
+      "pitfalls": [
+        "filelock subcommand is 'release', not 'unlock'",
+        "bash inline python strings containing ']' get misparsed by the lock gate — put check code in a /tmp script",
+        "grep -c counts lines not occurrences on single-line JSON — use grep -o | wc -l"
+      ],
+      "files": [
+        "app/code/Weline/Blog/data/locale-packs/ar_SA/batch-audience-r2-why-20261217.json",
+        "app/code/Weline/Blog/data/locale-packs/hi_IN/batch-audience-r2-why-20261217.json",
+        "app/code/Weline/Blog/data/locale-packs/bn_BD/batch-audience-r2-why-20261217.json",
+        "app/code/Weline/Blog/data/locale-packs/es_ES/batch-audience-r2-why-20261217.json"
+      ],
+      "tags": [
+        "translation",
+        "locale-pack",
+        "i18n",
+        "batch-json"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T07:14:00.569Z"
+    },
+    {
+      "requirement": "汉服 audience-R1 首篇缺口文「汉服纹样寓意图谱」：社媒取证→来源表→zh/en seed→8 语种 locale-pack→本地落库验收 10 locale 全 200",
+      "steps": [
+        "先写 hanfu-motif-sources.md 断言表（S1-S12，每条绑 URL+取数时间），断言表没有的论断不进正文",
+        "封面取 Met 公有领域实物照（isPublicDomain=true），压 WebP ≤200KB 落 pub/media/blog/<dir>/",
+        "写 seed-content.php（zh+en 双语，professional 考证腔，去AI腔清单自检）+ seed 驱动 php（照 knowledge-gap 模板，期望数改实际篇数）",
+        "php -d opcache.enable_cli=0 跑 seed → created=2（zh+en）",
+        "导出 en 源文到 /tmp，派 2 个翻译席子智能体并行产 8 份 locale-pack JSON（filelock→write→release→json.load 校验）",
+        "逐文件跑 upsert-blog-locale-packs.php（禁整目录：会把全部旧批次重跑）",
+        "探活验收：zh=/zh-Hans/blog/<slug>，en=/en_US/blog/<slug>-en，其他 locale=/<locale>/blog/<slug>-<suffix>（suffix=localeSlugSuffixMap）",
+        "全链路 10 locale 全 200 + title/canonical/lang 三抽校验"
+      ],
+      "pitfalls": [
+        "upsert-blog-locale-packs.php 不带参数会递归整个 locale-packs/ 重跑全部历史批次——必须逐文件传参",
+        "AbstractModel->fetchArray() 必须 limit()+显式 select(string)；单行用 find()->fetch()",
+        "CLI 验证统一 php -d opcache.enable_cli=0（CLI opcache 默认开，跑旧字节码）",
+        "filelock owner 用 session-df95b189-...（插件拒写时会给），不是 agent 名 lead",
+        "bash 命令里 grep 模式含 > 会被沙箱误判为写文件——grep 模式避免裸 > 或改写法"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/data/hanfu-motif-sources.md",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r1-motif-content.php",
+        "app/design/Weline/hanfu/data/seed-blog-audience-r1-motif-20261217.php",
+        "app/code/Weline/Blog/data/upsert-blog-locale-packs.php",
+        "app/code/Weline/Blog/data/locale-packs/*/batch-audience-r1-motif-20261217.json"
+      ],
+      "tags": [
+        "content-ops",
+        "seo-research",
+        "blog-seed",
+        "locale-pack",
+        "multi-agent"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T06:11:05.232Z"
+    },
+    {
+      "requirement": "汉服运营 R1：社媒取证用户对汉服的兴趣与高频问题、按国别搜热搜词、站内内容盘点，产出需求×覆盖矩阵与三语选题清单",
+      "steps": [
+        "1) 从 sitemap 子图确认站点 locale 集合（10套：en_US/zh-Hans/ar/bn/es/fr/hi/id/pt/ur）与各 locale 博客 loc 数（241=1索引+240篇）",
+        "2) 导出 en+zh 博客 loc 清单到 run/evidence/ 作内容盘点分母",
+        "3) 派三席子智能体并行取证：社媒席（PullPush Reddit API+YouTube+Quora/知乎代替源，Reddit 官方 rss 429 时走 api.pullpush.io）、国际席（anysearch 按市场查本地词+本土电商证据）、盘点席（slug 关键词规则聚类）",
+        "4) 三产物落 artifacts/ 后由调度方汇总：需求簇×覆盖矩阵、三态标级、市场强度排序、三语选题矩阵（zh+en+目标语）",
+        "5) 站点建议按 evidence_gate 分 allowed_actions（内容级选题）与 blocked_actions（新增 locale/模板改动）",
+        "6) 产物与结论落 run 目录，台账登记"
+      ],
+      "pitfalls": [
+        "Reddit 官方 .rss/.json 全 403/429——改用 api.pullpush.io/reddit/search/submission 镜像（200）",
+        "anysearch 免费配额中途耗尽——市场补证留 unverified 如实标，不造数",
+        "知乎/Quora/TikTok/百度全 403/geo-block——中文侧只能文章级取证，未验证项如实标",
+        "站点 locale 决定三语落点：vi/th/ja/km/ms 无 locale，选题先归 id_ID（已有 locale）+en/zh",
+        "ethnic-world-dress 118 篇普查占一半供给——需求×覆盖矩阵揭示结构失衡，优先补纹样/why-interested 缺口"
+      ],
+      "files": [
+        "dev/agent-work/pj_hanfu/runs/hanfu-audience-research-20261217/artifacts/round1-synthesis.md",
+        "dev/agent-work/pj_hanfu/runs/hanfu-audience-research-20261217/artifacts/social-demand.md",
+        "dev/agent-work/pj_hanfu/runs/hanfu-audience-research-20261217/artifacts/international-markets.md",
+        "dev/agent-work/pj_hanfu/runs/hanfu-audience-research-20261217/artifacts/content-inventory.md"
+      ],
+      "tags": [],
+      "uses": 0,
+      "recordedAt": "2026-12-17T05:27:22.384Z"
+    },
+    {
+      "requirement": "sitemap loc 清单按 slug 关键词聚簇做内容盘点并对照需求簇判 gap（hanfu 博客 241 篇）",
+      "steps": [
+        "wc -l + head 核对清单行数与 URL 前缀格式",
+        "sed 剥 <loc>/host/blog 前缀生成 slug 清单到 /tmp",
+        "写有序关键词正则 RULES（第一命中原则）的 python 分类器，输出簇名计数 + other 桶",
+        "逐簇打印 slug 审计误挂，调规则顺序（如 history 提到 modern 前）后重跑",
+        "剥首路径段（locale）后 comm -3 diff 中英清单 + paste 逐行保序比对",
+        "生成 artifacts/content-inventory.md：规则表+计数表+全量 slug 列表+需求簇对照+diff 结论",
+        "uniq -c 复核 md 计数与 TSV 一致，转义 md 表格内 | 字符，shasum 留档"
+      ],
+      "pitfalls": [
+        "zh 文件 locale 段可能已被脱敏成占位符，按通用 ^/[^/]* 剥段而非硬编码 /zh-Hans/；md 表格单元格内的 | 必须转义否则破表；聚类先跑一版看 other 桶再定稿规则"
+      ],
+      "files": [],
+      "tags": [
+        "content-inventory",
+        "sitemap-analysis",
+        "readonly-evidence"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T04:59:48.722Z"
+    },
+    {
+      "requirement": "给 cron 计划任务加「类自声明高负载豁免」：cache_cleanup 等 GC 任务在主机负载超阈值时被 CronHostLoadGate shed 静默跳过，根因是豁免只靠 execute_name 字符串名单、任务类上没有声明通道。解法：新增可选接口 CronTaskHostLoadExemptInterface（isHostLoadExempt():bool），GC 类 implements 返回 true；Run.php shed 过滤先查旧名单兜底、再按任务行 class 字段 is_subclass_of+实例化调方法。8 个 GC 类全部接入。",
+      "steps": [
+        "只读取证确认根因：CronHostLoadGate::EXEMPT_EXECUTE_NAMES 名单制 + var/cron.log shed 原文 + cron history 缺失记录",
+        "确认类上无既有豁免函数：CronTaskInterface 只有 name/execute_name/cron_time/execute/unlock_timeout",
+        "按既有可选接口先例（CronTaskPreflightInterface/CronTaskCpuBudgetInterface）新增 CronTaskHostLoadExemptInterface::isHostLoadExempt():bool",
+        "Run.php shed 过滤改双轨：先 gate->isExempt(execute_name) 名单兜底，再读任务行 class 字段 is_subclass_of 判定接口、ObjectManager::getInstance 调方法",
+        "8 个 GC/清理类（CacheCleanup/ComplicateGc/LogGc/ProcessGc/FpcGenerationGc/MetaLocalStaleGc/MemoryCleanup/MultipartCleanup）implements 接口并返回 true",
+        "验证：php -l×10 + php bin/w phpunit:run --module=Weline_Cron（15/15）+ is_subclass_of 断言全 true，改前后 shasum，锁全释放"
+      ],
+      "pitfalls": [
+        "只加名单条目治标不治本：execute_name 是注册时刻快照，新增任务漏登记会被 shed 静默饿死",
+        "is_subclass_of 先筛再实例化，避免 shed 过滤时实例化全部任务类",
+        "名单必须保留兜底：生产任务行 execute_name 是历史快照（含中文注册名），不能只靠类声明"
+      ],
+      "files": [],
+      "tags": [
+        "cron",
+        "cache",
+        "debug",
+        "solid"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T03:57:59.919Z"
+    },
+    {
+      "requirement": "跨境独立站受众画像取证：一方数据（生产库只读）+ 站外类目证据合成 persona 落盘 package 文档",
+      "steps": [
+        "1) 生产库摸底先 SHOW TABLES 列真实表名——Weline 订单表是 w_weline_order / w_weline_checkout_order，不是 w_sales_order；用户表是 w_frontend_user",
+        "2) 探针脚本本地写好 scp 上服务器跑，密码用 grep -oP 从 app/etc/env.php 就地提取禁进命令行；mysql 用 --batch --silent --raw --skip-column-names 避免噪声输出",
+        "3) 一方数据全 0（订单/用户/订阅/购物车）时如实定级：画像只能是「类目级假设」不是「我们的客户画像」，并在文档 §0 显著声明",
+        "4) 站外证据：内置 web_search / magpie-web-search 可能不可用（deepseek 402 / grok region 403），降级 anysearch search + extract 抓 Reddit 原文，失败如实写 blocked 不用记忆补数",
+        "5) 合成 persona 每条绑证据编号（M1-M7 市场层 + Reddit 语料原文引用），三态标注；硬数字只认真抓到的（女性 61.2%、北美 38.1%），年龄段/收入无一手统计就标推断",
+        "6) 落盘 websites/<site>/package/NN-audience-personas.md 顺延既有编号，写清验证路径（首单/订阅数据回校）"
+      ],
+      "pitfalls": [
+        "w_sales_order 表不存在——Weline 框架订单表前缀 w_weline_order，先 SHOW TABLES 再写查询",
+        "mysql 默认输出带 '--------------' 分隔与查询回显，必须 --batch --silent --skip-column-names 才能机器读",
+        "买家动机不能只靠市场报告：Reddit 一线语料揭示「审美买家 vs 灵性买家」两群分立 + dupe 敏感（Temu/AliExpress 比价），这直接决定价带叙事策略",
+        "web_search 内置通道 402 时不要停——anysearch MCP 工具是可用备份通道"
+      ],
+      "files": [
+        "websites/daocharms.com/package/19-audience-personas.md",
+        "dev/tmp/audience-research/firstparty-probe3.sh"
+      ],
+      "tags": [
+        "audience-research",
+        "evidence-audit",
+        "cross-border-ecommerce",
+        "persona"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-17T02:42:25.014Z"
+    },
+    {
+      "requirement": "线上长安汉服 503：FPC router-fpc-locks 死锁 7446 个锁文件 + cache_namespace_publish_failed 导致 build_lock 卡死，清锁+清 FPC+server:reload 恢复",
+      "steps": [
+        "SSH 到 changanhanfu 主机，确认 WLS 实例状态：server:status default + pgrep weline-wls-master + ss -ltn | grep 9981",
+        "分层探活：curl -sk -H 'Host: www.changanhanfu.com' https://127.0.0.1/（nginx 443 回源）+ curl -H 'Host: ...' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Port: 443' http://127.0.0.1:9981/（WLS dispatcher 直连）",
+        "查 FPC 死锁：ls var/cache/router-fpc-locks/*.lock | wc -l（本次 7446 个）+ find var/cache/fpc/ -type f | wc -l（本次只有 1 个文件）",
+        "查 wls.log 找 cache_namespace_publish_failed：grep -c 'cache_namespace_publish_failed' var/log/wls/wls.log + tail 看最后时间戳",
+        "查 php_error.log 找致命错误：grep -E 'Fatal|Allowed memory|does not exist' var/log/php_error.log | tail -20",
+        "清理死锁：mv var/cache/router-fpc-locks var/cache/router-fpc-locks.bak-$(date +%Y%m%d%H%M%S) && mkdir -p var/cache/router-fpc-locks; rm -rf var/cache/fpc/*",
+        "重启 WLS：su -s /bin/sh weline -c 'cd /www/wwwroot/changanhanfu.com && HOME=/home/weline ./extend/server/php/bin/php bin/w server:reload default'",
+        "复验：server:status 确认 5/5 worker 运行中 + 回源 curl 200 + 锁文件数 0 + FPC 文件开始重建"
+      ],
+      "pitfalls": [
+        "把 ready-gate 兜底页或 attack_guard 403 当成 503 排查——先看响应头 x-wls-deny-reason 与页面文案再定性",
+        "只看 server:status 说「运行中」就收工，漏掉 router-fpc-locks 锁文件堆积导致的 build_lock 死锁",
+        "cache_namespace_publish_failed 的根因是 ThemePlaceableRegistry DI 签名不匹配（compiled_factories 过期），不是 namespace 本身的问题",
+        "Weline\\Database\\Model\\Database 类不存在是一次性 CLI 误调用（Command line code(1)），不是代码库 bug，不要误改 app/code"
+      ],
+      "files": [],
+      "tags": [
+        "wls",
+        "ops",
+        "incident",
+        "debug",
+        "http-probe",
+        "fpc",
+        "lock",
+        "503"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T17:38:34.370Z"
+    },
+    {
+      "requirement": "Weline 生产站缺少页脚（footer 槽空）：查修复主题部件 placement=layout 未内嵌导致的 chrome 缺失",
+      "steps": [
+        "先取证排除法：清 FPC 重渲染冷页仍无 footer（非缓存）；固化产物两端 sha256 一致（非文件缺失）；footer-above 等邻槽有内容唯独 footer 槽空（定位到槽级）",
+        "两端对比 generated/widgets.php 该部件 default_injections 都为空 → 排除声明注入路径；查生产库 w_theme_widget_default_injection 该 widget 行数=0、w_theme_layout_version 零行 → 确认全新站从未播种任何编辑意图",
+        "git log -S 追部件模板注解演变：required 注入曾在、后被移除并标 placement=layout（default_injections 清空），但全 app/design 无 <w:widget> 内嵌 → placement=layout 契约断链是新装站页脚缺失根因（老站靠遗留库行侥幸存活）",
+        "对照主题（playinginchina 硬编码 footer 在 slot 内）与官方部件开发指南『Theme partial 仅可内嵌 Weline_Theme 自有部件』确认修复路径：在主题 footer partial 的 w:slot 内嵌 <w:widget type=footer name=footer-container>（置于 w:hook else 内供编辑器接管）",
+        "本地闭环：theme:update --force 重固（现役命令，theme:upgrade 已退役）→ 清 FPC → curl 复验 footer 1实例/链接数/无横向溢出/无双渲染",
+        "生产最小变更：rsync --checksum 单文件 + chown weline → theme:update --force 切新代次（验证全 ok）→ server:reload → fpc:clear --url → loopback(127.0.0.1+Host+X-Forwarded-Proto) 复验 footer 渲染",
+        "ego 375px 真机验收：scrollWidth==clientWidth、footer 链接数、控制台错误、截图落盘（路径+字节数，图不进会话）"
+      ],
+      "pitfalls": [
+        "误以为 widget:refresh 能补洞——注册表无变化时『默认注入事件：未派发』，不会触发重固化；且注入账本读声明，声明为空则永远无解",
+        "误以为 theme:upgrade 是入口——2026-10-28 已退役，现役是 theme:update --force；本地构建门禁 FAIL 是环境性历史版本头缺失（historical_revision_head_missing），与本次改动无关，生产干净库全部 ok",
+        "grep 编译后产物查 'w:widget' 会假阴性——<w:widget> 已编译为 renderRuntimeInline，固化工件里看不到字面标签",
+        "生产探活直连 http://127.0.0.1 会 301 跳到 https；必须 curl -sk https://127.0.0.1 + Host + X-Forwarded-Proto/Port，否则会话拿不到真页",
+        "远端跑 python/mysql 别用 heredoc 嵌套引号（撞 shell EOF）；写成文件 scp 后 bash 跑，密码用 grep -oP 从 env.php 就地提取不进命令行"
+      ],
+      "files": [
+        "app/design/Weline/daocharms/frontend/partials/footer/default.phtml",
+        "app/code/Weline/Theme/view/theme/frontend/widgets/container/footer/default.phtml",
+        "app/code/Weline/Theme/doc/部件开发指南.md",
+        "app/code/Weline/Theme/doc/布局固化与默认注入.md"
+      ],
+      "tags": [
+        "debug",
+        "defect-truth",
+        "theme",
+        "weline-deploy",
+        "footer",
+        "solidify"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T17:24:47.181Z"
+    },
+    {
+      "requirement": "把已验收的汉服短视频用 ego-browser 发布到 YouTube Shorts",
+      "steps": [
+        "先 ego 打开 tiktok.com/tiktokstudio/upload 探测登录态——TikTok 未登录会重定向 /login，按降级顺序改查 youtube.com/upload",
+        "YouTube 已登录时 studio.youtube.com 进入创作者工作室；页面是重 SPA，用 page.evaluate 探 input[type=file]，发现多个隐藏 input，必须用具体选择器 input[type=file][name=Filedata] 才能 setInputFiles",
+        "setInputFiles 后 YouTube 立即开始上传并分配视频链接；趁上传期间填表单",
+        "标题/简介文本框不能写 innerHTML（TrustedHTML 拒），改 click + ControlOrMeta+a + Delete + keyboard.insertText",
+        "受众必须主动选 tp-yt-paper-radio-button[name=VIDEO_MADE_FOR_KIDS_NOT_MFK]，否则 done 按钮不可用",
+        "循环 5s 轮询 dialog innerText 等上传完成，再点 #next-button 两次过 视频元素/初步检查 两步",
+        "公开范围选 tp-yt-paper-radio-button[name=PUBLIC]，evaluate .click() 不生效时改用 page.click(选择器) 直接点，验证 aria-checked=true + iron-selected",
+        "第一次点 #done-button 无效（按钮 disabled=true 时静默），二次确认按钮 enabled 后再点才弹出分享确认框「发布于 YYYY年MM月DD日」",
+        "验收三件套：分享弹窗原文 + Shorts 内容列表行 + 公网无登录 curl 200 + oembed API 返回标题/作者",
+        "task.finish({keep:[]}) 关闭空间，证据落盘 evidence/ 文件含命令+输出原文+shasum"
+      ],
+      "pitfalls": [
+        "TikTok 未登录不要花时间排查账号——直接降级到已登录平台（本次 YouTube）",
+        "input[type=file] 匹配到 2 个隐藏 input 会报 ElementResolutionError ambiguity——必须加 name 限定",
+        "YouTube Studio 文本框有 Trusted Types CSP——innerHTML 赋值直接抛错，键盘输入才是通路",
+        "evaluate 里 r.click() 点了 PUBLIC 但 aria-checked 仍 false——paper-radio-button 要走真实输入事件，用 page.click() 而不是 evaluate click",
+        "done-button 在检查未走完时 aria-disabled=true，点了没反应不算失败——重查状态再点"
+      ],
+      "files": [
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/artifacts/render-04-final.mp4",
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/evidence/12-youtube-publish.txt"
+      ],
+      "tags": [
+        "social-publish",
+        "short-video",
+        "ego-browser",
+        "youtube-shorts"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T16:04:32.033Z"
+    },
+    {
+      "requirement": "补齐 daocharms.com 中断的部署链（core:update 死锁 + 主题/业务模块 gap）",
+      "steps": [
+        "先定位站点真实所在机：ssh 别名录 daocharms 应用根没有不代表不存在——逐台机 ls /www/wwwroot，最终 changanhanfu 机有 daocharms.com",
+        "盘点中断现场：var/process/core_update.lock（pid 死透）+ git status 1765 dirty 是 core:update 半拷贝的正常中间态（拷贝面不是 git 跟踪内容），不要 git 回滚",
+        "php 路径陷阱：该机没有 /www/server/php/84/bin/php，必须 ./extend/server/php/bin/php（与框架仓通例相反）",
+        "清死锁后重跑 core:update -b release-<tag> -f（幂等可恢复），再 s:up -f → server:reload → maintenance:disable",
+        "core:update 只同步 app/code/Weline：业务模块（app/code/Amayum 等）和主题目录（app/design/**）必须单独 rsync -azR --checksum 上传 + chown weline:weline——/contact 500 的真因就是 Amayum/official 父主题与 Helper/AmayumView 双双缺失",
+        "rsync 目标路径写 /tmp 会被本地 file sandbox 拒——先 ssh 建远端相对目录再用相对路径 rsync",
+        "theme:update --force 必须带 -t <theme>，裸跑报「请用 -t/--theme 指定主题名」",
+        "验收三连：loopback+Host 头+X-Forwarded-Proto/Port curl 各关键路径 ×3、穿章冷请求、root_owned=0、df 水位",
+        "遗留缺陷用本机演示站对照复现判断是否本次引入：/case-studies 404 本机同样 404 = 既有缺陷，部署不背锅"
+      ],
+      "pitfalls": [
+        "死锁文件绝不能 git checkout/restore 清场——那会摧毁部署拷贝面；正确动作是确认 pid 死透后 rm lock 重跑 core:update",
+        "deploy:release:status 显示『尚未发布过』与 core:update 状态无关，两个体系不要混读",
+        "穿章请求 x-weline-fpc HIT 不代表穿章失效——html-disk 是静态文件层，HIT 也可能是预热后的合法命中，判活以 200+内容为正"
+      ],
+      "files": [
+        "/Users/weline/Project/Official/框架/app/design/Amayum/official",
+        "/Users/weline/Project/Official/框架/app/design/Weline/daocharms",
+        "/Users/weline/Project/Official/框架/app/code/Amayum/Website"
+      ],
+      "tags": [
+        "debug",
+        "acceptance",
+        "legacy-cleanup"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T15:38:34.193Z"
+    },
+    {
+      "requirement": "汉服爆款复刻视频人物变形修复：竖屏 9:16 渲染管线中商品方图（1200x1200）裁切后非等比 resize 导致人脸垂直拉伸",
+      "steps": [
+        "用 PIL 读取源图真实尺寸与裁切框，计算裁切后实际宽高比 vs 目标 9:16，数字对比定位非等比拉伸倍数",
+        "修复裁切管线为统一 cover 算法：scale=max(W/w,H/h) 等比放大后中心裁到 1080x1920，禁止任何直接 resize 到目标尺寸的路径",
+        "重渲全部分段 zoompan 片段并重新合成+混音",
+        "抽帧（钩子帧+CTA帧）sips 缩略到 480px 后 read_image 目检人脸比例",
+        "写 evidence：根因数字+ffprobe+shasum，释放 filelock"
+      ],
+      "pitfalls": [
+        "陷阱：crop resize 分支只有当 crop 高于 9:16 需求时才再裁切，方图裁横带后高度不足时跳过、直接 resize 到 1080x1920 => 垂直拉伸 2.76 倍。正确：任何输入一律走 scale=max 等比覆盖再中心裁",
+        "陷阱：只验 ffprobe 尺寸正确就报完成——尺寸对不代表画面比例对，必须抽帧目检人脸",
+        "陷阱：大图进会话上下文撑爆体积——sips -Z 480 缩略后一次最多 1-2 张"
+      ],
+      "files": [
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/artifacts/render-03-final.mp4",
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/evidence/10-render03-aspect-fix.txt"
+      ],
+      "tags": [
+        "short-video",
+        "video-remake",
+        "image-aspect-fix",
+        "ffmpeg-render"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T15:15:56.539Z"
+    },
+    {
+      "requirement": "参照 YouTube 爆款汉服换装视频，换人物/语音/背景复刻生成自己的社媒竖屏短视频",
+      "steps": [
+        "ego 打开 YouTube 页面用 page.evaluate 提取元数据（标题/时长/播放/评论/简介转化链路），captions 与 chapters 一并记录",
+        "派两个子智能体并行：联网研究爆款复刻原则（产出专家来源）+ 盘点站点产品媒体仓与既有视频流水线",
+        "yt-dlp 直下载被 bot 拦截时改走结构复刻路线：只复用节奏/钩子/转化链路，不搬运素材",
+        "better_dsh(op:expert) 入库短视频复刻专家（来源至少含一条本轮真抓的官方页）",
+        "复用站点既有素材：hanfu-beat-video 的 products.json 映射 + 商品 webp + 已授权音乐 jade-parade-a.mp3",
+        "Pillow 预渲染 1080x1920 文字叠加帧（ffmpeg 缺 drawtext 时的替代方案），zoompan 做轻量推拉，每段 2.8-3s",
+        "macOS say 生成英文 AI 配音转 wav，ffmpeg amix 混音（音乐 volume 0.22 + afade 收尾）",
+        "ffprobe 验证最终成片 duration/分辨率/双流，缩略帧抽样看字幕后收口"
+      ],
+      "pitfalls": [
+        "yt-dlp --cookies-from-browser 在 DNS 污染/断网环境下失败：curl exit 7，判断网络故障后不要死磕下载，走元数据+结构复刻",
+        "homebrew ffmpeg 未编译 drawtext（No such filter）：改用 Pillow 预渲染文字帧",
+        "zoompan 输入 2160x3840 4K 帧渲染极慢（5分钟未完成）：先 scale 到输出分辨率的 1.05 倍再 zoompan",
+        "magpie-vision analyze_image 对大拼图超时 50s：整页截图全是浏览器 UI 时要先裁视频区，或少量帧单独看",
+        "products.json 的 object_key 是相对 pub/media 的路径，直接拼 beat-video assets/images 找不到未下载的款"
+      ],
+      "files": [
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/artifacts/render-01-remake.mp4",
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/drafts/remake-plan.md",
+        "dev/opc/dispatch/2026-12-16-hanfu-shorts-remake/drafts/publish-package.md"
+      ],
+      "tags": [
+        "short-video",
+        "viral-video-research",
+        "video-remake",
+        "ai-video-generation",
+        "social-media"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T14:03:45.076Z"
+    },
+    {
+      "requirement": "聊天回合失败时渲染两个「（无输出）」气泡，定位根因并修复",
+      "steps": [
+        "1) grep 「无输出」定位渲染点：app/code/Weline/Agent/view/statics/js/agent-flow.js 的兜底气泡",
+        "2) 读 finish 定义与终态事件监听：completed/failed/cancelled/expired/terminal 都调 finish()，而 finish 无幂等保护",
+        "3) 确认 addChatMsg 有 return msg，但兜底处调用未接返回值 → assistantEl 恒为 null，每次 finish 都再插一个气泡",
+        "4) 写机器断言：模拟 finish 连调两次，统计「（无输出）」气泡数与 origFinish 调用次数",
+        "5) 用 git show HEAD:文件 提取修复前版本跑同一断言 → 2 个气泡/2 次收尾 = FAIL，证明断言有效且复现截图",
+        "6) 最小补丁：turnFailed 标记 + finishedOnce 一次性守卫，且守卫必须无条件注册（不能包在 if (assistantEl === null) 里）",
+        "7) node --check 语法检查 exit=0，重跑断言 → 0 气泡/1 次收尾 = PASS",
+        "8) 上传线上后必须重发布静态镜像：FpcStaticDiskStore::republishFromFileOnAllHosts(uri, src)，否则浏览器仍吃 pub/static 旧代次",
+        "9) 复核：curl 回环取 /Weline/Agent/view/statics/js/agent-flow.js，比字节数 462749 与 grep finishedOnce 命中数",
+        "10) 清 cache:clear + fpc:clear -w <host> --all -f + server:reload www"
+      ],
+      "pitfalls": [
+        "只改源码文件不重发布静态镜像 → 浏览器吃 pub/static 旧代次，行为完全不变（本次所有 5 个代次 finishedOnce 均为 0 即为此坑）",
+        "收尾守卫写成 if (assistantEl === null) { ...包住 finish 包装... }：chunk 中途到达会把 assistantEl 填上，后到的终态事件就不再受守卫保护，仍会重复收尾",
+        "server:reload 报「Master 未运行」时不要以为站点挂了：server:start www --master-only 正在拉起，等 25s 再复测即可",
+        "server:listing 显示运行中而 server:status 显示无实例，是 control-plane 与数据面不一致，用 ps + 回环 curl 判定真相",
+        "从本机浏览器 fetch 生产站资源可能得 403：是 WLS shared_ban（peer=自己出口 IP），查 var/log/php_error.log 的 wls.policy.deny，等约 600s 过期，不是代码问题",
+        "agent 聊天页路由是 /agent/frontend/chat，不是 /agent/chat（后者 404）"
+      ],
+      "files": [
+        "app/code/Weline/Agent/view/statics/js/agent-flow.js",
+        "dev/session/2026-11-25-republish-static.php"
+      ],
+      "tags": [
+        "debug",
+        "ui",
+        "frontend",
+        "agent",
+        "static-publish"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T09:21:15.335Z"
+    },
+    {
+      "requirement": "线上站访问总是返回「WLS正在启动中」兜底页，判定是否无限重启/503 并定位根因",
+      "steps": [
+        "先区分兜底页与 503：截图页文案「业务 Worker 启动中 / WLS正在启动中」是 ready-gate 兜底页，不是 503 错误页",
+        "两次取样对比 pid+etime 判是否真重启：ps -eo pid,etime,args | grep wls-worker-http，间隔 25s 第二次，pid 不变且 etime 递增即没在循环重启",
+        "loopback 回源实测：curl -sk -H 'Host: www.aiweline.com' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Port: 443' http://127.0.0.1:23594/ 得 200 即服务本身正常",
+        "读数 nginx access log 状态分布：tail -200 | awk '{print $9}' | sort | uniq -c，再 grep ' 503 ' 统计并按分钟/小时聚合，按 URL 分布定位 503 打在哪些路由",
+        "读 health watchdog 日志 /var/log/weline-official-wls-health.log，找 attempting restart 与 unhealthy 行首时间戳统计重启频次",
+        "读守卫脚本 probe_ok 函数，用原文命令复现：curl -fsS -o /dev/null --max-time 5 -H 'Host: ...' <url>；若返回 409 且 curl 退出 22，说明探针缺 X-Forwarded-Proto/Port",
+        "用 grep -n 'server:stop www (rc=0)' 计数确认 stop/start 轮次；对比修改前后小时分布确认修复生效",
+        "定点修 probe_ok（单文件单锚点、bash -n 校验、改前备份+shasum），线上部署版与仓内权威源 websites/<site>/ops/*.sh 两处都要改",
+        "复验：systemctl start 守卫两次，日志行数零新增 + ExecMainStatus=0 + nginx 正路 200 且兜底页关键字计数为 0"
+      ],
+      "pitfalls": [
+        "把 ready-gate 兜底页当成 503 错误页排查，方向全错——先看页面文案与 nginx 状态码再定性",
+        "只看 server:status 说「运行中」就收工，漏掉守卫每 5 分钟 stop+start 的自激循环",
+        "只改线上 /usr/local/sbin 的部署副本，不改仓内 websites/<site>/ops 权威源，下次部署把 bug 装回去",
+        "用本机 curl 公网 FQDN 探活会被 WLS shared_ban 封，一律 ssh + 127.0.0.1 + Host 头回源",
+        "probe_ok 两条 URL（dispatcher 与 nginx）都走同一函数，只修一条仍全灭"
+      ],
+      "files": [
+        "/usr/local/sbin/weline-official-wls-health.sh",
+        "websites/aiweline.com/ops/weline-official-wls-health.sh",
+        "/var/log/weline-official-wls-health.log",
+        "/www/wwwlogs/www.aiweline.com.log"
+      ],
+      "tags": [
+        "debug",
+        "wls",
+        "ops",
+        "availability"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T09:05:01.795Z"
+    },
+    {
+      "requirement": "更新代码到aiweline站点，并在首页修改下，宣传ai获客和AI 智能体编排的两个入口",
+      "steps": [
+        "确认真源：Official-Site 克隆 app/code/Aiweline/Official/view/templates/official-home-body.phtml（gitignored），与生产 sha256 对齐",
+        "模板新增 capabilities section（两卡片复用 site-workflow-card 样式），入口变量 $acquisitionUrl（登录态走 backend ai_acquisition lead，否则 customer/register）与 $orchestrationUrl=/agent/frontend/flow",
+        "i18n 不只改 csv：Weline_I18n 用 DictionaryCompiler 把模块 i18n/*.csv 编译进词典，改完必须跑 weline i18n:collect --module=<Module> --no-rewrite-csv 才生效（--no-rewrite-csv 防止回写覆盖手改）",
+        "en_US.csv 里 identity 占位（中→中）会让 EN 页漏中文；逐 key 给英译，另需新增缺失 key（如 立即体验）",
+        "collect 会清翻译缓存并触发 FPC 重建，期间首页短时 503 属正常，退避重试即恢复",
+        "验收：ssh weline curl -k -H Host https://127.0.0.1/ 与 /en_US/ 抽 section 文本，ZH 全中文、EN 全英文才算过"
+      ],
+      "pitfalls": [
+        "http://127.0.0.1 走 Tengine 80 口回 409 是正常探测姿势错误，验收必须 https://127.0.0.1 -k + Host 头",
+        "weline 包装脚本以 root 调用（内部 runuser 到 weline），su 成 www 再调会因 runuser 权限失败",
+        "改 csv 不跑 i18n:collect 词典不更新，页面维持旧译"
+      ],
+      "files": [],
+      "tags": [
+        "deploy",
+        "i18n",
+        "official-site",
+        "homepage"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T08:47:14.601Z"
+    },
+    {
+      "requirement": "把1688产品导入做成Agent默认流程模板并跑通一品：flow-template三级继承落模板，牵头人询单默认网站导入，画像存项目流程资料库，ego找品→harvest采集（规格图取原图）→亲译预填缓存→站点根导入器导入→变体转换→规格图原图本地化→PDP真机验收",
+      "steps": [
+        "模板：references/workflows/1688-product-import.yaml + flow-templates/1688-product-import.tpl.yaml，validate OK，instantiate 到 sites/mro-demo.test.weline.com/flows/",
+        "画像：无画像时分析成稿存项目资料库 references/flow-templates/personas/<domain>/site-persona.md（用户裁决位置），确认闸门在模板 PI_PERSONA",
+        "找品：ego 1688 搜索→候选→查 SKU=A2-{item} 不在库",
+        "采集：harvest.js 单品配置（专用 config/checkpoint，mode=harvest quota=1）；规格图 specSrc 剥后缀取原图；图文分离时标签向上回退找非价格行",
+        "翻译：端点不可用时智能体亲译全部待译串（标题title口径/规格键值plain+title/整串joined）按 sha256(kind\\x00zh) 预填 candidates/translate-cache.json",
+        "导入：站点根 import-1688-catalog.php 幂等导入（created=1）；规格轴门禁需整串译文键齐备",
+        "变体转换：convert-variant-offers.php --pids=N（sku 名 title/plain 双口径查缓存，存量 zh-as-en 脏键须覆盖）",
+        "规格图：apply-spec-images（颜色轴标签须与变体轴选项对齐才落库；尺寸轴品颜色图无落点属已知缺口）+ localize-swatch-images.php 下原图宽≥300 校验",
+        "验收：ego PDP 英文标题/规格名零CJK、画廊主图 nw=原图宽、点击切图、URL 带规格参数反选"
+      ],
+      "pitfalls": [
+        "translate-cache 路径按输入文件同目录解析（candidates/ vs harvest/ 两份并存），预填须写输入同目录那份",
+        "存量缓存可能有 zh 原样回填的脏译（title/plain 双键均为中文）须覆盖重写，缺译判定看双键",
+        "尺寸串变体格式（4x200宽2.8宽100条）正则须容忍可选国标/宽字",
+        "harvest 副本 cp 覆盖会冲掉单品指针改动：改指针须在 cp 之后做并 grep 复核",
+        "1688 触发墙后 NEEDS_HANDOFF 立即停，冷却后小步重试",
+        "spec_images 标签回退会把尺寸名误标到颜色图：入仓前按变体轴过滤标签"
+      ],
+      "files": [
+        "app/code/Weline/Ai/doc/ai/skills/weline-opc/references/workflows/1688-product-import.yaml",
+        "app/code/Weline/Ai/doc/ai/skills/weline-opc/references/flow-templates/1688-product-import.tpl.yaml",
+        "app/code/Weline/Ai/doc/ai/skills/weline-opc/references/flow-templates/personas/mro-demo.test.weline.com/site-persona.md",
+        "dev/team/mro-consumables-import/harvest/harvest.js"
+      ],
+      "tags": [
+        "import",
+        "1688",
+        "agent-flow",
+        "template",
+        "ego",
+        "translation"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T06:44:54.472Z"
+    },
+    {
+      "requirement": "更新代码到 aiweline 官方站并在首页加 AI获客/AI智能体编排两入口",
+      "steps": [
+        "站柜 websites/aiweline.com/server.md+关系.md 定应用根/SSH weline/部署用户以线上 env=weline 为准（柜中 www 已过期）",
+        "基线分层探活：ssh weline 后 curl 127.0.0.1+Host 查 nginx 502；nginx -T 无 20719 时 grep .deploy snippet 找旧端口仅改端口+备份+nginx -t/reload",
+        "首页真源在 Official-Site 克隆 app/code/Aiweline/Official/view/templates/official-home-body.phtml（gitignored 直放文件），三方 sha 对齐后单文件三处定点编辑（徽标/CSS/区块），php -l+sha 后备份远端再 scp+chown weline",
+        "框架更新：tag 须已在远端（ls-remote 核），prod 无缓存仓时 core:update -b dev -t <tag>（必须带 -b）",
+        "s:up -f 若 compile_manifest 内存耗尽（256M fatal）用 runuser weline + PHP_INI_SCAN_DIR + php -d memory_limit=1024M 重跑",
+        "reload+maintenance:disable 显式确认，fpc:clear -w <host> --path / 按范围清首页",
+        "验收：nginx 回源+穿章冷请求查入口计数，ego 375/桌面量 scrollWidth/clientWidth+卡片几何，截图只留路径字节"
+      ],
+      "pitfalls": [
+        "core:update 只给 -t 不给 -b 直接报错退出（getBranch 硬要求）",
+        "s:up 默认 256M 在 compile_manifest 阶段 fatal，必须 -d memory_limit=1024M 重跑",
+        "dispatcher 直连 curl 在新代码下回 409（缺转发头），验收走 nginx 回源",
+        "theme:update -t default 遇 setup_upgrade.lock 持锁报 blocked_by_setup_upgrade，等锁释放；该主题构建校验 verify_failed 未切换属既有无代次状态，与首页无关",
+        "宝塔 nginx reload 需等数秒收敛，立即 curl 仍旧 502"
+      ],
+      "files": [
+        "websites/aiweline.com/server.md",
+        "websites/aiweline.com/关系.md",
+        "app/code/Aiweline/Official/view/templates/official-home-body.phtml"
+      ],
+      "tags": [
+        "deploy",
+        "theme",
+        "homepage",
+        "responsive",
+        "acceptance"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T04:19:53.432Z"
+    },
+    {
+      "requirement": "工业MRO主题页头响应式改版（参考SHEIN两行紧凑页头）本地闭环",
+      "steps": [
+        "ego CDP Emulation.setDeviceMetricsOverride 量测320/375/390/768/1024/1280：页头各块x/y/w/h与scrollWidth，确认≤767第二行quicklinks独占(行高160)、768搜索287px、1280搜索143px三处挤压",
+        "≤1023 CSS：header行flex-wrap，菜单钮显示并44px触控，搜索order3整宽第二行，quicklinks margin-left:auto靠右；≤767语言/币种页头隐藏、品牌flex 0 1 auto不再整行拉伸",
+        "模板：语言/货币钩点第二份放进移动抽屉顶部(.mro-navdrawer__locale)，≤767抽屉显示、平板/桌面页头直达；品牌基础规则改flex-shrink:1+副标block截断，并同步layout-critical-addendum首屏钉值(否则S13硬校验拦截)",
+        "php bin/w theme:update --force -t mro 重固(看代次切换+S13 hard:0)，fpc:clear --url 按范围清首页；ego真机复测多档数值+真实点击菜单钮与抽屉语言触发器+控制台错误计数+截图落盘(只报路径字节数不进上下文)"
+      ],
+      "pitfalls": [
+        "只改皮肤CSS不同步layout-critical-addendum钉值会被theme_spec_compliance S13拦截(首帧与皮肤值冲突必抖)，改几何必须两文件同源同步",
+        "语言行若放抽屉分类树之后在375下y≈1162px用户看不到，必须放抽屉第一行",
+        "本地cache:clear返回exit2提示WLS清理未完成时不要宣称缓存已清，以theme代次+FPC按url清+真机量测为准",
+        "MroThemeContractTest有3项既有失败(header缺data-mro-cart-count、两处CSS hex纪律)，改前先对备份grep同口径区分既有/新引入"
+      ],
+      "files": [
+        "app/design/Weline/mro/frontend/assets/css/mro-chrome.css",
+        "app/design/Weline/mro/frontend/assets/css/layout-critical-addendum.css",
+        "app/design/Weline/mro/frontend/partials/header/default.phtml"
+      ],
+      "tags": [
+        "ui",
+        "prototype",
+        "responsive",
+        "header"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T02:55:33.578Z"
+    },
+    {
+      "requirement": "对本地寻客获客模块（Weline_AiAcquisition）做细致验收并修复真缺陷",
+      "steps": [
+        "环境自检 php bin/w agent:env 得 ENV_OK；官方单测 php bin/w phpunit:run --phpunit --module=Weline_AiAcquisition 基线 51/51",
+        "复跑既有验收：tests/accept_acq_entry_channel.php、tests/accept_acq_lead_conv.php（静态断言）、tests/uc1_lead_conv.php（真实DB/Mail假域集成）",
+        "ego真机登录本地后台，逐页验收客户线索/获客智能体/AI获客配置：建线索、筛选命中与空态、重置、邮件弹窗、375px量测 scrollWidth=clientWidth",
+        "删除/转化/批量删除真实点击暴露确认框无声失败：直调后端 LeadService::delete 证明后端正常，定位前端 Weline.UI.dialog.confirm 的 onConfirm 选项不被框架支持（正确用法为 Promise.then(confirmed)）",
+        "邮件主题占位符实测为字面 %1：查 Phrase Parser 确认数组参数只替换 %{1} 格式，代码与双语CSV统一改 %{1} 并 i18n:collect 重编语言包",
+        "逐文件定点修复（lock+前后shasum）：Lead/index.phtml三处confirm、mail_modal与AutoReplyEngine占位符、双语CSV、两个过期验收脚本、README运行时打包说明",
+        "复验：cache:clear+server:reload后官方单测51/51、两验收脚本ACCEPT PASS、UC1 PASS，浏览器重测单删/批删/转化/邮件占位符全通，测试数据清零，ego任务关闭、锁释放"
+      ],
+      "pitfalls": [
+        "dialog.confirm 第二参 onConfirm 不是框架API，传了被忽略：必须用 .then(confirmed=>run())，title/confirmLabel/tone 才是合法选项；同名删除按钮多处存在时禁止按 role 全局点击，须作用域到弹窗或按元素id",
+        "框架 __() 数组参数替换 %{1} 而非 %1，字符串参数替换 %{}；改代码文案必须同步改双语CSV键并跑 i18n:collect -m <Module> --republish-all 重编 generated/language 包，否则英文包仍旧键",
+        "静态验收脚本会随架构演进过期（版本精确匹配、已弃用类中的站点硬编码）：先判真/假/未验证再改脚本，禁止为迎合过期断言把站点专属值写回模块代码",
+        "扩展静态zip是gitignore遗留物，真实下载走 ExtensionPackage 运行时打包；判新鲜度必须实测端点下载包与源码cmp，不能看静态文件时间"
+      ],
+      "files": [
+        "app/code/Weline/AiAcquisition/view/templates/backend/Lead/index.phtml",
+        "app/code/Weline/AiAcquisition/view/templates/backend/LeadMail/mail_modal.phtml",
+        "app/code/Weline/AiAcquisition/Service/AutoReplyEngine.php",
+        "app/code/Weline/AiAcquisition/i18n/en_US.csv",
+        "app/code/Weline/AiAcquisition/i18n/zh_Hans_CN.csv",
+        "app/code/Weline/AiAcquisition/README.md",
+        "tests/accept_acq_entry_channel.php",
+        "tests/accept_acq_lead_conv.php"
+      ],
+      "tags": [
+        "debug",
+        "acceptance",
+        "ui"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T02:32:20.575Z"
+    },
+    {
+      "requirement": "OPC R3_demand offsite demand evidence second round: web_search x2 + web_fetch x2 with per-attempt retrieved_at, today_new_verified counted only on real page body fetch, old signals background only",
+      "steps": [
+        "Read run 00_facts.md and prior round same-seat product; separate old verified (background) from today-new counting",
+        "Before each web tool call run date '+%Y-%m-%dT%H:%M:%S+08:00' and bind it as that attempt retrieved_at",
+        "web_search at most 2 self-chosen queries tied to in-scope site themes; record full error string verbatim on failure, never fill from memory",
+        "web_fetch at most 2 real pages; if search is blocked, fetch backup real pages and explicitly flag the missing search-result backlink in the product",
+        "Count today_new_verified only when fetch returns target-page body with URL+excerpt+retrieved_at complete (HTTP 403 interstitial does not count)",
+        "filelock.py lock both outputs (ticket: no --owner) before writing, write md+json, python3 -m json.tool validate, release locks, shasum both, re-read to confirm md/json counts agree"
+      ],
+      "pitfalls": [
+        "web_search returning HTTP 402 Insufficient credits twice in a row is a channel block, not zero demand: record blocked with full original error, do not paraphrase into a demand conclusion",
+        "travel.state.gov fetch returns HTTP 403 'Just a moment...' interstitial: blocked, not verified, even though the URL is official",
+        "A successful backup-page fetch (Wikipedia Hanfu HTTP 200) proves only that page was grabbable this round; it is not SERP demand volume and must be labelled with the source-chain gap for the gate seat"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261216-r2/research/r3-demand-r2-20261216.md",
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261216-r2/research/r3-evidence-r2.json"
+      ],
+      "tags": [
+        "seo",
+        "evidence-audit",
+        "research"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-16T02:06:04.892Z"
+    },
+    {
       "requirement": "根治生产 WLS 启动死锁与超时陪葬事故（D5 lease staging 收养 + D6 部分READY降级），含爆炸半径隔离的热修复打包与部署链实证验收",
       "steps": [
         "1) TDD 红灯先行：用生产日志原文逐字构造失败测试（MasterLeaseManagerTest 复现 bootstrap 死锁、ServiceOrchestratorStartupTest 复现 READY 3/4 陪葬），确认红灯后再写修复",

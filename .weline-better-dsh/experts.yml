@@ -411,6 +411,147 @@
         "固定列宽在窄屏横向溢出",
         "JS测高masonry破坏DOM顺序影响SEO与CLS"
       ]
+    },
+    {
+      "name": "短视频爆款复刻与AI视频生成社媒发布专家",
+      "capabilities": [
+        "拆解目标爆款视频的钩子、节拍、镜头数、字幕密度、CTA 六要素",
+        "把爆款抽象为可复用结构模板，只复用节奏/镜头功能/信息顺序，不搬运原作者素材",
+        "设计换人物、换语音、换背景的原创复刻方案并映射到现有产品素材",
+        "按主体+动作+场景+镜头语言+光线+风格编写 AI 视频生成提示词",
+        "为 TikTok/YouTube Shorts/Instagram Reels 输出发布前规格核对与合规自检清单"
+      ],
+      "domains": [
+        "operations",
+        "data",
+        "writing"
+      ],
+      "procedure": [
+        "1) 选定目标爆款，记录 URL、时长、画幅、点赞/评论/转化链路，先拆钩子句/结构节拍/镜头数/时长/字幕密度/音效",
+        "2) 抽象成 0-2s 钩子 → 3-10s 冲突/利益 → 中段信息交付 → 尾 3s CTA 的结构模板，剔除原作者人物、语音、背景与画面",
+        "3) 盘点自有产品/素材库，按爆款情绪与场景映射产品线，选出首发主题",
+        "4) 生产原创素材：自拍或 AI 生成；AI 提示词按主体+动作+场景+镜头语言+光线+风格结构化，并多抽多筛",
+        "5) 剪辑合成竖屏 9:16，控制单镜头 2-3 秒，字幕进安全区，声音做增强而非唯一信息载体",
+        "6) 发布前核对平台规格（时长、分辨率、字幕安全区、AI 声明、音乐授权），做版权与 reused-content 合规自检",
+        "7) 发布后回收留存/完播曲线，复盘钩子点流失位置，迭代下一条"
+      ],
+      "sources": [
+        "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/video-gen-prompt-guide",
+        "https://support.google.com/youtube/answer/1311392",
+        "https://support.google.com/youtube/answer/10059070",
+        "https://www.thinkwithgoogle.com/marketing-strategies/video/youtube-video-ad-effectiveness-abcd/"
+      ],
+      "failureModes": [
+        "直接搬运或拼接他人素材触发 reused content/版权下架",
+        "前3秒没有钩子导致首帧流失",
+        "字幕或关键信息落在平台 UI 覆盖区",
+        "横屏或方形素材直接发竖屏位",
+        "无字幕导致静音场景用户流失",
+        "AI 提示词只有一句自然语言导致镜头/光线/风格失控",
+        "忽视平台规格或未声明 AI 生成导致降权",
+        "来源页面在网络受限环境下无法复核时，把推断当作已验证事实"
+      ]
+    },
+    {
+      "name": "跨市场搜索需求取证与选题矩阵",
+      "capabilities": [
+        "用搜索需求研究框架（seed 词→验证需求与意图→主题聚类）把社媒/搜索信号落成可排产的选题清单",
+        "按 GSC/一方数据/站内 sitemap 清单确定需求分母，无工具数据时如实写 Unknown 不填数字",
+        "按国家/语言分派选题：同一意图在目标市场用最热本地词做文，产出中文+英文+该国语言三语版本",
+        "判断搜索意图（信息型/对比型/交易型）并映射到博客选题与内链策略",
+        "把受众画像（谁搜/为何搜/在买旅程哪一段）转成站点调整建议，每条带证据指针"
+      ],
+      "domains": [
+        "seo-research"
+      ],
+      "procedure": [
+        "1) 列 seed 词：从用户问题、销售线索、既有站点 sitemap 内容清单出发，不靠记忆枚举",
+        "2) 验证需求与意图：每个词记录来源（搜索结果/GSC/社媒帖原文），volume/difficulty 取不到写 Unknown",
+        "3) 主题聚类：把词按意图归簇（如历史由来/穿法教程/纹样寓意/选购对比），同簇不重复开页",
+        "4) 分市场选词：对候选国家用该语言本地词验证兴趣，选定「中文+英文+该国语言」三语选题",
+        "5) 去重：对照站点已发布 slug 清单，主词撞已发页面则换词或合并意图",
+        "6) 产出：选题矩阵（主词+意图+语言集+内链目标+证据 URL）+ 受众画像 + 站点调整建议，逐条标 已验证/推断/未验证"
+      ],
+      "sources": [
+        "https://www.semrush.com/blog/keyword-research/",
+        "https://developers.google.com/search/docs/fundamentals/seo-starter-guide",
+        "https://depechecode.io/international-seo-basics"
+      ],
+      "failureModes": [
+        "把工具缺失的 volume/difficulty 脑补成数字——必须写 Unknown/n/a",
+        "通用搜索返回的供应商 SEO 页误当用户需求信号——区分买家提问与营销页",
+        "把上一轮或 11-26 旧证据当今日实测——复抓必须本轮重跑并记 retrieved_at",
+        "三语选题只翻译标题不做本地词验证——每个市场的主词必须有本地语言证据",
+        "与已发布 slug 撞主词造成自我竞争"
+      ]
+    },
+    {
+      "name": "多语种内容本地化翻译（locale-pack 批次落盘）",
+      "capabilities": [
+        "把英文长篇内容（含 HTML 结构）逐段全量译为目标 locale，保留 h2/ul/li/strong/aside 等标签与结构骨架",
+        "区分「可译正文」与「保留原文」成分：专名/拼音转写/URL/代码一律原样，典故汉字首次出现保留括注",
+        "按既有 batch JSON 契约产出 locale-pack 文件（locale/batch/items[base_slug,title,excerpt,keywords,content]），字段名与键序与样例一致",
+        "译文达到母语质量：术语一致、无直译腔，excerpt 压 1-2 句保留全部关键信息，keywords 逗号分隔词组",
+        "写文件前走 filelock，写完立即 release；全部落盘后用 json.load 批量校验可解析性并回报告路径+字节数"
+      ],
+      "domains": [
+        "i18n"
+      ],
+      "procedure": [
+        "读源 JSON 与参照 batch 样例，先确认字段结构、batch 命名与 items 数组契约，再开始翻译",
+        "逐字段翻译：title/excerpt/keywords 精译；content 逐段对照，每个 HTML 块一一对应，不删节不概括不合并段落",
+        "专名白名单执行：纹样/服饰专名与朝代拼音保留拉丁转写不译；URL 与域名原样；来源名可译",
+        "同一术语在全文用同一译法；RTL 语种（ur）正文用目标语文字，保留的拉丁专名不翻转",
+        "逐文件写：filelock lock → write → release → 立即重读校验；四份都写完跑 json.load 全量校验",
+        "汇报只给路径、字节数、title 译文原文与校验输出，不回贴全文"
+      ],
+      "sources": [
+        "https://www.w3.org/International/questions/qa-i18n",
+        "https://developer.mozilla.org/en-US/docs/Glossary/Internationalization",
+        "https://en.wikipedia.org/wiki/Translation"
+      ],
+      "failureModes": [
+        "翻译时删节/概括 content 导致与英文版结构不对齐",
+        "把专名或 URL 也译掉，破坏检索一致性与引用链接",
+        "JSON 转义破坏 content 内引号/实体，落盘后 json.load 报错",
+        "RTL 语种把整段方向写反或把拉丁专名也反转",
+        "绕过 filelock 直接写，或锁被占用时硬写覆盖其他 owner"
+      ]
+    },
+    {
+      "name": "多语种内容本地化翻译（en→ar/hi/bn/es 长篇 HTML）",
+      "capabilities": [
+        "把英文长篇内容（含 HTML 结构）逐段全量译为目标 locale，保留 h2/ul/li/strong/aside/em/a 等标签与结构骨架，一一对应不删节不概括不合并",
+        "执行专名/拼音/URL/域名白名单：全部保留拉丁转写不译；汉字/专名首次出现可保留括注",
+        "同一术语全文同译法（术语表一致），母语质量无直译腔",
+        "RTL 语种（ar）正文用目标语文字、保留的拉丁专名不翻转，注意 bidi 算法下拉丁词两侧空白不被吞",
+        "按既有 batch JSON 契约产出 locale-pack 文件（locale/batch/items[base_slug,title,excerpt,keywords,content]），字段名与键序与样例一致，keywords 逗号分隔词组",
+        "落盘后 json.load 校验可解析性并回报告路径+字节数"
+      ],
+      "domains": [
+        "localization",
+        "writing"
+      ],
+      "procedure": [
+        "1) 读源 JSON 与参照 batch 样例，先确认字段结构、batch 命名与 items 数组契约，再开始翻译",
+        "2) 逐字段翻译：title/excerpt/keywords 精译；content 逐段对照，每个 HTML 块一一对应",
+        "3) 专名白名单执行：纹样/服饰专名与朝代拼音保留拉丁转写不译；URL 与域名原样；来源名可译",
+        "4) 同一术语在全文用同一译法；RTL 语种正文用目标语文字，保留的拉丁专名不翻转，注意拉丁词与 RTL 文本相邻时的空格不被 bidi 空格折叠吞掉",
+        "5) 逐文件写：filelock lock → write → release → 立即重读校验；四份都写完跑 json.load 全量校验",
+        "6) 汇报只给路径、字节数、title 译文原文与校验输出，不回贴全文"
+      ],
+      "sources": [
+        "https://phrase.com/resources/localization-best-practices/",
+        "https://www.w3.org/International/questions/qa-bidi-space"
+      ],
+      "failureModes": [
+        "段落删节或合并导致 items.content 与源文块数不一致",
+        "专名被音译/意译破坏白名单（如把 Hanfu Movement 翻成本地词）",
+        "RTL 文本中拉丁专名两侧空格被 bidi 折叠丢失，或被错误翻转",
+        "同一术语前后译法漂移",
+        "JSON 结构破坏：字段名/键序改变、引号未转义导致 json.load 失败",
+        "直译腔/机翻腔，excerpt 超长"
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
-  "reason": "用 OPC 团队跑一轮团队运营（每次触发是一轮独立任务）。工作目录 /Users/weline/OPC；站点柜在 /Users/weline/Project/Official/框架/websites/。……5) 收口：结论写进对应站点柜 `opc/reports/<YYYY-MM-DD>-team-ops.md`（站点、做了什么、证据原文、未做与阻塞）；未完成任务在 status.json 标 open，下一轮续跑同一批，不新开。",
+  "reason": "建议 housekeeping 清理",
   "scope": "all",
-  "at": "2026-11-25T09:09:12.158Z",
-  "expiresAt": "2026-11-25T10:09:12.158Z"
+  "at": "2026-12-17T03:12:18.731Z",
+  "expiresAt": "2026-12-17T03:42:18.731Z"
 }

@@ -11,6 +11,1656 @@
       "hash": "97772f28568ed7c4e4be9f14499b1bf45cd247965379d902d608bf89d9db3bf0",
       "size": 6425,
       "recordedAt": "2026-12-15T20:16:03.387Z"
+    },
+    "/Users/weline/Project/Official/框架/websites/daocharms.com/package/19-audience-personas.md": {
+      "summary": "daocharms 受众画像文档：2 个 persona（仪式型自我关怀者/审美优先极简买家）+ 市场证据 M1-M7 + Reddit 一线语料，全三态标注；改动会影响内容/广告/产品叙事策略的受众依据",
+      "hash": "8c6a15c3883e938cf3468c84da8957d081a87af732e38446ba40b25d14052340",
+      "size": 8820,
+      "recordedAt": "2026-12-17T02:42:39.758Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-photo-sources.md": {
+      "summary": "R15 拍照簇断言表（S1–S5）：知乎 pose/园林/约拍/白庙证据来源，改动即断言失锚",
+      "hash": "ad12f5c936954ded3907b9eb1e99cffe1e6cce18be733cf6cbe6ab56d7d8c3f9",
+      "size": 2886,
+      "recordedAt": "2026-12-17T12:27:18.240Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r14-photo-content.php": {
+      "summary": "hanfu-photo-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "3adcb3ce25d07948acfcc268dfca2a52d2f35556e602c9592a6353a9457269ab",
+      "size": 16786,
+      "recordedAt": "2026-12-17T12:27:18.250Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r14-photo-20261217.php": {
+      "summary": "幂等 seed：zh locale 必须传真值（DB 存 zh-Hans 非 zh-Hans），try-catch 吞错须探活验证",
+      "hash": "abd1f20b17c229b81cc54a1b771c518a652eef5a85b8bce20bf106457c2f2649",
+      "size": 4113,
+      "recordedAt": "2026-12-17T12:27:18.258Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r14-photo-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-photo-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "b06e05ade48bad132abdb310dc8b9d0771195b720feaa9ce88e3c5f88634f421",
+      "size": 8933,
+      "recordedAt": "2026-12-17T12:27:18.267Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r14/cover-photo.jpg": {
+      "summary": "hanfu-photo-guide 封面：Cleveland 1954.369 Palace Ladies 1400×370 JPEG",
+      "hash": "32aeb11a13cbf11a0a58580b62e1364f084b0e86c01141a326be572aa795afbf",
+      "size": 111679,
+      "recordedAt": "2026-12-17T12:27:18.275Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-dynasty-forms-sources.md": {
+      "summary": "R16 形制簇断言表（S1–S5）：知乎唐宋明区分+资料丰富度+选购取向证据来源，改动即断言失锚",
+      "hash": "c9e9cb16245cb42a6816a7f9a94024196e47b1ae3389ea818f73518027c07a8d",
+      "size": 2788,
+      "recordedAt": "2026-12-17T12:46:53.937Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r15-dynasty-forms-content.php": {
+      "summary": "hanfu-dynasty-forms-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "fedfa8cbd0ff61e34e63ff32c5b4e00690d59cbffc5adb90f9f4ff7aae52ab7e",
+      "size": 16702,
+      "recordedAt": "2026-12-17T12:46:53.944Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r15-dynasty-forms-20261217.php": {
+      "summary": "幂等 seed：zh locale 必须传真值（DB 存 zh-Hans 非 zh-Hans），try-catch 吞错须探活验证",
+      "hash": "313274d2fa700cbd0bda138031c19e547b86b9ecebd34b3f7d387127314d21a7",
+      "size": 4139,
+      "recordedAt": "2026-12-17T12:46:53.951Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r15-dynasty-forms-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-dynasty-forms-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "2d303f671306c43a14c1c7001bab16bdfc82c7e98027e0228273d4d8c79493a1",
+      "size": 8793,
+      "recordedAt": "2026-12-17T12:46:53.958Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r15/cover-dynasty-forms.jpg": {
+      "summary": "hanfu-dynasty-forms-guide 封面：Cleveland 1915.106 Court Ladies 684×1400 JPEG",
+      "hash": "e96b90071190e4b24a2021f15d40a92b6844d862fc7d29358fe727d07c438e4f",
+      "size": 238480,
+      "recordedAt": "2026-12-17T12:46:53.964Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-winter-warm-sources.md": {
+      "summary": "R17 冬季簇断言表（S1–S5）：知乎三层内搭/形制避坑/斗篷/通勤/南北分级证据来源",
+      "hash": "950659e73674a8d795b6933ae4a61e3f77320c89df3d709e93b62d79b46839c4",
+      "size": 2829,
+      "recordedAt": "2026-12-17T13:03:02.970Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r16-winter-warm-content.php": {
+      "summary": "hanfu-winter-warm-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "885fbddf4633ea936f0084535b4d564822f11f93b1b9767338b02c0c0e5c6f67",
+      "size": 14927,
+      "recordedAt": "2026-12-17T13:03:02.981Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r16-winter-warm-20261217.php": {
+      "summary": "幂等 seed：zh locale 必须传 zh_Hans_CN 真值（hex 7A685F48616E735F434E 非 zh-Hans）",
+      "hash": "4c64d2883962561f28dea86789ad2f774a3483f685d9585b343f8560bdd32220",
+      "size": 4131,
+      "recordedAt": "2026-12-17T13:03:02.992Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r16-winter-warm-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-winter-warm-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "ab17a1909c6b438f03e43626acc451ff70e244dd091d7ef53788e6762f032bc3",
+      "size": 8114,
+      "recordedAt": "2026-12-17T13:03:03.001Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r16/cover-winter-warm.jpg": {
+      "summary": "hanfu-winter-warm-guide 封面：Cleveland 2025.49 Gusu Beauty–Winter 860×1400 JPEG",
+      "hash": "5e202127492dd7570fe1c0e53afcd61aa84e106efbd2a4978d5ce3c1f5ea0ee1",
+      "size": 180944,
+      "recordedAt": "2026-12-17T13:03:03.007Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-office-commute-sources.md": {
+      "summary": "R18 职场簇断言表（S1–S5）：知乎通勤形制/袖型避坑/行业分级/面试边界证据来源",
+      "hash": "c335d88a1a658498e73ea91c34ee9d0e173f6fd957fcde4d13f9d46269999c6b",
+      "size": 2816,
+      "recordedAt": "2026-12-17T13:14:38.264Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r17-office-commute-content.php": {
+      "summary": "hanfu-office-commute-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "7f567cff966f1084f0ff950dddc4bb407b728246419f6618d691f3b634240267",
+      "size": 14660,
+      "recordedAt": "2026-12-17T13:14:38.272Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r17-office-commute-20261217.php": {
+      "summary": "幂等 seed：zh locale 已修成 zh_Hans_CN 真值（hex 7A685F48616E735F434E）",
+      "hash": "b2f077eba08c30a19d4207dd5a724818c7ca7bb8a8d7cffec6453f129fe6b56d",
+      "size": 4230,
+      "recordedAt": "2026-12-17T13:14:38.279Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r17-office-commute-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-office-commute-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "b7d4dc8050c2532c6c41794fb72393ee99cbebf426fdb4773750a8fd12f35234",
+      "size": 7924,
+      "recordedAt": "2026-12-17T13:14:38.285Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r17/cover-office-commute.jpg": {
+      "summary": "hanfu-office-commute-guide 封面：Cleveland 1957.56 Lady Holding a Vase 1034×1400 JPEG",
+      "hash": "70b45bc1de84a7f9c4fdffc3812933417d7a667c14c7d52aa14cda49151c721d",
+      "size": 176542,
+      "recordedAt": "2026-12-17T13:14:38.292Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-body-shape-sources.md": {
+      "summary": "R19 身材簇断言表（S1–S5）：藏肉不显瘦/矮垂直线/丰满避开齐胸/梨形上松下紧/明制万能牌证据来源",
+      "hash": "a8d072884f2524ffc5b0468bda1b335102355f123a8055a8bc66927f03677a60",
+      "size": 2710,
+      "recordedAt": "2026-12-17T13:29:59.445Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r18-body-shape-content.php": {
+      "summary": "hanfu-body-shape-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "f1561727bd1aef4438701df7b14e715604333c9121187232643faa64e620fa9d",
+      "size": 14901,
+      "recordedAt": "2026-12-17T13:29:59.457Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r18-body-shape-20261217.php": {
+      "summary": "幂等 seed：zh locale 已修成 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二次一次通过",
+      "hash": "f6e9c19fb288c5dc3334ecf330e9d6fe4b1d067c0c6e0ab8965d66f57e2babc7",
+      "size": 4214,
+      "recordedAt": "2026-12-17T13:29:59.469Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r18-body-shape-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-body-shape-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "dec9be361341a81530fab738f2ae4e690f9ab122eb49ae142a617be677c9eb0f",
+      "size": 7874,
+      "recordedAt": "2026-12-17T13:29:59.478Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r18/cover-body-shape.jpg": {
+      "summary": "hanfu-body-shape-guide 封面：Cleveland 2025.42 Lady watching a swallow 889×1400 JPEG",
+      "hash": "82fb925d8f7975b67d0128322fea306f39957264030ee11ce3f240a86b33f7f4",
+      "size": 377320,
+      "recordedAt": "2026-12-17T13:29:59.485Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-glossary-sources.md": {
+      "summary": "R20 术语簇断言表（S1–S5）：领型/袖型/裙型/外衣/命名规律证据来源",
+      "hash": "9a92e5f1aca9d0095c4d50cf7461182aff2111778eacc8d2c0646994475e9316",
+      "size": 2749,
+      "recordedAt": "2026-12-17T13:39:57.594Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r19-glossary-content.php": {
+      "summary": "hanfu-glossary-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "c1683f539730b5e9da8f7ddaef3879766ff70d9d0b431e5968f5b18990b0d481",
+      "size": 13051,
+      "recordedAt": "2026-12-17T13:39:57.603Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r19-glossary-20261217.php": {
+      "summary": "幂等 seed：zh locale 已修成 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三次一次通过",
+      "hash": "1e6badbd2512bb2575bff5ace87fdc7b6b8f97aeb1e98f3c6c4f1bc371bb0f7b",
+      "size": 4206,
+      "recordedAt": "2026-12-17T13:39:57.612Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r19-glossary-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-glossary-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "7dc9ec9226acba00eed8d962546be427b3e6e30d877c906d90d2fe7485a6e083",
+      "size": 6842,
+      "recordedAt": "2026-12-17T13:39:57.621Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r19/cover-glossary.jpg": {
+      "summary": "hanfu-glossary-guide 封面：Cleveland 1983.25 Court Lady with High Chignon 1027×1400 JPEG",
+      "hash": "37de35818084b1d4ad20008f40f91cb2fce5c85cf38cc1d1e54be3cfdf9548a5",
+      "size": 174190,
+      "recordedAt": "2026-12-17T13:39:57.630Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-hairstyle-diy-sources.md": {
+      "summary": "R21 发型 DIY 簇断言表（S1–S5）：入门三选一/三不编发/三不簪发/三不假发片/朝代配证据来源",
+      "hash": "c45a57c80fe43bf05d462e25117b396837960e742ae2c4d84ab2fba50bcd8cf7",
+      "size": 3096,
+      "recordedAt": "2026-12-17T13:51:17.187Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r20-hairstyle-diy-content.php": {
+      "summary": "hanfu-hairstyle-diy-guide zh+en 文章内容数组；改动影响线上三语页文案",
+      "hash": "53932f1d1e4bf6e1af66474dfec0d10d22909c6f097ad9ae652068e9b55a85d1",
+      "size": 12654,
+      "recordedAt": "2026-12-17T13:51:17.195Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r20-hairstyle-diy-20261217.php": {
+      "summary": "幂等 seed：zh locale 已修成 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第四次一次通过",
+      "hash": "456860505eb46929924643773ccf473ff219de1c0158c83ee8d6c1218079ec0d",
+      "size": 4226,
+      "recordedAt": "2026-12-17T13:51:17.206Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r20-hairstyle-diy-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-hairstyle-diy-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "5efad43551e6e7b0465574ba959ebf6cccb1b8102a6bb608e6ea7df1514646ec",
+      "size": 7035,
+      "recordedAt": "2026-12-17T13:51:17.227Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r20/cover-hairstyle-diy.jpg": {
+      "summary": "hanfu-hairstyle-diy-guide 封面：Cleveland 1931.450 Harpist 1066×1400 JPEG",
+      "hash": "86a1542480800ff180373c7e2d31e6a3a4e7121f80b84292f93d1caabbac6d50",
+      "size": 152310,
+      "recordedAt": "2026-12-17T13:51:17.234Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-color-pairing-sources.md": {
+      "summary": "R22 配色簇断言表（S1–S5）：同色系/邻近色/对比色控量/中性色/朝代色证据来源与边界",
+      "hash": "f8b374c1906aa536e96d2f161d14789926dadc884c90bda688f59f80a842302b",
+      "size": 2893,
+      "recordedAt": "2026-12-17T14:04:40.437Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r21-color-pairing-content.php": {
+      "summary": "hanfu-color-pairing-guide zh+en 文章内容数组（配色 5 原则）；改动影响线上三语页文案",
+      "hash": "2a01452058928b58a56226382eab9f815b72a495b66239df149cd54908e570f0",
+      "size": 12181,
+      "recordedAt": "2026-12-17T14:04:40.447Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r21-color-pairing-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第五次一次通过",
+      "hash": "49dc6ec1c2d991f1cc52d4fa23065e49b8a6306f5da4977df89d57c6ac1d72d1",
+      "size": 4226,
+      "recordedAt": "2026-12-17T14:04:40.454Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r21-color-pairing-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-color-pairing-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "2449854210f9d7f559f45919dcf5066e3290def309da3bdcdfa3f7db78f74033",
+      "size": 6414,
+      "recordedAt": "2026-12-17T14:04:40.465Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r21/cover-color-pairing.jpg": {
+      "summary": "hanfu-color-pairing-guide 封面：Cleveland 1954.581 Saying Farewell at Xunyang 1400×1293 JPEG",
+      "hash": "c8e57b76b8542033af34712825b7a77ce95ebd589c354e86136781d537ca1841",
+      "size": 277735,
+      "recordedAt": "2026-12-17T14:04:40.472Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-gathering-sources.md": {
+      "summary": "R23 雅集簇断言表（S1–S5）：雅集是什么/做什么/去哪找/穿什么/礼仪禁忌证据来源与边界",
+      "hash": "ca5d9f146aa28872120892d790941f00de5ff9e75b80a6be76325e751142f5c0",
+      "size": 3342,
+      "recordedAt": "2026-12-17T14:15:15.315Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r22-gathering-content.php": {
+      "summary": "hanfu-gathering-guide zh+en 文章内容数组（雅集入门五问）；改动影响线上三语页文案",
+      "hash": "469e6542ead1cd6bf92e8cfbc4b677e17bf23e17cc146f4f03f9efd7714360e2",
+      "size": 15287,
+      "recordedAt": "2026-12-17T14:15:15.324Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r22-gathering-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第六次一次通过",
+      "hash": "b306675c3824abd8408b4f0f453a4e5e480da88479d0a332b0f164641ac0ea8a",
+      "size": 4217,
+      "recordedAt": "2026-12-17T14:15:15.331Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r22-gathering-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-gathering-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "d23b857ab7a154eb9d1b6eebb7d41ae1c2069a6272e56cadd58244ddc6d66776",
+      "size": 8082,
+      "recordedAt": "2026-12-17T14:15:15.338Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r22/cover-gathering.jpg": {
+      "summary": "hanfu-gathering-guide 封面：Cleveland 1954.263 Conversation in Autumn 568×1400 JPEG",
+      "hash": "80bda8853d9f086ca7e9e1cc11cb7070fdfedaade4cdbfe81b34a435502682a6",
+      "size": 175779,
+      "recordedAt": "2026-12-17T14:15:15.347Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-bag-pouch-sources.md": {
+      "summary": "R24 包袋簇断言表（S1–S5）：没口袋痛点/古人三件套/现代四选一/形制配包/选购要点证据来源与边界",
+      "hash": "199466bbcaceb8900822964612a38e5f1ff79eb9178418403358cdebf1acece4",
+      "size": 2965,
+      "recordedAt": "2026-12-17T14:34:54.372Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r23-bag-pouch-content.php": {
+      "summary": "hanfu-bag-pouch-guide zh+en 文章内容数组（没口袋解决方案）；改动影响线上三语页文案",
+      "hash": "57913a03ff3ee329b63b577023a00e9f83cdd4a002e974a547972fe2b3f37117",
+      "size": 12187,
+      "recordedAt": "2026-12-17T14:34:54.380Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r23-bag-pouch-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第七次一次通过",
+      "hash": "4a553072d59c7517a33ad3eceaf4cf64929d6535546dea788c9712888604f057",
+      "size": 4212,
+      "recordedAt": "2026-12-17T14:34:54.387Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r23-bag-pouch-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-bag-pouch-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "8ee89a913893b97c7b09a3ac75d4c01b31a774393e6dcdd9b41cc7198e4c81ee",
+      "size": 6297,
+      "recordedAt": "2026-12-17T14:34:54.397Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r23/cover-bag-pouch.jpg": {
+      "summary": "hanfu-bag-pouch-guide 封面：Cleveland 1942.1083 唐凤凰织物 1400×943 JPEG",
+      "hash": "e36ec02d62b70b2cdb1450fd08478ed8025d07d55aedf83674bec9c31fb46c2e",
+      "size": 205677,
+      "recordedAt": "2026-12-17T14:34:54.404Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-fan-sources.md": {
+      "summary": "R25 扇子簇断言表（S1–S5）：团扇闺秀vs折扇文人/选扇三看/拿扇四式/形制配扇/别腰赠礼道具证据来源与边界",
+      "hash": "a8cf1ecf7f02e247b0a101eec54ed264ae9c61d9fb17ade92bdf6014638090e4",
+      "size": 2926,
+      "recordedAt": "2026-12-17T14:49:45.426Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r24-fan-content.php": {
+      "summary": "hanfu-fan-guide zh+en 文章内容数组（配扇选型与拿法）；改动影响线上三语页文案",
+      "hash": "b1e3def30e020b2cc73add52d2275028019ff05c405814ace0132b33e8e1ab7d",
+      "size": 11327,
+      "recordedAt": "2026-12-17T14:49:45.437Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r24-fan-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第八次一次通过",
+      "hash": "bac5da492fd98237440c9cce1ba72d42e5be54a6ce9b0b56e4bf968d85107d11",
+      "size": 4188,
+      "recordedAt": "2026-12-17T14:49:45.449Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r24-fan-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-fan-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "498bda18843f323acdbf9e2a562cf166f017ed43d3e0a803c589c6c0972741e3",
+      "size": 6187,
+      "recordedAt": "2026-12-17T14:49:45.458Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r24/cover-fan.jpg": {
+      "summary": "hanfu-fan-guide 封面：Cleveland 1964.154 南宋竹虫扇面 1400×1242 JPEG",
+      "hash": "e69665d30628ddbc64a3629931146b789c003796d5c35715e574af46576d56ec",
+      "size": 569043,
+      "recordedAt": "2026-12-17T14:49:45.469Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-jewelry-sources.md": {
+      "summary": "R26 首饰簇断言表（S1–S5）：耳饰出片/腕饰第二层/颈饰看领口/朝代气质选材证据来源与边界",
+      "hash": "ac9be9f68707f98f016eccefdf7dcf3fba9329e9ea52506df6ede04440e8aba2",
+      "size": 2919,
+      "recordedAt": "2026-12-17T15:02:35.884Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r25-jewelry-content.php": {
+      "summary": "hanfu-jewelry-guide zh+en 文章内容数组（颈饰/耳饰/腕饰选配）；改动影响线上三语页文案",
+      "hash": "2a6567a907d9eda9c9b627a7ace0a256db14b0a7d065e577499b6afb12deb6d5",
+      "size": 9864,
+      "recordedAt": "2026-12-17T15:02:35.892Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r25-jewelry-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第九次一次通过",
+      "hash": "1be1303bac6498d0e9c5260002bd2f4f7b6026d0bb8c3d04665196376d5ddaf2",
+      "size": 4204,
+      "recordedAt": "2026-12-17T15:02:35.898Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r25-jewelry-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-jewelry-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "cbe114c0e5e8039fb610a22c28cf162a64720d349629e533afe05fcebbc135b4",
+      "size": 5318,
+      "recordedAt": "2026-12-17T15:02:35.904Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r25/cover-jewelry.jpg": {
+      "summary": "hanfu-jewelry-guide 封面：Cleveland 1952.487 汉决玉佩 1400×1289 JPEG",
+      "hash": "80802663fdc05c754ee68bcb3a3de389f9445d17c298cec75fc4f5f92a8b01f7",
+      "size": 349308,
+      "recordedAt": "2026-12-17T15:02:35.910Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-shoe-sources.md": {
+      "summary": "R27 鞋履簇断言表（S1–S5）：古人三类/现代四选一/形制配鞋/选鞋要点证据来源与边界",
+      "hash": "faa29f1b80dd2c029e62b38aa02318743df8ea1afe203d6bcfd056ecc857be06",
+      "size": 2894,
+      "recordedAt": "2026-12-17T15:12:29.435Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r26-shoe-content.php": {
+      "summary": "hanfu-shoe-guide zh+en 文章内容数组（配鞋选型）；改动影响线上三语页文案",
+      "hash": "309011708ff882446311a3f7f24a050f39c9a943cb47f0d4b2baa72f14fa6deb",
+      "size": 11145,
+      "recordedAt": "2026-12-17T15:12:29.446Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r26-shoe-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十次一次通过",
+      "hash": "13d34ea0daef49133ec0b1d993a9870f24d2a4381cc16268887fa18ed75b78e1",
+      "size": 4192,
+      "recordedAt": "2026-12-17T15:12:29.454Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r26-shoe-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-shoe-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "c6b8f032a899954d3ee310966132a5b24d4bf552eda6e498f9f4193cc188ddd7",
+      "size": 6326,
+      "recordedAt": "2026-12-17T15:12:29.461Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r26/cover-shoe.jpg": {
+      "summary": "hanfu-shoe-guide 封面：Cleveland 1931.450 唐竖琴女 965×1400 竖卷 JPEG",
+      "hash": "8b4020caf30d9d9ab70043cbbf576fc4da1a431f965decc628ceb266b8fc2007",
+      "size": 191709,
+      "recordedAt": "2026-12-17T15:12:29.469Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-umbrella-sources.md": {
+      "summary": "R28 伞簇断言表（S1–S5）：上镜之王/选伞三看/撑伞四式/场景配伞/不撑用法证据来源与边界",
+      "hash": "cb1c16f5199736b8f692e5d3b19d61cc91f657337146b69ab2b4f189cb55013d",
+      "size": 2679,
+      "recordedAt": "2026-12-17T15:22:13.377Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r27-umbrella-content.php": {
+      "summary": "hanfu-umbrella-guide zh+en 文章内容数组（油纸伞选配与撑法）；改动影响线上三语页文案",
+      "hash": "022b4c1e09d6acdcf23d0226c921e39614891f26bde25310ba2d2aa77d42c3b2",
+      "size": 10760,
+      "recordedAt": "2026-12-17T15:22:13.387Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r27-umbrella-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十一次一次通过",
+      "hash": "9e2fcfcd4026aedf10c219ffca5c9ea074669b220e2e3ae7cac749ab510b6b47",
+      "size": 4208,
+      "recordedAt": "2026-12-17T15:22:13.396Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r27-umbrella-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-umbrella-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "adc4d09c72b2141926c77e12c05eeab48e4fa3d152b4964ad3747e14dce3da61",
+      "size": 5743,
+      "recordedAt": "2026-12-17T15:22:13.403Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r27/cover-umbrella.jpg": {
+      "summary": "hanfu-umbrella-guide 封面：Cleveland 2004.1.4 南宋道士出行 1400×1332 JPEG",
+      "hash": "0b051cd555966792f0a6b4a974471f3f291ed1589b9d0c10b78fb0f9622ac132",
+      "size": 700807,
+      "recordedAt": "2026-12-17T15:22:13.411Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-belt-sources.md": {
+      "summary": "R29 腰带簇断言表（S1–S5）：功能配饰/传统四类/系带四式/形制配腰带/系带要点证据来源与边界",
+      "hash": "72fdaa42a99a247872197885e25b3d8b7e042f57377fafb284864b3d9e1a9cbc",
+      "size": 2735,
+      "recordedAt": "2026-12-17T15:37:10.633Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r28-belt-content.php": {
+      "summary": "hanfu-belt-guide zh+en 文章内容数组（腰带四类与系法）；改动影响线上三语页文案",
+      "hash": "6b9f1312f626a758e45379094f2a4ec2568198c8ab1c7c686564ff7b2704f58c",
+      "size": 10955,
+      "recordedAt": "2026-12-17T15:37:10.642Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r28-belt-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十二次一次通过",
+      "hash": "7dda3fc7c8c1facad5ac31e296361932f9b550c5b6bcc719879a938093573607",
+      "size": 4192,
+      "recordedAt": "2026-12-17T15:37:10.649Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r28-belt-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-belt-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "934cfdd6a2477431d8f6a469412eaa39b7ff9862d56b765a9b48cf858fbe68af",
+      "size": 5888,
+      "recordedAt": "2026-12-17T15:37:10.656Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r28/cover-belt.jpg": {
+      "summary": "hanfu-belt-guide 封面：Cleveland 1952.575 西周玉腰带饰 1400×1046 JPEG",
+      "hash": "cb1d13950922639370fe1afe92d22981b6cdf51d6e5726b13f03adab76ca2056",
+      "size": 189273,
+      "recordedAt": "2026-12-17T15:37:10.664Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-pibo-sources.md": {
+      "summary": "R30 披帛簇断言表（S1–S5）：丝路来历/披法三式/选披帛三看/现代用法证据来源与边界",
+      "hash": "2513029f2f55527947c0668e3c93b6ec431fa4cf131bdec9027b2bbd2f254cbc",
+      "size": 2647,
+      "recordedAt": "2026-12-17T15:49:08.340Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r29-pibo-content.php": {
+      "summary": "hanfu-pibo-guide zh+en 文章内容数组（披帛来历与披法）；改动影响线上三语页文案",
+      "hash": "3372f7c668c6d2264ead6579a03761100d1be32ee64662a214f46246c2933f5d",
+      "size": 11299,
+      "recordedAt": "2026-12-17T15:49:08.352Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r29-pibo-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十三次一次通过",
+      "hash": "01ac05a0dd825d91fbee8d5b0579ba3bf2b67c6ef230f9ab1d61303d2669608b",
+      "size": 4192,
+      "recordedAt": "2026-12-17T15:49:08.361Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r29-pibo-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-pibo-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "4780854a7b52473b2ff1e6874f8f7cf4221a7724d2e042c383732b0ad75d73ae",
+      "size": 5918,
+      "recordedAt": "2026-12-17T15:49:08.369Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r29/cover-pibo.jpg": {
+      "summary": "hanfu-pibo-guide 封面：Cleveland 1983.25 唐高髻仕女 1027×1400 JPEG",
+      "hash": "37de35818084b1d4ad20008f40f91cb2fce5c85cf38cc1d1e54be3cfdf9548a5",
+      "size": 174190,
+      "recordedAt": "2026-12-17T15:49:08.377Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-cape-sources.md": {
+      "summary": "R31 斗篷簇断言表（S1–S5）：三分法/实用风衣来历/选三看/搭配/防风不保暖证据来源与边界",
+      "hash": "0cab52da9d0a2e8c14ffe2b0aec26f6a80dfd240cf6e97f0654516ec4af445d3",
+      "size": 2595,
+      "recordedAt": "2026-12-17T16:00:15.210Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r30-cape-content.php": {
+      "summary": "hanfu-cape-guide zh+en 文章内容数组（斗篷选法/穿法/现实）；改动影响线上三语页文案",
+      "hash": "dbfd1f82adbc47f810c944af0d1bcdc6f0c50173ca122c1c8cb06986fcbc7384",
+      "size": 13222,
+      "recordedAt": "2026-12-17T16:00:15.219Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r30-cape-20261217.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十四次一次通过",
+      "hash": "57028875cd10ab813519a1b52846b024bfc6015080c55b3bba97250114fbe05c",
+      "size": 4192,
+      "recordedAt": "2026-12-17T16:00:15.226Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r30-cape-20261217.json": {
+      "summary": "id_ID locale-pack：hanfu-cape-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "3c08f7a1ec0b892c66b182bc0a90ab995fccf4ec0abfa6636ea87c89ae5400a0",
+      "size": 7292,
+      "recordedAt": "2026-12-17T16:00:15.233Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r30/cover-cape.jpg": {
+      "summary": "hanfu-cape-guide 封面：Cleveland 2025.43 清乾隆仕女 873×1400 JPEG",
+      "hash": "d593b7d1f125504515a04a0bf0f065f14fb558d42b4f0d5070e5ada55e14b7ef",
+      "size": 348841,
+      "recordedAt": "2026-12-17T16:00:15.240Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-weimao-sources.md": {
+      "summary": "R32 帷帽簇断言表（S1–S5）：带纱帽子/开放史/三分法/选三看/戴法两式证据来源与边界",
+      "hash": "48bb4bc8785f47e6b6af3b5d27fbed0acfa51874b6c7c53e1b8b748307f0553b",
+      "size": 2640,
+      "recordedAt": "2026-12-17T16:10:10.929Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r31-weimao-content.php": {
+      "summary": "hanfu-weimao-guide zh+en 文章内容数组（帷帽来历/选法/戴法）；改动影响线上三语页文案",
+      "hash": "c00255db3ec843e8baecf418e0188e11340629e3d9b1d0c9d2ca0881af4c3e62",
+      "size": 12844,
+      "recordedAt": "2026-12-17T16:10:10.938Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r31-weimao-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十五次一次通过",
+      "hash": "be44c37a1fb8e48e6a3ac055ea02f1b5866d90c59b3ec303da9b321439ccb590",
+      "size": 4200,
+      "recordedAt": "2026-12-17T16:10:10.945Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r31-weimao-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-weimao-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "45393645f0d4220e8acd7f7c6d187d746086ed7d89deefe42bbf4843507b8799",
+      "size": 6960,
+      "recordedAt": "2026-12-17T16:10:10.952Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r31/cover-weimao.jpg": {
+      "summary": "hanfu-weimao-guide 封面：Cleveland 1983.24 唐高髻仕女陶俑 998×1400 JPEG",
+      "hash": "d6c0229f63afce6b5502ceb7e89bd4e2b2d49ae1a47060666fa2d040cfa63081",
+      "size": 148066,
+      "recordedAt": "2026-12-17T16:10:10.960Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-meetup-sources.md": {
+      "summary": "R33 聚会簇断言表（S1–S5）：四类型/三找法/穿日常款/融入三招/合影散场证据来源与边界",
+      "hash": "72226ecfac913be186c8ed9fe14aaad847143bd078d38e7c6402a27841d6d740",
+      "size": 2707,
+      "recordedAt": "2026-12-17T16:19:28.132Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r32-meetup-content.php": {
+      "summary": "hanfu-meetup-guide zh+en 文章内容数组（聚会参与者指南）；改动影响线上三语页文案",
+      "hash": "43579b5cec125006b9365ddadd1759122432b3a1643a36c2d76893954994bd39",
+      "size": 13781,
+      "recordedAt": "2026-12-17T16:19:28.140Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r32-meetup-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十六次一次通过",
+      "hash": "e8cbbea2e9ed63e36d4d5d34046b4ea1e826e74f596b8ef118c6243e7dfd4f12",
+      "size": 4200,
+      "recordedAt": "2026-12-17T16:19:28.147Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r32-meetup-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-meetup-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "fb90fb4fb33fe58e3acf271a49e50b1164135ccbe51e4afba773cf14456ff350",
+      "size": 7605,
+      "recordedAt": "2026-12-17T16:19:28.154Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r32/cover-meetup.jpg": {
+      "summary": "hanfu-meetup-guide 封面：Cleveland 2025.83 瑶池奏乐群像 1400×945 JPEG",
+      "hash": "d606ed7a448e02d44bbc74c52920813650b81c923c2fe67c05f6e8ae5a193d89",
+      "size": 717991,
+      "recordedAt": "2026-12-17T16:19:28.160Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-gift-sources.md": {
+      "summary": "R34 礼物簇断言表（S1–S5）：配饰优于成衣/预算分层/安全款前五/禁忌四条/体验手作证据来源与边界",
+      "hash": "1ab811b23e04f3bfb405fe57ad01b45fd34657b9516f63b2c0bf53d45077f41b",
+      "size": 2735,
+      "recordedAt": "2026-12-17T16:28:26.588Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r33-gift-content.php": {
+      "summary": "hanfu-gift-guide zh+en 文章内容数组（送礼指南：三坑/分层/安全款/禁忌/非标）；改动影响线上三语页文案",
+      "hash": "00717f403a4126313ac280015ac2003c58086f49a9edcf40d94f7c43c5d57132",
+      "size": 14580,
+      "recordedAt": "2026-12-17T16:28:26.598Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r33-gift-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十七次一次通过",
+      "hash": "6b297fb45e942eb62a7a2e3263610b4b870409451ad2689ab486516e1a5a9259",
+      "size": 4194,
+      "recordedAt": "2026-12-17T16:28:26.606Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r33-gift-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-gift-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "a89737597a4a1be2552fba9165be4d5ef1ed296717f8fbf43e3232821e1b4759",
+      "size": 8302,
+      "recordedAt": "2026-12-17T16:28:26.615Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r33/cover-gift.jpg": {
+      "summary": "hanfu-gift-guide 封面：Cleveland 1969.78.1 唐宋镜盒镶嵌仕女 1400×904 JPEG",
+      "hash": "fa543d3c0f01d192e0b3e741b08b0297717d03cb0f161e1da5e5e9fca918976e",
+      "size": 171582,
+      "recordedAt": "2026-12-17T16:28:26.622Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-guanli-sources.md": {
+      "summary": "R35 冠礼笄礼簇断言表（S1–S5）：冠笄定义/三加冠/流程五步/笄礼/现代复刻证据来源与边界",
+      "hash": "2df75831209790712441a91b48eaa5b5069ebadddaf8de005cbffc32776d21ed",
+      "size": 2914,
+      "recordedAt": "2026-12-17T16:45:09.927Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r34-guanli-content.php": {
+      "summary": "hanfu-coming-of-age-ceremony-guide zh+en 文章内容数组（冠礼笄礼考据+现代复刻）；改动影响线上三语页文案",
+      "hash": "619b9d1986c6d7aad52a1b6d8e04db841b88090780bf84e12e216097f74467b1",
+      "size": 16262,
+      "recordedAt": "2026-12-17T16:45:09.937Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r34-guanli-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十八次一次通过",
+      "hash": "e53f0e6b5e864896a1f6ce17f132e3a5350228efd9359f1673a83632ebf5fc19",
+      "size": 4216,
+      "recordedAt": "2026-12-17T16:45:09.944Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r34-guanli-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-coming-of-age-ceremony-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "a69fb935b5aae26d30ec969fbf239e33f6b65b099213a6718160e19c763e41d5",
+      "size": 8860,
+      "recordedAt": "2026-12-17T16:45:09.951Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r34/cover-guanli.jpg": {
+      "summary": "hanfu-coming-of-age-ceremony-guide 封面：Cleveland 1982.35 明清官员正容像 885×1400 JPEG",
+      "hash": "df9b590d61645eeb40183552df14cfcc6ad4a49d1bd050635972ac73e5a0949a",
+      "size": 260730,
+      "recordedAt": "2026-12-17T16:45:09.959Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-undergarments-sources.md": {
+      "summary": "R36 汉服内衣簇断言表（S1–S5）：三件式/层次规则/朝代演变/现代选择/不露讲究证据来源与边界",
+      "hash": "fbc9394ffcc387a050a82cdfaf7a195e678330ab4a1a0e090e9f9703b9a39e96",
+      "size": 2914,
+      "recordedAt": "2026-12-17T16:59:18.422Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r35-undergarments-content.php": {
+      "summary": "hanfu-undergarments-guide zh+en 文章内容数组（中衣中裤抹胸三件式+朝代演变+现代选择）；改动影响线上三语页文案",
+      "hash": "2f8caf5fa686d56b5afebe914f78e96cacb5ac470be55b9317812d4dcfec851a",
+      "size": 15607,
+      "recordedAt": "2026-12-17T16:59:18.430Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r35-undergarments-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第十九次一次通过",
+      "hash": "4cbaca7538256cef8a3ff91060dc286642aefd05a4ef4b502cc5e1c27e1d1e15",
+      "size": 4221,
+      "recordedAt": "2026-12-17T16:59:18.436Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r35-undergarments-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-undergarments-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "d6948ff657a900d209f04a2fd4a8ef99764c90f8c318a3df078032516f46b517",
+      "size": 8917,
+      "recordedAt": "2026-12-17T16:59:18.444Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r35/cover-undergarments.jpg": {
+      "summary": "hanfu-undergarments-guide 封面：Cleveland 1983.32 清代吉服袍 1400×1022 JPEG",
+      "hash": "5ca823b422b3ba7a22aa85391f804df9bb892ea0f3d58c893dd8e13e20f0d1cf",
+      "size": 494179,
+      "recordedAt": "2026-12-17T16:59:18.451Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-headwear-sources.md": {
+      "summary": "R37 汉服首服簇断言表（S1–S5）：四类区分/幞头唐宋/士人巾帽/贵贱场合/现代戴法证据来源与边界",
+      "hash": "44a7a9f5e3a33652fe3a9960bb4f5ccab9233879d9fe523d9c4c250a36c57ce6",
+      "size": 2759,
+      "recordedAt": "2026-12-17T17:08:06.037Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r36-headwear-content.php": {
+      "summary": "hanfu-headwear-guide zh+en 文章内容数组（冠帽巾帻四类+幞头唐宋+士人巾帽+现代戴法）；改动影响线上三语页文案",
+      "hash": "e611d848403111422a661e275133b7690c9fbc7e090eb57c8986d39b4bc10789",
+      "size": 15934,
+      "recordedAt": "2026-12-17T17:08:06.045Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r36-headwear-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十次一次通过",
+      "hash": "28baba99a0924105eec9ae1064bc6c09721b54606e12d805950d8393831a1f79",
+      "size": 4206,
+      "recordedAt": "2026-12-17T17:08:06.054Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r36-headwear-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-headwear-guide-id 译文，经 upsert-blog-locale-packs.php 入库",
+      "hash": "ce8875257d67db1a4423c7b4f7155acd306cb9a9e6891bd7f73d9d504dd36826",
+      "size": 8685,
+      "recordedAt": "2026-12-17T17:08:06.060Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r36/cover-headwear.jpg": {
+      "summary": "hanfu-headwear-guide 封面：Cleveland 1975.95 清代士人观瀑图 657×1400 JPEG",
+      "hash": "d1cac0b6ab7caa7f007bd2a4ad6bd5a318e746445e24b4cdca7ed4eb1339c504",
+      "size": 261058,
+      "recordedAt": "2026-12-17T17:08:06.067Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-jewelry-types-sources.md": {
+      "summary": "R38 汉服首饰类型簇断言表（S1–S5）：头饰三件/花胜/耳饰项饰腰饰/香囊荷包/现代选择证据来源与边界",
+      "hash": "75d5569f0827335e95020399ec4075b97e9a536ad840ead4c1668879dae2f92e",
+      "size": 2805,
+      "recordedAt": "2026-12-17T17:19:26.102Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r37-jewelry-types-content.php": {
+      "summary": "hanfu-jewelry-types-guide zh+en 文章内容数组（簪钗步摇花胜+耳饰项饰腰饰+香囊荷包+现代选择）；改动影响线上三语页文案",
+      "hash": "c51ac610193236fb982430247fd382e440ff333ba80860a501d942d625015fc9",
+      "size": 16491,
+      "recordedAt": "2026-12-17T17:19:26.110Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r37-jewelry-types-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十一次一次通过",
+      "hash": "47cae8b032571122d2ba3560be2e388c55b021c636e78a80cca7780ad42a4eb1",
+      "size": 4221,
+      "recordedAt": "2026-12-17T17:19:26.117Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r37-jewelry-types-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-jewelry-types-guide-id 译文；title 修短至 130（原 261>varchar(255)）经 upsert 入库",
+      "hash": "b177dd11251df240a63ab18ebd21892eb28fc786f5c4312e3ed7beeba6285c8d",
+      "size": 9128,
+      "recordedAt": "2026-12-17T17:19:26.124Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r37/cover-jewelry-types.jpg": {
+      "summary": "hanfu-jewelry-types-guide 封面：Cleveland 2001.179.10 清代头饰实物 933×1400 JPEG",
+      "hash": "9eb23e039d70de677da8efa366d49995404dcfd6cb4708de3ae87b7712c1e113",
+      "size": 460098,
+      "recordedAt": "2026-12-17T17:19:26.133Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-wearing-etiquette-sources.md": {
+      "summary": "R39 汉服仪态簇断言表（S1–S5）：站姿/走姿/坐姿/行礼三式/现代分寸证据来源与边界",
+      "hash": "e0e4400d290858be8fbead56ecd90520f9ec8b72b05d86ab6b0487461d322b6a",
+      "size": 2969,
+      "recordedAt": "2026-12-17T17:28:47.836Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r38-wearing-etiquette-content.php": {
+      "summary": "hanfu-wearing-etiquette-guide zh+en 内容数组（立容正/行容庄/坐容肃+揖礼拜礼万福+现代分寸）；改动影响线上三语页文案",
+      "hash": "1cfffb289634b683c51c83a990ccdb3d1dde3f85af579f2f6801a67448161ba3",
+      "size": 16472,
+      "recordedAt": "2026-12-17T17:28:47.846Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r38-wearing-etiquette-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十二次一次通过",
+      "hash": "20cf60ba9837c46ef6c348292deab0ee793bab0377f41a6d085fc6e2e387461e",
+      "size": 4233,
+      "recordedAt": "2026-12-17T17:28:47.853Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r38-wearing-etiquette-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-wearing-etiquette-guide-id 译文（title_len=133<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "49562b05f4b17e3328f63bab926ec5e5552e605b95eef006625a1be821e7ffef",
+      "size": 9005,
+      "recordedAt": "2026-12-17T17:28:47.861Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r38/cover-wearing-etiquette.jpg": {
+      "summary": "hanfu-wearing-etiquette-guide 封面：Cleveland 1983.24 唐代仕女俑（高髻仪态实物）998×1400 JPEG",
+      "hash": "d6c0229f63afce6b5502ceb7e89bd4e2b2d49ae1a47060666fa2d040cfa63081",
+      "size": 148066,
+      "recordedAt": "2026-12-17T17:28:47.867Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-womens-headwear-sources.md": {
+      "summary": "R40 汉服女子首服簇断言表（S1–S5）：凤冠/花冠/头面/发髻/现代选择证据来源与边界",
+      "hash": "b26746c3ee571c6951461eec54ff13f4c541cb17138493fec2e881919b9879cf",
+      "size": 3179,
+      "recordedAt": "2026-12-17T17:36:41.322Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r39-womens-headwear-content.php": {
+      "summary": "hanfu-womens-headwear-guide zh+en 内容数组（凤冠/花冠/头面/发髻+现代选择）；改动影响线上三语页文案",
+      "hash": "04a15fcee621320fbe9b7ebc34b1b223b302c16e6b95b244d5cca68a109d2457",
+      "size": 15600,
+      "recordedAt": "2026-12-17T17:36:41.333Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r39-womens-headwear-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十三次一次通过",
+      "hash": "3afd9595a347ebf35ed10886f1fb2d9bebef722dc3b9984742885d814ada7deb",
+      "size": 4227,
+      "recordedAt": "2026-12-17T17:36:41.341Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r39-womens-headwear-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-womens-headwear-guide-id 译文（title_len=140<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "6660f376325c1d66c8cfec062010949032ab110b0b70d387a3fbe7ed3f0bae57",
+      "size": 8829,
+      "recordedAt": "2026-12-17T17:36:41.348Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r39/cover-womens-headwear.jpg": {
+      "summary": "hanfu-womens-headwear-guide 封面：Cleveland 1983.25 唐仕女高髻俑 1027×1400 JPEG",
+      "hash": "37de35818084b1d4ad20008f40f91cb2fce5c85cf38cc1d1e54be3cfdf9548a5",
+      "size": 174190,
+      "recordedAt": "2026-12-17T17:36:41.356Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-seasonal-photography-sources.md": {
+      "summary": "R41 汉服四季旅拍簇断言表（S1–S5）：春花/夏荷/秋枫/冬雪/夜景灯市证据来源与边界",
+      "hash": "4144ef3f6b659e37a4e4c9b294d97fa82415ebe6bb34265295a825deee1e285a",
+      "size": 3082,
+      "recordedAt": "2026-12-17T17:48:58.604Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r40-seasonal-photography-content.php": {
+      "summary": "hanfu-seasonal-photography-guide zh+en 内容数组（春花/夏荷/秋枫/冬雪/夜景灯市+配色）；改动影响线上三语页文案",
+      "hash": "eb4c9f44bb520b669bd0c4f73e351fab49873de97b9f4ff24045972a3a868d40",
+      "size": 17266,
+      "recordedAt": "2026-12-17T17:48:58.613Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r40-seasonal-photography-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十四次一次通过",
+      "hash": "8924973959bb267ba94f71a7ae9b51823c8f383ce346d3e584fc7abfeac39708",
+      "size": 4242,
+      "recordedAt": "2026-12-17T17:48:58.622Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r40-seasonal-photography-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-seasonal-photography-guide-id 译文（title_len=194<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "dea4ebffa6fdcddecdf0e33d76aed8c4fa8610fbe40827afdcf1a09bf75eb7f1",
+      "size": 9818,
+      "recordedAt": "2026-12-17T17:48:58.629Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r40/cover-seasonal-photography.jpg": {
+      "summary": "hanfu-seasonal-photography-guide 封面：Cleveland 1952.283 明《桃花源图》 1331×1400 JPEG——文件名要动态取 API print.url（硬拼 1951.576 404）",
+      "hash": "d1dda9bf2c5b206d0def723e9b230771cd4e0a07d7b22219114faab15f6e6f99",
+      "size": 569852,
+      "recordedAt": "2026-12-17T17:48:58.637Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-silk-fabric-types-sources.md": {
+      "summary": "R42 汉服传统面料簇断言表（S1–S5）：绫罗绸缎/锦/纱绢绡/缂丝/现代选择证据来源与边界",
+      "hash": "1b9fcf110a24bc0638f714ea0ae354a1a9f4dff28628571864258153f3bdeca9",
+      "size": 2811,
+      "recordedAt": "2026-12-17T18:13:19.744Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r41-silk-fabric-types-content.php": {
+      "summary": "hanfu-silk-fabric-types-guide zh+en 内容数组（绫罗绸缎/锦/纱绢绡/缂丝+现代选择）；改动影响线上三语页文案",
+      "hash": "169f691654790d6439cbdc4636fe1f40cbd4f500985df1d525c78c0a88e12b6b",
+      "size": 13490,
+      "recordedAt": "2026-12-17T18:13:19.753Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r41-silk-fabric-types-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十五次一次通过",
+      "hash": "b2d0542b9a8ff031e74bd1cf31e5f782d905615a8d83df930647256096249309",
+      "size": 4233,
+      "recordedAt": "2026-12-17T18:13:19.761Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r41-silk-fabric-types-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-silk-fabric-types-guide-id 译文（title_len=122<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "6dd1cf4408de829faeeadc8b360a3c15e48666f390f56557272021d82282dfff",
+      "size": 7107,
+      "recordedAt": "2026-12-17T18:13:19.768Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r41/cover-silk-fabric-types.jpg": {
+      "summary": "hanfu-silk-fabric-types-guide 封面：Cleveland 1994.292 金代翔凤云纹锦 1400×1260 JPEG——文件名动态取 API print.url",
+      "hash": "7f61c61e17fc85116e487e3c53fdcee3a9744ca3ea46f15cd94eecc25cb23827",
+      "size": 466422,
+      "recordedAt": "2026-12-17T18:13:19.776Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-embroidery-types-sources.md": {
+      "summary": "R43 中国四大名绣簇断言表（S1–S5）：苏绣/湘绣/蜀绣/粤绣/现代选择证据来源与边界",
+      "hash": "6234c7669c1b18c8f1b9cc533b6a8d8acc31e363ec59bf4065c5dcabafd95595",
+      "size": 2743,
+      "recordedAt": "2026-12-17T18:22:25.138Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r42-embroidery-types-content.php": {
+      "summary": "hanfu-embroidery-types-guide zh+en 内容数组（苏绣/湘绣/蜀绣/粤绣+现代选择）；改动影响线上三语页文案",
+      "hash": "3ae41ac99d45e37669e89ee0c5f301ff130a830008103c416b2bfb7712004cee",
+      "size": 14027,
+      "recordedAt": "2026-12-17T18:22:25.148Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r42-embroidery-types-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十六次一次通过",
+      "hash": "3ce35cb114d96d06a7e401b32d1b7e95a9d2e95ec988e348598f0890969d09e4",
+      "size": 4230,
+      "recordedAt": "2026-12-17T18:22:25.155Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r42-embroidery-types-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-embroidery-types-guide-id 译文（title_len=128<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "0b567d81c89239f40f786e88aa33f9864848433ce5ac89c6775c27372e35e7c2",
+      "size": 7332,
+      "recordedAt": "2026-12-17T18:22:25.162Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r42/cover-embroidery-types.jpg": {
+      "summary": "hanfu-embroidery-types-guide 封面：Cleveland 1993.10 元明过渡云肩刺绣·山海牡丹 1319×1400 JPEG",
+      "hash": "b7c1ff1320660caa6ceff15c087f09804812e2f4ed632ce2534eb418cf64282a",
+      "size": 676070,
+      "recordedAt": "2026-12-17T18:22:25.170Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-custom-vs-ready-made-sources.md": {
+      "summary": "R44 汉服定制簇断言表（S1–S5）：定制 vs 成衣/量身六处/定制六步/工期/现代选择证据来源与边界",
+      "hash": "0d5801fb13dbe795d13ec4fb6160d955e9e45c04e7bd440fd5591508bfbd8b49",
+      "size": 2529,
+      "recordedAt": "2026-12-17T18:29:45.063Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r43-custom-guide-content.php": {
+      "summary": "hanfu-custom-vs-ready-made-guide zh+en 内容数组（定制 vs 成衣+量身+流程+工期+选择）；改动影响线上三语页文案",
+      "hash": "c5cb6ecf792d9c91581c0aef545b2ac9608b223acac565e0b72fd467ebd51daf",
+      "size": 11684,
+      "recordedAt": "2026-12-17T18:29:45.073Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r43-custom-guide-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十七次一次通过",
+      "hash": "ba77d0de9c9e368ca8295b92e6ba8234a4126367afa2bfb846956c059ebdfc5c",
+      "size": 4226,
+      "recordedAt": "2026-12-17T18:29:45.085Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r43-custom-guide-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-custom-vs-ready-made-guide-id 译文（title_len=106<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "af37f833e8dfc200851b5b58609325327ac806e318f12b6a5a7d5bd6afa9d75c",
+      "size": 6060,
+      "recordedAt": "2026-12-17T18:29:45.100Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r43/cover-custom-guide.jpg": {
+      "summary": "hanfu-custom-vs-ready-made-guide 封面：Cleveland 1976.1088.a 清代未裁袍料·袖片 804×1400 JPEG",
+      "hash": "3b323a4dd1b0bcd99f9c2c715518bfb3c61bd6e6115c505eb7d081f1f3ae5206",
+      "size": 242503,
+      "recordedAt": "2026-12-17T18:29:45.114Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-wide-sleeves-what-sources.md": {
+      "summary": "R45 宽袍大袖簇断言表（S1–S5）：是什么/为什么/谁穿/为什么不能日常/现代怎么选证据来源与边界",
+      "hash": "aa0167e7861bb347fca8aa20f0b0bbfdf57688000d016d88e88c394d771e86ed",
+      "size": 2897,
+      "recordedAt": "2026-12-17T18:37:43.861Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r44-wide-sleeves-content.php": {
+      "summary": "hanfu-wide-sleeves-what-guide zh+en 内容数组（宽袍大袖+谁穿+为什么不能日常+现代选择）；改动影响线上三语页文案",
+      "hash": "18f76b8affbef75a1bc1505976e3efa9a3585b586354eb9efbb4566101450bf2",
+      "size": 13166,
+      "recordedAt": "2026-12-17T18:37:43.870Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r44-wide-sleeves-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十八次一次通过",
+      "hash": "e07433a1121398fb7e771e9ddf39dc4bc8bdf892fcc039642bf1f651010dd8ad",
+      "size": 4218,
+      "recordedAt": "2026-12-17T18:37:43.880Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r44-wide-sleeves-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-wide-sleeves-what-guide-id 译文（title_len=149<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "0e7ed8a7dfb9976e2a84f835b9d33a63109cb08928087d24d2420e7fa2ebc7e9",
+      "size": 7044,
+      "recordedAt": "2026-12-17T18:37:43.888Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r44/cover-wide-sleeves.jpg": {
+      "summary": "hanfu-wide-sleeves-what-guide 封面：Cleveland 1987.57 明代僧袍·宽袖 1400×582 JPEG",
+      "hash": "2e54d96927e6679bfb75145c07917155407d5ae2509bee4d17683f9e0cdf174a",
+      "size": 476588,
+      "recordedAt": "2026-12-17T18:37:43.895Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-sachet-what-sources.md": {
+      "summary": "R46 香囊簇断言表（S1–S5）：是什么/装什么/怎么佩/送香囊寓意/现代选择证据来源与边界",
+      "hash": "b03804a5f7504ca690f1f65c6ccd9d74b30cc815280e23754ede228207e777aa",
+      "size": 2528,
+      "recordedAt": "2026-12-17T18:47:32.328Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r45-sachet-content.php": {
+      "summary": "hanfu-sachet-what-guide zh+en 内容数组（香囊+香料+佩法+赠香寓意+现代选择）；改动影响线上三语页文案",
+      "hash": "1542afc9ffc723f697b61e84891d872d167c36552ee4451043f0a3b1f88ab25b",
+      "size": 11939,
+      "recordedAt": "2026-12-17T18:47:32.338Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r45-sachet-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第二十九次一次通过",
+      "hash": "428c41733fd22fb1a1372e404089161b88a12377bfa533abf3cd7fa01140bd4a",
+      "size": 4200,
+      "recordedAt": "2026-12-17T18:47:32.346Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r45-sachet-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-sachet-what-guide-id 译文（title_len=115<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "46bb892551af18db9837a0a4a0f2007b299996c6e261be87a4412a116994e82a",
+      "size": 6219,
+      "recordedAt": "2026-12-17T18:47:32.354Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r45/cover-sachet.jpg": {
+      "summary": "hanfu-sachet-what-guide 封面：Cleveland 1942.617 清代香具 1400×1177 JPEG",
+      "hash": "15855b924e40b8f9ce0b006ed39c9f2140b9a1dca52015852d0cb12612adcbe8",
+      "size": 303025,
+      "recordedAt": "2026-12-17T18:47:32.361Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-interior-decor-sources.md": {
+      "summary": "R47 室内陈设簇断言表（S1–S5）：屏榻几案四件套/屏风折与插/榻坐与卧/几案小与大/现代场景搭配证据来源与边界",
+      "hash": "61e2f50c6fde549628318e1b0e8c20fff7c2f8860bf401b8a70ea2358cefaa3f",
+      "size": 2728,
+      "recordedAt": "2026-12-17T18:55:09.313Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r46-interior-decor-content.php": {
+      "summary": "hanfu-interior-decor-guide zh+en 内容数组（屏榻几案+屏风/榻/几案细分+现代场景搭配）；改动影响线上三语页文案",
+      "hash": "3c264ac0ec8c1e21fcf084e79aef0f3c415304903fc87fce923ec15e0168da84",
+      "size": 13775,
+      "recordedAt": "2026-12-17T18:55:09.323Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r46-interior-decor-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十次一次通过",
+      "hash": "974947d6a401f8970173fcb3f3568d97f6ca178c2ebf58e5f56ce49f5cf69227",
+      "size": 4224,
+      "recordedAt": "2026-12-17T18:55:09.333Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r46-interior-decor-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-interior-decor-guide-id 译文（title_len=210<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "3eeea6d041271a3932c358981b3f34c84c6051e44a534e06f7976fa1a3154bf0",
+      "size": 7147,
+      "recordedAt": "2026-12-17T18:55:09.342Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r46/cover-interior.jpg": {
+      "summary": "hanfu-interior-decor-guide 封面：Cleveland 1964.243 乾隆屏风 1240×1400 JPEG",
+      "hash": "b67318708d6df56c2af086412beab198cdbe9249b5e144e77d12c2a2f09942e2",
+      "size": 415394,
+      "recordedAt": "2026-12-17T18:55:09.350Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-dance-stage-sources.md": {
+      "summary": "R48 汉服舞蹈簇断言表（S1–S5）：长袖善舞/水袖/古典舞 vs 戏曲/舞台汉服/入门证据来源与边界",
+      "hash": "3fbf4a766b0dd63dc6ca82f0fc2c58a53c854c5f7a28aecf080341eb6ebeb583",
+      "size": 2770,
+      "recordedAt": "2026-12-17T19:14:44.568Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r47-dance-stage-content.php": {
+      "summary": "hanfu-dance-stage-guide zh+en 内容数组（长袖善舞+水袖+古典舞 vs 戏曲+舞台汉服+袖法身韵）；改动影响线上三语页文案",
+      "hash": "250329d8c860364f9c6281716833c41753e35b0d0803016264bf8a2cdbcf845d",
+      "size": 13249,
+      "recordedAt": "2026-12-17T19:14:44.577Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r47-dance-stage-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十一次一次通过",
+      "hash": "997e342a873d29790a5e67b6d8e1202b400a23bfca3a13f9c3c903711cd9fccd",
+      "size": 4215,
+      "recordedAt": "2026-12-17T19:14:44.586Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r47-dance-stage-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-dance-stage-guide-id 译文（title_len=223<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "02a089545dbab81daf29effd03bf509b17eee6e9dec45421901c2c5d0b7d75f6",
+      "size": 7118,
+      "recordedAt": "2026-12-17T19:14:44.595Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r47/cover-dance.jpg": {
+      "summary": "hanfu-dance-stage-guide 封面：Cleveland 1921.263 唐代修定寺砖·舞者浮雕 1153×1400 JPEG",
+      "hash": "cd32ac484a55125e924a5ce05671cf7b32e6f5dac77eaedb7af4598fae6daa24",
+      "size": 438737,
+      "recordedAt": "2026-12-17T19:14:44.602Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-phoenix-crown-xiapei-sources.md": {
+      "summary": "R49 凤冠霞帔簇断言表（S1–S5）：两件套/凤冠的凤/霞帔的霞/命妇礼服/现代婚礼明宋唐选择证据来源与边界",
+      "hash": "c802a1d522a6be5c9a8b11fa250ac0ed92b6c36ca5e99463e4ac8bc9006ff90c",
+      "size": 2948,
+      "recordedAt": "2026-12-17T19:34:32.154Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r48-phoenix-crown-content.php": {
+      "summary": "hanfu-phoenix-crown-xiapei-guide zh+en 内容数组（凤冠+霞帔两件套+命妇礼服+明宋唐婚礼选择）；改动影响线上三语页文案",
+      "hash": "263d1887e575c4f2966c862ba802f7e7a860794b045811e0a98fbb5c593272eb",
+      "size": 14213,
+      "recordedAt": "2026-12-17T19:34:32.162Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r48-phoenix-crown-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十二次一次通过",
+      "hash": "d0a3e3ebe102be15a7d2284d9df670f0c89b5c568657aa23d51009481b04e199",
+      "size": 4228,
+      "recordedAt": "2026-12-17T19:34:32.169Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r48-phoenix-crown-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-phoenix-crown-xiapei-guide-id 译文（title_len=204<255 预防过 R38 坑），经 upsert 入库",
+      "hash": "6cf20a676cc0acb29325d8afee9f59236cdd352d288dedd970d94dc6bf3514f7",
+      "size": 7765,
+      "recordedAt": "2026-12-17T19:34:32.176Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r48/cover-phoenix.jpg": {
+      "summary": "hanfu-phoenix-crown-xiapei-guide 封面：Cleveland 1942.1083 唐代对凤纺织饰件 1400×943 JPEG",
+      "hash": "e36ec02d62b70b2cdb1450fd08478ed8025d07d55aedf83674bec9c31fb46c2e",
+      "size": 205677,
+      "recordedAt": "2026-12-17T19:34:32.183Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-rank-badge-dragon-sources.md": {
+      "summary": "R50 补子蟒袍簇断言表（S1–S5）：补子/文禽武兽/蟒袍四爪/品色服/现代礼服证据来源与边界",
+      "hash": "03942990f005001d9a248af14c595b3a6695f4c5d7dec46f0c2457f49f07feac",
+      "size": 3049,
+      "recordedAt": "2026-12-17T19:54:59.765Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r49-rank-badge-content.php": {
+      "summary": "hanfu-rank-badge-dragon-guide zh+en 内容数组（补子+文禽武兽+蟒袍+品色服+礼服）；en title 274→138 修短避免 varchar(255) 截断",
+      "hash": "f0987beb8c75f46712058549110e62ab62c1ef7c44d39d2be1a868ce2cdc6c53",
+      "size": 14491,
+      "recordedAt": "2026-12-17T19:54:59.774Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r49-rank-badge-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十三次一次通过；注意 `+ create` 输出虚报，必须 SELECT 验证",
+      "hash": "3555d42f7ca842da4633b40b065d355a5e8f35b5cdc3d097f29fbe60f6031f27",
+      "size": 4219,
+      "recordedAt": "2026-12-17T19:54:59.787Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r49-rank-badge-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-rank-badge-dragon-guide-id 译文（title_len=136<255 修短后过），经 upsert 入库 post_id=2605",
+      "hash": "703df119dc29c53685eeb0b95935758bf7e5fb1af7f48df31a06c503ddcbb2c8",
+      "size": 8114,
+      "recordedAt": "2026-12-17T19:54:59.795Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r49/cover-buzi.jpg": {
+      "summary": "hanfu-rank-badge-dragon-guide 封面：Cleveland 1985.32 明代补子 buzi 1400×1233 JPEG",
+      "hash": "1ee430ca58ef54b7dac2c6b7841373a295a2a7dfc75aa756c140a413e3864bf6",
+      "size": 851008,
+      "recordedAt": "2026-12-17T19:54:59.803Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-four-arts-sources.md": {
+      "summary": "R51 四艺雅集簇断言表（S1–S5）：琴棋书画/宋人四闲事/雅集/现代汉服怎么搭证据来源与边界",
+      "hash": "164f0069100c056aa71cb639f015747ff1b2039a419e6e412b88c9eb95026fb2",
+      "size": 3334,
+      "recordedAt": "2026-12-17T20:10:19.834Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r50-four-arts-content.php": {
+      "summary": "hanfu-four-arts-guide zh+en 内容数组（琴棋书画+宋人四闲事+雅集+汉服怎么搭）；三语 title_len 全<255 预检过",
+      "hash": "60d9efb5e02ee63a05422d0f6f13a12a5719555c2c67559ef1151af1bc164f3d",
+      "size": 15965,
+      "recordedAt": "2026-12-17T20:10:19.842Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r50-four-arts-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十四次一次通过",
+      "hash": "8e01ad1c71547a4bb690e39da41f6d392d07cd0b4ec018b23504317ebd903681",
+      "size": 4209,
+      "recordedAt": "2026-12-17T20:10:19.849Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r50-four-arts-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-four-arts-guide-id 译文（title_len=203<255），经 upsert 入库 post_id=2608",
+      "hash": "6f4ad67264a991cdc3f55c472d2e31c8a03a9138a00384528c56d5111793d0cf",
+      "size": 8320,
+      "recordedAt": "2026-12-17T20:10:19.857Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r50/cover-arts.jpg": {
+      "summary": "hanfu-four-arts-guide 封面：Cleveland 1979.72 《兴安九日雅集图》清代文人雅集 1400×227 JPEG",
+      "hash": "d78bf6ceb8b6065f63546c60574dcc1656c1712c9d8b0283fc4cec343162e907",
+      "size": 117442,
+      "recordedAt": "2026-12-17T20:10:19.870Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-wuxia-vs-hanfu-sources.md": {
+      "summary": "R52 武侠仙侠vs汉服簇断言表（S1–S5）：武侠/仙侠/戏服vs汉服/怎么分辨/光谱关系证据来源与边界",
+      "hash": "78851a07729755bddc84b180c4d41d6bb5b3c85d3c3b2d8bc9a2b2848d46e4ba",
+      "size": 3313,
+      "recordedAt": "2026-12-17T20:19:28.117Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r51-wuxia-content.php": {
+      "summary": "hanfu-wuxia-vs-authentic-guide zh+en 内容数组（武侠/仙侠/戏服vs汉服/怎么分辨/光谱）；三语 title_len 全<255",
+      "hash": "b3df5aa2e1217a208892e8de078935d964bdd31655567a7c592387a7f052fc30",
+      "size": 14406,
+      "recordedAt": "2026-12-17T20:19:28.126Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r51-wuxia-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十五次一次通过",
+      "hash": "f6081b36462a37ce0636d70511c05f9ce8a77e385958a7fd334956577280c2a8",
+      "size": 4206,
+      "recordedAt": "2026-12-17T20:19:28.136Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r51-wuxia-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-wuxia-vs-authentic-guide-id 译文（title_len=219<255），经 upsert 入库 post_id=2611",
+      "hash": "3e72c00a1cc11636010615f8aa131f57358c3afa938879e80213e1108a7a3de7",
+      "size": 7938,
+      "recordedAt": "2026-12-17T20:19:28.144Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r51/cover-wuxia.jpg": {
+      "summary": "hanfu-wuxia-vs-authentic-guide 封面：Cleveland 1946.238《二桃杀三士》汉代画像砖 1400×711 JPEG",
+      "hash": "188f71d5808f67eeb097e915d0162f65ed93342b6ee684d71c9b708fa2491b24",
+      "size": 262650,
+      "recordedAt": "2026-12-17T20:19:28.153Z"
+    },
+    "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/research/r3-demand-20261218-0400.md": {
+      "summary": "team-ops-20261218-0400 轮 R3_demand 人读报告：8 条站外 URL 复抓标级 + 通道矩阵 + today_new_verified_signals=0 依据；被 evidence_gate offsite 定级引用。",
+      "hash": "a1e1bb74e7370835f0d98552d9a07a417dea5979e4f8f47c810d80808838852b",
+      "size": 10614,
+      "recordedAt": "2026-12-17T20:21:50.091Z"
+    },
+    "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/research/offsite_signals.json": {
+      "summary": "team-ops-20261218-0400 轮 R3_demand 结构化 offsite 证据：channels/signals/evidence/today_new_verified_signals=0/verification_grades；被 evidence_gate 与 supervisor 复核引用，字段缺失会导致 offsite 判 missing。",
+      "hash": "13e99e6ba515ff12563085cd464cab25a6c5bc52ea50da9d34225594d2945a19",
+      "size": 15089,
+      "recordedAt": "2026-12-17T20:21:50.104Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-photoshoot-location-sources.md": {
+      "summary": "R53 外景拍摄地点簇断言表（S1–S5）：园林/古建/古城/公园/怎么选证据来源与边界",
+      "hash": "a9975795a7d4f47a81b5e30d38779008ca8cabe2bfd8a00b32d45d67d3d94b1f",
+      "size": 3697,
+      "recordedAt": "2026-12-17T20:36:27.303Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r52-location-content.php": {
+      "summary": "hanfu-photoshoot-location-guide zh+en 内容数组（园林/古建/古城/公园/怎么选）；三语 title_len 全<255",
+      "hash": "bdba2701367c44c7aff1efd3ced541c35d9eb3d671943acdbeb5514b72f5f69e",
+      "size": 14768,
+      "recordedAt": "2026-12-17T20:36:27.314Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r52-location-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十六次一次通过",
+      "hash": "7d9bb9ed6bf20a7657c480932e0ca187384701073a48e55e5a17e9586364bdaf",
+      "size": 4217,
+      "recordedAt": "2026-12-17T20:36:27.327Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r52-location-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-photoshoot-location-guide-id 译文（title_len=201<255），经 upsert 入库 post_id=2614",
+      "hash": "f1960b9b9ddfbf8218549787993d6539aace3e3ce037d08f8ed63dd6bf37096b",
+      "size": 7658,
+      "recordedAt": "2026-12-17T20:36:27.335Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r52/cover-location.jpg": {
+      "summary": "hanfu-photoshoot-location-guide 封面：Cleveland 149414《独乐园》明代园林图 1400×33 JPEG",
+      "hash": "70a2e7f08702e8b55cdc2b34f540185be25b3f802a695ae08dfd0ef00a6e1479",
+      "size": 23672,
+      "recordedAt": "2026-12-17T20:36:27.574Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-board-games-sources.md": {
+      "summary": "R54 汉服×传统游戏簇断言表（S1–S5）：围棋/象棋/六博投壶/斗草麻将/现代场景证据来源与边界",
+      "hash": "542eda320cdadc7fb3404e56bf1347ad8afc8f8afa5c37563fb4c840a1dd37dc",
+      "size": 3917,
+      "recordedAt": "2026-12-17T20:58:52.627Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r53-games-content.php": {
+      "summary": "hanfu-board-games-guide zh+en 内容数组（围棋/象棋/六博投壶/斗草麻将/现代场景）；三语 title_len 全<255",
+      "hash": "ec5499eaddc2fb443f3bdc1621d2674fa57b89c0d7110dc16d86a861fc6aa61d",
+      "size": 15600,
+      "recordedAt": "2026-12-17T20:58:52.643Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r53-games-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十七次一次通过",
+      "hash": "3276d7889b0c77773c41d5190ba352a593158555146caca31ee3127970de282a",
+      "size": 4203,
+      "recordedAt": "2026-12-17T20:58:52.652Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r53-games-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-board-games-guide-id 译文（title_len=235<255），经 upsert 入库 post_id=2617",
+      "hash": "5843912b4eab30a4e72d28e345389a17ab1593e81d14e3d743f7e84e0261ce63",
+      "size": 8567,
+      "recordedAt": "2026-12-17T20:58:52.661Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r53/cover-games.jpg": {
+      "summary": "hanfu-board-games-guide 封面：Cleveland 140294《Dish with Two Men Playing Go》江户围棋图 1400×1261 JPEG",
+      "hash": "ee383935d154181205a8213d85de4b73e15f16ea46e1f36811265876f5703fc8",
+      "size": 235011,
+      "recordedAt": "2026-12-17T20:58:52.671Z"
+    },
+    "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/supervise/evidence_gate.json": {
+      "summary": "team-ops-20261218-0400 督导签发的门禁裁决：onsite=ok/offsite=partial/verdict=fail，allowed_actions 空、blocked 7 项、下轮必办 7 条、6 条抽核记录（3 命中/3 部分命中/0 落空）；改动会影响下一轮内容席执行权限判定",
+      "hash": "2a4e2ab3d05a5fe6fe7ca23f1a8c521e19f58d824834b2cbc3eef9e759c51271",
+      "size": 16417,
+      "recordedAt": "2026-12-17T21:02:17.107Z"
+    },
+    "/Users/weline/Project/Official/框架/websites/changanhanfu.com/opc/dispatch/team-ops-20261218-0400/supervise/supervise_log.md": {
+      "summary": "team-ops-20261218-0400 督导日志：产物盘点+6 条抽核复跑（命令/exit code/stdout 原文/命中落空逐字比对）+8 项打回清单+门禁三词判定依据；与 evidence_gate.json 数字必须保持一致",
+      "hash": "3f947010a7a69dee52e7f0f832855deaee7a77e2262d93e3216ba3eef62e47c2",
+      "size": 13349,
+      "recordedAt": "2026-12-17T21:02:22.046Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-pet-sources.md": {
+      "summary": "R55 宠物汉服簇断言表（S1–S5）：是什么/怎么选/安全舒适/人宠亲子/拍摄场景证据来源与边界",
+      "hash": "7aab383e5c8ae86bc7ac514b880e49e6d44ba0065cdc0a4e6347898dfea64d85",
+      "size": 3802,
+      "recordedAt": "2026-12-17T21:11:40.072Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r54-pet-content.php": {
+      "summary": "hanfu-pet-guide zh+en 内容数组（猫狗汉服选购+安全+人宠亲子+拍摄）；zh 93/en 252 title_len<255",
+      "hash": "7d38648e3a85e9c51ad930eab96f81c1b33da0f2241449534e4b6c3cbba8bba6",
+      "size": 14206,
+      "recordedAt": "2026-12-17T21:11:40.081Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r54-pet-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十八次一次通过",
+      "hash": "277bde367ba8231b7771c4d42dd0b8f36f5d43c05647060e5895bd822fd5918f",
+      "size": 4191,
+      "recordedAt": "2026-12-17T21:11:40.089Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r54-pet-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-pet-guide-id 译文（title_len 改后 163<255），经 upsert 入库 post_id=2620",
+      "hash": "f40dc8719d0d5a41ff8e2d230b99e61d97bb647aa27449bb0471061323600df6",
+      "size": 7995,
+      "recordedAt": "2026-12-17T21:11:40.099Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r54/cover-pet.jpg": {
+      "summary": "hanfu-pet-guide 封面：Cleveland 152829《Cat and Butterfly》1788清代 897×1400 JPEG",
+      "hash": "c798ae52851920cfe3c03e3c12a666d1861c6d53bd14b64e0929f5443dcf1456",
+      "size": 296062,
+      "recordedAt": "2026-12-17T21:11:40.111Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-shoe-types-sources.md": {
+      "summary": "R56 鞋履词典簇断言表（S1–S5）：履/靴/弓鞋/屐/现代配法证据来源与边界（阿斯塔那唐墓/明定陵/《南史·谢灵运传》）",
+      "hash": "e24f8dcde8019917d68c19acb1a5d43052d5c253f5235a4196a97998aeb812d2",
+      "size": 3552,
+      "recordedAt": "2026-12-17T21:19:46.144Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r55-shoe-types-content.php": {
+      "summary": "hanfu-shoe-types-guide zh+en 内容数组（履/靴/弓鞋/屐/现代配法）；zh 108/en 207 title_len<255",
+      "hash": "a508ec38e934ed80f07c4248c082849bfdf1a7e8d53826e97e624ddda0834a57",
+      "size": 16027,
+      "recordedAt": "2026-12-17T21:19:46.154Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r55-shoe-types-20261218.php": {
+      "summary": "幂等 seed：zh locale 用 zh_Hans_CN 真值（hex 7A685F48616E735F434E），第三十九次一次通过",
+      "hash": "5b85666ef72e77fb36929d18a5473b441a1cdb06f7d6be65ec0f4251aef85c67",
+      "size": 4212,
+      "recordedAt": "2026-12-17T21:19:46.164Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r55-shoe-types-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-shoe-types-guide-id 译文（title_len=189<255），经 upsert 入库 post_id=2623",
+      "hash": "5c506fe65e7ebf5ceb833b16577cba199659ea083e0d4d94e90be218562383bb",
+      "size": 8577,
+      "recordedAt": "2026-12-17T21:19:46.173Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r55/cover-shoe-types.jpg": {
+      "summary": "hanfu-shoe-types-guide 封面：Cleveland 157004《Pair of Boots》辽代皂靴 1400×988 JPEG",
+      "hash": "c0366b425bb9f1e56d51cc57288d9ead5fbb554d8ce268fa1cd661db8741521b",
+      "size": 276692,
+      "recordedAt": "2026-12-17T21:19:46.184Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-elderly-sources.md": {
+      "summary": "R57 长辈汉服簇断言表（S1–S5）：为什么火/怎么选/保暖合身/全家福/心态，社媒热帖取证",
+      "hash": "602ff019da796f20f7733d791fcfd3d06dd7d7a23017677959c7b1d6237c067d",
+      "size": 4049,
+      "recordedAt": "2026-12-17T21:45:50.045Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r56-elderly-content.php": {
+      "summary": "hanfu-elderly-guide zh+en 内容数组；zh 140/en 97 title_len<255（en 首版 425 压短）",
+      "hash": "6dc1bffafe03b358f7b337633e8409e24c44a6b934fa6e5bfc8d50f51717f1ae",
+      "size": 15285,
+      "recordedAt": "2026-12-17T21:45:50.052Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r56-elderly-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十次一次通过",
+      "hash": "d72f53a6ab056d37fd5b89cb8f3a125109f036068606a5986f9ac79f95798f48",
+      "size": 4203,
+      "recordedAt": "2026-12-17T21:45:50.062Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r56-elderly-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-elderly-guide-id 译文（title_len=107），入库 post_id=2626",
+      "hash": "2fe7b036a2642531e07ad6f1e23c641dd68a20a3a8a647267a8dce526765bcb2",
+      "size": 8390,
+      "recordedAt": "2026-12-17T21:45:50.070Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r56/cover-elderly.jpg": {
+      "summary": "hanfu-elderly-guide 封面：Cleveland 311962《Ancestor Group Portrait》清嘉庆祖先群像 822×1400",
+      "hash": "4c90859ffe65a73a6624159c5686dd690f8ed20e05ff35ff9e2fda1a9462570c",
+      "size": 407254,
+      "recordedAt": "2026-12-17T21:45:50.078Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-boy-sources.md": {
+      "summary": "R58 男童汉服簇断言表（S1–S5）：形制/朝代/尺码活动/发型配饰/场景心态，社媒热帖取证",
+      "hash": "4f99ee0040ff6f7d5e580e3b4d14159de35cc9fa2911557360b98b3f3671cc9b",
+      "size": 4148,
+      "recordedAt": "2026-12-17T21:59:28.603Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r57-boy-content.php": {
+      "summary": "hanfu-boy-guide zh+en 内容数组；zh 149/en 96 title_len<255",
+      "hash": "c65394e77f5738692d0530881d53467aef5c538c32d37a3513425ad87f47ec26",
+      "size": 16123,
+      "recordedAt": "2026-12-17T21:59:28.610Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r57-boy-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十一次一次通过",
+      "hash": "ff2414039d820e1197f9a5ddad99775087ef6bd8b85553668abc08b3581028d0",
+      "size": 4191,
+      "recordedAt": "2026-12-17T21:59:28.617Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r57-boy-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-boy-guide-id 译文（title_len=102），入库 post_id=2629",
+      "hash": "a1d6261b166e79b7ade987524ed5e594c73766b22ba647d5f1039b61a5b8ada4",
+      "size": 9307,
+      "recordedAt": "2026-12-17T21:59:28.624Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r57/cover-boy.jpg": {
+      "summary": "hanfu-boy-guide 封面：Cleveland 136759《One Hundred Children at Play》南宋百子图 1400×1167",
+      "hash": "612c738603ec41ff8ac14c59e92f2704b0a11478f43f28b825437c6b18591876",
+      "size": 382291,
+      "recordedAt": "2026-12-17T21:59:28.630Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-plus-size-styling-sources.md": {
+      "summary": "R59 大码汉服穿搭簇断言表（S1–S5）：形制/身材分型/裙型面料/细节/心态，引周昉《簪花仕女图》丰腴美",
+      "hash": "b3d97c8160d367cf7444f16fc6b142c6cbaf1d0da650d3c628e306d429cc893d",
+      "size": 3997,
+      "recordedAt": "2026-12-17T22:14:59.019Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r58-plus-size-styling-content.php": {
+      "summary": "hanfu-plus-size-styling-guide zh+en 内容数组；zh 145/en 96 title_len<255",
+      "hash": "21924c28172a530847048db3e24f6232575ae7e678d518ab2467fce2a4ebbf5e",
+      "size": 15891,
+      "recordedAt": "2026-12-17T22:14:59.028Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r58-plus-size-styling-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十二次一次通过",
+      "hash": "5aecf0da73f7f05bc0baec327ecaab328e90e35f6678f3c6944f026229f80ade",
+      "size": 4233,
+      "recordedAt": "2026-12-17T22:14:59.037Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r58-plus-size-styling-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-plus-size-styling-guide-id 译文（title_len=89），入库 post_id=2632",
+      "hash": "503302e6772ce5f48c1bd5b071156966354b489b6157cc123194b144c1a98dfa",
+      "size": 8722,
+      "recordedAt": "2026-12-17T22:14:59.047Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r58/cover-plus-size-styling.jpg": {
+      "summary": "hanfu-plus-size-styling-guide 封面：Cleveland 151414《Court Lady with High Chignon》唐代仕女俑 1027×1400",
+      "hash": "37de35818084b1d4ad20008f40f91cb2fce5c85cf38cc1d1e54be3cfdf9548a5",
+      "size": 174190,
+      "recordedAt": "2026-12-17T22:14:59.061Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-girl-sources.md": {
+      "summary": "R60 女童汉服簇断言表（S1–S5）：形制/朝代/尺码安全/发型配饰/场景心态，齐胸襦裙小公主感",
+      "hash": "a24714fb7a0c092c6746b1ef9f81a1f86b6ebb929cf1c784c7679a8a10839abc",
+      "size": 3814,
+      "recordedAt": "2026-12-17T22:42:11.012Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r59-girl-content.php": {
+      "summary": "hanfu-girl-guide zh+en 内容数组；zh 167/en 101 title_len<255",
+      "hash": "86d5c77c83a3d0f986082540d7f97ea65864a069f85bf789f8a5d607c20c13f2",
+      "size": 16019,
+      "recordedAt": "2026-12-17T22:42:11.025Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r59-girl-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十三次一次通过",
+      "hash": "6415cd65aedfb2c5e7ea20e87c602ffc41b3d951070ad36483e8aa4d318a8eb4",
+      "size": 4194,
+      "recordedAt": "2026-12-17T22:42:11.042Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r59-girl-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-girl-guide-id 译文（title_len=106），入库 post_id=2635",
+      "hash": "787168d0d1385afcbc7b43822f655b2456cbe9c6dbca05f3be580760ee0c69ae",
+      "size": 9118,
+      "recordedAt": "2026-12-17T22:42:11.050Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r59/cover-girl.jpg": {
+      "summary": "hanfu-girl-guide 封面：Cleveland 137121《Lady Xuanwen Giving Instruction》明代仕女 480×1400",
+      "hash": "779e1bd643056c558b027c1df0a5ddd317a3bf60398a5e67b053c17099f36117",
+      "size": 196370,
+      "recordedAt": "2026-12-17T22:42:11.058Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-couple-sources.md": {
+      "summary": "R61 情侣汉服簇断言表（S1–S5）：形制/颜色/场景/拍照/心态，男圆领袍+女齐胸=大唐CP",
+      "hash": "a40249056591de88f38b815b2262601d879f30f3fc32e574bf84fd0023a68081",
+      "size": 4112,
+      "recordedAt": "2026-12-17T23:06:46.205Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r60-couple-content.php": {
+      "summary": "hanfu-couple-guide zh+en 内容数组；zh 178/en 83 title_len<255",
+      "hash": "78da2e23d78cd8891118b97e0a3f161d8ee127326aa7bae8446033514f69a6b4",
+      "size": 16695,
+      "recordedAt": "2026-12-17T23:06:46.214Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r60-couple-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十四次一次通过",
+      "hash": "7ba1328b18641a334d077a58e88d6934a00bd74aeae8a2bfd0d8caed39a3e468",
+      "size": 4200,
+      "recordedAt": "2026-12-17T23:06:46.223Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r60-couple-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-couple-guide-id 译文（title_len=82），入库 post_id=2638",
+      "hash": "45a819a1a1c35e81143820a72ddb83b19a1e5405deb1ee76de9f8b21522fa7f6",
+      "size": 9121,
+      "recordedAt": "2026-12-17T23:06:46.229Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r60/cover-couple.jpg": {
+      "summary": "hanfu-couple-guide 封面：Cleveland 130130《Cup with Daoist Figures》清代乾隆人物杯 1400×781",
+      "hash": "56754438d9877f51ff8c5a1fe901f18d8f8c6cb72b927838e2467dd114c3cf47",
+      "size": 109458,
+      "recordedAt": "2026-12-17T23:06:46.236Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-bestie-sources.md": {
+      "summary": "R62 闺蜜/兄妹汉服簇断言表（S1–S5）：同款同色/同款不同色/同形制不同朝代/拍照/心态，古人本来就是一群一群穿汉服出门",
+      "hash": "e05ee9106c2de2357a17f43bba5ee769d61fd748d24b15d6cd87d22472d6f784",
+      "size": 3757,
+      "recordedAt": "2026-12-17T23:29:57.636Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r61-bestie-content.php": {
+      "summary": "hanfu-bestie-guide zh+en 内容数组；zh 145/en 122 title_len<255",
+      "hash": "c55792325408ca56c051559d280d04bc5b6aad163e7ec67dc9d66f8714bf90d8",
+      "size": 16696,
+      "recordedAt": "2026-12-17T23:29:57.644Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r61-bestie-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十五次一次通过",
+      "hash": "47537baebc68aceac4585aeb4945714854f33abd2a2b61ef4381ee828cbbdc52",
+      "size": 4200,
+      "recordedAt": "2026-12-17T23:29:57.653Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r61-bestie-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-bestie-guide-id 译文（title_len=118），入库 post_id=2641",
+      "hash": "ea239ed841f8987955467884377991c36b7c2dfeb21ce22cc54fe657b5b5ff3e",
+      "size": 9246,
+      "recordedAt": "2026-12-17T23:29:57.661Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r61/cover-bestie.jpg": {
+      "summary": "hanfu-bestie-guide 封面：Cleveland 131793《Palace Ladies》清代仕女群像 1400×370",
+      "hash": "32aeb11a13cbf11a0a58580b62e1364f084b0e86c01141a326be572aa795afbf",
+      "size": 111679,
+      "recordedAt": "2026-12-17T23:29:57.669Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-literati-sources.md": {
+      "summary": "R63 文人雅集簇断言表（S1–S5）：形制/琴棋书画/香道茶席/场景/心态，文人风不是装是回归",
+      "hash": "85c0ddb898e669971b0777ceefb798e66ed109c969437944add876b67b4bb0c2",
+      "size": 4061,
+      "recordedAt": "2026-12-18T01:38:08.828Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r62-literati-content.php": {
+      "summary": "hanfu-literati-guide zh+en 内容数组；zh 192/en 80 title_len<255",
+      "hash": "7d32ed8c12b5376aeb17bb263a23addc4aaa960273d2f7f40965bcc028eedfc5",
+      "size": 16453,
+      "recordedAt": "2026-12-18T01:38:08.838Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r62-literati-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十六次一次通过",
+      "hash": "c5e4f5c47d881d059d2b31fd35951b2cf48bfff6e6aadb58f1e7e1104543c5ab",
+      "size": 4206,
+      "recordedAt": "2026-12-18T01:38:08.847Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r62-literati-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-literati-guide-id 译文（title_len=78），入库 post_id=2644（生产降级未达 200）",
+      "hash": "3ad0768b6d8f6b33b06ed315b29ae851cc6225feb4fe36e0df636d131e7eb25b",
+      "size": 8618,
+      "recordedAt": "2026-12-18T01:38:08.855Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r62/cover-literati.jpg": {
+      "summary": "hanfu-literati-guide 封面：Cleveland 147976《Gathering at Lanting》明代兰亭雅集图 1400×734",
+      "hash": "bafdd2123bfc3b444fc0784cb9e77f22beb4f3a69de57d3314482cb3bf73647a",
+      "size": 328129,
+      "recordedAt": "2026-12-18T01:38:08.865Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-guqin-sources.md": {
+      "summary": "R64 古琴×汉服簇断言表（S1–S5）：形制/姿势/场合/琴具/心态，汉服抚琴不是摆拍是回归",
+      "hash": "7a213ffe438455dd51598a8735432a5f329b3b7a5a2b03bff234895fd548015e",
+      "size": 4085,
+      "recordedAt": "2026-12-18T02:27:25.246Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r63-guqin-content.php": {
+      "summary": "hanfu-guqin-guide zh+en 内容数组；zh 124/en 77 title_len<255",
+      "hash": "fcb96ffa1966c05c61ba2d3d95107096241bbba28c55e4d695516200f274c177",
+      "size": 15129,
+      "recordedAt": "2026-12-18T02:27:25.253Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r63-guqin-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十七次一次通过",
+      "hash": "899ebf35f36596a4dbba2e198e24061b95332af89f0d6d75c362db8b3ee02859",
+      "size": 4197,
+      "recordedAt": "2026-12-18T02:27:25.260Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r63-guqin-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-guqin-guide-id 译文（title_len=70），入库 post_id=2647 已上线",
+      "hash": "788383e05de6de7c3a7b249322bdfa876425139722884d352716b669b05c74c6",
+      "size": 7493,
+      "recordedAt": "2026-12-18T02:27:25.267Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r63/cover-guqin.jpg": {
+      "summary": "hanfu-guqin-guide 封面：Cleveland 144829《Playing the Qin in a Secluded Valley》明代幽谷抚琴图 1400×703",
+      "hash": "16369e853df26bc570559c0e4a369bf70f25c531ae8e1b08415e8d54dcef345a",
+      "size": 390835,
+      "recordedAt": "2026-12-18T02:27:25.273Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-outdoor-sources.md": {
+      "summary": "R65 汉服户外簇断言表（S1–S5）：能不能/形制/穿法/场景/心态，古人本来就穿汉服爬山",
+      "hash": "94717dc0a58a07612202546917ed3abb53f6ffee211de3af60b417fefcee70f2",
+      "size": 4000,
+      "recordedAt": "2026-12-18T02:36:41.653Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r64-outdoor-content.php": {
+      "summary": "hanfu-outdoor-guide zh+en 内容数组；zh 147/en 69 title_len<255",
+      "hash": "c66aa37c7d111d78a2cec759408d400e956a46030610b74912d8ca1734839c20",
+      "size": 14857,
+      "recordedAt": "2026-12-18T02:36:41.660Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r64-outdoor-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十八次一次通过",
+      "hash": "f7767d6b070055aede133878a82988148f5ed4d9364e9a21ca11e8afc64c045f",
+      "size": 4203,
+      "recordedAt": "2026-12-18T02:36:41.667Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r64-outdoor-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-outdoor-guide-id 译文（title_len=76），入库 post_id=2650 已上线",
+      "hash": "8b14751882bdea560ab4ef0ee6d14989fa550dcba38916969c2dc9adb9ce225e",
+      "size": 7656,
+      "recordedAt": "2026-12-18T02:36:41.675Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r64/cover-outdoor.jpg": {
+      "summary": "hanfu-outdoor-guide 封面：Cleveland 139831《Travelers in Autumn Mountains》元代行旅图 1400×1153",
+      "hash": "683946a9b36a37aac08166f7a8ea8e12a9c5a13d792b2f3db7ecdd0b92ddb521",
+      "size": 355325,
+      "recordedAt": "2026-12-18T02:36:41.682Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-hair-accessories-sources.md": {
+      "summary": "R66 汉服发饰簇断言表（S1–S5）：种类/佩戴/搭配/场合/心态，八大类一支簪子先上手",
+      "hash": "221287ebb84e01cebf7e2912403bb87ae78a8e7af65b437ff8897ebf5eb67813",
+      "size": 4448,
+      "recordedAt": "2026-12-18T02:49:27.545Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r65-hair-accessories-content.php": {
+      "summary": "hanfu-hair-accessories-guide zh+en 内容数组；zh 150/en 75 title_len<255",
+      "hash": "0ab662da36116cbd6ce4056be59fa789efbb03a137819589db8b50182cd8809e",
+      "size": 15030,
+      "recordedAt": "2026-12-18T02:49:27.554Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r65-hair-accessories-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第四十九次一次通过（断连重跑幂等正确）",
+      "hash": "a28a0ff066238bde12e482409a9c046d39cb043d46981b9c063ec41b0f97e51f",
+      "size": 4230,
+      "recordedAt": "2026-12-18T02:49:27.562Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r65-hair-accessories-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-hair-accessories-guide-id 译文（title_len=77），入库 post_id=2653 已上线",
+      "hash": "d44dce5f91c43505c67bf7dcbccef5f8e1c654eccd2929c5c108f7c16596af56",
+      "size": 7678,
+      "recordedAt": "2026-12-18T02:49:27.570Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r65/cover-hair-accessories.jpg": {
+      "summary": "hanfu-hair-accessories-guide 封面：Cleveland 135001《Lady Holding a Vase》北宋仕女像 1400×780",
+      "hash": "c55ff2ce684f9fe51fae1631d572ecb0af8c78bad07d28e57f9e5c8741a8705e",
+      "size": 165708,
+      "recordedAt": "2026-12-18T02:49:27.576Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-date-sources.md": {
+      "summary": "R67 汉服约会簇断言表（S1–S5）：能不能/形制/穿法/场景/心态，宋褙子最百搭一支簪子",
+      "hash": "f488a065978e19ae440d0c255fc9035b66403d3a9fd21134af1f3b26c979fcb6",
+      "size": 4228,
+      "recordedAt": "2026-12-18T03:33:36.859Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r66-date-content.php": {
+      "summary": "hanfu-date-guide zh+en 内容数组；zh 131/en 78 title_len<255",
+      "hash": "5ce9f981877a9ae963093789a723fab1f92e72b927f86a55e6be1ccc56bbdf42",
+      "size": 14326,
+      "recordedAt": "2026-12-18T03:33:36.872Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r66-date-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第五十次一次通过（遇 InnoDB Lock wait 重试）",
+      "hash": "d0665caa811817afc8fe342e6d74571dd34272cb5f068036cfb1e53bb56f9a89",
+      "size": 4194,
+      "recordedAt": "2026-12-18T03:33:36.883Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r66-date-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-date-guide-id 译文（title_len=76），入库 post_id=2660 已上线",
+      "hash": "182a863f09b27a295084d5b4d74775ae5f003c98a46b400ed8ac5c2ff0906661",
+      "size": 7278,
+      "recordedAt": "2026-12-18T03:33:36.902Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r66/cover-date.jpg": {
+      "summary": "hanfu-date-guide 封面：Cleveland 679111《Music in the Jade Palace》清姑苏庭院人物 1400×1105",
+      "hash": "11a1f354e5b297e930b33e4b1af20ee5fc683ac265245b3aad144e7566cb7102",
+      "size": 773295,
+      "recordedAt": "2026-12-18T03:33:36.915Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/hanfu-travel-transit-sources.md": {
+      "summary": "R68 穿汉服旅行簇断言表（S1–S5）：能不能/安检/舒适/场景/心态，地铁飞机高铁都能穿",
+      "hash": "2aa99f55eae40755bcf3d2b972db7596c26d6a8778db7411faad961872424d48",
+      "size": 5023,
+      "recordedAt": "2026-12-18T04:34:07.703Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r67-travel-transit-content.php": {
+      "summary": "hanfu-travel-transit-guide zh+en 内容数组；zh 137/en 83 title_len<255",
+      "hash": "bb4bf3ce1cce4fbe2cc1c069907c590cf3105708c26dc0566b32062dd60dcde4",
+      "size": 15655,
+      "recordedAt": "2026-12-18T04:34:07.719Z"
+    },
+    "/Users/weline/Project/Official/框架/app/design/Weline/hanfu/data/seed-blog-audience-r67-travel-transit-20261218.php": {
+      "summary": "幂等 seed：zh locale zh_Hans_CN 真值，第五十一次一次通过",
+      "hash": "b69a55982c0438da37d7ead8d92923c3d246b038adf502f09573bd518699cb16",
+      "size": 4224,
+      "recordedAt": "2026-12-18T04:34:07.734Z"
+    },
+    "/Users/weline/Project/Official/框架/app/code/Weline/Blog/data/locale-packs/id_ID/batch-audience-r67-travel-transit-20261218.json": {
+      "summary": "id_ID locale-pack：hanfu-travel-transit-guide-id 译文（title_len=85），入库 post_id=2663 已上线",
+      "hash": "f637f2bb6b23412ef800b4ac5c57e47418feb597c310e438402b37f76c7a5491",
+      "size": 8349,
+      "recordedAt": "2026-12-18T04:34:07.748Z"
+    },
+    "/Users/weline/Project/Official/框架/pub/media/blog/hanfu/audience-r67/cover-travel-transit.jpg": {
+      "summary": "hanfu-travel-transit-guide 封面：Cleveland 149620《Travelers in an Autumn Landscape》明行旅图 1400×652",
+      "hash": "2677495bbe510f278fdb562066ddf035598fec1a13bf90d8df587a6250fc7796",
+      "size": 405438,
+      "recordedAt": "2026-12-18T04:34:07.760Z"
     }
   }
 }

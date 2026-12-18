@@ -559,6 +559,147 @@
         "固定列宽在窄屏横向溢出",
         "JS测高masonry破坏DOM顺序影响SEO与CLS"
       ]
+    },
+    {
+      "name": "短视频爆款复刻与AI视频生成社媒发布专家",
+      "capabilities": [
+        "拆解目标爆款视频的钩子、节拍、镜头数、字幕密度、CTA 六要素",
+        "把爆款抽象为可复用结构模板，只复用节奏/镜头功能/信息顺序，不搬运原作者素材",
+        "设计换人物、换语音、换背景的原创复刻方案并映射到现有产品素材",
+        "按主体+动作+场景+镜头语言+光线+风格编写 AI 视频生成提示词",
+        "为 TikTok/YouTube Shorts/Instagram Reels 输出发布前规格核对与合规自检清单"
+      ],
+      "domains": [
+        "operations",
+        "data",
+        "writing"
+      ],
+      "procedure": [
+        "1) 选定目标爆款，记录 URL、时长、画幅、点赞/评论/转化链路，先拆钩子句/结构节拍/镜头数/时长/字幕密度/音效",
+        "2) 抽象成 0-2s 钩子 → 3-10s 冲突/利益 → 中段信息交付 → 尾 3s CTA 的结构模板，剔除原作者人物、语音、背景与画面",
+        "3) 盘点自有产品/素材库，按爆款情绪与场景映射产品线，选出首发主题",
+        "4) 生产原创素材：自拍或 AI 生成；AI 提示词按主体+动作+场景+镜头语言+光线+风格结构化，并多抽多筛",
+        "5) 剪辑合成竖屏 9:16，控制单镜头 2-3 秒，字幕进安全区，声音做增强而非唯一信息载体",
+        "6) 发布前核对平台规格（时长、分辨率、字幕安全区、AI 声明、音乐授权），做版权与 reused-content 合规自检",
+        "7) 发布后回收留存/完播曲线，复盘钩子点流失位置，迭代下一条"
+      ],
+      "sources": [
+        "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/video-gen-prompt-guide",
+        "https://support.google.com/youtube/answer/1311392",
+        "https://support.google.com/youtube/answer/10059070",
+        "https://www.thinkwithgoogle.com/marketing-strategies/video/youtube-video-ad-effectiveness-abcd/"
+      ],
+      "failureModes": [
+        "直接搬运或拼接他人素材触发 reused content/版权下架",
+        "前3秒没有钩子导致首帧流失",
+        "字幕或关键信息落在平台 UI 覆盖区",
+        "横屏或方形素材直接发竖屏位",
+        "无字幕导致静音场景用户流失",
+        "AI 提示词只有一句自然语言导致镜头/光线/风格失控",
+        "忽视平台规格或未声明 AI 生成导致降权",
+        "来源页面在网络受限环境下无法复核时，把推断当作已验证事实"
+      ]
+    },
+    {
+      "name": "跨市场搜索需求取证与选题矩阵",
+      "capabilities": [
+        "用搜索需求研究框架（seed 词→验证需求与意图→主题聚类）把社媒/搜索信号落成可排产的选题清单",
+        "按 GSC/一方数据/站内 sitemap 清单确定需求分母，无工具数据时如实写 Unknown 不填数字",
+        "按国家/语言分派选题：同一意图在目标市场用最热本地词做文，产出中文+英文+该国语言三语版本",
+        "判断搜索意图（信息型/对比型/交易型）并映射到博客选题与内链策略",
+        "把受众画像（谁搜/为何搜/在买旅程哪一段）转成站点调整建议，每条带证据指针"
+      ],
+      "domains": [
+        "seo-research"
+      ],
+      "procedure": [
+        "1) 列 seed 词：从用户问题、销售线索、既有站点 sitemap 内容清单出发，不靠记忆枚举",
+        "2) 验证需求与意图：每个词记录来源（搜索结果/GSC/社媒帖原文），volume/difficulty 取不到写 Unknown",
+        "3) 主题聚类：把词按意图归簇（如历史由来/穿法教程/纹样寓意/选购对比），同簇不重复开页",
+        "4) 分市场选词：对候选国家用该语言本地词验证兴趣，选定「中文+英文+该国语言」三语选题",
+        "5) 去重：对照站点已发布 slug 清单，主词撞已发页面则换词或合并意图",
+        "6) 产出：选题矩阵（主词+意图+语言集+内链目标+证据 URL）+ 受众画像 + 站点调整建议，逐条标 已验证/推断/未验证"
+      ],
+      "sources": [
+        "https://www.semrush.com/blog/keyword-research/",
+        "https://developers.google.com/search/docs/fundamentals/seo-starter-guide",
+        "https://depechecode.io/international-seo-basics"
+      ],
+      "failureModes": [
+        "把工具缺失的 volume/difficulty 脑补成数字——必须写 Unknown/n/a",
+        "通用搜索返回的供应商 SEO 页误当用户需求信号——区分买家提问与营销页",
+        "把上一轮或 11-26 旧证据当今日实测——复抓必须本轮重跑并记 retrieved_at",
+        "三语选题只翻译标题不做本地词验证——每个市场的主词必须有本地语言证据",
+        "与已发布 slug 撞主词造成自我竞争"
+      ]
+    },
+    {
+      "name": "多语种内容本地化翻译（locale-pack 批次落盘）",
+      "capabilities": [
+        "把英文长篇内容（含 HTML 结构）逐段全量译为目标 locale，保留 h2/ul/li/strong/aside 等标签与结构骨架",
+        "区分「可译正文」与「保留原文」成分：专名/拼音转写/URL/代码一律原样，典故汉字首次出现保留括注",
+        "按既有 batch JSON 契约产出 locale-pack 文件（locale/batch/items[base_slug,title,excerpt,keywords,content]），字段名与键序与样例一致",
+        "译文达到母语质量：术语一致、无直译腔，excerpt 压 1-2 句保留全部关键信息，keywords 逗号分隔词组",
+        "写文件前走 filelock，写完立即 release；全部落盘后用 json.load 批量校验可解析性并回报告路径+字节数"
+      ],
+      "domains": [
+        "i18n"
+      ],
+      "procedure": [
+        "读源 JSON 与参照 batch 样例，先确认字段结构、batch 命名与 items 数组契约，再开始翻译",
+        "逐字段翻译：title/excerpt/keywords 精译；content 逐段对照，每个 HTML 块一一对应，不删节不概括不合并段落",
+        "专名白名单执行：纹样/服饰专名与朝代拼音保留拉丁转写不译；URL 与域名原样；来源名可译",
+        "同一术语在全文用同一译法；RTL 语种（ur）正文用目标语文字，保留的拉丁专名不翻转",
+        "逐文件写：filelock lock → write → release → 立即重读校验；四份都写完跑 json.load 全量校验",
+        "汇报只给路径、字节数、title 译文原文与校验输出，不回贴全文"
+      ],
+      "sources": [
+        "https://www.w3.org/International/questions/qa-i18n",
+        "https://developer.mozilla.org/en-US/docs/Glossary/Internationalization",
+        "https://en.wikipedia.org/wiki/Translation"
+      ],
+      "failureModes": [
+        "翻译时删节/概括 content 导致与英文版结构不对齐",
+        "把专名或 URL 也译掉，破坏检索一致性与引用链接",
+        "JSON 转义破坏 content 内引号/实体，落盘后 json.load 报错",
+        "RTL 语种把整段方向写反或把拉丁专名也反转",
+        "绕过 filelock 直接写，或锁被占用时硬写覆盖其他 owner"
+      ]
+    },
+    {
+      "name": "多语种内容本地化翻译（en→ar/hi/bn/es 长篇 HTML）",
+      "capabilities": [
+        "把英文长篇内容（含 HTML 结构）逐段全量译为目标 locale，保留 h2/ul/li/strong/aside/em/a 等标签与结构骨架，一一对应不删节不概括不合并",
+        "执行专名/拼音/URL/域名白名单：全部保留拉丁转写不译；汉字/专名首次出现可保留括注",
+        "同一术语全文同译法（术语表一致），母语质量无直译腔",
+        "RTL 语种（ar）正文用目标语文字、保留的拉丁专名不翻转，注意 bidi 算法下拉丁词两侧空白不被吞",
+        "按既有 batch JSON 契约产出 locale-pack 文件（locale/batch/items[base_slug,title,excerpt,keywords,content]），字段名与键序与样例一致，keywords 逗号分隔词组",
+        "落盘后 json.load 校验可解析性并回报告路径+字节数"
+      ],
+      "domains": [
+        "localization",
+        "writing"
+      ],
+      "procedure": [
+        "1) 读源 JSON 与参照 batch 样例，先确认字段结构、batch 命名与 items 数组契约，再开始翻译",
+        "2) 逐字段翻译：title/excerpt/keywords 精译；content 逐段对照，每个 HTML 块一一对应",
+        "3) 专名白名单执行：纹样/服饰专名与朝代拼音保留拉丁转写不译；URL 与域名原样；来源名可译",
+        "4) 同一术语在全文用同一译法；RTL 语种正文用目标语文字，保留的拉丁专名不翻转，注意拉丁词与 RTL 文本相邻时的空格不被 bidi 空格折叠吞掉",
+        "5) 逐文件写：filelock lock → write → release → 立即重读校验；四份都写完跑 json.load 全量校验",
+        "6) 汇报只给路径、字节数、title 译文原文与校验输出，不回贴全文"
+      ],
+      "sources": [
+        "https://phrase.com/resources/localization-best-practices/",
+        "https://www.w3.org/International/questions/qa-bidi-space"
+      ],
+      "failureModes": [
+        "段落删节或合并导致 items.content 与源文块数不一致",
+        "专名被音译/意译破坏白名单（如把 Hanfu Movement 翻成本地词）",
+        "RTL 文本中拉丁专名两侧空格被 bidi 折叠丢失，或被错误翻转",
+        "同一术语前后译法漂移",
+        "JSON 结构破坏：字段名/键序改变、引号未转义导致 json.load 失败",
+        "直译腔/机翻腔，excerpt 超长"
+      ]
     }
   ],
   "rules": [
@@ -566,7 +707,15 @@
     "肯定要流畅的瀑布流才行，还有注意响应式情况下",
     "OPC 门禁 blocked 时内容席禁止写新稿/发布/改站/外发，只出阻塞清单；禁止把 12-12/12-13 旧 verified 信号冒充今日新选题依据，今日无新 verified 必须如实写 0。",
     "展开后两个按钮反而变大占用了之前的规格信息选择等按钮不合理。双箭头做成渐变不要设置边框，去掉双箭头边框。几次点击后双箭头不见了",
-    "展开后两个按钮不应变大占用规格信息选择等按钮的位置；双箭头做成渐变不要设置边框，去掉双箭头边框；双箭头多次点击后不能消失"
+    "展开后两个按钮不应变大占用规格信息选择等按钮的位置；双箭头做成渐变不要设置边框，去掉双箭头边框；双箭头多次点击后不能消失",
+    "无图就不要强行渲染图。",
+    "系统默认角色助手是协助用户建流程的默认全局助手；专用助手角色缺失时回退用默认助手，不得硬报错阻断",
+    "站内健康探针必须模拟真实入口：直连 WLS dispatcher 或 nginx 时非 https 请求必须带 X-Forwarded-Proto/Port，否则恒得 409 使守卫误判不健康并自激重启。",
+    "失败态只允许一个终态呈现：错误卡片出现后不得再叠加「（无输出）」空占位；finish 必须无条件注册一次性守卫，不得包在 assistantEl===null 里。",
+    "短视频复刻禁止静态图推拉+机器人TTS配音的人机味组合；优先真人动态素材/音乐节拍卡点/真实细节特写节奏",
+    "线上 var/cache 目录属主必须保持 weline:weline：任何 root 身份的清理/备份操作重建目录后必须立即 chown 回 weline，否则 router-fpc-locks 等 FPC 锁目录不可写 → acquireBuildLock 全灭 → 页面永不发布 html-disk → 未缓存页全站 503。",
+    "站点文件系统任何 root 身份操作（不限于 bin/w 与 housekeeping：手工 mv/mkdir/rsync/scp 均算）结束后，凡触及的目录必须 chown 回 weline:weline 并用 ls -lad 复核；deploy/housekeeping 只管命令身份，属主复原是独立义务。",
+    "filelock 的 owner 必须用 write 插件拒绝时报出的本会话 id（如 ec739ed7-…），不可用压缩摘要或派单预挂的旧 session 串，否则反复被拒且陷入 release/relock 死循环"
   ],
   "standards": [
     {
@@ -804,12 +953,46 @@
       "sources": []
     },
     {
+      "domain": "frontend",
+      "rules": [
+        "交付地址必须内联已解析的当前真实 FPC 章 w_fpc_pierce，占位符 = 未交付。",
+        "同一字面：探活、上报、交付三处 URL 逐字一致，不探一个给另一个。",
+        "带章自证穿透：带章返回 x-wls-fpc-status: MISS + cache-control no-store，不带章返回 HIT，两者皆 HIT 即章没生效不得交付。",
+        "本回合改过静态资源再叠 _wb_nc=<unix>，与打穿章并存，query 已存在用 & 续接。",
+        "版心/间距只消费主题 token（--weline-layout-content-padding-inline / --weline-space-*），不写裸像素，用 !important 压骨架视为违规。",
+        "响应式改动必须给 320/375/390/430/768 多档实测数值（图宽、左右 inset、scrollWidth），只报一档视为未完成。",
+        "Sticky吸底条语义以用户权威为准：次要按钮流式同行、能放下几个显几个、放不下收起、最右固定更多按钮、点击条内展开全部次要按钮再点收起；偏离此语义任一项即判失败",
+        "浏览器验收必须覆盖375收起/展开、桌面宽无溢出全显、更多按钮真实点击、镜像点击转发到原widget且helppay懒加载后打开dialog，附DOM量测与截图路径+字节数，禁止只看静态代码汇报完成",
+        "前端改动只消费--weline-* token与既有结构类，不写裸像素绕过版心token、不以!important压骨架；单文件定点编辑、改前后shasum、禁批量替换、禁checkout/restore",
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL逐字一致，给375/768/1024/1500多档数值(scrollWidth/clientWidth/dock高/可见镜像数)",
+        "瀑布流必须多列填位：桌面多块分列流动不留大片空白，移动优先单列、DOM顺序即视觉顺序、break-inside避免碎片、无JS渐进可用",
+        "响应式改动必须给320/375/390/768/1024/1920多档实测数值（scrollWidth/clientWidth/块坐标），只报一档视为未完成",
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL与探活URL逐字一致",
+        "Translation output keys must exactly equal input set (241 keys), values contain no CJK characters, model/dimension/Latin brand tokens preserved verbatim.",
+        "Write only the target JSON file dev/tmp/en-slice-3.json, then prove with python3 self-check: count=241, set equality, zero CJK in values, exit code 0.",
+        "每条结论标 已验证/推断/未验证，已验证必须附命令+exit code+stdout原文；未验证不进完成数",
+        "一文件一定点编辑，改前filelock+shasum -a 256，禁脚本批量替换、禁checkout/restore/clean/stash丢弃脏改",
+        "改代码先写可复现判据（失败命令/预期输出），最小补丁后用同一判据复跑；跑官方 php bin/w phpunit:run --phpunit，禁裸跑vendor/bin/phpunit",
+        "前端验收必须真机浏览器点击主路径+空态+异常态，附DOM量测与截图路径+字节数；交付给完整URL并按范围清FPC带穿章复验",
+        "app/code/Weline/** 只读边界：用户未明确放行不得写入；无明确放行时只出缺陷清单与修复方案，不落盘改码",
+        "页头只消费 --weline-* token 与既有结构类，不写裸像素绕版心、不以!important压骨架；移动优先断点，375px 主行[菜单/Logo/购物车]同行紧凑、搜索独立全宽行、分类横向可滚不溢出",
+        "一文件一定点编辑，改前 filelock+shasum -a 256，改后复取 shasum，禁脚本批量替换、禁 checkout/restore/clean/stash，禁写 app/code/Weline/** 只读区",
+        "验收必须真机多档实测 320/375/390/768/1024 数值(scrollWidth/clientWidth/页头各块x/y/w/h)+控制台错误数+截图路径字节数，只报一档视为未完成",
+        "交付URL逐字一致并带真实 w_fpc_pierce 与 _wb_nc，部署后按范围清FPC(--url或-w --path，禁无范围全清)并带章复验MISS/HIT"
+      ],
+      "sources": []
+    },
+    {
       "domain": "design",
       "rules": [
         "前端改动只消费--weline-* token与既有结构类，不写裸像素绕过版心token、不以!important压骨架；单文件定点编辑、改前后shasum、禁批量替换、禁checkout/restore",
         "瀑布流必须多列填位：桌面多块分列流动不留大片空白，移动优先单列、DOM顺序即视觉顺序、break-inside避免碎片、无JS渐进可用",
         "响应式改动必须给320/375/390/768/1024/1920多档实测数值（scrollWidth/clientWidth/块坐标），只报一档视为未完成",
-        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL与探活URL逐字一致"
+        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL与探活URL逐字一致",
+        "页头只消费 --weline-* token 与既有结构类，不写裸像素绕版心、不以!important压骨架；移动优先断点，375px 主行[菜单/Logo/购物车]同行紧凑、搜索独立全宽行、分类横向可滚不溢出",
+        "一文件一定点编辑，改前 filelock+shasum -a 256，改后复取 shasum，禁脚本批量替换、禁 checkout/restore/clean/stash，禁写 app/code/Weline/** 只读区",
+        "验收必须真机多档实测 320/375/390/768/1024 数值(scrollWidth/clientWidth/页头各块x/y/w/h)+控制台错误数+截图路径字节数，只报一档视为未完成",
+        "交付URL逐字一致并带真实 w_fpc_pierce 与 _wb_nc，部署后按范围清FPC(--url或-w --path，禁无范围全清)并带章复验MISS/HIT"
       ],
       "sources": []
     },
@@ -855,7 +1038,17 @@
         "先日志/既有文档圈范围再读代码：一轮最多3个源文件, 超预算必须有日志理由; 每条结论标 已验证/推断/未验证, 已验证必须附命令+exit code+stdout原文",
         "本回合只诊断不改代码不碰生产: app/code/Weline/** 只读, 禁 checkout/restore/clean/stash, 禁脚本批量替换; 根因必须落到 文件:行号 + 可证伪观察, 读代码不冒充运行期证明",
         "数字先定口径: master CPU须区分单进程%CPU(etime累计平均)与瞬时占用, 父计时不归给子节点; strace路径未落盘就标未验证不猜路径",
-        "若后续改码: 一文件一定点编辑, 改前lock+shasum-256, php -l 与官方 php bin/w phpunit:run --phpunit 相关单测留原文, 改后server:reload不刷新master需完整重启的约束写清"
+        "若后续改码: 一文件一定点编辑, 改前lock+shasum-256, php -l 与官方 php bin/w phpunit:run --phpunit 相关单测留原文, 改后server:reload不刷新master需完整重启的约束写清",
+        "结论逐条标已验证/推断/未验证，未验证不计入完成数；旧轮verified不得冒充今日新信号",
+        "只读取证：不改站不发布不改app/code/Weline/**，禁本机直curl公网FQDN，回源走ssh+127.0.0.1+Host间隔≥5s",
+        "evidence_gate onsite/offsite/verdict严格按门禁规则原文，非pass时allowed_actions为空、只出blocked清单",
+        "产物落盘后重读校验JSON可解析且与md数字一致，报告引用文件路径而非转述",
+        "首页改动只消费 --weline-* token 与既有 .w-container 结构，移动优先单列、宽屏两列，不写裸色裸像素绕过版心，不以 !important 压骨架",
+        "一文件一定点编辑：改前 filelock + shasum -a 256，改后重读复核；禁脚本批量替换、禁 checkout/restore/clean/stash 丢弃脏改",
+        "app/code/Weline/** 只读：用户未点名放行不写入；首页优先改 app/design/** 主题模板，若首页为后台CMS内容则走内容通道并明说",
+        "部署全程 weline 身份：core:update -b <tag> → s:up -f → theme:update --force → server:start/reload → maintenance:disable；部署前 housekeeping 只留1份release快照",
+        "验收证据门禁：命令+exit code+stdout原文；回源ssh loopback探活、穿章冷请求、375px浏览器量scrollWidth/clientWidth与两入口可见可点，截图只给路径+字节数不进会话",
+        "每条结论标 已验证/推断/未验证；未验证不计入完成，交付给带穿章+_wb_nc的完整URL"
       ],
       "sources": []
     },
@@ -875,30 +1068,51 @@
         "一文件一定点编辑，改前 filelock + shasum -a 256，禁批量替换",
         "纯逻辑抽到可测的静态策略类（参照 WorkerIpcReconnectPolicy 既有模式），bin 脚本只接线",
         "每条结论标 已验证/推断/未验证，已验证必须附命令+exit code+stdout 原文",
-        "生产只做已验证的最小变更：先本地 php -l + 单测闭环再谈部署"
+        "生产只做已验证的最小变更：先本地 php -l + 单测闭环再谈部署",
+        "每条结论标 已验证/推断/未验证，已验证必须附命令+exit code+stdout原文；未验证不进完成数",
+        "一文件一定点编辑，改前filelock+shasum -a 256，禁脚本批量替换、禁checkout/restore/clean/stash丢弃脏改",
+        "改代码先写可复现判据（失败命令/预期输出），最小补丁后用同一判据复跑；跑官方 php bin/w phpunit:run --phpunit，禁裸跑vendor/bin/phpunit",
+        "前端验收必须真机浏览器点击主路径+空态+异常态，附DOM量测与截图路径+字节数；交付给完整URL并按范围清FPC带穿章复验",
+        "app/code/Weline/** 只读边界：用户未明确放行不得写入；无明确放行时只出缺陷清单与修复方案，不落盘改码",
+        "首页改动只消费 --weline-* token 与既有 .w-container 结构，移动优先单列、宽屏两列，不写裸色裸像素绕过版心，不以 !important 压骨架",
+        "一文件一定点编辑：改前 filelock + shasum -a 256，改后重读复核；禁脚本批量替换、禁 checkout/restore/clean/stash 丢弃脏改",
+        "app/code/Weline/** 只读：用户未点名放行不写入；首页优先改 app/design/** 主题模板，若首页为后台CMS内容则走内容通道并明说",
+        "部署全程 weline 身份：core:update -b <tag> → s:up -f → theme:update --force → server:start/reload → maintenance:disable；部署前 housekeeping 只留1份release快照",
+        "验收证据门禁：命令+exit code+stdout原文；回源ssh loopback探活、穿章冷请求、375px浏览器量scrollWidth/clientWidth与两入口可见可点，截图只给路径+字节数不进会话",
+        "每条结论标 已验证/推断/未验证；未验证不计入完成，交付给带穿章+_wb_nc的完整URL",
+        "失败态只允许一个终态呈现：错误卡片出现后不得再叠加「（无输出）」空占位；finish 必须幂等（一次性守卫）",
+        "端侧模型是「用户自有算力」通道，不得把密钥/服务端模型权重下发到浏览器；浏览器只注册能力、拉任务、回传结果",
+        "浏览器不能当 TCP 服务端：SSE 方向固定为「浏览器作为客户端长连接拉取任务」，由服务端推送，禁止设计成服务端反连 localhost",
+        "模型不可用回退链必须显式：远程 provider 失败 → 端侧 provider（若已注册在线）→ 明确失败文案，禁止静默重试或空壳成功",
+        "每条结论标 已验证/推断/未验证；已验证必须附命令 + exit code + stdout 原文",
+        "一文件一定点编辑，改前 filelock + shasum -a 256，禁批量替换、禁 checkout/restore/clean/stash 丢弃脏改",
+        "app/code/Weline/** 写入需用户明确放行；无放行时只出缺陷清单与补丁方案，不落盘"
       ],
       "sources": []
     },
     {
-      "domain": "frontend",
+      "domain": "ui",
       "rules": [
-        "交付地址必须内联已解析的当前真实 FPC 章 w_fpc_pierce，占位符 = 未交付。",
-        "同一字面：探活、上报、交付三处 URL 逐字一致，不探一个给另一个。",
-        "带章自证穿透：带章返回 x-wls-fpc-status: MISS + cache-control no-store，不带章返回 HIT，两者皆 HIT 即章没生效不得交付。",
-        "本回合改过静态资源再叠 _wb_nc=<unix>，与打穿章并存，query 已存在用 & 续接。",
-        "版心/间距只消费主题 token（--weline-layout-content-padding-inline / --weline-space-*），不写裸像素，用 !important 压骨架视为违规。",
-        "响应式改动必须给 320/375/390/430/768 多档实测数值（图宽、左右 inset、scrollWidth），只报一档视为未完成。",
-        "Sticky吸底条语义以用户权威为准：次要按钮流式同行、能放下几个显几个、放不下收起、最右固定更多按钮、点击条内展开全部次要按钮再点收起；偏离此语义任一项即判失败",
-        "浏览器验收必须覆盖375收起/展开、桌面宽无溢出全显、更多按钮真实点击、镜像点击转发到原widget且helppay懒加载后打开dialog，附DOM量测与截图路径+字节数，禁止只看静态代码汇报完成",
-        "前端改动只消费--weline-* token与既有结构类，不写裸像素绕过版心token、不以!important压骨架；单文件定点编辑、改前后shasum、禁批量替换、禁checkout/restore",
-        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL逐字一致，给375/768/1024/1500多档数值(scrollWidth/clientWidth/dock高/可见镜像数)",
-        "瀑布流必须多列填位：桌面多块分列流动不留大片空白，移动优先单列、DOM顺序即视觉顺序、break-inside避免碎片、无JS渐进可用",
-        "响应式改动必须给320/375/390/768/1024/1920多档实测数值（scrollWidth/clientWidth/块坐标），只报一档视为未完成",
-        "部署后按范围清FPC并带穿章+_wb_nc复验，交付URL与探活URL逐字一致",
-        "Translation output keys must exactly equal input set (241 keys), values contain no CJK characters, model/dimension/Latin brand tokens preserved verbatim.",
-        "Write only the target JSON file dev/tmp/en-slice-3.json, then prove with python3 self-check: count=241, set equality, zero CJK in values, exit code 0."
+        "失败态只允许一个终态呈现：错误卡片出现后不得再叠加「（无输出）」空占位；finish 必须幂等（一次性守卫）",
+        "端侧模型是「用户自有算力」通道，不得把密钥/服务端模型权重下发到浏览器；浏览器只注册能力、拉任务、回传结果",
+        "浏览器不能当 TCP 服务端：SSE 方向固定为「浏览器作为客户端长连接拉取任务」，由服务端推送，禁止设计成服务端反连 localhost",
+        "模型不可用回退链必须显式：远程 provider 失败 → 端侧 provider（若已注册在线）→ 明确失败文案，禁止静默重试或空壳成功",
+        "每条结论标 已验证/推断/未验证；已验证必须附命令 + exit code + stdout 原文",
+        "一文件一定点编辑，改前 filelock + shasum -a 256，禁批量替换、禁 checkout/restore/clean/stash 丢弃脏改",
+        "app/code/Weline/** 写入需用户明确放行；无放行时只出缺陷清单与补丁方案，不落盘"
       ],
       "sources": []
+    }
+  ],
+  "examples": [
+    {
+      "kind": "positive",
+      "text": "席位重派冲突时先 ls 产物目录+filelock list 查证现场，给重派席位回 still-writing 并经 lead 仲裁，避免双写同一份 gate 产物；写完全量校验后立即 release 双锁",
+      "tags": [
+        "operations",
+        "evidence-audit",
+        "lock-coordination"
+      ]
     }
   ]
 }
