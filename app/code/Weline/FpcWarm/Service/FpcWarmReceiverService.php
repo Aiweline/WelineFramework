@@ -192,20 +192,22 @@ final class FpcWarmReceiverService
         }
 
         // 版本断言：线上当前值必须等于协助方出发时钉住的值（按线上的版本来）
+        // 强制预热窗口内跳过断言：协助方已显式确认「以本次烘焙为准」。
+        $force = !empty($expected['force']);
         $currentCommit = $this->currentCommit();
-        if ($currentCommit !== '' && (string)($expected['code_commit'] ?? '') !== ''
+        if (!$force && $currentCommit !== '' && (string)($expected['code_commit'] ?? '') !== ''
             && $currentCommit !== (string)$expected['code_commit']) {
             return ['ok' => false, 'reason' => 'version_mismatch:code_commit'];
         }
         $currentTheme = $this->currentThemeBuildId();
-        if ($currentTheme !== '' && (string)($expected['theme_build_id'] ?? '') !== ''
+        if (!$force && $currentTheme !== '' && (string)($expected['theme_build_id'] ?? '') !== ''
             && $currentTheme !== (string)$expected['theme_build_id']) {
             return ['ok' => false, 'reason' => 'version_mismatch:theme_build_id'];
         }
 
         $urls = $this->warmedUrls($deployId);
         $expectedCount = (int)($expected['expected_count'] ?? 0);
-        if ($expectedCount > 0 && \count($urls) < $expectedCount) {
+        if (!$force && $expectedCount > 0 && \count($urls) < $expectedCount) {
             return ['ok' => false, 'reason' => 'incomplete:' . \count($urls) . '/' . $expectedCount];
         }
 

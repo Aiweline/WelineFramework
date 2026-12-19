@@ -186,6 +186,16 @@ $tone = static function (string $status): string {
                             data-fw-push="<?= (int)$a['assist_id'] ?>"><?= __('传输') ?></button>
                     <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
                             data-fw-purge="<?= (int)$a['assist_id'] ?>"><?= __('清理') ?></button>
+                    <form method="post" action="<?= $attr($baseUrl) ?>/forcewindow" class="w-cluster" data-gap="xs" data-align="center">
+                      <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
+                      <?php if (!empty($a['force_active'])): ?>
+                        <span class="w-badge" data-tone="warning"><?= __('强制预热中') ?></span>
+                        <small class="w-text" data-tone="muted"><?= $attr((string)($a['force_until'] ?? '')) ?> UTC</small>
+                        <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="0"><?= __('关闭') ?></button>
+                      <?php else: ?>
+                        <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="30"><?= __('临时强制预热 30 分钟') ?></button>
+                      <?php endif; ?>
+                    </form>
                     <form method="post" action="<?= $attr($baseUrl) ?>/stop">
                       <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
                       <button class="w-button" data-size="sm" data-tone="warning" data-variant="outline"><?= __('中断') ?></button>
@@ -282,6 +292,7 @@ $tone = static function (string $status): string {
         <div class="w-cluster" data-gap="sm" data-fw-warm-cats></div>
       </div>
       <div class="w-cluster" data-gap="lg" data-align="center">
+        <label class="w-check"><input type="checkbox" name="force" value="1"> <?= __('强制预热（临时：全量重烤并跳过线上版本断言）') ?></label>
         <label class="w-check"><input type="checkbox" name="dry_run" value="1"> <?= __('只试算（不渲染）') ?></label>
         <label class="w-check"><input type="checkbox" name="fresh" value="1"> <?= __('丢弃断点重新开始') ?></label>
         <label class="w-check"><?= __('条数上限') ?>

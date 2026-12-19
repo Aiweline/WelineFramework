@@ -164,6 +164,28 @@ class FpcWarm extends BackendController
         return '';
     }
 
+    /**
+     * 临时强制预热窗口：开启后 N 分钟内，预热全量重烤且激活跳过线上版本断言；到期自动失效。
+     * 传 minutes=0 立即关闭。
+     */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '临时强制预热', 'store', '开启/关闭临时强制预热窗口')]
+    public function postForceWindow(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $minutes = (int)($this->request->getPost('minutes') ?? 0);
+        $result = $this->assistService->setForceWindow($assistId, $minutes);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('操作失败：%{1}', [(string)($result['reason'] ?? '')]));
+        } elseif (!empty($result['active'])) {
+            MessageManager::success((string)__('临时强制预热已开启，截止（UTC）%{1}。', [(string)$result['force_until']]));
+        } else {
+            MessageManager::success((string)__('临时强制预热已关闭。'));
+        }
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
     #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '立即预热', 'store', '对已登记目标立即预热')]
     public function postWarm(): string
     {
@@ -177,6 +199,7 @@ class FpcWarm extends BackendController
             'scope' => $scope,
             'categories' => $categories,
             'fresh' => (int)($this->request->getPost('fresh') ?? 0),
+            'force' => (int)($this->request->getPost('force') ?? 0),
             'dry_run' => (int)($this->request->getPost('dry_run') ?? 0),
             'limit' => (int)($this->request->getPost('limit') ?? 0),
         ]);

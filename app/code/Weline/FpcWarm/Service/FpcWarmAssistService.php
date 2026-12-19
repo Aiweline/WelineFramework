@@ -217,6 +217,7 @@ final class FpcWarmAssistService
         $origin = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN);
         $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
         $prevStatus = (string)$assist->getData(FpcWarmAssist::schema_fields_STATUS);
+        $force = !empty($options['force']) || $assist->isForceActive();
         $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_RUNNING)
             ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
             ->save();
@@ -245,6 +246,7 @@ final class FpcWarmAssistService
                 'push_only' => (int)($options['push_only'] ?? 0),
                 'missing_only' => (int)($options['missing_only'] ?? 0),
                 'dry_run' => (int)($options['dry_run'] ?? 0),
+                'force' => $force ? 1 : 0,
             ], $onProgress, $shouldStop);
         } finally {
             // 预热完成（成功或失败）即恢复预热池：池子续跑时会跳过已标 fpc_warm 的 loc。
@@ -385,6 +387,7 @@ final class FpcWarmAssistService
             ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
             ->save();
         $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $force = !empty($options['force']) || $assist->isForceActive();
         $res = $sender->drainOutboxAndActivate(
             $assist,
             $websiteCode,
@@ -393,7 +396,8 @@ final class FpcWarmAssistService
             $options['should_stop'] ?? null,
             null,
             (int)($options['throttle'] ?? 0),
-            (bool)($options['wait_for_renderer'] ?? false)
+            (bool)($options['wait_for_renderer'] ?? false),
+            $force
         );
         if (!empty($res['ok'])) {
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_DONE)
@@ -602,6 +606,35 @@ final class FpcWarmAssistService
         return true;
     }
 
+    /**
+     * 开启/关闭「临时强制预热」窗口（分钟，0=立即关闭）。
+     * 窗口内：预热全量重烤并丢弃断点，激活跳过线上版本断言；到期自动失效。
+     *
+     * @return array{ok:bool,reason?:string,force_until?:string,active?:bool}
+     */
+    public function setForceWindow(int $assistId, int $minutes): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $minutes = \max(0, \min($minutes, 24 * 60));
+        $until = $minutes > 0 ? \gmdate('Y-m-d H:i:s', \time() + $minutes * 60) : '';
+        $assist->setData(FpcWarmAssist::schema_fields_FORCE_UNTIL, $until !== '' ? $until : null)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+            ->save();
+        $this->invalidateInventory($assistId);
+
+        return ['ok' => true, 'force_until' => $until, 'active' => $until !== ''];
+    }
+
+    public function isForceActive(int $assistId): bool
+    {
+        $assist = $this->load($assistId);
+
+        return $assist->getId() > 0 && $assist->isForceActive();
+    }
+
     /** @return list<array<string,mixed>> */
     public function listAll(int $limit = 100): array
     {
@@ -622,6 +655,13 @@ final class FpcWarmAssistService
                 'mode' => (string)($r[FpcWarmAssist::schema_fields_MODE] ?? 'online'),
                 'ssh_target' => (string)($r[FpcWarmAssist::schema_fields_SSH_TARGET] ?? ''),
                 'ssh_app_root' => (string)($r[FpcWarmAssist::schema_fields_SSH_APP_ROOT] ?? ''),
+                'force_until' => (string)($r[FpcWarmAssist::schema_fields_FORCE_UNTIL] ?? ''),
+                'force_active' => (static function (array $row): bool {
+                    $until = \trim((string)($row[FpcWarmAssist::schema_fields_FORCE_UNTIL] ?? ''));
+                    $ts = $until !== '' ? \strtotime($until . ' UTC') : false;
+
+                    return $ts !== false && $ts > \time();
+                })($r),
                 'updated_at' => (string)($r[FpcWarmAssist::schema_fields_UPDATED_AT] ?? ''),
             ];
         }

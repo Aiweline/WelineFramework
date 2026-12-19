@@ -69,6 +69,21 @@ class FpcWarmAssist extends Model
     #[Col('varchar', 32, nullable: true, comment: '最后更新时间')]
     public const schema_fields_UPDATED_AT = 'updated_at';
 
+    #[Col('varchar', 32, nullable: true, comment: '临时强制预热截止时间（UTC，空=关闭）：窗口内预热全量重烤且激活跳过版本断言')]
+    public const schema_fields_FORCE_UNTIL = 'force_until';
+
+    /** 临时强制预热窗口是否仍在生效（UTC 比较，过期即视为关闭）。 */
+    public function isForceActive(?int $now = null): bool
+    {
+        $until = \trim((string)$this->getData(self::schema_fields_FORCE_UNTIL));
+        if ($until === '') {
+            return false;
+        }
+        $ts = \strtotime($until . ' UTC');
+
+        return $ts !== false && $ts > ($now ?? \time());
+    }
+
     public function getTargetDomains(): array
     {
         $list = \json_decode((string)$this->getData(self::schema_fields_TARGET_DOMAINS), true);

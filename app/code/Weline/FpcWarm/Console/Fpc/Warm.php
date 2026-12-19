@@ -33,7 +33,7 @@ final class Warm extends CommandAbstract implements CommandInterface
         return [
             'php bin/w fpc-warm:register --sync-url=... --token=... --website=CODE --origin=https://host --db-host=... --db-name=... --db-user=... --db-password=... [--sync-host=HOST --code-commit=... --theme-build-id=...]'
                 => (string)__('Register an assist target (writes var/fpc-warm/{site}.env.php, main env.php untouched; --sync-host for loopback sync URL)'),
-            'php bin/w fpc-warm:warm --assist-id=N [--limit=N] [--concurrency=N] [--timeout=SEC]' => (string)__('Render sitemap locs (all by default; --limit for single-URL pilot), enqueue to outbox and write the render-complete marker'),
+            'php bin/w fpc-warm:warm --assist-id=N [--limit=N] [--concurrency=N] [--timeout=SEC] [--force]' => (string)__('Render sitemap locs (all by default; --limit for single-URL pilot), enqueue to outbox and write the render-complete marker; --force re-renders everything and skips online version assertions'),
             'php bin/w fpc-warm:push --assist-id=N' => (string)__('Continuously drain the outbox (send chunks, clear each batch) and activate online once render is complete'),
             'php bin/w fpc-warm:stage --dir=PKG' => (string)__('Import package into the staging FPC generation'),
             'php bin/w fpc-warm:activate --dir=PKG [--code-commit=... --theme-build-id=... --website=... --origin=...]'
@@ -212,6 +212,7 @@ final class Warm extends CommandAbstract implements CommandInterface
             'fresh' => (isset($data['fresh']) || \in_array('--fresh', $args, true)) ? 1 : 0,
             'push_only' => (isset($data['push-only']) || isset($data['push_only']) || \in_array('--push-only', $args, true)) ? 1 : 0,
             'missing_only' => (isset($data['missing-only']) || isset($data['missing_only']) || \in_array('--missing-only', $args, true)) ? 1 : 0,
+            'force' => (isset($data['force']) || \in_array('--force', $args, true)) ? 1 : 0,
             'dry_run' => (isset($data['dry-run']) || isset($data['dry_run']) || \in_array('--dry-run', $args, true)) ? 1 : 0,
         ]);
         if (!empty($res['ok']) && ($res['reason'] ?? '') === 'dry_run') {
@@ -247,7 +248,10 @@ final class Warm extends CommandAbstract implements CommandInterface
         }
         /** @var FpcWarmAssistService $svc */
         $svc = ObjectManager::getInstance(FpcWarmAssistService::class);
-        $res = $svc->push($assistId, ['throttle' => (int)$this->opt($args, $data, 'throttle', '0')]);
+        $res = $svc->push($assistId, [
+            'throttle' => (int)$this->opt($args, $data, 'throttle', '0'),
+            'force' => (isset($data['force']) || \in_array('--force', $args, true)) ? 1 : 0,
+        ]);
         if (empty($res['ok'])) {
             $this->printer->error((string)__('Push failed: %{1}', [(string)($res['reason'] ?? '')]));
 

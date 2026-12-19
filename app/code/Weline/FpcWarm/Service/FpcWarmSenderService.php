@@ -48,6 +48,12 @@ final class FpcWarmSenderService
     private readonly string $bp;
     private readonly FpcWarmEnvProfile $envProfile;
 
+    /**
+     * 强制预热：本次运行忽略「已预热/TTL/断点」选择，全量重烤，并在激活时跳过
+     * 线上版本断言（后台「临时强制预热」窗口或 CLI --force 置位）。
+     */
+    private bool $force = false;
+
     public function __construct(?string $bp = null, ?FpcWarmEnvProfile $envProfile = null)
     {
         $this->bp = $bp ?? (string)\BP;
@@ -85,7 +91,13 @@ final class FpcWarmSenderService
         // 全量 locs：sitemap 全烤（含语言/币种路径变体），不是抽样。
         // limit>0 仅用于单 URL 试点/分阶段验证，正式协助预热不传（全量）。
         $assist = $this->loadAssist($assistId);
+        $this->force = !empty($target['force']);
         $scope = \strtolower(\trim((string)($target['scope'] ?? '')));
+        if ($this->force) {
+            // 强制预热：不看已预热/TTL，全量重烤；并丢弃断点，避免 spool 里已完成的页被跳过。
+            $scope = 'all';
+            $target['fresh'] = 1;
+        }
         if ($scope === '') {
             $scope = !empty($target['missing_only']) ? 'missing_expired' : 'all';
         }
@@ -738,6 +750,7 @@ final class FpcWarmSenderService
             'website_code' => $websiteCode,
             'origin' => $origin,
             'expected_count' => $expectedCount,
+            'force' => $this->force ? '1' : '0',
         ]);
         $headers = [
             'Authorization: Bearer ' . $token,
@@ -919,8 +932,9 @@ final class FpcWarmSenderService
      *
      * @return array{ok:bool,reason?:string,pushed?:int,chunks?:int,activation?:array<string,mixed>}
      */
-    public function drainOutboxAndActivate(FpcWarmAssist $assist, string $websiteCode, string $origin, string $host, ?callable $shouldStop, ?FpcWarmJob $job = null, int $throttleSec = 0, bool $waitForRenderer = true): array
+    public function drainOutboxAndActivate(FpcWarmAssist $assist, string $websiteCode, string $origin, string $host, ?callable $shouldStop, ?FpcWarmJob $job = null, int $throttleSec = 0, bool $waitForRenderer = true, bool $force = false): array
     {
+        $this->force = $force;
         // 一站一进程：同站回传只允许一个实例，避免多站/多实例共享渲染与线上 staging。
         if (!$this->acquireSiteLock($websiteCode, 'push')) {
             return ['ok' => false, 'reason' => 'site_push_busy'];

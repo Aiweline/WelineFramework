@@ -2,7 +2,7 @@
 
 return [
     'name' => 'Weline_FpcWarm',
-    'version' => '1.0.0',
+    'version' => '1.0.1',
     'requires' => [
         'Weline_Framework' => '>=2.5.0',
         'Weline_Theme' => '*',

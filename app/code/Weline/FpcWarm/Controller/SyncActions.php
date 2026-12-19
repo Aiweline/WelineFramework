@@ -623,6 +623,7 @@ trait SyncActions
                 'website_code' => (string)$grant['website_code'],
                 'origin' => (string)$grant['primary_origin'],
                 'expected_count' => (int)$this->request->getPost('expected_count', 0),
+                'force' => (int)$this->request->getPost('force', 0) === 1,
             ]);
             if (empty($result['ok'])) {
                 return $this->jsonError((string)($result['reason'] ?? 'activate_failed'), 409);
