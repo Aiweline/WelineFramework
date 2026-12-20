@@ -112,6 +112,12 @@ final class FpcWarmSenderService
         $this->wantTtl = \in_array($scope, ['missing', 'expired', 'missing_expired'], true);
         $this->wantCategories = $categories !== [] || $scope === 'failed' || !empty($target['with_categories']);
         $locs = $this->sitemapLocs($websiteCode, $assist, '');
+        // 只烤站点已启用的语言：sitemap/hreflang 会列出全部语言变体，未启用的前缀线上只会 404/301，
+        // 白烧 CPU 又制造海量失败台账。取不到启用池时保持原样（不误删）。
+        $enabledLocales = $this->enabledLocaleCodes($websiteCode);
+        if ($enabledLocales !== []) {
+            $locs = $this->filterEnabledLocales($locs, $enabledLocales);
+        }
         $locs = $this->filterLocsByCategories($locs, $categories);
 
         if ($retryPaths !== []) {
@@ -1620,6 +1626,90 @@ final class FpcWarmSenderService
         }
 
         return $this->orderDefaultLanguageFirst(\array_keys($paths), $defaultLang);
+    }
+
+    /** @var array<string,list<string>> website_code => 已启用 locale（小写、下划线规范） */
+    private array $enabledLocalesCache = [];
+
+    /**
+     * 站点已启用的语言池（目标库 weline_websites_website_language）。
+     *
+     * 协助预热跑在独立 env profile 上，不能拿本机框架库冒充目标站；直接按 profile 里的
+     * 只读库连接查。查不到/驱动缺失返回空数组，调用方保持 sitemap 原样（不误删）。
+     *
+     * @return list<string>
+     */
+    private function enabledLocaleCodes(string $websiteCode): array
+    {
+        if (isset($this->enabledLocalesCache[$websiteCode])) {
+            return $this->enabledLocalesCache[$websiteCode];
+        }
+        $profile = $this->envProfile->read($websiteCode);
+        $db = (array)($profile['db'] ?? []);
+        if ($db === []) {
+            return $this->enabledLocalesCache[$websiteCode] = [];
+        }
+        $type = \strtolower((string)($db['type'] ?? 'pgsql'));
+        $prefix = (string)($db['prefix'] ?? '');
+        $host = (string)($db['hostname'] ?? '127.0.0.1');
+        $port = (string)($db['hostport'] ?? ($type === 'mysql' ? '3306' : '5432'));
+        $name = (string)($db['database'] ?? '');
+        if ($name === '') {
+            return $this->enabledLocalesCache[$websiteCode] = [];
+        }
+        $dsn = match ($type) {
+            'mysql' => 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $name . ';charset=utf8',
+            'pgsql' => 'pgsql:host=' . $host . ';port=' . $port . ';dbname=' . $name,
+            default => '',
+        };
+        if ($dsn === '') {
+            return $this->enabledLocalesCache[$websiteCode] = [];
+        }
+        $codes = [];
+        try {
+            $pdo = new \PDO($dsn, (string)($db['username'] ?? ''), (string)($db['password'] ?? ''), [
+                \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+                \PDO::ATTR_TIMEOUT => 5,
+            ]);
+            $sql = 'SELECT l.language_code FROM ' . $prefix . 'weline_websites_website_language l'
+                . ' INNER JOIN ' . $prefix . 'weline_websites_website w ON w.website_id = l.website_id'
+                . ' WHERE w.code = ?';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([$websiteCode]);
+            foreach ((array)$stmt->fetchAll(\PDO::FETCH_COLUMN) as $code) {
+                $code = \strtolower(\str_replace('-', '_', \trim((string)$code)));
+                if ($code !== '') {
+                    $codes[$code] = true;
+                }
+            }
+        } catch (\Throwable) {
+            return $this->enabledLocalesCache[$websiteCode] = [];
+        }
+
+        return $this->enabledLocalesCache[$websiteCode] = \array_keys($codes);
+    }
+
+    /**
+     * 丢掉未启用语言的路径变体；无语言段路径（默认语言）永远保留。
+     *
+     * @param list<string> $locs
+     * @param list<string> $enabled
+     * @return list<string>
+     */
+    private function filterEnabledLocales(array $locs, array $enabled): array
+    {
+        if ($enabled === []) {
+            return $locs;
+        }
+        $set = \array_fill_keys($enabled, true);
+
+        return \array_values(\array_filter($locs, static function (string $path) use ($set): bool {
+            if (\preg_match('#^/([A-Za-z]{2,3}_[A-Za-z]{2,4})(?:/|$)#', $path, $m) !== 1) {
+                return true;
+            }
+
+            return isset($set[\strtolower($m[1])]);
+        }));
     }
 
     /**
