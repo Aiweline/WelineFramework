@@ -32,6 +32,12 @@ interface SetupTaskProviderInterface
      *   sort?: int,
      *   meta?: array<string, mixed>
      * }>
+     *
+     * `meta.automation`（可选，AI 建站助手的执行边界）：
+     * - `kind`: `auto_cli` = 可由 AI 执行声明的命令；`manual`（缺省）= 必须由人完成。
+     * - `command`: `auto_cli` 必填的完整命令（如 `php bin/w cdn:rules:push:defaults --domain=example.com`）；缺命令按 manual 处理。
+     * - `note`: 给人看的一句原因/入口说明。
+     * 未声明或非法一律按 manual：AI 不得自造命令或把任务标成自动。
      */
     public function provideTasks(array $context = []): array;
 }

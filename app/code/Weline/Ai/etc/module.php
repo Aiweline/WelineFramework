@@ -1,7 +1,7 @@
 <?php
 return array (
   'name' => 'Weline_Ai',
-  'version' => '1.3.112',
+  'version' => '1.3.113',
   'requires' =>
   array (
     'Weline_Admin' => '*',

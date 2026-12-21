@@ -26,6 +26,62 @@ class SetupTaskCollector
     }
 
     /**
+     * 单站待办（未完成），供 AI 会话按优先级汇报与自动完成。
+     *
+     * 排序：建站组先于性能组，组内按 sort 升序，再按 code。
+     * 每行附 `automation`：`{kind: auto_cli|manual, command, note}`；Provider 未声明即 manual。
+     *
+     * @param array{website_id?:int,website_code?:string,storage_scope?:string} $context
+     * @return list<array<string, mixed>>
+     */
+    public function pendingTasks(array $context = []): array
+    {
+        $pending = [];
+        foreach ($this->collect($context) as $task) {
+            if (!is_array($task) || (string)($task['status'] ?? 'todo') === 'done') {
+                continue;
+            }
+            $task['automation'] = self::automationOf($task);
+            $pending[] = $task;
+        }
+        usort($pending, static function (array $a, array $b): int {
+            $rank = static fn(array $row): int => ($row['group'] ?? '') === SetupTaskProviderInterface::GROUP_PERFORMANCE ? 1 : 0;
+            $byGroup = $rank($a) <=> $rank($b);
+            if ($byGroup !== 0) {
+                return $byGroup;
+            }
+            $bySort = ((int)($a['sort'] ?? 100)) <=> ((int)($b['sort'] ?? 100));
+
+            return $bySort !== 0 ? $bySort : strcmp((string)$a['code'], (string)$b['code']);
+        });
+
+        return $pending;
+    }
+
+    /**
+     * 任务自动化声明：Provider 在 meta.automation 声明；缺省/非法一律 manual（AI 不得自行发挥）。
+     *
+     * @param array<string, mixed> $task
+     * @return array{kind:string,command:string,note:string}
+     */
+    public static function automationOf(array $task): array
+    {
+        $meta = is_array($task['meta'] ?? null) ? $task['meta'] : [];
+        $declared = is_array($meta['automation'] ?? null) ? $meta['automation'] : [];
+        $kind = (string)($declared['kind'] ?? '');
+        $command = trim((string)($declared['command'] ?? ''));
+        if ($kind !== 'auto_cli') {
+            return ['kind' => 'manual', 'command' => '', 'note' => trim((string)($declared['note'] ?? ''))];
+        }
+        if ($command === '') {
+            // 声明自动却不给命令 = 不可执行，按人工处理，绝不猜命令。
+            return ['kind' => 'manual', 'command' => '', 'note' => trim((string)($declared['note'] ?? ''))];
+        }
+
+        return ['kind' => 'auto_cli', 'command' => $command, 'note' => trim((string)($declared['note'] ?? ''))];
+    }
+
+    /**
      * 全局总览：每个任务附带各站覆盖状态（含默认站 #0）。
      *
      * @return list<array<string, mixed>>

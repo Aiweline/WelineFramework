@@ -159,6 +159,7 @@ final class HardConstraintsSymbolDsl
             'CompVar', 'PaletteLeaf', 'DanglingVar',
             'VisualVar', 'ExtLiteral', 'PrivateVar', 'PlateLeaf',
             'ReqCtxAsk', 'ReadDiag', 'LogicChg', 'SyncDiag',
+            'SiteAsk', 'SetupQuery', 'PriorityReport', 'AutoDeclared', 'Manual', 'Run', 'Repeat',
             'AlgoUnclear', 'AlgoChg', 'Pseudo', 'Diag',
         ];
     }
@@ -795,6 +796,11 @@ final class HardConstraintsSymbolDsl
             'request_context_logic_diagram_must_read_and_sync' => [
                 'formula' => 'ReqCtxAsk→□ReadDiag∧(LogicChg→□SyncDiag)',
                 'gloss_zh' => '请求上下文先读逻辑图；改管线同波更新',
+                'cluster' => '§A',
+            ],
+            'site_setup_tasks_gate' => [
+                'formula' => 'SiteAsk→□(SetupQuery∧PriorityReport)∧(AutoDeclared→Run)∧(Manual→Repeat)',
+                'gloss_zh' => '站点相关操作先查建站状态并按优先级汇报；只自动执行 Provider 声明动作；人工任务反复汇报到完成为止；dev 豁免',
                 'cluster' => '§A',
             ],
             'website_concept_seed_not_in_modules' => [
