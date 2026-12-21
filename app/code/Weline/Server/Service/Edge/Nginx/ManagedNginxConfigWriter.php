@@ -379,12 +379,14 @@ NGINX;
         default \$http_host;
         ""      \$host;
     }
-    # Request names a page generation via ?w_pg={16hex}. NG serves only that slot.
-    # Absent → pg/current. Present but not a slot token → pg/__miss__ (then WLS).
-    map \$arg_w_pg \$wls_fpc_page_gen {
-        "~^[a-f0-9]{16}$" \$arg_w_pg;
-        "~.+"             __miss__;
-        default           current;
+    # Request names a page generation via ?w_pg={16hex} or the carry Cookie.
+    # Query wins; absent query + valid Cookie → cookie slot; malformed either → pg/__miss__ (then WLS); both absent → pg/current.
+    map "\$arg_w_pg:\$cookie_weline_page_gen" \$wls_fpc_page_gen {
+        "~^([a-f0-9]{16}):" \$1;
+        "~^:([a-f0-9]{16})$" \$1;
+        "~^[^:]+:"             __miss__;
+        "~^:.+"                __miss__;
+        default                current;
     }
     map \$http_accept_encoding \$wls_fpc_accepts_br {
         default 0;

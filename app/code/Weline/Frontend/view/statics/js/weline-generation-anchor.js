@@ -84,6 +84,21 @@
         }
     };
 
+    /** 落盘携带 Cookie：后续无 w_pg 请求（含刷新/回退）按此版本选桶并绕过 CDN。 */
+    const persistPageGenCookie = (token) => {
+        const normalized = String(token || '').trim().toLowerCase();
+        if (!/^[a-f0-9]{16}$/.test(normalized)) {
+            return;
+        }
+        try {
+            const secure = global.location && global.location.protocol === 'https:' ? '; Secure' : '';
+            global.document.cookie = 'weline_page_gen=' + normalized
+                + '; Path=/; Max-Age=31536000; SameSite=Lax' + secure;
+        } catch (_e) {
+            /* ignore */
+        }
+    };
+
     const throttled = () => {
         try {
             const last = Number(global.sessionStorage.getItem(STATE_KEY) || 0) || 0;
@@ -118,12 +133,18 @@
 
         let payload = null;
         try {
+            // 自动检查必须取源站最新世代：POST 本不进 CDN 缓存，再显式 no-store 防边缘/浏览器旧副本。
             const resp = await global.fetch('/api/frontend/scope-bootstrap', {
                 method: 'POST',
                 credentials: 'same-origin',
+                cache: 'no-store',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({}),
             });
+            if (resp.status === 204) {
+                // rollout-off 无签证模式：没有世代回包可学，交给 QueryBin 409 车道纠正。
+                return { aligned: true, reason: 'rollout_off' };
+            }
             payload = await resp.json();
         } catch (_e) {
             return { aligned: false, reason: 'request_failed' };
@@ -141,11 +162,13 @@
         // 一致 → 终态
         if (serverAnchor !== '' && serverAnchor === pageAnchor) {
             writeLastAligned(pageAnchor);
+            persistPageGenCookie(serverToken);
             return { aligned: true, reason: 'match', anchor: pageAnchor };
         }
-        // 页面锚点仍在 3 版窗口内 → 正常服务，不跟进
+        // 页面锚点仍在 3 版窗口内 → 正常服务，不跟进（携带 Cookie 已指向最新，后续页直接最新桶）
         if (pageAnchor !== '' && acceptable.indexOf(pageAnchor) >= 0) {
             writeLastAligned(pageAnchor);
+            persistPageGenCookie(serverToken);
             return { aligned: true, reason: 'in_window', anchor: pageAnchor };
         }
         // 老缓存叶没有新锚点 → 只标记，不导航（避免旧页面反复跳）
@@ -157,6 +180,7 @@
         const urlToken = readUrlToken();
         if (serverToken !== '' && serverToken === urlToken) {
             writeLastAligned(serverAnchor);
+            persistPageGenCookie(serverToken);
             return { aligned: true, reason: 'same_bucket', anchor: serverAnchor };
         }
 
@@ -186,6 +210,7 @@
         if (!/^[a-f0-9]{16}$/.test(normalized)) {
             return false;
         }
+        persistPageGenCookie(normalized);
         try {
             const url = new URL(global.location.href);
             url.searchParams.set('w_pg', normalized);
@@ -195,6 +220,18 @@
             return false;
         }
     };
+
+    // ?w_pg= 落地（Nginx 盘命中、PHP 无机会下发）时由 JS 先把版本带进浏览器。
+    persistPageGenCookie(readUrlToken());
+    // 畸形携带值永远选不中桶：清掉，回到 current 正常服务。
+    try {
+        const match = String(global.document.cookie || '').match(/(?:^|;\s*)weline_page_gen=([^;]*)/);
+        if (match && !/^[a-f0-9]{16}$/.test(String(match[1] || '').trim().toLowerCase())) {
+            global.document.cookie = 'weline_page_gen=; Path=/; Max-Age=0; SameSite=Lax';
+        }
+    } catch (_e) {
+        /* ignore */
+    }
 
     global.WelineGenerationAnchor = {
         readPageAnchor,

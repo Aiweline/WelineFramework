@@ -36,12 +36,37 @@ describe('WelineGenerationAnchor.ensureScopeAnchorAligned', () => {
     window.sessionStorage.clear();
     window.Weline = {};
     document.documentElement.removeAttribute('data-weline-generation');
+    document.cookie = 'weline_page_gen=; Max-Age=0; Path=/';
     mod = loadAnchorModule();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     window.sessionStorage.clear();
+  });
+
+  it('204 无签证模式直接判 rollout_off，不解析空包', async () => {
+    setPageAnchor('24f6bf5121ff~hanfu/v282');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status: 204, ok: true })));
+
+    const result = await mod.ensureScopeAnchorAligned();
+
+    expect(result.aligned).toBe(true);
+    expect(result.reason).toBe('rollout_off');
+  });
+
+  it('锚点一致时落盘携带 Cookie，后续无参页面直接最新桶', async () => {
+    setPageAnchor('24f6bf5121ff~hanfu/v282');
+    stubBootstrap({
+      ok: true,
+      generation_uid: '24f6bf5121ff~hanfu/v282',
+      acceptable_generation_uids: ['24f6bf5121ff~hanfu/v282'],
+      page_generation_token: 'eb7c711cc46c4a8b',
+    });
+
+    await mod.ensureScopeAnchorAligned();
+
+    expect(document.cookie).toContain('weline_page_gen=eb7c711cc46c4a8b');
   });
 
   it('页面带主题段、服务端只回裸部署号时判定不可比、不导航', async () => {

@@ -270,6 +270,12 @@
                 return false;
             }
             url.searchParams.delete('w_pg');
+            try {
+                document.cookie = 'weline_page_gen=' + token + '; Path=/; Max-Age=31536000; SameSite=Lax'
+                    + (window.location.protocol === 'https:' ? '; Secure' : '');
+            } catch (_carryError) {
+                // URL cleanup already succeeded; carry cookie is best-effort.
+            }
             if (window.history && typeof window.history.replaceState === 'function') {
                 window.history.replaceState(window.history.state, '', url.toString());
 

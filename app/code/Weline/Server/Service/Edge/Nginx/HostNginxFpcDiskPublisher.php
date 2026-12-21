@@ -210,10 +210,13 @@ final class HostNginxFpcDiskPublisher
     {
         return <<<'NGINX'
 # http{} 级。WLS 启动写入。只放 map，不要包 server。
-map $arg_w_pg $wls_fpc_page_gen {
-    "~^[a-f0-9]{16}$" $arg_w_pg;
-    "~.+"             __miss__;
-    default           current;
+# Query wins；无 query 时按携带 Cookie 选桶；畸形任一 → __miss__ 到 WLS；皆空 → current。
+map "$arg_w_pg:$cookie_weline_page_gen" $wls_fpc_page_gen {
+    "~^([a-f0-9]{16}):" $1;
+    "~^:([a-f0-9]{16})$" $1;
+    "~^[^:]+"             __miss__;
+    "~^:.+"                __miss__;
+    default                current;
 }
 
 map $args $wls_fpc_query_ok {

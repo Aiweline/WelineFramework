@@ -1531,6 +1531,12 @@
                 return false;
             }
             url.searchParams.set('w_pg', gen);
+            try {
+                document.cookie = 'weline_page_gen=' + gen + '; Path=/; Max-Age=31536000; SameSite=Lax'
+                    + (window.location.protocol === 'https:' ? '; Secure' : '');
+            } catch (_cookieError) {
+                // Carry is best-effort; the w_pg navigation itself still proceeds.
+            }
             window.location.assign(url.toString());
             return true;
         } catch (_navError) {

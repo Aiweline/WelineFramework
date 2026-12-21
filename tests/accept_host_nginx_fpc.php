@@ -67,7 +67,7 @@ try {
     check(($first['reloaded'] ?? false) === true, 'first install did not reload');
 
     $map = (string)\file_get_contents($vhost . '/00-wls-fpc-page-gen.conf');
-    check(\str_contains($map, 'map $arg_w_pg $wls_fpc_page_gen'), 'map missing w_pg selector');
+    check(\str_contains($map, 'map "$arg_w_pg:$cookie_weline_page_gen" $wls_fpc_page_gen'), 'map missing w_pg selector');
     check(\str_contains($map, 'default           current'), 'map missing current fallback');
 
     $location = (string)\file_get_contents($snippet);
@@ -78,7 +78,7 @@ try {
     $includes = HostNginxFpcDiskPublisher::projectIncludePaths($project);
     check(\is_file($includes['http']), 'project http include missing');
     check(\is_file($includes['server']), 'project server include missing');
-    check(\str_contains((string)\file_get_contents($includes['http']), 'map $arg_w_pg'), 'http include body wrong');
+    check(\str_contains((string)\file_get_contents($includes['http']), 'map "$arg_w_pg:$cookie_weline_page_gen"'), 'http include body wrong');
     check(\str_contains((string)\file_get_contents($includes['server']), 'pg/$wls_fpc_page_gen'), 'server include body wrong');
 
     $nginxLog = (string)\file_get_contents($log);

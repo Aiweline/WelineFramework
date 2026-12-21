@@ -1751,6 +1751,20 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         );
     }
 
+    /** 从请求 Cookie 头取页世代携带值（`weline_page_gen`，无则空串）。 */
+    private static function pageGenerationCookieToken(string $cookieHeader): string
+    {
+        $name = \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::PAGE_GEN_COOKIE . '=';
+        foreach (\explode(';', $cookieHeader) as $pair) {
+            $pair = \trim($pair);
+            if (\str_starts_with($pair, $name)) {
+                return \trim(\substr($pair, \strlen($name)));
+            }
+        }
+
+        return '';
+    }
+
     /**
      * @param 'always-online'|'durable' $mode
      */
@@ -1765,8 +1779,15 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if ($method !== 'GET' && $method !== 'HEAD') {
             return null;
         }
-        $requestedGen = \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::requestedPageGeneration($fullUri);
+        $requestedGen = \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::requestedPageGeneration(
+            $fullUri,
+            self::pageGenerationCookieToken($cookieHeader),
+        );
         if ($requestedGen['present'] && $requestedGen['token'] === null) {
+            return null;
+        }
+        if (($requestedGen['source'] ?? 'none') === 'cookie_invalid') {
+            // 畸形携带 Cookie：miss 到源站渲染，由出口刷新为当前 token。
             return null;
         }
         // Bypass must see the wire URI: canonicalization drops non-allowlisted

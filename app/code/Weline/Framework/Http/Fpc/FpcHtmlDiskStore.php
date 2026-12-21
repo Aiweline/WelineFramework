@@ -70,6 +70,12 @@ final class FpcHtmlDiskStore
     public const PAGE_GEN_QUERY = 'w_pg';
 
     /**
+     * 客户端携带 Cookie（JS/Nginx/PHP 三方同名）：点击「更新到最新版本」落盘后，
+     * 后续无 w_pg 的请求按此 Cookie 选页桶，直到服务端刷新为当前 token。
+     */
+    public const PAGE_GEN_COOKIE = 'weline_page_gen';
+
+    /**
      * 粗判是否为错误文档（404 / not_found 布局 / 维护页）。
      * 只看文档头尾片段，避免整页扫描。
      */
@@ -2081,20 +2087,35 @@ final class FpcHtmlDiskStore
      * `w_pg` on this URL. Absent → present=false. Present but not 16 hex → token=null
      * (do not serve another generation).
      *
-     * @return array{present:bool,token:?string}
+     * Query absent 时回退客户端携带 Cookie（{@see PAGE_GEN_COOKIE}）：合法 16hex
+     * 作为待选页桶返回（present=false，仍非显式探针）；畸形 Cookie 返回
+     * source=cookie_invalid 且 token=null，调用方应 miss 到源站渲染并刷新 Cookie。
+     * 显式 query 永远优先，坏 query 不得被 Cookie 掩盖。
+     *
+     * @return array{present:bool,token:?string,source:string}
      */
-    public static function requestedPageGeneration(string $fullUri): array
+    public static function requestedPageGeneration(string $fullUri, ?string $cookieToken = null): array
     {
         $query = (string)(\parse_url($fullUri, \PHP_URL_QUERY) ?: '');
-        if ($query === '' || \preg_match('/(?:^|&)' . self::PAGE_GEN_QUERY . '=([^&]*)/', $query, $matched) !== 1) {
-            return ['present' => false, 'token' => null];
-        }
-        $raw = \strtolower(\rawurldecode((string)$matched[1]));
-        if (!self::isPageGenerationSlotToken($raw)) {
-            return ['present' => true, 'token' => null];
+        if ($query !== '' && \preg_match('/(?:^|&)' . self::PAGE_GEN_QUERY . '=([^&]*)/', $query, $matched) === 1) {
+            $raw = \strtolower(\rawurldecode((string)$matched[1]));
+            if (!self::isPageGenerationSlotToken($raw)) {
+                return ['present' => true, 'token' => null, 'source' => 'query'];
+            }
+
+            return ['present' => true, 'token' => $raw, 'source' => 'query'];
         }
 
-        return ['present' => true, 'token' => $raw];
+        $cookie = \strtolower(\trim((string)$cookieToken));
+        if ($cookie !== '') {
+            if (self::isPageGenerationSlotToken($cookie)) {
+                return ['present' => false, 'token' => $cookie, 'source' => 'cookie'];
+            }
+
+            return ['present' => false, 'token' => null, 'source' => 'cookie_invalid'];
+        }
+
+        return ['present' => false, 'token' => null, 'source' => 'none'];
     }
 
     /**

@@ -491,6 +491,15 @@ final class WorkerPolicyKernel
             return $this->deny($parsed, $clientIp, $trustedProxy, 403, 'shared_ban');
         }
 
+        // 错误 w_pg 三振：显式携带版本不在主题版本窗口内（含畸形）计 1 次，
+        // 第 3 次封 IP 600 秒。穿章/探针/白名单豁免；Cookie 携带不计次。
+        if (!$piercePass && !$probeMode && !$whitelisted) {
+            $pageGenerationDeny = $this->evaluateInvalidPageGeneration($parsed, $clientIp, $trustedProxy);
+            if ($pageGenerationDeny instanceof WorkerPolicyDecision) {
+                return $pageGenerationDeny;
+            }
+        }
+
         // Only requests which a transport adapter handles as a dedicated
         // system response may use the system-policy bypass. Prefix matches,
         // aliases and unsupported methods must continue through maintenance,
@@ -2060,6 +2069,53 @@ final class WorkerPolicyKernel
             }
         }
         return \array_values(\array_unique($normalized));
+    }
+
+    /**
+     * 显式 `w_pg` 版本门禁：不在主题版本支持窗口内视为乱填版本。
+     *
+     * 合法 = 当前页桶 token、注册表窗口内 servable 主题版本推导 token、或该 Host
+     * 已建桶目录；其余（含畸形）经共享限流计数，前 2 次放行（版本纠正服务），
+     * 第 3 次封禁 600 秒并当场拒绝。回环/边缘 IP 的封禁由 GlobalRateLimiter 跳过。
+     *
+     * @param array<string, mixed> $parsed
+     */
+    private function evaluateInvalidPageGeneration(array $parsed, string $clientIp, bool $trustedProxy): ?WorkerPolicyDecision
+    {
+        $method = \strtoupper(\trim((string)($parsed['method'] ?? '')));
+        if ($method !== 'GET' && $method !== 'HEAD') {
+            return null;
+        }
+        $path = (string)($parsed['path'] ?? '/');
+        if ($path === '' || $this->isPublicStaticAssetPath($path) || \str_starts_with($path, '/api/')) {
+            return null;
+        }
+        $query = (string)($parsed['query'] ?? '');
+        if ($query === '' || !\str_contains($query, 'w_pg=')) {
+            return null;
+        }
+
+        $requested = \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::requestedPageGeneration('/?' . $query);
+        if (($requested['present'] ?? false) !== true) {
+            return null;
+        }
+
+        $token = $requested['token'] ?? null;
+        // 合法 = 当前页桶，或主题版本支持窗口内（注册表按 generation_uid 实时推导）。
+        if (\is_string($token) && $token !== ''
+            && ($token === \Weline\Framework\Http\Fpc\FpcHtmlDiskStore::pageGenerationToken()
+                || \Weline\Framework\Deploy\GenerationRegistry::isSupportedPageToken($token))
+        ) {
+            return null;
+        }
+
+        if (!$this->rateLimiter->allow('invalid_page_generation', $clientIp, 2, 600)) {
+            $this->rateLimiter->ban($clientIp, 600);
+
+            return $this->deny($parsed, $clientIp, $trustedProxy, 403, 'invalid_page_generation');
+        }
+
+        return null;
     }
 
     /** @param array<string, mixed> $parsed */

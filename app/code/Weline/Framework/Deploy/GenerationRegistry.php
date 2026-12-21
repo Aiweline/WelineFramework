@@ -145,6 +145,49 @@ final class GenerationRegistry
         return \array_values(\array_filter($list, static fn($item): bool => \is_array($item)));
     }
 
+    /**
+     * 窗口内合法页桶 token（当前 + supported 中 servable 的最近代次）。
+     *
+     * token 一律由 generation_uid 实时 hash 推导，绝不采信 publish_state 的
+     * page_token 快照字段（实测漂移：stored=上一代 hash，前端会被导航回旧桶）。
+     *
+     * @return list<string> 16hex，当前代居首、去重
+     */
+    public static function supportedPageTokens(string $chainKey = ''): array
+    {
+        $tokens = [];
+        $current = self::pageToken($chainKey);
+        if (\preg_match('/^[a-f0-9]{16}$/D', $current) === 1) {
+            $tokens[] = $current;
+        }
+        foreach (self::supported($chainKey) as $item) {
+            if (($item['servable'] ?? true) === false) {
+                continue;
+            }
+            $uid = \trim((string)($item['generation_uid'] ?? ''));
+            if ($uid === '') {
+                continue;
+            }
+            $token = \substr(\hash('sha256', $uid), 0, 16);
+            if (!\in_array($token, $tokens, true)) {
+                $tokens[] = $token;
+            }
+        }
+
+        return $tokens;
+    }
+
+    /** token 是否属于该链支持窗口内的主题版本（版本外/畸形一律 false）。 */
+    public static function isSupportedPageToken(string $token, string $chainKey = ''): bool
+    {
+        $token = \strtolower(\trim($token));
+        if (\preg_match('/^[a-f0-9]{16}$/D', $token) !== 1) {
+            return false;
+        }
+
+        return \in_array($token, self::supportedPageTokens($chainKey), true);
+    }
+
     /** 签章校验：命中该链窗口且 servable 才放行。 */
     public static function isSupported(string $chainKey, string $uid): bool
     {

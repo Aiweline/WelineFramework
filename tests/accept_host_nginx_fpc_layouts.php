@@ -90,7 +90,7 @@ NGINX;
         check(($result['ok'] ?? false) === true, $name . ': install failed ' . ($result['message'] ?? ''));
         $mapFile = $target->mapDirectory . '/00-wls-fpc-page-gen.conf';
         check(\is_file($mapFile), $name . ': map not written');
-        check(\str_contains((string)\file_get_contents($mapFile), 'map $arg_w_pg $wls_fpc_page_gen'), $name . ': wrong map');
+        check(\str_contains((string)\file_get_contents($mapFile), 'map "$arg_w_pg:$cookie_weline_page_gen" $wls_fpc_page_gen'), $name . ': wrong map');
         check(
             \str_contains((string)\file_get_contents($target->locationFile), 'pg/$wls_fpc_page_gen'),
             $name . ': location not rewritten',
