@@ -143,6 +143,45 @@ final class Submission extends BackendController
         return $this->jsonResponse($result, !empty($result['success']) ? 200 : (int)($result['code'] ?? 422));
     }
 
+    /**
+     * Toggle the "contacted" state of one submission (list quick action).
+     * Stored in payload_json so no schema change is needed.
+     */
+    #[Acl('Weline_Inquiry::submissions', '询盘提交记录', 'list', '标记询盘联系状态', 'Weline_Inquiry::root')]
+    public function postMarkContacted(): string
+    {
+        $payload = $this->request->getBodyParams();
+        if (!is_array($payload) || $payload === []) {
+            $payload = $this->request->getParams();
+        }
+        if (!is_array($payload)) {
+            $payload = [];
+        }
+        $submissionId = (int)($payload['submission_id'] ?? 0);
+        $status = strtolower(trim((string)($payload['status'] ?? 'contacted')));
+        if (!in_array($status, ['contacted', 'new'], true)) {
+            $status = 'contacted';
+        }
+        $userId = $this->menuSignalActorId();
+        $submission = $this->loadScopedSubmission($submissionId, $userId);
+        if ($submission === null) {
+            return $this->jsonResponse(['success' => false, 'message' => (string)__('询盘不存在或不属于当前站点')], 404);
+        }
+        $data = json_decode((string)$submission->getData(SubmissionModel::schema_fields_PAYLOAD_JSON), true);
+        if (!is_array($data)) {
+            $data = [];
+        }
+        $data['inquiry_status'] = $status;
+        $data['_inquiry_state'] = $status;
+        $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!is_string($encoded)) {
+            return $this->jsonResponse(['success' => false, 'message' => (string)__('状态保存失败')], 422);
+        }
+        $submission->setData(SubmissionModel::schema_fields_PAYLOAD_JSON, $encoded)->save();
+
+        return $this->jsonResponse(['success' => true, 'status' => $status]);
+    }
+
     #[Acl('Weline_Inquiry::submissions', '询盘提交记录', 'list', '查看询盘沟通线程', 'Weline_Inquiry::root')]
     public function getThread(): string
     {

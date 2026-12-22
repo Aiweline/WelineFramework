@@ -137,10 +137,12 @@ $buildEntries = static function (array $row, array $payload) use ($decodeMap, $n
 
 $replyUrl = '';
 $threadUrl = '';
+$markContactedUrl = '';
 try {
     $url = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Framework\Http\Url::class);
     $replyUrl = (string)$url->getBackendUrl('inquiry/backend/submission/reply');
     $threadUrl = (string)$url->getBackendUrl('inquiry/backend/submission/getThread');
+    $markContactedUrl = (string)$url->getBackendUrl('inquiry/backend/submission/markContacted');
 } catch (\Throwable $e) {
     w_log_warning('Inquiry reply URL resolve failed: ' . $e->getMessage(), [], 'inquiry');
 }
@@ -162,6 +164,87 @@ try {
     }
     .w-table tbody tr.inquiry-submission-row.is-focused > td .w-text[data-tone="muted"] {
         color: var(--weline-theme-text-muted);
+    }
+    .inquiry-submission__expand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+    .inquiry-submission__chev {
+        inline-size: 0.45rem;
+        block-size: 0.45rem;
+        border-inline-end: 2px solid currentColor;
+        border-block-end: 2px solid currentColor;
+        transform: rotate(45deg);
+        transition: transform 0.15s ease;
+    }
+    .inquiry-submission__expand[aria-expanded="true"] .inquiry-submission__chev {
+        transform: rotate(-135deg);
+    }
+    .inquiry-submission__meta-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.45rem;
+        margin-block-start: 0.35rem;
+    }
+    .inquiry-submission__email {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .inquiry-copy {
+        padding: 0.05rem 0.3rem;
+        border: 1px solid var(--weline-theme-border, #4b5563);
+        background: transparent;
+        color: inherit;
+        font-size: 0.75rem;
+        line-height: 1.2;
+        cursor: pointer;
+    }
+    .inquiry-copy:hover,
+    .inquiry-copy:focus-visible {
+        border-color: var(--weline-theme-primary);
+        color: var(--weline-theme-primary);
+    }
+    .inquiry-copy[data-copied="1"] {
+        border-color: var(--weline-theme-primary);
+        background: var(--weline-theme-primary);
+        color: #ffffff;
+    }
+    .inquiry-status-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.08rem 0.42rem;
+        border: 1px solid var(--weline-theme-border, #4b5563);
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+    .inquiry-status-chip.is-contacted {
+        border-color: var(--weline-theme-primary);
+        background: var(--weline-theme-primary);
+        color: #ffffff;
+    }
+    .inquiry-contacted-toggle.is-contacted {
+        border-color: var(--weline-theme-primary);
+        color: var(--weline-theme-primary);
+    }
+    .inquiry-submission__reply {
+        justify-content: flex-end;
+    }
+    @media (max-width: 900px) {
+        .inquiry-submission__reply {
+            justify-content: flex-start;
+        }
     }
 </style>
 <w:mail-composer area="backend"/>
@@ -217,6 +300,57 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
     });
+    document.querySelectorAll('[data-copy-email]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var email = button.getAttribute('data-copy-email') || '';
+            if (!email) { return; }
+            var done = function () {
+                button.setAttribute('data-copied', '1');
+                button.setAttribute('title', <?= json_encode((string)__('已复制'), JSON_UNESCAPED_UNICODE) ?>);
+                window.setTimeout(function () { button.removeAttribute('data-copied'); }, 1600);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(email).then(done).catch(function () {});
+                return;
+            }
+            var area = document.createElement('textarea');
+            area.value = email;
+            document.body.appendChild(area);
+            area.select();
+            try { document.execCommand('copy'); done(); } catch (e) {}
+            document.body.removeChild(area);
+        });
+    });
+    document.querySelectorAll('[data-inquiry-mark-contacted]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var id = button.getAttribute('data-submission-id') || '';
+            var next = button.getAttribute('data-status') === 'contacted' ? 'new' : 'contacted';
+            var url = <?= json_encode($markContactedUrl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+            if (!id || !url) { return; }
+            button.disabled = true;
+            fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+                body: 'submission_id=' + encodeURIComponent(id) + '&status=' + encodeURIComponent(next)
+            }).then(function (response) { return response.json(); }).then(function (result) {
+                if (!result || !result.success) { return; }
+                var status = result.status === 'contacted' ? 'contacted' : 'new';
+                button.setAttribute('data-status', status);
+                button.classList.toggle('is-contacted', status === 'contacted');
+                button.textContent = status === 'contacted'
+                    ? <?= json_encode((string)__('取消已联系'), JSON_UNESCAPED_UNICODE) ?>
+                    : <?= json_encode((string)__('标记已联系'), JSON_UNESCAPED_UNICODE) ?>;
+                var chip = document.querySelector('[data-status-chip-for="' + id + '"]');
+                if (chip) {
+                    chip.textContent = status === 'contacted'
+                        ? <?= json_encode((string)__('已联系'), JSON_UNESCAPED_UNICODE) ?>
+                        : <?= json_encode((string)__('新询盘'), JSON_UNESCAPED_UNICODE) ?>;
+                    chip.classList.toggle('is-contacted', status === 'contacted');
+                }
+            }).catch(function () {}).then(function () { button.disabled = false; });
+        });
+    });
 });
 </script>
 <div class="w-grid" data-testid="inquiry-submissions">
@@ -251,14 +385,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 <table class="w-table">
                     <thead>
                     <tr>
-                        <th>#</th>
-                        <th><?= __('站点') ?></th>
-                        <th><?= __('表单') ?></th>
-                        <th><?= __('语言') ?></th>
-                        <th><?= __('内容摘要') ?></th>
-                        <th><?= __('提交时间') ?></th>
-                        <th><?= __('回复') ?></th>
-                        <th><?= __('详情') ?></th>
+                        <th><?= __('询盘') ?></th>
+                        <th><?= __('联系方式') ?></th>
+                        <th style="text-align:end;"><?= __('操作') ?></th>
                     </tr>
                     </thead>
                     <tbody>
@@ -295,31 +424,24 @@ document.addEventListener('DOMContentLoaded', function () {
                         $detailOpen = $isFocus;
                         $toggleOpen = (string)__('查看详情');
                         $toggleClose = (string)__('收起详情');
+                        $statusValue = strtolower(trim((string)($payload['inquiry_status'] ?? $payload['_inquiry_state'] ?? '')));
+                        $isContacted = $statusValue === 'contacted';
+                        $statusLabel = $isContacted ? (string)__('已联系') : (string)__('新询盘');
+                        $contactedLabel = $isContacted ? (string)__('取消已联系') : (string)__('标记已联系');
                         ?>
                         <tr id="inquiry-submission-<?= $sid ?>" data-submission-id="<?= $sid ?>"<?= $isFocus ? ' class="inquiry-submission-row is-focused"' : '' ?>>
-                            <td><code>#<?= $sid ?></code></td>
                             <td>
-                                <?php if ($rowWebsiteId > 0): ?>
-                                    <span class="w-badge" data-tone="muted"><?= $esc($siteLabel) ?></span>
-                                <?php else: ?>
-                                    <span class="w-badge" data-tone="warning"><?= $esc($siteLabel) ?></span>
-                                <?php endif; ?>
+                                <button type="button" class="inquiry-submission__expand"
+                                        data-inquiry-detail-toggle data-target="<?= $esc($detailId) ?>"
+                                        data-label-open="<?= $esc($toggleOpen) ?>" data-label-close="<?= $esc($toggleClose) ?>"
+                                        aria-expanded="<?= $detailOpen ? 'true' : 'false' ?>"
+                                        aria-controls="<?= $esc($detailId) ?>"
+                                        aria-label="<?= $esc($toggleOpen) ?>">
+                                    <span class="inquiry-submission__chev" aria-hidden="true"></span>
+                                    <code>#<?= $sid ?></code>
+                                </button>
                             </td>
-                            <td>
-                                <div class="inquiry-submission__form">
-                                    <span class="inquiry-submission__form-name"><?= $esc($formName !== '' ? $formName : ('#' . $formId)) ?></span>
-                                    <?php if ($formCode !== ''): ?>
-                                        <code class="w-text" data-tone="muted" data-size="sm"><?= $esc($formCode) ?></code>
-                                    <?php endif; ?>
-                                </div>
-                            </td>
-                            <td>
-                                <?php if ($locale !== ''): ?>
-                                    <span class="w-badge" data-tone="muted"><?= $esc($locale) ?></span>
-                                <?php else: ?>
-                                    <span class="w-text" data-tone="muted">—</span>
-                                <?php endif; ?>
-                            </td>
+
                             <td>
                                 <div class="inquiry-submission__contact">
                                     <?php if ($contactName !== ''): ?>
@@ -327,7 +449,13 @@ document.addEventListener('DOMContentLoaded', function () {
                                     <?php endif; ?>
                                     <?php if ($email !== '' || $phone !== ''): ?>
                                         <span class="inquiry-submission__sub">
-                                            <?= $esc($email) ?><?= $email !== '' && $phone !== '' ? ' · ' : '' ?><?= $esc($phone) ?>
+                                            <?php if ($email !== ''): ?>
+                                                <span class="inquiry-submission__email"><?= $esc($email) ?>
+                                                    <button type="button" class="inquiry-copy" data-copy-email="<?= $esc($email) ?>" title="<?= $esc((string)__('复制邮箱')) ?>" aria-label="<?= $esc((string)__('复制邮箱')) ?>">&#x2398;</button>
+                                                </span>
+                                            <?php endif; ?>
+                                            <?php if ($email !== '' && $phone !== ''): ?> · <?php endif; ?>
+                                            <?= $phone !== '' ? $esc($phone) : '' ?>
                                         </span>
                                     <?php endif; ?>
                                     <?php if ($contactName === '' && $email === '' && $phone === '' && $summaryFallback !== ''): ?>
@@ -337,9 +465,11 @@ document.addEventListener('DOMContentLoaded', function () {
                                         <span class="w-text" data-tone="muted">—</span>
                                     <?php endif; ?>
                                 </div>
-                            </td>
-                            <td>
-                                <span class="w-text" data-size="sm"><?= $esc($createdAt) ?></span>
+                                <div class="inquiry-submission__meta-line">
+                                    <span class="w-text" data-size="sm" data-tone="muted"><?= $esc($createdAt) ?></span>
+                                    <span class="w-badge" data-tone="muted"><?= $esc($siteLabel) ?></span>
+                                    <span class="inquiry-status-chip<?= $isContacted ? ' is-contacted' : '' ?>" data-status-chip-for="<?= $sid ?>"><?= $esc($statusLabel) ?></span>
+                                </div>
                             </td>
                             <td>
                                 <div class="w-cluster inquiry-submission__reply" data-gap="xs" data-align="center">
@@ -359,20 +489,17 @@ document.addEventListener('DOMContentLoaded', function () {
                                     <?php elseif ($mailMode !== 'own' && $mailMode !== 'pick' && $mailMailto === ''): ?>
                                         <span class="w-text" data-size="sm" data-tone="muted">—</span>
                                     <?php endif; ?>
+                                    <button type="button" class="w-button inquiry-contacted-toggle<?= $isContacted ? ' is-contacted' : '' ?>" data-size="sm" data-variant="outline"
+                                            data-inquiry-mark-contacted data-submission-id="<?= $sid ?>"
+                                            data-status="<?= $isContacted ? 'contacted' : 'new' ?>">
+                                        <?= $esc($contactedLabel) ?>
+                                    </button>
                                 </div>
                             </td>
-                            <td>
-                                <button type="button" class="w-button" data-size="sm" data-variant="outline"
-                                        data-inquiry-detail-toggle data-target="<?= $esc($detailId) ?>"
-                                        data-label-open="<?= $esc($toggleOpen) ?>" data-label-close="<?= $esc($toggleClose) ?>"
-                                        aria-expanded="<?= $detailOpen ? 'true' : 'false' ?>"
-                                        aria-controls="<?= $esc($detailId) ?>">
-                                    <span data-iq-toggle-label><?= $esc($detailOpen ? $toggleClose : $toggleOpen) ?></span>
-                                </button>
-                            </td>
+
                         </tr>
                         <tr class="inquiry-submission__detail-row" id="<?= $esc($detailId) ?>" data-detail-for="<?= $sid ?>"<?= $detailOpen ? '' : ' hidden' ?>>
-                            <td colspan="8">
+                            <td colspan="3">
                                 <div class="inquiry-detail">
                                     <div class="inquiry-detail__meta">
                                         <span class="w-badge" data-tone="muted"><?= $esc($siteLabel) ?></span>
@@ -438,7 +565,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     <?php endforeach; ?>
                     <?php if (empty($submissions)): ?>
                         <tr>
-                            <td colspan="8">
+                            <td colspan="6">
                                 <div class="w-empty">
                                     <w:icon name="inbox" size="lg"></w:icon>
                                     <div class="w-stack" style="--w-gap:var(--weline-space-1);">
