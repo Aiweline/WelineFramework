@@ -161,8 +161,8 @@ class RobotsTxtRenderer
             // SERVER_PORT as well; both are the same socket in this runtime.
             $internalPorts = array_filter([
                 (string)(getenv('WLS_PORT') ?: ''),
-                (string)($_SERVER['WLS_PORT'] ?? ''),
-                (string)(w_env('server.server_port', '') ?: ($_SERVER['SERVER_PORT'] ?? '')),
+                (string)\Weline\Framework\Env\WelineEnv::server('WLS_PORT', ''),
+                (string)(w_env('server.server_port', '') ?: \Weline\Framework\Env\WelineEnv::server('SERVER_PORT', '')),
             ]);
             if (in_array($urlPort, $internalPorts, true)) {
                 $scheme = (string)($parts['scheme'] ?? 'https');
@@ -185,7 +185,7 @@ class RobotsTxtRenderer
             if ($directory instanceof \Weline\Seo\Service\SeoWebsiteDirectory) {
                 $host = strtolower((string)(parse_url((string)($website['url'] ?? ''), PHP_URL_HOST) ?: ''));
                 if ($host === '') {
-                    $host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+                    $host = strtolower(trim((string)\Weline\Framework\Env\WelineEnv::server('HTTP_HOST', '')));
                     $host = (string)(preg_replace('/:\d+$/', '', $host) ?: $host);
                 }
                 if ($host !== '') {

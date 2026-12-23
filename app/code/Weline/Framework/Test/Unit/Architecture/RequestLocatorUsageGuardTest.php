@@ -58,6 +58,8 @@ final class RequestLocatorUsageGuardTest extends TestCase
         'app/code/Weline/Framework/Http/WlsRequest.php',
         // FPC 协调器：缓存键/发布路径不得依赖容器构造顺序（ProcessShared 单例）。
         'app/code/Weline/Framework/Router/FullPageCacheCoordinator.php',
+        // 路径认领静态门：请求极早期（容器就绪前）按观察者声明与重写表认领，fail-open 回退空集。
+        'app/code/Weline/Framework/Router/StorefrontPathClaimRegistry.php',
         // 开发工具页面：非核心请求路径。
         'app/code/Weline/Framework/Controller/Backend/Test.php',
 

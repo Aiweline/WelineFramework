@@ -150,7 +150,8 @@
     }
 
     function panelUrl() {
-        return '/' + resolveApiBase() + '/panel' + (requestId ? '?id=' + encodeURIComponent(requestId) : '');
+        // 走 apiUrl 统一出口：穿章等授权参数才会随请求带上，手拼 URL 会绕过它。
+        return apiUrl('panel', requestId ? { id: requestId } : {});
     }
 
     function resolvedSessionUrl() {
@@ -160,7 +161,35 @@
         return '/' + resolveApiBase() + '/panel/session';
     }
 
+    /**
+     * 页面上的安装级穿章（query 优先，Cookie 兜底）：生产面板以穿章替代 token，
+     * 面板 REST API 也必须携带同一章，否则 fetch 本身仍被 token 门禁 403。
+     */
+    function pagePierce() {
+        try {
+            var url = new URL(window.location.href);
+            var fromQuery = String(url.searchParams.get('w_fpc_pierce') || '').trim();
+            if (fromQuery) {
+                return fromQuery;
+            }
+        } catch (eQuery) {
+        }
+        try {
+            var match = String(document.cookie || '').match(/(?:^|;\s*)w_weline_fpc_pierce(?:_w\d+)?=([^;]*)/);
+            if (match) {
+                return decodeURIComponent(String(match[1] || '').trim());
+            }
+        } catch (eCookie) {
+        }
+        return '';
+    }
+
     function apiUrl(path, params) {
+        params = params || {};
+        var pierce = pagePierce();
+        if (pierce && !Object.prototype.hasOwnProperty.call(params, 'w_fpc_pierce')) {
+            params = Object.assign({}, params, { w_fpc_pierce: pierce });
+        }
         var value = String(path || '').trim();
         if (/^https?:\/\//i.test(value)) {
             return appendQuery(value, params || {});
@@ -188,7 +217,9 @@
 
     function apiFetch(path, options) {
         options = options || {};
-        return requestAuthorization().then(function (allowed) {
+        return ensurePierceSession().then(function () {
+            return requestAuthorization();
+        }).then(function (allowed) {
             if (!allowed) {
                 throw new Error('Weline Panel token required.');
             }
@@ -368,6 +399,39 @@
         });
     }
 
+    var pierceSessionPromise = null;
+
+    /**
+     * 穿章模式（tokenRequired=0 且页面带章）：先换一次面板会话 Cookie。
+     * 面板 API 的部分授权点在 QueryBin/后台 ACL 里拿不到请求 query，只认会话
+     * Cookie/Bearer，所以不能只靠每个 URL 带章。
+     */
+    function ensurePierceSession() {
+        if (tokenRequired || !pagePierce()) {
+            return Promise.resolve(true);
+        }
+        if (pierceSessionPromise) {
+            return pierceSessionPromise;
+        }
+        pierceSessionPromise = fetch(apiUrl('panel/session'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Weline-Panel': '1',
+                'Content-Type': 'application/json'
+            },
+            body: '{}'
+        }).then(function (resp) {
+            return resp.ok === true;
+        }).catch(function () {
+            return false;
+        });
+        return pierceSessionPromise;
+    }
+
     function requestAuthorization() {
         if (!tokenRequired || authorized) {
             return Promise.resolve(true);
@@ -427,13 +491,17 @@
         if (loadingPromise) {
             return loadingPromise;
         }
-        loadingPromise = (window.Weline.developerWorkspaceRequest||function(u,o){return window.Weline.adminRequest('developer_workspace',u,o);})( panelUrl(), {
-            credentials: 'same-origin',
-            headers: {
-                'Accept': 'text/html',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-Weline-Panel': '1'
-            }
+        // 穿章模式先换会话 Cookie：壳请求本身走 developerWorkspaceRequest，
+        // 不经过 apiFetch，漏掉这一步会 HTTP 403。
+        loadingPromise = ensurePierceSession().then(function () {
+            return (window.Weline.developerWorkspaceRequest||function(u,o){return window.Weline.adminRequest('developer_workspace',u,o);})( panelUrl(), {
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'text/html',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-Weline-Panel': '1'
+                }
+            });
         }).then(function (response) {
             if (!response.ok) {
                 throw new Error('HTTP ' + response.status);

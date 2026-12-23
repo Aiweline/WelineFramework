@@ -145,6 +145,29 @@
                 reject(new Error(t('uploadSecurityTokenMissing')));
                 return;
             }
+            // Connector 读命令参数只认 query（实测 multipart 体里的 cmd 被忽略，
+            // 导致 storages 返回文件列表 → 「未配置可用的存储源」）。参数同时进 query
+            // 与 body：query 供命令分发，body 保留 form_key 与上传字段兼容。
+            var query = new URLSearchParams();
+            Object.keys(params || {}).forEach(function(key) {
+                var value = params[key];
+                if (value === undefined || value === null) {
+                    return;
+                }
+                if (Array.isArray(value)) {
+                    value.forEach(function(item, index) {
+                        if (item === undefined || item === null) {
+                            return;
+                        }
+                        query.append(key + '[' + index + ']', typeof item === 'object' ? JSON.stringify(item) : String(item));
+                    });
+                    return;
+                }
+                query.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+            });
+            if (query.toString() !== '') {
+                endpoint.search = query.toString();
+            }
             var body = new FormData();
             body.append('form_key', String(CONFIG.connectorFormKey));
             Object.keys(params || {}).forEach(function(key) {

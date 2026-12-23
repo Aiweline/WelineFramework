@@ -602,11 +602,30 @@ class PixelEventVendorManager
         if ($code === PixelEventVendor::CODE_SYSTEM || $code === 'weline') {
             return "// Weline system pixel sandbox (storefront event page)\nwindow.addEventListener('message', function (e) {\n  if (!e.data || e.data.channel !== 'weline-pixel-sandbox/v1') return;\n  // customize first-party handling; Pixel still persists server-side\n});\n";
         }
-        if ($code === 'ga4') {
-            return "// GA4 sandbox bridge (dry_run in DEV)\nwindow.addEventListener('message', function (e) {\n  if (!e.data || e.data.channel !== 'weline-pixel-sandbox/v1') return;\n  // map envelope.ga4_event then gtag in live; log in dry_run\n});\n";
-        }
-        if ($code === 'gtm') {
-            return "// GTM sandbox bridge\nwindow.dataLayer = window.dataLayer || [];\nwindow.addEventListener('message', function (e) {\n  if (!e.data || e.data.channel !== 'weline-pixel-sandbox/v1') return;\n  // push mapped event into isolated dataLayer\n});\n";
+        if ($code === 'ga4' || $code === 'gtm') {
+            // 沙盒=隔离试发（规范：sandbox ≠ Google 正反馈）：只按 event_map 映射信封，
+            // 再把结果回传父页监视器做有界记录；绝不在此帧内加载/调用第三方 SDK。
+            return "// Weline {$code} sandbox bridge (trial lane: map + report only, never calls the third party)\n"
+                . "window.addEventListener('message', function (e) {\n"
+                . "  if (!e.data || e.data.channel !== 'weline-pixel-sandbox/v1') return;\n"
+                . "  var env = e.data.envelope || {};\n"
+                . "  var params = env.params && typeof env.params === 'object' ? env.params : {};\n"
+                . "  var mapped = String(env.third_party_event || env.ga4_event || params.ga4_event || '');\n"
+                . "  if (!mapped) return;\n"
+                . "  var safe = {};\n"
+                . "  ['page_location','page_title','link_url','link_text','value','currency','transaction_id','items'].forEach(function (k) {\n"
+                . "    if (params[k] !== undefined) safe[k] = params[k];\n"
+                . "  });\n"
+                . "  window.parent.postMessage({\n"
+                . "    channel: 'weline-pixel-sandbox-report/v1',\n"
+                . "    vendor: '{$code}',\n"
+                . "    mapped: mapped,\n"
+                . "    event: String(env.name || ''),\n"
+                . "    event_id: String(env.id || ''),\n"
+                . "    params: safe,\n"
+                . "    at: Date.now()\n"
+                . "  }, '*');\n"
+                . "});\n";
         }
 
         return "// custom vendor sandbox handler\nwindow.addEventListener('message', function (e) {\n  if (!e.data || e.data.channel !== 'weline-pixel-sandbox/v1') return;\n});\n";

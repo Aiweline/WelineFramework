@@ -226,13 +226,7 @@ final class MailEngineAccountSyncService
         $emit('reader', (string)__('检查读取凭据'), $current, $total);
         if (!$engine->hasReaderCredential()) {
             try {
-                $readerSynced = $this->syncReaderFromContact(
-                    $mgmt,
-                    $secrets,
-                    $engine,
-                    $onPasswordOnce,
-                    $domainNameFilter
-                );
+                $readerSynced = $this->syncReaderFromManagement($mgmt, $engine);
             } catch (\Throwable $e) {
                 if ($realEngineScope > 0) {
                     return $this->fail(
@@ -248,7 +242,7 @@ final class MailEngineAccountSyncService
             if (!$readerSynced) {
                 if ($realEngineScope > 0) {
                     return $this->fail(
-                        (string)__('缺少读取凭据，且库中无可用的 contact@ 密封密码'),
+                        (string)__('缺少读取凭据，且管理凭据不可读'),
                         $provisioned,
                         $skipped,
                         $regenerated,
@@ -260,18 +254,10 @@ final class MailEngineAccountSyncService
             }
         } else {
             $readerSynced = true;
-            // 已有凭据时仍按活端口重写 base_url（避免历史默认 18080 在 8080 上读邮失败）。
-            try {
-                $this->syncReaderFromContact(
-                    $mgmt,
-                    $secrets,
-                    $engine,
-                    null,
-                    $domainNameFilter
-                );
-            } catch (\Throwable) {
-                // 保留已有读取凭据；端口校正失败不阻断本轮同步成功。
-            }
+            // 始终按管理凭据覆盖重写：幂等自愈历史错误身份——
+            // JMAP 冒充读信要求 Admin 角色主体（admin 可冒充任意邮箱），
+            // 旧实现从 contact@ 邮箱派生的普通用户身份跨账号冒充被 stalwart 403 拒（实证定罪）。
+            $this->syncReaderFromManagement($mgmt, $engine);
         }
 
         return [
@@ -354,99 +340,36 @@ final class MailEngineAccountSyncService
     }
 
     /**
-     * @param callable(string $email, string $passwordOnce): void|null $onPasswordOnce
+     * 读取凭据从管理主体派生（自愈覆盖写）。
+     *
+     * JMAP 冒充读信语义 mailbox%readerUsername：stalwart 要求冒充者主体带 Admin 角色，
+     * 普通邮箱用户冒充跨账号会被 403 拒收（social@ 读信 403 实证定罪）。
+     * 管理凭据的 username/password 恰是 Admin 角色主体的登录对（stalwart recovery/管理 API 同凭据），
+     * 派生给 reader 后冒充任意邮箱恒放通；覆盖重写让历史错误身份每次同步自动纠正。
      */
-    private function syncReaderFromContact(
+    private function syncReaderFromManagement(
         StalwartManagementAdapter $mgmt,
-        MailOutboundRelaySecretService $secrets,
-        StalwartEngineAdapter $engine,
-        ?callable $onPasswordOnce,
-        ?string $domainNameFilter = null
+        StalwartEngineAdapter $engine
     ): bool {
-        /** @var MailAccount $model */
-        $model = ObjectManager::getInstance(MailAccount::class);
-        $query = $model->clear()
-            ->where(MailAccount::schema_fields_STATUS, 'active')
-            ->where(MailAccount::schema_fields_EMAIL, 'contact@%', 'LIKE');
-        if ($domainNameFilter !== null && $domainNameFilter !== '') {
-            $query->where(MailAccount::schema_fields_EMAIL, 'contact@' . $domainNameFilter);
+        try {
+            $credential = $mgmt->readManagementCredential();
+        } catch (\Throwable) {
+            return false;
         }
-        $rows = $query->select()->fetchArray();
-        if (!is_array($rows) || $rows === []) {
+        $username = trim((string)($credential['username'] ?? ''));
+        $password = (string)($credential['password'] ?? '');
+        $baseUrl = trim((string)($credential['base_url'] ?? ''));
+        if ($username === '' || strlen($password) < 16) {
+            return false;
+        }
+        try {
+            // base_url 缺省走引擎 detectJmapBaseUrl 探测活端口
+            $engine->upsertReaderCredential($username, $password, $baseUrl);
+        } catch (\Throwable) {
             return false;
         }
 
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $email = strtolower(trim((string)($row[MailAccount::schema_fields_EMAIL] ?? $row['email'] ?? '')));
-            if ($email === '' || !str_starts_with($email, 'contact@')) {
-                continue;
-            }
-            if ($domainNameFilter !== null && $domainNameFilter !== ''
-                && !str_ends_with($email, '@' . $domainNameFilter)
-            ) {
-                continue;
-            }
-            $accountId = (int)($row[MailAccount::schema_fields_ID] ?? $row['account_id'] ?? 0);
-            $sealed = trim((string)($row[MailAccount::schema_fields_PASSWORD_SEALED] ?? $row['password_sealed'] ?? ''));
-            $quotaMb = max(128, (int)($row[MailAccount::schema_fields_QUOTA_MB] ?? $row['quota_mb'] ?? 1024));
-            $password = '';
-            $regenerated = false;
-            if ($sealed !== '') {
-                try {
-                    $password = $secrets->open($sealed);
-                    $resealed = $secrets->consumePendingReseal();
-                    if ($resealed !== null && $accountId > 0) {
-                        /** @var MailAccount $account */
-                        $account = ObjectManager::getInstance(MailAccount::class)->clear()->load($accountId);
-                        if ($account->getId()) {
-                            $account->setData(MailAccount::schema_fields_PASSWORD_SEALED, $resealed)
-                                ->setData(MailAccount::schema_fields_UPDATED_AT, date('Y-m-d H:i:s'))
-                                ->save();
-                        }
-                    }
-                } catch (\Throwable) {
-                    $password = '';
-                }
-            }
-            if ($password === '' || strlen($password) < 16) {
-                $password = $this->generatePassword();
-                $regenerated = true;
-                if ($accountId > 0) {
-                    /** @var MailAccount $account */
-                    $account = ObjectManager::getInstance(MailAccount::class)->clear()->load($accountId);
-                    if ($account->getId()) {
-                        $account->setData(MailAccount::schema_fields_PASSWORD_SEALED, $secrets->seal($password))
-                            ->setData(MailAccount::schema_fields_UPDATED_AT, date('Y-m-d H:i:s'))
-                            ->save();
-                    }
-                }
-                if ($onPasswordOnce !== null) {
-                    $onPasswordOnce($email, $password);
-                }
-            }
-            try {
-                $domain = substr($email, strpos($email, '@') + 1);
-                if ($this->shouldSkipEngineDomain($domain)) {
-                    continue;
-                }
-                $mgmt->ensureDomain($domain);
-                $mgmt->provisionOrResetAccount($email, $password, $quotaMb);
-                $engine->upsertReaderCredential($email, $password);
-            } catch (\Throwable) {
-                if ($regenerated) {
-                    continue;
-                }
-
-                return false;
-            }
-
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     /**

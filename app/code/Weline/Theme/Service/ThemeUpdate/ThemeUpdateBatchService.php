@@ -26,8 +26,8 @@ final class ThemeUpdateBatchService
     public const CONFIG_EPOCH = 'theme_update_epoch';
     /** 指针文件（Worker ≤10s 生效，不依赖进程内 Env 缓存重载）。 */
     public const POINTER_FILE_RELATIVE = 'var/theme-update/current.json';
-    /** 自动 GC 保留的历史代次数（不含 current/previous），可用 Env 配置 theme_update_keep_batches 覆盖。 */
-    public const DEFAULT_KEEP_BATCHES = 3;
+    /** 自动 GC 额外保留的历史代次数（不含 current/previous），可用 Env 配置 theme_update_keep_batches 覆盖；0 = 只留上一个版本与本次版本。 */
+    public const DEFAULT_KEEP_BATCHES = 0;
     public const AREA_FRONTEND = 'frontend';
 
     /**
@@ -934,20 +934,27 @@ final class ThemeUpdateBatchService
         bool $invalidateCaches = true
     ): array
     {
-        $rows = $this->listBatches($themeId, $websiteId, $area, 200);
         $row = $this->loadPointerRow($websiteId, $themeId, $area);
         $state = $row?->toState() ?? ['current' => '', 'previous' => '', 'epoch' => 0];
 
-        $drop = ThemeUpdatePointerPlanner::planGc($rows, $state['current'], $state['previous'], $keep);
         $deleted = [];
-        foreach ($drop as $batchId) {
-            $this->purgeBatchDirs($batchId);
-            // delete() 内部已执行 fetch()：不能再串 ->fetch()（删除不落地）；
-            // 并且必须先 clearData()，否则共享 Model 上残留的已加载主键会让删除走 PK 而不是 batch_id。
-            $this->batch->reset()->clearData()->clearQuery()
-                ->where(ThemeUpdateBatch::schema_fields_BATCH_ID, $batchId)
-                ->delete();
-            $deleted[] = $batchId;
+        // 代次表可能远超一页（listBatches 单次上限 200）：删完一页再取下一页，直到没有可删。
+        // 轮数上限只用于防止「删了却还在」的异常空转。
+        for ($round = 0; $round < 100; $round++) {
+            $rows = $this->listBatches($themeId, $websiteId, $area, 200);
+            $drop = ThemeUpdatePointerPlanner::planGc($rows, $state['current'], $state['previous'], $keep);
+            if ($drop === []) {
+                break;
+            }
+            foreach ($drop as $batchId) {
+                $this->purgeBatchDirs($batchId);
+                // delete() 内部已执行 fetch()：不能再串 ->fetch()（删除不落地）；
+                // 并且必须先 clearData()，否则共享 Model 上残留的已加载主键会让删除走 PK 而不是 batch_id。
+                $this->batch->reset()->clearData()->clearQuery()
+                    ->where(ThemeUpdateBatch::schema_fields_BATCH_ID, $batchId)
+                    ->delete();
+                $deleted[] = $batchId;
+            }
         }
 
         // 被删代次的静态前缀可能仍被店面缓存/编译产物引用 → 定向失效 + 清理，避免出现 404 资源
@@ -971,6 +978,89 @@ final class ThemeUpdateBatchService
         $this->retireStalePairBuildDirs($state['current'], $keep);
 
         return $deleted;
+    }
+
+    /**
+     * 全量 GC：代次表里存在的每个 (theme_id, website_id, area) 范围按同一口径回收。
+     *
+     * 不指定主题时的唯一入口（CLI `theme:update gc` 与定时任务共用）：
+     * - 有在飞构建/切换的范围整段跳过，不删它正在用的代次；
+     * - dry-run 只算删除计划，不落盘不落库。
+     *
+     * @param int|null $themeId 只处理该主题；null = 全部主题
+     * @param int|null $websiteId 只处理该站点；null = 全部站点
+     * @param string|null $area 只处理该区域；null = 全部区域
+     * @return array<string, array{theme_id:int, website_id:int, area:string, planned:list<string>, deleted:list<string>, skipped:string}>
+     */
+    public function gcAllScopes(
+        int $keep = ThemeUpdatePointerPlanner::DEFAULT_KEEP,
+        bool $purgeArtifacts = true,
+        bool $invalidateCaches = true,
+        bool $dryRun = false,
+        ?int $themeId = null,
+        ?int $websiteId = null,
+        ?string $area = null
+    ): array {
+        $rows = $this->batch->reset()->clearQuery()
+            ->select(\implode(',', [
+                ThemeUpdateBatch::schema_fields_THEME_ID,
+                ThemeUpdateBatch::schema_fields_WEBSITE_ID,
+                ThemeUpdateBatch::schema_fields_AREA,
+            ]))
+            ->fetchArray();
+        $scopes = [];
+        foreach ((array)$rows as $row) {
+            $ownerTheme = (int)($row[ThemeUpdateBatch::schema_fields_THEME_ID] ?? 0);
+            $ownerWebsite = (int)($row[ThemeUpdateBatch::schema_fields_WEBSITE_ID] ?? 0);
+            $ownerArea = (string)($row[ThemeUpdateBatch::schema_fields_AREA] ?? '');
+            if ($ownerTheme < 1 || $ownerArea === '') {
+                continue;
+            }
+            if (($themeId !== null && $ownerTheme !== $themeId)
+                || ($websiteId !== null && $ownerWebsite !== $websiteId)
+                || ($area !== null && $ownerArea !== $area)) {
+                continue;
+            }
+            $scopes[$ownerTheme . '|' . $ownerWebsite . '|' . $ownerArea] = [
+                'theme_id' => $ownerTheme,
+                'website_id' => $ownerWebsite,
+                'area' => $ownerArea,
+            ];
+        }
+        \ksort($scopes);
+
+        $flights = ObjectManager::getInstance(ThemeUpdateFlightRunner::class);
+        $results = [];
+        foreach ($scopes as $key => $scope) {
+            $flightScope = ThemeUpdateFlight::scopeForTheme($scope['theme_id']);
+            if ($flights->isHeld($flightScope)) {
+                $results[$key] = $scope + ['planned' => [], 'deleted' => [], 'skipped' => 'in_flight'];
+                continue;
+            }
+            if ($dryRun) {
+                $pointer = $this->loadPointerRow($scope['website_id'], $scope['theme_id'], $scope['area']);
+                $state = $pointer?->toState() ?? ['current' => '', 'previous' => '', 'epoch' => 0];
+                $planned = ThemeUpdatePointerPlanner::planGc(
+                    $this->listBatches($scope['theme_id'], $scope['website_id'], $scope['area'], 200),
+                    $state['current'],
+                    $state['previous'],
+                    $keep
+                );
+                $results[$key] = $scope + ['planned' => $planned, 'deleted' => [], 'skipped' => ''];
+                continue;
+            }
+            $deleted = $this->gc(
+                $scope['theme_id'],
+                $scope['website_id'],
+                $scope['area'],
+                $keep,
+                $purgeArtifacts,
+                $invalidateCaches
+            );
+            $results[$key] = $scope + ['planned' => $deleted, 'deleted' => $deleted, 'skipped' => ''];
+        }
+
+        return $results;
     }
 
     /**

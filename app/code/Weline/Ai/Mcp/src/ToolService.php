@@ -46,6 +46,16 @@ final class ToolService
     /** @return list<array<string, mixed>> */
     public function definitions(): array
     {
+        return self::surface();
+    }
+
+    /**
+     * Stateless tool surface for admin/CLI consumers that must not open a Store.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function surface(): array
+    {
         $readOnly = self::annotations(true, false, true);
         $additive = self::annotations(false, false, true);
 
@@ -259,6 +269,49 @@ final class ToolService
                 ], ['path']),
                 $readOnly,
             ),
+            self::tool(
+                'compliance_rulesets',
+                'List compliance rulesets',
+                'List bundled and imported product-compliance rule packs. Rules are data: markets, categories, sources and requirement counts.',
+                self::objectSchema([]),
+                $readOnly,
+            ),
+            self::tool(
+                'compliance_scan',
+                'Scan products for compliance gaps',
+                'Run market/category compliance rulesets against product snapshots and persist findings with evidence. Accepts inline products or a JSON file path. Imports bundled rulesets on first use when none are stored.',
+                self::objectSchema([
+                    'products' => [
+                        'type' => 'array',
+                        'items' => ['type' => 'object'],
+                        'description' => 'Inline product snapshots (id/sku/name/description/market/category/attributes/documents/substances/labels/claims).',
+                    ],
+                    'input' => self::stringSchema('Path to a products JSON file, used when products is absent.'),
+                    'ruleset_ids' => self::stringsSchema('Ruleset ids to apply; defaults to every imported ruleset.'),
+                    'project_id' => self::stringSchema('Optional project scope stored with the scan.'),
+                ]),
+                $additive,
+            ),
+            self::tool(
+                'compliance_findings',
+                'List compliance findings',
+                'Query persisted compliance findings, optionally by scan or severity. Each finding carries evidence, remediation and status.',
+                self::objectSchema([
+                    'scan_id' => self::stringSchema('Only findings of this scan.'),
+                    'severity' => self::stringSchema('Only this severity: critical|high|medium|low|info.'),
+                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'description' => 'Maximum rows (default 50).'],
+                ]),
+                $readOnly,
+            ),
+            self::tool(
+                'compliance_explain',
+                'Explain one compliance finding',
+                'Return one finding with its rule, product reference, evidence, remediation, status and waiver.',
+                self::objectSchema([
+                    'finding_id' => self::stringSchema('Finding id from compliance_findings.'),
+                ], ['finding_id']),
+                $readOnly,
+            ),
         ];
 
         $exempt = array_fill_keys(['health', 'project_index_status', 'prepare_project', 'repair_project_docs'], true);
@@ -294,6 +347,10 @@ final class ToolService
             'get_skill',
             'code_graph_query',
             'view_image',
+            'compliance_rulesets',
+            'compliance_scan',
+            'compliance_findings',
+            'compliance_explain',
             'health',
         ], true);
 
@@ -348,6 +405,10 @@ final class ToolService
             'cognition' => $this->cognition($arguments),
             'code_graph_query' => $this->codeGraphQuery($arguments),
             'view_image' => $this->viewImage($arguments),
+            'compliance_rulesets' => $this->complianceRulesets($arguments),
+            'compliance_scan' => $this->complianceScan($arguments),
+            'compliance_findings' => $this->complianceFindings($arguments),
+            'compliance_explain' => $this->complianceExplain($arguments),
             'health' => $this->health(),
             default => throw new ToolException('NOT_FOUND', 'Unknown tool: ' . $name, false, ['tool' => $name]),
         };
@@ -440,6 +501,120 @@ final class ToolService
             'status' => $service->status(),
             default => throw new ToolException('INVALID_ARGUMENT', 'Unknown cognition action', false),
         };
+    }
+
+    /** @param array<string, mixed> $input @return array<string, mixed> */
+    private function complianceRulesets(array $input): array
+    {
+        $store = $this->complianceStore();
+        $imported = [];
+        foreach ($store->rulesets() as $row) {
+            $imported[] = [
+                'id' => (string) $row['id'],
+                'version' => (int) $row['version'],
+                'name' => (string) ($row['document']['name'] ?? ''),
+                'market' => (string) $row['market'],
+                'category' => (string) $row['category'],
+                'imported_at' => (string) $row['imported_at'],
+            ];
+        }
+        $bundled = [];
+        $loader = new Compliance\RulesetLoader($this->complianceRulesetDir());
+        foreach ($loader->loadDirectory() as $document) {
+            $bundled[] = [
+                'id' => (string) $document['id'],
+                'version' => (int) $document['version'],
+                'name' => (string) $document['name'],
+                'market' => implode(',', (array) ($document['market'] ?? [])),
+                'requirements' => count((array) $document['requirements']),
+                'sources' => array_column((array) ($document['sources'] ?? []), 'name'),
+            ];
+        }
+
+        return [
+            'schema' => 'compliance-rulesets.v1',
+            'database' => $this->complianceDatabasePath(),
+            'imported' => $imported,
+            'bundled' => $bundled,
+        ];
+    }
+
+    /** @param array<string, mixed> $input @return array<string, mixed> */
+    private function complianceScan(array $input): array
+    {
+        $store = $this->complianceStore();
+        $products = $input['products'] ?? null;
+        if (!is_array($products)) {
+            $path = (string) ($input['input'] ?? '');
+            if ($path === '' || !is_file($path)) {
+                throw new ToolException('INVALID_ARGUMENT', 'compliance_scan requires products[] or an existing input file path.', false);
+            }
+            $decoded = json_decode((string) file_get_contents($path), true);
+            if (!is_array($decoded)) {
+                throw new ToolException('INVALID_ARGUMENT', 'Input file is not valid JSON.', false);
+            }
+            $products = is_array($decoded['products'] ?? null) ? $decoded['products'] : $decoded;
+        }
+        $products = array_values(array_filter($products, 'is_array'));
+        $ids = array_values(array_filter(array_map('strval', (array) ($input['ruleset_ids'] ?? []))));
+        if ($ids === []) {
+            $ids = array_map(static fn (array $row): string => (string) $row['id'], $store->rulesets());
+        }
+        if ($ids === []) {
+            $loader = new Compliance\RulesetLoader($this->complianceRulesetDir());
+            foreach ($loader->loadDirectory() as $document) {
+                $store->upsertRuleset($document);
+            }
+            $ids = array_map(static fn (array $row): string => (string) $row['id'], $store->rulesets());
+        }
+
+        return (new Compliance\ComplianceScanner($store))->scan(
+            $products,
+            $ids,
+            (string) ($input['project_id'] ?? ''),
+            'mcp',
+        );
+    }
+
+    /** @param array<string, mixed> $input @return array<string, mixed> */
+    private function complianceFindings(array $input): array
+    {
+        return [
+            'schema' => 'compliance-findings.v1',
+            'findings' => $this->complianceStore()->findings(
+                isset($input['scan_id']) ? (string) $input['scan_id'] : null,
+                isset($input['severity']) ? (string) $input['severity'] : null,
+                (int) ($input['limit'] ?? 50),
+            ),
+        ];
+    }
+
+    /** @param array<string, mixed> $input @return array<string, mixed> */
+    private function complianceExplain(array $input): array
+    {
+        $finding = $this->complianceStore()->finding((string) ($input['finding_id'] ?? ''));
+        if ($finding === null) {
+            throw new ToolException('NOT_FOUND', 'Unknown compliance finding.', false, [
+                'finding_id' => (string) ($input['finding_id'] ?? ''),
+            ]);
+        }
+
+        return $finding;
+    }
+
+    private function complianceStore(): Compliance\ComplianceStore
+    {
+        return new Compliance\ComplianceStore($this->complianceDatabasePath());
+    }
+
+    private function complianceDatabasePath(): string
+    {
+        return rtrim($this->config->dataDir(), '/\\') . '/compliance.db';
+    }
+
+    private function complianceRulesetDir(): string
+    {
+        return dirname(__DIR__) . '/compliance/rulesets';
     }
 
     /**

@@ -814,10 +814,16 @@ class WlsRequest extends Request
         // crawlers. Exception: local-dev sites whose public origin genuinely IS
         // a non-default port (WLS_PUBLIC_ORIGIN=https://host:9555) must keep it.
         // SERVER_PORT stays as-is (session-cookie keys depend on it).
-        $portFromListenSocket = $hostPort === null && !$isDefaultPort;
+        $forwardedPort = $trustForwardedHeaders ? self::trustedForwardedPort($headers) : null;
+        $portFromForwarded = $forwardedPort !== null && $forwardedPort === (int)$serverPort;
+        $portFromListenSocket = $hostPort === null && !$isDefaultPort && !$portFromForwarded;
         if ($portFromListenSocket) {
             $publicPort = WlsPublicOriginPort::nonDefaultListenPort($serverInfo);
             if ($publicPort !== null && (string)$serverPort === $publicPort) {
+                $portFromListenSocket = false;
+            } elseif (WlsPublicOriginPort::edgeAdapter($serverInfo) === 'wls') {
+                $portFromListenSocket = false;
+            } elseif ((int)$serverPort >= 9000 && (int)$serverPort <= 9999) {
                 $portFromListenSocket = false;
             }
         }

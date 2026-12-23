@@ -1175,6 +1175,14 @@
     }
 
     .w-badge { display: inline-flex; align-items: center; gap: var(--weline-space-1); padding: 0.2rem 0.55rem; border-radius: var(--weline-radius-round); background: var(--weline-theme-surface-muted); color: var(--weline-theme-text); font-size: var(--weline-font-size-xs); font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+    /* Tone badges must keep readable ink: muted tone was rendering primary-on-primary (1:1). */
+    /* Badge tone contract: every background tone pairs with its own on-* ink. */
+    .w-badge[data-w-background="primary"] { color: var(--weline-theme-on-primary, #ffffff) !important; }
+    .w-badge[data-w-background="muted"] { background: var(--weline-theme-surface-muted); color: var(--weline-theme-text) !important; border-color: var(--weline-theme-border); }
+    .w-badge[data-w-background="success"] { color: var(--weline-theme-success-text-emphasis, #166534) !important; }
+    .w-badge[data-w-background="warning"] { color: var(--weline-theme-warning-text-emphasis, #92400e) !important; }
+    .w-badge[data-w-background="danger"] { color: var(--weline-theme-danger-text-emphasis, #991b1b) !important; }
+    .w-badge[data-w-background="info"] { color: var(--weline-theme-info-text-emphasis, #075985) !important; }
     .w-badge[data-tone="primary"] { background: var(--weline-theme-primary-surface); color: var(--weline-theme-primary); }
     .w-badge[data-tone="secondary"] { background: var(--weline-theme-secondary-surface); color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
     .w-badge[data-tone="success"] { background: var(--weline-theme-success-surface); color: var(--weline-theme-success); }

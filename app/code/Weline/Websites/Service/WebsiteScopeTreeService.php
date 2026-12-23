@@ -7,6 +7,7 @@ namespace Weline\Websites\Service;
 use Weline\Acl\Taglib\Acl;
 use Weline\Framework\Runtime\ScopeIdentity;
 use Weline\Websites\Api\Catalog\WebsiteCatalogInterface;
+use Weline\Websites\Model\Website;
 
 /**
  * Website → Store → Channel 管理树只读组装（对齐分类左树右编）。
@@ -19,6 +20,7 @@ use Weline\Websites\Api\Catalog\WebsiteCatalogInterface;
  *     name:string,
  *     logo:string,
  *     acl_ok:bool,
+ *     can_delete:bool,
  *     children:list<array>
  * }
  * @phpstan-type Selection array{
@@ -56,6 +58,8 @@ final class WebsiteScopeTreeService
             || Acl::hasPermissionQuiet('Weline_Websites::website');
         $canStore = Acl::hasPermissionQuiet(self::ACL_STORE);
         $canChannel = Acl::hasPermissionQuiet(self::ACL_CHANNEL);
+        // 删除按钮只在有删除权限、且不是系统默认站（website_id=0 / code=default）时出现。
+        $canDeleteWebsite = Acl::hasPermissionQuiet('Weline_Websites::website_delete');
 
         $tree = [];
         foreach ($this->websites->all() as $website) {
@@ -103,6 +107,7 @@ final class WebsiteScopeTreeService
                         'name' => (string)($channelRow['name'] ?? ''),
                         'logo' => $channelLogo,
                         'acl_ok' => $canChannel,
+                        'can_delete' => false,
                         'children' => [],
                     ];
                 }
@@ -114,9 +119,11 @@ final class WebsiteScopeTreeService
                     'name' => (string)($storeRow['name'] ?? ''),
                     'logo' => $storeLogo,
                     'acl_ok' => $canStore,
+                    'can_delete' => false,
                     'children' => $channels,
                 ];
             }
+            $isSystemWebsite = $websiteId === Website::ID_DEFAULT || $code === Website::CODE_DEFAULT;
             $tree[] = [
                 'kind' => 'website',
                 'id' => $websiteId,
@@ -125,6 +132,7 @@ final class WebsiteScopeTreeService
                 'name' => $name,
                 'logo' => $websiteLogo,
                 'acl_ok' => $canEditWebsite,
+                'can_delete' => $canDeleteWebsite && !$isSystemWebsite,
                 'children' => $stores,
             ];
         }

@@ -23,7 +23,8 @@
         }
         var text = key;
         Object.keys(params).forEach(function (paramKey) {
-            text = text.replace(new RegExp('%{' + paramKey + '}', 'g'), String(params[paramKey]));
+            // 花括号必须转义：`%{1}` 作为正则是「一个 %」，会吞掉占位符只留 `{1}`。
+            text = text.replace(new RegExp('%\\{' + paramKey + '\\}', 'g'), String(params[paramKey]));
         });
         return text;
     }

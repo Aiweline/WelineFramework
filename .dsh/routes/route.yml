@@ -1,6 +1,376 @@
 {
   "routes": [
     {
+      "requirement": "汉服站询盘表单/动态功能全站失效排查：Weline.Api 报 deploy_reload_required（主题已发布新版本）。根因=FPC html-disk 烘焙页的 themePublishedVersionId 与 SSR 现渲不一致：烘焙链路产出 .v3.e95 或无 epoch .v3，而 SSR 产出 .v3.e96；collectAcceptableStorefrontGenerationIds 把当前 epoch 追加到所有候选，acceptable 只有 .e96，旧 token 永不在列。烘焙 epoch=0 源于 ThemeUpdateRuntime::epochForTheme 依赖 pointerMapFromFile/env，烘焙子进程或离线 bake-import 取不到。验证法：单 URL fpc:clear 后 SSR 重渲页面询盘表单恢复。框架代码只读，已上报 R_obc_pm。",
+      "steps": [
+        "店面动态功能失效先在页面内直接调 Weline.load('api').resource('<provider>').<op>() 拿真实 error.code，区分业务错误与世代失配（deploy_reload_required）",
+        "提取页面 window.Weline.config.themePublishedVersionId 与 SSR 现渲（fpc pierce MISS 或清单 URL 后首访）对比，确认是否世代 token 失配",
+        "读 ThemePublishedVersionRuntimeResolver::collectAcceptableStorefrontGenerationIds 看 acceptable 列表生成规则（注意 epoch 追加逻辑对历史版本的影响）",
+        "到 generated/html/live/<host>/pg/<gen>/ 找烘焙文件，scp .br 回本地 python brotli 解压比对 token 三变体（.e旧epoch/.e当前epoch/无epoch）",
+        "用 fpc:clear --url <单URL> 清一页走 SSR 验证「现渲正常、烘焙坏」的二分结论",
+        "app/code 只读 → 完整诊断 send_message 给 R_obc_pm 席位，上报文件:行号+三段 token 实测值"
+      ],
+      "pitfalls": [
+        "不要把「表单加载失败」当表单配置缺失去查 DB——先在页面里直接调 Weline.Api.resource().schema() 看真实 error.code",
+        "不要用 find -newermt 粗粒度判断烘焙代次，要对照具体文件 mtime 与主题更新 pointer update_time",
+        "不要 fpc:clear --all -f 试图自愈——预热链路会把 .v3 继续烘下去，清了也白清还诱发冷渲染风暴"
+      ],
+      "files": [],
+      "tags": [
+        "fpc",
+        "theme-generation",
+        "deploy_reload_required",
+        "inquiry",
+        "production-debug"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-20T05:19:16.621Z"
+    },
+    {
+      "requirement": "汉服站结账漏斗断点定位与修复：583 个 checkout session 仅 ~20 个有商品（其余是浏览 quote），2 个 submitted 订单均 pending；根因不是代码 bug 而是配送配置——默认 profile 只挂 FedEx/DHL 级 PUBLIC_STD_* 快递线路（美国 1.6kg 报 $357.82），8 条经济区域线路（SEED_LANE_* service_id 4-11，¥29-82/≤2kg）建好但未绑定任何 profile 成为孤儿。修复=INSERT 8 行 w_shipping_profile_services 绑进 profile_id=1（备份先行、weline 身份、可逆），复验美国买家可选 Americas $10.88，总价 $708→$361。遗留：ksort(service_code) 使 PUBLIC_* 永远默认首选，经济线需手动点选，待框架侧改排序。",
+      "steps": [
+        "生产库只读盘点：checkout_session/order/payment_transaction/inquiry 四表计数，先分清真实购买会话与浏览 quote（payload lines 为空=浏览）",
+        "商品重量覆盖率按 product 级 weight_kg attribute 对 sellable product 去重计，别拿 offer 行数做分母",
+        "ego 浏览器端到端实测：加购→/checkout→看 shipping_method radio 与 Order summary 金额，别只查代码",
+        "DB 追 shipping 配置链：offer.shipping_profile_code→profile_services→services→service_regions→rate_templates，找出买家实际可见的线路集",
+        "发现 seed 线路建好未绑定 profile 时，INSERT 绑定前先备份 profile_services 全表，weline 身份执行",
+        "改完用同一购物车复验：选中新线路等 ~10s 让 soft getData 重报价，确认 Shipping charges 与 Amount due 实际变化"
+      ],
+      "pitfalls": [
+        "不要用 weight_kg attribute_value 行数 ÷ offer 行数估重量覆盖率——weight 在 product 级，offer 是 variant 级，口径错会得出 7% 假缺口",
+        "checkout session payload 的 lines:[] 是浏览会话不是弃购——583 个 quoted 里只有 ~20 个有商品，别把浏览量当漏斗",
+        "PUBLIC_STD_* 与 SEED_LANE_* 同 profile 时 ksort(service_code) 让快递永远默认首选，sort_order 字段不影响前台排序"
+      ],
+      "files": [],
+      "tags": [
+        "checkout",
+        "shipping",
+        "conversion",
+        "evidence"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-20T04:50:07.026Z"
+    },
+    {
+      "requirement": "changanhanfu daily-ops stalled run 接管：03:30 dispatch awaiting_host 无人执行时，由 goal-session 作为 dispatcher 按 playbook 用真子智能体跑完全流程",
+      "steps": [
+        "发现 dispatch/daily-ops-<date>/status.json 全部 phases=awaiting_host、runner_active=false、inbox 有 handoff prompt 未处理 → 判定派发后 runner 未启动，由当前会话接管",
+        "按 playbook 依次派真子智能体：R1_research（站外取证 anysearch/web_search，产出 offsite_signals.json）+ R2_verify（ssh changanhanfu loopback 抓 sitemap/blog 列表 → content-inventory.json）并行",
+        "GSC 取数：ego task space 打开 search.google.com/search-console（Weline Google 账号已登录），性能报告切 7天 + 比较tab选「对比过去7天与前一对应时间段」，innerText 抽 totals/deltas/top queries/top pages 落 onsite_metrics.json；GA4 按 config 记 n/a",
+        "R3_demand 合成恰好5痛点（evidence URL 必须真实存在于 offsite_signals、existing_urls 必须存在于 inventory），R2_verify 复核后 R7_content 写双语正文+幂等 ingest PHP（参照昨日脚本）scp 到 dev/tmp/ 用 su -s /bin/sh weline 跑 BlogPostAdminService::save，逐篇 loopback 200+标题+canonical 复验",
+        "R6_seo 出 insights+optimize_rationale → R_supervisor 独立签 evidence_gate → pass 后 R5 执行席做内容级改动（title/meta/内链）+fpc:clear --url 逐条 → R_decision 需求复核 → R_obc_pm 独立验收写 obc_accept → 调度方写 99_daily-ops-report.md + reports/<date>-daily-ops.md + status.json run_complete=true"
+      ],
+      "pitfalls": [
+        "runner_active=false 且 awaiting_host 时不能当作已有人在跑，也不能跳过证据门禁自扮全部角色——按一角色一真子智能体派单",
+        "GSC 在 ego 浏览器里用 Weline Google 账号可直接读（无需 chrome-devtools MCP），走 search-console UI 取数并截图式 innerText 落盘",
+        "比较数据用 GSC「比较」tab → 对比过去7天与前一对应时间段 → 应用"
+      ],
+      "files": [],
+      "tags": [
+        "opc",
+        "daily-ops",
+        "seo",
+        "gsc",
+        "blog-publish",
+        "changanhanfu"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-20T04:08:28.418Z"
+    },
+    {
+      "requirement": "Weline 站 checkout 报 missing_weight / \"Some items in your cart are missing weight\" 时：结账按重量计费，需给全部产品写 weight_kg 数值属性",
+      "steps": [
+        "在 w_pixel 按 event 列还原真实用户漏斗（page_load→add_to_cart→/cart），发现加购后未到 checkout",
+        "查 w_weline_checkout_session 最新行的 error_code/error_message，定位 missing_weight 硬阻断",
+        "确认结账读的属性是 attribute_code='weight_kg'（ProductCatalogCartItemSnapshotResolver::weightMinorFromCatalog，kg*1000=weight_minor 克）",
+        "统计 w_product_ws_1_attribute_value 中 weight_kg 覆盖数（0/420），确认全缺",
+        "按产品名关键词给 420 个产品写 weight_kg 数值行（store_id=0,entity_type=product,locale='',value_type=number,value_number/value_text=kg，uk(store_id,entity_type,entity_id,attribute_code,locale) 可 ON DUP KEY）",
+        "cache:clear -f --no-warm 后用 AttributeValueRepository->read 抽样验证 kg→weight_minor 换算",
+        "ego 真机走 PDP→ADD TO CART→CHECKOUT，确认运费报价/PayPal/SUBMIT ORDER 渲染且 checkout_session 新行 state=quoted、error_message 为空"
+      ],
+      "pitfalls": [
+        "不要查 w_eav_product_input_* 表——那套是空的；真正的产品属性在 w_product_ws_1_attribute_value，按 attribute_code+entity_id(=product_id)+locale 存",
+        "结账读的是数值型 weight_kg（kg），不是文本型 weight（\"20g\"）——格式和 code 都不同，光有 weight 文本也没用",
+        "cart payload_json 里的 weight_minor 是加购时刻的快照会过期，但结账报价会实时重算 weight_kg，所以旧购物车照样能出运费（session 21 weight_minor=0 仍 quoted 成功）",
+        "运费是 weight_table 按 0.5kg 分档，估值只需保证 >0 且别差一个数量级；精确重量留待真实包装数据回填"
+      ],
+      "files": [],
+      "tags": [
+        "checkout",
+        "shipping",
+        "weight",
+        "order-blocker",
+        "eav",
+        "weline"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T22:14:55.430Z"
+    },
+    {
+      "requirement": "跨站复制 Weline PayPal 支付配置并启用在线支付（specpartssupply ← changanhanfu）",
+      "steps": [
+        "备份目标站 w_system_config + w_weline_payment_method（/root/backups/config-migrate-<UTC>/）",
+        "源站 raw-copy.php export --config-like=paypal → payload.json（scp 中转跨机，传完即删）",
+        "目标站 raw-copy.php apply → upsert w_system_config paypal 行（config_same=N config_diff=0）",
+        "补 w_weline_payment_method 支付方式行（mysqldump --where 单行 INSERT，provider metadata 站无关可原样搬）",
+        "REPLACE 定点改 return_url/cancel_url 域名到目标站",
+        "cache:clear -f → server:reload 滚动重启",
+        "验证：PayPalApiClient::testConnection 返回 success + /checkout 渲染 data-method-code"
+      ],
+      "pitfalls": [],
+      "files": [],
+      "tags": [
+        "payment",
+        "paypal",
+        "config-migrate",
+        "ops"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T20:58:20.850Z"
+    },
+    {
+      "requirement": "OPC 团队轮次：取证、证据门禁与溯源汇报，每次触发是一轮独立任务，站点柜在 websites/",
+      "steps": [
+        "读 company-context + role-tree + workflows + 各站 opc/status.json + 近3份 reports",
+        "跑 opc-flow.sh status 取待接票据+探活结果（sites/open_watches/today_tickets）",
+        "建 run 目录 team-ops-YYYYMMDD-HHMM，写 00_facts.md 底稿（含上轮门禁引用与今日已落地产物）",
+        "派真子智能体 R1_research（站点 loopback 只读取证）+ R3_demand（需求信号）+ R2_verify（独立复跑）+ R_supervisor（门禁抽核）",
+        "汇总 evidence_gate.json + supervise_log.md，verdict=pass 才放行内容级候选",
+        "写站点柜 reports/<date>-team-ops.md，status.json 标 open 项",
+        "对用户只报重点 ≤5 行 + 建议 ≤3 行，未验证/阻塞项明示"
+      ],
+      "pitfalls": [
+        "R1 两次 200 会掩盖 /blog 间歇 503：必须让 R2/rsup 独立复跑推翻",
+        "R3 首轮 PI_AI_ERROR 需重派，派单后检查子智能体是否真实返回"
+      ],
+      "files": [
+        "websites/changanhanfu.com/opc/dispatch/team-ops-20261219-2200/"
+      ],
+      "tags": [
+        "operations",
+        "seo",
+        "evidence-audit"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T20:01:20.526Z"
+    },
+    {
+      "requirement": "Weline 博客批量发文：直插 w_weline_blog_post + post_local 后必须 cache:clear -f + server:reload + sitemap:refresh 才能进列表和 sitemap",
+      "steps": [
+        "写长文 HTML 到 /tmp/postN.html（纯 HTML，无 markdown）",
+        "SSH 到生产机，PHP PDO 脚本读 /root/.mysql_root_pw_specpartssupply 连 weline_specpartssupply_com",
+        "INSERT INTO w_weline_blog_post（website_id=1, locale=en_US, slug, title, excerpt, content, author='SpecParts Supply', category_id=2, status='published', published_at=NOW()）+ w_weline_blog_post_local（post_id, local_code='en_US', keywords）",
+        "su -s /bin/sh weline 跑 bin/w cache:clear -f → server:reload → sitemap:refresh --website=mro-demo",
+        "loopback 验证：curl -sk -H 'Host: www.specpartssupply_com' https://127.0.0.1/blog/<slug>?w_fpc_pierce=$SECRET 返回 200 + 标题",
+        "检查 sitemap_weline-blog-blog-article 子图 <loc> 计数确认已索引"
+      ],
+      "pitfalls": [
+        "直插 w_weline_blog_post 后列表和 sitemap 不更新——必须 cache:clear -f + server:reload + sitemap:refresh --website=mro-demo 三步；BlogContentResolver::listPublishedPosts 把 post_list 缓存在 WLS worker 内存",
+        "sitemap 文件名带模块前缀（sitemap_weline-blog-blog-article_en-us_1.xml），探测时别漏前缀否则假阴性",
+        "DB 里 content 的 HTML 属性已转义为无引号形式（<aside class=editorial-sources>），插入锚点要匹配无引号写法",
+        "GA4 真实 ID 以 w_system_config visitor/tracking/ga4_measurement_id 为准，文档里的旧 ID 会过期",
+        "PDP 首次冷渲染 ~7s 但 FPC 命中后 0.36s——别把冷渲染当性能问题"
+      ],
+      "files": [],
+      "tags": [
+        "content",
+        "seo",
+        "blog",
+        "specpartssupply",
+        "weline"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T19:31:02.554Z"
+    },
+    {
+      "requirement": "Weline 站点「货币×语言」双前缀 URL 自指 canonical 导致搜索引擎收录爆炸（changanhanfu 2026-12 爬虫风暴根因）。修复路径：主题层覆盖 Weline_Frontend::templates/public/head.phtml，在 <w:seo> 前注入 PHP——用 State::resolveLocalizationFromPathSegments 解析 REQUEST_URI 得 currency/language/remaining，用 State::isAllowedCurrencyCode 验证货币启用（零硬编码），重建去货币段 canonical 路径，assign('canonical_url') + SeoPageProfileBag::pull/replace 同步改写已发布 SEO 档案（控制器 assign('seo') 的 canonical 优先级最高，必须改 bag）。验证：?w_fpc_pierce=1&_wb_nc= 穿透 FPC 抓新渲染，确认 /CCYY/ll_LL/path → /ll_LL/path canonical。部署：scp 主题文件→chown weline→theme:update --force -t <theme>。旧 FPC 页自然轮换无需 mass clear。",
+      "steps": [
+        "诊断：RouterPerf 日志 grep 双前缀流量 + curl loopback 503 x-wls-admission 定位 CPU 抢占",
+        "方案选择：canonical 去重只能在 app/code（只读）或主题 head.phtml 注入——选后者",
+        "读 PageSeoContextResolver 确认 canonical 优先级链与 SeoPageProfileBag 发布机制",
+        "主题覆盖 app/design/Weline/hanfu/Weline_Frontend/templates/public/head.phtml，在 <w:seo> 前注入 PHP：WELINE_FULL_REQUEST_URI → State::resolveLocalizationFromPathSegments → isAllowedCurrencyCode → 重建去货币段路径 → assign('canonical_url') + SeoPageProfileBag pull/replace 改写",
+        "scp 到线上主题目录 + chown weline + theme:update --force -t hanfu",
+        "穿透 FPC 验证：/GBP/en_US/blog→/blog、/GBP/ur_PK/blog→/ur_PK/blog、/en_US/blog 对照不变"
+      ],
+      "pitfalls": [
+        "SeoPageProfileBag::replace() 在 Template::assign('seo') 时触发——模板里 assign('seo') 会用模板侧数据覆盖已发布 bag，可能丢字段；正确做法是 pull()→改 canonical→replace() 回写",
+        "canonical 优先级：seo.canonical > template canonical_url > meta > product > currentUrl；控制器 assign('seo') 总是同步发布 bag，所以改 bag 才能覆盖实体页",
+        "WELINE_FULL_REQUEST_URI 是权威全 URL；REQUEST_URI 兜底需自带 scheme+host",
+        "canonicalizeUrl/canonicalPath 会二次归一：默认 currency+language 段会被再剥一次，dedup 目标路径要经得起二次处理",
+        "验证要用 ?w_fpc_pierce=1&_wb_nc= 穿透 FPC 拿新渲染；html-disk 老页会继续吐旧 canonical 直到代次轮换"
+      ],
+      "files": [
+        "app/design/Weline/hanfu/Weline_Frontend/templates/public/head.phtml",
+        "app/code/Weline/Seo/Service/Head/PageSeoContextResolver.php",
+        "app/code/Weline/Framework/Http/Seo/SeoPageProfileBag.php",
+        "app/code/Weline/Framework/App/State.php"
+      ],
+      "tags": [
+        "seo",
+        "canonical",
+        "theme",
+        "fpc",
+        "changanhanfu",
+        "crawler-storm"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T16:40:26.370Z"
+    },
+    {
+      "requirement": "SpecParts Supply 每日社媒发布全链路（2026-12-19 实测跑通）：选品→成片→Pinterest/Mastodon 发布→落账",
+      "steps": [
+        "读票据+playbook+channel-status 判重，建 channel-inventory.md",
+        "生产站预检走 ssh fcdc loopback + Host + X-Forwarded-Proto/Port（本机 curl 公网会被 WLS 封）",
+        "从 product sitemap loc 选在售 SKU，rsync /media/mro/<id>/*.webp 商品图（像素保真，不 AI 重绘）",
+        "写 edl.json → specparts_video_build.py 渲染 9:16 成片 → 抽帧+contact sheet 验证 → visual-qa.json",
+        "ego Profile 1301：Pinterest 登录（密码从 credentials 文件在 node 进程内读取，不回显）→ pin-builder 上传封面+标题+商品链接+board → 发布后开 pin URL 核验",
+        "Mastodon 已批实例直接 API 发：POST /api/v2/media 传视频 → POST /api/v1/statuses 带 media_ids，curl 复核 public",
+        "遇 reCAPTCHA/2FA 按验证码停手规则标待用户操作，不代过",
+        "三处落账：publish-ledger.md + music-ledger.md + channel-status.json(run_complete) + opc/reports/ 日报 + run-status.json"
+      ],
+      "pitfalls": [
+        "credentials/*.md 里密码是 {{SECRET_xxx}} 占位符——文件内是真实值但所有工具输出被脱敏；要在 ego nodejs 脚本里 fs.readFileSync 解析表格取密码直接 fill，值不进会话",
+        "ego createTaskSpace 必须传 {profileId:'Profile 1301'}，否则掉到默认 profile 无登录态",
+        "Pinterest 发布后 curl 公网会 403（反爬），要在 ego 页面内开 pin URL 核验",
+        "Google 账号密码与 YouTube 行密码可能不一致，且 Google 强制 2FA 时只能待用户",
+        "Mastodon 实例审核状态会变：mstdn.social 今日已 approved，可直接 API 发无需浏览器"
+      ],
+      "files": [
+        "websites/specpartssupply.com/opc/dispatch/specparts-daily-social-20261219/",
+        "websites/specpartssupply.com/opc/scripts/specparts_video_build.py",
+        "websites/specpartssupply.com/credentials/social-accounts.md"
+      ],
+      "tags": [
+        "social-media",
+        "daily-publish",
+        "ego-browser",
+        "credentials"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T08:22:24.352Z"
+    },
+    {
+      "requirement": "OPC 团队运营定时轮（team-ops-20261219-1000）：四席真子智能体只读取证，verdict=pass(offsite=partial) 首次放行但仅候选清单零改动",
+      "steps": [
+        "opc-flow.sh status 落 00_opcflow-status + 00_facts.md（站点根/端口/探针纪律/上轮遗留）",
+        "并行派 R1 站内取证（ssh+loopback+Host+X-Forwarded 头，四站+负载基线+daily-ops status.json 定性）与 R3 站外通道探活+需求信号",
+        "R1/R3 产物齐后派 R2 独立复跑关键 claim（含瞬时故障复测）",
+        "派 R_supervisor 读三份门禁原文+独立抽核签发 evidence_gate.json+supervise_log.md",
+        "调度方写 status.json（open 续跑同一批不新开）+02_invocation_trace.json（真实 subagent 名）",
+        "报告落 changanhanfu 柜 + amayum 专项柜 + 复制 pic 柜 diff -q 校验 identical",
+        "json.load 校验全部 JSON 产物，filelist 核对后收口汇报"
+      ],
+      "pitfalls": [
+        "PIC 裸 curl UA 被 server.request.attack_guard 403——探活必须带浏览器 UA，否则误判全站故障",
+        "daily-ops 滞后定性先看 status.json 的 runner_active/evidence_gate/handoff.mode：awaiting_host+runner_active=false=票据无人消费，非 gate=fail",
+        "瞬时 worker 饱和 503（X-WLS-Admission:timeout）必须由核数席复测再定性，R1 单次观测不够格列存续缺陷",
+        "R1/R2 收尾消息可能夹带无关 git/commit 样板与 WBD 标记——以产物文件落盘为准，不采信消息文本"
+      ],
+      "files": [],
+      "tags": [
+        "opc",
+        "team-ops",
+        "evidence-gate",
+        "site-ops",
+        "read-only"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-19T02:30:01.936Z"
+    },
+    {
+      "requirement": "汉服 R74 hanfu-christmas-guide 穿汉服过圣诞/洋节（能不能/形制/场合/礼仪/心态）zh=2679 en=2680 id=2681 全 try1 200 真 title 命中；圣诞前一周时令文",
+      "steps": [
+        "簇核查：christmas/xmas/holiday/celebration/party/gift/new-year/bridesmaid/date/graduation/birthday/afternoon-tea/easter/halloween/valentine/gala/prom/costume/dress-up/lunar/mooncake/dumpling/hotpot/bbq/brunch/restaurant/cafe/bar/club/nightlife/cocktail/wine/toast 全 0",
+        "filelock 锁 4 件；sources.md S1–S5",
+        "写 content.php（zh+en 五段），en=187/zh=155 字符 <250",
+        "seed php 带 mb_strlen>250 预检+save 后 SQL 复核（沿用 R73 加固模板）",
+        "Cleveland 封面：搜 happy+new+year/greeting+spring/three+friends+winter 得 679127 Happy New Year 2025.93 3400×2384→裁横幅 1400×600",
+        "id_ID batch JSON（title_len=188）",
+        "rsync+chown；跑 seed：zh=2679/en=2680 正路落库（created=2 真）",
+        "id_ID 2681 直写 INSERT；local 各 3 行（local_code）",
+        "fpc:clear --url 三页 → 穿章复核三语真 title 全命中",
+        "台账+route+锁释放"
+      ],
+      "pitfalls": [
+        "时令文要赶在节前发：圣诞 12-25，12-18 发布还有一周曝光窗口",
+        "post title varchar(255) 按字符计：zh 中文 150 字符约 450B 可进，en/id 拉 190 字符 <250 才稳",
+        "save 后必须 SQL 复核行落库（created=2 是输出计数不是落库证明）",
+        "local 列 local_code 非 locale；新 post 上线必须 fpc:clear --url 再穿章复核"
+      ],
+      "files": [],
+      "tags": [
+        "content-ops",
+        "hanfu",
+        "blog-seed",
+        "locale-pack"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T07:41:49.979Z"
+    },
+    {
+      "requirement": "汉服 R73 hanfu-market-expo-guide 穿汉服逛市集/漫展（能不能/形制/场合/礼仪/心态）zh=2676 en=2677 id=2678 全 try1 200 真 title 命中；R72 seed 教训已落地为预检+复核",
+      "steps": [
+        "簇核查：market/expo/convention/bazaar/cosplay/comic/manga/vintage/antique/mall/shopping/gift/temple/palace/museum/food/cuisine/gathering/banquet/diy/craft/sewing/embroidery/performance/concert/dance/opera/game/chess/sport/running/yoga/karaoke/movie/cinema/reading/library/book/novel/poetry/park/zoo/garden/hiking/camping/beach/mountain/season/weekend/hobby/trip 全 0",
+        "filelock 锁 4 件；sources.md S1–S5",
+        "写 content.php（zh+en 五段），en title 压 204 字符 <255",
+        "写 seed php：新增 mb_strlen>250 字符预检（zh/en）+ save 后 SQL 复核行落库（防静默丢行假报）",
+        "Cleveland 封面：搜 gathering/lantern/festival 得 147976 Gathering at Lanting 兰亭雅集 1263×662→裁横幅 1400×600",
+        "id_ID batch JSON（title_len=210）",
+        "rsync+chown weline:weline；跑 seed（weline 身份）：zh=2676/en=2677 正路落库",
+        "id_ID 2678 直写 INSERT（seed 只产 zh/en）；local 列是 local_code 非 locale；3 post 各补 3 行 en_US/id_ID/zh-Hans INSERT IGNORE",
+        "fpc:clear --url 三页 → 穿章复核三语真 title 全命中",
+        "台账+route+锁释放"
+      ],
+      "pitfalls": [
+        "post title varchar(255) 按字符计非字节：en/id≈字节数（en 400 字符>255 会丢），zh 中文 442B≈150字符不会超；预检用 mb_strlen>250 而非 strlen",
+        "seed postAdmin->save catch echo 后仍 + create 假报：必须在 save 后跑同条件 SELECT 复核行落库",
+        "w_weline_blog_post_local 列名是 local_code 非 locale：INSERT 前 SHOW COLUMNS 确认",
+        "seed 脚本只产 zh/en，id_ID 需单独直写 INSERT；三 post 各需 3 行 local（en_US/id_ID/zh-Hans）",
+        "新 post 上线后必须 fpc:clear --url 清 router FPC，再穿章复核真 title；w_fpc_pierce 只穿 html-disk 不穿 router FPC"
+      ],
+      "files": [],
+      "tags": [
+        "content-ops",
+        "hanfu",
+        "blog-seed",
+        "locale-pack"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T07:30:21.995Z"
+    },
+    {
+      "requirement": "汉服 R72 hanfu-work-styling-guide 穿汉服上班（能不能/形制/场合/礼仪/心态）zh=2673 en=2675 id=2674 全 try1 200；三层事故链复盘",
+      "steps": [
+        "簇核查：work/interview/business/professional/meeting/job/career/colleague/workplace/work-wear/workwear/uniform 全 0 → 选「职场×汉服」",
+        "filelock 锁 4 件；sources.md S1–S5（能不能/形制/场合/礼仪/心态）",
+        "写 content.php（zh+en 五段）",
+        "python3 复制替换生成 seed php",
+        "Cleveland 封面：搜 official/mandarin/court 得 152498 明 Rank Badge 文官补子 3400×2996→裁横幅 1400×600",
+        "id_ID batch JSON（title_len=92 <255）",
+        "rsync+chown；seed（weline 身份）",
+        "查明 en 行未落（created=2 假报）→ 手动直插（title 截短至 160）",
+        "en 页仍 zh → 分层：resolver 直调返回 2675 正确 → post_slug/post_slugs 共享缓存残留 + blog FPC 层残留 zh 渲染 → fpc:clear --url 该页 → 三页真 title 命中",
+        "台账+route+锁释放"
+      ],
+      "pitfalls": [
+        "en title 极易超 varchar(255)（本轮 400）：seed 的 postAdmin->save 静默丢行但 log 仍 `+ create` 假报——title_len 预检必须把 en 也压到 <200，不能只查 zh/id",
+        "手动 INSERT 绕过 PublishesContentChanges/BlogContentMutation：global/storefront/blog namespace 不 bump，post_slug 共享缓存与 blog FPC 层残留 zh 渲染——能走 postAdmin->save 就别直写 INSERT",
+        "穿章 w_fpc_pierce 只穿 html-disk，不穿 router FPC：页面级验证必须 fpc:clear --url <该页> 再穿章，否则拿旧 FPC 当验收样本",
+        "Post::save 走 PublishesContentChanges→BlogContentMutation，no-op（after==before）时 $result 仍 return 但不 publish——不带数据变化的 save 不 bump namespace",
+        "forgetPolicyAcrossGenerations 可清 poisoned 共享键：post_slug key='blog.public.v1'+sha256(serialize([websiteId,locale,'post_slug',[slug]]))"
+      ],
+      "files": [],
+      "tags": [
+        "content-ops",
+        "hanfu",
+        "blog-seed",
+        "locale-pack",
+        "debug"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-18T07:12:59.347Z"
+    },
+    {
       "requirement": "汉服 R71 hanfu-calligraphy-guide 穿汉服写书法（能不能/形制/动作/拍照/心态）zh=2670 en=2671 id=2672 全 try1 200",
       "steps": [
         "SSH SELECT 簇核查：calligraphy/brush/writing/poetry/poem/interview/work-hanfu/professional/business/meeting/job/career 全 0（office/commute 已有指南）→ 选「书法×汉服」簇",

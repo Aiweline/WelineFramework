@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Weline\SiteSetupAssistant\Api\SetupTaskProviderInterface;
+use Weline\Visitor\Extends\Module\Weline_SiteSetupAssistant\SetupTask\Ga4SetupTaskProvider;
 use Weline\Visitor\Extends\Module\Weline_SiteSetupAssistant\SetupTask\VisitorPixelSetupTaskProvider;
 
 /*
@@ -19,6 +20,7 @@ use Weline\Visitor\Interface\PixelEventVendorInterface;
 return [
     SetupTaskProviderInterface::class => [
         VisitorPixelSetupTaskProvider::class,
+        Ga4SetupTaskProvider::class,
     ],
 
     NotificationTopicProviderInterface::class => [

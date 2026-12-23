@@ -2143,6 +2143,14 @@ private function assert_StorefrontImageLoadingPolicy_testFallbackBindingRemains(
     self::assertStringContainsString('data:image/', $script);
 }
 
+private function assert_StorefrontImageLoadingPolicy_testFallbackRetryIsOneShot(): void
+{
+    // 2026-12-18 空图闪烁：自愈重试必须一次性，否则 error→占位→换回坏 src 无限循环。
+    $script = $this->script_StorefrontImageLoadingPolicy();
+    self::assertStringContainsString("setAttribute('data-fallback-retried', '1')", $script);
+    self::assertStringContainsString("getAttribute('data-fallback-retried') === '1'", $script);
+}
+
 private function assert_StorefrontImageLoadingPolicy_testModuleStillRegistersFallbackScript(): void
 {
     $modules = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Theme' . '/view/statics/frontend/weline.modules.js');

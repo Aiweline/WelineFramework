@@ -155,16 +155,20 @@ private function assert_MailEngineAccountDbSseSync_testPasswordSealedWritePathsA
     self::assertStringContainsString('schema_fields_PASSWORD_SEALED', $frontend);
     self::assertStringContainsString('MailOutboundRelaySecretService', $frontend);
 
-    $sync = (string) file_get_contents(BP . '/app/code/Weline/Mail/Service/MailEngineAccountSyncService.php');
-    self::assertStringContainsString('hasManagementCredential', $sync);
-    self::assertStringContainsString('provisionOrResetAccount', $sync);
-    self::assertStringContainsString('ensureDomain', $sync);
-    self::assertStringContainsString('accountExists', $sync);
-    self::assertStringContainsString('upsertReaderCredential', $sync);
-    self::assertStringContainsString('function countActiveMailAccounts', $sync);
-    self::assertStringNotContainsString('->assertSystemMutable(', $sync);
-    self::assertStringNotContainsString('->provisionOrResetPassword(', $sync);
-    self::assertStringNotContainsString('MailAccountManagementService', $sync);
+        $sync = (string) file_get_contents(BP . '/app/code/Weline/Mail/Service/MailEngineAccountSyncService.php');
+        self::assertStringContainsString('hasManagementCredential', $sync);
+        self::assertStringContainsString('provisionOrResetAccount', $sync);
+        self::assertStringContainsString('ensureDomain', $sync);
+        self::assertStringContainsString('accountExists', $sync);
+        self::assertStringContainsString('upsertReaderCredential', $sync);
+        self::assertStringContainsString('function countActiveMailAccounts', $sync);
+        // 读取凭据必须从 Admin 角色管理主体派生（contact@ 普通用户冒充跨账号 403 实证定罪）
+        self::assertStringContainsString('function syncReaderFromManagement', $sync);
+        self::assertStringContainsString('readManagementCredential', $sync);
+        self::assertStringNotContainsString('syncReaderFromContact', $sync);
+        self::assertStringNotContainsString('->assertSystemMutable(', $sync);
+        self::assertStringNotContainsString('->provisionOrResetPassword(', $sync);
+        self::assertStringNotContainsString('MailAccountManagementService', $sync);
 
     $engine = (string) file_get_contents(BP . '/app/code/Weline/Mail/Service/StalwartEngineAdapter.php');
     self::assertStringContainsString('function upsertReaderCredential', $engine);
@@ -232,6 +236,10 @@ private function assert_MailOneClickSetup_testManagementDualPathUpsertAndSse(): 
     // Bootstrap hostname must be FQDN (not bare cloud hostname).
     self::assertStringContainsString('function resolveBootstrapHostnames', $engineMgmt);
     self::assertStringContainsString('mail.', $engineMgmt);
+    // Stalwart x:Bootstrap schema 字段是 defaultHostname——serverHostname 必吃 invalidProperties
+    //（fcdc 1.2.4 全新安装实证 2026-12-18，specpartssupply.com bootstrap 手工直改通过）。
+    self::assertStringContainsString("'defaultHostname' => \$serverHostname", $engineMgmt);
+    self::assertStringNotContainsString("'serverHostname' =>", $engineMgmt);
 
     $sync = (string) file_get_contents(BP . '/app/code/Weline/Mail/Service/MailEngineAccountSyncService.php');
     self::assertStringContainsString('?int $domainId = null', $sync);
@@ -278,7 +286,9 @@ private function assert_MailEngineAccountDbSseSync_testListQueriesSelectBeforeFe
         );
         $offset = $pos + 1;
     }
-    self::assertGreaterThanOrEqual(5, $fetchCount);
+    // 地板 4：mail 列表/smtp 服务/smtp 账号/域名四个 fetchArray 查询链
+    // （contact@ reader 查询随 syncReaderFromContact 删除而减一——reader 改管理凭据派生）
+    self::assertGreaterThanOrEqual(4, $fetchCount);
     self::assertStringContainsString('function countActiveMailAccounts', $sync);
 }
 
@@ -681,7 +691,18 @@ private function assert_MailOutboundRelaySync_testSyncBuildsSenderRouteNotAuthen
     self::assertStringContainsString('x:SieveSystemScript/set', $adapter);
     self::assertStringContainsString('x:MtaStageData/set', $adapter);
     self::assertStringContainsString('x:MtaStageMail/set', $adapter);
-    self::assertStringContainsString('authUsername=""', $adapter);
+    // stalwart 1.x MtaRouteRelay schema（specpartssupply stalwart 1.2.4 实弹取证）：
+    // 主机字段是 host 不是 address（address 直接 invalidPatch）；认证是
+    // auth:{@type:Basic,username,secret:{@type:Value,secret}} 嵌套对象，
+    // 旧平铺 authUsername/authSecret 被静默丢弃 → Relay 无认证外投 5xx。
+    self::assertStringContainsString("'host' => \$address", $adapter);
+    self::assertStringContainsString("'host' => (string)\$route['host']", $adapter);
+    self::assertStringContainsString("'@type' => 'Basic'", $adapter);
+    self::assertStringContainsString("'username' => \$authUser", $adapter);
+    self::assertStringNotContainsString("'address' => \$address", $adapter);
+    self::assertStringNotContainsString("'address' => \$route['address']", $adapter);
+    self::assertStringNotContainsString("\$fields['authUsername']", $adapter);
+    self::assertStringNotContainsString("\$fields['authSecret']", $adapter);
 
     $model = (string) \file_get_contents(BP . '/app/code/Weline/Mail/Model/MailOutboundRouteRule.php');
     self::assertStringContainsString('weline_mail_outbound_route_rule', $model);

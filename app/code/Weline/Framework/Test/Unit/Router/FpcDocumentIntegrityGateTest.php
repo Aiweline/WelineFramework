@@ -116,6 +116,7 @@ final class FpcDocumentIntegrityGateTest extends TestCase
             ->setValue(null, $this->originalAllowedCurrencyCodeMap);
         WelineEnv::getInstance()->reset();
         FullPageCacheCoordinator::clearProcessCache();
+        \Weline\Framework\Runtime\FiberOutputBuffer::uninstall();
         Runtime::resetModeCache();
         RequestContext::cleanup();
         if (Context::hasCurrent()) {
@@ -190,7 +191,7 @@ final class FpcDocumentIntegrityGateTest extends TestCase
 
         $hit = $coordinator->getCachedResponse('GET');
         self::assertInstanceOf(Response::class, $hit, '完整小文档必须照常入池——长度地板不属于池闸');
-        self::assertStringContainsString('<html><body>fresh</body></html>', $hit->getBody());
+        self::assertStringContainsString('<html><body>fresh<!--data-weline-global-region:body_end-->', $hit->getBody());
     }
 
     /**

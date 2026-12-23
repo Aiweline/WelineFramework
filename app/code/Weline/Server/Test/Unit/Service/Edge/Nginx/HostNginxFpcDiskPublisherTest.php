@@ -57,7 +57,8 @@ final class HostNginxFpcDiskPublisherTest extends TestCase
         ), false);
         self::assertTrue($result['ok']);
         $map = (string)\file_get_contents($this->root . '/vhost/' . HostNginxFpcDiskPublisher::MAP_BASENAME);
-        self::assertStringContainsString('map $arg_w_pg $wls_fpc_page_gen', $map);
+        self::assertStringContainsString('map "$arg_w_pg:$cookie_weline_page_gen" $wls_fpc_page_gen', $map);
+        self::assertStringContainsString('$cookie_weline_page_gen', $map);
         $body = (string)\file_get_contents($snippet);
         self::assertStringContainsString('pg/$wls_fpc_page_gen', $body);
         self::assertStringContainsString('proxy_pass http://127.0.0.1:23594;', $body);

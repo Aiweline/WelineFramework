@@ -1,0 +1,78 @@
+{
+  "schema": "weline-compliance-ruleset.v1",
+  "id": "cn-consumables",
+  "name": "中国耗材合规基线（标识 / 执行标准 / 合格证明）",
+  "version": 1,
+  "market": ["CN"],
+  "category": [],
+  "sources": [
+    {"name": "中华人民共和国产品质量法", "url": "https://www.gov.cn/"},
+    {"name": "产品标识标注规定", "url": "https://www.samr.gov.cn/"}
+  ],
+  "requirements": [
+    {
+      "id": "CN-MANUFACTURER-NAME",
+      "kind": "required_field",
+      "field": "manufacturer.name",
+      "severity": "high",
+      "message": "缺少生产者名称",
+      "remediation": "补全依法登记的生产者名称。"
+    },
+    {
+      "id": "CN-MANUFACTURER-ADDRESS",
+      "kind": "required_field",
+      "field": "manufacturer.address",
+      "severity": "high",
+      "message": "缺少生产者地址",
+      "remediation": "补全生产者地址。"
+    },
+    {
+      "id": "CN-EXECUTION-STANDARD",
+      "kind": "required_field",
+      "field": "execution_standard",
+      "severity": "high",
+      "message": "缺少执行标准号",
+      "remediation": "标注产品执行的国家/行业/企业标准号。"
+    },
+    {
+      "id": "CN-CERTIFICATE",
+      "kind": "required_document",
+      "document": "certificate_of_conformity",
+      "severity": "high",
+      "message": "缺少产品合格证明",
+      "remediation": "随附出厂检验合格证明。"
+    },
+    {
+      "id": "CN-CHINESE-LABEL",
+      "kind": "label_element",
+      "element": "中文标签",
+      "severity": "high",
+      "message": "缺少规范中文标识",
+      "remediation": "使用规范中文标注产品名称、厂名厂址、规格型号。"
+    },
+    {
+      "id": "CN-PRODUCTION-DATE",
+      "kind": "required_field",
+      "field": "production_date",
+      "severity": "medium",
+      "message": "缺少生产日期",
+      "remediation": "标注生产日期或批号。"
+    },
+    {
+      "id": "CN-WARRANTY",
+      "kind": "required_field",
+      "field": "warranty_period",
+      "severity": "low",
+      "message": "缺少保质期/保修期",
+      "remediation": "标注保质期或保修期。"
+    },
+    {
+      "id": "CN-CLAIM-SAFE",
+      "kind": "forbidden_claim",
+      "patterns": ["100%安全", "绝对无毒", "完全无害"],
+      "severity": "medium",
+      "message": "发现绝对化安全宣称，易构成误导",
+      "remediation": "改为有依据的具体表述。"
+    }
+  ]
+}

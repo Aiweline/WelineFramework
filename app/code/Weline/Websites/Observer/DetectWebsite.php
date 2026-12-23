@@ -469,8 +469,8 @@ class DetectWebsite implements
         }
         $candidates = array_filter([
             (string)(getenv('WLS_PORT') ?: ''),
-            (string)($_SERVER['WLS_PORT'] ?? ''),
-            (string)(w_env('server.server_port', '') ?: ($_SERVER['SERVER_PORT'] ?? '')),
+            (string)\Weline\Framework\Env\WelineEnv::server('WLS_PORT', ''),
+            (string)(w_env('server.server_port', '') ?: \Weline\Framework\Env\WelineEnv::server('SERVER_PORT', '')),
         ]);
         // WLS worker H1 upstream sockets: even when the environment carries no
         // listen-port hint (CLI hydration, warmup fibers, stale fiber context),

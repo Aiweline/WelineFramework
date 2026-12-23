@@ -63,6 +63,18 @@ final class ThemeUpdateFlightTest extends TestCase
         self::assertTrue($live->tryHold('theme-3'));
     }
 
+    public function testIsHeldIgnoresStaleStateAndTracksLiveHolder(): void
+    {
+        $holder = new ThemeUpdateFlight($this->root, 10, static fn (int $pid): bool => $pid === 10);
+        $holder->arrive('theme-3');
+        self::assertTrue($holder->tryHold('theme-3'));
+        self::assertTrue($holder->isHeld('theme-3'));
+
+        // 持有进程已死：陈旧 active 号不算在飞，GC 不能被永久挡住。
+        $stale = new ThemeUpdateFlight($this->root, 11, static fn (int $pid): bool => false);
+        self::assertFalse($stale->isHeld('theme-3'));
+    }
+
     public function testQuietRunCommitsOnceAndReleases(): void
     {
         $flight = new ThemeUpdateFlight($this->root, 10, static fn (int $pid): bool => $pid === 10);

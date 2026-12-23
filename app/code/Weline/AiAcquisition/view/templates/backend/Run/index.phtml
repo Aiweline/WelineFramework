@@ -703,6 +703,48 @@ $selectedWebsiteId = (int)($selectedWebsiteId ?? 0);
         });
     }
 
+    // 扩展在线时不删除安装卡：收起安装引导，改为展示已连接状态。
+    // 卡片可能晚于脚本渲染，必须在轮询里重新查找，不能查不到就永久放弃。
+    (function syncExtensionCard() {
+        var render = function (card, online) {
+            var status = card.querySelector('[data-ext-status]');
+            if (!status) {
+                status = document.createElement('div');
+                status.setAttribute('data-ext-status', '1');
+                card.appendChild(status);
+            }
+            status.innerHTML = online
+                ? '<div class="w-alert" data-tone="success" style="--w-mt:var(--weline-space-3);">已检测到浏览器扩展，无需安装。</div>'
+                    + '<details class="w-disclosure" open style="--w-mt:var(--weline-space-2);"><summary>下一步 1 · 选择网站与模型</summary><div class="w-text" data-size="sm" data-tone="muted">在左侧选定网站，并选择 AI 模块 / 本地电脑 / 浏览器端侧模型。</div></details>'
+                    + '<details class="w-disclosure"><summary>下一步 2 · 创建获客运行</summary><div class="w-text" data-size="sm" data-tone="muted">点击「创建获客运行」，页面会签发一次性票据。</div></details>'
+                    + '<details class="w-disclosure"><summary>下一步 3 · 悬浮助手执行</summary><div class="w-text" data-size="sm" data-tone="muted">助手读取票据，初始化模型后在本机浏览器执行搜索。</div></details>'
+                    + '<details class="w-disclosure"><summary>下一步 4 · 查看结果</summary><div class="w-text" data-size="sm" data-tone="muted">运行结束后在「运行记录」与「客户线索」查看产出。</div></details>'
+                : '';
+            Array.prototype.forEach.call(card.children, function (child) {
+                if (child === status || /^H\d$/.test(child.tagName)) { return; }
+                if (online) {
+                    if (child.dataset.extWas === undefined) { child.dataset.extWas = child.hidden ? '1' : '0'; }
+                    child.hidden = true;
+                } else if (child.dataset.extWas !== undefined) {
+                    child.hidden = child.dataset.extWas === '1';
+                    delete child.dataset.extWas;
+                }
+            });
+        };
+        var sync = function () {
+            var card = document.querySelector('section[aria-label="浏览器扩展"]');
+            if (!card) { return false; }
+            var online = extensionOnline();
+            render(card, online);
+            return online;
+        };
+        if (sync()) { return; }
+        var deadline = Date.now() + 30000;
+        var timer = setInterval(function () {
+            if (sync() || Date.now() > deadline) { clearInterval(timer); }
+        }, 800);
+    })();
+
     function openExtMissingModal() {
         var modal = byId('acq-ext-missing-modal');
         setText('acq-ext-missing-status', '');

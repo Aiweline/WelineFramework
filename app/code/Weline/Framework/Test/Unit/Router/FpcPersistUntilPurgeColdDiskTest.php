@@ -63,7 +63,11 @@ final class FpcPersistUntilPurgeColdDiskTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('HIT', $response->getHeader('X-Weline-FPC'));
         self::assertSame('cold-disk', $response->getHeader('X-Weline-FPC-Source'));
-        self::assertStringContainsString('persist until purge', (string)$response->getBody());
+        $coldBody = (string)$response->getBody();
+        if (($response->getHeader('Content-Encoding') ?? '') === 'gzip') {
+            $coldBody = \gzdecode($coldBody) ?: $coldBody;
+        }
+        self::assertStringContainsString('persist until purge', $coldBody);
 
         // Worker fpc_probe / non-legacy path: getFormatted still durable-HITs from cold disk.
         $formatted = $coordinator->getFormattedCachedResponseForFullUri(

@@ -33,6 +33,6 @@ final class Gc extends CommandAbstract
 
     public function tip(): string
     {
-        return '清理旧静态构建代（保留当前代、最近 N 代与保留窗口；--keep-days=0 表示忽略代龄只留最近 N 代；legacy 树不动）。';
+        return '清理旧静态构建代（有发布状态时只保留当前指针与 supported 窗口内的世代；无状态时保留当前代、最近 N 代与保留窗口，--keep-days=0 表示忽略代龄只留最近 N 代；legacy 树不动）。';
     }
 }

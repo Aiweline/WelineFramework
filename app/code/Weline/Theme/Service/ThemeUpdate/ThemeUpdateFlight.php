@@ -86,6 +86,23 @@ final class ThemeUpdateFlight
     }
 
     /**
+     * 当前是否有活着的进程持有这个范围。
+     *
+     * 只看 holder_pid 是否存活：进程崩溃留下的陈旧 active/tail 号不算在飞，
+     * 否则 GC 会被永久挡住。
+     */
+    public function isHeld(string $scope): bool
+    {
+        $scope = $this->scope($scope);
+
+        return (bool)$this->update($scope, function (array $state): array {
+            $holder = (int)($state['holder_pid'] ?? 0);
+
+            return ['value' => $holder > 0 && $this->alive($holder)];
+        });
+    }
+
+    /**
      * 当前更新还在进行时，后面的变更合并进这一个未处理版本号。
      * 已经有号就不再换。
      */

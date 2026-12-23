@@ -774,12 +774,33 @@ try {
         'resolve_task_context',
         'search_project_knowledge',
     ];
+    $complianceTools = ['compliance_explain', 'compliance_findings', 'compliance_rulesets', 'compliance_scan'];
+    $enabledTools = array_merge($indexTools, $complianceTools);
+    sort($enabledTools);
+    $expectedProtocolTools = array_merge($enabledTools, ['view_image']);
+    sort($expectedProtocolTools);
     $tools = new ToolService($store, $config, new Analyzer($store, $config));
     $definitions = $tools->definitions();
     $names = array_column($definitions, 'name');
     $sortedNames = $names;
     sort($sortedNames);
-    check($sortedNames === $indexTools, 'compact tool surface equals the ten index/knowledge tools');
+    check($sortedNames === $expectedProtocolTools, 'compact tool surface equals the protocol tool surface');
+    $invoke = static fn (string $method, array $arguments = []): array => (array) (new ReflectionMethod(ToolService::class, $method))->invoke($tools, $arguments);
+    $complianceRulesets = $invoke('complianceRulesets');
+    check(count($complianceRulesets['bundled'] ?? []) === 3, 'compliance_rulesets lists the three bundled packs');
+    $complianceScan = $invoke('complianceScan', ['products' => [[
+        'sku' => 'MCP-COMP-1',
+        'market' => ['EU'],
+        'manufacturer' => ['name' => 'Acme'],
+        'attributes' => ['requires_ce' => true],
+        'substances' => ['lead' => 1500],
+    ]]]);
+    check(($complianceScan['summary']['total'] ?? 0) > 0, 'compliance_scan stores and summarizes findings');
+    $complianceFindings = $invoke('complianceFindings', ['severity' => 'critical']);
+    check(($complianceFindings['findings'] ?? []) !== [], 'compliance_findings filters by severity');
+    $findingId = (string) ($complianceFindings['findings'][0]['id'] ?? '');
+    $complianceExplain = $invoke('complianceExplain', ['finding_id' => $findingId]);
+    check(($complianceExplain['id'] ?? '') === $findingId, 'compliance_explain returns the finding');
     check(ToolService::VERSION === '0.13.30', 'tool service version is 0.13.30');
     check(str_contains(substr(ToolService::instructions(), 0, 512), 'prepare_project'), 'first 512 instruction characters contain prepare_project');
     check(str_contains(ToolService::instructions(), 'resolve_task_context'), 'instructions mention resolve_task_context');
@@ -1032,7 +1053,7 @@ try {
     $enabled = $mcpConfig['mcpServers']['weline-project-intelligence']['enabled_tools'] ?? [];
     $sortedEnabled = is_array($enabled) ? $enabled : [];
     sort($sortedEnabled);
-    check($sortedEnabled === $indexTools, 'generated plugin enabled_tools equals the ten index/knowledge tools');
+    check($sortedEnabled === $enabledTools, 'generated plugin enabled_tools equals the index, compliance and knowledge tools');
 
     $fakeCodex = $temporary . '/fake-codex.sh';
     $fakeCodexLog = $temporary . '/fake-codex.log';
@@ -1127,7 +1148,7 @@ SH);
     $protocolTools = array_column($responses[2]['result']['tools'] ?? [], 'name');
     $sortedProtocolTools = $protocolTools;
     sort($sortedProtocolTools);
-    check($sortedProtocolTools === $indexTools, 'protocol tools/list equals the ten index/knowledge tools');
+    check($sortedProtocolTools === $expectedProtocolTools, 'protocol tools/list equals the protocol tool surface');
     $resourceUris = array_column($responses[3]['result']['resources'] ?? [], 'uri');
     check($resourceUris === [], 'protocol resources/list is empty');
     $healthContent = $responses[4]['result']['content'] ?? [];
@@ -1157,6 +1178,12 @@ SH);
     );
 
     foreach ([
+        'admin-service.php',
+        'plugin-settings.php',
+        'host-adapters.php',
+        'compliance.php',
+        'plugin-migration.php',
+        'plugin-e2e.php',
         'context-response-budget.php',
         'cursor-mcp-stability.php',
         'host-detection.php',

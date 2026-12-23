@@ -97,6 +97,43 @@ final class ThemeUpdatePointerPlannerTest extends TestCase
         self::assertSame(['tu-20261001-000000-aaaaaa'], $drop);
     }
 
+    public function testGcDefaultKeepsOnlyCurrentAndPrevious(): void
+    {
+        $batches = [
+            ['batch_id' => 'tu-20261001-000000-aaaaaa', 'create_time' => '2026-10-01 00:00:00'],
+            ['batch_id' => 'tu-20261005-000000-bbbbbb', 'create_time' => '2026-10-05 00:00:00'],
+            ['batch_id' => 'tu-20261010-000000-cccccc', 'create_time' => '2026-10-10 00:00:00'],
+            ['batch_id' => 'tu-20261015-000000-dddddd', 'create_time' => '2026-10-15 00:00:00'],
+            ['batch_id' => 'tu-20261020-000000-eeeeee', 'create_time' => '2026-10-20 00:00:00'],
+        ];
+
+        // 默认口径：只保留 current + previous，其余全部回收。
+        $drop = ThemeUpdatePointerPlanner::planGc(
+            $batches,
+            'tu-20261020-000000-eeeeee',
+            'tu-20261015-000000-dddddd'
+        );
+
+        self::assertSame([
+            'tu-20261001-000000-aaaaaa',
+            'tu-20261005-000000-bbbbbb',
+            'tu-20261010-000000-cccccc',
+        ], $drop);
+    }
+
+    public function testGcNeverDropsBuildingBatch(): void
+    {
+        $batches = [
+            ['batch_id' => 'tu-20261001-000000-aaaaaa', 'create_time' => '2026-10-01 00:00:00', 'status' => 'building'],
+            ['batch_id' => 'tu-20261002-000000-bbbbbb', 'create_time' => '2026-10-02 00:00:00'],
+            ['batch_id' => 'tu-20261003-000000-cccccc', 'create_time' => '2026-10-03 00:00:00'],
+        ];
+
+        $drop = ThemeUpdatePointerPlanner::planGc($batches, 'tu-20261003-000000-cccccc', '', 0);
+
+        self::assertSame(['tu-20261002-000000-bbbbbb'], $drop);
+    }
+
     public function testGcKeepsEverythingWhenWithinBudget(): void
     {
         $batches = [

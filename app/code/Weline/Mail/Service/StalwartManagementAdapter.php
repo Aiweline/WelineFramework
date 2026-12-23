@@ -130,7 +130,9 @@ final class StalwartManagementAdapter
             'update' => [
                 'singleton' => [
                     '@type' => 'Bootstrap',
-                    'serverHostname' => $serverHostname,
+                    // Stalwart x:Bootstrap schema 字段名 defaultHostname——写 serverHostname
+                    // 会被判 invalidProperties 拒收（1.2.4 全新安装实证）。
+                    'defaultHostname' => $serverHostname,
                     'defaultDomain' => $defaultDomain,
                     'requestTlsCertificate' => false,
                     'generateDkimKeys' => true,
@@ -653,7 +655,7 @@ final class StalwartManagementAdapter
         }
         $got = $this->managementCall('x:MtaRoute/get', [
             'ids' => [$id],
-            'properties' => ['name', 'authUsername', '@type'],
+            'properties' => ['name', 'auth', '@type'],
         ]);
         foreach (($got['list'] ?? []) as $row) {
             if (!is_array($row)) {
@@ -662,8 +664,13 @@ final class StalwartManagementAdapter
             if (($row['@type'] ?? '') !== 'Relay') {
                 continue;
             }
+            // stalwart 1.x：认证在 auth:{@type:Basic,username,...} 嵌套对象，不再有平铺 authUsername。
+            $auth = $row['auth'] ?? null;
+            if (is_array($auth)) {
+                return strtolower(trim((string)($auth['username'] ?? '')));
+            }
 
-            return strtolower(trim((string)($row['authUsername'] ?? '')));
+            return '';
         }
 
         return '';
@@ -1021,27 +1028,32 @@ final class StalwartManagementAdapter
             $port = 587;
         }
         $authUser = trim((string)($route['authUsername'] ?? ''));
+        // stalwart 1.x MtaRouteRelay schema（specpartssupply 1.2.4 实弹取证）：
+        // 主机字段是 host 不是 address；认证是 auth:{@type:Basic,username,secret:{@type:Value,secret}}
+        // （SecretKey 枚举嵌套对象）。旧平铺 authUsername/authSecret 静默丢弃、address 直接 invalidPatch。
         $out = [
             '@type' => 'Relay',
             'name' => $name,
-            'address' => $address,
+            'host' => $address,
             'port' => $port,
             'protocol' => (string)($route['protocol'] ?? 'smtp') ?: 'smtp',
             'implicitTls' => (bool)($route['implicitTls'] ?? false),
             'allowInvalidCerts' => (bool)($route['allowInvalidCerts'] ?? true),
         ];
-        // 空用户名 / None 密钥勿下发：Stalwart 对 authUsername="" 或无意义 authSecret 会 invalidPatch。
-        if ($authUser !== '') {
-            $out['authUsername'] = $authUser;
-        }
         $authSecret = $route['authSecret'] ?? null;
-        if (is_array($authSecret)
-            && (($authSecret['@type'] ?? '') === 'Value')
-            && trim((string)($authSecret['secret'] ?? '')) !== ''
-        ) {
-            $out['authSecret'] = [
-                '@type' => 'Value',
-                'secret' => (string)$authSecret['secret'],
+        $secretValue = '';
+        if (is_array($authSecret) && (($authSecret['@type'] ?? '') === 'Value')) {
+            $secretValue = trim((string)($authSecret['secret'] ?? ''));
+        }
+        // 空用户名/空密钥勿下发：stalwart 对无意义 auth 会 invalidPatch。
+        if ($authUser !== '' && $secretValue !== '') {
+            $out['auth'] = [
+                '@type' => 'Basic',
+                'username' => $authUser,
+                'secret' => [
+                    '@type' => 'Value',
+                    'secret' => $secretValue,
+                ],
             ];
         }
 
@@ -1059,19 +1071,16 @@ final class StalwartManagementAdapter
             'limit' => 1,
         ]);
         $existingId = (string)($query['ids'][0] ?? '');
+        // 入参必须是 normalizeRelayRoute 产物（stalwart 1.x 形状 host/auth 对象）。
         $fields = [
-            'address' => $route['address'],
+            'host' => (string)$route['host'],
             'port' => (int)$route['port'],
             'protocol' => $route['protocol'],
             'implicitTls' => (bool)$route['implicitTls'],
             'allowInvalidCerts' => (bool)($route['allowInvalidCerts'] ?? true),
         ];
-        $authUser = trim((string)($route['authUsername'] ?? ''));
-        if ($authUser !== '') {
-            $fields['authUsername'] = $authUser;
-        }
-        if (isset($route['authSecret']) && is_array($route['authSecret'])) {
-            $fields['authSecret'] = $route['authSecret'];
+        if (isset($route['auth']) && is_array($route['auth'])) {
+            $fields['auth'] = $route['auth'];
         }
 
         if ($existingId !== '') {

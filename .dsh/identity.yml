@@ -700,6 +700,41 @@
         "JSON 结构破坏：字段名/键序改变、引号未转义导致 json.load 失败",
         "直译腔/机翻腔，excerpt 超长"
       ]
+    },
+    {
+      "name": "1688-official-skill-hub-integration",
+      "capabilities": [
+        "从 clawhub.1688.com 社区/详情页定位官方 1688 skill（mtop CSR 渲染需 ego 浏览器登录态）",
+        "按官方安装指令下载 skill zip 并解压验证标准 agent skill 结构（SKILL.md+scripts+references+_meta.json）",
+        "识别官方 skill 鉴权契约（ALI1688_APP_KEY/APP_SECRET/REFRESH_TOKEN + OAuth 授权 + 订购跨境分销解决方案）",
+        "把外部 vendor skill 封装为 weline-opc capability 并对齐 harvest_row/importer 数据契约"
+      ],
+      "domains": [
+        "coding",
+        "operations"
+      ],
+      "procedure": [
+        "1) 用 ego 打开 clawhub.1688.com/community/ 搜索目标 skill（如 1688-product-search），记录 /community/skill/<id>/",
+        "2) 登录态打开详情页，抓「安装」块的下载地址（*.convex.site/api/v1/download?slug=<slug>）与手动安装说明",
+        "3) curl 下载 zip 到临时目录，unzip 验证含 SKILL.md/_meta.json/scripts/references 标准结构，读 SKILL.md frontmatter 拿 primaryEnv 与 requires.env",
+        "4) 读 scripts/auth.py 确认 token 缓存路径与刷新逻辑，读 references/api.md 拿 9 个核心接口的请求地址与参数结构",
+        "5) 对照 weline-opc 现有数据契约（harvest_row JSONL schema / import-1688-catalog.php 输入），设计 capability 封装层：vendor 安装脚本 + 凭据 env 注入 + 输出格式转换",
+        "6) 凭据三件套（ALI1688_APP_KEY/APP_SECRET/REFRESH_TOKEN）缺失时 capability 标 blocked 并给出 open.1688.com 申请路径，不伪造可用性",
+        "7) 装到 ~/.agents/skills/<slug>/（宿主安装位）+ 在框架仓建 vendor 记录，workflow 的 PI_FIND/PI_HARVEST 改为优先走官方 API、ego DOM 抓取降级"
+      ],
+      "sources": [
+        "https://clawhub.1688.com/",
+        "https://clawhub.1688.com/community/",
+        "https://clawhub.1688.com/community/skill/6590/",
+        "https://open.1688.com/doc/apiInvoke.htm"
+      ],
+      "failureModes": [
+        "详情页未登录只渲染页脚拿不到安装指令——必须 ego 登录态打开",
+        "mtop 接口带浏览器签名裸 curl 拿不到列表，须用 ego 页面内 evaluate/fetch",
+        "官方 API 需订购 fenxiao.crossborder 跨境分销解决方案，光有 AppKey 没用",
+        "图片搜索 imageBase64 只支持 1688 自家图，外部图须走 imageAddress 降级",
+        "token 缓存写死 ~/.openclaw 路径，迁移到 weline 环境要改 TOKEN_CACHE_PATH"
+      ]
     }
   ],
   "rules": [
@@ -717,7 +752,9 @@
     "站点文件系统任何 root 身份操作（不限于 bin/w 与 housekeeping：手工 mv/mkdir/rsync/scp 均算）结束后，凡触及的目录必须 chown 回 weline:weline 并用 ls -lad 复核；deploy/housekeeping 只管命令身份，属主复原是独立义务。",
     "filelock 的 owner 必须用 write 插件拒绝时报出的本会话 id（如 ec739ed7-…），不可用压缩摘要或派单预挂的旧 session 串，否则反复被拒且陷入 release/relock 死循环",
     "框架能力缺失时优先修改框架代码实现（注册为框架 cron task / service），不要另起 shell 脚本或 launchd 任务绕过。",
-    "MariaDB 主从引导：mysqldump 用 --gtid --master-data=1（dump 尾部输出 SET GLOBAL gtid_slave_pos 对齐快照位点），--set-gtid-purged 是 MySQL 语法 MariaDB 报 unknown variable；mariadb-install-db 必须加 --no-defaults，否则读到 mysql@8.4 的 /opt/homebrew/etc/my.cnf 里 mysqlx-* 变量直接中止。"
+    "MariaDB 主从引导：mysqldump 用 --gtid --master-data=1（dump 尾部输出 SET GLOBAL gtid_slave_pos 对齐快照位点），--set-gtid-purged 是 MySQL 语法 MariaDB 报 unknown variable；mariadb-install-db 必须加 --no-defaults，否则读到 mysql@8.4 的 /opt/homebrew/etc/my.cnf 里 mysqlx-* 变量直接中止。",
+    "Weline 站点用直接 SQL 改 website/currency/domain 表后必须跑 Url::bumpWebsiteParserSitesVersion() 并 server:reload——否则 WLS 常驻 worker 内存里的 parserSites/website_rows/expanded_sites 旧快照继续生效，线上表现与 CLI/fpc:render（每次新进程读库）不一致。",
+    "直接 SQL UPDATE w_weline_blog_post.content 不会触发 BlogContentCache（pool 'blog'）命名空间失效——必须随后用 PostModel load+save 走 PublishesContentChanges，否则页面持续渲染旧内容，fpc:clear/cache:clear/server:reload 均无效"
   ],
   "standards": [
     {

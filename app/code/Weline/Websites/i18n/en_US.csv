@@ -964,6 +964,7 @@ trash,trash
 创建失败：,"Creation failed:"
 默认网站不允许删除,"Default Website Cannot Be Deleted"
 网站删除成功,"Site deleted successfully"
+确定删除网站「%{1}」吗？删除后不可恢复。,Delete website %{1}? This cannot be undone.
 "网站删除失败: %{1}","Failed to delete site: %{1}"
 首页入口路由无效,"Invalid homepage entry route"
 网站身份无效,"Invalid website identity"

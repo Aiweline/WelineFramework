@@ -225,6 +225,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
 
     private ?CacheManager $cacheManager;
     private ?CachePoolInterface $cachePool;
+    private bool $cachePoolInjected = false;
     private ?NamespaceKeyDecorator $namespaceKeyDecorator;
     private ?RuntimeProviderResolver $runtimeProviderResolver;
     private ?StorefrontCacheKeyContextResolver $storefrontCacheKeyContextResolver;
@@ -318,6 +319,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
     ) {
         $this->cacheManager = $cacheManager;
         $this->cachePool = $cachePool;
+        $this->cachePoolInjected = $cachePool !== null;
         $this->namespaceKeyDecorator = $namespaceKeyDecorator;
         $this->runtimeProviderResolver = $runtimeProviderResolver;
         $this->storefrontCacheKeyContextResolver = $storefrontCacheKeyContextResolver
@@ -3819,6 +3821,9 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      */
     private function hasActiveFpcStoreAdapter(): bool
     {
+        if ($this->cachePoolInjected) {
+            return true;
+        }
         try {
             /** @var FpcStoreAdapterRegistry $registry */
             $registry = ObjectManager::getInstance(FpcStoreAdapterRegistry::class);

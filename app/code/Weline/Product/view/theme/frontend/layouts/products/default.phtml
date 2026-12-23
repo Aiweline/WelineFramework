@@ -126,7 +126,7 @@ $this->assign('meta', $meta);
                     <else/>
             <main class="products-layout__main <?= htmlspecialchars($meta['class'] ?? '') ?>" id="products-main" data-weline-load="productCategoryLayout" data-layout="products" data-columns="<?= (int)$gridColumns ?>">
                 <?php if ($isSearchLayout): ?>
-                    <div class="products-layout__container products-layout__container--search">
+                    <div class="w-container products-layout__container products-layout__container--search">
                         <section class="products-layout__search-content" weline-code="theme.products.section_1">
                             <if condition="meta.content">
                                 {{meta.content}}
@@ -140,7 +140,7 @@ $this->assign('meta', $meta);
                         </section>
                     </div>
                 <?php else: ?>
-                <div class="products-layout__container">
+                <div class="w-container products-layout__container">
                     <!-- ========== 筛选器侧边栏区域 ========== -->
                     <if condition="meta.showFilters">
                         <aside class="products-layout__sidebar" id="products-sidebar" data-sidebar>

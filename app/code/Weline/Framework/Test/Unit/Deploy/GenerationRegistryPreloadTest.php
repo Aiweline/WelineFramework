@@ -157,6 +157,52 @@ final class GenerationRegistryPreloadTest extends TestCase
         }
     }
 
+    public function testSupportedPageTokensRecomputedFromUidsAndServableOnly(): void
+    {
+        $stateFile = \sys_get_temp_dir() . '/reg_supported_tokens_' . \uniqid('', true) . '.json';
+        PublishStateStore::overrideStateFile($stateFile);
+        try {
+            $activeUid = 'b85bbe6214cb~hanfu/v3~tu-20261221-143046-c6953e';
+            $windowUid = '4599c5d82fc3~hanfu/v3~tu-20261219-234837-94c724';
+            $retiredUid = 'x~hanfu/v2~old';
+            PublishStateStore::persist(['chains' => [
+                '0|2|frontend' => [
+                    'hosts' => [],
+                    'active' => [
+                        'generation_uid' => $activeUid,
+                        'page_token' => '364385ac0144ed43',
+                        'deploy_build' => 'b85bbe6214cb',
+                        'theme_generation' => 'hanfu/v3~tu-20261221-143046-c6953e',
+                        'kind' => 'theme',
+                        'created_at' => \time(),
+                    ],
+                    'target' => null,
+                    'supported' => [
+                        ['generation_uid' => $activeUid, 'page_token' => '364385ac0144ed43', 'state' => 'active', 'servable' => true],
+                        ['generation_uid' => $windowUid, 'page_token' => 'aaaaaaaaaaaaaaaa', 'state' => 'draining', 'servable' => true],
+                        ['generation_uid' => $retiredUid, 'page_token' => 'bbbbbbbbbbbbbbbb', 'state' => 'expired', 'servable' => false],
+                    ],
+                ],
+            ]]);
+            GenerationRegistry::reset();
+
+            $expectedActive = \substr(\hash('sha256', $activeUid), 0, 16);
+            $expectedWindow = \substr(\hash('sha256', $windowUid), 0, 16);
+            $expectedRetired = \substr(\hash('sha256', $retiredUid), 0, 16);
+
+            self::assertSame([$expectedActive, $expectedWindow], GenerationRegistry::supportedPageTokens('0|2|frontend'), '页桶 token 必须由 uid 实时推导（stored page_token 漂移不得生效），且仅 servable');
+            self::assertTrue(GenerationRegistry::isSupportedPageToken($expectedActive, '0|2|frontend'));
+            self::assertTrue(GenerationRegistry::isSupportedPageToken($expectedWindow, '0|2|frontend'));
+            self::assertFalse(GenerationRegistry::isSupportedPageToken($expectedRetired, '0|2|frontend'), '窗口外/已退役 token 必须判错');
+            self::assertFalse(GenerationRegistry::isSupportedPageToken('364385ac0144ed43', '0|2|frontend'), '漂移的 stored page_token 不得被当作合法版本');
+            self::assertFalse(GenerationRegistry::isSupportedPageToken('deadbeefdeadbeef', '0|2|frontend'));
+        } finally {
+            PublishStateStore::overrideStateFile(null);
+            GenerationRegistry::reset();
+            @\unlink($stateFile);
+        }
+    }
+
     public function testLegacyFallbackNeverReturnsEmptyGlobal(): void
     {
         GenerationRegistry::preload();

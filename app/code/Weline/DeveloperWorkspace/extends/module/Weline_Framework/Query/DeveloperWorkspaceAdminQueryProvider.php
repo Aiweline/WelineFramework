@@ -419,7 +419,9 @@ class DeveloperWorkspaceAdminQueryProvider implements QueryProviderInterface
                 return $this->panelResponse(405, ['success' => false, 'message' => 'Unsupported panel method']);
             }
             $token = trim((string)($bodyParams['token'] ?? ''));
-            if (!$access->authenticateToken($token)) {
+            $request = ObjectManager::getInstance(Request::class);
+            $cookieHeader = (string)$request->getServer('HTTP_COOKIE');
+            if (!$access->authorizeSessionRequest($token, (string)($parts['query'] ?? ''), $cookieHeader)) {
                 return $this->panelResponse(403, ['success' => false, 'message' => 'Weline panel token is invalid']);
             }
             $request = ObjectManager::getInstance(Request::class);

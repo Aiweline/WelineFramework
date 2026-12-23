@@ -62,7 +62,7 @@ $renderTree = function (array $nodes) use (&$renderItems): void {
     echo '</ul>';
 };
 
-$renderItems = function (array $nodes) use (&$renderItems, $escape, $selectedNode, $treeUrl): void {
+$renderItems = function (array $nodes) use (&$renderItems, $escape, $selectedNode, $treeUrl, $template): void {
     foreach ($nodes as $node) {
         if (!is_array($node)) {
             continue;
@@ -74,6 +74,7 @@ $renderItems = function (array $nodes) use (&$renderItems, $escape, $selectedNod
         $code = (string)($node['code'] ?? '');
         $logo = trim((string)($node['logo'] ?? ''));
         $aclOk = (bool)($node['acl_ok'] ?? false);
+        $canDelete = (bool)($node['can_delete'] ?? false);
         $children = is_array($node['children'] ?? null) ? $node['children'] : [];
         $hasChildren = $children !== [];
         $showAddStore = $kind === 'website' && $aclOk;
@@ -108,7 +109,22 @@ $renderItems = function (array $nodes) use (&$renderItems, $escape, $selectedNod
         if (!$aclOk) {
             echo '<span class="w-badge" data-tone="warning">' . $escape(__('只读')) . '</span>';
         }
-        echo '</a></div>';
+        echo '</a>';
+        if ($kind === 'website' && $canDelete) {
+            $deleteConfirm = (string)__('确定删除网站「%{1}」吗？删除后不可恢复。', [$name !== '' ? $name : $code]);
+            echo '<button type="button" class="w-catalog-tree__delete"'
+                . ' data-scope-delete="1"'
+                . ' data-id="' . $id . '"'
+                . ' data-name="' . $escape($name !== '' ? $name : $code) . '"'
+                . ' data-delete-url="' . $escape((string)$template->getUrl('*/admin/website/delete', ['id' => $id])) . '"'
+                . ' data-confirm-message="' . $escape($deleteConfirm) . '"'
+                . ' data-testid="websites-scope-tree-delete"'
+                . ' aria-label="' . $escape(__('删除网站')) . '"'
+                . ' title="' . $escape(__('删除网站')) . '">'
+                . '<w-icon name="trash" size="sm"></w-icon>'
+                . '</button>';
+        }
+        echo '</div>';
 
         if ($hasGroup) {
             echo '<ul class="w-tree" role="group">';
@@ -198,7 +214,12 @@ $editorTitle = (string)($editor_title ?? $editorTitle);
 
 <section class="w-backend-page w-catalog-admin w-websites-scope-admin"
          data-testid="website-management"
-         data-websites-scope-tree>
+         data-websites-scope-tree
+         data-scope-delete-confirm-title="<?= $escape(__('删除网站')) ?>"
+         data-scope-delete-confirm-ok="<?= $escape(__('删除')) ?>"
+         data-scope-delete-confirm-cancel="<?= $escape(__('取消')) ?>"
+         data-scope-delete-success="<?= $escape(__('网站删除成功')) ?>"
+         data-scope-delete-failure="<?= $escape(__('删除失败')) ?>">
     <div class="w-card w-website-admin__toolbar" style="margin-block-end:var(--weline-space-5);">
         <div class="w-website-admin__intro">
             <h4>

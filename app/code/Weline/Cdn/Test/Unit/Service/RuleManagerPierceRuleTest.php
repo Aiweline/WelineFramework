@@ -103,7 +103,7 @@ final class RuleManagerPierceRuleTest extends TestCase
         return [
             'ref' => 'weline_cdn_page_generation_probe_bypass',
             'description' => 'Weline page generation probe bypass (w_pg recovery lane)',
-            'expression' => 'http.request.uri.query contains "w_pg="',
+            'expression' => '(http.request.uri.query contains "w_pg=") or (http.cookie contains "weline_page_gen=")',
             'action' => 'set_cache_settings',
             'action_parameters' => ['cache' => false],
             'enabled' => true,

@@ -6,17 +6,18 @@ namespace Weline\Framework\Test\Unit\System\Process;
 
 use PHPUnit\Framework\TestCase;
 use Weline\Framework\System\Process\Processer;
+use Weline\Framework\System\Process\UnixBatchLauncherScript;
 
 final class ProcesserUnixBatchLauncherHandshakeTest extends TestCase
 {
     public function testParentLauncherDeadlinesAndDurationsUseOnlyTheMonotonicClock(): void
     {
         foreach ([
-            'batchCreateUnix',
-            'batchCreateUnixMasterOwned',
-            'finishUnixBatchLauncher',
-        ] as $methodName) {
-            $source = $this->readProcesserMethodSource($methodName);
+            [Processer::class, 'batchCreateUnix'],
+            [Processer::class, 'batchCreateUnixMasterOwned'],
+            [UnixBatchLauncherScript::class, 'finish'],
+        ] as [$class, $methodName]) {
+            $source = $this->readMethodSource($class, $methodName);
             self::assertStringNotContainsString(
                 'microtime(',
                 $source,
@@ -415,9 +416,12 @@ final class ProcesserUnixBatchLauncherHandshakeTest extends TestCase
         return $closure;
     }
 
-    private function readProcesserMethodSource(string $methodName): string
+    /**
+     * @param class-string $class
+     */
+    private function readMethodSource(string $class, string $methodName): string
     {
-        $method = new \ReflectionMethod(Processer::class, $methodName);
+        $method = new \ReflectionMethod($class, $methodName);
         $file = $method->getFileName();
         self::assertIsString($file);
         $lines = \file($file);

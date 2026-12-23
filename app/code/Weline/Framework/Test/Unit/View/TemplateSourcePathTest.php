@@ -32,6 +32,22 @@ class TemplateSourcePathTest extends TestCore
         }
     }
 
+    /**
+     * 视图目录大小写：Weline_Framework 自身模板在大写 View/ 下，
+     * 解析器按规范小写 view/ 查找时必须在 Linux 上也能落到真实文件。
+     */
+    public function testViewDirCaseFallbackResolvesFrameworkBackendTemplate(): void
+    {
+        $template = Template::getInstance();
+        $module = \Weline\Framework\App\Env::getInstance()->getModuleList()['Weline_Framework'] ?? null;
+        self::assertIsArray($module);
+        $modulePath = rtrim((string)$module['base_path'], '/\\');
+        $canonical = $modulePath . DS . 'view' . DS . 'templates' . DS . 'backend' . DS . 'EventDelivery' . DS . 'index.phtml';
+        $resolved = $template->preferExistingViewDirCase($canonical);
+        self::assertTrue(\is_file($resolved), '大小写回退后必须是真实文件：' . $resolved);
+        self::assertStringContainsString('EventDelivery', $resolved);
+    }
+
     /** <css> 标签的模块级 UI 资源必须输出无重复 statics 的正确路径。 */
     public function testFetchTagSourceCssStylePath(): void
     {

@@ -10,7 +10,12 @@
 .weline-ai-model-table .model-status-stack { display: flex; flex-wrap: wrap; align-items: center; gap: var(--weline-space-1) var(--weline-space-2); margin-top: var(--weline-space-1); }
 .weline-ai-model-table .model-status-stack { flex-direction: column; align-items: flex-start; gap: var(--weline-space-1); min-width: 8.75rem; max-width: 13.75rem; }
 .weline-ai-model-table .model-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--weline-space-1); }
-.weline-ai-model-table .model-actions-cell { width: 1%; white-space: nowrap; }
+.weline-ai-model-table .model-actions-cell { width: 1%; white-space: normal !important; }
+.weline-ai-model-table .model-actions-cell .w-button-group {
+    flex-wrap: wrap !important;
+    justify-content: flex-start;
+    gap: var(--weline-space-1, 0.25rem);
+}
 .weline-ai-model-table code.model-code { font-size: 0.8em; word-break: break-all; }
 .weline-ai-model-result-img { max-height: 17.5rem; width: 100%; object-fit: contain; background: var(--weline-theme-surface); }
 }

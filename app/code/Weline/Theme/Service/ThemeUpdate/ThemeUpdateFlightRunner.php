@@ -53,4 +53,9 @@ final class ThemeUpdateFlightRunner
     {
         return $this->flight->tailBatchId($scope);
     }
+
+    public function isHeld(string $scope): bool
+    {
+        return $this->flight->isHeld($scope);
+    }
 }

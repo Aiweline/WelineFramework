@@ -125,5 +125,6 @@ class QueryTest extends \Weline\Framework\Test\TestCore
         # 卸载表
         $query->query("DROP TABLE IF EXISTS `test_weline_for_query`")->fetch();
         $query->query("DROP TABLE IF EXISTS `test_weline_for_store_user`")->fetch();
+        unset($_ENV['w-debug']['pre_fetch'], $_ENV['w-debug']['dd'], $_ENV['w-debug']['pre_fetch_target_stop'], $_ENV['w-debug']['dd_target_stop']);
     }
 }

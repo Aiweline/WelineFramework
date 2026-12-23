@@ -368,7 +368,9 @@ final class CachePolicyTest extends TestCase
         $pool->setCustom($oldKey, ['payload' => 'stale', 'fresh_until' => microtime(true) - 1, 'stale_until' => microtime(true) + 300, 'version' => 1], 300);
         self::assertSame('stale', $cache->rememberPolicy($policy, 'root', static fn(): string => 'refreshed'));
         $generations->version = 'v2';
-        PostResponseTaskQueue::drain(100.0, 1000);
+        // 预算 0 = 不限时：全套件中其他测试遗留的到期任务可能先于本任务执行，
+        // 若按 100ms 预算截断会让本任务保持挂起，导致断言看到旧值（假阴性）。
+        PostResponseTaskQueue::drain(0.0, 1000);
         self::assertSame('refreshed', $pool->getCustom($oldKey)['payload']);
         self::assertNull($pool->getCustom(KeyBuilder::policyKey($policy, 'root', 'v2', $context)));
         self::assertSame(1, $flight->acquired);

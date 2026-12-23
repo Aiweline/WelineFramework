@@ -16,8 +16,8 @@ final class ThemeUpdatePointerPlanner
 {
     public const BATCH_ID_PATTERN = '/^tu-\d{8}-\d{6}-[a-z0-9]{6}$/';
 
-    /** 默认保留的「历史代次」数量（不含 current 与 previous）。 */
-    public const DEFAULT_KEEP = 2;
+    /** 默认额外保留的「历史代次」数量（不含 current 与 previous）：0 = 只保留上一个版本与本次版本。 */
+    public const DEFAULT_KEEP = 0;
 
     public static function newBatchId(\DateTimeImmutable $now, string $randomSuffix): string
     {
@@ -88,7 +88,7 @@ final class ThemeUpdatePointerPlanner
      * @param list<array{batch_id:string,create_time?:string,status?:string}> $batches 现有代次（任意顺序）
      * @param string $currentBatchId 当前代次（永不删除）
      * @param string $previousBatchId 回滚目标（永不删除）
-     * @param int $keep 额外保留的最近历史代次数量（>=0；不含 current/previous）
+     * @param int $keep 额外保留的最近历史代次数量（>=0；不含 current/previous；默认 0 = 只留两份）
      * @return list<string> 待删除代次ID（按创建时间从旧到新）
      */
     public static function planGc(
@@ -104,6 +104,10 @@ final class ThemeUpdatePointerPlanner
         foreach ($batches as $row) {
             $id = (string)($row['batch_id'] ?? '');
             if ($id === '' || \in_array($id, $protected, true)) {
+                continue;
+            }
+            // 构建中的代次尚未进入指针，删掉会让本轮构建/切换直接失败。
+            if ((string)($row['status'] ?? '') === 'building') {
                 continue;
             }
             $rows[] = [

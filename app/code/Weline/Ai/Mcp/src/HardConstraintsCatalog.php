@@ -357,6 +357,11 @@ SH;
     {
         return [
             [
+                'id' => 'site_testing_via_gateway_domain_not_new_port',
+                'summary' => 'HARD for local site testing in a Nginx-gateway project: use the managed Nginx gateway domain on the normal ports (80/443) and the already-running WLS backend. FORBIDDEN: starting a separate WLS instance on an ad-hoc port (e.g. `-p 23053`) to "isolate" a site for acceptance. Isolation is a website concern: create a website development domain (`php bin/w website:create`, `php bin/w server:hosts:add`) instead of a second listener. A side port bypasses the gateway, splits cookies/sessions and produces misleading acceptance URLs.',
+                'doc' => 'app/code/Weline/Ai/doc/规则/40-集成与运维.md',
+            ],
+            [
                 'id' => 'route_via_hard_rules_index',
                 'summary' => 'Before code changes, route mandatory docs via AI硬规则索引.md; do not invent requirements from generic framework folklore.',
                 'doc' => self::AUTHORITATIVE_DOC,

@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Weline\Framework\Test\Unit\Deploy;
 
 use PHPUnit\Framework\TestCase;
+use Weline\Framework\Deploy\PublishStateStore;
 use Weline\Framework\Deploy\StaticBuildGc;
 use Weline\Framework\Deploy\StaticBuildId;
 
 /**
- * 旧构建代 GC：只删带 marker 的版本目录，保留当前代、最近 N 代与保留窗口内的代；
- * 目录 mtime 作为代龄；`.tmp-*` 视为中断产物。
+ * 旧构建代 GC：只删带 marker 的版本目录。有发布状态时保留集只来自世代注册表
+ * （当前指针 + supported 窗口，不看 mtime）；无状态时才退回代龄/最近 N 代。
+ * `.tmp-*` 视为中断产物。
  */
 final class StaticBuildGcTest extends TestCase
 {
@@ -23,10 +25,13 @@ final class StaticBuildGcTest extends TestCase
         StaticBuildId::setFlatUrlsOverride(false);
         $this->root = \sys_get_temp_dir() . '/weline-static-gc-' . \bin2hex(\random_bytes(6));
         \mkdir($this->root, 0775, true);
+        // 隔离真实发布状态：默认路径可能存在于工作区，会改变保留集。
+        PublishStateStore::overrideStateFile($this->root . '/publish_state.json');
     }
 
     protected function tearDown(): void
     {
+        PublishStateStore::overrideStateFile(null);
         StaticBuildId::setFlatUrlsOverride(null);
         if ($this->root !== '' && \is_dir($this->root)) {
             $this->removeTree($this->root);
@@ -90,6 +95,33 @@ final class StaticBuildGcTest extends TestCase
         self::assertDirectoryExists($this->root . '/' . $ids[1]);
         self::assertDirectoryDoesNotExist($this->root . '/' . $ids[3], '超出最近 N 代应删除');
         self::assertContains($ids[3], $result['deleted']);
+    }
+
+    public function testRegistryRetentionIgnoresAgeAndRecencyWhenPublishStateExists(): void
+    {
+        $current = $this->makeBuild('aaaaaaaaaaaa', 0);
+        $supported = $this->makeBuild('bbbbbbbbbbbb', 0);
+        // 很新且排在前列，但注册表没有它 → 必须删除（指针驱动，不看 mtime/最近 N 代）。
+        $unregistered = $this->makeBuild('cccccccccccc', 0);
+        \touch($this->root . '/' . $supported, \time() - 120);
+        \touch($this->root . '/' . $unregistered, \time());
+        \file_put_contents($this->root . '/.build.json', \json_encode(['build_id' => $current]));
+        \file_put_contents($this->root . '/publish_state.json', \json_encode(['chains' => [
+            '1|2|frontend' => [
+                'active' => ['generation_uid' => $current . '~v1', 'deploy_build' => $current],
+                'supported' => [
+                    ['generation_uid' => $current . '~v1'],
+                    ['generation_uid' => $supported . '~v1'],
+                ],
+            ],
+        ]]));
+
+        $result = StaticBuildGc::prune($this->root, 30, 3, false);
+
+        self::assertDirectoryExists($this->root . '/' . $current);
+        self::assertDirectoryExists($this->root . '/' . $supported);
+        self::assertDirectoryDoesNotExist($this->root . '/' . $unregistered);
+        self::assertContains($unregistered, $result['deleted']);
     }
 
     private function makeBuild(string $id, int $ageDays): string

@@ -210,6 +210,56 @@
         margin-block: var(--weline-space-1);
     }
 
+    /* 站点行 hover / 聚焦才露出删除键；系统默认站不渲染该键。 */
+    .w-websites-scope-admin .w-catalog-tree__delete {
+        display: inline-grid;
+        inline-size: 1.75rem;
+        block-size: 1.75rem;
+        flex: 0 0 auto;
+        margin-inline-end: var(--weline-space-1);
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: var(--weline-radius-sm);
+        background: transparent;
+        color: var(--weline-theme-text-muted);
+        cursor: pointer;
+        opacity: 0;
+        visibility: hidden;
+        appearance: none;
+        -webkit-appearance: none;
+        transition: opacity var(--weline-motion-fast), color var(--weline-motion-fast), background-color var(--weline-motion-fast);
+    }
+
+    .w-websites-scope-admin .w-catalog-tree__row:hover .w-catalog-tree__delete,
+    .w-websites-scope-admin .w-catalog-tree__row:focus-within .w-catalog-tree__delete,
+    .w-websites-scope-admin .w-catalog-tree__delete[aria-busy="true"] {
+        opacity: 1;
+        visibility: visible;
+    }
+
+    .w-websites-scope-admin .w-catalog-tree__delete:hover,
+    .w-websites-scope-admin .w-catalog-tree__delete:focus-visible {
+        background: var(--weline-theme-danger-surface);
+        color: var(--weline-theme-danger);
+    }
+
+    .w-websites-scope-admin .w-catalog-tree__delete:focus-visible {
+        outline: var(--border-width-medium) solid color-mix(in srgb, var(--weline-theme-danger) 55%, transparent);
+        outline-offset: 1px;
+    }
+
+    .w-websites-scope-admin .w-catalog-tree__delete[aria-busy="true"] {
+        cursor: progress;
+    }
+
+    @media (hover: none) {
+        .w-websites-scope-admin .w-catalog-tree__delete {
+            opacity: 1;
+            visibility: visible;
+        }
+    }
+
     .w-websites-scope-editor__header {
         display: flex;
         flex-wrap: wrap;

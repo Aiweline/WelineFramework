@@ -1,0 +1,9 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/src/host-bootstrap.php';
+require dirname(__DIR__) . '/src/Host/HostCli.php';
+
+exit(\LearningMcp\Host\HostCli::run($argv));

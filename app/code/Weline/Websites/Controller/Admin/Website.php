@@ -1126,6 +1126,9 @@ class Website extends BackendController
                 'url' => '*/admin/website',
                 'time' => '3',
             ]);
+        } catch (ResponseTerminateException $e) {
+            // 终止异常是运行时收口信号（如 200 空响应），不是删除失败。
+            throw $e;
         } catch (\DomainException $e) {
             return $this->fetchJson([
                 'success' => false,

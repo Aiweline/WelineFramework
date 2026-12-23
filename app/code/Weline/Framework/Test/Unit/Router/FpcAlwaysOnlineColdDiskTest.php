@@ -41,7 +41,11 @@ final class FpcAlwaysOnlineColdDiskTest extends TestCase
         self::assertSame('ALWAYS-ONLINE', $response->getHeader('X-Weline-FPC'));
         self::assertSame('cold-disk', $response->getHeader('X-Weline-FPC-Source'));
         self::assertSame('always-online-cold-disk', $response->getHeader('X-WLS-Degrade'));
-        self::assertStringContainsString('always online', (string)$response->getBody());
+        $coldBody = (string)$response->getBody();
+        if (($response->getHeader('Content-Encoding') ?? '') === 'gzip') {
+            $coldBody = \gzdecode($coldBody) ?: $coldBody;
+        }
+        self::assertStringContainsString('always online', $coldBody);
 
         FpcPayloadPathIndex::purgePaths([$fullUri]);
         $afterPurge = $coordinator->tryServeColdDiskOnOriginError(

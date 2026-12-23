@@ -18,6 +18,8 @@ final class StaticBuildGc
         $current = StaticBuildId::current($root);
         // 2026-11-01（Task 5）：发布状态里各站 3 版窗口内的构建段一律保留。
         // 只按"当前代 + 最近 N 代 + 代龄"猜会删掉其它站仍在窗口内的段 → 旧标签页 404。
+        // 2026-12-22：发布状态存在时它就是**唯一保留集**（指针驱动，不看 mtime）；
+        // mtime/最近 N 代只在状态缺失时作兜底。
         $windowBuilds = [];
         try {
             foreach (PublishStateStore::keptDeployBuilds() as $build) {
@@ -26,6 +28,7 @@ final class StaticBuildGc
         } catch (\Throwable) {
             $windowBuilds = [];
         }
+        $registryDriven = $windowBuilds !== [];
         $deleted = [];
         $kept = [];
         $tmpDirs = [];
@@ -70,9 +73,13 @@ final class StaticBuildGc
             $name = $build['name'];
             $mtime = $build['mtime'];
             $shouldKeep = $name === $current
-                || isset($windowBuilds[\strtolower($name)])
-                || $index < \max(0, $keepLast)
-                || $mtime >= $now - $keepDays * 86400;
+                || isset($windowBuilds[\strtolower($name)]);
+            if (!$registryDriven) {
+                // 无发布状态（首次部署/旧站）才退回代龄与最近 N 代兜底。
+                $shouldKeep = $shouldKeep
+                    || $index < \max(0, $keepLast)
+                    || $mtime >= $now - $keepDays * 86400;
+            }
             if ($shouldKeep) {
                 $kept[] = $name;
             } else {

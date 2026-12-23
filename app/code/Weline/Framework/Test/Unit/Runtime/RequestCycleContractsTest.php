@@ -150,7 +150,10 @@ final class RequestCycleContractsTest extends TestCase
         self::assertStringContainsString('getFallbackDirsPsr4()', $source, '必须剥除已注册的 PSR-4 fallback 目录');
         self::assertStringContainsString('getFallbackDirs()', $source, '必须剥除已注册的 PSR-0 fallback 目录');
         // weline autoloader 自身入口必须拒绝非法类名（双反斜杠经 str_replace 折叠命中同文件照炸）。
-        self::assertStringContainsString('(?:\\\\[A-Za-z_\\x80-\\xff][A-Za-z0-9_\\x80-\\xff]*)*\\z', $source, 'autoloader 入口必须拒绝非法类名');
+        $illegalClassPattern = <<<'PHP'
+(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)*\z
+PHP;
+        self::assertStringContainsString($illegalClassPattern, $source, 'autoloader 入口必须拒绝非法类名');
     }
 
     public function testProjectAutoloaderRepairsPartialIncludePoisoning(): void

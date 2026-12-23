@@ -1,0 +1,81 @@
+{
+  "schema": "weline-compliance-ruleset.v1",
+  "id": "us-consumables",
+  "name": "US 耗材合规基线（Prop 65 / FCC / 电池运输 / 标签）",
+  "version": 1,
+  "market": ["US"],
+  "category": [],
+  "sources": [
+    {"name": "California Proposition 65", "url": "https://oehha.ca.gov/proposition-65"},
+    {"name": "FCC equipment authorization", "url": "https://www.fcc.gov/engineering-technology/laboratory-division/general/equipment-authorization"},
+    {"name": "UN 38.3 lithium battery testing", "url": "https://www.iata.org/en/programs/cargo/dgr/lithium-batteries/"}
+  ],
+  "requirements": [
+    {
+      "id": "US-MANUFACTURER-NAME",
+      "kind": "required_field",
+      "field": "manufacturer.name",
+      "severity": "high",
+      "message": "缺少制造商名称",
+      "remediation": "补全制造商法定名称。"
+    },
+    {
+      "id": "US-MANUFACTURER-ADDRESS",
+      "kind": "required_field",
+      "field": "manufacturer.address",
+      "severity": "high",
+      "message": "缺少制造商地址",
+      "remediation": "补全可联系的邮政地址。"
+    },
+    {
+      "id": "US-MANUFACTURER-CONTACT",
+      "kind": "required_field",
+      "field": "manufacturer.contact",
+      "severity": "medium",
+      "message": "缺少制造商联系方式",
+      "remediation": "补全邮箱或电话。"
+    },
+    {
+      "id": "US-PROP65-WARNING",
+      "kind": "required_field",
+      "field": "prop65_warning",
+      "severity": "high",
+      "when": {"attributes.has_chemicals": true},
+      "message": "含化学物质产品缺少 Prop 65 警示",
+      "remediation": "按 OEHHA 要求给出清晰合理的警示并保留暴露评估依据。"
+    },
+    {
+      "id": "US-FCC-SDOC",
+      "kind": "required_document",
+      "document": "fcc_sdoc",
+      "severity": "high",
+      "when": {"attributes.has_electronics": true},
+      "message": "含电子/无线功能产品缺少 FCC SDoc 或认证文件",
+      "remediation": "完成 FCC 设备授权并保存 SDoc/ID 文件。"
+    },
+    {
+      "id": "US-UN383",
+      "kind": "battery_transport",
+      "severity": "high",
+      "message": "含电池产品缺少 UN38.3 运输测试报告",
+      "remediation": "取得 UN38.3 报告并随附运输标签/MSDS。"
+    },
+    {
+      "id": "US-BATTERY-MARK",
+      "kind": "label_element",
+      "element": "lithium battery mark",
+      "severity": "medium",
+      "when": {"attributes.battery": true},
+      "message": "锂电池产品缺少锂电池运输标志",
+      "remediation": "加贴锂电池标记并核对瓦时数。"
+    },
+    {
+      "id": "US-CLAIM-SAFE",
+      "kind": "forbidden_claim",
+      "patterns": ["100\\s*%\\s*safe", "完全无害", "绝对安全"],
+      "severity": "medium",
+      "message": "发现绝对化安全宣称，易构成误导",
+      "remediation": "改为有证据的具体表述。"
+    }
+  ]
+}

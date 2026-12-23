@@ -33,6 +33,85 @@
         return url;
     }
 
+    const deleteMessages = {
+        title: root.dataset.scopeDeleteConfirmTitle || '',
+        ok: root.dataset.scopeDeleteConfirmOk || '',
+        cancel: root.dataset.scopeDeleteConfirmCancel || '',
+        success: root.dataset.scopeDeleteSuccess || '',
+        failure: root.dataset.scopeDeleteFailure || '',
+    };
+
+    function treeUrlWithoutNode() {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('node');
+        url.searchParams.delete('new');
+        return url.toString();
+    }
+
+    let deletePending = false;
+
+    async function deleteScopeNode(button) {
+        if (deletePending) {
+            return;
+        }
+        const deleteUrl = button.getAttribute('data-delete-url') || '';
+        if (!deleteUrl) {
+            return;
+        }
+        const name = button.getAttribute('data-name') || '';
+        const message = button.getAttribute('data-confirm-message') || name;
+        let confirmed = false;
+        const dialog = window.Weline && window.Weline.UI && window.Weline.UI.dialog;
+        if (!dialog || typeof dialog.confirm !== 'function') {
+            // fail-closed：没有确认弹层就不删，禁原生 confirm。
+            toast(deleteMessages.failure, 'danger');
+            return;
+        }
+        confirmed = await dialog.confirm(message, {
+            title: deleteMessages.title,
+            confirmLabel: deleteMessages.ok,
+            cancelLabel: deleteMessages.cancel,
+            tone: 'danger',
+            confirmTone: 'danger',
+        });
+        if (!confirmed) {
+            return;
+        }
+
+        deletePending = true;
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(deleteUrl, {
+                method: 'DELETE',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    Accept: 'application/json',
+                },
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload || payload.success !== true) {
+                throw new Error((payload && (payload.msg || payload.message)) || deleteMessages.failure);
+            }
+            const item = button.closest('.w-catalog-tree__item');
+            const hadSelection = !!(item && item.querySelector('[aria-current="page"]'));
+            if (item) {
+                item.remove();
+            }
+            toast((payload.msg || deleteMessages.success), 'success');
+            if (hadSelection || !tree.querySelector('.w-catalog-tree__item')) {
+                window.location.assign(treeUrlWithoutNode());
+            }
+        } catch (error) {
+            toast((error && error.message) || deleteMessages.failure, 'danger');
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
+        } finally {
+            deletePending = false;
+        }
+    }
+
     function setSelected(link) {
         if (!(link instanceof HTMLAnchorElement)) {
             return;
@@ -178,6 +257,13 @@
             return;
         }
         if (target.closest('[data-w-tree-toggle]')) {
+            return;
+        }
+        const deleteButton = target.closest('[data-scope-delete]');
+        if (deleteButton instanceof HTMLButtonElement && tree.contains(deleteButton)) {
+            event.preventDefault();
+            event.stopPropagation();
+            void deleteScopeNode(deleteButton);
             return;
         }
         const link = target.closest('a.w-catalog-tree__link, a.w-catalog-tree__add');

@@ -31,7 +31,7 @@ final class ConnectionPoolAbandonedOwnerReapTest extends TestCase
         $config = $this->config(4);
         $factory = static fn(): PDO => new ConnectionPoolExhaustionFakePdo();
 
-        $this->holdConnections($config, $factory, 3);
+        $held = $this->holdConnections($config, $factory, 3);
 
         $this->expectException(ConnectionPoolExhaustedException::class);
 
@@ -47,7 +47,7 @@ final class ConnectionPoolAbandonedOwnerReapTest extends TestCase
         $config = $this->config(4);
         $factory = static fn(): PDO => new ConnectionPoolExhaustionFakePdo();
 
-        $this->holdConnections($config, $factory, 3);
+        $held = $this->holdConnections($config, $factory, 3);
 
         $lease = ConnectionPool::acquire($config, $factory, 0.2);
         self::assertInstanceOf(ConnectionLease::class, $lease);
@@ -59,7 +59,7 @@ final class ConnectionPoolAbandonedOwnerReapTest extends TestCase
         $config = $this->config(4);
         $factory = static fn(): PDO => new ConnectionPoolExhaustionFakePdo();
 
-        $this->holdConnections($config, $factory, 2);
+        $held = $this->holdConnections($config, $factory, 2);
 
         $leases = [];
         $background = new \Fiber(static function () use ($config, $factory, &$leases): void {

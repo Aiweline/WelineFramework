@@ -26,7 +26,10 @@ class Panel extends DevToolRestController
     public function postSession(): Response
     {
         $access = new PanelAccessService();
-        if (!$access->authenticate($this->request)) {
+        $query = \http_build_query((array)$this->request->getQuery());
+        $cookieHeader = (string)$this->request->getServer('HTTP_COOKIE');
+        $token = (string)$this->request->getPost('token', '');
+        if (!$access->authorizeSessionRequest($token, $query, $cookieHeader)) {
             return $access->noStore(Response::json([
                 'success' => false,
                 'message' => (string)__('Weline 面板 token 无效。'),

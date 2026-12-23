@@ -35,13 +35,20 @@ class PixelBootstrapHtmlService
 
     public static function wasEmittedThisRequest(): bool
     {
-        return Context::hasCurrent() && (bool)RequestContext::get(self::EMITTED_REQUEST_KEY);
+        if (!Context::hasCurrent()) {
+            return false;
+        }
+        // WLS 每请求多 Fiber/可见中间 reset：Context 局部标记会丢，请求内共享存储
+        // （按 request id 隔离、cleanup 时清除）才是跨 Fiber 的权威；两处都查以防早期路径。
+        return (bool)RequestContext::sharedGet(self::EMITTED_REQUEST_KEY, false)
+            || (bool)RequestContext::get(self::EMITTED_REQUEST_KEY, false);
     }
 
     public static function markEmittedThisRequest(): void
     {
         if (Context::hasCurrent()) {
             RequestContext::set(self::EMITTED_REQUEST_KEY, true);
+            RequestContext::sharedSet(self::EMITTED_REQUEST_KEY, true);
         }
     }
 

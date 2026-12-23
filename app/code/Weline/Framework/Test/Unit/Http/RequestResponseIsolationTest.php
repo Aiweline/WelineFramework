@@ -20,12 +20,12 @@ final class RequestResponseIsolationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->serverBackup = $_SERVER;
-        $this->getBackup = $_GET;
-        $this->postBackup = $_POST;
-        $this->cookieBackup = $_COOKIE;
-        $this->requestBackup = $_REQUEST;
-        $this->filesBackup = $_FILES;
+        $this->serverBackup = (array)($_SERVER ?? []);
+        $this->getBackup = (array)($_GET ?? []);
+        $this->postBackup = (array)($_POST ?? []);
+        $this->cookieBackup = (array)($_COOKIE ?? []);
+        $this->requestBackup = (array)($_REQUEST ?? []);
+        $this->filesBackup = (array)($_FILES ?? []);
         ObjectManager::removeInstance(Response::class);
     }
 

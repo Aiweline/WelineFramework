@@ -5,4 +5,9 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
+$helpOnly = count($argv) === 1 || in_array($argv[1] ?? '', ['help', '--help', '-h'], true);
+if ($helpOnly) {
+    fwrite(STDERR, "weline-plugin is the new entry point: bin/weline-plugin\n");
+}
+
 exit(\LearningMcp\Cli::runCtl($argv));

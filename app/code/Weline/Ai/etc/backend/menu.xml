@@ -51,4 +51,11 @@
           action="ai/backend/style"
           icon="palette"
           order="35"/>
+    <menu source="Weline_Ai::ai_plugin"
+          name="ai_plugin_manager"
+          title="Weline 插件"
+          parent="Weline_Backend::ai_group"
+          action="ai/backend/plugin"
+          icon="puzzle"
+          order="40"/>
 </menus>

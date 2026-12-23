@@ -239,6 +239,9 @@
         }
         img.removeAttribute('data-fallback-retry');
         img.removeAttribute('data-failed');
+        // 一次性自愈（2026-12-18 空图闪烁 bug）：重试后若再次失败不得再排第二轮，
+        // 否则 error→占位→入视口→换回坏 src→error 无限循环，页面持续闪烁。
+        img.setAttribute('data-fallback-retried', '1');
         img.src = orig;
       });
     }, { root: null, rootMargin: '200px 0px', threshold: 0.01 });
@@ -253,6 +256,9 @@
       orig = img.getAttribute('data-orig-src') || '';
     } catch (e) {}
     if (!orig) {
+      return;
+    }
+    if (img.getAttribute('data-fallback-retried') === '1') {
       return;
     }
     if (img.getAttribute('data-fallback-retry')) {

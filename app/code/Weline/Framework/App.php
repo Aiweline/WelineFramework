@@ -820,8 +820,8 @@ class App
             rejectedCurrency: $rejectedCurrency,
             rejectedLanguage: $rejectedLanguage,
             uri: $rawRequestUri,
-            host: (string)($_SERVER['HTTP_HOST'] ?? ''),
-            clientIp: (string)($_SERVER['REMOTE_ADDR'] ?? ''),
+            host: (string)WelineEnv::server('HTTP_HOST', ''),
+            clientIp: (string)WelineEnv::server('REMOTE_ADDR', ''),
             mode: $mode,
         );
         if ($signal === null) {

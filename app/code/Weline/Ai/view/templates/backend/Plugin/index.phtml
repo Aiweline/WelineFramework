@@ -1,0 +1,723 @@
+<?php
+/**
+ * Weline 插件与 MCP 管理台（框架侧展示层）。
+ *
+ * @var string $activeTab
+ * @var array $overview
+ * @var array $projects
+ * @var array $rules
+ * @var array $skills
+ * @var array $hosts
+ * @var array $updateStatus
+ */
+$activeTab = $activeTab ?? 'overview';
+$overview = $overview ?? [];
+$projects = $projects ?? [];
+$rules = $rules ?? [];
+$skills = $skills ?? [];
+$hosts = $hosts ?? [];
+$tools = $tools ?? [];
+$updateStatus = $updateStatus ?? [];
+$settings = $settings ?? [];
+$settingsDefinitions = $settingsDefinitions ?? [];
+$settingsPath = $settingsPath ?? '';
+$savedCount = $savedCount ?? 0;
+$auditEntries = $auditEntries ?? [];
+$compliance = $compliance ?? [];
+$complianceSeverity = $complianceSeverity ?? '';
+$complianceNotice = $complianceNotice ?? '';
+$complianceDefaultInput = $complianceDefaultInput ?? '';
+$csrfToken = $csrfToken ?? '';
+$h = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+$tone = static fn (?bool $value): string => $value === true ? 'success' : ($value === false ? 'warning' : 'quiet');
+$tabs = [
+    'overview' => ['label' => '概览', 'icon' => 'grid'],
+    'projects' => ['label' => '项目', 'icon' => 'server'],
+    'rules' => ['label' => '规则与技能', 'icon' => 'robot'],
+    'hosts' => ['label' => 'MCP 与宿主', 'icon' => 'puzzle'],
+    'updates' => ['label' => '更新', 'icon' => 'sparkles'],
+    'compliance' => ['label' => '合规', 'icon' => 'bolt'],
+    'audit' => ['label' => '审计', 'icon' => 'user'],
+];
+?>
+<style>
+    /* 本页所有表格按行堆叠成单列，避免宽表横向撑爆；用页面自身的 tablist 做作用域。 */
+    body:has(.w-tabs__list[aria-label="Weline 插件管理"]) .w-table thead { display: none; }
+    body:has(.w-tabs__list[aria-label="Weline 插件管理"]) .w-table tbody tr { display: block; padding-block: var(--weline-space-2, 0.5rem); border-bottom: 1px solid var(--color-border-subtle); }
+    body:has(.w-tabs__list[aria-label="Weline 插件管理"]) .w-table tbody td,
+    body:has(.w-tabs__list[aria-label="Weline 插件管理"]) .w-table tbody th { display: block; width: auto; border: 0; padding-block: 0.15rem; }
+</style>
+<nav class="w-tabs__list" data-variant="soft" role="tablist" aria-label="<?= $h(__('Weline 插件管理')) ?>" style="--w-mb:var(--weline-space-5);">
+    <?php foreach ($tabs as $key => $tab): ?>
+        <a class="w-tabs__tab"
+           href="<?= $h($this->getBackendUrl('ai/backend/plugin', ['tab' => $key])) ?>"
+           role="tab"
+           aria-selected="<?= $activeTab === $key ? 'true' : 'false' ?>"
+           tabindex="<?= $activeTab === $key ? '0' : '-1' ?>">
+            <w:icon name="<?= $h($tab['icon']) ?>"></w:icon>
+            <span><?= $h(__($tab['label'])) ?></span>
+        </a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if ($activeTab === 'overview'): ?>
+    <?php
+    $tiles = [
+        ['label' => 'MCP 版本', 'value' => $overview['version'] ?? '-'],
+        ['label' => '项目', 'value' => $overview['project_count'] ?? 0],
+        ['label' => '硬规则', 'value' => $overview['rule_count'] ?? 0],
+        ['label' => '技能', 'value' => $overview['skill_count'] ?? 0],
+        ['label' => 'MCP 工具', 'value' => $overview['tool_count'] ?? 0],
+        ['label' => '已检测宿主', 'value' => $overview['host_count'] ?? 0],
+    ];
+    ?>
+    <div class="w-stat-tiles" style="--w-gap:var(--weline-space-4);--w-mb:var(--weline-space-6);">
+        <?php foreach ($tiles as $tile): ?>
+            <div class="w-card">
+                <div class="w-card__body">
+                    <div class="w-text" data-tone="muted" data-size="sm"><?= $h(__($tile['label'])) ?></div>
+                    <div class="w-text" data-size="lg" data-weight="strong"><?= $h($tile['value']) ?></div>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+
+    <section class="w-card" style="--w-mb:var(--weline-space-5);">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('运行信息')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <div class="w-table-wrap">
+                <table class="w-table">
+                    <tbody>
+                    <tr>
+                        <th><?= $h(__('仓库')) ?></th>
+                        <td><code><?= $h($overview['repository'] ?? '') ?></code></td>
+                    </tr>
+                    <tr>
+                        <th><?= $h(__('数据目录')) ?></th>
+                        <td><code><?= $h($overview['data_dir'] ?? '') ?></code></td>
+                    </tr>
+                    <tr>
+                        <th><?= $h(__('配置文件')) ?></th>
+                        <td><code><?= $h($overview['config_path'] ?? __('未创建，使用默认值')) ?></code></td>
+                    </tr>
+                    <tr>
+                        <th><?= $h(__('数据库')) ?></th>
+                        <td><code><?= $h($overview['database_path'] ?? __('未创建')) ?></code></td>
+                    </tr>
+                    <tr>
+                        <th><?= $h(__('生成时间')) ?></th>
+                        <td><?= $h($overview['generated_at'] ?? '') ?></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="w-card" style="--w-mb:var(--weline-space-5);">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('健康检查')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <div class="w-table-wrap">
+                <table class="w-table">
+                    <tbody>
+                    <?php foreach (($overview['health'] ?? []) as $check): ?>
+                        <?php $checkStatus = (string) ($check['status'] ?? 'warn'); ?>
+                        <tr>
+                            <th><?= $h($check['label'] ?? '') ?></th>
+                            <td>
+                                <span class="w-badge" data-tone="<?= $checkStatus === 'ok' ? 'success' : ($checkStatus === 'fail' ? 'danger' : 'warning') ?>">
+                                    <?= $h($checkStatus) ?>
+                                </span>
+                                <code><?= $h($check['detail'] ?? '') ?></code>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('宿主检测')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <div class="w-table-wrap">
+                <table class="w-table">
+                    <thead>
+                    <tr>
+                        <th><?= $h(__('宿主')) ?></th>
+                        <th><?= $h(__('状态')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($hosts as $host): ?>
+                        <tr>
+                            <td><?= $h($host['label'] ?? $host['id'] ?? '') ?></td>
+                            <td>
+                                <span class="w-badge" data-tone="<?= $tone((bool) ($host['detected'] ?? false)) ?>">
+                                    <?= ($host['detected'] ?? false) ? $h(__('已检测')) : $h(__('未检测')) ?>
+                                </span>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+<?php elseif ($activeTab === 'projects'): ?>
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('MCP 项目')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <?php if ($projects === []): ?>
+                <div class="w-empty"><?= $h(__('尚无项目索引。在任意项目中调用 prepare_project 后会自动登记。')) ?></div>
+            <?php else: ?>
+                <div class="w-table-wrap">
+                    <table class="w-table">
+                        <thead>
+                        <tr>
+                            <th><?= $h(__('项目')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($projects as $project): ?>
+                            <tr>
+                                <td>
+                                    <div class="w-text" data-weight="strong"><?= $h(($project['name'] ?? '') !== '' ? $project['name'] : ($project['id'] ?? '')) ?></div>
+                                    <?php if (($project['path'] ?? '') !== ''): ?>
+                                        <div class="w-text" data-size="sm"><code><?= $h($project['path']) ?></code></div>
+                                    <?php endif; ?>
+                                    <div class="w-text" data-tone="muted" data-size="sm">
+                                        <?= $h(__('标识：')) ?><code><?= $h($project['id'] ?? '') ?></code>
+                                        · <?= $h($project['source'] ?? '') ?>
+                                        · <?= $h($project['updated_at'] ?? '') ?>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+
+<?php elseif ($activeTab === 'rules'): ?>
+    <?php
+    $ruleGroups = [];
+    foreach ($rules as $rule) {
+        $doc = (string) ($rule['doc'] ?? '');
+        $ruleGroups[$doc !== '' ? dirname($doc) : '(no doc)'][] = $rule;
+    }
+    ksort($ruleGroups);
+    ?>
+    <section class="w-card" style="--w-mb:var(--weline-space-5);">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('硬规则（HC-SL）')) ?> · <?= count($rules) ?> / <?= count($ruleGroups) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <?php foreach ($ruleGroups as $group => $groupRules): ?>
+                <details class="w-disclosure" style="--w-mb:var(--weline-space-2);">
+                    <summary style="cursor:pointer;padding-block:var(--weline-space-2);">
+                        <code><?= $h($group) ?></code>
+                        <span class="w-badge" data-tone="quiet"><?= count($groupRules) ?></span>
+                    </summary>
+                    <div style="padding: 0 0 var(--weline-space-3) var(--weline-space-4);">
+                        <?php foreach ($groupRules as $rule): ?>
+                            <?php $summary = (string) ($rule['summary'] ?? ''); ?>
+                            <div style="padding-block:var(--weline-space-2);border-bottom:1px solid var(--color-border-subtle);">
+                                <div><code><?= $h($rule['id'] ?? '') ?></code></div>
+                                <div class="w-text" data-size="sm" data-tone="muted" title="<?= $h($summary) ?>">
+                                    <?= $h(mb_strlen($summary) > 180 ? mb_substr($summary, 0, 180) . '…' : $summary) ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            <?php endforeach; ?>
+        </div>
+    </section>
+
+    <?php
+    $workflowSkills = [];
+    $moduleSkills = [];
+    foreach ($skills as $skill) {
+        $skillId = (string) ($skill['skill_id'] ?? '');
+        if (str_starts_with($skillId, 'doc-index:')) {
+            $moduleName = substr($skillId, strlen('doc-index:'));
+            $vendor = explode('-', $moduleName)[0] !== '' ? explode('-', $moduleName)[0] : 'other';
+            $moduleSkills[$vendor][] = $skill;
+        } else {
+            $workflowSkills[] = $skill;
+        }
+    }
+    ksort($moduleSkills);
+    $moduleSkillCount = array_sum(array_map('count', $moduleSkills));
+    ?>
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('技能目录')) ?> · <?= count($skills) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <details class="w-disclosure">
+                <summary style="cursor:pointer;padding-block:var(--weline-space-2);">
+                    <?= $h(__('工作流技能')) ?>
+                    <span class="w-badge" data-tone="quiet"><?= count($workflowSkills) ?></span>
+                </summary>
+                <div style="padding: 0 0 var(--weline-space-3) var(--weline-space-4);">
+                    <?php foreach ($workflowSkills as $skill): ?>
+                        <div style="padding-block:var(--weline-space-1);">
+                            <code><?= $h($skill['skill_id'] ?? '') ?></code> · <?= $h($skill['name'] ?? '') ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </details>
+            <details class="w-disclosure">
+                <summary style="cursor:pointer;padding-block:var(--weline-space-2);">
+                    <?= $h(__('模块文档技能')) ?>
+                    <span class="w-badge" data-tone="quiet"><?= $moduleSkillCount ?></span>
+                </summary>
+                <div style="padding: 0 0 var(--weline-space-3) var(--weline-space-4);">
+                    <?php foreach ($moduleSkills as $vendor => $vendorSkills): ?>
+                        <details class="w-disclosure">
+                            <summary style="cursor:pointer;padding-block:var(--weline-space-1);">
+                                <code><?= $h($vendor) ?></code>
+                                <span class="w-badge" data-tone="quiet"><?= count($vendorSkills) ?></span>
+                            </summary>
+                            <div style="padding: 0 0 var(--weline-space-2) var(--weline-space-4);">
+                                <?php foreach ($vendorSkills as $skill): ?>
+                                    <div style="padding-block:2px;">
+                                        <code><?= $h($skill['skill_id'] ?? '') ?></code> · <?= $h($skill['name'] ?? '') ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </details>
+                    <?php endforeach; ?>
+                </div>
+            </details>
+            <?php if ($skills === []): ?>
+                <div class="w-empty"><?= $h(__('暂无技能')) ?></div>
+            <?php endif; ?>
+        </div>
+    </section>
+
+<?php elseif ($activeTab === 'hosts'): ?>
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('宿主与 MCP 注册状态')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <div class="w-table-wrap">
+                <table class="w-table">
+                    <thead>
+                    <tr>
+                        <th><?= $h(__('宿主')) ?></th>
+                        <th><?= $h(__('已检测')) ?></th>
+                        <th><?= $h(__('MCP 注册')) ?></th>
+                        <th><?= $h(__('配置文件')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($hosts as $host): ?>
+                        <?php
+                        $registered = $host['mcp_registered'] ?? null;
+                        $registeredLabel = $registered === true ? __('已注册') : ($registered === false ? __('未注册') : __('未知'));
+                        $paths = is_array($host['config_paths'] ?? null) ? $host['config_paths'] : [];
+                        ?>
+                        <tr>
+                            <td><?= $h($host['label'] ?? $host['id'] ?? '') ?></td>
+                            <td>
+                                <span class="w-badge" data-tone="<?= $tone((bool) ($host['detected'] ?? false)) ?>">
+                                    <?= ($host['detected'] ?? false) ? $h(__('已检测')) : $h(__('未检测')) ?>
+                                </span>
+                            </td>
+                            <td>
+                                <span class="w-badge" data-tone="<?= $tone($registered) ?>"><?= $h($registeredLabel) ?></span>
+                            </td>
+                            <td>
+                                <?php if ($paths === []): ?>
+                                    <span class="w-text" data-tone="muted"><?= $h(__('无')) ?></span>
+                                <?php else: ?>
+                                    <?php foreach ($paths as $path): ?>
+                                        <div><code><?= $h($path) ?></code></div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('MCP 工具面')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <div class="w-table-wrap">
+                <table class="w-table">
+                    <thead>
+                    <tr>
+                        <th><?= $h(__('工具')) ?></th>
+                        <th><?= $h(__('说明')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($tools as $tool): ?>
+                        <?php $toolDescription = (string) ($tool['description'] ?? ''); ?>
+                        <tr>
+                            <td>
+                                <code><?= $h($tool['name'] ?? '') ?></code>
+                                <div class="w-text" data-tone="muted" data-size="sm"><?= $h($tool['title'] ?? '') ?></div>
+                            </td>
+                            <td><?= $h(mb_strlen($toolDescription) > 180 ? mb_substr($toolDescription, 0, 180) . '…' : $toolDescription) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if ($tools === []): ?>
+                        <tr>
+                            <td colspan="2">
+                                <div class="w-empty"><?= $h(__('暂无工具')) ?></div>
+                            </td>
+                        </tr>
+                    <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('插件设置')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <?php if ($savedCount > 0): ?>
+                <div class="w-alert" data-tone="success" style="--w-mb:var(--weline-space-4);">
+                    <?= $h(__('已保存的设置项：')) ?><?= (int) $savedCount ?>
+                </div>
+            <?php endif; ?>
+            <p class="w-text" data-tone="muted" data-size="sm" style="--w-mb:var(--weline-space-4);">
+                <?= $h(__('设置文件：')) ?><code><?= $h($settingsPath) ?></code>
+            </p>
+            <form method="post" action="<?= $h($this->getBackendUrl('ai/backend/plugin/save-settings')) ?>">
+                <input type="hidden" name="csrf" value="<?= $h($csrfToken) ?>" />
+                <div class="w-table-wrap" style="--w-mb:var(--weline-space-4);">
+                    <table class="w-table">
+                        <tbody>
+                        <?php foreach ($settingsDefinitions as $key => $definition): ?>
+                            <?php
+                            $value = $settings[$key] ?? ($definition['default'] ?? null);
+                            $type = (string) ($definition['type'] ?? 'bool');
+                            ?>
+                            <tr>
+                                <th>
+                                    <label for="setting-<?= $h($key) ?>"><?= $h(__($definition['label'] ?? $key)) ?></label>
+                                    <div class="w-text" data-tone="muted" data-size="sm"><?= $h(__($definition['description'] ?? '')) ?></div>
+                                </th>
+                                <td>
+                                    <?php if ($type === 'bool'): ?>
+                                        <input type="hidden" name="settings[<?= $h($key) ?>]" value="0" />
+                                        <input id="setting-<?= $h($key) ?>" type="checkbox" name="settings[<?= $h($key) ?>]" value="1" <?= $value ? 'checked' : '' ?> />
+                                    <?php elseif ($type === 'string'): ?>
+                                        <input id="setting-<?= $h($key) ?>" class="w-input" type="text"
+                                               name="settings[<?= $h($key) ?>]"
+                                               value="<?= $h($value) ?>" style="width:100%;" />
+                                    <?php else: ?>
+                                        <input id="setting-<?= $h($key) ?>" class="w-input" type="number"
+                                               step="<?= $type === 'ratio' ? '0.01' : '1' ?>"
+                                               min="<?= $h($definition['min'] ?? '') ?>"
+                                               max="<?= $h($definition['max'] ?? '') ?>"
+                                               name="settings[<?= $h($key) ?>]"
+                                               value="<?= $h($value) ?>" />
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <button class="w-button" type="submit"><?= $h(__('保存设置')) ?></button>
+            </form>
+        </div>
+    </section>
+
+<?php elseif ($activeTab === 'updates'): ?>
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('更新状态')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <?php if (($updateStatus['available'] ?? false) !== true): ?>
+                <div class="w-alert" data-tone="quiet">
+                    <?= $h(__('本地未检测到可用的 git 仓库：')) ?><?= $h($updateStatus['reason'] ?? '') ?>
+                </div>
+            <?php else: ?>
+                <div class="w-table-wrap" style="--w-mb:var(--weline-space-4);">
+                    <table class="w-table">
+                        <tbody>
+                        <tr>
+                            <th><?= $h(__('分支')) ?></th>
+                            <td><code><?= $h($updateStatus['branch'] ?? '-') ?></code></td>
+                        </tr>
+                        <tr>
+                            <th>HEAD</th>
+                            <td><code><?= $h($updateStatus['head'] ?? '-') ?></code></td>
+                        </tr>
+                        <tr>
+                            <th><?= $h(__('上游')) ?></th>
+                            <td><code><?= $h($updateStatus['upstream'] ?? __('未设置')) ?></code></td>
+                        </tr>
+                        <tr>
+                            <th><?= $h(__('落后提交')) ?></th>
+                            <td><?= $updateStatus['behind'] === null ? '-' : (int) $updateStatus['behind'] ?></td>
+                        </tr>
+                        <tr>
+                            <th><?= $h(__('远程')) ?></th>
+                            <td><code><?= $h($updateStatus['remote'] ?? '-') ?></code></td>
+                        </tr>
+                        <tr>
+                            <th><?= $h(__('检查时间')) ?></th>
+                            <td><?= $h($updateStatus['checked_at'] ?? '') ?></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="w-alert" data-tone="quiet">
+                    <?= $h(__('此页只读本地 git 引用，不联网。联网检查与应用更新尚未接入。')) ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+
+<?php elseif ($activeTab === 'compliance'): ?>
+    <?php
+    $complianceAvailable = (bool) ($compliance['available'] ?? false);
+    $latestScan = is_array($compliance['latest_scan'] ?? null) ? $compliance['latest_scan'] : null;
+    ?>
+    <section class="w-card" style="--w-mb:var(--weline-space-5);">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('合规审查')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <?php if ($complianceNotice !== ''): ?>
+                <div class="w-alert"
+                     data-tone="<?= $complianceNotice === 'waived' || str_starts_with($complianceNotice, 'imported') || str_starts_with($complianceNotice, 'scanned') ? 'success' : 'warning' ?>"
+                     style="--w-mb:var(--weline-space-4);">
+                    <?= $h($complianceNotice) ?>
+                </div>
+            <?php endif; ?>
+            <?php if (!$complianceAvailable): ?>
+                <div class="w-empty"><?= $h(__('尚无合规数据库。用 weline-plugin compliance:import / compliance:scan 生成后在此查看。')) ?></div>
+                <p class="w-text" data-tone="muted" data-size="sm" style="--w-mt:var(--weline-space-3);"><code><?= $h($compliance['database'] ?? '') ?></code></p>
+                <form method="post" action="<?= $h($this->getBackendUrl('ai/backend/plugin/import-rulesets')) ?>" style="--w-mt:var(--weline-space-4);">
+                    <input type="hidden" name="csrf" value="<?= $h($csrfToken) ?>" />
+                    <button class="w-button" type="submit"><?= $h(__('导入内置规则包')) ?></button>
+                </form>
+            <?php else: ?>
+                <p class="w-text" data-tone="muted" data-size="sm" style="--w-mb:var(--weline-space-4);">
+                    <?= $h(__('数据库：')) ?><code><?= $h($compliance['database'] ?? '') ?></code>
+                </p>
+                <div class="w-table-wrap" style="--w-mb:var(--weline-space-4);">
+                    <table class="w-table">
+                        <thead>
+                        <tr>
+                            <th><?= $h(__('规则包')) ?></th>
+                            <th><?= $h(__('版本')) ?></th>
+                            <th><?= $h(__('市场')) ?></th>
+                            <th><?= $h(__('导入时间')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach (($compliance['rulesets'] ?? []) as $ruleset): ?>
+                            <tr>
+                                <td><?= $h(($ruleset['name'] ?? '') !== '' ? $ruleset['name'] : ($ruleset['id'] ?? '')) ?></td>
+                                <td><?= (int) ($ruleset['version'] ?? 0) ?></td>
+                                <td><?= $h($ruleset['market'] ?? '') ?></td>
+                                <td><?= $h($ruleset['imported_at'] ?? '') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (($compliance['rulesets'] ?? []) === []): ?>
+                            <tr>
+                                <td colspan="4">
+                                    <div class="w-empty"><?= $h(__('暂无规则包')) ?></div>
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:var(--weline-space-4);--w-mb:var(--weline-space-4);">
+                    <form method="post" action="<?= $h($this->getBackendUrl('ai/backend/plugin/import-rulesets')) ?>">
+                        <input type="hidden" name="csrf" value="<?= $h($csrfToken) ?>" />
+                        <button class="w-button" type="submit"><?= $h(__('导入内置规则包')) ?></button>
+                    </form>
+                    <form method="post" action="<?= $h($this->getBackendUrl('ai/backend/plugin/scan-products')) ?>" style="display:flex;gap:var(--weline-space-2);align-items:center;flex:1;min-width:320px;">
+                        <input type="hidden" name="csrf" value="<?= $h($csrfToken) ?>" />
+                        <label for="compliance-input" class="w-text" data-size="sm"><?= $h(__('商品 JSON')) ?></label>
+                        <input id="compliance-input" class="w-input" type="text" name="input" value="<?= $h($complianceDefaultInput) ?>" style="flex:1;" />
+                        <button class="w-button" type="submit"><?= $h(__('运行扫描')) ?></button>
+                    </form>
+                </div>
+                <?php if ($latestScan !== null): ?>
+                    <div class="w-alert" data-tone="quiet">
+                        <?= $h(__('最近扫描：')) ?><code><?= $h($latestScan['id'] ?? '') ?></code>
+                        · <?= $h($latestScan['started_at'] ?? '') ?>
+                        · <?= $h(json_encode($latestScan['summary'] ?? [], JSON_UNESCAPED_UNICODE)) ?>
+                    </div>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+
+    <?php if ($complianceAvailable): ?>
+        <section class="w-card">
+            <header class="w-card__header">
+                <h2 class="w-card__title"><?= $h(__('Findings')) ?></h2>
+            </header>
+            <div class="w-card__body">
+                <nav class="w-tabs__list" role="tablist" aria-label="<?= $h(__('按严重度筛选')) ?>" style="--w-mb:var(--weline-space-4);">
+                    <?php foreach (['' => '全部', 'critical' => 'critical', 'high' => 'high', 'medium' => 'medium', 'low' => 'low'] as $severityValue => $severityLabel): ?>
+                        <a class="w-tabs__tab"
+                           role="tab"
+                           aria-selected="<?= $complianceSeverity === $severityValue ? 'true' : 'false' ?>"
+                           href="<?= $h($this->getBackendUrl('ai/backend/plugin', ['tab' => 'compliance', 'severity' => $severityValue])) ?>"><?= $h($severityLabel) ?></a>
+                    <?php endforeach; ?>
+                </nav>
+                <div class="w-table-wrap">
+                    <table class="w-table">
+                        <thead>
+                        <tr>
+                            <th><?= $h(__('严重度')) ?></th>
+                            <th><?= $h(__('商品')) ?></th>
+                            <th><?= $h(__('规则')) ?></th>
+                            <th><?= $h(__('说明')) ?></th>
+                            <th><?= $h(__('状态')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach (($compliance['findings'] ?? []) as $finding): ?>
+                            <?php $severity = (string) ($finding['severity'] ?? ''); ?>
+                            <tr>
+                                <td>
+                                    <span class="w-badge" data-tone="<?= $severity === 'critical' ? 'danger' : ($severity === 'high' ? 'warning' : 'quiet') ?>">
+                                        <?= $h(strtoupper($severity)) ?>
+                                    </span>
+                                </td>
+                                <td><code><?= $h($finding['product_ref'] ?? '') ?></code></td>
+                                <td>
+                                    <a href="<?= $h($this->getBackendUrl('ai/backend/plugin', ['tab' => 'compliance', 'severity' => $complianceSeverity, 'finding' => $finding['id'] ?? ''])) ?>"><code><?= $h($finding['rule_id'] ?? '') ?></code></a>
+                                </td>
+                                <td><?= $h($finding['message'] ?? '') ?></td>
+                                <td><?= $h($finding['status'] ?? '') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (($compliance['findings'] ?? []) === []): ?>
+                            <tr>
+                                <td colspan="5">
+                                    <div class="w-empty"><?= $h(__('暂无 findings')) ?></div>
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <?php $selectedFinding = is_array($compliance['selected'] ?? null) ? $compliance['selected'] : null; ?>
+        <?php if ($selectedFinding !== null): ?>
+            <section class="w-card" style="--w-mt:var(--weline-space-5);">
+                <header class="w-card__header">
+                    <h2 class="w-card__title"><?= $h(__('Finding 详情')) ?> · <code><?= $h($selectedFinding['rule_id'] ?? '') ?></code></h2>
+                </header>
+                <div class="w-card__body">
+                    <div class="w-table-wrap" style="--w-mb:var(--weline-space-4);">
+                        <table class="w-table">
+                            <tbody>
+                            <tr><th><?= $h(__('商品')) ?></th><td><code><?= $h($selectedFinding['product_ref'] ?? '') ?></code></td></tr>
+                            <tr><th><?= $h(__('严重度')) ?></th><td><?= $h($selectedFinding['severity'] ?? '') ?></td></tr>
+                            <tr><th><?= $h(__('状态')) ?></th><td><?= $h($selectedFinding['status'] ?? '') ?></td></tr>
+                            <tr><th><?= $h(__('说明')) ?></th><td><?= $h($selectedFinding['message'] ?? '') ?></td></tr>
+                            <tr><th><?= $h(__('整改建议')) ?></th><td><?= $h($selectedFinding['remediation'] ?? '') ?></td></tr>
+                            <tr>
+                                <th><?= $h(__('证据')) ?></th>
+                                <td><pre style="white-space:pre-wrap;margin:0;"><?= $h(json_encode($selectedFinding['evidence'] ?? [], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></pre></td>
+                            </tr>
+                            <?php if (is_array($selectedFinding['waiver'] ?? null)): ?>
+                                <tr><th><?= $h(__('豁免')) ?></th><td><?= $h(json_encode($selectedFinding['waiver'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <form method="post" action="<?= $h($this->getBackendUrl('ai/backend/plugin/waive-finding')) ?>">
+                        <input type="hidden" name="csrf" value="<?= $h($csrfToken) ?>" />
+                        <input type="hidden" name="finding_id" value="<?= $h($selectedFinding['id'] ?? '') ?>" />
+                        <div class="w-table-wrap" style="--w-mb:var(--weline-space-4);">
+                            <table class="w-table">
+                                <tbody>
+                                <tr>
+                                    <th><label for="waiver-reason"><?= $h(__('豁免理由')) ?></label></th>
+                                    <td><input id="waiver-reason" class="w-input" type="text" name="reason" required /></td>
+                                </tr>
+                                <tr>
+                                    <th><label for="waiver-owner"><?= $h(__('责任人')) ?></label></th>
+                                    <td><input id="waiver-owner" class="w-input" type="text" name="owner" required /></td>
+                                </tr>
+                                <tr>
+                                    <th><label for="waiver-expires"><?= $h(__('到期日')) ?></label></th>
+                                    <td><input id="waiver-expires" class="w-input" type="date" name="expires_at" /></td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <button class="w-button" type="submit"><?= $h(__('豁免该问题')) ?></button>
+                    </form>
+                </div>
+            </section>
+        <?php endif; ?>
+    <?php endif; ?>
+
+<?php elseif ($activeTab === 'audit'): ?>
+    <section class="w-card">
+        <header class="w-card__header">
+            <h2 class="w-card__title"><?= $h(__('审计日志')) ?></h2>
+        </header>
+        <div class="w-card__body">
+            <?php if ($auditEntries === []): ?>
+                <div class="w-empty"><?= $h(__('暂无审计记录。')) ?></div>
+            <?php else: ?>
+                <div class="w-table-wrap">
+                    <table class="w-table">
+                        <thead>
+                        <tr>
+                            <th><?= $h(__('时间')) ?></th>
+                            <th><?= $h(__('操作者')) ?></th>
+                            <th><?= $h(__('动作')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($auditEntries as $entry): ?>
+                            <tr>
+                                <td><?= $h($entry['at'] ?? '') ?></td>
+                                <td><code><?= $h($entry['actor'] ?? '') ?></code></td>
+                                <td><?= $h($entry['action'] ?? '') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+<?php endif; ?>

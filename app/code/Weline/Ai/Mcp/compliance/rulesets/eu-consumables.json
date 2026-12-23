@@ -1,0 +1,150 @@
+{
+  "schema": "weline-compliance-ruleset.v1",
+  "id": "eu-consumables",
+  "name": "EU 耗材合规基线（GPSR / RoHS / REACH / WEEE / 包装 EPR）",
+  "version": 1,
+  "market": ["EU"],
+  "category": [],
+  "sources": [
+    {"name": "General Product Safety Regulation (EU) 2023/988", "url": "https://eur-lex.europa.eu/eli/reg/2023/988/oj"},
+    {"name": "RoHS Directive 2011/65/EU", "url": "https://eur-lex.europa.eu/eli/dir/2011/65/oj"},
+    {"name": "REACH Regulation (EC) 1907/2006", "url": "https://echa.europa.eu/regulations/reach"},
+    {"name": "WEEE Directive 2012/19/EU", "url": "https://eur-lex.europa.eu/eli/dir/2012/19/oj"}
+  ],
+  "requirements": [
+    {
+      "id": "EU-GPSR-MANUFACTURER-NAME",
+      "kind": "required_field",
+      "field": "manufacturer.name",
+      "severity": "high",
+      "message": "缺少制造商名称（GPSR 第 9 条）",
+      "remediation": "在商品资料中补全制造商法定名称。"
+    },
+    {
+      "id": "EU-GPSR-MANUFACTURER-ADDRESS",
+      "kind": "required_field",
+      "field": "manufacturer.address",
+      "severity": "high",
+      "message": "缺少制造商地址（GPSR 第 9 条）",
+      "remediation": "补全制造商可联系的邮政地址。"
+    },
+    {
+      "id": "EU-GPSR-RESPONSIBLE-NAME",
+      "kind": "required_field",
+      "field": "eu_responsible_person.name",
+      "severity": "high",
+      "message": "缺少欧盟责任人名称（GPSR 第 16 条）",
+      "remediation": "指定并在商品页展示欧盟境内的责任人。"
+    },
+    {
+      "id": "EU-GPSR-RESPONSIBLE-ADDRESS",
+      "kind": "required_field",
+      "field": "eu_responsible_person.address",
+      "severity": "high",
+      "message": "缺少欧盟责任人地址（GPSR 第 16 条）",
+      "remediation": "补全欧盟责任人的邮政地址与联系方式。"
+    },
+    {
+      "id": "EU-GPSR-IMPORTER",
+      "kind": "required_field",
+      "field": "importer.name",
+      "severity": "medium",
+      "when": {"attributes.manufacturer_in_eu": false},
+      "message": "非欧盟制造商缺少进口商信息",
+      "remediation": "补全欧盟进口商名称与地址。"
+    },
+    {
+      "id": "EU-GPSR-LABEL-LANGUAGES",
+      "kind": "required_field",
+      "field": "label_languages",
+      "severity": "low",
+      "message": "缺少标签语言说明",
+      "remediation": "声明销售目的国要求的官方语言版本。"
+    },
+    {
+      "id": "EU-REACH-SDS",
+      "kind": "required_document",
+      "document": "sds",
+      "severity": "high",
+      "message": "缺少安全数据表（SDS）",
+      "remediation": "上传符合 REACH 附件 II 的 SDS，并核对语言与版本。"
+    },
+    {
+      "id": "EU-ROHS-LEAD",
+      "kind": "substance_limit",
+      "substance": "lead",
+      "limit_ppm": 1000,
+      "severity": "critical",
+      "message": "铅含量超过 RoHS 限值 1000 ppm",
+      "remediation": "更换均质材料或供应商，并保留检测报告。"
+    },
+    {
+      "id": "EU-ROHS-MERCURY",
+      "kind": "substance_limit",
+      "substance": "mercury",
+      "limit_ppm": 1000,
+      "severity": "critical",
+      "message": "汞含量超过 RoHS 限值 1000 ppm",
+      "remediation": "停止销售并核查供应链检测报告。"
+    },
+    {
+      "id": "EU-ROHS-CADMIUM",
+      "kind": "substance_limit",
+      "substance": "cadmium",
+      "limit_ppm": 100,
+      "severity": "critical",
+      "message": "镉含量超过 RoHS 限值 100 ppm",
+      "remediation": "停止销售并核查供应链检测报告。"
+    },
+    {
+      "id": "EU-CE-MARK",
+      "kind": "label_element",
+      "element": "ce",
+      "severity": "high",
+      "when": {"attributes.requires_ce": true},
+      "message": "适用 CE 的产品缺少 CE 标志",
+      "remediation": "完成符合性评定并在产品/包装加贴 CE 标志。"
+    },
+    {
+      "id": "EU-DOC",
+      "kind": "required_document",
+      "document": "declaration_of_conformity",
+      "severity": "high",
+      "when": {"attributes.requires_ce": true},
+      "message": "缺少 EU 符合性声明（DoC）",
+      "remediation": "按适用指令出具并签署 DoC。"
+    },
+    {
+      "id": "EU-WEEE-MARK",
+      "kind": "label_element",
+      "element": "weee",
+      "severity": "medium",
+      "when": {"attributes.has_electronics": true},
+      "message": "电子电气产品缺少 WEEE 打叉垃圾桶标志",
+      "remediation": "加贴 WEEE 标志并完成生产者注册。"
+    },
+    {
+      "id": "EU-BATTERY-UN383",
+      "kind": "battery_transport",
+      "severity": "high",
+      "message": "含电池产品缺少 UN38.3 运输测试报告",
+      "remediation": "取得 UN38.3 报告并随附运输标签/MSDS。"
+    },
+    {
+      "id": "EU-EPR-REGISTRATION",
+      "kind": "packaging_epr",
+      "field": "attributes.epr_registration",
+      "severity": "medium",
+      "message": "缺少包装 EPR 注册号",
+      "remediation": "在目标国完成包装/电子废物 EPR 注册并登记号码。"
+    },
+    {
+      "id": "EU-CLAIM-SAFE",
+      "kind": "forbidden_claim",
+      "patterns": ["100\\s*%\\s*safe", "完全无害", "绝对安全", "无毒无害"],
+      "severity": "medium",
+      "message": "发现绝对化安全宣称，易构成误导",
+      "remediation": "改为有证据的具体表述，并保留测试依据。"
+    }
+  ]
+}

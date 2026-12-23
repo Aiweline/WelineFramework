@@ -69,6 +69,9 @@ final class FpcMode
      */
     public static function isDevAutoPierceEnabled(): bool
     {
+        if (\defined('ENV_TEST')) {
+            return false;
+        }
         try {
             $raw = Env::get(self::ENV_AUTO_PIERCE, null);
         } catch (\Throwable) {

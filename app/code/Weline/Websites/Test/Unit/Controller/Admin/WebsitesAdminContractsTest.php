@@ -102,6 +102,8 @@ private function assert_WebsiteAdminTemplate_testIndexTemplateUsesScopeTreeShell
     self::assertStringContainsString('data-testid="websites-scope-tree-scope"', $index);
     self::assertStringContainsString('websites-scope-tree.js', $index);
     self::assertStringContainsString('tree-editor-panel.phtml', $index);
+    self::assertStringContainsString('data-scope-delete', $index);
+    self::assertStringContainsString('can_delete', $index);
     // Logo 必须出现在范围徽章之前（DOM 源码顺序）
     $logoPos = strpos($index, 'data-testid="websites-scope-tree-logo"');
     $scopePos = strpos($index, 'data-testid="websites-scope-tree-scope"');
@@ -115,6 +117,8 @@ private function assert_WebsiteAdminTemplate_testIndexTemplateUsesScopeTreeShell
     self::assertStringContainsString("searchParams.set('panel', '1')", $asyncJs);
     self::assertStringContainsString('history.pushState', $asyncJs);
     self::assertStringContainsString('preventDefault', $asyncJs);
+    self::assertStringContainsString('data-scope-delete', $asyncJs);
+    self::assertStringContainsString('dialog.confirm', $asyncJs);
     self::assertStringContainsString('w-catalog-admin__layout', $index);
     self::assertStringContainsString('method="get"', $index);
     self::assertStringNotContainsString('<w:d-table', $index);

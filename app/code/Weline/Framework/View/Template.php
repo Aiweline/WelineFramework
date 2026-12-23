@@ -1021,6 +1021,10 @@ class Template extends DataObject implements RequestLocalInterface
                 $tplFile = ($absoluteSourcePath ? $fileName : $view_dir . $fileName) . $this->getFileExt();
             }
             //            p($tplFile,1);
+            // 模块视图目录大小写兼容：规范是 view/，但部分模块（如 Weline_Framework 自身）
+            // 源文件在大写 View/ 下。macOS 大小写不敏感本地无感，Linux 上 view/ 可能是空目录
+            // → 模板文件不存在 → 后台 500（event-delivery 实测）。
+            $tplFile = $this->preferExistingViewDirCase($tplFile);
             $sourceTplFile = $tplFile;
             $tplFile = $this->fetchFile($tplFile);
             $sourceCompilePathSuffix = $this->buildSourceCompilePathSuffix($sourceTplFile, $tplFile, $absoluteSourcePath);
@@ -2127,7 +2131,10 @@ class Template extends DataObject implements RequestLocalInterface
         if (!\defined('DEV') || !DEV || !\is_string($result) || $result === '') {
             return;
         }
-        if (\stripos($result, '<html') === false && \stripos($result, '<!DOCTYPE') === false) {
+        // 只认文档开头的 doctype/html 起手——子串匹配会误杀正文/JS 里含 "<html" 字面量的片段
+        // （企业邮局面板 looksLikeHtml() 检测串实证踩坑：片段被当截断文档 500）。
+        $head = \ltrim(\substr($result, 0, 512));
+        if (\stripos($head, '<html') !== 0 && \stripos($head, '<!DOCTYPE') !== 0) {
             return;
         }
         $issue = \Weline\Framework\View\Helper\HtmlCacheAdmission::documentIntegrityIssue($result);

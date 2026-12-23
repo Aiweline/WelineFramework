@@ -49,6 +49,9 @@ final class ProductStorefrontContractsTest extends TestCase
             'NewArrivalsPage::testControllerAndTemplateUseRealCatalogQueryAndStableFallback' => function () {
             $this->assert_NewArrivalsPage_testControllerAndTemplateUseRealCatalogQueryAndStableFallback();
         },
+            'ProductLayoutContainer::testStorefrontLayoutsWrapContentInCanonicalContainer' => function () {
+            $this->assert_ProductLayoutContainer_testStorefrontLayoutsWrapContentInCanonicalContainer();
+        },
         ];
     }
 
@@ -99,6 +102,23 @@ private function assert_NewArrivalsPage_testProductCardsUseUrlHelperForWebsiteMo
         self::assertStringContainsString('ProductCardRenderer::buildStorefrontCardHref($route)', $templateSource);
         self::assertStringNotContainsString('Url::getPrefix()', $templateSource);
         self::assertStringNotContainsString('$hasCurrentPrefix = $prefix !== \'\'', $templateSource);
+    }
+}
+
+private function assert_ProductLayoutContainer_testStorefrontLayoutsWrapContentInCanonicalContainer(): void
+{
+    // 版心契约：容器唯一实现是 .w-container（Theme 硬规则）。布局自建 container 时
+    // 必须同时带 w-container，否则没有容器 CSS 的主题（如 mro-industrial）内容贴边。
+    $moduleRoot = '/Users/weline/Project/Official/框架/app/code/Weline/Product';
+    $expect = [
+        'product/default.phtml' => 'w-container product-detail-layout__container',
+        'category/default.phtml' => 'w-container category-layout__container',
+        'products/default.phtml' => 'w-container products-layout__container',
+    ];
+    foreach ($expect as $rel => $needle) {
+        $path = $moduleRoot . '/view/theme/frontend/layouts/' . $rel;
+        self::assertFileExists($path);
+        self::assertStringContainsString($needle, (string) file_get_contents($path), $rel);
     }
 }
 

@@ -1,0 +1,24 @@
+{
+  "module": "Weline_FpcWarm",
+  "skills": [
+    {
+      "skill_id": "doc:fpc-assist-warm",
+      "name": "fpc-assist-warm",
+      "aliases": [
+        "fpc-assist-warm",
+        "fpcwarm",
+        "协助预热",
+        "帮别人预热",
+        "让别人协助预热",
+        "本地协助预热",
+        "FPC 预热",
+        "预热推送",
+        "fpc warm",
+        "fpc assist warm",
+        "assist warm"
+      ],
+      "path": "app/code/Weline/FpcWarm/doc/ai/skills/fpc-assist-warm/SKILL.md",
+      "description": "Owns FPC assist warm end to end: distinguish the target site (the assisted party, whose backend issues the grant) from the assisting local checkout, then register with sync URL + token, render locally against the target database, push, activate and verify x-weline-fpc HIT."
+    }
+  ]
+}

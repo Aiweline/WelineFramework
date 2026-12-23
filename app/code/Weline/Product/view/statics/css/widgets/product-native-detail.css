@@ -559,10 +559,20 @@ a.product-native-detail__price-campaign:hover {
     display: flex;
     flex-wrap: wrap;
     gap: var(--spacing-2);
+    /* 大变体轴栅格失衡守护：单轴数十档（如 80 档筒夹组）会把购买栏撑至数千像素，
+       underflow 瀑布流整列留白。单轴选项带纵向内滚上限——SHEIN/亚马逊同款长轴内滚。 */
+    max-height: var(--pdp-variant-axis-max, 21rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    padding-inline-end: var(--spacing-1);
 }
 .product-native-detail__variant-option {
     display: inline-flex;
     align-items: center;
+    /* 短标签（S/M/L）在 min-width 撑开的 chip 内默认贴左；显式居中，左右间距对称。 */
+    justify-content: center;
     min-height: var(--spacing-8);
     padding: 0 var(--spacing-3);
     border: var(--border-width-thin) solid var(--color-border-default);

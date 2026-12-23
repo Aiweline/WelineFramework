@@ -87,6 +87,9 @@ final class UrlFrontendBatchTest extends TestCase
                 new \Weline\Framework\Compilation\ServiceProviderRegistry($this->localizationRegistryFile)
             ),
         );
+        // 进程级默认语/币与允许表是跨测试共享的：先清空，避免本机站点
+        // （其他测试触发解析后缓存）覆盖本用例注入的确定性 LocalizationProvider。
+        \Weline\Framework\App\State::clearProcessLocalizationCaches();
         \Weline\Framework\App\State::resetLangLocalCache();
 
         $request = $this->createMock(Request::class);

@@ -115,7 +115,7 @@ final class ProductSeoProfileProvider implements SeoProfileProviderInterface
             'product' => $profileProduct,
             'site_search_enabled' => true,
             'breadcrumbs' => $crumbBundle['primary'],
-            'breadcrumb_trails' => $crumbBundle['trails'],
+            'breadcrumb_trails' => $crumbBundle['primary'] !== [] ? [$crumbBundle['primary']] : [],
         ];
     }
 

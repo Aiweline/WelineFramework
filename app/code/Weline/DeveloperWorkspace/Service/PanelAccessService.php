@@ -6,6 +6,7 @@ namespace Weline\DeveloperWorkspace\Service;
 
 use Weline\Framework\App\Env;
 use Weline\Framework\Http\Cookie;
+use Weline\Framework\Http\Fpc\FpcPierceStamp;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Http\Response;
 use Weline\Framework\Manager\ObjectManager;
@@ -38,9 +39,57 @@ class PanelAccessService
         return $this->hasProductionPanelConfig();
     }
 
-    public function requiresTokenForUi(): bool
+    public function requiresTokenForUi(?Request $request = null): bool
     {
-        return !$this->isDeveloperMode() && $this->hasProductionPanelConfig();
+        if ($this->isDeveloperMode() || !$this->hasProductionPanelConfig()) {
+            return false;
+        }
+        // 用户 2026-12-22 决定：有效穿章（安装级运维密钥）即视为已授权，不再弹 token。
+        return !($request !== null && $this->requestHasPierce($request));
+    }
+
+    /**
+     * 面板会话签发授权：有效 token 或有效穿章（二者任一即可）。
+     * 穿章材料由调用方从内层 URL query / Cookie 头显式传入（QueryBin 路由里
+     * Request 只有外层地址，读不到内层参数）。
+     */
+    public function authorizeSessionRequest(string $token, string $queryString, string $cookieHeader): bool
+    {
+        return $this->authenticateToken($token)
+            || $this->hasValidPierceMaterial($queryString, $cookieHeader);
+    }
+
+    /**
+     * 穿章材料校验：安装级运维密钥可在 query 或 Cookie 上。
+     * 与 WLS 通行章同一密钥，不新增秘密。
+     */
+    public function hasValidPierceMaterial(string $queryString, string $cookieHeader): bool
+    {
+        $query = [];
+        if (trim($queryString) !== '') {
+            \parse_str($queryString, $query);
+        }
+
+        return FpcPierceStamp::hasValidStamp($query, $cookieHeader);
+    }
+
+    private function requestHasPierce(Request $request): bool
+    {
+        $query = '';
+        try {
+            $params = $request->getQuery();
+            $query = \is_array($params) ? \http_build_query($params) : (string)$params;
+        } catch (\Throwable) {
+            $query = '';
+        }
+        $cookie = '';
+        try {
+            $cookie = (string)$request->getServer('HTTP_COOKIE');
+        } catch (\Throwable) {
+            $cookie = '';
+        }
+
+        return $this->hasValidPierceMaterial($query, $cookie);
     }
 
     public function hasProductionPanelConfig(): bool
@@ -57,6 +106,10 @@ class PanelAccessService
 
         if (!$this->hasProductionPanelConfig()) {
             return false;
+        }
+
+        if ($request !== null && $this->requestHasPierce($request)) {
+            return true;
         }
 
         return $this->hasValidSession() || ($request !== null && $this->hasValidBearerToken($request));

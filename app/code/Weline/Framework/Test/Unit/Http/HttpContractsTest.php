@@ -661,18 +661,26 @@ private array $serverBackup_BackendUrlLocalePrefix = [];
 
 private array $envSnapshot_BackendUrlLocalePrefix = [];
 
+private ?array $originalAllowedCurrencyMap_BackendUrlLocalePrefix = null;
+
 private function setUp_BackendUrlLocalePrefix(): void
 {
     parent::setUp();
     $this->serverBackup_BackendUrlLocalePrefix = $_SERVER;
     $this->envSnapshot_BackendUrlLocalePrefix = WelineEnv::getInstance()->capture();
     $this->resetParserState_BackendUrlLocalePrefix();
+    $currencyMap = new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope');
+    $this->originalAllowedCurrencyMap_BackendUrlLocalePrefix = $currencyMap->getValue();
+    $scope = (new \ReflectionMethod(State::class, 'currentWebsiteScopeKey'))->invoke(null);
+    $currencyMap->setValue(null, [$scope => ['CNY' => true, 'USD' => true]]);
 }
 
 private function tearDown_BackendUrlLocalePrefix(): void
 {
     $_SERVER = $this->serverBackup_BackendUrlLocalePrefix;
     WelineEnv::getInstance()->restore($this->envSnapshot_BackendUrlLocalePrefix);
+    (new \ReflectionProperty(State::class, 'allowedCurrencyCodeMapsByScope'))
+        ->setValue(null, $this->originalAllowedCurrencyMap_BackendUrlLocalePrefix);
     $this->resetParserState_BackendUrlLocalePrefix();
     parent::tearDown();
 }
@@ -712,6 +720,8 @@ private function assert_BackendUrlLocalePrefix_testGetBackendUrlOmitsDefaultLang
     WelineEnv::set('website.language', 'zh_Hans_CN', 'backend url locale contract');
     WelineEnv::set('user.currency', 'CNY', 'backend url locale contract');
     WelineEnv::set('user.lang', 'zh_Hans_CN', 'backend url locale contract');
+    \Weline\Framework\Context::current()->set('route.currency', 'CNY');
+    \Weline\Framework\Context::current()->remove('state.currency_cache');
     self::assertSame('', Url::getPrefix());
     /** @var Url $url */
     $url = ObjectManager::getInstance(Url::class);
@@ -730,6 +740,8 @@ private function assert_BackendUrlLocalePrefix_testBackendDefaultLanguageIsIndep
     WelineEnv::set('url_parsed', true, 'backend url locale contract');
     WelineEnv::set('area', 'backend', 'backend url locale contract');
     WelineEnv::set('backend_default_language', 'zh_Hans_CN', 'backend url locale contract');
+    \Weline\Framework\Context::current()?->set('route.currency', 'CNY');
+    \Weline\Framework\Context::current()?->remove('state.currency_cache');
     self::assertSame('zh_Hans_CN', State::resolveBackendDefaultLanguage());
     $prefix = new \ReflectionMethod(Url::class, 'getBackendLocalePrefix');
     $prefix->setAccessible(true);

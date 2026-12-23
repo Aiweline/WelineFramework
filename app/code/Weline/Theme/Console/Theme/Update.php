@@ -121,6 +121,21 @@ class Update extends AbstractConsole
                 return;
 
             case 'gc':
+                $purgeArtifacts = !isset($options['no-purge-artifacts']);
+                if ($themeName === '') {
+                    // fleet-wide：不指定主题 = 代次表里全部范围（可用 --website/--area 收窄）同一口径回收。
+                    $results = $service->gcAllScopes(
+                        $keep,
+                        $purgeArtifacts,
+                        true,
+                        $dryRun,
+                        null,
+                        isset($options['website']) ? $websiteId : null,
+                        isset($options['area']) ? $area : null
+                    );
+                    $this->renderFleetGc($results, $keep, $dryRun);
+                    return;
+                }
                 $themeId = $this->requireThemeId($themeName);
                 $batches = $service->listBatches($themeId, $websiteId, $area, 200);
                 $pointer = $this->currentPointer($themeId, $websiteId, $area);
@@ -138,7 +153,6 @@ class Update extends AbstractConsole
                     $this->printing->note(__('dry-run：将删除 %{1}', [\implode(', ', $plan)]));
                     return;
                 }
-                $purgeArtifacts = !isset($options['no-purge-artifacts']);
                 $deleted = $service->gc($themeId, $websiteId, $area, $keep, $purgeArtifacts);
                 $this->printing->success(__('已回收 %{1} 个代次：%{2}', [
                     (string)\count($deleted),
@@ -339,10 +353,10 @@ class Update extends AbstractConsole
             $this->tip(),
             [
                 '-h, --help' => '显示帮助信息',
-                '-t, --theme <name>' => '主题名（如 hanfu）；默认构建、status/list/rollback/gc 都要带',
-                '--website <id>' => '站点ID，默认 0（全站默认）',
-                '--area <area>' => '区域：frontend（默认）/ backend',
-                '--keep <n>' => 'GC 时额外保留的历史代次数量，默认 ' . ThemeUpdatePointerPlanner::DEFAULT_KEEP,
+                '-t, --theme <name>' => '主题名（如 hanfu）；默认构建、status/list/rollback 要带；gc 省略 -t 时对全部主题/范围生效',
+                '--website <id>' => '站点ID，默认 0（全站默认）；gc 全量时可用来收窄',
+                '--area <area>' => '区域：frontend（默认）/ backend；gc 全量时可用来收窄',
+                '--keep <n>' => 'GC 时额外保留的历史代次数量，默认 ' . ThemeUpdatePointerPlanner::DEFAULT_KEEP . '（只保留上一个版本与本次版本）',
                 '--no-purge-artifacts' => '手动 gc 时跳过「清理引用已删代次的编译产物/缓存」（快，但可能残留）',
                 '--dry-run' => '只打印将要做什么，不落库',
                 '-f, --force' => '删除本次目标范围/版本的固化产物后全量重建（默认只当前激活版本；配 --all 才按库内配置重建该主题所有版本），不影响其它范围与历史代次',
@@ -361,6 +375,7 @@ class Update extends AbstractConsole
                 '发布后自动更新（脏标记）' => 'php bin/w theme:update auto -t hanfu',
                 '发布后自动更新（fleet-wide，遍历全部脏标记主题）' => 'php bin/w theme:update auto',
                 '回收旧代次' => 'php bin/w theme:update gc -t hanfu --keep 2',
+                '回收全部主题旧代次（只留上一个版本与本次版本）' => 'php bin/w theme:update gc --dry-run',
             ]
         );
     }
@@ -694,8 +709,18 @@ class Update extends AbstractConsole
             // 因此预热必须排在重载之后：默认派生一个延迟进程（--prewarm-delay=0 可改为内联）。
             // 店面预热默认按站点全部语言铺：编译产物与 chrome 缓存都按语言分区，
             // 只预热默认语言时其余语言的首访仍要现场构建（实测第二语言首访 15.3s）。
-            // 可用 --prewarm-languages=default 退回只预热默认语言。
-            $allLocales = \strtolower(\trim((string)($options['prewarm-languages'] ?? 'all'))) !== 'default';
+            // 收窄：--prewarm-languages=default 只预热默认语言；也可给逗号分隔的
+            // 语种清单（如 zh_Hans_CN,en_US）只预热业务实际需要的语言，避免
+            // 48 语种全铺把 Worker 内存推到准入线。
+            $prewarmLanguagesOption = \strtolower(\trim((string)($options['prewarm-languages'] ?? 'all')));
+            $explicitPrewarmLocales = [];
+            foreach (\explode(',', $prewarmLanguagesOption) as $prewarmLocale) {
+                $prewarmLocale = \trim($prewarmLocale);
+                if ($prewarmLocale !== '' && $prewarmLocale !== 'all' && $prewarmLocale !== 'default') {
+                    $explicitPrewarmLocales[$prewarmLocale] = true;
+                }
+            }
+            $allLocales = $prewarmLanguagesOption !== 'default' && $explicitPrewarmLocales === [];
             $delay = isset($options['prewarm-delay']) ? (int)$options['prewarm-delay'] : 15;
             if ($delay > 0) {
                 $cmd = 'sleep ' . $delay . ' && ' . \escapeshellarg(PHP_BINARY)
@@ -704,6 +729,9 @@ class Update extends AbstractConsole
                     . ' --website=' . (string)(int)($options['website'] ?? 0)
                     . ' --limit=' . (string)(int)($options['prewarm-limit'] ?? 6)
                     . ' --all-locales=' . ($allLocales ? '1' : '0')
+                    . ($explicitPrewarmLocales === []
+                        ? ''
+                        : ' --locales=' . \escapeshellarg(\implode(',', \array_keys($explicitPrewarmLocales))))
                     // 只靠 sleep 会与重载赛跑：再等 Worker 真就绪（x-wls-warmup-status: ready）才开跑。
                     . ' --wait-ready=' . (string)(int)($options['prewarm-wait-ready'] ?? 90);
                 // FD 清场后台派生：theme:update 可能被 worker 内流程/事件链
@@ -822,6 +850,57 @@ class Update extends AbstractConsole
         }
 
         return $themeId;
+    }
+
+    /**
+     * 全量 GC 渲染：逐范围列出计划/已删，末尾汇总。
+     *
+     * @param array<string, array{theme_id:int, website_id:int, area:string, planned:list<string>, deleted:list<string>, skipped:string}> $results
+     */
+    private function renderFleetGc(array $results, int $keep, bool $dryRun): void
+    {
+        if ($results === []) {
+            $this->printing->note(__('没有可回收的主题代次（keep=%{1}）', [(string)$keep]));
+
+            return;
+        }
+        $scopeCount = 0;
+        $planned = 0;
+        $deleted = 0;
+        foreach ($results as $result) {
+            $label = \sprintf(
+                'theme #%d website=%d area=%s',
+                (int)$result['theme_id'],
+                (int)$result['website_id'],
+                (string)$result['area']
+            );
+            if ((string)($result['skipped'] ?? '') !== '') {
+                $this->printing->note($label . ' — ' . __('跳过：%{1}', [(string)$result['skipped']]));
+                continue;
+            }
+            $scopeCount++;
+            $planned += \count($result['planned']);
+            $deleted += \count($result['deleted']);
+            $ids = $dryRun ? $result['planned'] : $result['deleted'];
+            if ($ids === []) {
+                continue;
+            }
+            $this->printing->note($label . ' → ' . \implode(', ', $ids));
+        }
+        if ($dryRun) {
+            $this->printing->note(__('dry-run：%{1} 个范围，共 %{2} 个代次待删除（keep=%{3}）', [
+                (string)$scopeCount,
+                (string)$planned,
+                (string)$keep,
+            ]));
+
+            return;
+        }
+        $this->printing->success(__('已回收 %{1} 个范围，共 %{2} 个代次（keep=%{3}）', [
+            (string)$scopeCount,
+            (string)$deleted,
+            (string)$keep,
+        ]));
     }
 
     private function renderStatus(ThemeUpdateBatchService $service, int $themeId, string $themeName, int $websiteId, string $area): void

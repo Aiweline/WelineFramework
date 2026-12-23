@@ -11,7 +11,7 @@
             "ui-core"
         ]
     },
-    "build_id": "efefcce101f8f98700df4f62cd0908320995ad16dc8a8b06381d16cbcf9ac888",
+    "build_id": "31c8e1ab25466d227377772285059af91866877ce56b28808b6d6be5f9763afb",
     "bundles": {
         "acl-role-assign-css": {
             "bytes": 2945,
@@ -336,10 +336,10 @@
             "type": "js"
         },
         "foundation": {
-            "bytes": 178200,
+            "bytes": 179117,
             "file": "weline-foundation.css",
-            "gzip_bytes": 29600,
-            "sha256": "ea89105a331d5972d96e6bccc13de837aea0854f30f9e9116b5ecadac977609f",
+            "gzip_bytes": 29781,
+            "sha256": "79420111a0fd290c20d2cb1ffbd6cf1eded82205ad81e1dc5742fb3bd52d88e5",
             "type": "css"
         },
         "frontend": {

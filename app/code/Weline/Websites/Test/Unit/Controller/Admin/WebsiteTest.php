@@ -98,6 +98,21 @@ class WebsiteTest extends TestCore
         $this->assertStringNotContainsString('/component/offcanvas/error', $sourceCode);
     }
 
+    public function testWebsiteDeleteCatchRethrowsResponseTerminateException(): void
+    {
+        // 删除成功后运行时会以 ResponseTerminateException 收口；Throwable catch 不得把它改写成删除失败 JSON。
+        $methodCode = $this->getMethodSource(Website::class, 'deleteDelete');
+        $terminateCatch = strpos($methodCode, 'catch (ResponseTerminateException');
+        $throwableCatch = strpos($methodCode, 'catch (\\Throwable');
+        $this->assertNotFalse($terminateCatch, 'deleteDelete must catch ResponseTerminateException');
+        $this->assertNotFalse($throwableCatch, 'deleteDelete must catch Throwable for mutation errors');
+        $this->assertLessThan(
+            $throwableCatch,
+            $terminateCatch,
+            'deleteDelete must rethrow ResponseTerminateException before the Throwable catch',
+        );
+    }
+
     public function testWebsiteSaveCatchRethrowsResponseTerminateException(): void
     {
         // add/edit 的 try 内只做数据变更，错误页走 catch；成功页 finishWebsiteMutation 必须在

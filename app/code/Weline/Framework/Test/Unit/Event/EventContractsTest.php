@@ -552,25 +552,30 @@ private function setUp_UrlMatrixExpanderPathLocale(): void
         }
     }
     // 种子语言/币种关联（沙箱库为空 → 只有默认 locale，en_US 路径变体不会展开）。
+    // 逐条按需补齐：套装其他用例可能已写入 zh_Hans_CN 但缺 en_US，不能只在整表为空时种子。
     try {
-        $lang = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Websites\Model\WebsiteLanguage::class);
-        $existing = (clone $lang)->reset()->where(\Weline\Websites\Model\WebsiteLanguage::schema_fields_WEBSITE_ID, 0)
-            ->select()->fetch()->getItems();
-        if ($existing === []) {
-            $lang->addData([
-                \Weline\Websites\Model\WebsiteLanguage::schema_fields_WEBSITE_ID => 0,
-                \Weline\Websites\Model\WebsiteLanguage::schema_fields_LANGUAGE_CODE => 'zh_Hans_CN',
-                \Weline\Websites\Model\WebsiteLanguage::schema_fields_SORT_ORDER => 1,
-            ])->save();
-            $lang->clearData()->addData([
-                \Weline\Websites\Model\WebsiteLanguage::schema_fields_WEBSITE_ID => 0,
-                \Weline\Websites\Model\WebsiteLanguage::schema_fields_LANGUAGE_CODE => 'en_US',
-                \Weline\Websites\Model\WebsiteLanguage::schema_fields_SORT_ORDER => 2,
-            ])->save();
+        foreach ([
+            ['zh_Hans_CN', 1],
+            ['en_US', 2],
+        ] as [$code, $sortOrder]) {
+            $lang = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Websites\Model\WebsiteLanguage::class);
+            $existing = (clone $lang)->clear()
+                ->where(\Weline\Websites\Model\WebsiteLanguage::schema_fields_WEBSITE_ID, 0)
+                ->where(\Weline\Websites\Model\WebsiteLanguage::schema_fields_LANGUAGE_CODE, $code)
+                ->select()->fetchArray();
+            if ($existing === []) {
+                $lang->clearData()->addData([
+                    \Weline\Websites\Model\WebsiteLanguage::schema_fields_WEBSITE_ID => 0,
+                    \Weline\Websites\Model\WebsiteLanguage::schema_fields_LANGUAGE_CODE => $code,
+                    \Weline\Websites\Model\WebsiteLanguage::schema_fields_SORT_ORDER => $sortOrder,
+                ])->save();
+            }
         }
         $cur = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\Websites\Model\WebsiteCurrency::class);
-        $existingCur = (clone $cur)->reset()->where(\Weline\Websites\Model\WebsiteCurrency::schema_fields_WEBSITE_ID, 0)
-            ->select()->fetch()->getItems();
+        $existingCur = (clone $cur)->clear()
+            ->where(\Weline\Websites\Model\WebsiteCurrency::schema_fields_WEBSITE_ID, 0)
+            ->where(\Weline\Websites\Model\WebsiteCurrency::schema_fields_CURRENCY_CODE, 'USD')
+            ->select()->fetchArray();
         if ($existingCur === []) {
             $cur->clearData()->addData([
                 \Weline\Websites\Model\WebsiteCurrency::schema_fields_WEBSITE_ID => 0,

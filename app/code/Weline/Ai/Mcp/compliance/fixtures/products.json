@@ -1,0 +1,59 @@
+[
+  {
+    "id": "p-toner-001",
+    "sku": "TONER-001",
+    "name": "兼容硒鼓 TN-2450",
+    "description": "适用于激光打印机的兼容硒鼓，100% safe for home use.",
+    "market": ["EU"],
+    "category": "printer-consumables",
+    "manufacturer": {"name": "Acme Imaging Co., Ltd."},
+    "attributes": {"requires_ce": true, "has_electronics": true, "has_chemicals": true, "battery": false},
+    "documents": ["ce"],
+    "substances": {"lead": 1200, "mercury": 0, "cadmium": 10},
+    "labels": ["ce", "weee"],
+    "claims": ["100% safe"],
+    "label_languages": "DE, FR, IT"
+  },
+  {
+    "id": "p-batt-002",
+    "sku": "BATT-002",
+    "name": "18650 锂电池组",
+    "description": "可充电锂电池组，适用于电动工具。",
+    "market": ["US"],
+    "category": "battery",
+    "manufacturer": {"name": "Volt Works", "address": "1200 Sunset Blvd, Los Angeles, CA"},
+    "attributes": {"battery": true, "has_electronics": false, "has_chemicals": true},
+    "documents": [],
+    "labels": [],
+    "claims": []
+  },
+  {
+    "id": "p-clean-003",
+    "sku": "CLEAN-003",
+    "name": "通用清洁纸",
+    "description": "用于办公设备的清洁纸。",
+    "market": ["EU"],
+    "category": "printer-consumables",
+    "manufacturer": {"name": "Clean Supply GmbH", "address": "Hafenstrasse 1, Hamburg"},
+    "eu_responsible_person": {"name": "Clean Supply GmbH", "address": "Hafenstrasse 1, Hamburg"},
+    "attributes": {"requires_ce": false, "has_electronics": false, "has_chemicals": false, "battery": false, "epr_registration": "DE123456789"},
+    "documents": ["sds"],
+    "substances": {"lead": 0, "mercury": 0, "cadmium": 0},
+    "labels": [],
+    "claims": [],
+    "label_languages": "DE"
+  },
+  {
+    "id": "p-solvent-004",
+    "sku": "SOLVENT-004",
+    "name": "精密电子清洗剂",
+    "description": "用于电路板清洗的溶剂。",
+    "market": ["CN"],
+    "category": "cleaning-supplies",
+    "manufacturer": {"name": "深圳精密化工有限公司"},
+    "attributes": {"has_chemicals": true},
+    "documents": [],
+    "labels": [],
+    "claims": ["绝对无毒"]
+  }
+]

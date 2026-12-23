@@ -104,7 +104,7 @@ if (!$isEditorPreview) {
             <main class="category-layout__main <?= htmlspecialchars($class ?? '') ?>" id="category-layout-main" data-weline-load="productCategoryLayout" data-layout="category" data-columns="<?= (int)$gridColumns ?>">
                 <w:hook>Weline_Theme::frontend::layouts::category::main-before</w:hook>
 
-                <div class="category-layout__container<?= !empty($showFilters) ? ' category-layout__container--with-filters' : ' category-layout__container--no-filters' ?>">
+                <div class="w-container category-layout__container<?= !empty($showFilters) ? ' category-layout__container--with-filters' : ' category-layout__container--no-filters' ?>">
                     <!-- 移动端筛选切换按钮 -->
                     <if condition="meta.showFilters">
                         <button type="button" class="category-layout__filter-toggle" aria-label="@lang{筛选条件}" aria-expanded="false" data-filter-toggle>

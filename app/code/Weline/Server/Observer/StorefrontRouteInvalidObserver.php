@@ -50,7 +50,7 @@ final class StorefrontRouteInvalidObserver implements ObserverInterface
             return;
         }
         try {
-            $this->guard()->handle($payload, (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+            $this->guard()->handle($payload, (string)\Weline\Framework\Env\WelineEnv::server('HTTP_USER_AGENT', ''));
         } catch (\Throwable) {
             // 防护动作绝不影响请求处置本身。
         }

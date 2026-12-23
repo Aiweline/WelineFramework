@@ -161,6 +161,24 @@ trait TraitTemplate
         return [$fileName, $file_dir, $view_dir, $template_dir, $compile_dir];
     }
 
+    /**
+     * 视图目录大小写兼容：规范目录是 `view/`，但个别模块的源文件在大写 `View/` 下。
+     * macOS 大小写不敏感看不出差异，Linux 上 `view/` 可能是空目录 → 模板不存在。
+     * 目标不存在时尝试另一侧大小写，仍不存在则原样返回（保持原错误信息）。
+     */
+    public function preferExistingViewDirCase(string $path): string
+    {
+        if ($path === '' || is_file($path)) {
+            return $path;
+        }
+        $variant = str_replace(DS . 'view' . DS, DS . 'View' . DS, $path);
+        if ($variant === $path) {
+            $variant = str_replace(DS . 'View' . DS, DS . 'view' . DS, $path);
+        }
+
+        return ($variant !== $path && is_file($variant)) ? $variant : $path;
+    }
+
     public function processModuleSourceFilePath(string $type, string $source): array
     {
         $t_f = $type . DS . $source;

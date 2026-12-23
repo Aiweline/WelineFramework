@@ -72,6 +72,37 @@ final class FpcHtmlDiskPageGenerationSlotTest extends TestCase
         self::assertSame($token, $asked['token']);
     }
 
+    public function testCookieTokenSelectsSlotOnlyWhenQueryAbsent(): void
+    {
+        $token = FpcHtmlDiskStore::pageGenerationToken();
+
+        $carried = FpcHtmlDiskStore::requestedPageGeneration(self::URL, $token);
+        self::assertFalse($carried['present'], 'Cookie 携带不得伪装成显式 w_pg 探针');
+        self::assertSame($token, $carried['token']);
+        self::assertSame('cookie', $carried['source']);
+
+        $other = 'bbbbbbbbbbbbbbbb';
+        $queryWins = FpcHtmlDiskStore::requestedPageGeneration(self::URL . '?w_pg=' . $other, $token);
+        self::assertTrue($queryWins['present']);
+        self::assertSame($other, $queryWins['token']);
+        self::assertSame('query', $queryWins['source']);
+
+        $badQuery = FpcHtmlDiskStore::requestedPageGeneration(self::URL . '?w_pg=bad', $token);
+        self::assertTrue($badQuery['present']);
+        self::assertNull($badQuery['token'], '显式坏 w_pg 不得被 Cookie 掩盖');
+        self::assertSame('query', $badQuery['source']);
+
+        $badCookie = FpcHtmlDiskStore::requestedPageGeneration(self::URL, 'not-a-token');
+        self::assertFalse($badCookie['present']);
+        self::assertNull($badCookie['token']);
+        self::assertSame('cookie_invalid', $badCookie['source']);
+
+        $none = FpcHtmlDiskStore::requestedPageGeneration(self::URL);
+        self::assertFalse($none['present']);
+        self::assertNull($none['token']);
+        self::assertSame('none', $none['source']);
+    }
+
     private function removeHostTree(): void
     {
         $dir = FpcHtmlDiskStore::liveRoot() . DIRECTORY_SEPARATOR . self::HOST;

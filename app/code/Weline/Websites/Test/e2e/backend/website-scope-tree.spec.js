@@ -76,4 +76,45 @@ moduleDescribe(test, MODULE, 'website-scope-tree', () => {
       expect(body).not.toMatch(/storage_scope\s*=\s*global\b/i);
     },
   );
+
+  moduleCase(
+    test,
+    { module: MODULE, id: 'WEBSITES-SCOPE-TREE-002' },
+    '非默认站点悬停出删除键，点击弹确认框，取消不发请求',
+    async ({ page }) => {
+      await loginAsAdmin(page, { allowPasswordFallback: true, timeout: 90000 });
+      await gotoBackend(page, ROUTE, { timeout: 60000, settleMs: 800 });
+      await waitForBackendShellReady(page);
+
+      // 系统默认站（website_id=0）永远不渲染删除键。
+      const defaultRow = page.locator('[data-scope-node][data-kind="website"][data-id="0"]');
+      await expect(defaultRow).toBeVisible();
+      await expect(defaultRow.locator('[data-scope-delete]')).toHaveCount(0);
+
+      const targetRow = page.locator('[data-scope-node][data-kind="website"]:not([data-id="0"])').first();
+      await expect(targetRow).toBeVisible();
+      const deleteButton = targetRow.locator('[data-scope-delete]');
+      await expect(deleteButton).toHaveCount(1);
+      await expect(deleteButton).toBeHidden();
+      await targetRow.locator('.w-catalog-tree__link').hover();
+      await expect(deleteButton).toBeVisible();
+
+      let deleteRequested = false;
+      const onRequest = (req) => {
+        if (req.method() === 'DELETE' && req.url().includes('/website/delete')) {
+          deleteRequested = true;
+        }
+      };
+      page.on('request', onRequest);
+      await deleteButton.click();
+      const dialog = page.locator('dialog.w-dialog[open]').last();
+      await expect(dialog).toBeVisible({ timeout: 10000 });
+      await expect(dialog).toContainText('删除网站');
+      await expect(dialog).toContainText('删除后不可恢复');
+      await dialog.getByRole('button', { name: '取消' }).click();
+      await expect(dialog).toBeHidden({ timeout: 10000 });
+      page.off('request', onRequest);
+      expect(deleteRequested).toBeFalsy();
+    },
+  );
 });

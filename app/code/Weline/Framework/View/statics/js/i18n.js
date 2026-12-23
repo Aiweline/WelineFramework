@@ -967,7 +967,10 @@
             translate: (key, params = {}) => {
                 let text = i18nObj.dictionary[key] || key;
                 Object.keys(params).forEach(paramKey => {
-                    text = text.replace(new RegExp(`%{${paramKey}}`, 'g'), params[paramKey]);
+                    // `{n}` 在 RegExp 里是量词（`%{1}` 会退化成「一个 %」），必须转义花括号；
+                    // 键本身也可能含正则元字符，一并转义。
+                    const escapedKey = String(paramKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    text = text.replace(new RegExp(`%\\{${escapedKey}\\}`, 'g'), params[paramKey]);
                 });
                 return text;
             },

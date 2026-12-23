@@ -6926,16 +6926,30 @@
             frame.setAttribute('sandbox', 'allow-scripts');
             frame.setAttribute('data-weline-vendor', code);
             frame.style.display = 'none';
-            frame.src = 'about:blank';
+            frame.__welineQueue = [];
+            frame.__welineReady = false;
+            frame.addEventListener('load', function () {
+                frame.__welineReady = true;
+                var queue = frame.__welineQueue || [];
+                frame.__welineQueue = [];
+                for (var qi = 0; qi < queue.length; qi++) {
+                    try {
+                        frame.contentWindow.postMessage(queue[qi], '*');
+                    } catch (eFlush) {
+                    }
+                }
+            });
             document.body.appendChild(frame);
             this.vendorFrames[code] = frame;
             try {
-                var doc = frame.contentDocument;
-                if (doc && vendor && vendor.sandbox_js) {
-                    var script = doc.createElement('script');
-                    script.type = 'text/javascript';
-                    script.textContent = String(vendor.sandbox_js);
-                    doc.documentElement.appendChild(script);
+                if (vendor && vendor.sandbox_js) {
+                    // 沙盒帧是不透明源（allow-scripts 无 same-origin）：父页读不到
+                    // contentDocument，脚本只能经 srcdoc 注入；</script 需转义防止提前闭合。
+                    var bridgeJs = String(vendor.sandbox_js).replace(/<\/script/gi, '<\\/script');
+                    frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"></head><body><script>'
+                        + bridgeJs + '</' + 'script></body></html>';
+                } else {
+                    frame.src = 'about:blank';
                 }
             } catch (e) {
                 if (window.DEV) {
@@ -7316,13 +7330,19 @@
             if (!win) {
                 return;
             }
-            win.postMessage({
+            var payload = {
                 channel: 'weline-pixel-sandbox/v1',
                 command: 'envelope',
                 vendor: code,
                 inject_mode: this.injectMode,
                 envelope: envelope
-            }, '*');
+            };
+            if (Array.isArray(frame.__welineQueue) && frame.__welineReady !== true) {
+                // srcdoc 尚未装载完成：入队，load 后按序投递，避免丢首批事件。
+                frame.__welineQueue.push(payload);
+                return;
+            }
+            win.postMessage(payload, '*');
         },
         publish: function (envelope) {
             // 透传入口：先通知 Monitor 订阅者，再 postMessage 进沙盒 iframe
@@ -7724,6 +7744,50 @@
     try {
         __seedSandboxFromRecentEvents(false);
     } catch (eSeedInit) {}
+
+    // 沙盒供应商回传：只收自己 vendor 帧的消息，有界记录并广播给监视面板。
+    // 沙盒是隔离试发车道（规范：sandbox ≠ Google 正反馈），此处绝不调用第三方。
+    (function () {
+        if (window.__WelinePixelVendorReportBound) {
+            return;
+        }
+        window.__WelinePixelVendorReportBound = true;
+        window.addEventListener('message', function (event) {
+            var data = event.data;
+            if (!data || typeof data !== 'object' || data.channel !== 'weline-pixel-sandbox-report/v1') {
+                return;
+            }
+            var sb = window.WelinePixelSandbox;
+            var frames = sb && sb.vendorFrames ? sb.vendorFrames : {};
+            var trusted = false;
+            Object.keys(frames).forEach(function (code) {
+                var frame = frames[code];
+                if (frame && frame.contentWindow && frame.contentWindow === event.source) {
+                    trusted = true;
+                }
+            });
+            if (!trusted) {
+                return;
+            }
+            var report = {
+                vendor: String(data.vendor || ''),
+                mapped: String(data.mapped || ''),
+                event: String(data.event || ''),
+                event_id: String(data.event_id || ''),
+                params: data.params && typeof data.params === 'object' ? data.params : {},
+                at: Number(data.at || Date.now())
+            };
+            sb.vendorReports = Array.isArray(sb.vendorReports) ? sb.vendorReports : [];
+            sb.vendorReports.push(report);
+            if (sb.vendorReports.length > 100) {
+                sb.vendorReports = sb.vendorReports.slice(-100);
+            }
+            try {
+                window.dispatchEvent(new CustomEvent('weline:pixel-sandbox:vendor-report', { detail: report }));
+            } catch (eReport) {
+            }
+        });
+    })();
 
     window.WelineEventSandbox = window.WelinePixelSandbox;
     window.__WelinePixelLoaded = true;

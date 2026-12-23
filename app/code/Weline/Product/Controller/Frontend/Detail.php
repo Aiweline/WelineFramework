@@ -169,7 +169,7 @@ final class Detail extends FrontendController
 
         $this->assign('product', $seoProduct);
         $this->assign('storefront_product_breadcrumbs', $crumbBundle['primary']);
-        $this->assign('storefront_product_breadcrumb_trails', $crumbBundle['trails']);
+        $this->assign('storefront_product_breadcrumb_trails', $crumbBundle['primary'] !== [] ? [$crumbBundle['primary']] : []);
         $this->assign('items', $visibleCrumbs);
         $seoProfile = [
             'page_type' => 'product',
@@ -179,7 +179,7 @@ final class Detail extends FrontendController
             'image' => $seoImage,
             'product' => $seoProduct,
             'breadcrumbs' => $crumbBundle['primary'],
-            'breadcrumb_trails' => $crumbBundle['trails'],
+            'breadcrumb_trails' => $crumbBundle['primary'] !== [] ? [$crumbBundle['primary']] : [],
         ];
         if ($canonicalUrl !== '') {
             $seoProfile['canonical_url'] = $canonicalUrl;

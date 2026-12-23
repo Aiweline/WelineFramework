@@ -20,12 +20,16 @@ final class AtomicCacheFrontendWorkerStateStoreTest extends TestCase
     public function testKnownUndispatchedCasCanRetryWithoutDoubleConsumption(): void
     {
         [, $store, $control] = $this->fixture();
-        $faultBackend = $this->createMock(\Weline\Framework\Cache\Contract\SharedCacheStateInterface::class);
-        $faultBackend->method('getCache')->willThrowException(new \RuntimeException('isolated_transport_failure'));
-        $fault = new WlsMemoryAdapter('isolated_before_send_' . spl_object_id($control), [], $faultBackend);
         $callbacks = 0;
-        $answer = $store->transaction(static function (array &$state) use ($fault, &$callbacks): int {
-            if (++$callbacks === 1) { $fault->get('isolated-key'); }
+        $answer = $store->transaction(static function (array &$state) use ($control, &$callbacks): int {
+            if (++$callbacks === 1) {
+                // 本池在派发前不可用 → CAS 未派发可安全重试。单池故障不再触发全局
+                // 熔断（3d9db575ff 探活池隔离）后，须直接对本池身份置冷却窗。
+                $prop = new \ReflectionProperty(WlsMemoryAdapter::class, 'remoteUnavailableUntil');
+                $until = $prop->getValue();
+                $until['isolated_readonly_' . \spl_object_id($control)] = \hrtime(true) / 1_000_000_000 + 60;
+                $prop->setValue(null, $until);
+            }
             $state['count'] = (int)($state['count'] ?? 0) + 1;
             return $state['count'];
         });

@@ -169,6 +169,10 @@ try {
     $enabled = $configuration['mcpServers']['weline-project-intelligence']['enabled_tools'] ?? [];
     $expected = [
         'code_graph_query',
+        'compliance_explain',
+        'compliance_findings',
+        'compliance_rulesets',
+        'compliance_scan',
         'get_indexed_document',
         'get_skill',
         'health',
@@ -181,7 +185,7 @@ try {
     ];
     $sortedEnabled = is_array($enabled) ? $enabled : [];
     sort($sortedEnabled);
-    $check($sortedEnabled === $expected, 'plugin enabled_tools equals the ten index/knowledge tools');
+    $check($sortedEnabled === $expected, 'plugin enabled_tools equals the index, compliance and knowledge tools');
 } finally {
     if (is_dir($temporary)) {
         $files = new RecursiveIteratorIterator(

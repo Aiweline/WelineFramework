@@ -81,6 +81,10 @@ final class FpcPolicyExecutionTest extends TestCase
             else { ObjectManager::removeInstance($class); }
         }
         FullPageCacheCoordinator::clearProcessCache();
+        // 发布路径的 Template::fetchTagSource 在 WLS 模式下会装全局输出缓冲处理器；
+        // 本测试自建 WLS 身份但无 WlsRuntime 生命周期，收尾必须卸掉以免泄漏给后续用例。
+        \Weline\Framework\Runtime\FiberOutputBuffer::resetCurrent();
+        \Weline\Framework\Runtime\FiberOutputBuffer::uninstall();
         WelineEnv::getInstance()->reset();
         RequestContext::cleanup();
         Context::leave();

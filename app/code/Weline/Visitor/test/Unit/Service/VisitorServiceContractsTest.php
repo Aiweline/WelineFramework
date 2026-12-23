@@ -778,12 +778,16 @@ private function setUp_PixelBootstrapOncePerRequest(): void
 {
     Context::leave();
     Context::enter(new Context());
+    RequestContext::setId('ut-pixel-bootstrap-' . \uniqid('', true));
     RequestContext::remove(PixelBootstrapHtmlService::EMITTED_REQUEST_KEY);
+    RequestContext::sharedRemove(PixelBootstrapHtmlService::EMITTED_REQUEST_KEY);
 }
 
 private function tearDown_PixelBootstrapOncePerRequest(): void
 {
     RequestContext::remove(PixelBootstrapHtmlService::EMITTED_REQUEST_KEY);
+    RequestContext::sharedRemove(PixelBootstrapHtmlService::EMITTED_REQUEST_KEY);
+    RequestContext::setId(null);
     Context::leave();
     parent::tearDown();
 }
@@ -793,6 +797,19 @@ private function assert_PixelBootstrapOncePerRequest_testEmittedFlagApiAndBodyEn
     self::assertFalse(PixelBootstrapHtmlService::wasEmittedThisRequest());
     PixelBootstrapHtmlService::markEmittedThisRequest();
     self::assertTrue(PixelBootstrapHtmlService::wasEmittedThisRequest());
+    // WLS 每请求多 Fiber/可发生中间 reset：标记必须在请求内共享存储里仍可见，
+    // 否则 body-end 误判「头未发射」并重复内联 40KB 配置（生产实测 copies=2）。
+    // 模拟 WLS 子 Fiber：Context 是父级的副本（保留 request id），不是空 Context。
+    $current = Context::getCurrent();
+    Context::enter($current === null ? new Context() : new Context($current->toArray()));
+    try {
+        self::assertTrue(
+            PixelBootstrapHtmlService::wasEmittedThisRequest(),
+            '跨 Context fork 后 emitted 标记必须仍可见（RequestContext 共享存储）'
+        );
+    } finally {
+        Context::leave();
+    }
     $serviceSrc = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/Service/PixelBootstrapHtmlService.php');
     self::assertStringContainsString('EMITTED_REQUEST_KEY', $serviceSrc);
     self::assertStringContainsString('wasEmittedThisRequest', $serviceSrc);

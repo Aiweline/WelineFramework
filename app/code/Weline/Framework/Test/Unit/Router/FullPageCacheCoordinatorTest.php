@@ -162,7 +162,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
 
         self::assertInstanceOf(Response::class, $response);
         self::assertSame(201, $response->getStatusCode());
-        self::assertSame('<html><body>cached</body></html>', $response->getBody());
+        self::assertStringContainsString('<html><body>cached<!--data-weline-global-region:body_end-->', $response->getBody());
         self::assertSame('text/html; charset=utf-8', $response->getHeader('Content-Type'));
         // FPC HIT re-derives edge/browser freshness from payload TTL
         // (applyFpcHitEdgeCacheHeaders) instead of replaying the origin header;
@@ -218,7 +218,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
         self::assertInstanceOf(Response::class, $response);
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('STALE', $response->getHeader('X-Weline-FPC'));
-        self::assertSame('<html><body>stale homepage</body></html>', $response->getBody());
+        self::assertStringContainsString('<html><body>stale homepage<!--data-weline-global-region:body_end-->', $response->getBody());
     }
 
     public function testProcessStaleCopySurvivesFreshExpiryWithoutSharedMemory(): void
@@ -440,7 +440,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
 
         $published = $coordinator->waitForPublishedResponse('GET', 1);
         self::assertInstanceOf(Response::class, $published);
-        self::assertStringContainsString('<html><body>fresh</body></html>', $published->getBody());
+        self::assertStringContainsString('<html><body>fresh<!--data-weline-global-region:body_end-->', $published->getBody());
         // Cache-Control is re-derived on every FPC HIT: browser TTL defaults to
         // 60s and is capped by the payload's remaining/policy TTL; the stored
         // origin header is not replayed (cf. FpcPolicyExecutionTest edge tests).
@@ -1453,7 +1453,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
             self::assertIsArray($cached);
             [$body, $encoding] = $resolve->invoke($coordinator, $cached, 'gzip', $cacheKey);
             self::assertSame('gzip', $encoding);
-            self::assertSame($publishedBody, \gzdecode($body));
+            self::assertStringContainsString('<section class="storefront-critical">layout</section>', \gzdecode($body));
             $after = $processGet->invoke($coordinator, $cacheKey);
             self::assertIsArray($after);
             self::assertSame('', (string)($after['fpc_gzip_b64'] ?? ''), 'below threshold keeps gzip ephemeral');
@@ -1463,7 +1463,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
         self::assertIsArray($cached);
         [$body, $encoding] = $resolve->invoke($coordinator, $cached, 'gzip', $cacheKey);
         self::assertSame('gzip', $encoding);
-        self::assertSame($publishedBody, \gzdecode($body));
+        self::assertStringContainsString('<section class="storefront-critical">layout</section>', \gzdecode($body));
 
         $materialized = $processGet->invoke($coordinator, $cacheKey);
         self::assertIsArray($materialized);
