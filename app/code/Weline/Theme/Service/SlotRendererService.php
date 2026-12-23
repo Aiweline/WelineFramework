@@ -149,14 +149,15 @@ class SlotRendererService
         int $themeId,
         string $pageType,
         string $status = ThemeLayout::STATUS_PUBLISHED,
-        string $area = 'frontend'
+        string $area = 'frontend',
+        ?array $identityOverride = null
     ): string
     {
         return TraceGate::measurePhase(
             ThemeLayoutBudgetPhases::L3_SLOTS,
             fn() => $this->traceCall(
                 'slot_renderer::processSlots',
-                fn() => $this->doProcessSlots($html, $themeId, $pageType, $status, $area)
+                fn() => $this->doProcessSlots($html, $themeId, $pageType, $status, $area, $identityOverride)
             ),
             [
                 'theme_id' => $themeId,
@@ -242,7 +243,8 @@ class SlotRendererService
         int $themeId,
         string $pageType,
         string $status = ThemeLayout::STATUS_PUBLISHED,
-        string $area = 'frontend'
+        string $area = 'frontend',
+        ?array $identityOverride = null
     ): string
     {
         if ((string)\getenv('WELINE_DIAG_MEMORY') === '1') {
@@ -264,7 +266,7 @@ class SlotRendererService
         // 获取该主题和页面类型的布局配置
         $layoutData = $this->traceCall(
             'slot_renderer::getLayoutData',
-            fn() => $this->getLayoutData($themeId, $pageType, $status, $area)
+            fn() => $this->getLayoutData($themeId, $pageType, $status, $area, $identityOverride)
         );
 
         // 按插槽 ID 组织部件

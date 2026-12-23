@@ -495,6 +495,11 @@ final class ThemeRuntimeLayoutResolver
     ): string {
         $application = $identity['application_context'] ?? ThemeApplicationContext::current($area);
         if (!$application instanceof ThemeApplicationContext) {
+            // 与 buildContext 同契约：调用方给出的 identity 足够完整时可直接合成，
+            // 不要求 query-bin 等无环境上下文的请求先装好 ThemeApplicationContext。
+            $application = $this->synthesizeSystemApplicationFromIdentity($themeId, $area, $identity);
+        }
+        if (!$application instanceof ThemeApplicationContext) {
             throw new \InvalidArgumentException('theme_runtime_consumer_context_required');
         }
         $inputKey = hash('sha256', json_encode($application->toArray(), JSON_THROW_ON_ERROR));

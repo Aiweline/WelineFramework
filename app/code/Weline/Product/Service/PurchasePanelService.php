@@ -157,8 +157,17 @@ final class PurchasePanelService
         }
         try {
             $html = (string)$template->fetchHtml('Weline_Product::templates/frontend/widgets/product-info.phtml');
+            // Query-bin 请求不一定有环境主题上下文；把已解析的布局 identity 显式交给
+            // 槽位渲染器，ThemeRuntimeLayoutResolver 可据此合成 application context。
+            $identityOverride = [
+                'layout_option' => (string)($layout['layout_option'] ?? 'default'),
+                'scope' => $scope,
+                'target_type' => (string)($layout['target_type'] ?? 'global'),
+                'target_id' => (int)($layout['target_id'] ?? 0),
+                'locale_code' => '',
+            ];
             return ObjectManager::getInstance(SlotRendererService::class)->processSlots(
-                $html, $themeId, 'product', 'published', 'frontend',
+                $html, $themeId, 'product', 'published', 'frontend', $identityOverride,
             );
         } finally {
             foreach ($previous as $key => [$exists, $value]) {
