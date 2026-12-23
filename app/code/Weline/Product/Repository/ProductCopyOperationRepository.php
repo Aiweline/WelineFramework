@@ -83,6 +83,7 @@ final class ProductCopyOperationRepository
             : null;
         $draft->categoryIds = $this->intList($data['category_ids'] ?? []);
         $draft->excludedCategoryIds = $this->intList($data['excluded_category_ids'] ?? []);
+        $draft->productIds = $this->intList($data['product_ids'] ?? []);
         $draft->includeProducts = (bool)($data['include_products'] ?? true);
         $draft->fieldPackages = $this->stringList($data['field_packages'] ?? []);
         $draft->inventoryCopyQty = (bool)($data['inventory_copy_qty'] ?? false);

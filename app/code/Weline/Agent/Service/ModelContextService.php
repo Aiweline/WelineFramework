@@ -98,6 +98,17 @@ class ModelContextService
         return self::DEFAULT_CTX_TOKENS;
     }
 
+    /**
+     * 是否「自动路由」模型（上下文跟随实际被路由到的模型，无法在目录里给出单一数值）。
+     */
+    public function isAutoContext(string $modelCode, string $modelName = ''): bool
+    {
+        $code = mb_strtolower(trim($modelCode));
+        $name = mb_strtolower(trim($modelName));
+        return $code === 'auto/free' || $code === 'auto/auto'
+            || str_contains($name, 'router') || str_contains($name, '自动');
+    }
+
     /** 文本 → 估算 tokens。CJK/全角≈1 token/字，其余≈4 字符/token。 */
     public function estTokens(string $text): int
     {

@@ -1355,3 +1355,38 @@ ID,ID
 仍有未解析变量,"Still has unresolved variables"
 变量已补全,"Variables completed"
 稍后填写,"Fill in later"
+驾驶舱,Cockpit
+流程 · 审批 · 今日待办,"Flows · Approvals · Today"
+窗口,Window
+近 7 天,"Last 7 days"
+近 14 天,"Last 14 days"
+近 30 天,"Last 30 days"
+每 30 秒自动刷新,"Auto refresh every 30s"
+关键指标,Key metrics
+总览,Overview
+待办审批,Approvals
+流程矩阵,"Flow matrix"
+今日待办,Today
+任务审批,Tasks
+产物复核,Deliverables
+工具授权,Tools
+进行中,Running
+近期失败,Failed
+暂停/停用,"Paused / Disabled"
+筛选流程名 / 项目…,"Filter flows…"
+一屏看懂,"At a glance"
+项目 · 流程 · 审批 · 今日待办。数据每 30 秒自动刷新，也可手动刷新。,"Projects, flows, approvals and today. Auto-refreshes every 30s."
+正在加载驾驶舱数据…,"Loading cockpit data…"
+刷新数据,Refresh
+任务 #%{1},Task #%{1}
+流程运行 #%{1},Flow run #%{1}
+工具审批,"Tool approval"
+待复核,"In review"
+等待授权,"Awaiting authorization"
+已超时,Expired
+流程运行失败 #%{1},Flow run failed #%{1}
+流程运行中 #%{1},Flow run in progress #%{1}
+疑似卡住（超过 30 分钟无进展）,Possibly stuck (no progress for over 30 minutes)
+任务 / 审批,"Tasks / approvals"
+切换本会话/本项目任务,"Toggle this-session / this-project tasks"
+本项目,"This project"

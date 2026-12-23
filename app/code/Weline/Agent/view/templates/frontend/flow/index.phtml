@@ -42,6 +42,7 @@ try {
 <?= $welineBootHtml ?>
 <style>
 :root {
+    color-scheme: dark;
     --af-bg: #1c1b1a;
     --af-bg-side: #171614;
     --af-bg-panel: #262523;
@@ -78,8 +79,10 @@ button { font-family: inherit; }
 
 /* ---------- 侧栏 ---------- */
 .af-side {
+    position: relative;
     width: 250px; min-width: 250px; display: flex; flex-direction: column;
     background: var(--af-bg-side); border-right: 1px solid var(--af-border-soft);
+    transition: width .18s ease, min-width .18s ease;
 }
 .af-brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; }
 .af-brand-mark {
@@ -87,6 +90,7 @@ button { font-family: inherit; }
     background: linear-gradient(135deg, var(--af-accent), #b85c3e);
     display: flex; align-items: center; justify-content: center;
     color: #fff; font-size: 15px; font-weight: 700;
+    border: none; padding: 0; cursor: pointer; font-family: inherit;
 }
 .af-brand-name { font-size: 14px; font-weight: 650; }
 .af-brand-sub { font-size: 11px; color: var(--af-text-3); margin-top: 1px; }
@@ -98,6 +102,13 @@ button { font-family: inherit; }
 }
 .af-exec-mode:hover { border-color: var(--af-accent); color: var(--af-text); }
 .af-exec-mode[data-mode="detached"] { color: #fff; background: var(--af-accent); border-color: var(--af-accent); }
+.af-brand-collapse {
+    flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--af-border-soft); border-radius: 7px; background: transparent;
+    color: var(--af-text-3); cursor: pointer; font-size: 14px; line-height: 1;
+    transition: background .13s, color .13s, border-color .13s;
+}
+.af-brand-collapse:hover { background: var(--af-bg-hover); color: var(--af-text); border-color: var(--af-border); }
 .af-side-actions { padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
 .af-btn {
     display: flex; align-items: center; justify-content: center; gap: 7px;
@@ -226,6 +237,34 @@ button { font-family: inherit; }
 }
 .af-manage-toolbar input { flex: 1; min-width: 150px; }
 .af-manage-toolbar input:focus, .af-manage-toolbar select:focus { border-color: var(--af-accent); }
+/* 自绘下拉：原生 select 在部分内嵌浏览器弹不出菜单，隐藏原生控件只留状态 */
+.af-dd { position: relative; display: inline-block; flex: none; }
+.af-dd-native {
+    position: absolute !important; width: 1px; height: 1px; padding: 0; margin: 0;
+    opacity: 0; pointer-events: none; overflow: hidden; border: 0;
+}
+.af-dd-btn {
+    position: relative; min-width: 110px; max-width: 220px; text-align: left;
+    padding: 7px 26px 7px 10px; border-radius: var(--af-radius-sm);
+    border: 1px solid var(--af-border-soft); background: var(--af-bg-input);
+    color: var(--af-text); font-size: 12.5px; font-family: inherit; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.af-dd-btn:hover { border-color: var(--af-border); }
+.af-dd-btn::after { content: '▾'; position: absolute; right: 9px; top: 50%; transform: translateY(-50%); color: var(--af-text-3); font-size: 10px; }
+.af-dd-menu {
+    position: absolute; top: calc(100% + 4px); left: 0; min-width: 100%; z-index: 90;
+    background: var(--af-bg-panel); border: 1px solid var(--af-border);
+    border-radius: 9px; padding: 4px; box-shadow: 0 10px 28px rgba(0,0,0,.42);
+    max-height: 280px; overflow-y: auto;
+}
+.af-dd-item {
+    display: block; width: 100%; text-align: left; padding: 6px 10px;
+    border: none; background: transparent; color: var(--af-text-2);
+    border-radius: 6px; cursor: pointer; font-size: 12.5px; font-family: inherit;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.af-dd-item:hover, .af-dd-item.active { background: var(--af-bg-hover); color: var(--af-text); }
 .af-mg-count { color: var(--af-text-3); font-size: 12.5px; margin-left: auto; }
 .af-mg-rows { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
 .af-mg-row {
@@ -420,25 +459,53 @@ button { font-family: inherit; }
 /* BUG-71：取消灰——协作停止≠失败，不再刺眼红色恐吓 */
 .af-mg-run-chip--muted { color: var(--af-text-3) !important; }
 
-/* 移动端抽屉菜单（参照 OPS #sidebar/#menu-btn：汉堡钮召出侧栏） */
-.af-menu-btn {
-    display: none; position: absolute; top: 10px; left: 10px; z-index: 70;
-    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--af-border);
-    background: var(--af-bg-panel); color: var(--af-text); cursor: pointer;
-    align-items: center; justify-content: center;
+/* 收起态机器人：工作中摇头眨眼，空闲闭眼睡觉（zzz 呼吸） */
+.af-assist-bot {
+    position: relative; width: 28px; height: 28px; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 9px; color: var(--af-text-2);
+    transition: color .15s, background .15s;
 }
-.af-backdrop {
-    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 55;
+.af-assist-bot svg { display: block; overflow: visible; }
+.af-assist-bot[data-state="working"] { color: var(--af-ok); }
+.af-assist-bot[data-state="working"] svg { animation: afBotBob .9s ease-in-out infinite; }
+.af-assist-bot[data-state="working"] .af-bot-eye { animation: afBotBlink 1.6s ease-in-out infinite; }
+.af-assist-bot[data-state="idle"] .af-bot-eye { transform: scaleY(.18); transform-box: fill-box; transform-origin: center; }
+.af-assist-bot[data-state="error"] { color: var(--af-err); }
+.af-bot-zzz {
+    position: absolute; top: -2px; right: -1px; font-size: 9px; font-weight: 700;
+    color: var(--af-text-3); opacity: 0; pointer-events: none;
 }
-.af-backdrop.show { display: block; }
+.af-assist-bot[data-state="idle"] .af-bot-zzz { animation: afBotZzz 2.6s ease-in-out infinite; }
+@keyframes afBotBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes afBotBlink { 0%, 45%, 55%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.2); } }
+@keyframes afBotZzz { 0%, 100% { opacity: .1; transform: translateY(0); } 50% { opacity: .85; transform: translateY(-2px); } }
+.af-assist-tab-text { writing-mode: vertical-rl; letter-spacing: .12em; font-size: 11.5px; }
+
+/* 节点卡展开 caret：加大视觉尺寸与命中区（静态 CSS 未发布前用 id 提权覆盖） */
+#flowWorld .af-nodebox-caret {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 28px; min-height: 28px; margin: -6px -6px -6px -2px;
+    font-size: 15px; border-radius: 7px; color: var(--af-text-2);
+    transition: background .15s, color .15s;
+}
+#flowWorld .af-nodebox-caret:hover { background: var(--af-bg-hover); color: var(--af-text); }
+/* 画布会话三 Tab 的职责说明（随激活 tab 更新） */
+.af-chat-mode-desc { padding: 6px 14px 0; font-size: 11px; line-height: 1.5; color: var(--af-text-3); flex: none; }
+/* 折叠窄条：三个 tab 图标直达模式；收起时不显示模式说明文字 */
+.af-chat-collapsed-tab {
+    width: 28px; height: 28px; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; border-radius: 8px; background: transparent; cursor: pointer;
+    font-size: 14px; line-height: 1; color: var(--af-text-2);
+    transition: background .13s, color .13s;
+}
+.af-chat-collapsed-tab:hover { background: var(--af-bg-hover); color: var(--af-text); }
+.af-chat-collapsed-tab.active { background: var(--af-accent-soft); color: var(--af-accent); }
+.af-chat[data-state="collapsed"] .af-chat-mode-desc { display: none !important; }
+
+/* 移动端抽屉菜单由 AgentDock 组件提供（ad-menu-btn / ad-backdrop / .ad-dock.open） */
 @media (max-width: 900px) {
-    .af-menu-btn { display: inline-flex; }
-    .af-side {
-        position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
-        transform: translateX(-105%); transition: transform .2s ease;
-        box-shadow: 0 0 40px rgba(0,0,0,.4);
-    }
-    .af-side.open { transform: translateX(0); }
     .af-toolbar { padding-left: 52px; }
     .af-name { width: 150px; }
     .af-desc { width: 130px; }
@@ -504,7 +571,6 @@ button { font-family: inherit; }
     .af-mg-ops button { padding: 7px 12px; min-height: 36px; font-size: 12.5px; }
     .af-mg-menu-btn { padding: 8px 10px; min-height: 36px; min-width: 36px; }
     .af-mg-caret { padding: 8px 10px !important; margin: -8px -6px !important; font-size: 14px; }
-    .af-menu-btn { width: 40px; height: 40px; }
     .af-nodebox-caret { padding: 10px 12px !important; margin: -10px -8px !important; font-size: 13px; }
     .af-node-ops button { padding: 9px 0; font-size: 12px; }
 }
@@ -793,6 +859,10 @@ button { font-family: inherit; }
     padding: 6px 10px; background: rgba(255,255,255,.015);
 }
 .af-think-label { font-size: 10.5px; color: var(--af-text-3); margin-bottom: 3px; letter-spacing: .04em; }
+.af-think-toggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+.af-think-toggle:hover { color: var(--af-text); }
+.af-think-caret { font-size: 9px; }
+.af-chat-thinking.af-think-collapsed .af-think-body { display: none; }
 .af-think-body {
     font-size: 11.5px; color: var(--af-text-3); line-height: 1.6;
     white-space: pre-wrap; word-break: break-word;
@@ -1040,14 +1110,15 @@ button { font-family: inherit; }
 <!--data-weline-global-region:head--><!--data-weline-global-region:body_open--><!--data-weline-global-region:body_end-->
 
 <div class="af-app" id="agentFlowApp" data-weline-load="agentFlow">
-    <aside class="af-side">
+    <?php \ob_start(); ?>
         <div class="af-brand">
-            <div class="af-brand-mark">F</div>
+            <button type="button" class="af-brand-mark" id="afBrandToggle" title="<?= $e(__('展开/收起侧栏', 'Toggle sidebar')) ?>" aria-label="<?= $e(__('展开/收起侧栏', 'Toggle sidebar')) ?>">F</button>
             <div>
                 <div class="af-brand-name"><?= $e(__('角色流程', 'Role Flows')) ?></div>
                 <div class="af-brand-sub">Weline_Agent</div>
             </div>
             <span class="af-exec-mode" id="afExecMode" role="button" tabindex="0" data-mode="detached" title="<?= $e(__('执行模式：点击切换 服务器 / 脱壳', 'Execution mode: click to switch server / detached')) ?>">⚡ <?= $e(__('脱壳模式', 'Detached mode')) ?></span>
+            <button type="button" class="af-brand-collapse" id="afBrandCollapse" aria-label="<?= $e(__('收起侧栏', 'Collapse sidebar')) ?>" title="<?= $e(__('收起侧栏', 'Collapse sidebar')) ?>">‹</button>
         </div>
         <div class="af-side-actions">
             <button type="button" class="af-btn af-btn--primary" id="flowNewBtn"><?= $e(__('＋ 新建流程', '+ New flow')) ?></button>
@@ -1057,6 +1128,7 @@ button { font-family: inherit; }
             <a href="/agent/frontend/chat"><?= $e(__('聊天', 'Chat')) ?></a>
             <a href="/agent/frontend/team"><?= $e(__('团队', 'Team')) ?></a>
             <a href="/agent/frontend/flow" class="active"><?= $e(__('流程编排', 'Flows')) ?></a>
+            <a href="/agent/frontend/cockpit"><?= $e(__('驾驶舱', 'Cockpit')) ?></a>
         </nav>
         <div class="af-side-label"><?= $e(__('组织 / 项目', 'Org / Projects')) ?></div>
         <div class="af-project-tree" id="afProjectTree"></div>
@@ -1073,14 +1145,37 @@ button { font-family: inherit; }
                 <a href="/ai/frontend/download" target="_blank" rel="noopener"><?= $e(__('下载桌面版', 'Desktop')) ?></a>
             </div>
         </div>
-    </aside>
+    <?php
+    $afMenuBody = (string)\ob_get_clean();
+    echo \Weline\Agent\Component\AgentDock::render([
+        'id' => 'afSide',
+        'menu' => [
+            'id' => 'afSide',
+            'class' => 'af-side',
+            'brand' => [
+                'mark' => 'F',
+                'title' => __('角色流程', 'Role Flows'),
+                'sub' => 'Weline_Agent',
+            ],
+            'items' => [
+                ['icon' => '＋', 'label' => __('新建流程', 'New flow'), 'action' => 'flow-new'],
+                ['icon' => '⤓', 'label' => __('保存', 'Save'), 'action' => 'flow-save'],
+                ['icon' => '💬', 'label' => __('聊天', 'Chat'), 'href' => '/agent/frontend/chat', 'primary' => true],
+                ['icon' => '👥', 'label' => __('团队', 'Team'), 'href' => '/agent/frontend/team', 'primary' => true],
+                ['icon' => '🧩', 'label' => __('流程编排', 'Flows'), 'href' => '/agent/frontend/flow', 'primary' => true, 'active' => true],
+                ['icon' => '🧭', 'label' => __('驾驶舱', 'Cockpit'), 'href' => '/agent/frontend/cockpit', 'primary' => true],
+                ['icon' => '🌐', 'label' => __('组织 / 项目', 'Org / Projects'), 'action' => 'flow-scope'],
+            ],
+            'footer_items' => [
+                ['icon' => '👤', 'label' => __('个人中心', 'Account'), 'href' => '/ai/frontend/center'],
+            ],
+            'body' => $afMenuBody,
+            'auto_collapse_max' => 1200,
+        ],
+    ]);
+    ?>
 
     <main class="af-main">
-        <button type="button" class="af-menu-btn" id="afMenuBtn" aria-label="<?= $e(__('菜单', 'Menu')) ?>">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
-        </button>
-        <div class="af-backdrop" id="afBackdrop"></div>
-
         <!-- 流程管理列表（OPS 模式：始终可见；点行下方异步展开画布详情，现场操作） -->
         <div class="af-manage" id="flowManage">
             <div class="af-manage-toolbar">
@@ -1177,15 +1272,49 @@ button { font-family: inherit; }
             </div>
         </div>
 
-        <div class="af-run" id="afRunPanel">
-            <button type="button" class="af-run-fold" id="afRunFold" title="<?= $e(__('收起运行面板为胶囊', 'Fold run panel')) ?>">✕</button>
-            <div class="af-run-row">
-                <textarea id="flowInput" placeholder="<?= $e(__('输入需求（整个流程的原始输入，会依次传给各节点）', 'Input requirement (passed through nodes in order)')) ?>"></textarea>
-                <button type="button" class="af-run-btn" id="flowRunBtn"><?= $e(__('▶ 运行流程', 'Run flow')) ?></button>
-            </div>
-            <div class="af-log" id="flowRunLog"></div>
-            <div class="af-runs" id="flowRuns"></div>
-        </div>
+        <?php
+        \ob_start();
+        ?>
+            <span class="af-assist-bot" id="afAssistBot" data-state="idle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="3.2" r="1.2" fill="currentColor" stroke="none"/>
+                    <path d="M12 4.4V7"/>
+                    <rect x="5" y="7" width="14" height="11" rx="3.4"/>
+                    <circle class="af-bot-eye" cx="9.4" cy="12" r="1.35" fill="currentColor" stroke="none"/>
+                    <circle class="af-bot-eye" cx="14.6" cy="12" r="1.35" fill="currentColor" stroke="none"/>
+                    <path d="M9.4 15h5.2"/>
+                    <path d="M8.5 18v1.6M15.5 18v1.6"/>
+                </svg>
+                <span class="af-bot-zzz" aria-hidden="true">z</span>
+            </span>
+            <span class="af-assist-tab-text"><?= $e(__('建站助手', 'Site assistant')) ?></span>
+        <?php
+        $afAssistTabHtml = (string)\ob_get_clean();
+        echo \Weline\Agent\Component\AgentDock::render([
+            'id' => 'afAssist',
+            'panel' => [
+                'id' => 'afRunPanel',
+                'class' => 'af-run af-assist',
+                'open_class' => 'af-run-open',
+                'title' => __('建站助手', 'Site assistant'),
+                'icon' => '🏗',
+                'textarea_id' => 'flowInput',
+                'input_row_class' => 'af-run-row',
+                'placeholder' => __('告诉建站助手你要什么：描述站点/页面，聊天即可创建节点…（⌘/Ctrl+Enter 发送）', 'Tell the assistant what to build — describe a site/page and nodes are created from chat… (⌘/Ctrl+Enter to send)'),
+                'run' => [
+                    'id' => 'flowRunBtn',
+                    'label' => '▶',
+                    'title' => __('直接运行流程', 'Run flow directly'),
+                ],
+                'head_extra_html' => '<button type="button" class="af-run-fold" id="afRunFold" title="' . $e(__('收起运行面板为胶囊', 'Fold run panel')) . '">✕</button>',
+                'extra_html' => '<div class="af-log" id="flowRunLog"></div><div class="af-runs" id="flowRuns"></div>',
+                'bubbles' => [
+                    ['role' => 'system', 'text' => __('建站助手待命：描述你要建的站点/页面，我会创建节点。', 'Site assistant ready: describe the site/page and I will create nodes.')],
+                ],
+                'tab_html' => $afAssistTabHtml,
+            ],
+        ]);
+        ?>
         <button type="button" class="af-run-dock" id="afRunDock" title="<?= $e(__('展开运行面板（输入需求/查看运行日志）', 'Open run panel')) ?>">
             <span class="af-run-dock-dot"></span><span id="afRunDockLabel"><?= $e(__('运行', 'Run')) ?></span>
         </button>
@@ -1200,11 +1329,12 @@ button { font-family: inherit; }
 
     <!-- 画布会话面板：流程生成助手 / 节点助手 / 节点角色对话（常驻） -->
     <aside class="af-chat" id="afChat" data-state="expanded" aria-label="<?= $e(__('画布会话', 'Canvas chat')) ?>">
-        <!-- 折叠窄条：collapsed 态可见 -->
+        <!-- 折叠窄条：collapsed 态可见；三个 tab 图标直达对应模式 -->
         <div class="af-chat-collapsed-bar" id="afChatCollapsedBar" title="<?= $e(__('点击展开画布助手', 'Expand canvas assistant')) ?>">
             <button type="button" class="af-chat-expand-btn" id="afChatExpandBtn" aria-label="<?= $e(__('展开', 'Expand')) ?>">⇤</button>
-            <span class="af-chat-mode-dot" id="afChatModeDot" data-mode="build"></span>
-            <span class="af-chat-collapsed-icon">💬</span>
+            <button type="button" class="af-chat-collapsed-tab active" data-collapsed-mode="build" title="<?= $e(__('画布生成', 'Build')) ?>">🧩</button>
+            <button type="button" class="af-chat-collapsed-tab" data-collapsed-mode="assist" title="<?= $e(__('节点助手', 'Node assist')) ?>">🧭</button>
+            <button type="button" class="af-chat-collapsed-tab" data-collapsed-mode="task" title="<?= $e(__('角色对话', 'Role chat')) ?>">💬</button>
         </div>
         <div class="af-chat-head">
             <span class="af-chat-title" id="afChatTitle"><?= $e(__('画布会话', 'Canvas chat')) ?></span>
@@ -1214,10 +1344,11 @@ button { font-family: inherit; }
         </div>
         <!-- mode Tab 行：build/assist/task 三选；dispatch/optimize 走一次性 alert -->
         <div class="af-chat-tabs" id="afChatTabs" role="tablist">
-            <button type="button" role="tab" class="af-chat-tab" data-mode="build" id="afChatTabBuild"><?= $e(__('生成', 'Build')) ?></button>
-            <button type="button" role="tab" class="af-chat-tab" data-mode="assist" id="afChatTabAssist"><?= $e(__('节点助手', 'Assist')) ?></button>
-            <button type="button" role="tab" class="af-chat-tab" data-mode="task" id="afChatTabTask"><?= $e(__('对话', 'Task')) ?></button>
+            <button type="button" role="tab" class="af-chat-tab" data-mode="task" id="afChatTabTask" title="<?= $e(__('角色对话：与选中的节点角色对话、下达一次性任务', 'Role chat: talk to the selected node role and assign one-off tasks')) ?>"><?= $e(__('角色对话', 'Role chat')) ?></button>
+            <button type="button" role="tab" class="af-chat-tab" data-mode="build" id="afChatTabBuild" title="<?= $e(__('画布生成：全局描述需求，直接创建/修改画布节点（不绑定节点）', 'Build: describe the flow, create/edit canvas nodes globally')) ?>"><?= $e(__('画布生成', 'Build')) ?></button>
+            <button type="button" role="tab" class="af-chat-tab" data-mode="assist" id="afChatTabAssist" title="<?= $e(__('节点助手：绑定单个节点，优化它的提示词、技能与配置', 'Node assist: improve one node\'s prompt, skills and config')) ?>"><?= $e(__('节点助手', 'Node assist')) ?></button>
         </div>
+        <div class="af-chat-mode-desc" id="afChatModeDesc" aria-live="polite"></div>
         <!-- context 行：assist/task 时显示当前节点 -->
         <div class="af-chat-context" id="afChatContext" hidden>
             <span class="af-chat-context-name" id="afChatContextName" title="<?= $e(__('点击定位节点', 'Locate node')) ?>"></span>
@@ -1290,21 +1421,176 @@ button { font-family: inherit; }
 <script>
 (function () {
     var side = document.querySelector('.af-side');
-    var backdrop = document.getElementById('afBackdrop');
-    var btn = document.getElementById('afMenuBtn');
-    if (!side || !btn) return;
-    function close() { side.classList.remove('open'); if (backdrop) backdrop.classList.remove('show'); }
-    function open() { side.classList.add('open'); if (backdrop) backdrop.classList.add('show'); }
-    btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        side.classList.contains('open') ? close() : open();
+
+    // 侧栏折叠交互由 AgentDock 组件接管（hover 弹出 / 点击钉住 / 点外部收回 / 窄屏自动收起）。
+    // 这里只保留宿主语义：品牌区按钮触发折叠，图标栏动作路由到流程页按钮。
+    var brandToggle = document.getElementById('afBrandToggle');
+    var brandCollapse = document.getElementById('afBrandCollapse');
+    function collapseSide() {
+        var api = window.AgentDock && window.AgentDock.get('afSide');
+        if (api) api.setState('collapsed');
+    }
+    [brandToggle, brandCollapse].forEach(function (el) {
+        if (el) el.addEventListener('click', function (e) { e.stopPropagation(); collapseSide(); });
     });
-    if (backdrop) backdrop.addEventListener('click', close);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
-    side.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', close); });
-    window.addEventListener('resize', function () {
-        if (window.innerWidth > 900) close();
+    document.addEventListener('agentdock:action', function (e) {
+        var d = e.detail || {};
+        if (d.action === 'flow-new') { side.classList.add('is-peek'); var b = document.getElementById('flowNewBtn'); if (b) b.click(); }
+        else if (d.action === 'flow-save') { side.classList.add('is-peek'); var s = document.getElementById('flowSaveBtn'); if (s) s.click(); }
+        else if (d.action === 'flow-scope') { side.classList.add('is-peek'); }
     });
+})();
+
+// 建站助手：AgentDock 组件负责气泡/状态/收起；这里负责与画布会话深度连接。
+// 输入转发给画布会话（build 模式 = 聊天创建节点）。
+(function () {
+    var api = window.AgentDock;
+    if (!api) return;
+    api.init();
+    var msgs = document.getElementById('afChatMsgs');
+    var live = document.getElementById('afChatLiveStatus');
+    var chatInput = document.getElementById('afChatInput');
+    var chatSend = document.getElementById('afChatSend');
+    var chatInvoke = document.getElementById('afChatInvoke');
+    var bot = document.getElementById('afAssistBot');
+
+    function norm(t) { return (t || '').replace(/\s+/g, ' ').trim(); }
+    function openChat() { if (chatInvoke) chatInvoke.click(); }
+
+    document.addEventListener('agentdock:send', function (e) {
+        var text = ((e.detail || {}).text || '').trim();
+        if (!text || !chatInput || !chatSend) return;
+        openChat();
+        chatInput.value = text;
+        chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+        chatSend.click();
+    });
+    document.addEventListener('agentdock:panel-action', function (e) {
+        if ((e.detail || {}).action === 'deep') openChat();
+    });
+
+    function render() {
+        var on = live ? (live.getAttribute('data-on') || '') : '';
+        var t = live ? norm(live.textContent) : '';
+        var state = on === '1' ? 'working' : (on === 'idle' ? 'idle' : (t ? 'working' : 'idle'));
+        if (on !== '1' && /失败|错误|failed|error/i.test(t)) state = 'error';
+        api.setStatus('afRunPanel', state, (t || (state === 'working' ? <?= json_encode(__('智能体工作中', 'Agent working')) ?> : <?= json_encode(__('智能体空闲', 'Agent idle')) ?>)).slice(0, 80));
+        if (bot) bot.setAttribute('data-state', state);
+        if (msgs) {
+            // 过程/思考块（.af-chat-proc）与消息一起镜像：只取消息看不到「思考输出等」
+            var items = msgs.querySelectorAll('.af-chat-msg, .af-chat-proc');
+            var list = [];
+            for (var i = Math.max(0, items.length - 3); i < items.length; i++) {
+                var el = items[i];
+                var isMsg = el.classList.contains('af-chat-msg');
+                var text = norm(el.textContent);
+                if (!text) continue;
+                list.push({
+                    role: isMsg
+                        ? (el.classList.contains('user') ? 'user' : (el.classList.contains('assistant') ? 'assistant' : 'system'))
+                        : 'assistant',
+                    text: (isMsg ? text : '思考/过程：' + text).slice(0, 260)
+                });
+            }
+            if (list.length) api.setBubbles('afRunPanel', list);
+        }
+    }
+    var pending = null;
+    function schedule() {
+        if (pending) return;
+        pending = window.setTimeout(function () { pending = null; render(); }, 250);
+    }
+    if (window.MutationObserver) {
+        if (msgs) new MutationObserver(schedule).observe(msgs, { childList: true, subtree: true, characterData: true });
+        if (live) new MutationObserver(schedule).observe(live, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-on'] });
+    }
+    window.setInterval(render, 2000);
+    render();
+
+    // 默认常显：面板由服务端带 open_class 打开；隐藏右下召出胶囊（✕ 收起后胶囊照旧可用）。
+    var runDock = document.getElementById('afRunDock');
+    if (runDock) runDock.classList.add('af-hidden');
+})();
+
+// 三 Tab 职责说明：跟随激活 tab 更新一行人话描述，消除「生成/节点助手/对话」语义重叠。
+(function () {
+    var tabs = document.getElementById('afChatTabs');
+    var desc = document.getElementById('afChatModeDesc');
+    if (!tabs || !desc) return;
+    var texts = {
+        build: <?= json_encode(__('画布生成：全局模式，描述需求即可创建/修改画布节点（不绑定节点）。', 'Build: global mode — describe the flow and canvas nodes are created/edited (no node binding).')) ?>,
+        assist: <?= json_encode(__('节点助手：先选中一个节点，针对该节点优化提示词、技能与配置。', 'Node assist: pick one node first, then improve its prompt, skills and config.')) ?>,
+        task: <?= json_encode(__('角色对话：与选中的节点角色对话、下达一次性任务。', 'Role chat: talk to the selected node role and assign one-off tasks.')) ?>,
+        live: <?= json_encode(__('实时会话：与该节点正在运行的智能体实例对话。', 'Live: talk to the running agent instance of this node.')) ?>,
+        dispatch: <?= json_encode(__('派单：一次性把任务派给节点角色，发送后回切。', 'Dispatch: one-off task to the node role, then back.')) ?>,
+        optimize: <?= json_encode(__('提示词优化：对当前节点提示词做一次性优化。', 'Optimize: one-off prompt optimization for this node.')) ?>
+    };
+    function sync() {
+        var active = tabs.querySelector('.af-chat-tab.active');
+        var mode = active ? active.dataset.mode : 'build';
+        desc.textContent = texts[mode] || texts.build;
+    }
+    if (window.MutationObserver) {
+        new MutationObserver(sync).observe(tabs, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    }
+    sync();
+})();
+
+// 组织/项目与状态筛选：原生 select 在部分内嵌浏览器里弹不出下拉，包一层自绘菜单。
+(function () {
+    function enhance(sel) {
+        if (!sel || sel.__afDropdown) return;
+        sel.__afDropdown = true;
+        var wrap = document.createElement('div');
+        wrap.className = 'af-dd';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'af-dd-btn';
+        var menu = document.createElement('div');
+        menu.className = 'af-dd-menu';
+        menu.hidden = true;
+        sel.parentNode.insertBefore(wrap, sel);
+        wrap.appendChild(btn);
+        wrap.appendChild(menu);
+        wrap.appendChild(sel);
+        sel.classList.add('af-dd-native');
+        function label() {
+            var o = sel.options[sel.selectedIndex];
+            return o ? o.textContent : (sel.title || '');
+        }
+        function syncLabel() { btn.textContent = label(); btn.title = sel.title || label(); }
+        function renderMenu() {
+            menu.innerHTML = '';
+            Array.prototype.forEach.call(sel.options, function (o, idx) {
+                var item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'af-dd-item' + (idx === sel.selectedIndex ? ' active' : '');
+                item.textContent = o.textContent;
+                item.addEventListener('click', function () {
+                    sel.selectedIndex = idx;
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    menu.hidden = true;
+                    syncLabel();
+                });
+                menu.appendChild(item);
+            });
+        }
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            menu.hidden = !menu.hidden;
+            if (!menu.hidden) renderMenu();
+        });
+        document.addEventListener('click', function (e) {
+            if (!wrap.contains(e.target)) menu.hidden = true;
+        });
+        sel.addEventListener('change', syncLabel);
+        if (window.MutationObserver) {
+            new MutationObserver(function () { syncLabel(); if (!menu.hidden) renderMenu(); }).observe(sel, { childList: true });
+        }
+        syncLabel();
+    }
+    enhance(document.getElementById('mgScope'));
+    enhance(document.getElementById('mgState'));
 })();
 </script>
 </body>

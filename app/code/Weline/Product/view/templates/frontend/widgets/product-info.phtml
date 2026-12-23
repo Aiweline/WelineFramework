@@ -61,6 +61,8 @@ $isPreviewMode = (bool)($this->getData('preview_mode') ?? false)
     || (bool)($this->getData('editor_mode') ?? false)
     || (string)($this->getData('editor_mode') ?? '') === '1';
 $hasPublicRoute = false;
+// 页面带 <base href="/">：裸 #hash 会被解析成首页锚点，必须用当前访问路径 + hash。
+$ratingAnchorHref = '#product-reviews';
 try {
     $request = $this->getRequest();
     if ((string)$request->getParam('editor_mode', '') === '1'
@@ -76,6 +78,23 @@ try {
     $hasPublicRoute = (bool)\preg_match('#^product/([a-z0-9][a-z0-9-]*)#', $requestPath)
         || (int)$request->getParam('id', 0) > 0
         || \trim((string)$request->getParam('slug', '')) !== '';
+    // 保留 query：去掉它会让锚点变成「同路径不同 URL」的整页导航，丢失已选规格。
+    // WLS 的 REQUEST_URI 已被规范化为纯路由，query 需单独取。
+    $requestUri = (string)($request->getServer('REQUEST_URI') ?? '');
+    if ($requestUri === '' || $requestUri[0] !== '/') {
+        $requestUri = '/' . \ltrim((string)$request->getUrlPath(), '/');
+    }
+    $queryString = \method_exists($request, 'getQueryString')
+        ? (string)$request->getQueryString()
+        : (string)($request->getServer('QUERY_STRING') ?? '');
+    $queryString = \ltrim($queryString, '?');
+    if ($queryString !== '' && !\str_contains($requestUri, '?')) {
+        $requestUri .= '?' . $queryString;
+    }
+    $requestUriPath = (string)\explode('?', $requestUri, 2)[0];
+    if ($requestUriPath !== '' && $requestUriPath !== '/') {
+        $ratingAnchorHref = $requestUri . '#product-reviews';
+    }
 } catch (\Throwable) {
     // Template may not expose Request in all render paths.
 }
@@ -719,7 +738,7 @@ if ($productBreadcrumbs === []) {
                        否则整段不占位，仅剩 SKU。星级 inline --rating SSR 直出兜底
                        （widget-instance-styles JS 未执行前星级即有填充，消 FOUC）。 */ ?>
                     <?php if ($reviewCount > 0 && $reviewRating > 0): ?>
-                        <a class="product-native-detail__rating-link" href="#product-reviews">
+                        <a class="product-native-detail__rating-link" href="<?= $escape($ratingAnchorHref) ?>">
                             <span class="product-native-detail__stars"
                                   data-widget-style="--rating: <?= $escape((string)$reviewRating) ?>"
                                   style="--rating: <?= $escape((string)$reviewRating) ?>"

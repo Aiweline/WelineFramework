@@ -41,6 +41,9 @@ final class CopyDraft
     /** @var list<int> categories explicitly unchecked (children of selected parents) */
     public array $excludedCategoryIds = [];
 
+    /** @var list<int> Optional explicit source product_id subset; empty copies all eligible products. */
+    public array $productIds = [];
+
     public bool $includeProducts = true;
     /** @var list<string> */
     public array $fieldPackages = [
@@ -92,6 +95,7 @@ final class CopyDraft
             'source_store_id' => $this->sourceStoreId,
             'category_ids' => $this->categoryIds,
             'excluded_category_ids' => $this->excludedCategoryIds,
+            'product_ids' => $this->productIds,
             'include_products' => $this->includeProducts,
             'field_packages' => $this->fieldPackages,
             'inventory_copy_qty' => $this->inventoryCopyQty,

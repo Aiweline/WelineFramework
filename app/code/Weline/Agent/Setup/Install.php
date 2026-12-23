@@ -26,6 +26,10 @@ class Install implements InstallInterface
         $this->createBuiltinSkills();
         $this->registerAgentAdapters();
         (new GeneralRoleSeeder())->ensure();
+        // 系统层（总控/OPC 老板/总监/主管 + 全局通用助手角色）与流程生成助手：
+        // 全新安装也必须自动具备，不能只靠 Upgrade 的历史版本门。
+        (new OrgRoleSeeder())->ensure();
+        (new FlowBuilderSeeder())->ensure();
         (new PluginSeeder())->seed();
         // BUG-150：filesystem.list/exists/delete 注册行——createBuiltinSkills 只播
         // read/write 两码，目录操作三码由该 seeder 补齐（幂等，与 Upgrade 2.12.0 同源）

@@ -11,6 +11,8 @@
     }
     function hide() { root.hidden = true; }
     function show() { root.hidden = false; }
+    // 同意状态回源前保持收起：已同意访客不应先看到告条再消失（闪烁）。
+    hide();
     /**
      * 服务端同意状态回写 window：FPC 烘焙页不含每访客状态，像素门闩（GA4/GTM）只读
      * window.__WelineConsentState。优先复用像素侧唯一写入器（含 marketing→ad_storage 映射、
@@ -63,12 +65,16 @@
             return Promise.resolve(api.resource('consent')).then(run);
         }).then(done).catch(failed);
     }
+    var accepted = false;
     root.querySelector('[data-consent-dismiss]')?.addEventListener('click', hide);
     root.querySelector('[data-consent-accept]')?.addEventListener('click', function () {
+        // 先收起：accept 是异步回源，等响应再隐藏会让用户以为没生效而去刷新页面。
+        hide();
         runWithApi(function (consent) {
             return consent.accept({ categories: ['analytics', 'marketing'] });
         }, function (result) {
             if (result && result.success === true) {
+                accepted = true;
                 writeback(result);
             }
             if (result && result.success === true && result.show_banner === false) {
@@ -81,6 +87,11 @@
     runWithApi(function (consent) {
         return consent.status({});
     }, function (result) {
+        if (accepted) {
+            // 迟到的 status 可能是在 accept 之前算出的旧值，不能把刚同意的横幅再弹回来。
+            hide();
+            return;
+        }
         if (result && typeof result === 'object') {
             // 横幅自身也回写服务端真值：与像素侧水合互为补充（时间戳守卫防旧响应覆盖新操作）。
             writeback(result);

@@ -41,12 +41,14 @@ foreach ($models as $m) {
     $mCode = (string)($m['model_code'] ?? '');
     $mName = (string)($m['model_name'] ?? $m['name'] ?? $mCode);
     $ctxTokens = $modelCtx ? $modelCtx->contextTokens($mCode, $mName) : 0;
+    $ctxAuto = $modelCtx ? $modelCtx->isAutoContext($mCode, $mName) : false;
     $modelItems[] = [
         'code' => $mCode,
         'name' => $mName,
         'is_default' => (int)($m['is_default'] ?? 0),
         'ctx' => $ctxTokens,
-        'ctx_label' => $ctxTokens > 0 ? $modelCtx->fmtCtx($ctxTokens) : '',
+        'ctx_auto' => $ctxAuto,
+        'ctx_label' => $ctxTokens > 0 ? ($ctxAuto ? __('自动', 'Auto') : $modelCtx->fmtCtx($ctxTokens)) : '',
     ];
 }
 // Weline_Ai 任务型 Agent（跨模块）：首项为空 = 跟随角色解析，不显式委托
@@ -120,6 +122,7 @@ try {
 <?= $welineBootHtml ?>
 <style>
 :root {
+    color-scheme: dark;
     --ac-bg: #1c1b1a;
     --ac-bg-side: #171614;
     --ac-bg-panel: #262523;
@@ -169,6 +172,7 @@ button { font-family: inherit; }
     width: 264px; min-width: 264px; display: flex; flex-direction: column;
     background: var(--ac-bg-side); border-right: 1px solid var(--ac-border-soft);
 }
+#acSide { --ad-menu-w: 264px; }
 .ac-brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; }
 .ac-brand-mark {
     width: 30px; height: 30px; border-radius: 9px; flex: none;
@@ -380,6 +384,14 @@ button { font-family: inherit; }
     border-bottom: 1px solid var(--ac-border);
 }
 .ac-tasks-head button { background: none; border: none; color: var(--ac-text-3); cursor: pointer; font-size: 14px; }
+/* 任务作用域切换（本会话/本项目）：与产物面板 scope 同语义，默认本会话 */
+.ac-tasks-head .ac-tasks-scope {
+    font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-3);
+    font-family: inherit; white-space: nowrap; margin-left: auto; margin-right: 8px;
+}
+.ac-tasks-head .ac-tasks-scope.on { border-color: var(--ac-accent); color: var(--ac-accent); background: var(--ac-accent-soft); }
+.ac-tasks-head .ac-tasks-scope[disabled] { opacity: .5; cursor: default; }
 .ac-tasks-list { overflow-y: auto; padding: 8px; }
 .ac-task {
     border: 1px solid var(--ac-border); border-radius: 10px; padding: 8px 10px;
@@ -1212,6 +1224,8 @@ button { font-family: inherit; }
     box-shadow: 0 18px 50px rgba(0,0,0,.35); padding: 18px 20px;
 }
 .ac-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.ac-modal-head-link { margin-left: auto; margin-right: 10px; font-size: 12px; color: var(--ac-accent); text-decoration: none; }
+.ac-modal-head-link:hover { text-decoration: underline; }
 .ac-modal-head b { font-size: 15px; }
 .ac-modal-close { border: none; background: transparent; color: var(--ac-text-3); font-size: 20px; cursor: pointer; line-height: 1; }
 .ac-modal-close:hover { color: var(--ac-text); }
@@ -1233,6 +1247,28 @@ button { font-family: inherit; }
 .ac-cm-actions button { border: 1px solid var(--ac-border); background: var(--ac-bg-input); color: var(--ac-text); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
 .ac-cm-actions .ac-cm-primary { background: var(--ac-accent); border-color: var(--ac-accent); color: #fff; }
 .ac-cm-actions button:disabled { opacity: .6; cursor: default; }
+/* Tab 切换：已配置（管理） / 新增·编辑 */
+.ac-cm-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--ac-border-soft); }
+.ac-cm-tab {
+    border: none; background: transparent; color: var(--ac-text-3);
+    padding: 7px 12px; font-size: 12.5px; cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.ac-cm-tab:hover { color: var(--ac-text); }
+.ac-cm-tab.active { color: var(--ac-text); border-bottom-color: var(--ac-accent); font-weight: 600; }
+.ac-cm-pane[hidden] { display: none !important; }
+.ac-cm-item { align-items: center; }
+.ac-cm-item-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ac-cm-item-actions { display: flex; gap: 6px; flex: none; }
+.ac-cm-item-actions button {
+    border: 1px solid var(--ac-border); background: transparent; color: var(--ac-text-2);
+    border-radius: 6px; padding: 2px 8px; font-size: 11.5px; cursor: pointer;
+}
+.ac-cm-item-actions button:hover { color: var(--ac-text); background: var(--ac-bg-hover); }
+.ac-cm-item-actions button.ac-cm-del[data-armed="1"] { color: #fff; background: #c0392b; border-color: #c0392b; }
+.ac-cm-badge { font-size: 10px; border: 1px solid var(--ac-border); border-radius: 999px; padding: 0 6px; color: var(--ac-text-3); }
+.ac-cm-badge.off { color: #e08080; border-color: rgba(224,128,128,.45); }
+.ac-cm-empty { color: var(--ac-text-3); font-size: 12px; padding: 6px 8px; }
 .ac-proj-card { border: 1px solid var(--ac-border-soft); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
 .ac-proj-card h4 { margin: 0 0 8px; font-size: 13px; display: flex; gap: 8px; align-items: center; }
 .ac-proj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -1249,9 +1285,8 @@ button { font-family: inherit; }
 }
 .ac-proj-ops button:hover { border-color: var(--ac-accent); color: var(--ac-text); }
 .ac-proj-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+.ac-proj-msg a { color: var(--ac-accent); }
 .ac-proj-msg.ok { color: #4ade80; } .ac-proj-msg.err { color: #f87171; }
-.ac-proj-new { display: flex; gap: 8px; margin-bottom: 12px; }
-.ac-proj-new input { flex: 1; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ac-border); background: var(--ac-bg); color: var(--ac-text); font-size: 12px; font-family: inherit; }
 
 /* 切换模型·上下文超限提示（OPS #ctx-modal 对齐） */
 .ac-ctx-panel { width: min(520px, 92vw); }
@@ -1278,7 +1313,7 @@ button { font-family: inherit; }
 <!--data-weline-global-region:head--><!--data-weline-global-region:body_open--><!--data-weline-global-region:body_end-->
 
 <div class="ac-app" id="agentChatApp" data-weline-load="agentChat">
-    <aside class="ac-side">
+    <?php \ob_start(); ?>
         <div class="ac-brand">
             <div class="ac-brand-mark">W</div>
             <div>
@@ -1296,6 +1331,7 @@ button { font-family: inherit; }
             <a href="/agent/frontend/chat" class="active"><?= $e(__('聊天', 'Chat')) ?></a>
             <a href="/agent/frontend/team"><?= $e(__('团队', 'Team')) ?></a>
             <a href="/agent/frontend/flow"><?= $e(__('流程编排', 'Flows')) ?></a>
+            <a href="/agent/frontend/cockpit"><?= $e(__('驾驶舱', 'Cockpit')) ?></a>
         </nav>
         <div class="ac-side-label"><span><?= $e(__('会话', 'Sessions')) ?></span><button type="button" class="ac-arch-toggle" id="agentArchivedToggle" title="<?= $e('查看/恢复已归档会话', 'View / restore archived sessions') ?>"><?= $e('已归档', 'Archived') ?></button></div>
         <div class="ac-session-filter-wrap">
@@ -1320,7 +1356,35 @@ button { font-family: inherit; }
                 <a href="/ai/frontend/download" target="_blank" rel="noopener"><?= $e(__('下载桌面版', 'Desktop')) ?></a>
             </div>
         </div>
-    </aside>
+    <?php
+    $acMenuBody = (string)\ob_get_clean();
+    echo \Weline\Agent\Component\AgentDock::render([
+        'id' => 'acSide',
+        'menu' => [
+            'id' => 'acSide',
+            'class' => 'ac-side',
+            'brand' => [
+                'mark' => 'W',
+                'title' => __('智能体', 'Agent'),
+                'sub' => 'Weline Agent',
+            ],
+            'items' => [
+                ['icon' => '＋', 'label' => __('新会话', 'New chat'), 'action' => 'chat-new'],
+                ['icon' => '💬', 'label' => __('聊天', 'Chat'), 'href' => '/agent/frontend/chat', 'primary' => true, 'active' => true],
+                ['icon' => '👥', 'label' => __('团队', 'Team'), 'href' => '/agent/frontend/team', 'primary' => true],
+                ['icon' => '🧩', 'label' => __('流程编排', 'Flows'), 'href' => '/agent/frontend/flow', 'primary' => true],
+                ['icon' => '🧭', 'label' => __('驾驶舱', 'Cockpit'), 'href' => '/agent/frontend/cockpit', 'primary' => true],
+                ['sep' => true],
+                ['icon' => '🗂', 'label' => __('会话列表', 'Sessions'), 'action' => 'chat-sessions'],
+            ],
+            'footer_items' => [
+                ['icon' => '👤', 'label' => __('个人中心', 'Account'), 'href' => '/ai/frontend/center'],
+            ],
+            'body' => $acMenuBody,
+            'auto_collapse_max' => 1200,
+        ],
+    ]);
+    ?>
 
     <main class="ac-main">
         <button type="button" class="ac-menu-btn" id="acMenuBtn" aria-label="<?= $e(__('菜单', 'Menu')) ?>">
@@ -1375,7 +1439,8 @@ button { font-family: inherit; }
         </div>
         <div class="ac-tasks-panel" id="agentTasksPanel" hidden>
             <div class="ac-tasks-head">
-                <span><?= $e(__('团队任务 / 审批', 'Team tasks / approvals')) ?></span>
+                <span><?= $e(__('任务 / 审批', 'Tasks / approvals')) ?></span>
+                <button type="button" class="ac-tasks-scope on" id="agentTasksScope" title="<?= $e(__('切换本会话/本项目任务', 'Toggle this-session / this-project tasks')) ?>"><?= $e(__('本会话', 'This session')) ?></button>
                 <button type="button" id="agentTasksRefresh">↻</button>
             </div>
             <div class="ac-tasks-list" id="agentTasksList"></div>
@@ -1480,12 +1545,9 @@ button { font-family: inherit; }
             <div class="ac-modal-mask" id="agentProjectMask"></div>
             <div class="ac-modal-panel">
                 <div class="ac-modal-head">
-                    <b><?= $e('项目仓库 / 沙盒 / GitLab', 'Project repo / sandbox / GitLab') ?></b>
+                    <b id="agentProjectModalTitle"><?= $e('项目详情', 'Project details') ?></b>
+                    <a class="ac-modal-head-link" href="/agent/frontend/team#projects" target="_blank" rel="noopener" title="<?= $e('打开项目管理（新建/编辑全部项目）', 'Open project management') ?>"><?= $e('项目管理 ↗', 'Manage ↗') ?></a>
                     <button type="button" class="ac-modal-close" id="agentProjectClose" aria-label="close">×</button>
-                </div>
-                <div class="ac-proj-new">
-                    <input type="text" id="agentProjectNewName" placeholder="<?= $e('新项目名称…', 'New project name…') ?>">
-                    <button type="button" id="agentProjectNewBtn"><?= $e('创建', 'Create') ?></button>
                 </div>
                 <div id="agentProjectBody"></div>
             </div>
@@ -1514,12 +1576,18 @@ button { font-family: inherit; }
                     <button type="button" class="ac-modal-close" id="agentCustomModelClose" aria-label="close">×</button>
                 </div>
                 <div class="ac-cm-sub"><?= $e('添加自己的模型：任意 OpenAI 兼容接口，保存后立即出现在模型列表。', 'Add your own model: any OpenAI-compatible endpoint, selectable right after saving.') ?></div>
-                <div class="ac-cm-existing" id="agentCustomModelExisting" hidden>
-                    <div class="ac-cm-section"><?= $e('已配置的自定义模型', 'Configured custom models') ?></div>
-                    <div id="agentCustomModelList"></div>
+                <div class="ac-cm-tabs" id="agentCustomModelTabs" role="tablist">
+                    <button type="button" role="tab" class="ac-cm-tab active" data-cmtab="list" id="agentCustomModelTabList"><?= $e('已配置模型', 'Configured') ?></button>
+                    <button type="button" role="tab" class="ac-cm-tab" data-cmtab="new" id="agentCustomModelTabNew"><?= $e('新增 / 编辑', 'Add / edit') ?></button>
                 </div>
+                <div class="ac-cm-pane" id="agentCustomModelPaneList" data-cmpane="list">
+                    <div class="ac-cm-existing" id="agentCustomModelExisting">
+                        <div id="agentCustomModelList"></div>
+                    </div>
+                </div>
+                <div class="ac-cm-pane" id="agentCustomModelPaneNew" data-cmpane="new" hidden>
                 <form id="agentCustomModelForm" class="ac-cm-form" autocomplete="off">
-                    <div class="ac-cm-section"><?= $e('添加模型', 'Add model') ?></div>
+                    <div class="ac-cm-section" id="agentCustomModelFormTitle"><?= $e('添加模型', 'Add model') ?></div>
                     <label class="ac-cm-field">
                         <span><?= $e('模型名称', 'Model name') ?></span>
                         <input type="text" id="agentCustomModelName" placeholder="<?= $e('例如：我的 GPT-4o', 'e.g. My GPT-4o') ?>" maxlength="255">
@@ -1542,6 +1610,7 @@ button { font-family: inherit; }
                         <button type="submit" class="ac-cm-primary" id="agentCustomModelSave"><?= $e('保存并选择', 'Save & select') ?></button>
                     </div>
                 </form>
+                </div><!-- /.ac-cm-pane new -->
             </div>
         </div>
     </main>
@@ -1596,6 +1665,20 @@ echo json_encode([
     side.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', close); });
     window.addEventListener('resize', function () {
         if (window.innerWidth > 860) close();
+    });
+})();
+
+// 图标栏动作 → 聊天页既有控件，并弹出完整菜单。
+(function () {
+    var side = document.getElementById('acSide');
+    document.addEventListener('agentdock:action', function (e) {
+        var action = (e.detail || {}).action || '';
+        if (action === 'chat-new') {
+            var b = document.getElementById('agentNewChat');
+            if (b) b.click();
+        } else if (action === 'chat-sessions') {
+            if (side) side.classList.add('is-peek');
+        }
     });
 })();
 </script>

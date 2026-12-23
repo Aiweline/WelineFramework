@@ -689,7 +689,11 @@
             var fid = parseInt(qs.get('flow_id') || '0', 10);
             // 深链节点高亮：从会话「返回流程」带来 node_key，流程打开后定位闪示
             this._deepNodeKey = (qs.get('node_key') || '').trim();
-            if (fid > 0) this.openFlow(fid);
+            if (fid > 0) {
+                this.openFlow(fid);
+                // 刷新/深链落地：恢复该流程上次的画布会话历史（会话按 flow+mode 确定性复用，不新建）
+                this.restoreCanvasChat(fid);
+            }
         } catch (e) {}
     }
 
@@ -6277,8 +6281,8 @@
             self.paintChatBoundNode();
             // autoModelCode=服务端推荐（canvas-session 下发）；modelCode=当前生效值，
             // 用户在抽屉里切换后覆盖，sendChat 每回合透传
-            self.chat.autoModelCode = d.model_code || '';
-            self.chat.modelCode = d.model_code || '';
+            self.chat.autoModelCode = self.defaultAutoModelCode(d.model_code || '');
+            self.chat.modelCode = self.chat.autoModelCode;
             self.openChat();
             self.loadChatHistory();
         });
@@ -6331,6 +6335,12 @@
         this.chat.mode = mode;
         this.paintChatTabs();
         if (this.$chatModeDot) this.$chatModeDot.dataset.mode = mode;
+        // 折叠窄条三图标：当前模式高亮（收起态只剩图标，必须能看出在哪个 tab）
+        if (this.$chat) {
+            this.$chat.querySelectorAll('.af-chat-collapsed-tab').forEach(function (btn) {
+                btn.classList.toggle('active', btn.getAttribute('data-collapsed-mode') === mode);
+            });
+        }
     };
 
     /**
@@ -6997,7 +7007,7 @@
         if (!live || !this.$chatMsgs) return;
         p = p || {};
         var self = this;
-        var scroll = function () { self.$chatMsgs.scrollTop = self.$chatMsgs.scrollHeight; };
+        var scroll = function () { self.stickChatScroll(); };
         var ensureProc = function () {
             var proc = self.$chatMsgs.querySelector('.af-chat-proc-live');
             if (!proc) {
@@ -7029,10 +7039,9 @@
                 var tp = p.content || p.chunk || '';
                 if (!tp) return;
                 if (!live.thinkEl) {
-                    live.thinkEl = el('div', 'af-chat-thinking');
-                    live.thinkEl.appendChild(el('div', 'af-think-label', '思考过程'));
-                    live.thinkBody = el('div', 'af-think-body', '');
-                    live.thinkEl.appendChild(live.thinkBody);
+                    var tb = this.thinkBlock();
+                    live.thinkEl = tb.wrap;
+                    live.thinkBody = tb.body;
                     ensureProc().appendChild(live.thinkEl);
                 }
                 live.thinkText += tp;
@@ -7210,6 +7219,20 @@
             this.$chatCollapsedBar.addEventListener('click', function (e) {
                 e.stopPropagation();
                 self.setChatPanelState('expanded');
+            });
+            // 窄条里的三个 tab 图标：展开并直达对应模式（复用 tab 的节点绑定逻辑）
+            this.$chatCollapsedBar.querySelectorAll('[data-collapsed-mode]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var mode = btn.getAttribute('data-collapsed-mode') || 'build';
+                    self.setChatPanelState('expanded');
+                    var tab = self.$chatTabs ? self.$chatTabs.querySelector('.af-chat-tab[data-mode="' + mode + '"]') : null;
+                    if (tab && !tab.disabled) {
+                        tab.click();
+                    } else {
+                        self.switchChatMode(mode === 'build' ? 'build' : mode, {});
+                    }
+                });
             });
         }
         if (this.$chatExpandBtn) {
@@ -7793,11 +7816,60 @@
     };
 
     /** 画布会话模型选择器：首项「自动」=服务端推荐模型，其余为全部文本模型 */
+    /** 聊天区跟随滚动（2026-12-24）：贴底才自动跟随，用户上翻阅读不抢滚动；
+     *  下一帧再滚，保证刚追加的内容已完成布局，能真正到底。 */
+    FlowApp.prototype.stickChatScroll = function () {
+        var box = this.$chatMsgs;
+        if (!box) return;
+        if (box.__afFollowBound !== true) {
+            box.__afFollowBound = true;
+            box.__afFollow = true;
+            box.addEventListener('scroll', function () {
+                box.__afFollow = (box.scrollHeight - box.scrollTop - box.clientHeight) < 48;
+            });
+        }
+        if (box.__afFollow === false) return;
+        window.requestAnimationFrame(function () { box.scrollTop = box.scrollHeight; });
+    };
+
+    /** 思考过程块：标题可点，收起 / 展开正文（2026-12-24 用户要求）。 */
+    FlowApp.prototype.thinkBlock = function () {
+        var wrap = el('div', 'af-chat-thinking');
+        var head = el('div', 'af-think-label af-think-toggle');
+        var caret = el('span', 'af-think-caret', '▾');
+        head.appendChild(caret);
+        head.appendChild(document.createTextNode('思考过程'));
+        head.title = '收起 / 展开思考过程';
+        var body = el('div', 'af-think-body', '');
+        head.addEventListener('click', function () {
+            var on = wrap.classList.toggle('af-think-collapsed');
+            caret.textContent = on ? '▸' : '▾';
+        });
+        wrap.appendChild(head);
+        wrap.appendChild(body);
+        return { wrap: wrap, head: head, body: body, caret: caret };
+    };
+
+    /** 默认「自动」模型 = auto-free 路由（2026-12-24 用户裁决）：
+     *  目录里有 auto/free 就优先，其次任一 free 模型，最后才用服务端推荐。 */
+    FlowApp.prototype.defaultAutoModelCode = function (serverCode) {
+        var models = this.models || [];
+        var i;
+        for (i = 0; i < models.length; i++) {
+            if (models[i] && models[i].code === 'auto/free') return 'auto/free';
+        }
+        for (i = 0; i < models.length; i++) {
+            var m = models[i];
+            if (m && m.code && /free/i.test(String(m.code) + ' ' + String(m.name || ''))) return m.code;
+        }
+        return serverCode || '';
+    };
+
     FlowApp.prototype.fillChatModelSelect = function () {
         var sel = this.$chatModel;
         if (!sel) return;
         var self = this;
-        var autoCode = this.chat.autoModelCode || this.chat.modelCode || '';
+        var autoCode = this.defaultAutoModelCode(this.chat.autoModelCode || this.chat.modelCode);
         sel.innerHTML = '';
         var auto = document.createElement('option');
         auto.value = '__auto__';
@@ -7901,6 +7973,28 @@
             });
             self.$chatMsgs.scrollTop = self.$chatMsgs.scrollHeight;
         });
+    };
+
+    /**
+     * 刷新/深链落地时恢复画布会话：
+     * canvas-session 按 (mode, flow_id, node_key) 确定性复用活跃会话，
+     * 这里只取回 session_id 并加载历史消息，不新建会话、不抢占输入焦点。
+     */
+    FlowApp.prototype.restoreCanvasChat = function (flowId) {
+        var self = this;
+        if (!flowId || this.chat.sessionId > 0) return;
+        apiPost(API + '/canvas-session', { flow_id: flowId, mode: 'build' }).then(function (res) {
+            if (!res || !res.success || !res.data) return;
+            var d = res.data;
+            self.chat.sessionId = d.session_id;
+            self.chat.mode = 'build';
+            self.chat.flowId = d.flow_id;
+            self.chat.nodeKey = '';
+            self.chat.nodeLabel = '';
+            self.chat.autoModelCode = d.model_code || '';
+            if (!self.chat.modelCode) self.chat.modelCode = d.model_code || '';
+            self.loadChatHistory();
+        }).catch(function () {});
     };
 
     /**
@@ -8254,7 +8348,7 @@
             if (!procEl) {
                 procEl = el('div', 'af-chat-proc');
                 self.$chatMsgs.appendChild(procEl);
-                self.$chatMsgs.scrollTop = self.$chatMsgs.scrollHeight;
+                self.stickChatScroll();
             }
             if (pendingLine && pendingLine.parentNode) {
                 pendingLine.parentNode.removeChild(pendingLine);
@@ -8265,14 +8359,13 @@
         var addProcLine = function (cls, text) {
             var line = el('div', 'af-proc-line ' + (cls || 'info'), text);
             ensureProc().appendChild(line);
-            self.$chatMsgs.scrollTop = self.$chatMsgs.scrollHeight;
+            self.stickChatScroll();
         };
         var ensureThink = function () {
             if (!thinkEl) {
-                thinkEl = el('div', 'af-chat-thinking');
-                thinkEl.appendChild(el('div', 'af-think-label', '思考过程'));
-                thinkBody = el('div', 'af-think-body', '');
-                thinkEl.appendChild(thinkBody);
+                var tb = self.thinkBlock();
+                thinkEl = tb.wrap;
+                thinkBody = tb.body;
                 ensureProc().appendChild(thinkEl);
             }
             return thinkEl;
@@ -8282,7 +8375,7 @@
         pendingLine = el('div', 'af-proc-line pending', '思考中…');
         procEl.appendChild(pendingLine);
         self.$chatMsgs.appendChild(procEl);
-        self.$chatMsgs.scrollTop = self.$chatMsgs.scrollHeight;
+        self.stickChatScroll();
 
         apiPromise.then(function (api) {
             var turnInput = {

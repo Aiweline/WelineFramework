@@ -47,22 +47,24 @@ final class FpcWarmReplicationService
 
     private function cfg(string $key, $default)
     {
-        return Env::get('wls.fpc_warm.replica.' . $key, $default);
-    }
+        // 注意：Env::get 的第二参数若含 "/" 或首字母大写，会被当成模块名而非默认值
+        // （路径类默认值会因此静默变成 null）。这里显式传空默认值再自行兜底。
+        $value = Env::get('wls.fpc_warm.replica.' . $key, '');
 
-    private function tunnelPort(): int
-    {
-        return (int)$this->cfg('tunnel_port', 13306);
-    }
-
-    private function mariadbPort(): int
-    {
-        return (int)$this->cfg('mariadb_port', 3307);
+        return ($value === null || $value === '') ? $default : $value;
     }
 
     private function replUser(): string
     {
         return (string)$this->cfg('repl_user', 'weline_fpc_repl');
+    }
+
+    /** 每个站点一个复制账号：共享同一账号时，一个站点的口令轮换会打断其它站点的复制。 */
+    private function replUserForSite(string $site): string
+    {
+        $base = $this->replUser();
+
+        return $site === 'default' ? $base : $base . '_' . \substr(\sha1($site), 0, 6);
     }
 
     private function localDbUser(): string
@@ -80,24 +82,92 @@ final class FpcWarmReplicationService
         return (string)$this->cfg('mariadb_install_db', '/opt/homebrew/opt/mariadb@11.4/bin/mariadb-install-db');
     }
 
-    private function mariadbCnf(): string
-    {
-        return (string)$this->cfg('mariadb_cnf', '/opt/homebrew/etc/weline-fpc-replica.cnf');
-    }
-
-    private function mariadbDatadir(): string
-    {
-        return (string)$this->cfg('mariadb_datadir', '/opt/homebrew/var/weline-fpc-replica');
-    }
-
-    private function mariadbSocket(): string
-    {
-        return (string)$this->cfg('mariadb_socket', '/tmp/weline-fpc-replica.sock');
-    }
-
     private function maxLagSeconds(): int
     {
         return (int)$this->cfg('max_lag_seconds', 300);
+    }
+
+    /**
+     * 站点专属的本机 MariaDB 实例（一站点一实例，端口/socket/datadir/cnf 全部隔离）。
+     *
+     * 首次使用时分配并持久化到状态文件 `instance` 段：
+     * - `default` 站点无记录时沿用旧的全局配置，保证已在跑的 3307 实例平滑过渡；
+     * - 其它站点从 3308 / 13307 起找空闲端口，互不影响。
+     *
+     * @return array{tunnel_port:int,port:int,socket:string,datadir:string,cnf:string,pid_file:string,error_log:string,server_id:int,buffer_pool:string}
+     */
+    public function instance(string $site): array
+    {
+        $state = $this->readState($site);
+        $saved = (array)($state['instance'] ?? []);
+        if (isset($saved['port'], $saved['tunnel_port'], $saved['socket'], $saved['datadir'], $saved['cnf'])) {
+            return $this->normalizeInstance($saved);
+        }
+        if ($site === 'default') {
+            $inst = [
+                'tunnel_port' => (int)$this->cfg('tunnel_port', 13306),
+                'port' => (int)$this->cfg('mariadb_port', 3307),
+                'socket' => (string)$this->cfg('mariadb_socket', '/tmp/weline-fpc-replica.sock'),
+                'datadir' => (string)$this->cfg('mariadb_datadir', '/opt/homebrew/var/weline-fpc-replica'),
+                'cnf' => (string)$this->cfg('mariadb_cnf', '/opt/homebrew/etc/weline-fpc-replica.cnf'),
+                'buffer_pool' => '512M',
+            ];
+        } else {
+            $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site) ?: 'site';
+            $usedPorts = [3307];
+            $usedTunnels = [13306];
+            foreach ((array)\glob($this->stateDir() . '/*.json') as $file) {
+                $other = \json_decode((string)@\file_get_contents((string)$file), true);
+                $oi = \is_array($other) ? (array)($other['instance'] ?? []) : [];
+                if (isset($oi['port'])) {
+                    $usedPorts[] = (int)$oi['port'];
+                }
+                if (isset($oi['tunnel_port'])) {
+                    $usedTunnels[] = (int)$oi['tunnel_port'];
+                }
+            }
+            $port = 3308;
+            while (\in_array($port, $usedPorts, true) || $this->portAlive('127.0.0.1', $port)) {
+                $port++;
+            }
+            $tunnel = 13307;
+            while (\in_array($tunnel, $usedTunnels, true) || $this->portAlive('127.0.0.1', $tunnel)) {
+                $tunnel++;
+            }
+            $inst = [
+                'tunnel_port' => $tunnel,
+                'port' => $port,
+                'socket' => '/tmp/weline-fpc-replica-' . $safe . '.sock',
+                'datadir' => '/opt/homebrew/var/weline-fpc-replica-' . $safe,
+                'cnf' => '/opt/homebrew/etc/weline-fpc-replica-' . $safe . '.cnf',
+                'buffer_pool' => '256M',
+            ];
+        }
+        $state['instance'] = $inst;
+        $this->writeState($site, $state);
+
+        return $this->normalizeInstance($inst);
+    }
+
+    /** @return array{tunnel_port:int,port:int,socket:string,datadir:string,cnf:string,pid_file:string,error_log:string,server_id:int,buffer_pool:string} */
+    private function normalizeInstance(array $inst): array
+    {
+        $port = (int)($inst['port'] ?? 3307);
+        $varDir = \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication';
+        $legacy = $port === 3307;
+
+        return [
+            'tunnel_port' => (int)($inst['tunnel_port'] ?? 13306),
+            'port' => $port,
+            'socket' => (string)($inst['socket'] ?? '/tmp/weline-fpc-replica.sock'),
+            'datadir' => \rtrim((string)($inst['datadir'] ?? '/opt/homebrew/var/weline-fpc-replica'), '\\/'),
+            'cnf' => (string)($inst['cnf'] ?? '/opt/homebrew/etc/weline-fpc-replica.cnf'),
+            'pid_file' => (string)($inst['pid_file'] ?? ($legacy ? $varDir . '/mariadb.pid' : $varDir . '/mariadb-' . $port . '.pid')),
+            'error_log' => (string)($inst['error_log'] ?? ($legacy ? $varDir . '/mariadb-error.log' : $varDir . '/mariadb-' . $port . '-error.log')),
+            // server_id 必须全实例唯一（复制拓扑里不能撞号）。
+            'server_id' => (int)($inst['server_id'] ?? (2 + \max(0, $port - 3307))),
+            'buffer_pool' => (string)($inst['buffer_pool'] ?? ($legacy ? '512M' : '256M')),
+        ];
     }
 
     // ------------------------------------------------------------------
@@ -136,6 +206,9 @@ final class FpcWarmReplicationService
         if (!\is_dir($dir)) {
             @\mkdir($dir, 0775, true);
         }
+        // 合并而非覆盖：错误分支只带 status/last_reason 时，不得抹掉
+        // repl_password / fingerprint / binlog_gc 等既有字段。
+        $state = \array_merge($this->readState($site), $state);
         $state['updated_at'] = \date('Y-m-d H:i:s');
         @\file_put_contents(
             $this->statePath($site),
@@ -178,6 +251,53 @@ final class FpcWarmReplicationService
         return \in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
     }
 
+    /**
+     * 预热数据源门禁：必须是本机主从从库（不再允许直连线上库）。
+     *
+     * 判定：env 是 mysql 系 + 回环地址 + 指向本站专属实例端口 + SHOW SLAVE STATUS 两线程 Yes 且不落后。
+     * 从库未建/断流/落后时一律拒绝预热，宁可不烤也不读陈旧或远端数据。
+     *
+     * @return array{ok:bool,reason:string,state?:string}
+     */
+    public function assertWarmReplica(string $site): array
+    {
+        $profile = $this->envProfile->read($site);
+        if ($profile === null) {
+            return ['ok' => false, 'reason' => 'replica_required:no_env_profile'];
+        }
+        $db = (array)($profile['db'] ?? []);
+        $type = \strtolower((string)($db['type'] ?? ''));
+        if (!\in_array($type, ['mysql', 'mariadb'], true)) {
+            return ['ok' => false, 'reason' => 'replica_required:mysql_only:' . ($type ?: 'unknown')];
+        }
+        $host = \strtolower((string)($db['hostname'] ?? ''));
+        if (!\in_array($host, ['127.0.0.1', 'localhost', '::1'], true)) {
+            return ['ok' => false, 'reason' => 'replica_required:remote_database_not_allowed'];
+        }
+        $inst = $this->instance($site);
+        if ((int)($db['hostport'] ?? 0) !== (int)$inst['port']) {
+            return ['ok' => false, 'reason' => 'replica_required:env_not_replica_instance'];
+        }
+        $st = $this->replicaStatus($inst);
+        if ($st === null) {
+            return ['ok' => false, 'reason' => 'replica_required:local_mariadb_unreachable'];
+        }
+        if ($st === []) {
+            return ['ok' => false, 'reason' => 'replica_required:not_configured'];
+        }
+        $io = (string)($st['Slave_IO_Running'] ?? '');
+        $sql = (string)($st['Slave_SQL_Running'] ?? '');
+        if ($io !== 'Yes' || $sql !== 'Yes') {
+            return ['ok' => false, 'reason' => 'replica_required:threads_stopped:' . $io . '/' . $sql];
+        }
+        $lag = (int)($st['Seconds_Behind_Master'] ?? $st['Seconds_Behind_Source'] ?? 0);
+        if ($lag > $this->maxLagSeconds()) {
+            return ['ok' => false, 'reason' => 'replica_required:lag_' . $lag . 's'];
+        }
+
+        return ['ok' => true, 'reason' => 'ok', 'state' => self::STATE_RUNNING];
+    }
+
     // ------------------------------------------------------------------
     // 每分钟廉价探针（巡检 tick 用：不打远程 HTTP、不走 ssh）
     // ------------------------------------------------------------------
@@ -193,6 +313,7 @@ final class FpcWarmReplicationService
         }
         $out['managed'] = true;
         $site = (string)$assistRow['target_website'];
+        $inst = $this->instance($site);
         $state = $this->readState($site);
         $status = (string)($state['status'] ?? '');
 
@@ -208,21 +329,21 @@ final class FpcWarmReplicationService
         }
 
         // 隧道端口不通 → 从库必然断流，直接判 broken 走修复。
-        if (!$this->portAlive('127.0.0.1', $this->tunnelPort())) {
+        if (!$this->portAlive('127.0.0.1', $inst['tunnel_port'])) {
             $out['state'] = self::STATE_ERROR;
             $out['reason'] = 'tunnel_down';
 
             return $this->recordProbe($site, $out);
         }
         // 本机 mariadb 不在 → broken。
-        if (!$this->portAlive('127.0.0.1', $this->mariadbPort())) {
+        if (!$this->portAlive('127.0.0.1', $inst['port'])) {
             $out['state'] = self::STATE_ERROR;
             $out['reason'] = 'mariadb_down';
 
             return $this->recordProbe($site, $out);
         }
 
-        $st = $this->replicaStatus();
+        $st = $this->replicaStatus($inst);
         if ($st === null) {
             $out['state'] = self::STATE_ERROR;
             $out['reason'] = 'replica_status_unavailable';
@@ -332,10 +453,12 @@ final class FpcWarmReplicationService
             return ['ok' => false, 'reason' => 'assist_incomplete_or_token_unseal_failed'];
         }
         $this->markSpawned($site);
+        $inst = $this->instance($site);
+        $replUser = $this->replUserForSite($site);
 
         try {
             // 1) SSH 隧道：本机 127.0.0.1:tunnel_port → 线上 127.0.0.1:3306
-            if (!$this->ensureTunnel($sshTarget)) {
+            if (!$this->ensureTunnel($sshTarget, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'tunnel_establish_failed']);
 
                 return ['ok' => false, 'reason' => 'tunnel_establish_failed'];
@@ -378,13 +501,13 @@ final class FpcWarmReplicationService
             if ($replPass === '') {
                 $replPass = \bin2hex(\random_bytes(24));
             }
-            if (!$this->sshCreateReplUser($sshTarget, $this->replUser(), $replPass)) {
+            if (!$this->sshCreateReplUser($sshTarget, $replUser, $replPass)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'repl_user_create_failed']);
 
                 return ['ok' => false, 'reason' => 'repl_user_create_failed'];
             }
-            // 5) 本机 MariaDB 实例（cnf 需带库过滤，故传 prodDb）
-            if (!$this->ensureLocalMariadb($prodDb)) {
+            // 5) 本机 MariaDB 实例（一站点一实例；cnf 只过滤本站库）
+            if (!$this->ensureLocalMariadb($prodDb, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'local_mariadb_start_failed']);
 
                 return ['ok' => false, 'reason' => 'local_mariadb_start_failed'];
@@ -394,7 +517,7 @@ final class FpcWarmReplicationService
             if ($localPass === '') {
                 $localPass = \bin2hex(\random_bytes(24));
             }
-            if (!$this->ensureLocalDbUser($replicaDb, $this->localDbUser(), $localPass)) {
+            if (!$this->ensureLocalDbUser($replicaDb, $this->localDbUser(), $localPass, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'local_db_user_failed']);
 
                 return ['ok' => false, 'reason' => 'local_db_user_failed'];
@@ -402,34 +525,36 @@ final class FpcWarmReplicationService
             // 7) 从库引导：库不存在 → mysqldump|mysql 整库快照（GTID 坐标随 dump 带）
             $this->writeState($site, \array_merge($state, [
                 'status' => self::STATE_BOOTSTRAPPING,
-                'tunnel_port' => $this->tunnelPort(),
-                'mariadb_port' => $this->mariadbPort(),
+                'tunnel_port' => $inst['tunnel_port'],
+                'mariadb_port' => $inst['port'],
+                // 同一主库可能有多个本机从库：binlog GC 按此归属取最慢位点。
+                'master_ssh' => $sshTarget,
                 'prod_db' => $prodDb,
                 'replica_db' => $replicaDb,
-                'repl_user' => $this->replUser(),
+                'repl_user' => $replUser,
                 'repl_password' => $replPass,
                 'local_db_user' => $this->localDbUser(),
                 'local_db_password' => $localPass,
                 'db_prefix' => $prefix,
             ]));
-            if (!$this->ensureReplicaDatabase($sshTarget, $prodDb, $replicaDb)) {
+            if (!$this->ensureReplicaDatabase($sshTarget, $prodDb, $replicaDb, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'replica_bootstrap_failed']);
 
                 return ['ok' => false, 'reason' => 'replica_bootstrap_failed'];
             }
             // 8) CHANGE REPLICATION SOURCE + START REPLICA
-            if (!$this->configureSlave($replicaDb, $this->replUser(), $replPass)) {
+            if (!$this->configureSlave($replicaDb, $replUser, $replPass, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'slave_configure_failed']);
 
                 return ['ok' => false, 'reason' => 'slave_configure_failed'];
             }
-            if (!$this->waitReplicaRunning(90)) {
+            if (!$this->waitReplicaRunning(90, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'replica_not_running']);
 
                 return ['ok' => false, 'reason' => 'replica_not_running'];
             }
             // 9) env profile 改指本机从库（渲染数据源切到实时复制）
-            if (!$this->rewriteEnvProfile($site, $replicaDb, $this->localDbUser(), $localPass, $prefix)) {
+            if (!$this->rewriteEnvProfile($site, $replicaDb, $this->localDbUser(), $localPass, $prefix, $inst)) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'env_profile_rewrite_failed']);
 
                 return ['ok' => false, 'reason' => 'env_profile_rewrite_failed'];
@@ -478,19 +603,19 @@ final class FpcWarmReplicationService
     }
 
     /** 隧道：127.0.0.1:tunnel_port → 线上 127.0.0.1:3306（ssh -fN 常驻转发）。 */
-    private function ensureTunnel(string $sshTarget): bool
+    private function ensureTunnel(string $sshTarget, array $inst): bool
     {
-        if ($this->portAlive('127.0.0.1', $this->tunnelPort())) {
+        if ($this->portAlive('127.0.0.1', (int)$inst['tunnel_port'])) {
             return true;
         }
-        $cmd = 'ssh -fN -L 127.0.0.1:' . $this->tunnelPort() . ':127.0.0.1:3306'
+        $cmd = 'ssh -fN -L 127.0.0.1:' . (int)$inst['tunnel_port'] . ':127.0.0.1:3306'
             . ' -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -o BatchMode=yes'
             . ' -o ServerAliveInterval=30 -o ServerAliveCountMax=3'
             . ' ' . \escapeshellarg($sshTarget) . ' >/dev/null 2>&1 &';
         \exec($cmd);
         for ($i = 0; $i < 15; $i++) {
             \usleep(400000);
-            if ($this->portAlive('127.0.0.1', $this->tunnelPort())) {
+            if ($this->portAlive('127.0.0.1', (int)$inst['tunnel_port'])) {
                 return true;
             }
         }
@@ -529,7 +654,8 @@ final class FpcWarmReplicationService
         \curl_setopt_array($ch, [
             \CURLOPT_RETURNTRANSFER => true,
             \CURLOPT_HTTPHEADER => $headers,
-            \CURLOPT_TIMEOUT => 30,
+            // 线上站点负载高时同步端点可达十几秒，30s 会偶发超时。
+            \CURLOPT_TIMEOUT => 60,
             \CURLOPT_CONNECTTIMEOUT => 10,
             \CURLOPT_SSL_VERIFYPEER => false,
             \CURLOPT_SSL_VERIFYHOST => 0,
@@ -564,10 +690,12 @@ final class FpcWarmReplicationService
         return false;
     }
 
-    /** ssh 执行远程命令，返回 [ok, output]。 */
+    /** ssh 执行远程命令，返回 [ok, output]。ServerAlive 让卡死的连接 ~30s 自断，不无限挂住请求。 */
     private function sshExec(string $sshTarget, string $remoteCmd, int $timeout = 60): array
     {
-        $cmd = 'ssh -o ConnectTimeout=15 -o BatchMode=yes ' . \escapeshellarg($sshTarget)
+        $cmd = 'ssh -o ConnectTimeout=15 -o BatchMode=yes'
+            . ' -o ServerAliveInterval=15 -o ServerAliveCountMax=2 '
+            . \escapeshellarg($sshTarget)
             . ' ' . \escapeshellarg($remoteCmd) . ' 2>&1';
         $out = [];
         $code = 1;
@@ -610,13 +738,13 @@ final class FpcWarmReplicationService
         return $ok;
     }
 
-    /** 本机 MariaDB 实例：端口不通则初始化 datadir 并拉起 mariadbd。 */
-    private function ensureLocalMariadb(string $prodDb): bool
+    /** 本机 MariaDB 实例：端口不通则初始化 datadir 并拉起 mariadbd（一站点一实例）。 */
+    private function ensureLocalMariadb(string $prodDb, array $inst): bool
     {
-        if ($this->portAlive('127.0.0.1', $this->mariadbPort())) {
+        if ($this->portAlive('127.0.0.1', (int)$inst['port'])) {
             return true;
         }
-        $datadir = $this->mariadbDatadir();
+        $datadir = (string)$inst['datadir'];
         if (!\is_dir($datadir)) {
             if (!\is_file($this->mariadbInstallDb())) {
                 return false;
@@ -632,30 +760,29 @@ final class FpcWarmReplicationService
                 return false;
             }
         }
-        // cnf 每次重写（幂等）：replicate-wild-do-table 必须随 prodDb 更新，
-        // 同实例 mysqld 的 binlog 含同机其它库的写入，过滤是必需不是可选。
+        // cnf 每次重写（幂等）：本实例只过滤本站 prodDb（其它站各有独立实例）。
         $cnf = "[mysqld]\n"
             . 'datadir=' . $datadir . "\n"
-            . 'port=' . $this->mariadbPort() . "\n"
-            . 'socket=' . $this->mariadbSocket() . "\n"
+            . 'port=' . (int)$inst['port'] . "\n"
+            . 'socket=' . (string)$inst['socket'] . "\n"
             . "bind-address=127.0.0.1\n"
             . "skip-name-resolve\n"
-            . 'server_id=2\n'
+            . 'server_id=' . (int)$inst['server_id'] . "\n"
             . 'replicate-wild-do-table=' . $prodDb . ".%\n"
-            . 'log-error=' . \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/mariadb-error.log' . "\n"
-            . 'pid-file=' . \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/mariadb.pid' . "\n"
-            . "innodb_buffer_pool_size=512M\n"
+            . 'log-error=' . (string)$inst['error_log'] . "\n"
+            . 'pid-file=' . (string)$inst['pid_file'] . "\n"
+            . 'innodb_buffer_pool_size=' . (string)$inst['buffer_pool'] . "\n"
             . "max_allowed_packet=512M\n";
-        @\file_put_contents($this->mariadbCnf(), $cnf);
+        @\file_put_contents((string)$inst['cnf'], $cnf);
         if (!\is_file($this->mariadbBin())) {
             return false;
         }
-        $cmd = \escapeshellarg($this->mariadbBin()) . ' --defaults-file=' . \escapeshellarg($this->mariadbCnf())
+        $cmd = \escapeshellarg($this->mariadbBin()) . ' --defaults-file=' . \escapeshellarg((string)$inst['cnf'])
             . ' >/dev/null 2>&1 &';
         \exec($cmd);
-        for ($i = 0; $i < 30; $i++) {
+        for ($i = 0; $i < 60; $i++) {
             \usleep(500000);
-            if ($this->portAlive('127.0.0.1', $this->mariadbPort())) {
+            if ($this->portAlive('127.0.0.1', (int)$inst['port'])) {
                 return true;
             }
         }
@@ -664,7 +791,7 @@ final class FpcWarmReplicationService
     }
 
     /** 本机从库渲染账号：root@localhost（normal auth）经 socket 创建。 */
-    private function ensureLocalDbUser(string $db, string $user, string $pass): bool
+    private function ensureLocalDbUser(string $db, string $user, string $pass, array $inst): bool
     {
         $db = \preg_replace('/[^A-Za-z0-9_]/', '', $db);
         $user = \preg_replace('/[^A-Za-z0-9_]/', '', $user);
@@ -682,13 +809,13 @@ final class FpcWarmReplicationService
             . "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';"
             . "GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;"
             . 'FLUSH PRIVILEGES;';
-        $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
         $out = [];
         $code = 1;
         \exec($cmd, $out, $code);
         if ($code !== 0) {
             // socket auth 失败时退 TCP root（normal auth 空密码）
-            $cmd2 = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+            $cmd2 = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
             $out2 = [];
             \exec($cmd2, $out2, $code);
         }
@@ -697,20 +824,20 @@ final class FpcWarmReplicationService
     }
 
     /** 从库不存在 → ssh mysqldump | 本机 mysql 整库快照（GTID 坐标随 dump）。 */
-    private function ensureReplicaDatabase(string $sshTarget, string $prodDb, string $replicaDb): bool
+    private function ensureReplicaDatabase(string $sshTarget, string $prodDb, string $replicaDb, array $inst): bool
     {
-        $exists = $this->localDbExists($replicaDb);
+        $exists = $this->localDbExists($replicaDb, $inst);
         if ($exists === null) {
             return false; // 连不上本机库，无法判断
         }
-        if ($exists === true && $this->localDbTableCount($replicaDb) > 0) {
+        if ($exists === true && $this->localDbTableCount($replicaDb, $inst) > 0) {
             return true; // 已有数据的库视为引导完成（dump|import 约 50 分钟，不重跑）
         }
         // 库不存在或空壳（上次中断）→ 走 mysqldump|mysql 全量引导；
         // dump 自带 DROP TABLE IF EXISTS，重复导入幂等。
         // 建库
         $sql = 'CREATE DATABASE IF NOT EXISTS `' . $replicaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci';
-        \exec('mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1');
+        \exec('mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1');
         // dump|import 流式。MariaDB 的 GTID 引导参数是 --gtid --master-data=1
         // （dump 尾部输出 SET GLOBAL gtid_slave_pos='domain-server-seq'，
         // 导入即把从库已执行位点对齐到快照时刻，AUTO_POSITION 从该点续传；
@@ -718,7 +845,7 @@ final class FpcWarmReplicationService
         // 两端 stderr 都进 err 文件，失败可查。
         $dumpCmd = 'mysqldump --gtid --master-data=1 --single-transaction --quick --hex-blob'
             . ' --no-tablespaces --default-character-set=utf8mb4 ' . \escapeshellarg($prodDb);
-        $importCmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot '
+        $importCmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot '
             . \escapeshellarg($replicaDb);
         $errFile = \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/bootstrap-import.err';
         $pipeline = '( ssh -o ConnectTimeout=15 -o BatchMode=yes ' . \escapeshellarg($sshTarget)
@@ -728,20 +855,20 @@ final class FpcWarmReplicationService
         $code = 1;
         \exec($pipeline, $out, $code);
 
-        return $code === 0 && $this->localDbExists($replicaDb) === true;
+        return $code === 0 && $this->localDbExists($replicaDb, $inst) === true;
     }
 
     /** 本机 mariadb 里库是否存在；连不上返回 null。 */
-    private function localDbExists(string $db): ?bool
+    private function localDbExists(string $db, array $inst): ?bool
     {
         $db = \preg_replace('/[^A-Za-z0-9_]/', '', $db);
-        $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -N -e '
+        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -N -e '
             . \escapeshellarg("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{$db}'") . ' 2>/dev/null';
         $out = [];
         \exec($cmd, $out, $code);
         if ($code !== 0) {
             // socket 不行试 TCP
-            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -N -e '
+            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -N -e '
                 . \escapeshellarg("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{$db}'") . ' 2>/dev/null';
             $out = [];
             \exec($cmd, $out, $code);
@@ -754,15 +881,15 @@ final class FpcWarmReplicationService
     }
 
     /** 本机 mariadb 里库的表数量；连不上返回 -1。 */
-    private function localDbTableCount(string $db): int
+    private function localDbTableCount(string $db, array $inst): int
     {
         $db = \preg_replace('/[^A-Za-z0-9_]/', '', $db);
-        $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -N -e '
+        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -N -e '
             . \escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$db}'") . ' 2>/dev/null';
         $out = [];
         \exec($cmd, $out, $code);
         if ($code !== 0 || !isset($out[0])) {
-            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -N -e '
+            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -N -e '
                 . \escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$db}'") . ' 2>/dev/null';
             $out = [];
             \exec($cmd, $out, $code);
@@ -775,15 +902,15 @@ final class FpcWarmReplicationService
     }
 
     /** SHOW SLAVE STATUS（本机 mariadb，socket 优先）。 */
-    private function replicaStatus(): ?array
+    private function replicaStatus(array $inst): ?array
     {
         // 注意不能带 -N：-N 会让 \G 只输出值不带字段名，解析会拿到空 map。
-        $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket())
+        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket'])
             . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
         $out = [];
         \exec($cmd, $out, $code);
         if ($code !== 0 || $out === []) {
-            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
+            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
             $out = [];
             \exec($cmd, $out, $code);
             if ($code !== 0) {
@@ -800,7 +927,7 @@ final class FpcWarmReplicationService
             return $map;
         }
         // SHOW SLAVE STATUS 不含已执行 GTID 位点，单独取全局变量补进指纹。
-        $gtidCmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket())
+        $gtidCmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket'])
             . ' -uroot -N -e "SELECT @@global.gtid_slave_pos" 2>/dev/null';
         $gtidOut = [];
         \exec($gtidCmd, $gtidOut, $gtidCode);
@@ -812,27 +939,28 @@ final class FpcWarmReplicationService
     }
 
     /** CHANGE REPLICATION SOURCE + START REPLICA（GTID auto-position）。 */
-    private function configureSlave(string $db, string $user, string $pass): bool
+    private function configureSlave(string $db, string $user, string $pass, array $inst): bool
     {
         // 库名必须存在才能对其 START REPLICA
-        if ($this->localDbExists($db) !== true) {
+        if ($this->localDbExists($db, $inst) !== true) {
             return false;
         }
         // STOP SLAVE 未配置时会报错但不影响后续 CHANGE——单独执行忽略返回码。
-        \exec('mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e "STOP SLAVE" 2>/dev/null');
+        \exec('mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e "STOP SLAVE" 2>/dev/null');
         // MariaDB 语法（与 MySQL 的 CHANGE REPLICATION SOURCE/AUTO_POSITION 不同）：
         // MASTER_USE_GTID=slave_pos 即 GTID 自动位点；MASTER_SSL=0 因为
         // MariaDB 11.4 复制客户端默认要 SSL 而 MariaDB 10.11 主库未启用。
-        $sql = "CHANGE MASTER TO MASTER_HOST='127.0.0.1',MASTER_PORT={$this->tunnelPort()},"
+        $tunnelPort = (int)$inst['tunnel_port'];
+        $sql = "CHANGE MASTER TO MASTER_HOST='127.0.0.1',MASTER_PORT={$tunnelPort},"
             . "MASTER_USER='{$user}',MASTER_PASSWORD='{$pass}',MASTER_USE_GTID=slave_pos,MASTER_SSL=0;"
             . "START SLAVE;";
         // CHANGE/START 是服务器级命令，root 经 socket 执行
-        $cmd = 'mysql --socket=' . \escapeshellarg($this->mariadbSocket()) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
         $out = [];
         $code = 1;
         \exec($cmd, $out, $code);
         if ($code !== 0) {
-            $cmd = 'mysql -h127.0.0.1 -P' . $this->mariadbPort() . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
             $out = [];
             \exec($cmd, $out, $code);
         }
@@ -840,11 +968,11 @@ final class FpcWarmReplicationService
         return $code === 0;
     }
 
-    private function waitReplicaRunning(int $timeoutSec): bool
+    private function waitReplicaRunning(int $timeoutSec, array $inst): bool
     {
         $deadline = \time() + $timeoutSec;
         while (\time() < $deadline) {
-            $st = $this->replicaStatus();
+            $st = $this->replicaStatus($inst);
             if ($st !== null && ($st['Slave_IO_Running'] ?? '') === 'Yes' && ($st['Slave_SQL_Running'] ?? '') === 'Yes') {
                 return true;
             }
@@ -855,7 +983,7 @@ final class FpcWarmReplicationService
     }
 
     /** env profile 改指本机从库（保留 host/origin/prefix 语义）。 */
-    private function rewriteEnvProfile(string $site, string $replicaDb, string $user, string $pass, string $prefix): bool
+    private function rewriteEnvProfile(string $site, string $replicaDb, string $user, string $pass, string $prefix, array $inst): bool
     {
         $profile = $this->envProfile->read($site);
         if ($profile === null) {
@@ -872,7 +1000,7 @@ final class FpcWarmReplicationService
             'origin' => $origin,
             'database' => [
                 'host' => '127.0.0.1',
-                'port' => $this->mariadbPort(),
+                'port' => (int)$inst['port'],
                 'name' => $replicaDb,
                 'user' => $user,
                 'password' => $pass,
@@ -880,6 +1008,383 @@ final class FpcWarmReplicationService
                 'prefix' => $prefix,
             ],
         ]);
+    }
+
+    // ------------------------------------------------------------------
+    // binlog 观测与回收（GC）
+    //
+    // 从库 SQL 线程的 Relay_Master_Log_File 是唯一可安全清理的边界：
+    // 该文件之前的 master binlog 已被从库完整执行，删除不影响复制续传。
+    // 从库未运行 / 位点未知时一律拒绝 GC，宁可不清理也不破坏主从。
+    // ------------------------------------------------------------------
+
+    /** 默认 binlog 自动 GC 阈值：2 GiB。 */
+    public const DEFAULT_BINLOG_THRESHOLD_BYTES = 2147483648;
+
+    /** 自动 GC 检查节流（秒）：每次 ssh 往返有成本，不必每分钟都查。 */
+    private function binlogGcCheckSeconds(): int
+    {
+        return (int)$this->cfg('binlog_gc_check_seconds', 300);
+    }
+
+    /**
+     * 该站点的 binlog 自动 GC 策略（存状态文件 binlog_gc 段）。
+     *
+     * @return array{enabled:bool,threshold_bytes:int,last_check_at:string,last_gc_at:string,last_gc_bytes:int,last_result:string}
+     */
+    public function readBinlogPolicy(string $site): array
+    {
+        $policy = (array)($this->readState($site)['binlog_gc'] ?? []);
+
+        return [
+            'enabled' => !empty($policy['enabled']),
+            'threshold_bytes' => \max(0, (int)($policy['threshold_bytes'] ?? self::DEFAULT_BINLOG_THRESHOLD_BYTES)),
+            'last_check_at' => (string)($policy['last_check_at'] ?? ''),
+            'last_gc_at' => (string)($policy['last_gc_at'] ?? ''),
+            'last_gc_bytes' => (int)($policy['last_gc_bytes'] ?? 0),
+            'last_result' => (string)($policy['last_result'] ?? ''),
+        ];
+    }
+
+    /** 保存 binlog 自动 GC 策略；阈值下限 64 MiB，避免手滑设成 0 把 binlog 清光。 */
+    public function writeBinlogPolicy(string $site, bool $enabled, int $thresholdBytes): array
+    {
+        $state = $this->readState($site);
+        $policy = (array)($state['binlog_gc'] ?? []);
+        $policy['enabled'] = $enabled;
+        $policy['threshold_bytes'] = \max(64 * 1024 * 1024, $thresholdBytes);
+        $state['binlog_gc'] = $policy;
+        $this->writeState($site, $state);
+
+        return $this->readBinlogPolicy($site);
+    }
+
+    /** @return array{ok:bool,reason?:string,policy?:array<string,mixed>} */
+    public function saveBinlogPolicy(int $assistId, bool $enabled, int $thresholdBytes): array
+    {
+        $assist = $this->loadAssist($assistId);
+        if ($assist === null) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+
+        return ['ok' => true, 'policy' => $this->writeBinlogPolicy($site, $enabled, $thresholdBytes)];
+    }
+
+    /**
+     * 线上主库 binlog 清单 + 本机从库已执行位点。
+     *
+     * @return array{ok:bool,reason:string,total_bytes:int,file_count:int,oldest:string,newest:string,files:list<array{file:string,bytes:int}>,disk_avail_bytes:int,safe_file:string,safe_pos:int,purgeable_bytes:int,lag:int,replica_running:bool}
+     */
+    public function binlogInfo(string $sshTarget, ?array $inst = null): array
+    {
+        $inst ??= $this->instance('default');
+        $out = [
+            'ok' => false, 'reason' => '', 'total_bytes' => 0, 'file_count' => 0,
+            'oldest' => '', 'newest' => '', 'files' => [], 'disk_avail_bytes' => -1,
+            'safe_file' => '', 'safe_pos' => 0, 'purgeable_bytes' => 0, 'lag' => -1,
+            'replica_running' => false,
+        ];
+        $sshTarget = \trim($sshTarget);
+        if ($sshTarget === '') {
+            $out['reason'] = 'ssh_target_missing';
+
+            return $out;
+        }
+        // 一次 ssh 往返同时取 binlog 清单与数据盘余量（df 失败不影响清单）。
+        [$ok, $raw] = $this->sshExec(
+            $sshTarget,
+            'mysql -N -e ' . \escapeshellarg('SHOW BINARY LOGS')
+            . '; echo __DF__; df -B1 /var/lib/mysql 2>/dev/null | tail -1',
+            60
+        );
+        if (!$ok) {
+            $out['reason'] = 'ssh_binlog_query_failed';
+            $out['detail'] = \substr($raw, 0, 400);
+
+            return $out;
+        }
+        [$logsPart, $dfPart] = \array_pad(\explode('__DF__', $raw, 2), 2, '');
+        $files = [];
+        foreach (\preg_split('/\r?\n/', \trim((string)$logsPart)) ?: [] as $line) {
+            // mysql -N 输出「文件名<TAB>字节数」；警告行等非数据行直接跳过。
+            if (\preg_match('/^(\S+)\t(\d+)/', \trim($line), $m) !== 1) {
+                continue;
+            }
+            $files[] = ['file' => $m[1], 'bytes' => (int)$m[2]];
+        }
+        if ($files === []) {
+            $out['reason'] = 'binlog_list_empty';
+
+            return $out;
+        }
+        $out['ok'] = true;
+        $out['reason'] = 'ok';
+        $out['files'] = $files;
+        $out['file_count'] = \count($files);
+        $out['oldest'] = (string)$files[0]['file'];
+        $out['newest'] = (string)$files[\count($files) - 1]['file'];
+        foreach ($files as $f) {
+            $out['total_bytes'] += (int)$f['bytes'];
+        }
+        // df -B1 行：Filesystem 1B-blocks Used Available Use% Mounted，取第 4 列 Available。
+        $dfCols = \preg_split('/\s+/', \trim((string)$dfPart)) ?: [];
+        if (isset($dfCols[3]) && \ctype_digit($dfCols[3])) {
+            $out['disk_avail_bytes'] = (int)$dfCols[3];
+        }
+        // 从库位点：Relay_Master_Log_File 是 SQL 线程正在执行的 master 文件。
+        // 同一主库可能有多个本机从库（每站一实例）：GC 边界必须取最慢者；
+        // 任何一个从库位点未知（未运行/不在清单内）都拒绝 GC。
+        $names = \array_column($files, 'file');
+        $minIdx = \count($files);
+        $allKnown = true;
+        $positions = [];
+        foreach ($this->replicaInstancesForMaster($sshTarget, $inst) as $i => $one) {
+            $st = $this->replicaStatus($one);
+            if ($st === null || $st === []) {
+                $allKnown = false;
+                break;
+            }
+            $sibSafe = (string)($st['Relay_Master_Log_File'] ?? '');
+            $sibPos = (int)($st['Exec_Master_Log_Pos'] ?? 0);
+            $idx = $sibSafe !== '' ? \array_search($sibSafe, $names, true) : false;
+            if ($idx === false) {
+                $allKnown = false;
+                break;
+            }
+            $positions[] = $sibSafe . ':' . $sibPos;
+            $minIdx = \min($minIdx, (int)$idx);
+            if ($i === 0) {
+                $out['own_safe_file'] = $sibSafe;
+                $out['own_safe_pos'] = $sibPos;
+                $out['lag'] = (int)($st['Seconds_Behind_Master'] ?? $st['Seconds_Behind_Source'] ?? -1);
+                $out['replica_running'] = ($st['Slave_IO_Running'] ?? '') === 'Yes'
+                    && ($st['Slave_SQL_Running'] ?? '') === 'Yes';
+            }
+        }
+        $out['replica_positions'] = $positions;
+        if ($allKnown && $positions !== []) {
+            $out['safe_file'] = (string)$names[$minIdx];
+            $out['safe_pos'] = (int)$out['own_safe_pos'];
+            for ($i = 0; $i < $minIdx; $i++) {
+                $out['purgeable_bytes'] += (int)$files[$i]['bytes'];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * 同一主库（同一 ssh 目标）下的本机从库实例：当前实例排第一，其余按状态文件补上。
+     * master_ssh 由 ensure() 写入状态文件；没有记录的老状态不参与（宁可不清理）。
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function replicaInstancesForMaster(string $sshTarget, array $current): array
+    {
+        $instances = [$current];
+        $seen = [(string)($current['socket'] ?? '') => true];
+        foreach ((array)\glob($this->stateDir() . '/*.json') as $file) {
+            $data = \json_decode((string)@\file_get_contents((string)$file), true);
+            if (!\is_array($data) || (string)($data['master_ssh'] ?? '') !== $sshTarget) {
+                continue;
+            }
+            $saved = (array)($data['instance'] ?? []);
+            if (!isset($saved['port'], $saved['socket'])) {
+                continue;
+            }
+            $one = $this->normalizeInstance($saved);
+            if (isset($seen[(string)$one['socket']])) {
+                continue;
+            }
+            $seen[(string)$one['socket']] = true;
+            $instances[] = $one;
+        }
+
+        return $instances;
+    }
+
+    /**
+     * 计算可安全清理的 binlog 字节数：safeFile 之前的文件都已被从库执行完。
+     * safeFile 不在清单内（从库未运行 / 位点未知 / 清单已被清过）时返回 0 且 safe=false，
+     * 调用方必须拒绝 GC，不得猜测。
+     *
+     * @param list<array{file:string,bytes:int}> $files
+     * @return array{bytes:int,safe:bool}
+     */
+    public static function purgeableBytes(array $files, string $safeFile): array
+    {
+        if ($safeFile === '') {
+            return ['bytes' => 0, 'safe' => false];
+        }
+        $bytes = 0;
+        foreach ($files as $f) {
+            if ((string)($f['file'] ?? '') === $safeFile) {
+                return ['bytes' => $bytes, 'safe' => true];
+            }
+            $bytes += (int)($f['bytes'] ?? 0);
+        }
+
+        return ['bytes' => 0, 'safe' => false];
+    }
+
+    /**
+     * 手动 GC：只清「从库已执行完」的 binlog 文件，绝不动从库正在执行的文件及更新的文件。
+     *
+     * @return array{ok:bool,reason?:string,purged_bytes?:int,before_bytes?:int,after_bytes?:int,kept_from?:string,detail?:string}
+     */
+    public function purgeBinlogs(string $sshTarget, ?array $inst = null): array
+    {
+        $info = $this->binlogInfo($sshTarget, $inst);
+        if (empty($info['ok'])) {
+            return ['ok' => false, 'reason' => (string)$info['reason']];
+        }
+        $safe = (string)$info['safe_file'];
+        if (!self::purgeableBytes((array)$info['files'], $safe)['safe']) {
+            return ['ok' => false, 'reason' => 'replica_position_unknown'];
+        }
+        if ((int)$info['purgeable_bytes'] <= 0) {
+            return [
+                'ok' => true, 'reason' => 'nothing_to_purge', 'purged_bytes' => 0,
+                'before_bytes' => (int)$info['total_bytes'], 'after_bytes' => (int)$info['total_bytes'],
+                'kept_from' => $safe,
+            ];
+        }
+        $safeSql = \preg_replace('/[^A-Za-z0-9._-]/', '', $safe) ?: '';
+        if ($safeSql === '') {
+            return ['ok' => false, 'reason' => 'invalid_safe_file'];
+        }
+        // PURGE BINARY LOGS TO x：删除 x 之前的所有文件，保留 x 及之后（含活动文件）。
+        [$ok, $raw] = $this->sshExec($sshTarget, 'mysql -e ' . \escapeshellarg("PURGE BINARY LOGS TO '{$safeSql}'"), 120);
+        if (!$ok) {
+            return ['ok' => false, 'reason' => 'purge_failed', 'detail' => \substr($raw, 0, 400)];
+        }
+        $after = $this->binlogInfo($sshTarget, $inst);
+
+        return [
+            'ok' => true,
+            'purged_bytes' => \max(0, (int)$info['total_bytes'] - (int)$after['total_bytes']),
+            'before_bytes' => (int)$info['total_bytes'],
+            'after_bytes' => (int)$after['total_bytes'],
+            'kept_from' => $safeSql,
+        ];
+    }
+
+    /** 后台「GC binlog」按钮：清理并记状态文件。 */
+    public function gcBinlogNow(int $assistId): array
+    {
+        $assist = $this->loadAssist($assistId);
+        if ($assist === null) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
+        $res = $this->purgeBinlogs($sshTarget, $this->instance($site));
+        if (!empty($res['ok'])) {
+            $state = $this->readState($site);
+            $policy = (array)($state['binlog_gc'] ?? []);
+            $policy['last_gc_at'] = \date('Y-m-d H:i:s');
+            $policy['last_gc_bytes'] = (int)($res['purged_bytes'] ?? 0);
+            $policy['last_result'] = (string)($res['reason'] ?? 'ok');
+            $state['binlog_gc'] = $policy;
+            $this->writeState($site, $state);
+        }
+
+        return $res;
+    }
+
+    /**
+     * 自动 GC：策略开启且 binlog 总占用超过阈值时，按从库已执行位点清理。
+     * 由巡检 tick 调用；按 binlog_gc_check_seconds 节流，不做无谓 ssh。
+     *
+     * @return array{ok:bool,action:string,reason?:string,total_bytes?:int,threshold_bytes?:int,purged_bytes?:int}
+     */
+    public function maybeAutoGcBinlog(array $assistRow): array
+    {
+        $site = (string)($assistRow['target_website'] ?? '');
+        $sshTarget = \trim((string)($assistRow['ssh_target'] ?? ''));
+        if ($site === '' || $sshTarget === '') {
+            return ['ok' => true, 'action' => 'none'];
+        }
+        $policy = $this->readBinlogPolicy($site);
+        if (!$policy['enabled']) {
+            return ['ok' => true, 'action' => 'disabled'];
+        }
+        $last = (int)\strtotime($policy['last_check_at']);
+        if ($last > 0 && (\time() - $last) < $this->binlogGcCheckSeconds()) {
+            return ['ok' => true, 'action' => 'throttled'];
+        }
+        // 先落检查时间，避免并发 tick 重复 ssh。
+        $state = $this->readState($site);
+        $gcState = (array)($state['binlog_gc'] ?? []);
+        $gcState['last_check_at'] = \date('Y-m-d H:i:s');
+        $state['binlog_gc'] = $gcState;
+        $this->writeState($site, $state);
+
+        $inst = $this->instance($site);
+        $info = $this->binlogInfo($sshTarget, $inst);
+        if (empty($info['ok'])) {
+            return ['ok' => false, 'action' => 'query_failed', 'reason' => (string)$info['reason']];
+        }
+        if ((int)$info['total_bytes'] < (int)$policy['threshold_bytes']) {
+            return [
+                'ok' => true, 'action' => 'below_threshold',
+                'total_bytes' => (int)$info['total_bytes'], 'threshold_bytes' => (int)$policy['threshold_bytes'],
+            ];
+        }
+        $res = $this->purgeBinlogs($sshTarget, $inst);
+        $state = $this->readState($site);
+        $gcState = (array)($state['binlog_gc'] ?? []);
+        $gcState['last_result'] = (string)($res['reason'] ?? 'ok');
+        if (!empty($res['ok'])) {
+            $gcState['last_gc_at'] = \date('Y-m-d H:i:s');
+            $gcState['last_gc_bytes'] = (int)($res['purged_bytes'] ?? 0);
+        }
+        $state['binlog_gc'] = $gcState;
+        $this->writeState($site, $state);
+
+        return $res + ['action' => !empty($res['ok']) ? 'purged' : 'purge_failed'];
+    }
+
+    /**
+     * 后台「主从 / binlog」面板：状态 + binlog 清单 + 策略一次取回。
+     *
+     * @return array<string,mixed>
+     */
+    public function panel(int $assistId, bool $refreshBinlog = true): array
+    {
+        $assist = $this->loadAssist($assistId);
+        if ($assist === null) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
+        $row = ['target_website' => $site, 'ssh_target' => $sshTarget];
+        $managed = $this->isManaged($row);
+        $probe = $managed
+            ? $this->probe($row)
+            : ['managed' => false, 'healthy' => false, 'state' => 'unmanaged', 'reason' => 'ssh_target_or_local_db_missing', 'lag' => -1, 'fingerprint' => ''];
+        $state = $this->readState($site);
+
+        return [
+            'ok' => true,
+            'assist_id' => $assistId,
+            'site' => $site,
+            'ssh_target' => $sshTarget,
+            'managed' => $managed,
+            'probe' => $probe,
+            'state' => [
+                'status' => (string)($state['status'] ?? ''),
+                'last_probe' => (string)($state['last_probe'] ?? ''),
+                'last_reason' => (string)($state['last_reason'] ?? ''),
+                'lag' => (int)($state['lag'] ?? -1),
+                'advanced' => !empty($state['advanced']),
+            ],
+            'policy' => $this->readBinlogPolicy($site),
+            'binlog' => $refreshBinlog
+                ? $this->binlogInfo($sshTarget, $this->instance($site))
+                : ['ok' => false, 'reason' => 'not_queried'],
+        ];
     }
 
     /** CLI 状态输出用。 */
@@ -890,6 +1395,13 @@ final class FpcWarmReplicationService
             return ['ok' => false, 'reason' => 'assist_not_found'];
         }
         $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        // 口令绝不出现在 CLI 输出/日志：状态文件里的密文只给后台自己用。
+        $state = $this->readState($site);
+        foreach (['repl_password', 'local_db_password'] as $secret) {
+            if (isset($state[$secret])) {
+                $state[$secret] = '***';
+            }
+        }
         $row = [
             'assist_id' => $assistId,
             'target_website' => $site,
@@ -897,7 +1409,7 @@ final class FpcWarmReplicationService
                 'target_website' => $site,
                 'ssh_target' => (string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET),
             ]),
-            'state' => $this->readState($site),
+            'state' => $state,
         ];
         if ($row['managed']) {
             $row['probe'] = $this->probe([

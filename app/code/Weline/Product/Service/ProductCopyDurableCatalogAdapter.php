@@ -163,7 +163,13 @@ final class ProductCopyDurableCatalogAdapter
                     $inventory,
                 ): CopyCommitResult {
                     $plan = $this->buildPlan($draft);
-                    $result = $this->applyPlan($draft, $requestHash, $plan, $inventory);
+                    /** @var ProductSearchProjectionMutationCoordinator $projectionCoordinator */
+                    $projectionCoordinator = \Weline\Framework\Manager\ObjectManager::getInstance(
+                        ProductSearchProjectionMutationCoordinator::class,
+                    );
+                    $result = $projectionCoordinator->deferBatch(
+                        fn(): CopyCommitResult => $this->applyPlan($draft, $requestHash, $plan, $inventory),
+                    );
                     $operations->complete(
                         $draft->draftId,
                         $claimToken,
@@ -278,6 +284,10 @@ final class ProductCopyDurableCatalogAdapter
                 foreach ($links as $link) {
                     $productIds[(int)$link['product_id']] = true;
                 }
+            }
+            if ($draft->productIds !== []) {
+                $allowed = array_fill_keys($draft->productIds, true);
+                $productIds = array_intersect_key($productIds, $allowed);
             }
         }
         if ($draft->entry === CopyDraft::ENTRY_STORE_INHERIT) {
@@ -686,16 +696,37 @@ final class ProductCopyDurableCatalogAdapter
                         (bool)$row['is_required'],
                     );
                 } else {
-                    $this->attributes->writeExplicit(
-                        $draft->targetWebsiteId,
-                        $targetStoreId,
-                        $entityType,
-                        $targetEntityId,
-                        (string)$row['attribute_code'],
-                        (string)$row['locale'],
-                        $row['value'],
-                        (bool)$row['is_required'],
-                    );
+                    $valueType = strtolower(trim((string)($row['value_type'] ?? '')));
+                    $validTypes = ['string', 'number', 'boolean', 'date', 'select', 'multiselect', 'json'];
+                    if (!in_array($valueType, $validTypes, true)) {
+                        $valueType = is_array($row['value']) ? 'json' : 'string';
+                    } elseif ($valueType === 'string' && is_array($row['value'])) {
+                        $valueType = 'json';
+                    }
+                    if ($valueType !== 'string') {
+                        $this->attributes->writeTyped(
+                            $draft->targetWebsiteId,
+                            $targetStoreId,
+                            $entityType,
+                            $targetEntityId,
+                            (string)$row['attribute_code'],
+                            (string)$row['locale'],
+                            $valueType,
+                            $row['value'],
+                            (bool)$row['is_required'],
+                        );
+                    } else {
+                        $this->attributes->writeExplicit(
+                            $draft->targetWebsiteId,
+                            $targetStoreId,
+                            $entityType,
+                            $targetEntityId,
+                            (string)$row['attribute_code'],
+                            (string)$row['locale'],
+                            $row['value'],
+                            (bool)$row['is_required'],
+                        );
+                    }
                 }
             }
         }

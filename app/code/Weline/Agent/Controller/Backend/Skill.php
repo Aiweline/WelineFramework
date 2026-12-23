@@ -12,7 +12,7 @@ use Weline\Agent\Service\SkillPackageManager;
 /**
  * 技能管理控制器
  */
-#[Acl('Weline_Agent::skill', '技能管理', '管理 AI 智能体技能', '')]
+#[Acl('Weline_Agent::skill', '技能管理', '管理 AI 智能体技能', '', parent_source: 'Weline_Agent::agent')]
 class Skill extends BackendController
 {
     use AgentHtmlSafeMutationTrait;

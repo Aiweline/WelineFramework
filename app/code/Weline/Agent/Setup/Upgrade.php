@@ -42,6 +42,7 @@ class Upgrade implements UpgradeInterface
     public const FLOW_RESILIENCE_VERSION = '2.17.0';
     public const FLOW_TEMPLATE_VERSION = '2.19.0';
     public const DETACHED_TURN_VERSION = '2.20.0';
+    public const GLOBAL_ROLE_SEED_VERSION = '2.21.0';
 
     public function setup(Setup $setup, Context $context): void
     {
@@ -204,6 +205,14 @@ class Upgrade implements UpgradeInterface
         if ($from === '' || \version_compare($from, self::DETACHED_TURN_VERSION, '<')) {
             // 2.20.0：脱壳回合队列表兜底——#[Table] 声明驱动不自动建时按声明补建（幂等）
             $this->ensureDetachedTurnTable();
+        }
+
+        if ($from === '' || \version_compare($from, self::GLOBAL_ROLE_SEED_VERSION, '<')) {
+            // 2.21.0：系统层 + 全局通用助手角色安装完整性（2026-12-23 用户指定）——
+            // OrgRoleSeeder 幂等补齐 总控→OPC 老板→总监→主管 链与 R_* 通用角色
+            // （显示名/描述/提示词，空壳自愈）；FlowBuilderSeeder 补齐流程生成助手。
+            (new OrgRoleSeeder())->ensure();
+            (new FlowBuilderSeeder())->ensure();
         }
     }
 

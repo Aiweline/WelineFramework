@@ -7,6 +7,7 @@ namespace Weline\FpcWarm\Controller\Backend;
 use Weline\FpcWarm\Model\FpcWarmJob;
 use Weline\FpcWarm\Service\FpcWarmAssistService;
 use Weline\FpcWarm\Service\FpcWarmGrantService;
+use Weline\FpcWarm\Service\FpcWarmReplicationService;
 use Weline\Framework\Acl\Acl;
 use Weline\Framework\App\Controller\BackendController;
 use Weline\Framework\Manager\MessageManager;
@@ -23,6 +24,7 @@ class FpcWarm extends BackendController
     public function __construct(
         private readonly FpcWarmGrantService $grantService,
         private readonly FpcWarmAssistService $assistService,
+        private readonly FpcWarmReplicationService $replicationService,
     ) {
     }
 
@@ -195,27 +197,35 @@ class FpcWarm extends BackendController
         if ($scope === '') {
             $scope = 'missing_expired';
         }
-        $result = $this->assistService->warm($assistId, null, null, [
+        $options = [
             'scope' => $scope,
             'categories' => $categories,
             'fresh' => (int)($this->request->getPost('fresh') ?? 0),
             'force' => (int)($this->request->getPost('force') ?? 0),
             'dry_run' => (int)($this->request->getPost('dry_run') ?? 0),
             'limit' => (int)($this->request->getPost('limit') ?? 0),
-        ]);
-        if (empty($result['ok'])) {
-            MessageManager::error((string)__('预热失败：%{1}', [(string)($result['reason'] ?? '')]));
-        } elseif (($result['reason'] ?? '') === 'dry_run') {
-            MessageManager::success((string)__('试运行：将预热 %{1} 条（范围 %{2}）。', [
-                (string)($result['total'] ?? 0),
-                $scope,
-            ]));
+        ];
+        // 只试算是轻活：同步返回计数；真实预热是分钟级重活，交给 detached CLI，
+        // 否则会撞 90s 网关读超时 / WLS 内存准入 503（按钮看起来像没反应）。
+        if ($options['dry_run'] === 1) {
+            $result = $this->assistService->warm($assistId, null, null, $options);
+            if (empty($result['ok'])) {
+                MessageManager::error((string)__('预热失败：%{1}', [(string)($result['reason'] ?? '')]));
+            } else {
+                MessageManager::success((string)__('试运行：将预热 %{1} 条（范围 %{2}）。', [
+                    (string)($result['total'] ?? 0),
+                    $scope,
+                ]));
+            }
         } else {
-            MessageManager::success((string)__('预热完成：渲染 %{1}，推送 %{2}，失败 %{3}', [
-                (string)($result['rendered'] ?? 0),
-                (string)($result['pushed'] ?? 0),
-                (string)($result['failed'] ?? 0),
-            ]));
+            $spawn = $this->assistService->spawnBackground($assistId, 'warm', $options);
+            if (empty($spawn['ok'])) {
+                MessageManager::error((string)__('启动预热失败：%{1}', [(string)($spawn['reason'] ?? '')]));
+            } else {
+                MessageManager::success((string)__('已在后台开始预热，进度见列表（日志 %{1}）。', [
+                    (string)($spawn['log'] ?? ''),
+                ]));
+            }
         }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
 
@@ -226,15 +236,16 @@ class FpcWarm extends BackendController
     public function postRetryFailed(): string
     {
         $assistId = (int)($this->request->getPost('assist_id') ?? 0);
-        $result = $this->assistService->retryFailed($assistId, $this->postCategories());
-        if (empty($result['ok'])) {
-            MessageManager::error((string)__('失败重试未完成：%{1}', [(string)($result['reason'] ?? '')]));
-        } elseif (($result['reason'] ?? '') === 'nothing_failed') {
-            MessageManager::success((string)__('没有待重试的失败页。'));
+        // 同预热：重试是分钟级重活，后台执行。
+        $spawn = $this->assistService->spawnBackground($assistId, 'warm', [
+            'scope' => 'failed',
+            'categories' => $this->postCategories(),
+        ]);
+        if (empty($spawn['ok'])) {
+            MessageManager::error((string)__('启动失败重试失败：%{1}', [(string)($spawn['reason'] ?? '')]));
         } else {
-            MessageManager::success((string)__('失败重试完成：渲染 %{1}，失败 %{2}', [
-                (string)($result['rendered'] ?? 0),
-                (string)($result['failed'] ?? 0),
+            MessageManager::success((string)__('已在后台重试失败页，进度见列表（日志 %{1}）。', [
+                (string)($spawn['log'] ?? ''),
             ]));
         }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
@@ -246,15 +257,14 @@ class FpcWarm extends BackendController
     public function postPush(): string
     {
         $assistId = (int)($this->request->getPost('assist_id') ?? 0);
-        $result = $this->assistService->push($assistId);
-        if (empty($result['ok'])) {
-            if (($result['reason'] ?? '') === 'nothing_to_push') {
-                MessageManager::success((string)__('没有待传输的页面。'));
-            } else {
-                MessageManager::error((string)__('传输失败：%{1}', [(string)($result['reason'] ?? '')]));
-            }
+        // 传输 + 激活同样是长请求（分片回传 + 线上 promote），后台执行。
+        $spawn = $this->assistService->spawnBackground($assistId, 'push');
+        if (empty($spawn['ok'])) {
+            MessageManager::error((string)__('启动传输失败：%{1}', [(string)($spawn['reason'] ?? '')]));
         } else {
-            MessageManager::success((string)__('已传输 %{1} 页并激活。', [(string)($result['pushed'] ?? 0)]));
+            MessageManager::success((string)__('已在后台传输并激活，结果见列表（日志 %{1}）。', [
+                (string)($spawn['log'] ?? ''),
+            ]));
         }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
 
@@ -288,6 +298,38 @@ class FpcWarm extends BackendController
         $assistId = (int)($this->request->getParam('assist_id') ?? 0);
         $force = (string)($this->request->getParam('force', '') ?? '') !== '';
         $res = $this->assistService->inventory($assistId, [], $force);
+
+        return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+
+    /** 主从 / binlog 面板（AJAX）：状态、binlog 清单、自动 GC 策略。 */
+    public function getReplication(): string
+    {
+        $assistId = (int)($this->request->getParam('assist_id') ?? 0);
+        $refresh = (string)($this->request->getParam('refresh', '1') ?? '1') !== '0';
+        $res = $this->replicationService->panel($assistId, $refresh);
+
+        return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+
+    /** 保存 binlog 自动 GC 策略（AJAX）。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_replica', '主从 binlog 管理', 'store', '配置 binlog 自动 GC 并手动清理')]
+    public function postReplicaPolicy(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $enabled = (string)($this->request->getPost('enabled') ?? '') !== '';
+        $thresholdMb = \max(0, (int)($this->request->getPost('threshold_mb') ?? 0));
+        $res = $this->replicationService->saveBinlogPolicy($assistId, $enabled, $thresholdMb * 1024 * 1024);
+
+        return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
+    }
+
+    /** 手动 GC binlog（AJAX）：只清从库已执行完的文件。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_replica', '主从 binlog 管理', 'store', '配置 binlog 自动 GC 并手动清理')]
+    public function postReplicaGc(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $res = $this->replicationService->gcBinlogNow($assistId);
 
         return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
     }
@@ -337,6 +379,10 @@ class FpcWarm extends BackendController
             $a['jobs'] = $this->jobsForAssist((int)$a['assist_id']);
             $a['outbox_pending'] = $this->assistService->outboxPending((int)$a['assist_id']);
             $a['failed_pending'] = $this->assistService->failurePendingCount((int)$a['assist_id']);
+            // 主从状态与 binlog 策略直接读状态文件（不 ssh、不连库，列表页零成本）。
+            $site = (string)($a['target_website'] ?? '');
+            $a['replication_state'] = $this->replicationService->readState($site);
+            $a['binlog_policy'] = $this->replicationService->readBinlogPolicy($site);
         }
         unset($a);
 

@@ -13,7 +13,7 @@ use Weline\Agent\Service\AgentAdminService;
 /**
  * 调度任务管理控制器
  */
-#[Acl('Weline_Agent::schedule', '调度任务', '管理 AI 智能体调度任务', '')]
+#[Acl('Weline_Agent::schedule', '调度任务', '管理 AI 智能体调度任务', '', parent_source: 'Weline_Agent::agent')]
 class Schedule extends BackendController
 {
     use AgentHtmlSafeMutationTrait;

@@ -154,6 +154,29 @@ final class UserCustomModelService
         return $out;
     }
 
+    /**
+     * 停用一个聊天界面创建的自定义模型（软删除：从选择器消失，Ai 后台仍可见可恢复）。
+     * 只允许操作 ucm_ 前缀供应商的行，防误伤其它模型。
+     */
+    public function remove(string $modelCode): bool
+    {
+        $modelCode = trim($modelCode);
+        if ($modelCode === '') {
+            return false;
+        }
+        $row = ObjectManager::getInstance(AiModel::class);
+        $row->reset()->clearQuery()
+            ->where(AiModel::schema_fields_MODEL_CODE, $modelCode)
+            ->where(AiModel::schema_fields_SUPPLIER, self::VENDOR_CODE_PREFIX . '%', 'LIKE')
+            ->find()->fetch();
+        if (!$row->getId()) {
+            return false;
+        }
+        $row->setData(AiModel::schema_fields_IS_ACTIVE, 0);
+        $row->save();
+        return true;
+    }
+
     /** 同一端点稳定映射到同一供应商代码（后台可见、可编辑） */
     public static function vendorCodeFor(string $baseUrl): string
     {

@@ -11,7 +11,7 @@ use Weline\Framework\App\Controller\BackendController;
 /**
  * Backend memory management.
  */
-#[Acl('Weline_Agent::memory', '记忆管理', '管理智能体记忆图谱节点与边', '')]
+#[Acl('Weline_Agent::memory', '记忆管理', '管理智能体记忆图谱节点与边', '', parent_source: 'Weline_Agent::agent')]
 class Memory extends BackendController
 {
     public function __construct(

@@ -34,6 +34,17 @@ final class ProductSearchProjectionMutationCoordinator implements ProductSearchP
 
     /** @var array<string,list<?int>> Active owner mutations; nested repositories share their event. */
     private array $activeTargets = [];
+    private int $batchDepth = 0;
+    /**
+     * @var array<string,array{
+     *     connection:ConnectionFactory,
+     *     website_id:int,
+     *     target_type:string,
+     *     target_id:int,
+     *     store_id:?int
+     * }>
+     */
+    private array $deferredTargets = [];
     private readonly \Closure $urlImpact;
     private readonly NamespacePath $namespacePath;
 
@@ -53,6 +64,41 @@ final class ProductSearchProjectionMutationCoordinator implements ProductSearchP
         $this->namespacePath = $namespacePath ?? new NamespacePath();
     }
 
+    /**
+     * Defer and coalesce per-target projection events across bulk writes (e.g. site copy).
+     * Each distinct (connection, websiteId, targetId) emits a single ResourceChange when
+     * the outermost batch finishes normally.
+     */
+    public function deferBatch(callable $callback): mixed
+    {
+        $this->batchDepth++;
+        try {
+            $result = $callback();
+        } catch (\Throwable $e) {
+            $this->batchDepth--;
+            if ($this->batchDepth === 0) {
+                $this->deferredTargets = [];
+            }
+            throw $e;
+        }
+        $this->batchDepth--;
+        if ($this->batchDepth === 0 && $this->deferredTargets !== []) {
+            $pending = $this->deferredTargets;
+            $this->deferredTargets = [];
+            foreach ($pending as $entry) {
+                $this->execute(
+                    $entry['connection'],
+                    $entry['website_id'],
+                    $entry['target_type'],
+                    $entry['target_id'],
+                    $entry['store_id'],
+                    static fn(): null => null,
+                );
+            }
+        }
+        return $result;
+    }
+
     public function execute(
         ConnectionFactory $connection,
         int $websiteId,
@@ -63,6 +109,22 @@ final class ProductSearchProjectionMutationCoordinator implements ProductSearchP
     ): mixed {
         $this->assertTarget($websiteId, $targetType, $targetId, $storeId);
         $targetKey = spl_object_id($connection) . ':' . $websiteId . ':' . $targetId;
+        if ($this->batchDepth > 0) {
+            $result = $mutation();
+            if (!isset($this->deferredTargets[$targetKey])) {
+                $this->deferredTargets[$targetKey] = [
+                    'connection' => $connection,
+                    'website_id' => $websiteId,
+                    'target_type' => $targetType,
+                    'target_id' => $targetId,
+                    'store_id' => $storeId,
+                ];
+            } elseif ($storeId === null || $this->deferredTargets[$targetKey]['store_id'] !== $storeId) {
+                $this->deferredTargets[$targetKey]['target_type'] = self::TARGET_PRODUCT;
+                $this->deferredTargets[$targetKey]['store_id'] = null;
+            }
+            return $result;
+        }
         foreach ($this->activeTargets[$targetKey] ?? [] as $activeStoreId) {
             if ($activeStoreId === null || $activeStoreId === $storeId) {
                 return $mutation();

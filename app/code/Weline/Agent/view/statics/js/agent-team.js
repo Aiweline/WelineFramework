@@ -375,6 +375,14 @@
         });
         const refresh = this.root.querySelector('#tmRefresh');
         if (refresh) refresh.addEventListener('click', function () { self.refresh(); });
+        // 组织视图：顶级角色新增入口（无上级，project=0）
+        const addRootRole = this.root.querySelector('#tmAddRootRole');
+        if (addRootRole) addRootRole.addEventListener('click', function () { self.openRoleEditor({ parent_role_id: 0, project_id: 0 }); });
+        // 新建团队组织（项目）：组织视图与项目视图两个入口
+        const addOrg = this.root.querySelector('#tmAddOrgBtn');
+        if (addOrg) addOrg.addEventListener('click', function () { self.openProjectEditor(); });
+        const projNew = this.root.querySelector('#projNewBtn');
+        if (projNew) projNew.addEventListener('click', function () { self.openProjectEditor(); });
 
         // 刷新按钮防抖：1s 内重复点击忽略（加载本身有请求合流，但避免 msg 闪烁）
         const reloadGuard = function (fn) {
@@ -551,6 +559,86 @@
         });
     };
 
+    /**
+     * 新建团队组织（项目）：名称 + 工作目录 + 状态 → POST /agent/api/v1/project/save。
+     * 项目即组织树里的分组（project_id），创建后刷新项目缓存与当前视图。
+     */
+    TeamApp.prototype.openProjectEditor = function () {
+        const self = this;
+        const old = document.getElementById('tmProjectModal');
+        if (old) old.remove();
+        const overlay = el('div', 'tm-modal-overlay');
+        overlay.id = 'tmProjectModal';
+        const box = el('div', 'tm-modal');
+        box.appendChild(el('div', 'tm-modal-title', '新建团队组织（项目）'));
+        const grid = el('div', 'tm-form-grid');
+        const mkField = function (label, input, hint) {
+            const f = el('label', 'tm-field');
+            f.appendChild(el('span', 'tm-field-label', label));
+            f.appendChild(input);
+            if (hint) f.appendChild(el('span', 'tm-field-hint', hint));
+            grid.appendChild(f);
+            return input;
+        };
+        const name = document.createElement('input');
+        name.className = 'tm-input';
+        name.placeholder = '如：长安汉服运营组';
+        const workdir = document.createElement('input');
+        workdir.className = 'tm-input';
+        workdir.placeholder = '可选：项目工作目录绝对路径';
+        const status = document.createElement('select');
+        status.className = 'tm-input';
+        [['active', '启用'], ['paused', '暂停'], ['disabled', '停用']].forEach(function (o) {
+            const opt = document.createElement('option');
+            opt.value = o[0];
+            opt.textContent = o[1];
+            status.appendChild(opt);
+        });
+        mkField('名称', name, '组织/团队显示名，必填');
+        mkField('工作目录', workdir, '留空则用默认工作区');
+        mkField('状态', status);
+        box.appendChild(grid);
+        const msg = el('div', 'tm-msg');
+        box.appendChild(msg);
+        const ops = el('div', 'tm-modal-ops');
+        const cancel = el('button', 'tm-btn', '取消');
+        cancel.type = 'button';
+        cancel.addEventListener('click', function () { overlay.remove(); });
+        const create = el('button', 'tm-btn primary', '创建');
+        create.type = 'button';
+        create.addEventListener('click', function () {
+            const payload = { name: name.value.trim(), workdir: workdir.value.trim(), status: status.value };
+            if (!payload.name) { msg.textContent = '名称不能为空'; name.focus(); return; }
+            create.disabled = true;
+            msg.textContent = '创建中…';
+            apiPost('/agent/api/v1/project/save', payload).then(function (res) {
+                if (!res || !res.success) {
+                    msg.textContent = (res && res.msg) || '创建失败';
+                    create.disabled = false;
+                    return;
+                }
+                overlay.remove();
+                notify('✓ 组织已创建：' + payload.name);
+                self.projectsLoaded = false;
+                if (self.currentView === 'org') {
+                    self.loadOrg();
+                } else {
+                    self.loadProjects();
+                }
+            }).catch(function (e) {
+                msg.textContent = '创建失败：' + (e && e.message ? e.message : e);
+                create.disabled = false;
+            });
+        });
+        ops.appendChild(cancel);
+        ops.appendChild(create);
+        box.appendChild(ops);
+        overlay.appendChild(box);
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.remove(); });
+        document.body.appendChild(overlay);
+        name.focus();
+    };
+
     TeamApp.prototype.ensureProjects = function () {
         const self = this;
         if (this.projectsLoaded) return Promise.resolve(this.projects);
@@ -596,57 +684,104 @@
             // 按 parent_role_id 建树；parent 缺失/自环的节点提升为根
             const byId = {};
             roles.forEach(function (r) { byId[r.role_id] = r; });
-            const childrenOf = {};
-            const roots = [];
-            roles.forEach(function (r) {
-                const pid = parseInt(r.parent_role_id, 10) || 0;
-                if (pid > 0 && byId[pid] && pid !== r.role_id) {
-                    (childrenOf[pid] = childrenOf[pid] || []).push(r);
-                } else {
-                    roots.push(r);
-                }
-            });
-            // seen = 已渲染集合：入口即标记，防环并保证每个节点只渲染一次
-            const seen = {};
-            roots.sort(function (a, b) { return (parseInt(b.is_default, 10) - parseInt(a.is_default, 10)) || (a.role_id - b.role_id); });
 
-            // 组织分组（2026-12-04 用户裁决）：project_id=0 的根归「系统」组织，
-            // 项目根（项目 PM parent 为空）归各自项目组织——系统控制平面与各项目
-            // 组织在组织树并列呈现，互不嵌套。
+            // 分组（2026-12-23 用户裁决）：project_id>0 归项目；全局角色再分两类——
+            //   g:system = 控制平面（总控/OPC 老板/总监/主管/流程生成助手）
+            //   g:global = 通用助手（默认全局角色、R_ 运营角色、无系统标记的辅助角色）
+            // 分组只影响展示：parent 跨组时在组内提升为根，不改库数据。
+            const isGlobalHelper = function (r) {
+                if (String(r.code) === 'general') return true;
+                if (parseInt(r.is_system, 10) !== 1) return true;
+                return parseInt(r.is_default, 10) === 1 && !(parseInt(r.parent_role_id, 10) || 0);
+            };
+            const groupKeyOf = function (r) {
+                const pid = parseInt(r.project_id, 10) || 0;
+                if (pid > 0) return 'p:' + pid;
+                return isGlobalHelper(r) ? 'g:global' : 'g:system';
+            };
+            const groupLabel = function (key) {
+                if (key === 'g:system') return self.t('systemOrg', '系统') + ' · 控制平面';
+                if (key === 'g:global') return self.t('globalOrg', '全局') + ' · 通用助手';
+                return self.projectLabel(parseInt(key.replace('p:', ''), 10) || 0);
+            };
             const groupOrder = [];
             const groupMap = {};
-            roots.forEach(function (r) {
-                const pid = parseInt(r.project_id, 10) || 0;
-                if (!groupMap[pid]) { groupMap[pid] = []; groupOrder.push(pid); }
-                groupMap[pid].push(r);
+            roles.forEach(function (r) {
+                const key = groupKeyOf(r);
+                if (!groupMap[key]) { groupMap[key] = []; groupOrder.push(key); }
+                groupMap[key].push(r);
             });
-            groupOrder.sort(function (a, b) { return (a === 0 ? -1 : b === 0 ? 1 : a - b); });
+            groupOrder.sort(function (a, b) {
+                const rank = function (k) { return k === 'g:system' ? 0 : k === 'g:global' ? 1 : 2; };
+                if (rank(a) !== rank(b)) return rank(a) - rank(b);
+                return (parseInt(a.replace('p:', ''), 10) || 0) - (parseInt(b.replace('p:', ''), 10) || 0);
+            });
 
-            const groupBodies = {};
-            const renderGroup = function (pid) {
+            // seen = 已渲染集合：入口即标记，防环并保证每个节点只渲染一次
+            const seen = {};
+            const renderGroup = function (key) {
                 const wrap = el('div', 'tm-card tm-org-group');
-                const head = el('div', 'tm-card-h', pid === 0 ? self.t('systemOrg', '系统') : self.projectLabel(pid));
-                head.appendChild(el('span', 'tm-badge info', String(groupMap[pid] ? groupMap[pid].length : 0)));
+                wrap.dataset.group = key;
+                let collapsed = false;
+                try { collapsed = localStorage.getItem('tm.org.group.' + key) === '1'; } catch (e) {}
+                if (collapsed) wrap.classList.add('collapsed');
+                const head = el('div', 'tm-card-h tm-org-group-head');
+                const caret = el('span', 'tm-org-group-caret', collapsed ? '▸' : '▾');
+                head.appendChild(caret);
+                head.appendChild(el('span', '', groupLabel(key)));
+                head.appendChild(el('span', 'tm-badge info', String((groupMap[key] || []).length)));
+                const addBtn = el('button', 'tm-org-group-add', '＋');
+                addBtn.type = 'button';
+                addBtn.title = '在该分组新增顶级角色';
+                addBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    const pid = key.indexOf('p:') === 0 ? (parseInt(key.slice(2), 10) || 0) : 0;
+                    self.openRoleEditor({ parent_role_id: 0, project_id: pid });
+                });
+                head.appendChild(addBtn);
+                head.title = '点击收起 / 展开分组';
+                head.setAttribute('role', 'button');
+                head.tabIndex = 0;
+                const toggleGroup = function () {
+                    const on = wrap.classList.toggle('collapsed');
+                    caret.textContent = on ? '▸' : '▾';
+                    try { localStorage.setItem('tm.org.group.' + key, on ? '1' : '0'); } catch (e) {}
+                };
+                head.addEventListener('click', toggleGroup);
+                head.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleGroup(); }
+                });
                 wrap.appendChild(head);
                 const body = el('div', 'tm-card-b');
                 body.style.padding = '0';
                 wrap.appendChild(body);
-                groupBodies[pid] = body;
                 box.appendChild(wrap);
                 return body;
             };
-            groupOrder.forEach(function (pid) {
-                const body = renderGroup(pid);
-                groupMap[pid].forEach(function (r) {
+            groupOrder.forEach(function (key) {
+                const list = groupMap[key] || [];
+                const inGroup = {};
+                list.forEach(function (r) { inGroup[r.role_id] = true; });
+                const childrenOf = {};
+                const roots = [];
+                list.forEach(function (r) {
+                    const pid = parseInt(r.parent_role_id, 10) || 0;
+                    if (pid > 0 && inGroup[pid] && pid !== r.role_id && byId[pid]) {
+                        (childrenOf[pid] = childrenOf[pid] || []).push(r);
+                    } else {
+                        roots.push(r);
+                    }
+                });
+                roots.sort(function (a, b) { return (parseInt(b.is_default, 10) - parseInt(a.is_default, 10)) || (a.role_id - b.role_id); });
+                const body = renderGroup(key);
+                roots.forEach(function (r) {
                     if (!seen[r.role_id]) body.appendChild(self.orgNode(r, childrenOf, byId, seen, 0));
                 });
-            });
-            // 兜底：纯环/孤儿节点不在任何根的子树里，补渲染进其分组，避免整批消失
-            roles.forEach(function (r) {
-                if (seen[r.role_id]) return;
-                const pid = parseInt(r.project_id, 10) || 0;
-                const body = groupBodies[pid] || renderGroup(pid);
-                body.appendChild(self.orgNode(r, childrenOf, byId, seen, 0));
+                // 兜底：组内纯环/孤儿节点不在任何根的子树里，补渲染进本组，避免整批消失
+                list.forEach(function (r) {
+                    if (seen[r.role_id]) return;
+                    body.appendChild(self.orgNode(r, childrenOf, byId, seen, 0));
+                });
             });
         }).catch(function (e) {
             msg.textContent = '';
@@ -658,8 +793,29 @@
     TeamApp.prototype.orgNode = function (role, childrenOf, byId, seen, depth) {
         const self = this;
         seen[role.role_id] = true;
+        const kids = (childrenOf[role.role_id] || []).filter(function (c) {
+            return !seen[c.role_id];
+        });
         const node = el('div', 'tm-org-node');
         const row = el('div', 'tm-org-row');
+        if (kids.length) {
+            const caret = el('span', 'tm-org-caret', '▾');
+            caret.title = '收起 / 展开下属';
+            caret.setAttribute('role', 'button');
+            caret.tabIndex = 0;
+            const toggleNode = function () {
+                const on = node.classList.toggle('org-collapsed');
+                caret.textContent = on ? '▸' : '▾';
+            };
+            caret.addEventListener('click', function (e) {
+                e.stopPropagation();
+                toggleNode();
+            });
+            caret.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleNode(); }
+            });
+            row.appendChild(caret);
+        }
         row.appendChild(el('div', 'tm-org-ico', roleIconGlyph(role.icon)));
         const main = el('div', 'tm-org-main');
         const nameLine = el('div', 'tm-org-name');
@@ -737,10 +893,7 @@
             detail.classList.toggle('open');
         });
 
-        // 子节点（seen 已在入口标记本节点；这里只过滤未渲染的孩子）
-        const kids = (childrenOf[role.role_id] || []).filter(function (c) {
-            return !seen[c.role_id];
-        });
+        // 子节点（kids 已在入口计算；seen 防重）
         if (kids.length) {
             const wrap = el('div', 'tm-org-children');
             kids.sort(function (a, b) { return a.role_id - b.role_id; });

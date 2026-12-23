@@ -18,10 +18,19 @@ use Weline\Framework\Manager\ObjectManager;
  */
 class Task extends FrontendController
 {
-    /** 任务列表（默认近 50 条，按创建时间倒序） */
+    /** 任务列表（默认近 50 条，按创建时间倒序）
+     *
+     * 作用域参数（可组合，AND）：
+     *  - project_id：项目
+     *  - session_id：来源会话（谁发起的任务）
+     *  - instance_session_id：执行会话（任务在哪个会话里跑）
+     *  - status / q / limit / offset 不变
+     */
     public function getTasks()
     {
         $projectId = (int)$this->request->getQuery('project_id', 0);
+        $sessionId = (int)$this->request->getQuery('session_id', 0);
+        $instanceSessionId = (int)$this->request->getQuery('instance_session_id', 0);
         $status = trim((string)$this->request->getQuery('status', ''));
         $q = trim((string)$this->request->getQuery('q', ''));
         $limit = max(1, min(200, (int)$this->request->getQuery('limit', 50)));
@@ -33,6 +42,12 @@ class Task extends FrontendController
             $query->reset()->clearQuery();
             if ($projectId > 0) {
                 $query->where(AgentTask::schema_fields_PROJECT_ID, $projectId);
+            }
+            if ($sessionId > 0) {
+                $query->where(AgentTask::schema_fields_SESSION_ID, $sessionId);
+            }
+            if ($instanceSessionId > 0) {
+                $query->where(AgentTask::schema_fields_INSTANCE_SESSION_ID, $instanceSessionId);
             }
             if ($status !== '') {
                 $query->where(AgentTask::schema_fields_STATUS, $status);

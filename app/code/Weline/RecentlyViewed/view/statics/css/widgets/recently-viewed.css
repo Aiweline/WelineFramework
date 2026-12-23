@@ -88,8 +88,8 @@
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  /* Keep cards clear of circular nav affordances */
-  padding-inline: var(--spacing-11);
+  /* 卡片与 .wrv-header 标题同一条左基线（原先 44px 内缩造成标题/卡片错位）。 */
+  padding-inline: var(--token-size-0-15rem);
   padding-block: var(--token-size-0-35rem) var(--spacing-0_9);
 }
 
@@ -207,7 +207,6 @@
 @media (max-width: var(--token-bp-1024px)) {
   .weline-recently-viewed .wrv-track.layout-carousel {
     gap: var(--weline-space-5);
-    padding-inline: var(--weline-space-10);
   }
 
   .weline-recently-viewed .wrv-track.layout-carousel .wrv-card {
@@ -238,7 +237,6 @@
 
   .weline-recently-viewed .wrv-track.layout-carousel {
     gap: var(--weline-space-4);
-    padding-inline: var(--spacing-0_2);
   }
 
   .weline-recently-viewed .wrv-track.layout-carousel .wrv-card {

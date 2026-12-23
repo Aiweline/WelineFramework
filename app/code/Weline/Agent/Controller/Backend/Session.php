@@ -12,7 +12,7 @@ use Weline\Agent\Service\ChatSessionManager;
 /**
  * 会话管理控制器
  */
-#[Acl('Weline_Agent::session', '会话管理', '管理 AI 对话会话', '')]
+#[Acl('Weline_Agent::session', '会话管理', '管理 AI 对话会话', '', parent_source: 'Weline_Agent::agent')]
 class Session extends BackendController
 {
     use AgentHtmlSafeMutationTrait;

@@ -8,18 +8,19 @@
           icon="mdi mdi-robot"
           order="50">
 
+        <menu source="Weline_Agent::overview"
+              name="overview"
+              title="概览"
+              action="*/backend/overview/index"
+              icon="mdi mdi-view-dashboard"
+              order="1"/>
+
+        <!-- 后台专属管理：前台暂无对应视图，保留后台页面 -->
         <menu source="Weline_Agent::monitor"
               name="monitor"
               title="运行监控"
               action="*/backend/monitor/index"
               icon="mdi mdi-chart-timeline-variant"
-              order="5"/>
-
-        <menu source="Weline_Agent::role"
-              name="role"
-              title="角色管理"
-              action="*/backend/role/listing"
-              icon="mdi mdi-account-cog"
               order="10"/>
 
         <menu source="Weline_Agent::skill"
@@ -35,13 +36,6 @@
               action="*/backend/plugin/listing"
               icon="mdi mdi-puzzle-outline"
               order="25"/>
-
-        <menu source="Weline_Agent::flow"
-              name="flow"
-              title="流程编排"
-              action="*/backend/flow/listing"
-              icon="mdi mdi-vector-polyline"
-              order="26"/>
 
         <menu source="Weline_Agent::deliverable"
               name="deliverable"
@@ -77,12 +71,5 @@
               action="*/backend/knowledge/listing"
               icon="mdi mdi-book-open-variant"
               order="55"/>
-
-        <menu source="Weline_Agent::console"
-              name="console"
-              title="聊天控制台"
-              action="*/backend/chat/index"
-              icon="mdi mdi-chat"
-              order="60"/>
     </menu>
 </menus>

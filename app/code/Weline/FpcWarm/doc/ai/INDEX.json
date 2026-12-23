@@ -7,18 +7,24 @@
       "aliases": [
         "fpc-assist-warm",
         "fpcwarm",
+        "FPC 协助预热",
+        "fpc 协助预热",
+        "FPC协助预热",
+        "fpc协助预热",
+        "协助 FPC 预热",
         "协助预热",
         "帮别人预热",
         "让别人协助预热",
         "本地协助预热",
         "FPC 预热",
+        "FPC预热",
         "预热推送",
         "fpc warm",
         "fpc assist warm",
         "assist warm"
       ],
       "path": "app/code/Weline/FpcWarm/doc/ai/skills/fpc-assist-warm/SKILL.md",
-      "description": "Owns FPC assist warm end to end: distinguish the target site (the assisted party, whose backend issues the grant) from the assisting local checkout, then register with sync URL + token, render locally against the target database, push, activate and verify x-weline-fpc HIT."
+      "description": "Owns FPC assist warm end to end: distinguish the target site (the assisted party, whose backend issues the grant) from the assisting local checkout, then register with sync URL + token, render locally against a LOCAL copy of the target database (replica or consistent snapshot; never the remote DB over a tunnel), push, activate and verify x-weline-fpc HIT."
     }
   ]
 }

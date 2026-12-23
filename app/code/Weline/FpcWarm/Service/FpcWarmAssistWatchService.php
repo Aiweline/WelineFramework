@@ -127,6 +127,14 @@ final class FpcWarmAssistWatchService
             $repl = $this->replication->probe($row);
             $entry['replication'] = (string)$repl['state']
                 . (!empty($repl['reason']) && $repl['reason'] !== 'ok' ? '(' . $repl['reason'] . ')' : '');
+            // binlog 自动减缩：策略开启且超阈值时，按从库已执行位点清理（内部节流 + 位点未知即拒）。
+            if (!empty($repl['managed'])) {
+                $gc = $this->replication->maybeAutoGcBinlog($row);
+                if (($gc['action'] ?? '') !== 'disabled' && ($gc['action'] ?? '') !== 'none') {
+                    $entry['binlog_gc'] = (string)$gc['action']
+                        . (!empty($gc['purged_bytes']) ? '(' . (int)$gc['purged_bytes'] . 'B)' : '');
+                }
+            }
             if (!empty($repl['managed']) && empty($repl['healthy'])) {
                 if ($this->replication->shouldSpawnSetup($site)) {
                     $this->replication->markSpawned($site);
@@ -138,6 +146,13 @@ final class FpcWarmAssistWatchService
                     return $entry;
                 }
                 $entry['reason'] = 'replica_' . (string)$repl['state'] . '_throttled';
+
+                return $entry;
+            }
+            // 严格门禁：未纳管（无 ssh 目标）也不允许直连线上库/非主从库预热。
+            $replicaGate = $this->replication->assertWarmReplica($site);
+            if (empty($replicaGate['ok'])) {
+                $entry['reason'] = (string)$replicaGate['reason'];
 
                 return $entry;
             }

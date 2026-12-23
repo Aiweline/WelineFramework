@@ -47,6 +47,7 @@ try {
 <?= $welineBootHtml ?>
 <style>
 :root {
+    color-scheme: dark;
     --tm-bg: #1c1b1a;
     --tm-bg-side: #171614;
     --tm-bg-panel: #262523;
@@ -84,6 +85,7 @@ a:hover { text-decoration: underline; }
 ::selection { background: var(--tm-accent-soft); }
 
 .tm-app { display: flex; height: 100vh; }
+#tmSide { --ad-menu-w: 240px; }
 
 /* ---------- 侧栏 ---------- */
 .tm-side {
@@ -162,6 +164,29 @@ a:hover { text-decoration: underline; }
     font-size: 11px; color: var(--tm-text-3); letter-spacing: .08em;
     padding: 8px 12px 5px; user-select: none;
 }
+/* 主菜单（团队）与其子菜单的层属隔离：左侧导轨线 + 子菜单徽标 */
+.tm-platform { border-left: 2px solid var(--tm-border-soft); margin-left: 12px; }
+.tm-submenu-chip {
+    margin-left: 6px; padding: 0 6px; font-size: 10px; letter-spacing: 0;
+    border: 1px solid var(--tm-border-soft); border-radius: 999px; color: var(--tm-text-3);
+}
+/* 组织树手风琴：分组头 + 有下属的节点都可收起/展开 */
+.tm-org-group-head { cursor: pointer; user-select: none; }
+.tm-org-group-caret { margin-right: 6px; color: var(--tm-text-3); font-size: 12px; }
+.tm-org-group.collapsed > .tm-card-b { display: none; }
+.tm-org-caret {
+    flex: none; width: 18px; text-align: center; cursor: pointer;
+    color: var(--tm-text-3); font-size: 12px; border-radius: 4px;
+}
+.tm-org-caret:hover { color: var(--tm-text); background: var(--tm-bg-hover); }
+.tm-org-node.org-collapsed > .tm-org-children { display: none; }
+.tm-org-tools { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+.tm-org-group-add {
+    margin-left: auto; width: 22px; height: 22px; flex: none;
+    border-radius: 6px; border: 1px solid var(--tm-border-soft); background: transparent;
+    color: var(--tm-text-3); cursor: pointer; font-size: 13px; line-height: 1;
+}
+.tm-org-group-add:hover { color: var(--tm-text); background: var(--tm-bg-hover); }
 .tm-plat-link {
     padding: 6px 12px; border-radius: var(--tm-radius-sm);
     font-size: 12.5px; color: var(--tm-text-3); text-decoration: none;
@@ -441,7 +466,7 @@ a:hover { text-decoration: underline; }
     </button>
     <div class="tm-backdrop" id="tmBackdrop"></div>
 
-    <aside class="tm-side" id="tmSide">
+    <?php \ob_start(); ?>
         <div class="tm-brand">
             <div class="tm-brand-mark">W</div>
             <div>
@@ -453,9 +478,10 @@ a:hover { text-decoration: underline; }
             <a href="/agent/frontend/chat"><?= $e(__('聊天', 'Chat')) ?></a>
             <a href="/agent/frontend/team" class="active"><?= $e(__('团队', 'Team')) ?></a>
             <a href="/agent/frontend/flow"><?= $e(__('流程编排', 'Flows')) ?></a>
+            <a href="/agent/frontend/cockpit"><?= $e(__('驾驶舱', 'Cockpit')) ?></a>
         </nav>
         <div class="tm-platform" id="tmPlatformNav">
-            <div class="tm-platform-title"><?= $e(__('团队平台', 'Team platform')) ?></div>
+            <div class="tm-platform-title">👥 <?= $e(__('团队', 'Team')) ?><span class="tm-submenu-chip"><?= $e(__('子菜单', 'Submenu')) ?></span></div>
             <a href="#org" class="tm-plat-link active" data-view="org"><?= $e(__('组织', 'Org')) ?></a>
             <a href="#roles" class="tm-plat-link" data-view="roles"><?= $e(__('角色管理', 'Roles')) ?></a>
             <a href="#projects" class="tm-plat-link" data-view="projects"><?= $e(__('项目', 'Projects')) ?></a>
@@ -477,7 +503,41 @@ a:hover { text-decoration: underline; }
                 <a href="/ai/frontend/download" target="_blank" rel="noopener"><?= $e(__('下载桌面版', 'Desktop')) ?></a>
             </div>
         </div>
-    </aside>
+    <?php
+    $tmMenuBody = (string)\ob_get_clean();
+    echo \Weline\Agent\Component\AgentDock::render([
+        'id' => 'tmSide',
+        'menu' => [
+            'id' => 'tmSide',
+            'class' => 'tm-side',
+            'brand' => [
+                'mark' => 'W',
+                'title' => __('智能体', 'Agent'),
+                'sub' => 'Weline Agent',
+            ],
+            'items' => [
+                ['icon' => '💬', 'label' => __('聊天', 'Chat'), 'href' => '/agent/frontend/chat', 'primary' => true],
+                ['icon' => '👥', 'label' => __('团队', 'Team'), 'href' => '/agent/frontend/team', 'primary' => true, 'active' => true],
+                ['icon' => '🧩', 'label' => __('流程编排', 'Flows'), 'href' => '/agent/frontend/flow', 'primary' => true],
+                ['icon' => '🧭', 'label' => __('驾驶舱', 'Cockpit'), 'href' => '/agent/frontend/cockpit', 'primary' => true],
+                ['sep' => true],
+                ['icon' => '🏢', 'label' => __('组织', 'Org'), 'action' => 'team-view-org', 'active' => true],
+                ['icon' => '🎭', 'label' => __('角色管理', 'Roles'), 'action' => 'team-view-roles'],
+                ['icon' => '📁', 'label' => __('项目', 'Projects'), 'action' => 'team-view-projects'],
+                ['icon' => '🧵', 'label' => __('流程', 'Flows'), 'action' => 'team-view-flows'],
+                ['icon' => '📚', 'label' => __('资料', 'Materials'), 'action' => 'team-view-materials'],
+                ['icon' => '✅', 'label' => __('任务', 'Tasks'), 'action' => 'team-view-tasks'],
+                ['icon' => '📈', 'label' => __('监控', 'Monitor'), 'action' => 'team-view-monitor'],
+                ['icon' => '📦', 'label' => __('产出', 'Deliverables'), 'action' => 'team-view-deliverables'],
+            ],
+            'footer_items' => [
+                ['icon' => '👤', 'label' => __('个人中心', 'Account'), 'href' => '/ai/frontend/center'],
+            ],
+            'body' => $tmMenuBody,
+            'auto_collapse_max' => 1200,
+        ],
+    ]);
+    ?>
 
     <main class="tm-main">
         <div class="tm-topbar">
@@ -508,6 +568,10 @@ a:hover { text-decoration: underline; }
         <!-- 组织 -->
         <section class="tm-view active" id="tmViewOrg" weline-code="team.org.section">
             <div class="tm-view-in">
+                <div class="tm-org-tools">
+                    <button type="button" class="tm-btn primary" id="tmAddOrgBtn" title="<?= $e(__('新建一个组织 / 团队（项目）分组', 'Create a new org/team (project) group')) ?>">＋ <?= $e(__('新建组织', 'New org')) ?></button>
+                    <button type="button" class="tm-btn" id="tmAddRootRole" title="<?= $e(__('新增一个没有上级的顶级角色（组织根节点）', 'Add a top-level role with no parent')) ?>">＋ <?= $e(__('顶级角色', 'Top-level role')) ?></button>
+                </div>
                 <div class="tm-msg" id="orgMsg"></div>
                 <div class="tm-org" id="orgTree"></div>
             </div>
@@ -531,6 +595,9 @@ a:hover { text-decoration: underline; }
         <!-- 项目 -->
         <section class="tm-view" id="tmViewProjects" weline-code="team.projects.section">
             <div class="tm-view-in">
+                <div class="tm-toolbar">
+                    <button type="button" class="tm-btn primary" id="projNewBtn">＋ <?= $e(__('新建项目 / 组织', 'New project / org')) ?></button>
+                </div>
                 <div class="tm-msg" id="projMsg"></div>
                 <div id="projList"></div>
                 <div id="projDetail" hidden></div>
@@ -752,6 +819,33 @@ echo json_encode([
     side.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', close); });
     window.addEventListener('resize', function () {
         if (window.innerWidth > 860) close();
+    });
+})();
+
+// 图标栏动作 → 团队平台视图（复用 .tm-plat-link 既有切换逻辑），并弹出完整菜单。
+// 同时同步图标栏的选中态（当前视图对应的子菜单项高亮）。
+(function () {
+    var side = document.getElementById('tmSide');
+    function syncActive(view) {
+        if (window.AgentDock) window.AgentDock.setActive('tmSide', 'team-view-' + view);
+    }
+    document.addEventListener('agentdock:action', function (e) {
+        var action = (e.detail || {}).action || '';
+        if (action.indexOf('team-view-') !== 0) return;
+        var view = action.slice('team-view-'.length);
+        var link = document.querySelector('.tm-plat-link[data-view="' + view + '"]');
+        if (link) link.click();
+        if (side) side.classList.add('is-peek');
+        syncActive(view);
+    });
+    document.addEventListener('click', function (e) {
+        var link = e.target.closest ? e.target.closest('.tm-plat-link[data-view]') : null;
+        if (link) syncActive(link.getAttribute('data-view'));
+    });
+    window.addEventListener('hashchange', function () { syncActive((location.hash || '#org').slice(1)); });
+    document.addEventListener('DOMContentLoaded', function () {
+        if (window.AgentDock) window.AgentDock.init();
+        syncActive((location.hash || '#org').slice(1));
     });
 })();
 </script>

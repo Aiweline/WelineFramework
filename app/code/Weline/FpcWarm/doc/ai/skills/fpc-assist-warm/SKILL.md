@@ -3,12 +3,17 @@ name: fpc-assist-warm
 description: >-
   FPC 协助预热（本地渲染 + 回传激活）。先分清「目标站（被协助方）」与「协助方（本机）」，
   到目标站后台生成协助授权记录（grant），协助方用同步地址 + token 登记，再 warm 与 push。
-  Triggers: 协助预热, 帮别人预热, 让别人协助预热, 本地协助预热, FPC 预热, fpc warm, fpcwarm,
+  Triggers: FPC 协助预热, fpc 协助预热, FPC协助预热, fpc协助预热, 协助 FPC 预热, 协助预热, 帮别人预热, 让别人协助预热, 本地协助预热, FPC 预热, FPC预热, fpc warm, fpcwarm,
   预热推送, 线上读取磁盘文件, fpc assist warm, assist warm.
 aliases:
   - weline-fpc-assist-warm
   - fpc-assist-warm
   - fpcwarm
+  - FPC 协助预热
+  - fpc 协助预热
+  - FPC协助预热
+  - fpc协助预热
+  - 协助 FPC 预热
   - 协助预热
   - 帮别人预热
 ---

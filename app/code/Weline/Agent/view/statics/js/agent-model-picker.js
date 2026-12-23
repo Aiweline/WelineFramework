@@ -206,9 +206,30 @@
         var out = [];
         map.forEach(function (arr, label) {
             var fams = familyNodes(arr);
+            var children = fams.length === 1 ? fams[0].children : fams;
+            // auto-free 分组首项 = 自动路由（按 free 名字/code 识别），不再要求手动挑具体模型。
+            // 同名归并可能把 auto/free 路由行并进 alternatives（显示名与直连行相同），
+            // 从 alternatives 里找回它，保证「自动」项始终可选。
+            if (label === 'auto-free') {
+                var router = arr.filter(function (m) { return String(m.code || '') === 'auto/free'; })[0];
+                if (!router) {
+                    for (var ri = 0; ri < arr.length; ri++) {
+                        var alts = arr[ri].alternatives || [];
+                        if (alts.indexOf('auto/free') >= 0) {
+                            router = { code: 'auto/free', name: 'Free Models Router', supplier: arr[ri].supplier };
+                            break;
+                        }
+                    }
+                }
+                if (!router) router = arr.filter(isFreeModel)[0];
+                if (router) {
+                    router = Object.assign({}, router, { ctx_auto: true, code: router.code || 'auto/free' });
+                    children = [{ model: router, label: '⚡ 自动（按 free 名/code 路由）' }].concat(children);
+                }
+            }
             out.push({
                 label: label, count: arr.length,
-                children: fams.length === 1 ? fams[0].children : fams,
+                children: children,
             });
         });
         return out.sort(function (a, b) { return b.count - a.count || a.label.localeCompare(b.label); });
@@ -527,7 +548,8 @@
                     var m = this.models[j];
                     if (String(this._mval(m)) === String(v)) {
                         label = modelName(m);
-                        if (m.ctx_label) label += ' · ' + m.ctx_label;
+                        if (m.ctx_auto) label += ' · 自动';
+                        else if (m.ctx_label) label += ' · ' + m.ctx_label;
                         break;
                     }
                 }
@@ -576,7 +598,7 @@
 
     /* ---- 树渲染 ---- */
     Picker.prototype._nodeHtml = function (node) {
-        if (node.model) return this._leafHtml(node.model);
+        if (node.model) return this._leafHtml(node.model, node.label);
         var nid = this._ensureNid(node);
         var self = this;
         var inner = node.children.map(function (c) { return self._nodeHtml(c); }).join('');
@@ -595,18 +617,19 @@
         return node.nid;
     };
 
-    Picker.prototype._leafHtml = function (m) {
+    Picker.prototype._leafHtml = function (m, label) {
         var cur = this.getValue();
         var mv = this._mval(m);
         var sel = String(mv) === String(cur);
-        var tip = modelName(m) + (m.code ? ' · ' + m.code : '') + (m.supplier ? ' · ' + m.supplier : '');
+        var shown = label || modelName(m);
+        var tip = shown + (m.code ? ' · ' + m.code : '') + (m.supplier ? ' · ' + m.supplier : '');
         var sub = [];
         if (m.supplier) sub.push(m.supplier);
-        if (m.ctx_label) sub.push(m.ctx_label);
+        if (m.ctx_auto) sub.push('自动'); else if (m.ctx_label) sub.push(m.ctx_label);
         if (m.is_default) sub.push('默认');
         return '<div class="wmp-item leaf' + (sel ? ' sel' : '') + '" data-value="' + esc(mv) + '">'
             + '<span class="wmp-tick">' + (sel ? '✓' : '') + '</span>'
-            + '<span class="wmp-name" title="' + esc(tip) + '">' + esc(modelName(m) || m.code) + '</span>'
+            + '<span class="wmp-name" title="' + esc(tip) + '">' + esc(shown) + '</span>'
             + (sub.length ? '<span class="wmp-sub">' + esc(sub.join(' · ')) + '</span>' : '')
             + '</div>';
     };

@@ -493,6 +493,14 @@ class ContextBuilder
         } elseif (($projectId = (int)($opts['project_id'] ?? 0)) > 0) {
             $projectMarker = $this->loadProjectMarker($projectId);
         }
+        if ($projectMarker !== '') {
+            // 2026-12-23 用户裁决：聊天智能体禁止跨项目操作其它项目资源；
+            // 用户提到也只读，并建议切换项目。
+            $projectMarker .= "\n- 【跨项目边界·硬】你只属于上面这个项目：绝不写入、修改或删除其它项目的资源"
+                . "（文件、流程、团队、交付物、数据库记录）。用户提到其它项目时，只允许只读查看，"
+                . "并明确提示：「这是其它项目的资源，请先切换到该项目再操作」。"
+                . "切换项目/角色/智能体在聊天页顶栏；切换后若已有对应会话会自动加载最后一次。";
+        }
 
         // 构建技能说明
         $skillDescriptions = [];

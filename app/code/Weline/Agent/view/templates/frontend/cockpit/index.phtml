@@ -1,0 +1,213 @@
+<?php
+/**
+ * 驾驶舱总览页（Weline_Agent）· 独立全屏应用文档
+ *
+ * 与店面布局解耦（Download 页同款模式）：控制器直接 Response::text 输出，
+ * 不经过 theme layout；文末三个 global-region 标记声明「本页自理区域（为空）」，
+ * 防止响应级注入器兜底注入店面部件。
+ *
+ * 页面职责：一屏看清各项目流程状态、待我拍板的审批、今日待办；
+ * 审批动作复用既有 task / deliverable API，不在本页另造状态机。
+ *
+ * @var bool $is_logged_in
+ */
+$isLoggedIn = $is_logged_in ?? false;
+
+$welineBootHtml = '';
+try {
+    $welineBootHtml = (string)\Weline\Framework\Manager\ObjectManager::getInstance(
+        \Weline\Frontend\Block\Header\Base::class
+    )->render();
+} catch (\Throwable) {
+    $welineBootHtml = '';
+}
+
+$htmlLang = 'zh-Hans';
+try {
+    $locale = \trim((string)\Weline\Framework\Env\WelineEnv::getLang());
+    if ($locale !== '') {
+        $htmlLang = \str_starts_with($locale, 'zh') ? 'zh-Hans' : \str_replace('_', '-', $locale);
+    }
+} catch (\Throwable) {
+}
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$agentVer = '';
+try {
+    $mc = @include dirname(__DIR__, 4) . '/etc/module.php';
+    if (is_array($mc) && !empty($mc['version'])) {
+        $agentVer = ' · v' . $mc['version'];
+    }
+} catch (\Throwable) {
+}
+?>
+<!doctype html>
+<html lang="<?= $e($htmlLang) ?>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title><?= $e(__('驾驶舱', 'Cockpit')) ?> · Weline Agent</title>
+<?= $welineBootHtml ?>
+<link rel="stylesheet" href="/static/Weline/Agent/css/agent-cockpit.css?v=20261224-cockpit-3">
+</head>
+<body>
+<!-- 自包含智能体应用页：不挂店面全局区（导航/浮层/像素均不需要）。
+     三个标记是 GlobalRegionHtmlInjector 的「锚点已处理」契约——本页区域为空，
+     声明后响应级注入器整体跳过，不会兜底注入店面部件。 -->
+<!--data-weline-global-region:head--><!--data-weline-global-region:body_open--><!--data-weline-global-region:body_end-->
+
+<div class="ck-app" id="agentCockpitApp" data-weline-load="agentCockpit">
+    <?php \ob_start(); ?>
+        <div class="ck-brand">
+            <div class="ck-brand-mark">W</div>
+            <div>
+                <div class="ck-brand-name"><?= $e(__('驾驶舱', 'Cockpit')) ?></div>
+                <div class="ck-brand-sub">Weline Agent</div>
+            </div>
+        </div>
+        <nav class="ck-nav">
+            <a href="/agent/frontend/chat"><?= $e(__('聊天', 'Chat')) ?></a>
+            <a href="/agent/frontend/team"><?= $e(__('团队', 'Team')) ?></a>
+            <a href="/agent/frontend/flow"><?= $e(__('流程编排', 'Flows')) ?></a>
+            <a href="/agent/frontend/cockpit" class="active"><?= $e(__('驾驶舱', 'Cockpit')) ?></a>
+        </nav>
+        <div class="ck-side-note">
+            <div class="ck-side-note-title"><?= $e(__('一屏看懂', 'At a glance')) ?></div>
+            <p><?= $e(__('项目 · 流程 · 审批 · 今日待办。数据每 30 秒自动刷新，也可手动刷新。', 'Projects, flows, approvals and today. Auto-refreshes every 30s.')) ?></p>
+        </div>
+        <div class="ck-side-foot">
+            <?php if ($isLoggedIn): ?>
+            <div class="ck-foot-links">
+                <a href="/ai/frontend/center"><?= $e(__('个人中心', 'Account')) ?></a>
+                <a href="/customer/account/logout"><?= $e(__('退出登录', 'Sign out')) ?></a>
+            </div>
+            <?php endif; ?>
+            <div class="ck-foot-ver"><span>Weline_Agent<?= $e($agentVer) ?></span></div>
+        </div>
+    <?php
+    $ckMenuBody = (string)\ob_get_clean();
+    echo \Weline\Agent\Component\AgentDock::render([
+        'id' => 'ckSide',
+        'menu' => [
+            'id' => 'ckSide',
+            'class' => 'ck-side',
+            'brand' => [
+                'mark' => 'W',
+                'title' => __('智能体', 'Agent'),
+                'sub' => 'Weline Agent',
+            ],
+            'items' => [
+                ['icon' => '💬', 'label' => __('聊天', 'Chat'), 'href' => '/agent/frontend/chat', 'primary' => true],
+                ['icon' => '👥', 'label' => __('团队', 'Team'), 'href' => '/agent/frontend/team', 'primary' => true],
+                ['icon' => '🧩', 'label' => __('流程编排', 'Flows'), 'href' => '/agent/frontend/flow', 'primary' => true],
+                ['icon' => '🧭', 'label' => __('驾驶舱', 'Cockpit'), 'href' => '/agent/frontend/cockpit', 'primary' => true, 'active' => true],
+                ['sep' => true],
+                ['icon' => '🔄', 'label' => __('刷新数据', 'Refresh'), 'action' => 'cockpit-refresh'],
+            ],
+            'footer_items' => [
+                ['icon' => '👤', 'label' => __('个人中心', 'Account'), 'href' => '/ai/frontend/center'],
+            ],
+            'body' => $ckMenuBody,
+            'auto_collapse_max' => 1200,
+        ],
+    ]);
+    ?>
+
+    <main class="ck-main">
+        <button type="button" class="ck-menu-btn" id="ckMenuBtn" aria-label="<?= $e(__('菜单', 'Menu')) ?>">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+        </button>
+        <div class="ck-backdrop" id="ckBackdrop"></div>
+
+        <header class="ck-topbar">
+            <div class="ck-heading">
+                <h1 class="ck-title"><?= $e(__('驾驶舱', 'Cockpit')) ?></h1>
+                <p class="ck-subtitle"><?= $e(__('流程 · 审批 · 今日待办', 'Flows · Approvals · Today')) ?></p>
+            </div>
+            <div class="ck-toolbar">
+                <label class="ck-field">
+                    <span><?= $e(__('项目', 'Project')) ?></span>
+                    <select id="ckProjectFilter"><option value="0"><?= $e(__('全部项目', 'All projects')) ?></option></select>
+                </label>
+                <label class="ck-field">
+                    <span><?= $e(__('窗口', 'Window')) ?></span>
+                    <select id="ckWindow">
+                        <option value="7"><?= $e(__('近 7 天', 'Last 7 days')) ?></option>
+                        <option value="14"><?= $e(__('近 14 天', 'Last 14 days')) ?></option>
+                        <option value="30"><?= $e(__('近 30 天', 'Last 30 days')) ?></option>
+                    </select>
+                </label>
+                <button type="button" class="ck-btn ck-btn--ghost" id="ckRefresh"><?= $e(__('刷新', 'Refresh')) ?></button>
+                <label class="ck-auto" title="<?= $e(__('每 30 秒自动刷新', 'Auto refresh every 30s')) ?>">
+                    <input type="checkbox" id="ckAuto" checked>
+                    <span><?= $e(__('自动', 'Auto')) ?></span>
+                </label>
+                <span class="ck-updated" id="ckUpdatedAt">—</span>
+            </div>
+        </header>
+
+        <div class="ck-warnings" id="ckWarnings" hidden></div>
+
+        <section class="ck-kpis" id="ckKpis" weline-code="agent-cockpit-kpis" aria-label="<?= $e(__('关键指标', 'Key metrics')) ?>"></section>
+
+        <nav class="ck-tabs" id="ckTabs" role="tablist">
+            <button type="button" class="ck-tab is-active" id="ckTabBoard" data-tab="board" role="tab" aria-selected="true" aria-controls="ckBoard"><?= $e(__('总览', 'Overview')) ?></button>
+            <button type="button" class="ck-tab" id="ckTabInbox" data-tab="inbox" role="tab" aria-selected="false" aria-controls="ckInbox">
+                <?= $e(__('待办审批', 'Approvals')) ?><span class="ck-tab-badge" id="ckInboxBadge" hidden>0</span>
+            </button>
+            <button type="button" class="ck-tab" id="ckTabFlows" data-tab="flows" role="tab" aria-selected="false" aria-controls="ckFlows"><?= $e(__('流程矩阵', 'Flow matrix')) ?></button>
+        </nav>
+
+        <div class="ck-views">
+            <section class="ck-view" data-view="board" id="ckBoard" role="tabpanel" aria-labelledby="ckTabBoard" weline-code="agent-cockpit-board">
+                <div class="ck-board-grid">
+                    <div class="ck-board-main" id="ckProjects"></div>
+                    <aside class="ck-board-rail">
+                        <div class="ck-rail-head">
+                            <span><?= $e(__('今日待办', 'Today')) ?></span>
+                            <span class="ck-muted" id="ckTodayCount"></span>
+                        </div>
+                        <div class="ck-today" id="ckToday"></div>
+                    </aside>
+                </div>
+            </section>
+
+            <section class="ck-view" data-view="inbox" id="ckInbox" role="tabpanel" aria-labelledby="ckTabInbox" weline-code="agent-cockpit-inbox" hidden>
+                <div class="ck-view-toolbar">
+                    <div class="ck-chips" id="ckInboxFilters">
+                        <button type="button" class="ck-chip is-active" data-filter="all"><?= $e(__('全部', 'All')) ?> <span data-count>0</span></button>
+                        <button type="button" class="ck-chip" data-filter="task"><?= $e(__('任务审批', 'Tasks')) ?> <span data-count>0</span></button>
+                        <button type="button" class="ck-chip" data-filter="deliverable"><?= $e(__('产物复核', 'Deliverables')) ?> <span data-count>0</span></button>
+                        <button type="button" class="ck-chip" data-filter="run"><?= $e(__('流程运行', 'Runs')) ?> <span data-count>0</span></button>
+                        <button type="button" class="ck-chip" data-filter="tool"><?= $e(__('工具授权', 'Tools')) ?> <span data-count>0</span></button>
+                    </div>
+                    <span class="ck-muted" id="ckInboxCount"></span>
+                </div>
+                <div class="ck-inbox-list" id="ckApprovals"></div>
+            </section>
+
+            <section class="ck-view" data-view="flows" id="ckFlows" role="tabpanel" aria-labelledby="ckTabFlows" weline-code="agent-cockpit-flows" hidden>
+                <div class="ck-view-toolbar">
+                    <div class="ck-chips" id="ckFlowFilters">
+                        <button type="button" class="ck-chip is-active" data-filter="all"><?= $e(__('全部', 'All')) ?></button>
+                        <button type="button" class="ck-chip" data-filter="active"><?= $e(__('启用', 'Active')) ?></button>
+                        <button type="button" class="ck-chip" data-filter="running"><?= $e(__('进行中', 'Running')) ?></button>
+                        <button type="button" class="ck-chip" data-filter="failed"><?= $e(__('近期失败', 'Failed')) ?></button>
+                        <button type="button" class="ck-chip" data-filter="paused"><?= $e(__('暂停/停用', 'Paused')) ?></button>
+                    </div>
+                    <input type="search" id="ckFlowSearch" class="ck-search" placeholder="<?= $e(__('筛选流程名 / 项目…', 'Filter flows…')) ?>">
+                </div>
+                <div id="ckFlowGroups"></div>
+            </section>
+        </div>
+
+        <div class="ck-state" id="ckLoading"><?= $e(__('正在加载驾驶舱数据…', 'Loading cockpit data…')) ?></div>
+        <div class="ck-state ck-state--error" id="ckFatal" hidden>
+            <div id="ckFatalMsg"></div>
+            <button type="button" class="ck-btn" id="ckRetry"><?= $e(__('重试', 'Retry')) ?></button>
+        </div>
+    </main>
+</div>
+</body>
+</html>

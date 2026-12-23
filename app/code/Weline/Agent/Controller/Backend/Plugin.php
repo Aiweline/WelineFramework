@@ -12,7 +12,7 @@ use Weline\Framework\App\Controller\BackendController;
 /**
  * Backend plugin management（扫描/启停/角色绑定查看）
  */
-#[Acl('Weline_Agent::plugin', '插件管理', '管理智能体插件', '')]
+#[Acl('Weline_Agent::plugin', '插件管理', '管理智能体插件', '', parent_source: 'Weline_Agent::agent')]
 class Plugin extends BackendController
 {
     use AgentHtmlSafeMutationTrait;

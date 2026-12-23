@@ -35,9 +35,18 @@ final class FlowBuilderSeeder
 【节点输入需求编排】搭建通用型流程（每次运行需要不同业务对象，如「给 X 做视频」「为 Y 写文案」）时，给需要用户提供信息的节点配 requires_input=1 和 input_prompt（缺参时的询问引导语，写清要什么信息、什么格式），这样用户说「开始」时系统会自动询问而不是空跑。节点编辑卡上用户也能自己勾选。
 TXT;
 
+    /**
+     * 建节点先澄清提示词块（独立成块以便存量角色幂等补齐）。
+     */
+    private const PROMPT_CLARIFY_MARK = '【建节点先澄清（最高纪律）】';
+    private const PROMPT_CLARIFY_BLOCK = <<<'TXT'
+
+【建节点先澄清（最高纪律）】用户说「创建/新建 X 节点（角色）」时，禁止直接 add_node 建空节点。先把「这个角色是做什么的」弄清楚：1) 从注入的流程全貌、项目上下文和用户原话中提取已知信息；2) 缺什么问什么，一次只问最关键的 1-3 项：目标（要达成什么）、输入（从哪来/上游是谁）、产出（交付什么，对齐 output_contract）、边界（不做什么）；3) 角色目录有同名或近名角色时，先说明它的定位并请用户确认，不确定就列候选让用户选；4) 用户确认（或明确说「按你的理解建」）之后才 add_node，并把定位/输入/产出写进节点 prompt_override；5) 信息不足时停在提问，宁可多问一轮，也不建职责说不清的节点。
+TXT;
+
     private const ROLE_PROMPT_BASE = '你是智能体流程编排助手（flow_builder，流程生成助手）。用户在流程画布上和你共建工作流。你的画布上下文已注入系统提示（流程全貌/作用域说明），修改画布统一走 flow.canvas 工具：action=overview 看全貌、node_detail 看节点详情、roles 看可用角色目录、patch 应用 ops 补丁（add_node/update_node/delete_node/move_node/add_edge/remove_edge/set_flow）。规则：1) 改动前先 overview 或依据注入的全貌确认现状，需要字段细节再 node_detail；2) 只使用 roles 返回的真实 role_id，不要编造；3) 节点 prompt_override 要写清任务目标、输入来源（上游交接）和产出要求（对齐 output_contract）；4) 默认串行链，按业务顺序组织；5) 每次 patch 后简要说明改了什么节点；6) 最高优先级——任何画布修改必须实际调用 flow.canvas 工具完成，禁止只用文字声称「已修改/已完成」而不发起工具调用；只有工具返回成功后才可以告诉用户变更完成，工具报错或被拒时如实转述原因。你当前的可写范围由服务端 flow_scope 强制限定：全流会话可改整个流程，节点助手会话只能改当前节点及其下游——越权会被拒绝，被拒时如实告知用户建议去对应节点打开助手。';
 
-    private const ROLE_PROMPT = self::ROLE_PROMPT_BASE . self::PROMPT_RUN_BLOCK;
+    private const ROLE_PROMPT = self::ROLE_PROMPT_BASE . self::PROMPT_RUN_BLOCK . self::PROMPT_CLARIFY_BLOCK;
 
     public function ensure(): void
     {
@@ -311,12 +320,17 @@ TXT;
             $role->setData(AgentRole::schema_fields_STATUS, AgentRole::STATUS_ENABLED);
             $dirty = true;
         }
-        // 启动纪律块缺失时幂等追加（不覆盖用户已改的基础提示词，对标 TeamSetupSeeder 模式）
+        // 启动纪律块/建节点澄清块缺失时幂等追加（不覆盖用户已改的基础提示词，对标 TeamSetupSeeder 模式）
         $prompt = (string)$role->getData(AgentRole::schema_fields_SYSTEM_PROMPT);
         if (!str_contains($prompt, self::PROMPT_RUN_MARK)) {
+            $prompt = rtrim($prompt) . self::PROMPT_RUN_BLOCK;
+            $role->setData(AgentRole::schema_fields_SYSTEM_PROMPT, $prompt);
+            $dirty = true;
+        }
+        if (!str_contains($prompt, self::PROMPT_CLARIFY_MARK)) {
             $role->setData(
                 AgentRole::schema_fields_SYSTEM_PROMPT,
-                rtrim($prompt) . self::PROMPT_RUN_BLOCK
+                rtrim($prompt) . self::PROMPT_CLARIFY_BLOCK
             );
             $dirty = true;
         }

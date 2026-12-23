@@ -611,11 +611,12 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
 button.product-native-detail__variant-option.is-out-of-stock .product-native-detail__variant-swatch-color {
     opacity: 0.45;
 }
+/* 选中态只描边不铺底：底色保持纸面，双线边框表达选中（无布局位移）。 */
 .product-native-detail__variant-option.is-selected {
-    border-color: var(--color-border-focus, var(--color-primary));
-    box-shadow: var(--focus-ring);
-    background: var(--color-primary-bg-subtle);
-    color: var(--color-primary-text-emphasis);
+    border-color: var(--color-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
 }
 .product-native-detail__variant-option--swatch {
     gap: var(--size-scrollbar);

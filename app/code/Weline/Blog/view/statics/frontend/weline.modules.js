@@ -16,7 +16,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     blogCategoryDrawer: {
         paths: [
-            "Weline_Blog::js/blog-category-drawer.js?v=20261121-blog-category-drawer-1"
+            "Weline_Blog::js/blog-category-drawer.js?v=20261223-blog-category-drawer-2"
         ],
         globalVar: null,
         load: "eager",

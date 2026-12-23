@@ -8,7 +8,7 @@ window.WelineModulesConfig.moduleAliases = window.WelineModulesConfig.moduleAlia
 Object.assign(window.WelineModulesConfig.modules, {
     consentBanner: {
         paths: [
-            "Weline_Consent::js/consent-banner.js?v=20261021-consent-banner-1"
+            "Weline_Consent::js/consent-banner.js?v=20261223-consent-banner-2"
         ],
         globalVar: "WelineConsentBanner",
         load: "eager",

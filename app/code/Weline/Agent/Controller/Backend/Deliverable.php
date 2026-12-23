@@ -13,7 +13,7 @@ use Weline\Framework\Manager\ObjectManager;
 /**
  * Backend 交付物台账：项目级产出管理表单（流程节点产出自动登记于此）
  */
-#[Acl('Weline_Agent::deliverable', '交付物台账', '管理项目交付物', '')]
+#[Acl('Weline_Agent::deliverable', '交付物台账', '管理项目交付物', '', parent_source: 'Weline_Agent::agent')]
 class Deliverable extends BackendController
 {
     use AgentHtmlSafeMutationTrait;

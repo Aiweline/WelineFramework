@@ -136,19 +136,32 @@ final class GeneralRoleSeeder
         // general 为唯一默认角色
         try {
             $others = clone $prototype;
-            $others->reset()->clearQuery()
+            $rows = $others->reset()->clearQuery()
                 ->where(AgentRole::schema_fields_IS_DEFAULT, 1)
                 ->where(AgentRole::schema_fields_CODE, self::ROLE_CODE, '!=')
+                ->limit(500)
                 ->select()->fetchArray();
-            foreach ($others as $row) {
-                $id = (int)($row[AgentRole::schema_fields_ROLE_ID] ?? $row['role_id'] ?? 0);
-                if ($id <= 0) {
-                    continue;
+            $ids = [];
+            foreach ($rows as $row) {
+                $id = (int)(\is_array($row)
+                    ? ($row[AgentRole::schema_fields_ROLE_ID] ?? 0)
+                    : $row->getData(AgentRole::schema_fields_ROLE_ID));
+                if ($id > 0) {
+                    $ids[] = $id;
                 }
-                $other = clone $prototype;
-                $other->load($id);
-                $other->setData(AgentRole::schema_fields_IS_DEFAULT, 0);
-                $other->save();
+            }
+            foreach ($ids as $id) {
+                // 每行独立新实例 + 独立 try：共享原型状态会让首行异常吞掉整批清理
+                try {
+                    $other = ObjectManager::make(AgentRole::class);
+                    $other->load($id);
+                    if ((int)$other->getData(AgentRole::schema_fields_IS_DEFAULT) !== 1) {
+                        continue;
+                    }
+                    $other->setData(AgentRole::schema_fields_IS_DEFAULT, 0);
+                    $other->save();
+                } catch (\Throwable) {
+                }
             }
         } catch (\Throwable) {
         }

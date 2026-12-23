@@ -13,7 +13,7 @@ use Weline\Agent\Model\AgentChatSession;
 /**
  * 聊天控制台控制器
  */
-#[Acl('Weline_Agent::console', '聊天控制台', '与 AI 智能体对话', '')]
+#[Acl('Weline_Agent::console', '聊天控制台', '与 AI 智能体对话', '', parent_source: 'Weline_Agent::agent')]
 class Chat extends BackendController
 {
     public function __construct(

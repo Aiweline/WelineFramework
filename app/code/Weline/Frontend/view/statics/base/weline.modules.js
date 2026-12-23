@@ -487,8 +487,8 @@
             description: "博客分类侧栏两级树展开"
         },
         blogCategoryDrawer: {
-            origin_paths: ["app/code/Weline/Blog/view/statics/js/blog-category-drawer.js?v=20261121-blog-category-drawer-1"],
-            paths: ["Weline_Blog::js/blog-category-drawer.js?v=20261121-blog-category-drawer-1"],
+            origin_paths: ["app/code/Weline/Blog/view/statics/js/blog-category-drawer.js?v=20261223-blog-category-drawer-2"],
+            paths: ["Weline_Blog::js/blog-category-drawer.js?v=20261223-blog-category-drawer-2"],
             globalVar: null,
             load: "eager",
             description: "博客分类移动端抽屉（侧栏开关/遮罩/焦点陷阱）"
@@ -526,8 +526,8 @@
             description: "B2B 购买方式切换兜底启动（主包缓存失效时仍生效）"
         },
         consentBanner: {
-            origin_paths: ["app/code/Weline/Consent/view/statics/js/consent-banner.js?v=20261021-consent-banner-1"],
-            paths: ["Weline_Consent::js/consent-banner.js?v=20261021-consent-banner-1"],
+            origin_paths: ["app/code/Weline/Consent/view/statics/js/consent-banner.js?v=20261223-consent-banner-2"],
+            paths: ["Weline_Consent::js/consent-banner.js?v=20261223-consent-banner-2"],
             globalVar: "WelineConsentBanner",
             load: "eager",
             description: "店面 Cookie 同意横幅"
@@ -552,15 +552,15 @@
             description: "商品卡对比/快速查看/对比栏"
         },
         agentChat: {
-            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-tree-select.js?v=20261219-tree-select-2", "app/code/Weline/Agent/view/statics/js/agent-deliverable.js?v=20261229-agent-dlv-3", "app/code/Weline/Agent/view/statics/js/agent-chat.js?v=20261204-agent-chat-111"],
-            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-tree-select.js?v=20261219-tree-select-2", "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3", "Weline_Agent::js/agent-chat.js?v=20261204-agent-chat-111"],
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-tree-select.js?v=20261219-tree-select-2", "app/code/Weline/Agent/view/statics/js/agent-deliverable.js?v=20261229-agent-dlv-3", "app/code/Weline/Agent/view/statics/js/agent-chat.js?v=20261224-agent-chat-113"],
+            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-tree-select.js?v=20261219-tree-select-2", "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3", "Weline_Agent::js/agent-chat.js?v=20261224-agent-chat-113"],
             globalVar: null,
             load: "eager",
             description: "通用智能体聊天页"
         },
         agentFlow: {
-            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-deliverable.js?v=20261229-agent-dlv-3", "app/code/Weline/Agent/view/statics/js/agent-flow.js?v=20261208-agent-flow-112"],
-            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3", "Weline_Agent::js/agent-flow.js?v=20261208-agent-flow-112"],
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-model-picker.js?v=20261219-model-picker-4", "app/code/Weline/Agent/view/statics/js/agent-deliverable.js?v=20261229-agent-dlv-3", "app/code/Weline/Agent/view/statics/js/agent-flow.js?v=20261223-agent-flow-114"],
+            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-model-picker.js?v=20261219-model-picker-4", "Weline_Agent::js/agent-deliverable.js?v=20261229-agent-dlv-3", "Weline_Agent::js/agent-flow.js?v=20261223-agent-flow-114"],
             globalVar: null,
             load: "eager",
             description: "可视化角色流程编辑/运行页"
@@ -571,6 +571,13 @@
             globalVar: null,
             load: "eager",
             description: "团队平台页（组织/项目/任务/监控/流程/产出）"
+        },
+        agentCockpit: {
+            origin_paths: ["app/code/Weline/Agent/view/statics/js/agent-toast.js?v=20261229-agent-toast-2", "app/code/Weline/Agent/view/statics/js/agent-cockpit.js?v=20261224-cockpit-3"],
+            paths: ["Weline_Agent::js/agent-toast.js?v=20261229-agent-toast-2", "Weline_Agent::js/agent-cockpit.js?v=20261224-cockpit-3"],
+            globalVar: null,
+            load: "eager",
+            description: "驾驶舱总览页（项目流程 · 待办审批 · 今日待办）"
         },
         affiliateAccount: {
             origin_paths: ["app/code/Weline/Affiliate/view/statics/js/affiliate-account.js"],

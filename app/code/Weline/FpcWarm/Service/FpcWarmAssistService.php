@@ -180,7 +180,8 @@ final class FpcWarmAssistService
         \curl_setopt_array($ch, [
             \CURLOPT_RETURNTRANSFER => true,
             \CURLOPT_HTTPHEADER => $headers,
-            \CURLOPT_TIMEOUT => 30,
+            // 线上站点在负载高时 register 可达十几秒（实测 2.4s~14.4s），30s 会偶发超时。
+            \CURLOPT_TIMEOUT => 60,
             \CURLOPT_CONNECTTIMEOUT => 10,
             \CURLOPT_SSL_VERIFYPEER => false,
             \CURLOPT_SSL_VERIFYHOST => 0,
@@ -218,6 +219,17 @@ final class FpcWarmAssistService
         $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
         $prevStatus = (string)$assist->getData(FpcWarmAssist::schema_fields_STATUS);
         $force = !empty($options['force']) || $assist->isForceActive();
+
+        // 数据源门禁：必须读本站本机主从从库（不再允许直连线上库）。
+        // 从库未建/断流/落后时拒绝预热，避免把陈旧或远端数据渲染后推上生产。
+        $replication = new FpcWarmReplicationService($this->bp, $this->envProfile);
+        $replica = $replication->assertWarmReplica(
+            (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE)
+        );
+        if (empty($replica['ok'])) {
+            return ['ok' => false, 'reason' => (string)$replica['reason']];
+        }
+
         $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_RUNNING)
             ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
             ->save();
@@ -270,6 +282,78 @@ final class FpcWarmAssistService
         $this->invalidateInventory($assistId);
 
         return $result;
+    }
+
+    /**
+     * 后台异步执行 warm / push / 失败重试：Web 请求只拉起 detached CLI 子进程。
+     *
+     * 整站预热是分钟级重活，同步跑在常驻 Worker 里既会撞 90s 网关读超时，
+     * 又会因堆峰值触发 WLS 内存准入 503。子进程走 CLI（无准入），
+     * 进度由任务表/状态文件回写，页面刷新即可看到。
+     *
+     * @param array<string,mixed> $options 与 warm() 同名选项
+     * @return array{ok:bool,reason?:string,log?:string,pid?:int}
+     */
+    public function spawnBackground(int $assistId, string $action, array $options = []): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $args = [$action, '--assist-id=' . $assistId];
+        if ($action === 'warm') {
+            $scope = (string)($options['scope'] ?? '');
+            if ($scope !== '') {
+                $args[] = '--scope=' . $scope;
+            }
+            $categories = (array)($options['categories'] ?? []);
+            if ($categories !== []) {
+                $args[] = '--categories=' . \implode(',', \array_map('strval', $categories));
+            }
+            if ((int)($options['limit'] ?? 0) > 0) {
+                $args[] = '--limit=' . (int)$options['limit'];
+            }
+            foreach (['fresh' => '--fresh', 'force' => '--force', 'dry_run' => '--dry-run'] as $key => $flag) {
+                if (!empty($options[$key])) {
+                    $args[] = $flag;
+                }
+            }
+        } elseif ((int)($options['force'] ?? 0) === 1 || $assist->isForceActive()) {
+            $args[] = '--force';
+        }
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $dir = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm';
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        $stamp = \date('YmdHis');
+        $log = $dir . \DIRECTORY_SEPARATOR . 'ui-' . \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site)
+            . '-' . $action . '-' . $stamp . '.log';
+        // WLS worker 会回收 shell `nohup ... &` 子进程（Queue 同款坑）：
+        // 必须走 Processer 的脱离式 argv 启动器，子进程才能活过请求生命周期。
+        $argv = [\PHP_BINARY, '-d', 'mysqlnd.net_read_timeout=120', '-d', 'mysqlnd.net_connect_timeout=10',
+            \rtrim($this->bp, '\\/') . '/bin/w', 'fpc:warm'];
+        foreach ($args as $arg) {
+            $argv[] = $arg;
+        }
+        $identity = 'fpc:warm ' . $action . ' --assist-id=' . $assistId
+            . ' --name=fpcwarm-' . $assistId . '-' . $action . '-' . $stamp;
+        try {
+            $pid = \Weline\Framework\System\Process\Processer::createDetachedPhpArgv(
+                $argv,
+                \rtrim($this->bp, '\\/'),
+                $identity,
+                true,
+                $log,
+                $log
+            );
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'reason' => 'spawn_exception:' . $e->getMessage()];
+        }
+
+        return $pid > 0
+            ? ['ok' => true, 'log' => $log, 'pid' => $pid]
+            : ['ok' => false, 'reason' => 'spawn_failed'];
     }
 
     /**

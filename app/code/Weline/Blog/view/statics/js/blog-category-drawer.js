@@ -9,7 +9,8 @@
     var overlay = document.querySelector('[data-blog-sidebar-overlay]');
     var close = document.querySelector('[data-blog-sidebar-close]');
     if (!toggle || !sidebar) return;
-    var mq = window.matchMedia('(max-width: 900px)');
+    // 与布局 CSS 的抽屉断点保持一致（≤1200px 收起侧栏）。
+    var mq = window.matchMedia('(max-width: 1200px)');
     var isOpen = false;
 
     function mobile() { return mq.matches; }

@@ -13,7 +13,7 @@ use Weline\Framework\App\Controller\BackendController;
  * SOP/轨迹/备注知识块此前纯机器写入零人工治理面——烂 SOP 永生、
  * 测试残留污染检索，只能靠 SQL 兜底。此页提供列表/筛选/归档/恢复。
  */
-#[Acl('Weline_Agent::knowledge', '知识库管理', '治理智能体项目知识块（SOP/轨迹/备注）', '')]
+#[Acl('Weline_Agent::knowledge', '知识库管理', '治理智能体项目知识块（SOP/轨迹/备注）', '', parent_source: 'Weline_Agent::agent')]
 class Knowledge extends BackendController
 {
     public function __construct(

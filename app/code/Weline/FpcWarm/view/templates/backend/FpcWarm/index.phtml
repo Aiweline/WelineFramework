@@ -15,15 +15,29 @@ $tone = static function (string $status): string {
         default => 'secondary',
     };
 };
+// 主从状态 → 徽章色（running 健康是成功色，与作业状态语义不同）。
+$replicaTone = static function (string $state): string {
+    return match (strtolower($state)) {
+        'running' => 'success',
+        'lagging', 'provisioning', 'bootstrapping' => 'warning',
+        'error', 'failed' => 'danger',
+        default => 'secondary',
+    };
+};
+$bytes = static function (int $n): string {
+    if ($n <= 0) {
+        return '0 B';
+    }
+    $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    $i = 0;
+    $v = (float)$n;
+    while ($v >= 1024 && $i < \count($units) - 1) {
+        $v /= 1024;
+        $i++;
+    }
+    return ($i === 0 ? (string)(int)$v : \number_format($v, 1)) . ' ' . $units[$i];
+};
 ?>
-<header class="w-backend-page__heading w-cluster" data-align="center" data-justify="between" style="--w-mb:var(--weline-space-4);">
-  <div>
-    <h1 class="w-text" data-size="xl" data-weight="strong" style="--w-mb:0;"><?= __('FPC 协助预热') ?></h1>
-    <p class="w-text" data-tone="muted" data-size="sm" style="--w-mb:0;">
-      <?= __('按线上域名渲染整站 FPC 叶面，推送到线上暂存世代后原子切换；协助期间线上预热池暂停。') ?>
-    </p>
-  </div>
-</header>
 
 <nav class="w-tabs__list" role="tablist" style="--w-mb:var(--weline-space-4);">
   <a class="w-tabs__tab<?= $activeTab === 'grant' ? ' active' : '' ?>" role="tab"
@@ -130,24 +144,58 @@ $tone = static function (string $status): string {
         <p class="w-text" data-tone="muted"><?= __('暂无登记') ?></p>
       <?php else: ?>
         <div class="w-table-wrap">
-          <table class="w-table">
+          <table class="w-table fw-table">
             <thead><tr>
-              <th><?= __('目标') ?></th><th><?= __('域名') ?></th><th><?= __('版本') ?></th>
-              <th><?= __('模式') ?></th><th><?= __('状态') ?></th><th><?= __('进度（渲染/推送/失败）') ?></th><th></th>
+              <th><?= __('目标') ?></th>
+              <th><?= __('模式') ?></th>
+              <th><?= __('状态与进度') ?></th>
+              <th class="fw-th-actions"><?= __('操作') ?></th>
             </tr></thead>
             <tbody>
-            <?php foreach ($assists as $a): $last = $a['jobs'][0] ?? null; ?>
+            <?php foreach ($assists as $a): $last = $a['jobs'][0] ?? null;
+              $total = $last ? \max(1, (int)$last['total']) : 0;
+              $rendered = $last ? (int)$last['rendered'] : 0;
+              $failed = $last ? (int)$last['failed'] : 0;
+              $pct = $total > 0 ? \min(100, (int)\round($rendered * 100 / $total)) : 0;
+              $pctTone = $failed > 0 ? 'danger' : ($pct >= 100 ? 'success' : 'warning');
+              $domains = (array)$a['target_domains'];
+              $origin = (string)$a['target_origin'];
+            ?>
               <tr>
-                <td>
-                  <code><?= $attr((string)$a['target_website']) ?></code><br>
-                  <small class="w-text" data-tone="muted"><?= $attr((string)$a['target_origin']) ?></small>
+                <td class="fw-target">
+                  <div class="fw-target__title">
+                    <code class="fw-target__name"><?= $attr((string)$a['target_website']) ?></code>
+                    <span class="fw-chip" title="<?= __('代码版本') ?>"><span class="fw-chip__k"><?= __('代码') ?></span><?= $attr(substr((string)$a['code_commit'], 0, 8)) ?></span>
+                    <span class="fw-chip" title="<?= __('主题构建') ?>"><span class="fw-chip__k"><?= __('主题') ?></span><?= $attr(substr((string)$a['theme_build_id'], 0, 12)) ?></span>
+                  </div>
+                  <?php if ($origin !== ''): ?>
+                    <a class="fw-target__origin" href="<?= $attr($origin) ?>" target="_blank" rel="noopener noreferrer"><?= $attr($origin) ?></a>
+                  <?php endif; ?>
+                  <div class="fw-target__domains">
+                    <?php foreach ($domains as $d): ?>
+                      <span class="fw-chip fw-chip--domain"><?= $attr((string)$d) ?></span>
+                    <?php endforeach; ?>
+                  </div>
+                  <?php
+                  $replState = (array)($a['replication_state'] ?? []);
+                  $replStatus = (string)($replState['status'] ?? '');
+                  $binlogPolicy = (array)($a['binlog_policy'] ?? []);
+                  ?>
+                  <?php if ((string)($a['ssh_target'] ?? '') !== ''): ?>
+                    <div class="fw-target__meta">
+                      <span class="fw-chip" data-tone="<?= $replicaTone($replStatus) ?>"
+                            title="<?= __('主从状态') ?>: <?= $attr($replStatus !== '' ? $replStatus : __('未建立')) ?><?= ($replState['last_probe'] ?? '') !== '' ? ' · ' . $attr((string)$replState['last_probe']) : '' ?>">
+                        <?= __('主从') ?> <?= $attr($replStatus !== '' ? $replStatus : __('未建立')) ?>
+                      </span>
+                      <?php if (!empty($binlogPolicy['enabled'])): ?>
+                        <span class="fw-chip" data-tone="info" title="<?= __('binlog 自动 GC') ?>">
+                          <?= __('binlog GC ≥ %{1}', [$bytes((int)($binlogPolicy['threshold_bytes'] ?? 0))]) ?>
+                        </span>
+                      <?php endif; ?>
+                    </div>
+                  <?php endif; ?>
                 </td>
-                <td><?= $attr(implode(', ', (array)$a['target_domains'])) ?></td>
-                <td>
-                  <code class="w-text" data-size="sm"><?= $attr(substr((string)$a['code_commit'], 0, 8)) ?></code><br>
-                  <small class="w-text" data-tone="muted"><?= $attr(substr((string)$a['theme_build_id'], 0, 12)) ?></small>
-                </td>
-                <td>
+                <td class="fw-mode">
                   <form method="post" action="<?= $attr($baseUrl) ?>/switchmode" class="w-cluster" data-gap="xs" style="inline-size:10.5rem;">
                     <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
                     <select class="w-select" data-size="sm" name="mode" onchange="this.form.submit()">
@@ -160,46 +208,70 @@ $tone = static function (string $status): string {
                     <small class="w-text" data-tone="muted">ssh: <code><?= $attr((string)$a['ssh_target']) ?></code></small>
                   <?php endif; ?>
                 </td>
-                <td><span class="w-badge" data-tone="<?= $tone((string)$a['status']) ?>"><?= $attr((string)$a['status']) ?></span></td>
-                <td>
+                <td class="fw-progress">
+                  <div class="fw-progress__head">
+                    <span class="w-badge" data-tone="<?= $tone((string)$a['status']) ?>"><?= $attr((string)$a['status']) ?></span>
+                    <?php if (!empty($a['force_active'])): ?>
+                      <span class="w-badge" data-tone="warning" title="<?= $attr((string)($a['force_until'] ?? '') . ' UTC') ?>"><?= __('强制预热中') ?></span>
+                    <?php endif; ?>
+                    <?php if ($last): ?>
+                      <span class="fw-muted" title="<?= $attr((string)$last['deploy_id']) ?>">
+                        <?= $attr((string)$last['status']) ?> · <code class="fw-mono"><?= $attr((string)$last['deploy_id']) ?></code>
+                      </span>
+                    <?php endif; ?>
+                  </div>
                   <?php if ($last): ?>
-                    <strong><?= (int)$last['rendered'] ?></strong>/<?= (int)$last['total'] ?>
-                    · <?= __('推') ?> <?= (int)$last['pushed'] ?>
-                    · <span class="w-text" data-tone="danger" data-size="sm"><?= __('败') ?> <?= (int)$last['failed'] ?></span>
-                    · <span class="w-text" data-size="sm"><?= __('待传') ?> <?= (int)($a['outbox_pending'] ?? 0) ?></span>
-                    <br><small class="w-text" data-tone="muted"><?= $attr((string)$last['status']) ?> · <?= $attr((string)$last['deploy_id']) ?></small>
+                    <div class="fw-progress__bar" role="progressbar" aria-valuemin="0" aria-valuemax="<?= $total ?>" aria-valuenow="<?= $rendered ?>" aria-label="<?= __('预热进度') ?>">
+                      <span class="fw-progress__fill" data-tone="<?= $pctTone ?>" style="inline-size:<?= $pct ?>%"></span>
+                    </div>
+                    <div class="fw-progress__meta">
+                      <span><?= __('渲染') ?> <b><?= $rendered ?></b>/<?= $total ?>（<?= $pct ?>%）</span>
+                      <span><?= __('推送') ?> <b><?= (int)$last['pushed'] ?></b></span>
+                      <span data-tone="danger"><?= __('失败') ?> <b><?= $failed ?></b></span>
+                      <span><?= __('待传') ?> <b><?= (int)($a['outbox_pending'] ?? 0) ?></b></span>
+                    </div>
                   <?php else: ?>
-                    <span class="w-text" data-tone="muted">-</span>
+                    <div class="fw-progress__meta"><span class="fw-muted"><?= __('暂无任务') ?></span></div>
                   <?php endif; ?>
                 </td>
-                <td>
-                  <div class="w-cluster" data-gap="sm" data-justify="end">
-                    <button type="button" class="w-button" data-size="sm" data-variant="outline"
-                            data-fw-inventory="<?= (int)$a['assist_id'] ?>"><?= __('盘点') ?></button>
-                    <button type="button" class="w-button" data-size="sm" data-tone="primary"
-                            data-fw-warm="<?= (int)$a['assist_id'] ?>"><?= __('预热') ?></button>
-                    <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
-                            data-fw-retry="<?= (int)$a['assist_id'] ?>" <?= ((int)($a['failed_pending'] ?? 0)) <= 0 ? 'disabled' : '' ?>>
-                      <?= __('失败重试') ?><?= ((int)($a['failed_pending'] ?? 0)) > 0 ? '（' . (int)$a['failed_pending'] . '）' : '' ?>
-                    </button>
-                    <button type="button" class="w-button" data-size="sm" data-variant="outline"
-                            data-fw-push="<?= (int)$a['assist_id'] ?>"><?= __('传输') ?></button>
-                    <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
-                            data-fw-purge="<?= (int)$a['assist_id'] ?>"><?= __('清理') ?></button>
-                    <form method="post" action="<?= $attr($baseUrl) ?>/forcewindow" class="w-cluster" data-gap="xs" data-align="center">
-                      <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
-                      <?php if (!empty($a['force_active'])): ?>
-                        <span class="w-badge" data-tone="warning"><?= __('强制预热中') ?></span>
-                        <small class="w-text" data-tone="muted"><?= $attr((string)($a['force_until'] ?? '')) ?> UTC</small>
-                        <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="0"><?= __('关闭') ?></button>
-                      <?php else: ?>
-                        <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="30"><?= __('临时强制预热 30 分钟') ?></button>
-                      <?php endif; ?>
-                    </form>
-                    <form method="post" action="<?= $attr($baseUrl) ?>/stop">
-                      <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
-                      <button class="w-button" data-size="sm" data-tone="warning" data-variant="outline"><?= __('中断') ?></button>
-                    </form>
+                <td class="fw-actions-cell">
+                  <div class="fw-actions">
+                    <div class="fw-actions__row">
+                      <button type="button" class="w-button" data-size="sm" data-tone="primary"
+                              data-fw-warm="<?= (int)$a['assist_id'] ?>"><?= __('预热') ?></button>
+                      <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                              data-fw-push="<?= (int)$a['assist_id'] ?>"><?= __('传输') ?></button>
+                    </div>
+                    <div class="fw-actions__row">
+                      <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                              data-fw-inventory="<?= (int)$a['assist_id'] ?>"><?= __('盘点') ?></button>
+                      <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
+                              data-fw-retry="<?= (int)$a['assist_id'] ?>" <?= ((int)($a['failed_pending'] ?? 0)) <= 0 ? 'disabled' : '' ?>>
+                        <?= __('失败重试') ?><?= ((int)($a['failed_pending'] ?? 0)) > 0 ? '（' . (int)$a['failed_pending'] . '）' : '' ?>
+                      </button>
+                      <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
+                              data-fw-purge="<?= (int)$a['assist_id'] ?>"><?= __('清理') ?></button>
+                      <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                              data-fw-replica="<?= (int)$a['assist_id'] ?>"><?= __('主从') ?></button>
+                    </div>
+                    <div class="fw-actions__row fw-actions__row--muted">
+                      <form method="post" action="<?= $attr($baseUrl) ?>/stop">
+                        <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
+                        <button class="w-button" data-size="sm" data-tone="warning" data-variant="outline"><?= __('中断') ?></button>
+                      </form>
+                      <details class="fw-actions__more">
+                        <summary><?= __('强制预热') ?></summary>
+                        <form method="post" action="<?= $attr($baseUrl) ?>/forcewindow" class="w-cluster" data-gap="xs" data-align="center">
+                          <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
+                          <?php if (!empty($a['force_active'])): ?>
+                            <small class="w-text" data-tone="muted"><?= $attr((string)($a['force_until'] ?? '')) ?> UTC</small>
+                            <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="0"><?= __('关闭') ?></button>
+                          <?php else: ?>
+                            <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="30"><?= __('开启 30 分钟') ?></button>
+                          <?php endif; ?>
+                        </form>
+                      </details>
+                    </div>
                   </div>
                 </td>
               </tr>
@@ -350,6 +422,36 @@ $tone = static function (string $status): string {
       </div>
     </form>
   </dialog>
+
+  <dialog class="fw-dialog fw-dialog--wide" id="fw-replica-dialog">
+    <div class="w-stack" data-gap="md">
+      <div class="w-cluster" data-align="center" data-justify="between">
+        <h3 class="w-card__title"><?= __('数据库主从与 binlog') ?></h3>
+        <button type="button" class="w-button" data-size="sm" data-variant="outline" data-fw-replica-refresh><?= __('刷新') ?></button>
+      </div>
+      <p class="w-alert" data-tone="info" data-fw-replica-summary><?= __('正在读取…') ?></p>
+      <dl class="fw-kv">
+        <div><dt><?= __('主从状态') ?></dt><dd data-fw-replica-state>-</dd></div>
+        <div><dt><?= __('延迟') ?></dt><dd data-fw-replica-lag>-</dd></div>
+        <div><dt><?= __('从库已执行位点') ?></dt><dd data-fw-replica-pos>-</dd></div>
+        <div><dt><?= __('binlog 总占用') ?></dt><dd data-fw-binlog-total>-</dd></div>
+        <div><dt><?= __('binlog 文件') ?></dt><dd data-fw-binlog-files>-</dd></div>
+        <div><dt><?= __('可安全 GC') ?></dt><dd data-fw-binlog-safe>-</dd></div>
+      </dl>
+      <div class="fw-policy w-cluster" data-gap="md" data-align="center">
+        <label class="w-check"><input type="checkbox" data-fw-policy-enabled> <?= __('开启自动 GC') ?></label>
+        <label class="w-check"><?= __('阈值') ?>
+          <input class="w-input" data-size="sm" type="number" min="64" step="64" data-fw-policy-threshold style="inline-size:7rem;"> MB
+        </label>
+        <button type="button" class="w-button" data-size="sm" data-variant="outline" data-fw-policy-save><?= __('保存策略') ?></button>
+      </div>
+      <p class="fw-muted" data-fw-replica-msg></p>
+      <div class="w-cluster" data-justify="end" data-gap="sm">
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('关闭') ?></button>
+        <button type="button" class="w-button" data-tone="danger" data-fw-binlog-gc disabled><?= __('GC binlog') ?></button>
+      </div>
+    </div>
+  </dialog>
 <?php endif; ?>
 
 <style>
@@ -358,6 +460,64 @@ $tone = static function (string $status): string {
   .fw-dialog--wide { max-width: 860px; }
   .fw-cat-check { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .55rem; border: 1px solid var(--weline-theme-border-strong, #d6d6d6); border-radius: 999px; font-size: 12px; }
   .fw-muted { color: var(--weline-theme-text-muted, #6b7280); font-size: 12px; }
+  .fw-mono { font-family: var(--weline-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 11px; }
+
+  /* 协助列表：合并列后的信息卡式单元格 */
+  .fw-table td { vertical-align: top; }
+  .fw-table .fw-th-actions { text-align: end; }
+  .fw-target { min-inline-size: 17rem; }
+  .fw-target__title { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .4rem; }
+  .fw-target__name { font-weight: 700; }
+  .fw-target__origin { display: inline-block; margin-block-start: .2rem; font-size: 12px; color: var(--weline-theme-text-muted, #6b7280); text-decoration: none; overflow-wrap: anywhere; }
+  .fw-target__origin:hover { color: var(--weline-theme-primary, #2563eb); text-decoration: underline; }
+  .fw-target__domains { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-start: .35rem; }
+  .fw-chip {
+    display: inline-flex; align-items: center; gap: .25rem;
+    padding: .08rem .5rem; border: 1px solid var(--weline-theme-border, #d6d6d6);
+    border-radius: 999px; background: var(--weline-theme-surface, transparent);
+    color: var(--weline-theme-text-muted, #6b7280); font-size: 11px; line-height: 1.6; white-space: nowrap;
+  }
+  .fw-chip__k { font-size: 10px; opacity: .7; }
+  .fw-chip--domain { color: var(--weline-theme-text, inherit); font-family: var(--weline-font-mono, ui-monospace, Menlo, monospace); }
+  .fw-mode { min-inline-size: 11rem; }
+  .fw-progress { min-inline-size: 16rem; }
+  .fw-progress__head { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+  .fw-progress__bar {
+    block-size: .4rem; margin-block: .45rem .35rem; border-radius: 999px; overflow: hidden;
+    background: color-mix(in srgb, var(--weline-theme-border, #d6d6d6) 55%, transparent);
+  }
+  .fw-progress__fill { display: block; block-size: 100%; border-radius: inherit; background: var(--weline-theme-warning, #d97706); transition: inline-size .2s ease; }
+  .fw-progress__fill[data-tone="danger"] { background: var(--weline-theme-danger, #dc2626); }
+  .fw-progress__fill[data-tone="success"] { background: var(--weline-theme-success, #16a34a); }
+  .fw-progress__meta { display: flex; flex-wrap: wrap; gap: .15rem .8rem; color: var(--weline-theme-text-muted, #6b7280); font-size: 12px; }
+  .fw-progress__meta b { color: var(--weline-theme-text, inherit); font-weight: 600; }
+  .fw-progress__meta [data-tone="danger"] { color: var(--weline-theme-danger, #dc2626); }
+  .fw-progress__meta [data-tone="danger"] b { color: inherit; }
+  .fw-actions-cell { min-inline-size: 12rem; }
+  .fw-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .35rem; }
+  .fw-actions__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; }
+  .fw-actions__row--muted { align-items: flex-start; }
+  .fw-actions__more { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; }
+  .fw-actions__more > summary { cursor: pointer; list-style: none; font-size: 12px; color: var(--weline-theme-text-muted, #6b7280); user-select: none; }
+  .fw-actions__more > summary::-webkit-details-marker { display: none; }
+  .fw-actions__more > summary::after { content: ' ▾'; }
+  .fw-actions__more[open] > summary::after { content: ' ▴'; }
+  .fw-actions__more > form { display: flex; justify-content: flex-end; }
+  .fw-target__meta { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-start: .35rem; }
+  .fw-chip[data-tone="success"] { color: var(--weline-theme-success, #16a34a); border-color: color-mix(in srgb, currentColor 35%, transparent); }
+  .fw-chip[data-tone="warning"] { color: var(--weline-theme-warning, #d97706); border-color: color-mix(in srgb, currentColor 35%, transparent); }
+  .fw-chip[data-tone="danger"] { color: var(--weline-theme-danger, #dc2626); border-color: color-mix(in srgb, currentColor 35%, transparent); }
+  .fw-chip[data-tone="info"] { color: var(--weline-theme-info, #2563eb); border-color: color-mix(in srgb, currentColor 35%, transparent); }
+  .fw-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem .9rem; margin: 0; }
+  .fw-kv > div { min-inline-size: 0; padding: .5rem .65rem; border: 1px solid var(--weline-theme-border, #d6d6d6); border-radius: var(--weline-radius-md, 8px); background: var(--weline-theme-surface, #fff); }
+  .fw-kv dt { margin: 0; color: var(--weline-theme-text-muted, #6b7280); font-size: 11px; }
+  .fw-kv dd { margin: .15rem 0 0; font-size: 13px; overflow-wrap: anywhere; }
+  .fw-policy { flex-wrap: wrap; }
+  @media (max-width: 60rem) {
+    .fw-target, .fw-progress { min-inline-size: 0; }
+    .fw-actions { align-items: flex-start; }
+    .fw-actions__row { justify-content: flex-start; }
+  }
 </style>
 
 <script>
@@ -371,6 +531,15 @@ $tone = static function (string $status): string {
   });
   document.querySelectorAll('.fw-dialog').forEach((d) => {
     d.querySelectorAll('[data-fw-close]').forEach((b) => b.addEventListener('click', () => d.close()));
+  });
+
+  // 提交即忙碌态：长请求期间按钮可见地禁用，避免「点了没反应」的错觉与重复提交。
+  document.querySelectorAll('.fw-dialog form').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      if (e.defaultPrevented) { return; }
+      const btn = [...form.querySelectorAll('button')].find((b) => (b.getAttribute('type') || 'submit') === 'submit');
+      if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
+    });
   });
 
   // Tab1：站点切换时只显示该站域名
@@ -581,6 +750,115 @@ $tone = static function (string $status): string {
         if (action === 'failed') { showRetry(invAssistId); return; }
         showWarm(invAssistId, action);
       });
+    });
+  }
+
+  // ---- 主从 / binlog 面板 ----
+  const replicaDialog = document.getElementById('fw-replica-dialog');
+  const fmtBytes = (n) => {
+    n = Number(n) || 0;
+    if (n <= 0) { return '0 B'; }
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0; let v = n;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (i === 0 ? String(v) : v.toFixed(1)) + ' ' + units[i];
+  };
+  let replicaAssistId = 0;
+  const renderReplica = (data) => {
+    if (!replicaDialog) { return; }
+    const q = (sel) => replicaDialog.querySelector(sel);
+    if (!data || !data.ok) {
+      q('[data-fw-replica-summary]').textContent = '读取失败：' + ((data && data.reason) || 'unknown');
+      return;
+    }
+    const probe = data.probe || {};
+    const binlog = data.binlog || {};
+    const policy = data.policy || {};
+    q('[data-fw-replica-summary]').textContent = data.site + ' · '
+      + (data.managed ? '已纳管主从' : '未纳管主从（缺 ssh 目标或本机库不是回环 mysql）');
+    q('[data-fw-replica-state]').textContent = (probe.state || '-')
+      + (probe.reason && probe.reason !== 'ok' ? '（' + probe.reason + '）' : '');
+    q('[data-fw-replica-lag]').textContent = probe.lag >= 0 ? probe.lag + ' s' : '-';
+    q('[data-fw-replica-pos]').textContent = binlog.safe_file
+      ? binlog.safe_file + ':' + binlog.safe_pos
+      : '未知（从库未运行或未配置）';
+    q('[data-fw-binlog-total]').textContent = binlog.ok
+      ? fmtBytes(binlog.total_bytes) + '（' + binlog.file_count + ' 个文件）'
+      : '读取失败：' + (binlog.reason || '');
+    q('[data-fw-binlog-files]').textContent = binlog.ok ? (binlog.oldest + ' → ' + binlog.newest) : '-';
+    q('[data-fw-binlog-safe]').textContent = binlog.ok
+      ? (binlog.safe_file
+        ? fmtBytes(binlog.purgeable_bytes) + '（保留 ' + binlog.safe_file + ' 及之后）'
+        : '从库位点未知，禁止 GC')
+      : '-';
+    const enabled = q('[data-fw-policy-enabled]');
+    const threshold = q('[data-fw-policy-threshold]');
+    if (enabled) { enabled.checked = !!policy.enabled; }
+    if (threshold) { threshold.value = String(Math.round((Number(policy.threshold_bytes) || 0) / 1048576)); }
+    const gc = q('[data-fw-binlog-gc]');
+    if (gc) { gc.disabled = !binlog.ok || !(binlog.purgeable_bytes > 0); }
+    q('[data-fw-replica-msg]').textContent = policy.last_gc_at
+      ? '上次 GC：' + policy.last_gc_at + '，清理 ' + fmtBytes(policy.last_gc_bytes) + '（' + (policy.last_result || 'ok') + '）'
+      : '';
+  };
+  let replicaLoading = false;
+  const loadReplica = async (assistId) => {
+    // 面板要 ssh 取 binlog，慢时禁止并发点击（服务端也有同 URL 在途上限）。
+    if (!replicaDialog || replicaLoading) { return; }
+    replicaLoading = true;
+    const refreshBtn = replicaDialog.querySelector('[data-fw-replica-refresh]');
+    if (refreshBtn) { refreshBtn.disabled = true; }
+    replicaAssistId = assistId;
+    replicaDialog.querySelector('[data-fw-replica-summary]').textContent = '正在读取主从与 binlog…';
+    try {
+      const res = await fetch(BASE + '/replication?assist_id=' + encodeURIComponent(assistId), {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const data = await res.json().catch(() => ({ ok: false }));
+      renderReplica(data);
+    } catch (e) {
+      replicaDialog.querySelector('[data-fw-replica-summary]').textContent = '读取失败：' + e;
+    } finally {
+      replicaLoading = false;
+      if (refreshBtn) { refreshBtn.disabled = false; }
+    }
+  };
+  document.querySelectorAll('[data-fw-replica]').forEach((b) => {
+    b.addEventListener('click', () => {
+      openDialog('fw-replica-dialog');
+      loadReplica(Number(b.getAttribute('data-fw-replica')));
+    });
+  });
+  if (replicaDialog) {
+    replicaDialog.querySelector('[data-fw-replica-refresh]').addEventListener('click', () => loadReplica(replicaAssistId));
+    replicaDialog.querySelector('[data-fw-policy-save]').addEventListener('click', async () => {
+      const fd = new FormData();
+      fd.set('assist_id', String(replicaAssistId));
+      fd.set('enabled', replicaDialog.querySelector('[data-fw-policy-enabled]').checked ? '1' : '');
+      fd.set('threshold_mb', String(replicaDialog.querySelector('[data-fw-policy-threshold]').value || 0));
+      const res = await fetch(BASE + '/replicapolicy', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (!data.ok) {
+        replicaDialog.querySelector('[data-fw-replica-msg]').textContent = '保存失败：' + (data.reason || '');
+        return;
+      }
+      // 策略只影响下一次巡检，不必重新 ssh 拉 binlog 面板。
+      const policy = data.policy || {};
+      replicaDialog.querySelector('[data-fw-policy-enabled]').checked = !!policy.enabled;
+      replicaDialog.querySelector('[data-fw-policy-threshold]').value =
+        String(Math.round((Number(policy.threshold_bytes) || 0) / 1048576));
+      replicaDialog.querySelector('[data-fw-replica-msg]').textContent = '策略已保存。';
+    });
+    replicaDialog.querySelector('[data-fw-binlog-gc]').addEventListener('click', async () => {
+      if (!window.confirm('将清理主库上「从库已执行完」的 binlog 文件，是否继续？')) { return; }
+      const fd = new FormData();
+      fd.set('assist_id', String(replicaAssistId));
+      const res = await fetch(BASE + '/replicagc', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      await loadReplica(replicaAssistId);
+      replicaDialog.querySelector('[data-fw-replica-msg]').textContent = data.ok
+        ? ('GC 完成：清理 ' + fmtBytes(data.purged_bytes) + '，剩余 ' + fmtBytes(data.after_bytes))
+        : ('GC 失败：' + (data.reason || ''));
     });
   }
 })();

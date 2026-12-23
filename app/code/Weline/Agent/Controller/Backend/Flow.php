@@ -12,7 +12,7 @@ use Weline\Framework\Manager\ObjectManager;
 /**
  * Backend flow management（列表/删除；编排编辑在前台 /agent/frontend/flow）
  */
-#[Acl('Weline_Agent::flow', '流程编排', '管理可视化角色流程', '')]
+#[Acl('Weline_Agent::flow', '流程编排', '管理可视化角色流程', '', parent_source: 'Weline_Agent::agent')]
 class Flow extends BackendController
 {
     use AgentHtmlSafeMutationTrait;

@@ -11,7 +11,7 @@ use Weline\Framework\Manager\ObjectManager;
 /**
  * 智能体运行监控页：总览 / 项目 / 角色 / 模型 / 时间序列 / 调用轨迹
  */
-#[Acl('Weline_Agent::monitor', '运行监控', '查看智能体消耗与调用监控', '')]
+#[Acl('Weline_Agent::monitor', '运行监控', '查看智能体消耗与调用监控', '', parent_source: 'Weline_Agent::agent')]
 class Monitor extends BackendController
 {
     #[Acl('Weline_Agent::monitor_index', '监控首页', '', '查看运行监控')]

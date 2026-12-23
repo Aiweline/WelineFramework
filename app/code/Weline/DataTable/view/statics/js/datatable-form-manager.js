@@ -395,9 +395,11 @@ function registerDataTableForm(UI) {
                 if (invalid instanceof HTMLElement) invalid.setAttribute('aria-invalid', 'true');
                 return;
             }
+            // 先取值再置忙：setBusy(true) 会禁用全部控件，collect() 跳过 disabled 控件，
+            // 之后再 writePayload() 只能得到空 data（表格表单提交丢失全部字段）。
+            const payload = writePayload();
             setBusy(true);
             try {
-                const payload = writePayload();
                 if (config.requiresWritePlan === true) {
                     const response = await request(config, 'previewWrite', payload);
                     const plan = responsePayload(response);

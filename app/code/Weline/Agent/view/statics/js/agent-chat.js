@@ -517,6 +517,10 @@
             }
         } catch (e) {}
         if (this.$project) {
+            // 没有组织项目时也要有默认项：「个人会话（无项目）」兜底，select 永不空。
+            if (!this.projects.length) {
+                this.projects = [{ id: 0, name: '个人会话（无项目）', workdir: '', sandbox: 1 }];
+            }
             this.fillSelect(this.$project, this.projects, 'name', 'id', 'projectId');
             this.projectId = parseInt(this.projectId, 10) || 0;
             this.decorateProjectOptions();
@@ -541,6 +545,7 @@
         this.$role.addEventListener('change', this.onRoleChange.bind(this));
         this.$model.addEventListener('change', this.onModelChange.bind(this));
         this.initModelPicker();
+        this.applyNewChatDefaults();
         this.initExecMode();
         this.initTreePickers();
         if (this.$modelRefresh) this.$modelRefresh.addEventListener('click', this.scanProviders.bind(this));
@@ -601,15 +606,12 @@
         this.$projectBtn = this.root.querySelector('#agentProjectBtn');
         this.$projectModal = this.root.querySelector('#agentProjectModal');
         this.$projectBody = this.root.querySelector('#agentProjectBody');
-        this.$projectNewName = this.root.querySelector('#agentProjectNewName');
-        this.$projectNewBtn = this.root.querySelector('#agentProjectNewBtn');
         this.$projectClose = this.root.querySelector('#agentProjectClose');
         this.$projectMask = this.root.querySelector('#agentProjectMask');
         this.projectApiBase = '/agent/api/v1/project';
         if (this.$projectBtn) this.$projectBtn.addEventListener('click', this.openProjectModal.bind(this));
         if (this.$projectClose) this.$projectClose.addEventListener('click', this.closeProjectModal.bind(this));
         if (this.$projectMask) this.$projectMask.addEventListener('click', this.closeProjectModal.bind(this));
-        if (this.$projectNewBtn) this.$projectNewBtn.addEventListener('click', this.createProjectFromModal.bind(this));
         // 切换模型·上下文超限弹窗（OPS #ctx-modal 对齐）
         this.$ctxModal = this.root.querySelector('#agentCtxModal');
         this.$ctxInfo = this.root.querySelector('#agentCtxInfo');
@@ -638,6 +640,11 @@
         if (this.$cmClose) this.$cmClose.addEventListener('click', this.closeCustomModelModal.bind(this));
         if (this.$cmCancel) this.$cmCancel.addEventListener('click', this.closeCustomModelModal.bind(this));
         if (this.$cmForm) this.$cmForm.addEventListener('submit', function (e) { e.preventDefault(); this.saveCustomModel(); }.bind(this));
+        var cmTabs = this.root.querySelector('#agentCustomModelTabs');
+        if (cmTabs) cmTabs.addEventListener('click', function (e) {
+            var tab = e.target.closest ? e.target.closest('.ac-cm-tab') : null;
+            if (tab && tab.dataset.cmtab) this.switchCustomModelTab(tab.dataset.cmtab);
+        }.bind(this));
         // 会话来源条：返回上游流程页并定位节点
         const originLink = this.root.querySelector('#agentSessionOriginLink');
         if (originLink) originLink.addEventListener('click', function () {
@@ -674,13 +681,26 @@
         this.$tasksList = this.root.querySelector('#agentTasksList');
         this.$tasksCount = this.root.querySelector('#agentTasksCount');
         this.$tasksRefresh = this.root.querySelector('#agentTasksRefresh');
+        this.$tasksScope = this.root.querySelector('#agentTasksScope');
         this.taskApiBase = '/agent/api/v1/task';
         this._tasksTimer = null;
+        // 任务面板作用域：session=本会话（默认，发起或执行）, project=本项目全部
+        this.tasksScope = 'session';
         if (this.$tasksBtn) {
             this.$tasksBtn.addEventListener('click', this.toggleTasksPanel.bind(this));
         }
         if (this.$tasksRefresh) {
             this.$tasksRefresh.addEventListener('click', this.loadTasks.bind(this));
+        }
+        if (this.$tasksScope) {
+            this.$tasksScope.addEventListener('click', function () {
+                selfTasks.tasksScope = selfTasks.tasksScope === 'session' ? 'project' : 'session';
+                selfTasks.renderTasksScope();
+                selfTasks.loadTasksBadge();
+                if (selfTasks.$tasksPanel && !selfTasks.$tasksPanel.hidden) {
+                    selfTasks.loadTasks();
+                }
+            });
         }
         if (this.$tasksList) {
             this.$tasksList.addEventListener('click', this.onTaskAction.bind(this));
@@ -813,12 +833,15 @@
                 }
             }
         } catch (e) {}
+        this.renderTasksScope();
         this.loadTasksBadge();
         this.loadDlvBadge();
         this.loadWorkModes();
         this.syncSandboxChip();
         this.syncGoalChip();
         this.tryResumeActiveTask();
+        // 初始化期间的 onRoleChange 不应触发「跟随会话」；之后的选择变化才生效
+        this._selectionReady = true;
     };
 
     AgentChatApp.prototype.fillSelect = function (sel, items, labelKey, ...valueKeys) {
@@ -859,6 +882,9 @@
                 self.modelCode = self.$model.value;
             }
             if (self.modelPicker) self.modelPicker.refresh(self.models);
+            // 全量模型到位后再落一次新会话默认值（首屏 100 条可能不含 auto/free）；
+            // 已打开会话或用户手动选过模型时不动。
+            if (!self.sessionId && !self._modelUserPicked) self.applyNewChatDefaults();
         });
     };
 
@@ -870,8 +896,15 @@
         if (err) { err.textContent = ''; err.hidden = true; }
         var form = this.root.querySelector('#agentCustomModelForm');
         if (form) form.reset();
+        this._cmEditingCode = '';
+        var key = this.root.querySelector('#agentCustomModelKey');
+        if (key) key.placeholder = 'sk-…';
+        var title = this.root.querySelector('#agentCustomModelFormTitle');
+        if (title) title.textContent = '添加模型';
+        var save = this.root.querySelector('#agentCustomModelSave');
+        if (save) save.textContent = '保存并选择';
         modal.hidden = false;
-        this.loadCustomModels();
+        this.switchCustomModelTab('list');
         var name = this.root.querySelector('#agentCustomModelName');
         if (name) name.focus();
         if (!this._cmEscBound) {
@@ -887,32 +920,122 @@
         }
     };
 
-    /* 读取已配置的自定义模型（与 Ai 后台同源数据，只读展示） */
+    /* Tab 切换：list=管理已配置模型；new=新增/编辑表单 */
+    AgentChatApp.prototype.switchCustomModelTab = function (name) {
+        var root = this.root;
+        Array.prototype.forEach.call(root.querySelectorAll('#agentCustomModelTabs .ac-cm-tab'), function (t) {
+            t.classList.toggle('active', t.dataset.cmtab === name);
+        });
+        Array.prototype.forEach.call(root.querySelectorAll('#agentCustomModelModal .ac-cm-pane'), function (p) {
+            p.hidden = p.dataset.cmpane !== name;
+        });
+        if (name === 'list') this.loadCustomModels();
+    };
+
+    /* 管理已配置的自定义模型：列表 + 编辑 + 二次确认删除（记录在用户自定义配置里） */
     AgentChatApp.prototype.loadCustomModels = function () {
-        var wrap = this.root.querySelector('#agentCustomModelExisting');
+        var self = this;
         var list = this.root.querySelector('#agentCustomModelList');
-        if (!wrap || !list) return;
-        apiGet(this.apiBase + '/custom-models')
-            .then(function (res) {
-                var models = (res && res.data && res.data.models) || [];
-                if (!models.length) { wrap.hidden = true; list.innerHTML = ''; return; }
-                list.innerHTML = '';
-                models.forEach(function (m) {
-                    var row = document.createElement('div');
-                    row.className = 'ac-cm-item';
-                    var n = document.createElement('span');
-                    n.className = 'ac-cm-item-name';
-                    n.textContent = m.name || m.model_code;
-                    var u = document.createElement('span');
-                    u.className = 'ac-cm-item-url';
-                    u.textContent = m.base_url || m.supplier;
-                    row.appendChild(n);
-                    row.appendChild(u);
-                    list.appendChild(row);
+        if (!list) return;
+        apiGet(this.apiBase + '/custom-models').then(function (res) {
+            var models = (res && res.data && res.data.models) || [];
+            self._cmModels = models;
+            list.innerHTML = '';
+            if (!models.length) {
+                var empty = document.createElement('div');
+                empty.className = 'ac-cm-empty';
+                empty.textContent = '还没有自定义模型，切到「新增 / 编辑」添加。';
+                list.appendChild(empty);
+                return;
+            }
+            models.forEach(function (m) {
+                var row = document.createElement('div');
+                row.className = 'ac-cm-item';
+                var main = document.createElement('div');
+                main.className = 'ac-cm-item-main';
+                var n = document.createElement('span');
+                n.className = 'ac-cm-item-name';
+                n.textContent = m.name || m.model_code;
+                var u = document.createElement('span');
+                u.className = 'ac-cm-item-url';
+                u.textContent = (m.model_code || '') + (m.base_url ? ' · ' + m.base_url : '');
+                main.appendChild(n);
+                main.appendChild(u);
+                row.appendChild(main);
+                if (parseInt(m.is_active, 10) !== 1) {
+                    var off = document.createElement('span');
+                    off.className = 'ac-cm-badge off';
+                    off.textContent = '已移除';
+                    row.appendChild(off);
+                }
+                var acts = document.createElement('div');
+                acts.className = 'ac-cm-item-actions';
+                var edit = document.createElement('button');
+                edit.type = 'button';
+                edit.textContent = '编辑';
+                edit.addEventListener('click', function () { self.editCustomModel(m); });
+                acts.appendChild(edit);
+                var del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'ac-cm-del';
+                del.textContent = '删除';
+                del.addEventListener('click', function () {
+                    if (del.dataset.armed !== '1') {
+                        del.dataset.armed = '1';
+                        del.textContent = '确认删除?';
+                        window.setTimeout(function () {
+                            if (del.dataset.armed === '1') { del.dataset.armed = ''; del.textContent = '删除'; }
+                        }, 3000);
+                        return;
+                    }
+                    self.removeCustomModel(m.model_code, del);
                 });
-                wrap.hidden = false;
-            })
-            .catch(function () { wrap.hidden = true; });
+                acts.appendChild(del);
+                row.appendChild(acts);
+                list.appendChild(row);
+            });
+        }).catch(function () {});
+    };
+
+    AgentChatApp.prototype.editCustomModel = function (m) {
+        this._cmEditingCode = m.model_code || '';
+        var setVal = function (id, v) { var el = this.root.querySelector(id); if (el) el.value = v || ''; }.bind(this);
+        setVal('#agentCustomModelName', m.name || '');
+        setVal('#agentCustomModelCode', m.model_code || '');
+        setVal('#agentCustomModelBase', m.base_url || '');
+        var key = this.root.querySelector('#agentCustomModelKey');
+        if (key) { key.value = ''; key.placeholder = '留空则保持原 Key 不变'; }
+        var title = this.root.querySelector('#agentCustomModelFormTitle');
+        if (title) title.textContent = '编辑模型 · ' + (m.name || m.model_code);
+        var save = this.root.querySelector('#agentCustomModelSave');
+        if (save) save.textContent = '保存修改';
+        this.switchCustomModelTab('new');
+        var name = this.root.querySelector('#agentCustomModelName');
+        if (name) name.focus();
+    };
+
+    AgentChatApp.prototype.removeCustomModel = function (code, btn) {
+        var self = this;
+        if (btn) { btn.disabled = true; btn.textContent = '移除中…'; }
+        apiPost(this.apiBase + '/custom-model-remove', { model_code: code }).then(function (res) {
+            if (res && res.success) {
+                self.loadCustomModels();
+                WelineModelPicker.fetchModels().then(function (list) {
+                    if (list && list.length) {
+                        self.models = list;
+                        self.fillSelect(self.$model, list, 'name', 'code', 'modelCode');
+                        self.decorateModelOptions();
+                        if (self.modelPicker) self.modelPicker.refresh(list);
+                    }
+                });
+            } else if (btn) {
+                btn.disabled = false;
+                btn.dataset.armed = '';
+                btn.textContent = (res && res.msg) || '移除失败';
+            }
+        }).catch(function () {
+            if (btn) { btn.disabled = false; btn.textContent = '移除失败'; }
+        });
     };
 
     AgentChatApp.prototype.closeCustomModelModal = function () {
@@ -1085,7 +1208,7 @@
         if (!this.$model) return;
         const labels = {};
         (this.models || []).forEach(function (m) {
-            if (m && m.code && m.ctx_label) labels[m.code] = m.ctx_label;
+            if (m && m.code && m.ctx_label) labels[m.code] = m.ctx_auto ? '自动' : m.ctx_label;
         });
         Array.prototype.forEach.call(this.$model.options, function (opt) {
             const base = opt.textContent.replace(/\s*·\s*\d+(?:\.\d+)?[KM]$/, '');
@@ -1204,14 +1327,10 @@
     AgentChatApp.prototype.onProjectChange = function () {
         this.projectId = parseInt(this.$project.value, 10) || 0;
         this.applyRoleFilter({ silent: true });
-        // 项目在会话创建时绑定：切换项目即开启新会话，避免跨项目污染
-        if (this.sessionId) {
-            this.newChat();
-        } else {
-            // BUG-25 续：无会话态切项目——welcome chips 按新语境重播种
-            // （有会话路径经 newChat→clearMessages 已覆盖，此处补的是 sessionId=0 盲区）
-            this.renderChips();
-        }
+        // 2026-12-23 用户裁决：切换项目/角色/智能体 → 有对应会话就加载最后一次，没有才新建；
+        // 想强制新开走菜单「新会话」（新会话按当前选择生效）。
+        this.followSelectionToSession();
+        this.renderChips();
         this.loadTasksBadge();
         this.loadDlvBadge();
         this.loadWorkModes();
@@ -1252,15 +1371,52 @@
         return 'is-' + (s || 'queued');
     };
 
+    /* 任务作用域切换：本会话（发起或执行）/ 本项目。
+       面板与角标必须同口径，否则「数得到、看不到」或「看到的不属于我」重演。 */
+    AgentChatApp.prototype.renderTasksScope = function () {
+        if (!this.$tasksScope) return;
+        var sid = parseInt(this.sessionId, 10) || 0;
+        var scope = sid > 0 ? this.tasksScope : 'project';
+        this.$tasksScope.textContent = scope === 'session' ? '本会话' : '本项目';
+        this.$tasksScope.classList.toggle('on', scope === 'session');
+        this.$tasksScope.disabled = sid <= 0;
+        this.$tasksScope.title = scope === 'session'
+            ? '只显示当前会话发起/执行的任务；点击查看本项目全部'
+            : '显示本项目全部任务；点击只看当前会话';
+        if (this.$tasksBtn) {
+            this.$tasksBtn.title = scope === 'session' ? '任务 / 审批（本会话）' : '任务 / 审批（本项目）';
+        }
+    };
+
     AgentChatApp.prototype.loadTasksBadge = function () {
         const self = this;
-        const qs = this.projectId > 0 ? ('?project_id=' + this.projectId + '&status=awaiting_approval') : '?status=awaiting_approval';
-        apiGet(this.taskApiBase + '/tasks' + qs).then(function (res) {
-            const n = res && res.success && Array.isArray(res.tasks) ? res.tasks.length : 0;
+        const sid = parseInt(this.sessionId, 10) || 0;
+        const scope = (sid > 0 && this.tasksScope === 'session') ? 'session' : 'project';
+        const applyBadge = function (n) {
             if (self.$tasksCount) {
                 self.$tasksCount.textContent = String(n);
                 self.$tasksCount.hidden = n <= 0;
             }
+        };
+        if (scope === 'session') {
+            Promise.all([
+                apiGet(this.taskApiBase + '/tasks?session_id=' + sid + '&status=awaiting_approval').catch(function () { return null; }),
+                apiGet(this.taskApiBase + '/tasks?instance_session_id=' + sid + '&status=awaiting_approval').catch(function () { return null; }),
+            ]).then(function (results) {
+                const ids = {};
+                results.forEach(function (res) {
+                    if (res && res.success && Array.isArray(res.tasks)) {
+                        res.tasks.forEach(function (t) { ids[t.task_id] = 1; });
+                    }
+                });
+                applyBadge(Object.keys(ids).length);
+            });
+            return;
+        }
+        const qs = this.projectId > 0 ? ('?project_id=' + this.projectId + '&status=awaiting_approval') : '?status=awaiting_approval';
+        apiGet(this.taskApiBase + '/tasks' + qs).then(function (res) {
+            const n = res && res.success && Array.isArray(res.tasks) ? res.tasks.length : 0;
+            applyBadge(n);
         }).catch(function () {});
     };
 
@@ -1321,12 +1477,40 @@
 
     AgentChatApp.prototype.loadTasks = function () {
         const self = this;
-        const qs = this.projectId > 0 ? ('?project_id=' + this.projectId) : '';
-        apiGet(this.taskApiBase + '/tasks' + qs).then(function (res) {
+        // 待审批任务不因分页被埋没：列表只取最近 50 条，旧的 awaiting_approval 会落在
+        // 翻页之外——角标数得到却看不到，也就无法批准/拒绝（用户实测「1 消不掉」）。
+        // 作用域（用户 2026-12-24 反馈「任务串了」）：默认只列本会话（发起或执行），
+        // 「本项目」才看全项目；每种作用域都双路并行（最近任务 + 待审批任务）。
+        const sid = parseInt(this.sessionId, 10) || 0;
+        const scope = (sid > 0 && this.tasksScope === 'session') ? 'session' : 'project';
+        this.renderTasksScope();
+        const scopeParams = scope === 'session'
+            ? ['session_id=' + sid, 'instance_session_id=' + sid]
+            : [this.projectId > 0 ? ('project_id=' + this.projectId) : ''];
+        const urls = [];
+        scopeParams.forEach(function (p) {
+            const q = p ? ('?' + p) : '';
+            urls.push(self.taskApiBase + '/tasks' + q);
+            urls.push(self.taskApiBase + '/tasks' + (q ? q + '&' : '?') + 'status=awaiting_approval');
+        });
+        Promise.all(urls.map(function (u) { return apiGet(u).catch(function () { return null; }); })).then(function (results) {
             if (!self.$tasksList) return;
-            const tasks = res && res.success && Array.isArray(res.tasks) ? res.tasks : [];
+            const latest = [];
+            const awaiting = [];
+            results.forEach(function (res, i) {
+                if (!(res && res.success && Array.isArray(res.tasks))) return;
+                // 偶数腿=最近任务，奇数腿=待审批（与 urls 构造顺序一致）
+                (i % 2 === 1 ? awaiting : latest).push.apply(i % 2 === 1 ? awaiting : latest, res.tasks);
+            });
+            const seen = {};
+            const tasks = [];
+            awaiting.forEach(function (t) { if (!seen[t.task_id]) { seen[t.task_id] = true; tasks.push(t); } });
+            latest.forEach(function (t) { if (!seen[t.task_id]) { seen[t.task_id] = true; tasks.push(t); } });
             if (!tasks.length) {
-                self.$tasksList.innerHTML = '<div class="ac-tasks-empty">暂无团队任务</div>';
+                self.$tasksList.innerHTML = '';
+                self.$tasksList.appendChild(el('div', 'ac-tasks-empty', scope === 'session'
+                    ? '本会话暂无任务 · 可切到「本项目」看全部'
+                    : '暂无团队任务'));
                 return;
             }
             self.$tasksList.innerHTML = '';
@@ -1340,6 +1524,10 @@
                 meta.appendChild(el('span', 'ac-task-caret', '▸'));
                 meta.appendChild(el('span', 'ac-task-status ' + self.taskStatusClass(t.status), self.taskStatusLabel(t.status)));
                 meta.appendChild(el('span', null, 'by ' + (t.created_by_type || 'system')));
+                if (t.status === 'awaiting_approval' && t.created_time) {
+                    const days = Math.floor((Date.now() / 1000 - t.created_time) / 86400);
+                    if (days >= 1) meta.appendChild(el('span', null, '· 已等待 ' + days + ' 天'));
+                }
                 if (t.status === 'awaiting_approval' || t.status === 'queued' || t.status === 'failed' || t.status === 'cancelled') {
                     const actions = el('div', 'ac-task-actions');
                     // 语义分列（2026-11-26 PM 验收）：待审批=批准/拒绝；
@@ -2214,6 +2402,33 @@
     AgentChatApp.prototype.onAgentChange = function () {
         this.agentCode = this.$agent ? this.$agent.value : '';
         try { localStorage.setItem('agent_chat_agent_code', this.agentCode); } catch (e) {}
+        this.followSelectionToSession();
+    };
+
+    /* 选择变化 → 跟随会话（2026-12-23 用户裁决）：
+       同一 (项目, 角色, 智能体) 有会话就打开最后一次，没有才新建。
+       newChat 保留当前选择；想强制新开点菜单「新会话」。 */
+    AgentChatApp.prototype.followSelectionToSession = function () {
+        if (!this._selectionReady) return;
+        var self = this;
+        var roleId = parseInt(this.roleId, 10) || 0;
+        var projectId = parseInt(this.projectId, 10) || 0;
+        var agentCode = this.agentCode || '';
+        var pick = null;
+        (this._sessions || []).forEach(function (s) {
+            if ((parseInt(s.role_id, 10) || 0) !== roleId) return;
+            if ((parseInt(s.project_id, 10) || 0) !== projectId) return;
+            if (s.channel && s.channel !== 'web') return;
+            if (s.status && s.status !== 'active') return;
+            if (agentCode && s.agent_code && String(s.agent_code) !== agentCode) return;
+            if (!pick || (parseInt(s.updated_at, 10) || 0) > (parseInt(pick.updated_at, 10) || 0)) pick = s;
+        });
+        var target = pick ? (parseInt(pick.session_id, 10) || 0) : 0;
+        if (target > 0) {
+            if (target !== (parseInt(this.sessionId, 10) || 0)) this.openSession(target);
+        } else {
+            this.newChat();
+        }
     };
 
     AgentChatApp.prototype.onRoleChange = function () {
@@ -2234,10 +2449,8 @@
             try { localStorage.removeItem('agent_chat_agent_code'); } catch (e) {}
         }
         this.renderWelcomeRole();
-        // 会话-角色绑定：开着会话时切换角色 → 切到该角色自己的会话（没有则新会话草稿）
-        if (this.sessionId && changed) {
-            this.switchToRoleSession(nextRoleId);
-        }
+        // 切换角色 → 跟随该角色在当前项目的最后一次会话（没有则新建）
+        if (changed) this.followSelectionToSession();
     };
 
     /* 项目跟随角色：角色 project_id>0 且 ≠ 当前项目 → 同步项目选择器。
@@ -2332,6 +2545,7 @@
 
     AgentChatApp.prototype.onModelChange = function () {
         var self = this;
+        this._modelUserPicked = true;
         var prev = this.modelCode;
         var next = this.$model ? this.$model.value : '';
         if (!next || next === prev) {
@@ -3653,10 +3867,61 @@
         });
     };
 
+    /* 新会话默认值（2026-12-23 用户裁决）：通用角色 + auto-free 免费路由模型。
+       项目保持当前选择（无项目时 select 已有「个人会话（无项目）」兜底）。
+       auto-free 分组按模型名/code 中的 free 自动识别，不要求手动挑具体模型。 */
+    AgentChatApp.prototype.applyNewChatDefaults = function () {
+        if (this.$role) {
+            var general = (this.roles || []).filter(function (r) {
+                return String(r.code || r.role_code || '') === 'general';
+            })[0];
+            if (general) {
+                var gid = general.role_id != null ? general.role_id : general.id;
+                this.$role.value = String(gid);
+                this.roleId = gid;
+                this.roleCode = 'general';
+                if (this.rolePicker && this.rolePicker._syncFromSelect) {
+                    try { this.rolePicker._syncFromSelect(); } catch (e) {}
+                }
+            }
+        }
+        if (this.$model) {
+            var list = this.models || [];
+            var autoFree = list.filter(function (m) { return String(m.code || '') === 'auto/free'; })[0];
+            if (!autoFree) {
+                // 同名归并时 auto/free 会被并进 alternatives，从那里找回
+                for (var i = 0; i < list.length; i++) {
+                    var alts = list[i].alternatives || [];
+                    if (alts.indexOf('auto/free') >= 0) { autoFree = { code: 'auto/free', name: 'Free Models Router' }; break; }
+                }
+            }
+            if (!autoFree) {
+                autoFree = list.filter(function (m) { return /free/i.test(String(m.code || '') + ' ' + String(m.name || '')); })[0];
+            }
+            if (autoFree) {
+                var code = String(autoFree.code);
+                var has = Array.prototype.some.call(this.$model.options, function (o) { return o.value === code; });
+                if (!has) {
+                    var opt = document.createElement('option');
+                    opt.value = code;
+                    opt.textContent = '⚡ 自动 · Free 路由';
+                    this.$model.appendChild(opt);
+                }
+                this.$model.value = code;
+                this.modelCode = code;
+                if (this.modelPicker && this.modelPicker._syncFromSelect) {
+                    try { this.modelPicker._syncFromSelect(); } catch (e) {}
+                }
+            }
+        }
+    };
+
     AgentChatApp.prototype.newChat = function () {
         this.sessionId = 0;
         this.sessionTitle = '';
         this.renderSessionOrigin(null);
+        this.renderTasksScope();
+        this.loadTasksBadge();
         // 深链同步（BUG-05）：新会话清掉 URL 里的旧 session 参数
         try {
             var u3 = new URL(window.location.href);
@@ -3803,6 +4068,7 @@
             || cur === bound;
         if (stillOnTurn && bound) {
             this.sessionId = bound;
+            this.renderTasksScope();
             // 深链同步（BUG-05）：新会话首个回合建出 session 后 URL 即刻可分享/刷新不丢
             try {
                 var u2 = new URL(window.location.href);
@@ -4491,10 +4757,28 @@
     AgentChatApp.prototype.openSession = function (sessionId, opts) {
         var self = this;
         var preserveModel = !!(opts && opts.preserveModel);
+        // 并发点击防护：只认最后一次点击的响应，避免慢响应把界面切回旧会话
+        this._openSeq = (this._openSeq || 0) + 1;
+        var openSeq = this._openSeq;
         return apiGet(this.apiBase + '/history?session_id=' + sessionId + '&limit=100')
+            .catch(function (e) {
+                // 静默失败会让用户以为「点了没反应」：接口异常必须可见
+                if (openSeq === self._openSeq && window.agentToast) {
+                    window.agentToast('会话打开失败：' + (e && e.message ? e.message : e), 'error');
+                }
+                return null;
+            })
             .then(function (res) {
-                if (!res || !res.success) return;
+                if (openSeq !== self._openSeq) return;
+                if (!res || !res.success) {
+                    if (window.agentToast) {
+                        window.agentToast('会话打开失败：' + ((res && res.msg) || '服务无响应'), 'error');
+                    }
+                    return;
+                }
                 self.sessionId = sessionId;
+                self.renderTasksScope();
+                self.loadTasksBadge();
                 // 深链同步（BUG-05）：URL 跟随当前会话——刷新/复制链接/分享
                 // 均不丢上下文。replaceState 不污染浏览器历史栈。
                 try {
@@ -4535,6 +4819,8 @@
                 if (self.$project && self.projectId !== sidProjectId) {
                     self.projectId = sidProjectId;
                     self.$project.value = String(sidProjectId);
+                    // 可见的下拉按钮文案由树选择器维护：只改原生 select 会让按钮停在旧项目
+                    if (self.projectPicker && self.projectPicker.setValue) self.projectPicker.setValue(String(sidProjectId));
                     // 项目切换 → 角色目录重过滤（silent：下方角色同步块负责回写）
                     self.applyRoleFilter({ silent: true });
                 }
@@ -4546,6 +4832,8 @@
                     });
                     if (hasOpt) {
                         self.$role.value = String(sidRoleId);
+                        // 可见的角色按钮文案同步（否则顶栏显示上一个角色，与会话内容错位）
+                        if (self.rolePicker && self.rolePicker.setValue) self.rolePicker.setValue(String(sidRoleId));
                         const rr = (self.roles || []).find(function (x) {
                             return parseInt(x.role_id || x.id, 10) === sidRoleId;
                         });
@@ -4967,6 +5255,13 @@
     AgentChatApp.prototype.loadProjectSettings = function () {
         var self = this;
         if (!this.$projectBody) return;
+        var pid = parseInt(this.projectId, 10) || 0;
+        var title = this.root.querySelector('#agentProjectModalTitle');
+        if (pid <= 0) {
+            if (title) title.textContent = '项目详情';
+            this.$projectBody.innerHTML = '<div class="ac-proj-msg">当前是个人会话（无项目）。<a href="/agent/frontend/team#projects" target="_blank" rel="noopener">去项目管理</a> 选择或新建项目。</div>';
+            return;
+        }
         this.$projectBody.innerHTML = '<div style="padding:12px;color:var(--ac-text-3);font-size:12px">加载中…</div>';
         apiGet(this.projectApiBase + '/projects').then(function (res) {
             if (!res || !res.success) {
@@ -4974,12 +5269,15 @@
                 return;
             }
             var list = (res.data && res.data.list) || [];
+            var p = list.filter(function (x) { return parseInt(x.project_id, 10) === pid; })[0];
             self.$projectBody.innerHTML = '';
-            if (!list.length) {
-                self.$projectBody.innerHTML = '<div style="padding:12px;color:var(--ac-text-3);font-size:12px">暂无项目，先在上方创建。</div>';
+            if (!p) {
+                if (title) title.textContent = '项目详情';
+                self.$projectBody.innerHTML = '<div class="ac-proj-msg">项目 #' + pid + ' 不存在或已删除。<a href="/agent/frontend/team#projects" target="_blank" rel="noopener">去项目管理</a></div>';
                 return;
             }
-            list.forEach(function (p) { self.$projectBody.appendChild(self.renderProjectCard(p)); });
+            if (title) title.textContent = '项目详情 · ' + (p.name || ('#' + p.project_id));
+            self.$projectBody.appendChild(self.renderProjectCard(p));
         });
     };
 
@@ -5096,21 +5394,6 @@
         card.appendChild(ops);
         card.appendChild(msg);
         return card;
-    };
-
-    AgentChatApp.prototype.createProjectFromModal = function () {
-        var self = this;
-        var name = (this.$projectNewName.value || '').trim();
-        if (!name) return;
-        apiPost(this.projectApiBase + '/save', { name: name, ensure_repo: true }).then(function (res) {
-            if (res && res.success) {
-                self.$projectNewName.value = '';
-                self.loadProjectSettings();
-                self.refreshProjects();
-            } else {
-                notify((res && res.msg) || '创建失败');
-            }
-        });
     };
 
     AgentChatApp.prototype.refreshProjects = function () {

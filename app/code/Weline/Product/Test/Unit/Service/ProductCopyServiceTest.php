@@ -442,6 +442,44 @@ final class ProductCopyServiceTest extends TestCase
         self::assertContains(['product-0-100', 0, 7], $checked);
     }
 
+    public function testSitePullProductIdsSubsetAndBatchedSkip(): void
+    {
+        $svc = ProductCopyService::forTesting();
+        $svc->seedProduct(0, 101, 'SKU-101', 'Product 101', ['color' => 'red'], offerId: 201, priceMinor: 100);
+        $svc->seedProduct(0, 102, 'SKU-102', 'Product 102', ['color' => 'blue'], offerId: 202, priceMinor: 200);
+        $svc->seedProduct(0, 103, 'SKU-103', 'Product 103', ['color' => 'green'], offerId: 203, priceMinor: 300);
+
+        $d1 = new CopyDraft();
+        $d1->entry = CopyDraft::ENTRY_SITE_PULL;
+        $d1->sourceWebsiteId = 0;
+        $d1->targetWebsiteId = 9;
+        $d1->targetStoreId = 90;
+        $d1->productIds = [101, 102];
+        $d1->duplicatePolicy = CopyDraft::POLICY_SKIP;
+        $c1 = $svc->createDraft($d1);
+        $p1 = $svc->preview($c1->draftId);
+        self::assertSame(2, $p1->productCount);
+        self::assertSame(2, $p1->offerCount);
+        $r1 = $svc->commit($c1->draftId, hash('sha256', 'batch-1'));
+        self::assertTrue($r1->success);
+        self::assertSame(2, $r1->counts['products_created']);
+        self::assertSame(2, $svc->countProducts(9));
+
+        $d2 = new CopyDraft();
+        $d2->entry = CopyDraft::ENTRY_SITE_PULL;
+        $d2->sourceWebsiteId = 0;
+        $d2->targetWebsiteId = 9;
+        $d2->targetStoreId = 90;
+        $d2->productIds = [102, 103];
+        $d2->duplicatePolicy = CopyDraft::POLICY_SKIP;
+        $c2 = $svc->createDraft($d2);
+        $r2 = $svc->commit($c2->draftId, hash('sha256', 'batch-2'));
+        self::assertTrue($r2->success);
+        self::assertSame(1, $r2->counts['products_created']);
+        self::assertSame(1, $r2->counts['products_skipped']);
+        self::assertSame(3, $svc->countProducts(9));
+    }
+
     private function seedCatalog(ProductCopyService $svc): void
     {
         $svc->seedCategory(0, 10, null, 'Default');

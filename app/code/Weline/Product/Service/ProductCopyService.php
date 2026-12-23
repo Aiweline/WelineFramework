@@ -204,6 +204,7 @@ final class ProductCopyService
         }
         $draft->categoryIds = $this->normalizePositiveIds($draft->categoryIds);
         $draft->excludedCategoryIds = $this->normalizePositiveIds($draft->excludedCategoryIds);
+        $draft->productIds = $this->normalizePositiveIds($draft->productIds);
         $draft->targetStoreIds = $draft->selectedTargetStoreIds();
 
         if ($draft->targetWebsiteId < 0 || $draft->targetStoreIds === []) {
@@ -215,6 +216,7 @@ final class ProductCopyService
             $draft->sourceWebsiteId = null;
             $draft->sourceStoreId = null;
             $draft->categoryIds = [];
+            $draft->productIds = [];
             $draft->includeProducts = false;
         } elseif ($draft->entry === CopyDraft::ENTRY_SITE_PULL) {
             $draft->sourceWebsiteId ??= $draft->targetWebsiteId;
@@ -728,6 +730,14 @@ final class ProductCopyService
                 foreach (array_keys($this->book[$srcWid]['products']) as $pid) {
                     $productIds[$pid] = true;
                 }
+            }
+            if ($draft->productIds !== []) {
+                $allowed = array_fill_keys($draft->productIds, true);
+                $productIds = array_intersect_key($productIds, $allowed);
+                $links = array_values(array_filter(
+                    $links,
+                    static fn(array $link): bool => isset($productIds[(int)$link['source_product_id']]),
+                ));
             }
         }
 

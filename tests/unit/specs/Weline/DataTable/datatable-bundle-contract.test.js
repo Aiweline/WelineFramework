@@ -132,6 +132,8 @@ describe('Weline DataTable lazy bundle contract', () => {
             scope: 'orders',
             autoFields: true,
             operations: {formFields: 'formFields', create: 'create'},
+            // 写入能力由后端 config.capabilities 显式下发（95da0ffc23 起的契约）。
+            capabilities: {create: true},
         });
         formRoot.innerHTML = `
             <h2 data-w-datatable-form-title></h2>

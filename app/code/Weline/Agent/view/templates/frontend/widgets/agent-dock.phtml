@@ -1,0 +1,554 @@
+<?php
+/**
+ * AgentDock 可复用组件模板：左侧图标菜单 + 智能体面板。
+ *
+ * @widget.code {agent-dock}
+ * @widget.name {智能体停靠组件}
+ * @widget.description {左侧竖排图标菜单 + 右侧智能体面板；配置驱动，可只渲染其一，任意页面可复用。}
+ * @widget.type {float}
+ * @widget.area {frontend}
+ * @widget.position {["content"]}
+ * @widget.page_layouts {["default","dashboard","fullscreen"]}
+ * @widget.slot {}
+ * @widget.supports {["agent-dock","agent-panel"]}
+ *
+ * @var array $dock 见 \Weline\Agent\Component\AgentDock::render()
+ */
+
+$h = static fn(mixed $v): string => \htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+$dock = is_array($dock ?? null) ? $dock : [];
+$dockId = \preg_replace('/[^A-Za-z0-9_-]/', '', (string)($dock['id'] ?? 'agentDock')) ?: 'agentDock';
+
+$menu = $dock['menu'] ?? null;
+$menu = is_array($menu) ? $menu : null;
+$panel = $dock['panel'] ?? null;
+$panel = is_array($panel) ? $panel : null;
+if ($menu === null && $panel === null) {
+    return;
+}
+
+$menuId = \preg_replace('/[^A-Za-z0-9_-]/', '', (string)($menu['id'] ?? ($dockId . '-menu'))) ?: ($dockId . '-menu');
+$panelId = \preg_replace('/[^A-Za-z0-9_-]/', '', (string)($panel['id'] ?? ($dockId . '-panel'))) ?: ($dockId . '-panel');
+
+$menuClass = \trim('ad-dock ' . (string)($menu['class'] ?? ''));
+$panelClass = \trim('ad-panel ' . (string)($panel['class'] ?? ''));
+$menuAutoMax = (int)($menu['auto_collapse_max'] ?? 1200);
+$menuMobile = (string)($menu['mobile'] ?? 'expanded');
+$menuItems = is_array($menu['items'] ?? null) ? $menu['items'] : [];
+$menuBody = (string)($menu['body'] ?? '');
+$brand = is_array($menu['brand'] ?? null) ? $menu['brand'] : [];
+
+$panelTitle = (string)($panel['title'] ?? __('建站助手', 'Site assistant'));
+$panelIcon = (string)($panel['icon'] ?? '🏗');
+$status = is_array($panel['status'] ?? null) ? $panel['status'] : [];
+$statusState = (string)($status['state'] ?? 'idle');
+if (!\in_array($statusState, ['idle', 'working', 'error'], true)) {
+    $statusState = 'idle';
+}
+$statusText = (string)($status['text'] ?? ($statusState === 'working' ? __('智能体工作中', 'Agent working') : __('智能体空闲', 'Agent idle')));
+$bubbles = is_array($panel['bubbles'] ?? null) ? $panel['bubbles'] : [];
+$placeholder = (string)($panel['placeholder'] ?? __('描述你要建的站点/页面…', 'Describe the site/page to build…'));
+$sendLabel = (string)($panel['send_label'] ?? __('发送', 'Send'));
+$textareaId = (string)($panel['textarea_id'] ?? '');
+$run = is_array($panel['run'] ?? null) ? $panel['run'] : null;
+$panelExtra = (string)($panel['extra_html'] ?? '');
+$headExtra = (string)($panel['head_extra_html'] ?? '');
+$panelOpen = !isset($panel['open']) || (bool)$panel['open'];
+$clearOnSend = !isset($panel['clear_on_send']) || (bool)$panel['clear_on_send'];
+$inputRowClass = \trim('ad-input-row ' . (string)($panel['input_row_class'] ?? ''));
+$openClass = \trim((string)($panel['open_class'] ?? ''));
+$tabTitle = (string)($panel['tab_title'] ?? $panelTitle);
+$tabHtml = (string)($panel['tab_html'] ?? '');
+
+$bubbleRole = static function (array $b): string {
+    $role = (string)($b['role'] ?? 'system');
+    return \in_array($role, ['user', 'assistant', 'system'], true) ? $role : 'system';
+};
+// 图标栏分区（2026-12-23 用户裁决）：primary=顶层切换（聊天/团队/流程编排），
+// 其余是该主菜单下的子菜单——分区渲染+分隔线，用户一眼知道层属关系。
+$primaryItems = [];
+$secondaryItems = [];
+foreach ($menuItems as $item) {
+    if (!empty($item['primary'])) {
+        $primaryItems[] = $item;
+    } else {
+        $secondaryItems[] = $item;
+    }
+}
+$renderRailItem = static function (array $item) use ($h): string {
+    if (!empty($item['sep'])) {
+        return '<span class="ad-rail-sep"></span>';
+    }
+    $primary = !empty($item['primary']);
+    $active = !empty($item['active']);
+    $cls = 'ad-rail-btn' . ($primary ? ' is-primary' : ' is-sub') . ($active ? ' active' : '');
+    $label = (string)($item['label'] ?? '');
+    $icon = (string)($item['icon'] ?? '•');
+    if (!empty($item['href'])) {
+        return '<a class="' . $h($cls) . '" href="' . $h($item['href']) . '" data-ad-label="' . $h($label) . '" aria-label="' . $h($label) . '"'
+            . ($active ? ' aria-current="page"' : '') . '>' . $h($icon) . '</a>';
+    }
+    return '<button type="button" class="' . $h($cls) . '"'
+        . (isset($item['action']) ? ' data-ad-action="' . $h($item['action']) . '"' : '')
+        . ' data-ad-label="' . $h($label) . '" aria-label="' . $h($label) . '">' . $h($icon) . '</button>';
+};
+?>
+<?php /* 资产块随每次渲染输出：FPC/常驻 worker 下同一请求可能渲染多次，用全局标记去重会把唯一一份资产丢在废弃渲染里；JS 自带幂等守卫，重复输出无害。 */ ?>
+<style>
+/* ===== AgentDock 组件（ad-*）：自包含样式，宿主可用 --ad-* 变量覆盖 ===== */
+/* 输入可读性守卫（暗色通用）：浏览器自动填充/系统高亮会盖出黄底黄字，统一回暗底浅字 */
+input:-webkit-autofill, textarea:-webkit-autofill, select:-webkit-autofill {
+    -webkit-text-fill-color: var(--ad-text, #ece9e4);
+    -webkit-box-shadow: 0 0 0 1000px var(--ad-bg-input, #232220) inset;
+    caret-color: var(--ad-text, #ece9e4);
+    transition: background-color 600000s 0s;
+}
+.ad-dock {
+    position: relative; display: flex; flex-direction: column; height: 100%;
+    width: var(--ad-menu-w, 250px); min-width: var(--ad-menu-w, 250px);
+    background: var(--ad-bg, #171614); border-right: 1px solid var(--ad-border-soft, #2e2c29);
+    color: var(--ad-text, #ece9e4);
+    transition: width .18s ease, min-width .18s ease;
+}
+.ad-rail { display: none; flex-direction: column; align-items: center; gap: 0; padding: 14px 0 0; height: 100%; }
+.ad-rail-brand {
+    width: 30px; height: 30px; border-radius: 9px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--ad-accent, #d97757); color: #fff; font-size: 15px; font-weight: 700;
+    border: none; padding: 0; cursor: pointer; font-family: inherit;
+}
+.ad-rail-nav { display: flex; flex-direction: column; align-items: center; gap: 0; margin-top: 10px; flex: 1; overflow-y: auto; }
+.ad-rail-primary { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ad-rail-secondary { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+.ad-rail-sep { width: 22px; height: 1px; background: var(--ad-border-soft, #2e2c29); margin: 8px 0; flex: none; }
+.ad-rail-foot { display: flex; flex-direction: column; align-items: center; padding-bottom: 12px; }
+.ad-rail-btn {
+    width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center;
+    border: none; border-radius: 8px; background: transparent; color: var(--ad-text-2, #a8a29a);
+    font-size: 15px; line-height: 1; cursor: pointer; text-decoration: none;
+    transition: background .13s, color .13s, transform .13s;
+}
+.ad-rail-btn:hover, .ad-rail-btn.active { background: var(--ad-bg-hover, #2d2b28); color: var(--ad-text, #ece9e4); }
+.ad-rail-btn:hover { transform: translateX(2px); }
+/* 悬停单项：名字从图标右侧顶出（不弹出整块菜单） */
+.ad-rail-tip {
+    position: absolute; left: 42px; z-index: 80;
+    transform: translateY(-50%) translateX(-6px); opacity: 0;
+    padding: 4px 9px; border-radius: 7px; white-space: nowrap;
+    background: var(--ad-bg-panel, #262523); color: var(--ad-text, #ece9e4);
+    border: 1px solid var(--ad-border-soft, #2e2c29);
+    font-size: 12px; line-height: 1.4; pointer-events: none;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+    transition: opacity .13s ease, transform .13s ease;
+}
+.ad-rail-tip.show { opacity: 1; transform: translateY(-50%) translateX(0); }
+/* 顶层切换 vs 子菜单：primary 更大更实，active 用强调色实底；sub 更小更轻 */
+.ad-rail-btn.is-primary { width: 34px; height: 34px; font-size: 16px; }
+.ad-rail-btn.is-primary.active { background: var(--ad-accent, #d97757); color: #fff; }
+.ad-rail-btn.is-sub { width: 30px; height: 30px; font-size: 14px; }
+.ad-rail-btn.is-sub.active { background: rgba(217, 119, 87, .14); color: var(--ad-accent, #d97757); }
+.ad-rail-toggle {
+    width: 32px; height: 26px; margin-top: 4px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    border: none; border-radius: 8px; background: transparent; color: var(--ad-text-3, #8a847b);
+    font-size: 14px; line-height: 1; cursor: pointer; transition: background .13s, color .13s;
+}
+.ad-rail-toggle:hover { background: var(--ad-bg-hover, #2d2b28); color: var(--ad-text, #ece9e4); }
+.ad-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+@media (min-width: 901px) {
+    .ad-dock[data-ad-state="collapsed"] { width: 40px; min-width: 40px; overflow: visible; }
+    .ad-dock[data-ad-state="collapsed"] .ad-rail { display: flex; }
+    .ad-dock[data-ad-state="collapsed"] .ad-body {
+        position: absolute; left: 40px; top: 0; bottom: 0; width: 210px;
+        background: var(--ad-bg, #171614); border-right: 1px solid var(--ad-border-soft, #2e2c29);
+        box-shadow: 14px 0 34px rgba(0, 0, 0, .38);
+        transform: translateX(-12px); opacity: 0; pointer-events: none;
+        transition: transform .18s ease, opacity .18s ease;
+        z-index: 50;
+    }
+    .ad-dock[data-ad-state="collapsed"].is-peek .ad-body {
+        transform: translateX(0); opacity: 1; pointer-events: auto;
+    }
+}
+
+/* ---- 移动端：汉堡钮 + 遮罩 + 抽屉（属于 dock 组件，不散落在宿主页） ---- */
+.ad-menu-btn {
+    display: none; position: absolute; top: 10px; left: 10px; z-index: 70;
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--ad-border, #3a3733);
+    background: var(--ad-bg-panel, #262523); color: var(--ad-text, #ece9e4); cursor: pointer;
+    align-items: center; justify-content: center;
+}
+.ad-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 55; }
+.ad-backdrop.show { display: block; }
+@media (max-width: 900px) {
+    .ad-menu-btn { display: inline-flex; }
+    .ad-dock {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+        transform: translateX(-105%); transition: transform .2s ease;
+        box-shadow: 0 0 40px rgba(0, 0, 0, .4);
+    }
+    .ad-dock.open { transform: translateX(0); }
+}
+@media (pointer: coarse) {
+    .ad-menu-btn { width: 40px; height: 40px; }
+}
+
+/* ---- 智能体面板 ---- */
+.ad-panel {
+    position: fixed; right: 14px; bottom: 14px; z-index: 40;
+    width: var(--ad-panel-w, 420px); max-width: calc(100vw - 28px);
+    max-height: var(--ad-panel-max-h, 62vh); overflow-y: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--ad-border, #3a3733); border-radius: 12px;
+    background: var(--ad-bg-panel, #262523); color: var(--ad-text, #ece9e4);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .42);
+    display: none;
+}
+.ad-panel.ad-panel-open { display: block; }
+.ad-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-right: 24px; }
+.ad-panel-title { font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.ad-panel-status {
+    display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 46%;
+    border: 1px solid var(--ad-border-soft, #2e2c29); border-radius: 999px; padding: 2px 9px;
+    font-size: 11px; color: var(--ad-text-3, #8a847b);
+}
+.ad-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.ad-panel-status[data-state="working"] { color: var(--ad-ok, #7fb98a); border-color: rgba(127, 185, 138, .45); }
+.ad-panel-status[data-state="working"] .ad-status-dot { animation: adPulse 1.4s ease-in-out infinite; }
+.ad-panel-status[data-state="error"] { color: var(--ad-err, #e57373); border-color: rgba(229, 115, 115, .45); }
+@keyframes adPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.ad-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-spacer { flex: 1; }
+.ad-iconbtn {
+    width: 24px; height: 24px; flex: none; border-radius: 6px; border: 1px solid var(--ad-border-soft, #2e2c29);
+    background: transparent; color: var(--ad-text-2, #a8a29a); cursor: pointer; font-size: 12px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.ad-iconbtn:hover { border-color: var(--ad-border, #3a3733); color: var(--ad-text, #ece9e4); background: var(--ad-bg-hover, #2d2b28); }
+.ad-bubbles { display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto; margin: 0 0 8px; }
+/* 收起态：只留最新一条单行，前序以省略号示意（⇥ 切换） */
+.ad-panel[data-ad-bubbles="compact"] .ad-bubbles .ad-bubble:not(:last-child) { display: none; }
+.ad-panel[data-ad-bubbles="compact"] .ad-bubbles .ad-bubble:last-child {
+    align-self: stretch; max-width: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ad-panel[data-ad-bubbles="compact"] .ad-bubbles .ad-bubble:last-child::before { content: "… "; opacity: .55; }
+.ad-bubble {
+    max-width: 92%; padding: 6px 10px; border-radius: 10px;
+    font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+}
+.ad-bubble.user { align-self: flex-end; background: var(--ad-accent, #d97757); color: #fff; border-bottom-right-radius: 3px; }
+.ad-bubble.assistant { align-self: flex-start; background: var(--ad-bg-input, #232220); border: 1px solid var(--ad-border-soft, #2e2c29); border-bottom-left-radius: 3px; }
+.ad-bubble.system { align-self: center; background: transparent; color: var(--ad-text-3, #8a847b); font-size: 11px; }
+.ad-input-row { display: flex; gap: 8px; align-items: stretch; }
+.ad-input {
+    flex: 1; min-height: 40px; max-height: 110px; resize: none;
+    background: var(--ad-bg-input, #232220); border: 1px solid var(--ad-border-soft, #2e2c29);
+    border-radius: 9px; color: var(--ad-text, #ece9e4);
+    font: 13px/1.55 var(--ad-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif);
+    padding: 9px 12px; outline: none;
+}
+.ad-input:focus { border-color: var(--ad-border, #3a3733); }
+.ad-send, .ad-run {
+    padding: 0 16px; border: none; border-radius: 9px; cursor: pointer;
+    background: var(--ad-accent, #d97757); color: #fff; font-size: 13px; font-weight: 600;
+}
+.ad-send:hover, .ad-run:hover { background: var(--ad-accent-hover, #e08a68); }
+.ad-run { padding: 0 12px; }
+.ad-panel-tab { display: none; }
+.ad-panel[data-ad-aside="1"] { width: 46px !important; min-width: 46px !important; height: 168px; padding: 0; overflow: hidden; }
+.ad-panel[data-ad-aside="1"] > *:not(.ad-panel-tab) { display: none !important; }
+.ad-panel[data-ad-aside="1"] .ad-panel-tab {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    width: 100%; height: 100%; padding: 10px 0; border: none; background: transparent;
+    color: var(--ad-text-2, #a8a29a); cursor: pointer; font: inherit;
+}
+.ad-panel-tab:hover { color: var(--ad-text, #ece9e4); background: var(--ad-bg-hover, #2d2b28); }
+.ad-panel-tab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ad-text-3, #8a847b); flex: none; }
+.ad-panel-tab-dot[data-state="working"] { background: var(--ad-ok, #7fb98a); animation: adPulse 1.4s ease-in-out infinite; }
+.ad-panel-tab-dot[data-state="error"] { background: var(--ad-err, #e57373); }
+.ad-panel-tab-text { writing-mode: vertical-rl; letter-spacing: .12em; font-size: 11.5px; }
+</style>
+<script>
+(function () {
+    if (window.AgentDock) return;
+    var docks = {};
+
+    function fire(name, detail) {
+        try { document.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) {}
+    }
+
+    function initDock(root) {
+        if (!root || root.__adInit) return;
+        root.__adInit = true;
+        var id = root.getAttribute('data-ad-id') || root.id || 'agentDock';
+        var autoMax = parseInt(root.getAttribute('data-ad-auto-max') || '1200', 10) || 1200;
+        var mobile = root.getAttribute('data-ad-mobile') || 'expanded';
+        var manual = false, lastNarrow = null;
+
+        function setState(state) {
+            root.setAttribute('data-ad-state', state);
+            if (state !== 'collapsed') root.classList.remove('is-peek');
+            var collapsed = state === 'collapsed';
+            root.querySelectorAll('[data-ad-toggle]').forEach(function (btn) {
+                var label = collapsed ? '展开菜单' : '收起菜单';
+                btn.setAttribute('aria-label', label);
+                btn.title = label;
+            });
+        }
+        function sync() {
+            if (window.innerWidth <= 900) { setState(mobile === 'collapsed' ? 'collapsed' : 'expanded'); return; }
+            var narrow = window.innerWidth <= autoMax;
+            if (lastNarrow !== null && narrow !== lastNarrow) manual = false;
+            lastNarrow = narrow;
+            if (!manual) setState(narrow ? 'collapsed' : 'expanded');
+        }
+        root.addEventListener('click', function (e) {
+            var toggle = e.target.closest ? e.target.closest('[data-ad-toggle]') : null;
+            if (toggle && root.contains(toggle)) {
+                e.stopPropagation();
+                manual = true;
+                setState(root.getAttribute('data-ad-state') === 'collapsed' ? 'expanded' : 'collapsed');
+                return;
+            }
+            var item = e.target.closest ? e.target.closest('[data-ad-action]') : null;
+            if (!item || !root.contains(item)) return;
+            fire('agentdock:action', { id: id, action: item.getAttribute('data-ad-action') });
+        });
+        document.addEventListener('click', function (e) {
+            if (!root.contains(e.target)) root.classList.remove('is-peek');
+        });
+        window.addEventListener('resize', sync);
+
+        // 移动端抽屉：汉堡钮开合；遮罩 / Esc / 链接点击关闭
+        var menuBtn = document.getElementById(id + '-menu-btn');
+        var backdrop = document.getElementById(id + '-backdrop');
+        function closeDrawer() { root.classList.remove('open'); if (backdrop) backdrop.classList.remove('show'); }
+        if (menuBtn) {
+            menuBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                if (root.classList.contains('open')) {
+                    closeDrawer();
+                } else {
+                    root.classList.add('open');
+                    if (backdrop) backdrop.classList.add('show');
+                }
+            });
+        }
+        if (backdrop) backdrop.addEventListener('click', closeDrawer);
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
+        root.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', closeDrawer); });
+        window.addEventListener('resize', function () { if (window.innerWidth > 900) closeDrawer(); });
+
+        sync();
+
+        // 悬停单项：只把这一项的名字顶出来（整块菜单仍然只由点击展开）
+        var tip = root.querySelector('[data-ad-tip]');
+        function showTip(target) {
+            if (!tip || !target) return;
+            var text = target.getAttribute('data-ad-label') || '';
+            if (!text) return;
+            var tr = target.getBoundingClientRect();
+            var rr = root.getBoundingClientRect();
+            tip.textContent = text;
+            tip.style.top = Math.round(tr.top - rr.top + tr.height / 2) + 'px';
+            tip.classList.add('show');
+        }
+        function hideTip() { if (tip) tip.classList.remove('show'); }
+        root.querySelectorAll('[data-ad-label]').forEach(function (el) {
+            el.addEventListener('mouseenter', function () { showTip(el); });
+            el.addEventListener('mouseleave', hideTip);
+            el.addEventListener('focus', function () { showTip(el); });
+            el.addEventListener('blur', hideTip);
+        });
+
+        docks[id] = { root: root, setState: setState };
+    }
+
+    function initPanel(root) {
+        if (!root || root.__adInit) return;
+        root.__adInit = true;
+        var id = root.getAttribute('data-ad-id') || root.id || 'agentPanel';
+        var statusEl = root.querySelector('[data-ad-status]');
+        var statusText = root.querySelector('[data-ad-status-text]');
+        var bubblesEl = root.querySelector('[data-ad-bubbles]');
+        var input = root.querySelector('[data-ad-input]');
+        var sendBtn = root.querySelector('[data-ad-send]');
+        var clearOnSend = root.getAttribute('data-ad-clear') !== '0';
+
+        function setStatus(state, text) {
+            state = ['idle', 'working', 'error'].indexOf(state) >= 0 ? state : 'idle';
+            if (statusEl) statusEl.setAttribute('data-state', state);
+            if (statusText && typeof text === 'string') statusText.textContent = text;
+            var dot = root.querySelector('[data-ad-tab-dot]');
+            if (dot) dot.setAttribute('data-state', state);
+        }
+        function setBubbles(list) {
+            if (!bubblesEl || !Array.isArray(list)) return;
+            bubblesEl.textContent = '';
+            list.forEach(function (m) {
+                var b = document.createElement('div');
+                var role = m && ['user', 'assistant', 'system'].indexOf(m.role) >= 0 ? m.role : 'system';
+                b.className = 'ad-bubble ' + role;
+                b.textContent = String((m && m.text) || '');
+                bubblesEl.appendChild(b);
+            });
+            bubblesEl.scrollTop = bubblesEl.scrollHeight;
+        }
+        function send() {
+            var text = input ? input.value.trim() : '';
+            if (!text) return;
+            fire('agentdock:send', { id: id, text: text });
+            if (clearOnSend && input) input.value = '';
+        }
+        if (sendBtn) sendBtn.addEventListener('click', send);
+        if (input) input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+        });
+        root.addEventListener('click', function (e) {
+            var btn = e.target.closest ? e.target.closest('[data-ad-panel-action]') : null;
+            if (!btn || !root.contains(btn)) return;
+            var action = btn.getAttribute('data-ad-panel-action');
+            if (action === 'aside') { setAside(root.getAttribute('data-ad-aside') !== '1'); return; }
+            if (action === 'bubbles') { setBubblesCompact(root.getAttribute('data-ad-bubbles') !== 'compact'); return; }
+            fire('agentdock:panel-action', { id: id, action: action });
+        });
+        var tab = root.querySelector('[data-ad-tab]');
+        if (tab) tab.addEventListener('click', function () { setAside(false); });
+
+        function setAside(on) { root.setAttribute('data-ad-aside', on ? '1' : '0'); }
+        function setBubblesCompact(on) {
+            root.setAttribute('data-ad-bubbles', on ? 'compact' : 'full');
+            var btn = root.querySelector('[data-ad-panel-action="bubbles"]');
+            if (!btn) return;
+            var label = on ? '展开消息' : '收起消息';
+            btn.textContent = on ? '⇤' : '⇥';
+            btn.setAttribute('aria-label', label);
+            btn.title = label;
+        }
+        function open(on) {
+            root.classList.toggle('ad-panel-open', !!on);
+            var cls = root.getAttribute('data-ad-open-class');
+            if (cls) root.classList.toggle(cls, !!on);
+        }
+        docks[id] = {
+            root: root, setStatus: setStatus, setBubbles: setBubbles,
+            open: open, setAside: setAside
+        };
+    }
+
+    window.AgentDock = {
+        init: function (scope) {
+            var s = scope || document;
+            var docksEls = s.querySelectorAll ? s.querySelectorAll('[data-agent-dock]') : [];
+            Array.prototype.forEach.call(docksEls, initDock);
+            var panels = s.querySelectorAll ? s.querySelectorAll('[data-agent-panel]') : [];
+            Array.prototype.forEach.call(panels, initPanel);
+        },
+        get: function (id) { return docks[id] || null; },
+        setActive: function (id, key) {
+            var inst = docks[id];
+            if (!inst || !inst.root || !inst.root.querySelector) return;
+            var items = inst.root.querySelectorAll('.ad-rail [data-ad-action], .ad-rail [data-ad-key]');
+            Array.prototype.forEach.call(items, function (it) {
+                var k = it.getAttribute('data-ad-action') || it.getAttribute('data-ad-key') || '';
+                it.classList.toggle('active', k === key);
+            });
+        },
+        setStatus: function (id, state, text) { if (docks[id] && docks[id].setStatus) docks[id].setStatus(state, text); },
+        setBubbles: function (id, list) { if (docks[id] && docks[id].setBubbles) docks[id].setBubbles(list); },
+        openPanel: function (id, on) { if (docks[id] && docks[id].open) docks[id].open(on !== false); },
+        setPanelAside: function (id, on) { if (docks[id] && docks[id].setAside) docks[id].setAside(!!on); }
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { window.AgentDock.init(); });
+    } else {
+        window.AgentDock.init();
+    }
+})();
+</script>
+
+<?php if ($menu !== null): ?>
+<button type="button" class="ad-menu-btn" id="<?= $h($menuId) ?>-menu-btn" aria-label="<?= $h(__('菜单', 'Menu')) ?>">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+</button>
+<div class="ad-backdrop" id="<?= $h($menuId) ?>-backdrop"></div>
+<aside class="<?= $h($menuClass) ?>" id="<?= $h($menuId) ?>" data-agent-dock data-ad-id="<?= $h($menuId) ?>"
+       data-ad-state="expanded" data-ad-auto-max="<?= $h((string)$menuAutoMax) ?>" data-ad-mobile="<?= $h($menuMobile) ?>">
+    <div class="ad-rail">
+        <?php if ($brand !== []): ?>
+        <button type="button" class="ad-rail-brand" data-ad-toggle data-ad-label="<?= $h($brand['title'] ?? '') ?>" aria-label="<?= $h($brand['title'] ?? '') ?>"><?= $h($brand['mark'] ?? 'A') ?></button>
+        <?php endif; ?>
+        <button type="button" class="ad-rail-toggle" data-ad-toggle data-ad-label="<?= $h(__('展开菜单', 'Expand menu')) ?>" aria-label="<?= $h(__('展开菜单', 'Expand menu')) ?>">›</button>
+        <nav class="ad-rail-nav" aria-label="<?= $h(__('快捷菜单', 'Quick menu')) ?>">
+            <?php if ($primaryItems !== []): ?>
+            <div class="ad-rail-primary">
+                <?php foreach ($primaryItems as $item): ?><?= $renderRailItem($item) ?><?php endforeach; ?>
+            </div>
+            <?php endif; ?>
+            <?php if ($primaryItems !== [] && $secondaryItems !== []): ?><span class="ad-rail-sep ad-rail-sep--group"></span><?php endif; ?>
+            <div class="ad-rail-secondary">
+                <?php foreach ($secondaryItems as $item): ?><?= $renderRailItem($item) ?><?php endforeach; ?>
+            </div>
+        </nav>
+        <?php if (is_array($menu['footer_items'] ?? null) && $menu['footer_items'] !== []): ?>
+        <div class="ad-rail-foot">
+            <?php foreach ($menu['footer_items'] as $item): ?>
+                <?php if (!empty($item['href'])): ?>
+                    <a class="ad-rail-btn" href="<?= $h($item['href']) ?>" data-ad-label="<?= $h($item['label'] ?? '') ?>" aria-label="<?= $h($item['label'] ?? '') ?>"><?= $h($item['icon'] ?? '•') ?></a>
+                <?php else: ?>
+                    <button type="button" class="ad-rail-btn" <?= isset($item['action']) ? 'data-ad-action="' . $h($item['action']) . '"' : '' ?>
+                            data-ad-label="<?= $h($item['label'] ?? '') ?>" aria-label="<?= $h($item['label'] ?? '') ?>"><?= $h($item['icon'] ?? '•') ?></button>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+    </div>
+    <span class="ad-rail-tip" data-ad-tip aria-hidden="true"></span>
+    <div class="ad-body"><?= $menuBody ?></div>
+</aside>
+<?php endif; ?>
+
+<?php if ($panel !== null): ?>
+<section class="<?= $h($panelClass) ?><?= $panelOpen ? ' ad-panel-open' : '' ?><?= $openClass !== '' && $panelOpen ? ' ' . $h($openClass) : '' ?>"
+         id="<?= $h($panelId) ?>" data-agent-panel data-ad-id="<?= $h($panelId) ?>"
+         weline-code="agent.dock.panel"
+         data-ad-aside="0" data-ad-clear="<?= $clearOnSend ? '1' : '0' ?>" data-ad-open-class="<?= $h($openClass) ?>" data-ad-bubbles="full"
+         aria-label="<?= $h($panelTitle) ?>">
+    <button type="button" class="ad-panel-tab" data-ad-tab aria-label="<?= $h(__('展开面板', 'Open panel')) ?>">
+        <?php if ($tabHtml !== ''): ?>
+            <?= $tabHtml ?>
+        <?php else: ?>
+            <span class="ad-panel-tab-dot" data-ad-tab-dot data-state="<?= $h($statusState) ?>"></span>
+            <span class="ad-panel-tab-text"><?= $h($tabTitle) ?></span>
+        <?php endif; ?>
+    </button>
+    <div class="ad-panel-head">
+        <span class="ad-panel-title"><?= $h($panelIcon) ?> <?= $h($panelTitle) ?></span>
+        <span class="ad-panel-status" data-ad-status data-state="<?= $h($statusState) ?>">
+            <span class="ad-status-dot"></span><span class="ad-status-text" data-ad-status-text><?= $h($statusText) ?></span>
+        </span>
+        <span class="ad-spacer"></span>
+        <?= $headExtra ?>
+        <button type="button" class="ad-iconbtn" data-ad-panel-action="bubbles" title="<?= $h(__('收起消息', 'Collapse messages')) ?>" aria-label="<?= $h(__('收起消息', 'Collapse messages')) ?>">⇥</button>
+        <button type="button" class="ad-iconbtn" data-ad-panel-action="aside" title="<?= $h(__('向右收起', 'Collapse right')) ?>">➡</button>
+    </div>
+    <div class="ad-bubbles" data-ad-bubbles>
+        <?php foreach ($bubbles as $b): ?>
+            <?php if (is_array($b)): ?>
+                <div class="ad-bubble <?= $h($bubbleRole($b)) ?>"><?= $h($b['text'] ?? '') ?></div>
+            <?php endif; ?>
+        <?php endforeach; ?>
+    </div>
+    <div class="<?= $h($inputRowClass) ?>">
+        <textarea class="ad-input" data-ad-input<?= $textareaId !== '' ? ' id="' . $h($textareaId) . '"' : '' ?>
+                  rows="1" placeholder="<?= $h($placeholder) ?>"></textarea>
+        <button type="button" class="ad-send" data-ad-send><?= $h($sendLabel) ?></button>
+        <?php if ($run !== null): ?>
+            <button type="button" class="ad-run" id="<?= $h($run['id'] ?? '') ?>" title="<?= $h($run['title'] ?? '') ?>"><?= $h($run['label'] ?? '▶') ?></button>
+        <?php endif; ?>
+    </div>
+    <?= $panelExtra ?>
+</section>
+<?php endif; ?>

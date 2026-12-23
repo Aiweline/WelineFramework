@@ -1307,6 +1307,7 @@ class Chat extends FrontendController
             }
             $mName = (string)($m['model_name'] ?? $m['name'] ?? $mCode);
             $ctxTokens = $modelCtx ? $modelCtx->contextTokens($mCode, $mName) : 0;
+            $ctxAuto = $modelCtx ? $modelCtx->isAutoContext($mCode, $mName) : false;
             $models[] = [
                 'id' => (int)($m['id'] ?? 0),
                 'code' => $mCode,
@@ -1314,7 +1315,8 @@ class Chat extends FrontendController
                 'supplier' => $supplier,
                 'is_default' => (int)($m['is_default'] ?? 0),
                 'ctx' => $ctxTokens,
-                'ctx_label' => $ctxTokens > 0 && $modelCtx ? $modelCtx->fmtCtx($ctxTokens) : '',
+                'ctx_auto' => $ctxAuto,
+                'ctx_label' => $ctxTokens > 0 && $modelCtx ? ($ctxAuto ? __('自动', 'Auto') : $modelCtx->fmtCtx($ctxTokens)) : '',
             ];
         }
         // BUG-351 策展②：同名归并——同一显示名多源行（auto/x 路由行 vs infistar/github-copilot
@@ -1557,6 +1559,28 @@ class Chat extends FrontendController
     {
         $models = ObjectManager::getInstance(\Weline\Ai\Service\Provider\UserCustomModelService::class)->list();
         return $this->fetchJson(['success' => true, 'data' => ['models' => $models]]);
+    }
+
+    /**
+     * 移除（停用）一个自定义模型
+     * POST /agent/api/v1/chat/custom-model-remove {model_code}
+     */
+    public function postCustomModelRemove()
+    {
+        $data = $this->bodyParams();
+        $code = trim((string)($data['model_code'] ?? ''));
+        if ($code === '') {
+            return $this->fetchJson(['success' => false, 'msg' => __('模型代码不能为空')]);
+        }
+        try {
+            $ok = ObjectManager::getInstance(\Weline\Ai\Service\Provider\UserCustomModelService::class)->remove($code);
+        } catch (\Throwable $e) {
+            return $this->fetchJson(['success' => false, 'msg' => \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('移除自定义模型'))]);
+        }
+        return $this->fetchJson([
+            'success' => $ok,
+            'msg' => $ok ? __('模型已移除（Ai 后台仍可恢复）') : __('未找到该自定义模型'),
+        ]);
     }
 
     /**

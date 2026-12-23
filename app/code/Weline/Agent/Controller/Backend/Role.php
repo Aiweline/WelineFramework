@@ -15,7 +15,7 @@ use Weline\Framework\Manager\ObjectManager;
 /**
  * Backend role management.
  */
-#[Acl('Weline_Agent::role', '角色管理', '管理智能体角色', '')]
+#[Acl('Weline_Agent::role', '角色管理', '管理智能体角色', '', parent_source: 'Weline_Agent::agent')]
 class Role extends BackendController
 {
     use AgentHtmlSafeMutationTrait;
