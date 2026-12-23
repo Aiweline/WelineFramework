@@ -75,6 +75,21 @@ final class ThemeUpdateFlightTest extends TestCase
         self::assertFalse($stale->isHeld('theme-3'));
     }
 
+    public function testResetIfIdleClearsStaleIdsButKeepsLiveHolder(): void
+    {
+        $holder = new ThemeUpdateFlight($this->root, 10, static fn (int $pid): bool => $pid === 10);
+        $holder->arrive('theme-3');
+        self::assertTrue($holder->tryHold('theme-3'));
+        self::assertFalse($holder->resetIfIdle('theme-3'));
+        self::assertTrue($holder->isHeld('theme-3'));
+
+        // 持有进程已死：陈旧 active/tail 号可以清掉，避免下次构建复用已回收代次。
+        $stale = new ThemeUpdateFlight($this->root, 11, static fn (int $pid): bool => false);
+        self::assertTrue($stale->resetIfIdle('theme-3'));
+        self::assertSame('', $stale->activeBatchId('theme-3'));
+        self::assertSame('', $stale->tailBatchId('theme-3'));
+    }
+
     public function testQuietRunCommitsOnceAndReleases(): void
     {
         $flight = new ThemeUpdateFlight($this->root, 10, static fn (int $pid): bool => $pid === 10);

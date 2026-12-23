@@ -86,6 +86,30 @@ final class ThemeUpdateFlight
     }
 
     /**
+     * 空闲时清空本范围的 active/tail 号并返回 true。
+     *
+     * 崩溃或 GC 后残留的旧代次号会在下一次 takeForProcessing 时被复用
+     * （旧代次目录已被回收 → 构建产物不完整 → 校验失败）。有活着的持有者时
+     * 一律不动，返回 false。
+     */
+    public function resetIfIdle(string $scope): bool
+    {
+        $scope = $this->scope($scope);
+
+        return (bool)$this->update($scope, function (array $state): array {
+            $holder = (int)($state['holder_pid'] ?? 0);
+            if ($holder > 0 && $this->alive($holder)) {
+                return ['value' => false];
+            }
+            $state['holder_pid'] = 0;
+            $state['active_batch_id'] = '';
+            $state['tail_batch_id'] = '';
+
+            return ['state' => $state, 'value' => true];
+        });
+    }
+
+    /**
      * 当前是否有活着的进程持有这个范围。
      *
      * 只看 holder_pid 是否存活：进程崩溃留下的陈旧 active/tail 号不算在飞，

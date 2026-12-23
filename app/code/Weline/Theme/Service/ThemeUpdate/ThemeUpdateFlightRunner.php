@@ -58,4 +58,9 @@ final class ThemeUpdateFlightRunner
     {
         return $this->flight->isHeld($scope);
     }
+
+    public function resetIfIdle(string $scope): bool
+    {
+        return $this->flight->resetIfIdle($scope);
+    }
 }

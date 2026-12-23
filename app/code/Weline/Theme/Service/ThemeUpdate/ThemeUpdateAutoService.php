@@ -38,6 +38,10 @@ final class ThemeUpdateAutoService
         }
 
         $scope = ThemeUpdateFlight::scopeForTheme($themeId);
+        if (!$dryRun) {
+            // 崩溃/GC 残留的旧代次号不能复用（目录已回收 → 构建不完整 → 校验失败）。
+            $this->flights->resetIfIdle($scope);
+        }
         $dirty = ThemeUpdateRuntime::isDirty($themeId);
         $waiting = $this->flights->activeBatchId($scope) !== '' || $this->flights->tailBatchId($scope) !== '';
         if (!$force && !$dirty && !$waiting) {

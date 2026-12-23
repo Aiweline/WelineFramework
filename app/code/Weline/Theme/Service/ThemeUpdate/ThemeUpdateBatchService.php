@@ -1037,6 +1037,11 @@ final class ThemeUpdateBatchService
                 $results[$key] = $scope + ['planned' => [], 'deleted' => [], 'skipped' => 'in_flight'];
                 continue;
             }
+            if (!$dryRun) {
+                // 未被持有的陈旧 active/tail 号先清掉：它们可能正指向马上要删的代次，
+                // 留着会让下一次构建复用已回收的 batch。
+                $flights->resetIfIdle($flightScope);
+            }
             if ($dryRun) {
                 $pointer = $this->loadPointerRow($scope['website_id'], $scope['theme_id'], $scope['area']);
                 $state = $pointer?->toState() ?? ['current' => '', 'previous' => '', 'epoch' => 0];

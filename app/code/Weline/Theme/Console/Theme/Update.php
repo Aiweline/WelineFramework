@@ -593,9 +593,10 @@ class Update extends AbstractConsole
         /** @var ThemeUpdateFlightRunner $flights */
         $flights = ObjectManager::getInstance(ThemeUpdateFlightRunner::class);
         $scope = ThemeUpdateFlight::scopeForTheme($themeId);
-        // 强制重建必须拿到新的代次号：上一轮 promote 过的 active 号留着会被复用，
-        // 于是 promote 直接报 theme_update_batch_already_current。这里先清 active。
-        $flights->finishProcessing($scope);
+        // 强制重建必须拿到新的代次号：上一轮 promote 过的 active 号（以及崩溃/GC 残留的
+        // tail 号）留着会被复用，于是 promote 报 already_current 或构建校验失败。
+        // 有活着的持有者时不动（随后 execute 会合并）。
+        $flights->resetIfIdle($scope);
         $result = $flights->execute(
             $scope,
             function (string $batchId) use ($builder, $themeId, $buildOptions): array {
