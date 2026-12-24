@@ -111,6 +111,10 @@ final class FpcWarmReceiverService
             return ['ok' => false, 'reason' => 'import_incomplete'];
         }
 
+        // 叶子按当前页代 token 落桶；从 live 播种来的 pg/current 可能仍指旧 token
+        //（页代含静态构建号，部署换构建即换 token），不重指则激活后整批叶不可见。
+        FpcHtmlDiskStore::alignWriteBaseToCurrentPageGeneration();
+
         // 累积已导入 URL，activate 时回写 fpc_warm 元数据
         $this->appendWarmedUrls($deployId, $packageDir);
 
