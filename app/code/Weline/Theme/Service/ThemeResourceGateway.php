@@ -95,6 +95,13 @@ final class ThemeResourceGateway
             return null;
         }
 
+        // 世代化 URL（`/static/{12hex}/…`、`/static/tu-*/…`、`/static/{code}/v{n}/{12hex}/…`）
+        // 的命名空间段不是主题公开路径：按稳定路径解析并发布同一资源，再把同字节落到请求的世代路径。
+        $stablePath = StaticBuildId::stablePath($requestPath);
+        if ($stablePath !== $requestPath) {
+            return $this->publishGenerationAlias($requestPath, $stablePath, $theme);
+        }
+
         $resource = $this->parseThemeRequestPath($requestPath);
         if ($resource === null) {
             return null;
@@ -191,6 +198,24 @@ final class ThemeResourceGateway
         }
 
         return str_replace('\\', '/', $publicRelativePath);
+    }
+
+    private function publishGenerationAlias(string $requestPath, string $stablePath, ?WelineTheme $theme): ?string
+    {
+        $published = $this->publishForRequestPath($stablePath, $theme);
+        if ($published === null) {
+            return null;
+        }
+
+        $aliasRelativePath = '/pub' . $requestPath;
+        if (!$this->publishResolvedFile(
+            $this->absolutePublishedPath($published),
+            $this->absolutePublishedPath($aliasRelativePath)
+        )) {
+            return null;
+        }
+
+        return $aliasRelativePath;
     }
 
     private function publishFlatModuleStaticResource(array $resource, string $relativePath, string $moduleBasePath): ?string
