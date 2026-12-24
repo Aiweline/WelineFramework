@@ -2,7 +2,7 @@
 
 return [
     "name" => 'Weline_Eav',
-    "version" => '1.2.11',
+    "version" => '1.2.12',
     "requires" => [
         'Weline_Backend' => '*',
         'Weline_Framework' => '*',

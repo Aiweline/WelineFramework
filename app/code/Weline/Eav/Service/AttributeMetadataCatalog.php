@@ -332,7 +332,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
 
         // The complete tree contains only readonly DTOs. Reusing it avoids
         // rebuilding models, groups and options for every product in a listing.
-        return $this->rememberRequest(
+        return $this->rememberShared(
             $key,
             fn(): array => $this->catalogWithOptionScopes($entity, [Option::SCOPE_SHARED]),
         );
@@ -357,7 +357,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
         $index = (array)RequestContext::get($contextKey, []);
         $missing = array_diff_key($codes, $index);
         if ($missing !== []) {
-            $sets = $this->rememberRequest(
+            $sets = $this->rememberShared(
                 'shared-identity-attributes|' . $entityCode,
                 fn(): array => $this->catalogWithOptionScopes($entity, [Option::SCOPE_SHARED], true),
             );
@@ -765,10 +765,12 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
 
         // This is an immutable projection, not a mutable ORM cache. Both the
         // display catalog and compatibility identity lookup consume this key.
-        return $this->rememberRequest(
-            'option-projection|' . json_encode([$entityId, array_keys($allowed), $locale, $attributeIds], JSON_THROW_ON_ERROR),
-            fn(): array => $this->buildOptionsByAttribute($entityId, $allowed, $locale, $attributeIds),
-        );
+        $key = 'option-projection|' . json_encode([$entityId, array_keys($allowed), $locale, $attributeIds], JSON_THROW_ON_ERROR);
+        $build = fn(): array => $this->buildOptionsByAttribute($entityId, $allowed, $locale, $attributeIds);
+
+        return array_keys($allowed) === [Option::SCOPE_SHARED]
+            ? $this->rememberShared($key, $build)
+            : $this->rememberRequest($key, $build);
     }
 
     /** @return array<int, list<AttributeOptionMetadata>> */
@@ -983,7 +985,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
         sort($ids, SORT_NUMERIC);
         $baseKey = $modelClass . '|' . $field . '|' . $locale;
         if ($ids === []) {
-            $values = $this->rememberRequest(
+            $values = $this->rememberShared(
                 'local-field|' . $baseKey . '|*',
                 fn(): array => $this->loadLocalFieldById($modelClass, $field, $locale),
             );
@@ -1068,7 +1070,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
         $optionLocalIds = $this->rememberRequest(
             'prefetch-product-rows|' . json_encode([$entityId, $productIds, $freeSetCode], JSON_THROW_ON_ERROR),
             function () use ($entityId, $productIds, $freeSetCode): array {
-                $freeSetId = $this->rememberRequest(
+                $freeSetId = $this->rememberShared(
                     'free-set-id|' . json_encode([$entityId, $freeSetCode], JSON_THROW_ON_ERROR),
                     function () use ($entityId, $freeSetCode): int {
                         foreach ($this->items($this->setModel, Set::schema_fields_eav_entity_id, $entityId) as $set) {
@@ -1233,14 +1235,48 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
 
     private function entityId(string $entityCode): int
     {
-        return (int)$this->rememberRequest('entity-id|' . $entityCode, function () use ($entityCode): int {
+        return (int)$this->rememberShared('entity-id|' . $entityCode, function () use ($entityCode): int {
             $entityRow = clone $this->entityModel;
             $entityRow->clearData()->load(EavEntity::schema_fields_code, $entityCode);
             return (int)$entityRow->getId();
         });
     }
 
+    /**
+     * Process LRU + shared L2. Only for keys bounded by entity × locale × code:
+     * per-product or id-list keys would grow the shared file pool without bound.
+     */
+    private function rememberShared(string $logicalKey, callable $builder): mixed
+    {
+        return $this->rememberInProcessBag(
+            $logicalKey,
+            fn(): mixed => ScopeSharedMemo::rememberScoped(
+                'eav',
+                'eav.metadata.' . $logicalKey,
+                fn(): mixed => $this->rememberForRequestMemo($logicalKey, $builder),
+                ScopeIdentity::global(),
+                600,
+            ),
+        );
+    }
+
+    /** Process LRU + request memo; never persisted to the shared pool. */
     private function rememberRequest(string $logicalKey, callable $builder): mixed
+    {
+        return $this->rememberInProcessBag(
+            $logicalKey,
+            fn(): mixed => $this->rememberForRequestMemo($logicalKey, $builder),
+        );
+    }
+
+    private function rememberForRequestMemo(string $logicalKey, callable $builder): mixed
+    {
+        $cache = $this->requestCache ?? ObjectManager::getInstance(StorefrontScopeHotCache::class);
+
+        return $cache->rememberForRequest('eav.metadata', $logicalKey, $builder);
+    }
+
+    private function rememberInProcessBag(string $logicalKey, callable $resolve): mixed
     {
         if (\array_key_exists($logicalKey, self::$processBag)) {
             // LRU：命中移到队尾，满袋淘汰最久未使用项（旧实现为 FIFO）。
@@ -1251,17 +1287,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
             return $cached;
         }
 
-        $value = ScopeSharedMemo::rememberScoped(
-            'eav',
-            'eav.metadata.' . $logicalKey,
-            function () use ($logicalKey, $builder): mixed {
-                $cache = $this->requestCache ?? ObjectManager::getInstance(StorefrontScopeHotCache::class);
-
-                return $cache->rememberForRequest('eav.metadata', $logicalKey, $builder);
-            },
-            ScopeIdentity::global(),
-            600,
-        );
+        $value = $resolve();
 
         if (!\array_key_exists($logicalKey, self::$processBag)
             && \count(self::$processBag) >= self::PROCESS_BAG_MAX
@@ -1390,7 +1416,7 @@ final class AttributeMetadataCatalog implements AttributeMetadataCatalogInterfac
             return null;
         }
 
-        $freeSetId = $this->rememberRequest(
+        $freeSetId = $this->rememberShared(
             'free-set-id|' . json_encode([$entityId, $freeSetCode], JSON_THROW_ON_ERROR),
             function () use ($entityId, $freeSetCode): int {
                 foreach ($this->items($this->setModel, Set::schema_fields_eav_entity_id, $entityId) as $set) {
