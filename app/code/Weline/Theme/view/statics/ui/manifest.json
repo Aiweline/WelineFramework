@@ -11,7 +11,7 @@
             "ui-core"
         ]
     },
-    "build_id": "31c8e1ab25466d227377772285059af91866877ce56b28808b6d6be5f9763afb",
+    "build_id": "8bf3c0d5d07f59e10b04158602a7b5b80b4b7f232a65d62e5108943ed6aa3698",
     "bundles": {
         "acl-role-assign-css": {
             "bytes": 2945,
@@ -217,10 +217,10 @@
             "type": "js"
         },
         "datatable-form-js": {
-            "bytes": 24679,
+            "bytes": 24891,
             "file": "components/weline-datatable-form.js",
-            "gzip_bytes": 5556,
-            "sha256": "16b3e798cd2702af0a7e32b0cd9e344873eafdbfaef96fc613064fbca1ba2d3f",
+            "gzip_bytes": 5701,
+            "sha256": "b31a83d0aac53af6c39217f8c017c8eda9f3f3f490743c8e693a81ef0214d978",
             "type": "js"
         },
         "datatable-js": {
@@ -336,10 +336,10 @@
             "type": "js"
         },
         "foundation": {
-            "bytes": 179117,
+            "bytes": 180614,
             "file": "weline-foundation.css",
-            "gzip_bytes": 29781,
-            "sha256": "79420111a0fd290c20d2cb1ffbd6cf1eded82205ad81e1dc5742fb3bd52d88e5",
+            "gzip_bytes": 30225,
+            "sha256": "f7c905be771c417f7f815a3056413b858d8d181cf8573ae9f221d3ebb9ca9fe3",
             "type": "css"
         },
         "frontend": {
@@ -609,10 +609,10 @@
             "type": "css"
         },
         "ui-field": {
-            "bytes": 13714,
+            "bytes": 14110,
             "file": "components/weline-ui-field.css",
-            "gzip_bytes": 2908,
-            "sha256": "0a806b4df63d2433b9593620a970773784bd6191ef38604c6a00b9800df1109a",
+            "gzip_bytes": 2998,
+            "sha256": "db631d939b6656bf7e122d68fad309481c3f4617ea2a3945e1855c5cb5270b8e",
             "type": "css"
         },
         "ui-navigation": {

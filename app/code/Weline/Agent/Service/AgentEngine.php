@@ -1537,6 +1537,27 @@ class AgentEngine
         return $boundCode;
     }
 
+    /** failover 切换最低上下文窗口（用户要求：小于 256k 的模型不参与切换） */
+    private const FAILOVER_MIN_CONTEXT_TOKENS = 256_000;
+
+    /**
+     * failover 候选是否满足上下文窗口门槛（>=256k 才允许切换）。
+     * 实时按目录/启发式判定；auto/路由组不按单一固定窗口拦死（组内模型实时变化），
+     * 交给路由实时选择，但仍受熔断/可用性过滤。
+     */
+    private function isFailoverContextEligible(string $modelCode, string $modelName = ''): bool
+    {
+        try {
+            $ctx = ObjectManager::getInstance(ModelContextService::class);
+            if ($ctx->isAutoContext($modelCode, $modelName)) {
+                return true;
+            }
+            return $ctx->contextTokens($modelCode, $modelName) >= self::FAILOVER_MIN_CONTEXT_TOKENS;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /**
      * 备选模型解析：active + text2text、排除当前失败模型，
      * 优先 is_default，再按 id 升序取第一个可用项；无候选返回 null。
@@ -1603,6 +1624,12 @@ class AgentEngine
                     // 会把用户在 UI 明确停用的模型继续选进 failover 生产路径
                     ->where(AiModel::schema_fields_IS_ACTIVE, 1)
                     ->find()->fetch();
+                $hitName = ($hit && (int)$hit->getId() > 0) ? (string)$hit->getData(AiModel::schema_fields_NAME) : '';
+                // 上下文门槛：小于 256k 的模型自动切换时不考虑（用户要求）
+                if (!$this->isFailoverContextEligible($candidate, $hitName)) {
+                    $chainTriedList[] = $candidate;
+                    continue;
+                }
                 // BUG-152：供应商无可用账户的模型跳链——active 但零账户供应商注定秒死
                 if ($hit && (int)$hit->getId() > 0 && $this->modelHasViableAccount($hit)) {
                     return $candidate;
@@ -1639,6 +1666,11 @@ class AgentEngine
                 }
                 // run#166：本轮已试过的模型不再进 DB 兜底（防游标丢失后回同一候选）
                 if (isset($excludeSet[$code])) {
+                    continue;
+                }
+                // 上下文门槛：小于 256k 的模型自动切换时不考虑
+                $name = trim((string)($row[AiModel::schema_fields_NAME] ?? ''));
+                if (!$this->isFailoverContextEligible($code, $name)) {
                     continue;
                 }
                 $candidates[] = [

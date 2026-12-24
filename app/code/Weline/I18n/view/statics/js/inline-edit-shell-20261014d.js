@@ -807,6 +807,7 @@
         decorate: function (root) {
             decorateAllMarkers(root || document);
         },
+        exit: exitInlineSession,
     };
 
     function bindPopoverActions() {

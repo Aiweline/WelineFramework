@@ -49,11 +49,10 @@ final class ForcePrewarmContractTest extends TestCase
         self::assertStringContainsString('if (!$force && $expectedCount', $src);
     }
 
-    public function testAssistServiceReadsWindowForBothWarmAndPush(): void
+    public function testAssistServiceReadsForceForBothWarmAndPush(): void
     {
         $src = $this->source(\Weline\FpcWarm\Service\FpcWarmAssistService::class);
-        self::assertStringContainsString('public function setForceWindow(', $src);
-        self::assertSame(2, \substr_count($src, '$force = !empty($options[\'force\']) || $assist->isForceActive();'), '预热与回传都必须读同一处强制窗口');    }
+        self::assertSame(2, \substr_count($src, '$force = !empty($options[\'force\']) || $assist->isForceActive();'), '预热与回传都必须读同一处强制标志');    }
 
     public function testCliExposesForceFlag(): void
     {

@@ -81,7 +81,10 @@ final class FpcWarmAssistService
         if (!empty($existing[0])) {
             $assist->reset()->load((int)$existing[0][FpcWarmAssist::schema_fields_ID]);
         } else {
-            $assist->clearData()->setData(FpcWarmAssist::schema_fields_CREATED_AT, $now);
+            // 默认走 ssh 通道；ssh 不可用时 push 会自动回退到 online。
+            $assist->clearData()
+                ->setData(FpcWarmAssist::schema_fields_CREATED_AT, $now)
+                ->setData(FpcWarmAssist::schema_fields_MODE, 'ssh');
         }
         $assist->setData(FpcWarmAssist::schema_fields_TARGET_WEBSITE, $websiteCode)
             ->setData(FpcWarmAssist::schema_fields_TARGET_ORIGIN, $origin)
@@ -310,6 +313,10 @@ final class FpcWarmAssistService
             if ($categories !== []) {
                 $args[] = '--categories=' . \implode(',', \array_map('strval', $categories));
             }
+            $domains = (array)($options['domains'] ?? []);
+            if ($domains !== []) {
+                $args[] = '--domains=' . \implode(',', \array_map('strval', $domains));
+            }
             if ((int)($options['limit'] ?? 0) > 0) {
                 $args[] = '--limit=' . (int)$options['limit'];
             }
@@ -331,7 +338,7 @@ final class FpcWarmAssistService
             . '-' . $action . '-' . $stamp . '.log';
         // WLS worker 会回收 shell `nohup ... &` 子进程（Queue 同款坑）：
         // 必须走 Processer 的脱离式 argv 启动器，子进程才能活过请求生命周期。
-        $argv = [\PHP_BINARY, '-d', 'mysqlnd.net_read_timeout=120', '-d', 'mysqlnd.net_connect_timeout=10',
+        $argv = [\PHP_BINARY, '-d', 'opcache.enable_cli=0', '-d', 'mysqlnd.net_read_timeout=120', '-d', 'mysqlnd.net_connect_timeout=10',
             \rtrim($this->bp, '\\/') . '/bin/w', 'fpc:warm'];
         foreach ($args as $arg) {
             $argv[] = $arg;
@@ -349,6 +356,40 @@ final class FpcWarmAssistService
             );
         } catch (\Throwable $e) {
             return ['ok' => false, 'reason' => 'spawn_exception:' . $e->getMessage()];
+        }
+        if ($pid > 0) {
+            // 立即标记状态，让页面重定向/SSE 能马上看到“已启动”。
+            $next = $action === 'push' ? FpcWarmAssist::STATUS_PUSHING : FpcWarmAssist::STATUS_RUNNING;
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, $next)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+
+            if ($action === 'warm') {
+                $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site) ?: 'default';
+                $isFresh = !empty($options['fresh']) || !empty($options['force']);
+                if ($isFresh) {
+                    $base = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm' . \DIRECTORY_SEPARATOR;
+                    @\unlink($base . $safe . '.warm-state.json');
+                    @\unlink($base . $safe . '.render-complete.deploy');
+                }
+                // 立即创建排队任务行，页面/SSE 第一时间能看到“排队中/待盘点”而不是旧任务。
+                try {
+                    /** @var \Weline\FpcWarm\Model\FpcWarmJob $job */
+                    $job = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmJob::class);
+                    $job->clearData()
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_ASSIST_ID, $assistId)
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_DEPLOY_ID, 'queued-' . $safe . '-' . \date('YmdHis'))
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmJob::STATUS_QUEUED)
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_TOTAL, 0)
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_RENDERED, 0)
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_PUSHED, 0)
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_FAILED, 0)
+                        ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_CREATED_AT, \date('Y-m-d H:i:s'))
+                        ->save();
+                } catch (\Throwable $e) {
+                    // 不阻断启动
+                }
+            }
         }
 
         return $pid > 0
@@ -483,17 +524,19 @@ final class FpcWarmAssistService
             (bool)($options['wait_for_renderer'] ?? false),
             $force
         );
+        $reason = (string)($res['reason'] ?? '');
         if (!empty($res['ok'])) {
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_DONE)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
-        } elseif (($res['reason'] ?? '') !== 'nothing_to_push') {
-            $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
+        } elseif (\in_array($reason, ['nothing_to_push', 'render_incomplete', 'site_push_busy', 'interrupted'], true)) {
+            // 无待传/渲染未完成/站点忙/被中断：非致命，不把协助状态打成 failed。
+            $keep = $reason === 'interrupted' ? FpcWarmAssist::STATUS_STOPPED : $prevStatus;
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, $keep)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
         } else {
-            // 没有待传页：恢复原状态，不把正常登记误标成失败。
-            $assist->setData(FpcWarmAssist::schema_fields_STATUS, $prevStatus)
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
         }
@@ -589,6 +632,7 @@ final class FpcWarmAssistService
             $rows = $model->reset()
                 ->where(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_ASSIST_ID, $assistId)
                 ->where(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmFailure::STATUS_PENDING)
+                ->limit(5000)
                 ->select()
                 ->fetchArray();
 
@@ -596,6 +640,89 @@ final class FpcWarmAssistService
         } catch (\Throwable) {
             return 0;
         }
+    }
+
+    /**
+     * 失败列表（弹窗查看）：支持关键字搜索与分页。
+     *
+     * @return array{ok:bool,items:list<array<string,mixed>>,total:int,page:int,page_size:int,pages:int,keyword:string,status:string}
+     */
+    public function listFailures(int $assistId, string $keyword = '', int $page = 1, int $pageSize = 20, string $status = ''): array
+    {
+        $page = \max(1, $page);
+        $pageSize = \max(1, \min(100, $pageSize));
+        $keyword = \trim($keyword);
+        $status = \trim($status);
+        $result = [
+            'ok' => true,
+            'items' => [],
+            'total' => 0,
+            'page' => $page,
+            'page_size' => $pageSize,
+            'pages' => 1,
+            'keyword' => $keyword,
+            'status' => $status,
+        ];
+        if ($assistId <= 0) {
+            $result['ok'] = false;
+            return $result;
+        }
+        try {
+            /** @var \Weline\FpcWarm\Model\FpcWarmFailure $model */
+            $model = ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmFailure::class);
+            $q = $model->reset()
+                ->where(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_ASSIST_ID, $assistId);
+            if ($status !== '') {
+                $q = $q->where(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_STATUS, $status);
+            }
+            $rows = $q->order(\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_ID, 'DESC')
+                ->limit(2000)
+                ->select()
+                ->fetchArray();
+        } catch (\Throwable $e) {
+            $result['ok'] = false;
+            $result['error'] = $e->getMessage();
+            return $result;
+        }
+
+        $items = [];
+        foreach ((array)$rows as $row) {
+            if (!\is_array($row)) {
+                continue;
+            }
+            $path = (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_PATH] ?? '');
+            $reason = (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_REASON] ?? '');
+            $category = (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_CATEGORY] ?? '');
+            if ($keyword !== '') {
+                $hay = $path . "\n" . $reason . "\n" . $category;
+                if (\stripos($hay, $keyword) === false) {
+                    continue;
+                }
+            }
+            $items[] = [
+                'id' => (int)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_ID] ?? 0),
+                'path' => $path,
+                'category' => $category,
+                'reason' => $reason,
+                'exit_code' => (int)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_EXIT_CODE] ?? 0),
+                'retryable' => (int)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_RETRYABLE] ?? 1),
+                'status' => (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_STATUS] ?? ''),
+                'deploy_id' => (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_DEPLOY_ID] ?? ''),
+                'created_at' => (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_CREATED_AT] ?? ''),
+                'updated_at' => (string)($row[\Weline\FpcWarm\Model\FpcWarmFailure::schema_fields_UPDATED_AT] ?? ''),
+            ];
+        }
+
+        $total = \count($items);
+        $pages = \max(1, (int)\ceil($total / $pageSize));
+        $page = \min($page, $pages);
+        $offset = ($page - 1) * $pageSize;
+        $result['total'] = $total;
+        $result['pages'] = $pages;
+        $result['page'] = $page;
+        $result['items'] = \array_slice($items, $offset, $pageSize);
+
+        return $result;
     }
 
     /**
@@ -690,34 +817,6 @@ final class FpcWarmAssistService
         return true;
     }
 
-    /**
-     * 开启/关闭「临时强制预热」窗口（分钟，0=立即关闭）。
-     * 窗口内：预热全量重烤并丢弃断点，激活跳过线上版本断言；到期自动失效。
-     *
-     * @return array{ok:bool,reason?:string,force_until?:string,active?:bool}
-     */
-    public function setForceWindow(int $assistId, int $minutes): array
-    {
-        $assist = $this->load($assistId);
-        if (!$assist->getId()) {
-            return ['ok' => false, 'reason' => 'assist_not_found'];
-        }
-        $minutes = \max(0, \min($minutes, 24 * 60));
-        $until = $minutes > 0 ? \gmdate('Y-m-d H:i:s', \time() + $minutes * 60) : '';
-        $assist->setData(FpcWarmAssist::schema_fields_FORCE_UNTIL, $until !== '' ? $until : null)
-            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
-            ->save();
-        $this->invalidateInventory($assistId);
-
-        return ['ok' => true, 'force_until' => $until, 'active' => $until !== ''];
-    }
-
-    public function isForceActive(int $assistId): bool
-    {
-        $assist = $this->load($assistId);
-
-        return $assist->getId() > 0 && $assist->isForceActive();
-    }
 
     /** @return list<array<string,mixed>> */
     public function listAll(int $limit = 100): array

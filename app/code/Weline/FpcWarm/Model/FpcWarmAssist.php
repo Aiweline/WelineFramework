@@ -54,7 +54,7 @@ class FpcWarmAssist extends Model
     #[Col('varchar', 16, nullable: false, default: 'registered', comment: '状态')]
     public const schema_fields_STATUS = 'status';
 
-    #[Col('varchar', 16, nullable: false, default: 'online', comment: '协助模式 online/ssh/replica')]
+    #[Col('varchar', 16, nullable: false, default: 'ssh', comment: '协助模式 online/ssh/replica（默认 ssh，不可用时自动回退）')]
     public const schema_fields_MODE = 'mode';
 
     #[Col('varchar', 255, nullable: true, comment: 'SSH 目标（ssh config 别名或 user@host），ssh 模式/降级通道用')]

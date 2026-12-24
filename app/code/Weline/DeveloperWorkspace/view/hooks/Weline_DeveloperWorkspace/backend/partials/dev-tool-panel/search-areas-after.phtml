@@ -1,0 +1,90 @@
+<?php
+/**
+ * Weline_DeveloperWorkspace - weline 面板「开发者」内容
+ * Hook：Weline_DeveloperWorkspace::backend::partials::dev-tool-panel::search-areas-after
+ *
+ * 面板 HTML 会跨页面缓存：这里不得输出会话状态，开关状态由前端按当前页面判断。
+ *
+ * @hook-priority 210
+ * @hook-sort-order 0
+ * @hook-solo false
+ */
+
+use Weline\Framework\View\PublicStaticUrl;
+use Weline\I18n\Service\InlineEdit\InlinePhraseMarker;
+
+$developerPanelText = static fn(string $source): string => htmlspecialchars(
+    InlinePhraseMarker::plain($source),
+    ENT_QUOTES,
+    'UTF-8'
+);
+$developerPanelJs = htmlspecialchars(
+    PublicStaticUrl::fromDevWebPath('/Weline/DeveloperWorkspace/view/statics/js/weline-panel-developer.js?v=1.3.36'),
+    ENT_QUOTES,
+    'UTF-8'
+);
+?>
+<div id="dev-tool-search-area-developer" style="display: none;">
+    <strong><?= $developerPanelText('开发者') ?></strong>
+</div>
+<?php // 原生 <template> 会被框架标签解析成模板引用，须由 PHP 输出。 ?>
+<?= '<template id="weline-panel-developer-template">' ?>
+    <section class="weline-panel-developer">
+        <div class="weline-panel-developer__head">
+            <strong><?= $developerPanelText('模板来源标记') ?></strong>
+            <span class="w-badge" data-tone="neutral" data-developer-state="off"><?= $developerPanelText('未开启') ?></span>
+            <span class="w-badge" data-tone="success" data-developer-state="on" hidden><?= $developerPanelText('已开启') ?></span>
+            <button type="button" class="w-button" data-tone="primary" data-developer-action="start"><?= $developerPanelText('开启模板标记') ?></button>
+            <button type="button" class="w-button" data-tone="danger" data-variant="outline" data-developer-action="stop" hidden><?= $developerPanelText('关闭模板标记') ?></button>
+        </div>
+        <p><?= $developerPanelText('开启后，鼠标移到页面任意位置即可看到它来自哪个模板；下方列出本页全部模板的嵌套关系，点击可在页面上定位。只对当前浏览器生效。') ?></p>
+        <p role="status" aria-live="polite" data-developer-message
+           data-pending="<?= $developerPanelText('正在切换，页面即将刷新…') ?>"
+           data-failed="<?= $developerPanelText('切换失败，请重试') ?>"
+           data-copied="<?= $developerPanelText('已复制') ?>"
+           data-copy-failed="<?= $developerPanelText('复制失败，请检查剪贴板权限') ?>"></p>
+        <div data-developer-list hidden>
+            <div class="weline-panel-developer__tools">
+                <input type="search" class="w-input" data-developer-search
+                       placeholder="<?= $developerPanelText('按模板路径或模块筛选') ?>"
+                       aria-label="<?= $developerPanelText('按模板路径或模块筛选') ?>">
+                <button type="button" class="w-button" data-variant="outline" data-developer-action="refresh"><?= $developerPanelText('重新扫描') ?></button>
+                <span data-developer-count data-refs="<?= $developerPanelText('处引用') ?>" data-files="<?= $developerPanelText('个模板文件') ?>"></span>
+            </div>
+            <ul class="weline-panel-developer__tree" data-developer-tree></ul>
+            <p data-developer-empty hidden><?= $developerPanelText('没有匹配的模板') ?></p>
+        </div>
+    </section>
+<?= '</template><template id="weline-panel-developer-row">' ?>
+    <li>
+        <div class="weline-panel-developer__row">
+            <button type="button" class="weline-panel-developer__locate" title="<?= $developerPanelText('在页面上定位') ?>">
+                <span class="w-badge" data-tone="neutral" data-row-kind></span>
+                <code data-row-path></code>
+                <small data-row-module></small>
+            </button>
+            <small data-row-hidden hidden><?= $developerPanelText('页面上不可见') ?></small>
+            <button type="button" class="w-button" data-variant="outline" data-size="sm" data-row-copy><?= $developerPanelText('复制路径') ?></button>
+        </div>
+        <ul></ul>
+    </li>
+<?= '</template>' ?>
+
+<style>
+#dev-tool-panel .weline-panel-developer { padding: 16px; }
+#dev-tool-panel .weline-panel-developer p { margin: 12px 0; line-height: 1.6; }
+#dev-tool-panel .weline-panel-developer__head,
+#dev-tool-panel .weline-panel-developer__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#dev-tool-panel .weline-panel-developer__tools input { flex: 1 1 240px; max-width: 420px; }
+#dev-tool-panel .weline-panel-developer__tree { margin: 12px 0 0; }
+#dev-tool-panel .weline-panel-developer__tree,
+#dev-tool-panel .weline-panel-developer__tree ul { padding: 0; list-style: none; }
+#dev-tool-panel .weline-panel-developer__tree ul { margin: 0 0 0 10px; padding-left: 10px; border-left: 1px solid var(--dev-panel-line); }
+#dev-tool-panel .weline-panel-developer__row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+#dev-tool-panel .weline-panel-developer__locate { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--dev-panel-ink); text-align: left; cursor: pointer; }
+#dev-tool-panel .weline-panel-developer__locate:hover,
+#dev-tool-panel .weline-panel-developer__locate:focus-visible { background: var(--dev-panel-accent-soft); }
+#dev-tool-panel .weline-panel-developer__locate code { min-width: 0; overflow-wrap: anywhere; }
+#dev-tool-panel .weline-panel-developer__row small { color: var(--dev-panel-muted); }
+</style>
+<script src="<?= $developerPanelJs ?>"></script>

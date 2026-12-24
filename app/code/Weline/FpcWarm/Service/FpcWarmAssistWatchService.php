@@ -274,7 +274,7 @@ final class FpcWarmAssistWatchService
             : 'push --assist-id=' . $assistId;
         // & 后台化：cron worker 立即返回，warm/push 由 flock 保证不重复。
         $cmd = \escapeshellarg(\PHP_BINARY)
-            . ' -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
+            . ' -d opcache.enable_cli=0 -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
             . ' ' . \escapeshellarg($binW) . ' fpc:warm ' . $sub
             . ' > ' . \escapeshellarg($logPath) . ' 2>&1 &';
         \exec($cmd, $out, $code);
@@ -298,7 +298,7 @@ final class FpcWarmAssistWatchService
         }
         $binW = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'bin' . \DIRECTORY_SEPARATOR . 'w';
         $cmd = \escapeshellarg(\PHP_BINARY)
-            . ' -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
+            . ' -d opcache.enable_cli=0 -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
             . ' ' . \escapeshellarg($binW) . ' fpc:warm replication --assist-id=' . $assistId . ' --op=setup'
             . ' > ' . \escapeshellarg($logPath) . ' 2>&1 &';
         \exec($cmd, $out, $code);

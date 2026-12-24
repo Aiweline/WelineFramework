@@ -69,28 +69,28 @@
 }
 .product-native-detail__back:hover { color: var(--color-primary-hover); text-decoration: underline; }
 .product-native-detail__hero-grid {
-    display: grid;
-    /* 骨架列宽/栏距由 Product 布局的 --pdp-main-* 下发；无布局 token 时回退旧值。 */
-    grid-template-columns: var(--pdp-main-columns, minmax(0, 42%) minmax(var(--token-size-320px), 1fr));
-    gap: var(--pdp-main-gap, var(--spacing-6) var(--spacing-8));
-    align-items: start;
+    /* 流式 PDP：右侧购买栏 float:right 固定宽；后续块用 BFC(flow-root) 自动避让，
+       右栏结束后自然 100% 全宽。容器自身 flow-root 包住浮动。 */
+    display: block;
+}
+.product-native-detail__hero-grid::after {
+    content: '';
+    display: block;
+    clear: both;
 }
 .product-native-detail__media-column {
+    float: left;
+    width: min(42%, calc(100% - var(--token-size-320px) - var(--pdp-main-gap, var(--spacing-8))));
+    margin-right: var(--pdp-main-gap, var(--spacing-8));
+    margin-bottom: var(--spacing-6);
     display: flex;
     flex-direction: column;
     gap: var(--spacing-3);
     min-width: 0;
-    grid-column: 1;
-    grid-row: 1;
 }
-/* SHEIN 式三格骨架：左列 media(row1)+underflow(row2) 一路向下，右购买栏跨两行 sticky。 */
+/* underflow-column 退化为透明容器，让子块直接参与 hero-grid 流式布局 */
 .product-native-detail__underflow-column {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-xl);
-    min-width: 0;
-    grid-column: 1;
-    grid-row: 2;
+    display: contents;
 }
 .product-native-detail__underflow-column .product-native-detail__detail-sections {
     margin-top: 0;
@@ -105,21 +105,36 @@
 .product-native-detail__underflow-column .product-native-detail__specifications h2::after {
     margin-inline: 0;
 }
+/* 流式后续块：默认左车道宽（与右栏并排）；右栏结束后 JS 加 .is-full-width 变全宽 */
+.product-native-detail__detail-sections,
+.product-native-detail__reviews-anchor,
+.product-native-detail__faq-slot {
+    float: left;
+    clear: left;
+    width: min(42%, calc(100% - var(--token-size-320px) - var(--pdp-main-gap, var(--spacing-8))));
+    min-width: 0;
+    margin-top: var(--spacing-xl);
+}
+.product-native-detail__detail-sections.is-full-width,
+.product-native-detail__reviews-anchor.is-full-width,
+.product-native-detail__faq-slot.is-full-width {
+    width: 100%;
+    clear: both;
+}
 .product-native-detail__reviews-slot,
 .product-native-detail__faq-slot {
     width: 100%;
     min-width: 0;
 }
-/* FAQ 作 hero-grid 第四格瀑布流：行间距由网格 gap 承担，格位规则见下方两档断点块
-   （>=993 整宽行3 / 无评论时填右列行2；<=992 DOM 顺序单列）。空槽 display:none 不占位。 */
 .product-native-detail__reviews-slot > .widget-wrapper,
 .product-native-detail__faq-slot > .widget-wrapper {
     width: 100%;
     min-width: 0;
 }
-/* 空槽不占位：评价/FAQ 未注入时左列不出现缝隙 */
+/* 空槽不占位 */
 .product-native-detail__reviews-slot:empty,
-.product-native-detail__faq-slot:empty {
+.product-native-detail__faq-slot:empty,
+.product-native-detail__reviews-anchor:empty {
     display: none;
 }
 .product-native-detail__gallery {
@@ -282,14 +297,16 @@
     z-index: 1200;
 }
 .product-native-detail__buy-column {
+    float: right;
+    width: calc(58% - var(--pdp-main-gap, var(--spacing-8)));
+    min-width: min(var(--token-size-320px), 100%);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--spacing-5) var(--spacing-6);
     align-items: start;
     align-content: start;
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    /* SHEIN/Amazon 式：滚动浏览左侧评价详情时购买栏始终可见 */
+    margin-bottom: var(--spacing-6);
+    /* sticky 在 float 盒上仍生效（相对最近滚动祖先） */
     position: sticky;
     top: calc(var(--header-height, var(--size-panel-64, 64px)) + var(--spacing-3));
 }
@@ -1546,6 +1563,15 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     background: transparent;
     object-fit: contain;
     object-position: center top;
+}
+/* solo 行＝服务端判定的通栏长图/拼版（isPairableDescriptionAspect=false）：满宽、按原比例自然高。
+   禁限高：限高后 width:auto 会把长图缩成左侧窄条，右侧留白看似双列。 */
+.product-native-detail__description-body .weline-detail-figure-row--solo .weline-detail-figure.w-frame {
+    max-height: none;
+}
+.product-native-detail__description-body .weline-detail-figure-row--solo .weline-detail-figure img {
+    width: 100%;
+    max-height: none;
 }/* 竖图通栏：满宽优先，仍限高且不裁切（宽随高缩） */
 .product-native-detail__description-body .weline-detail-orient--portrait .weline-detail-figure img, .product-native-detail__description-body .weline-detail-orient--portrait .weline-detail-figure-row--solo .weline-detail-figure img, .product-native-detail__description-body .weline-detail-orient--portrait .weline-detail-figure-row--pair .weline-detail-figure img, .product-native-detail__description-body .weline-detail-figure-stack--fullbleed.weline-detail-orient--portrait img, .product-native-detail__description-body .weline-detail-figure-stack--caption.weline-detail-orient--portrait img{
     width: auto;
@@ -1988,29 +2014,17 @@ button.product-native-detail__variant-option.is-out-of-stock .product-native-det
     color: var(--color-primary-hover);
     text-decoration: underline;
 }
-/* FAQ 瀑布流格（桌面）：有评论整宽行3 接续；无评论且有 FAQ 时上填右列行2
-   （购买栏收回 row1——该分支左列短、购买栏定义行高，sticky 行程本为 0，无损）。 */
-@media (min-width: 993px) {
-    .product-native-detail__hero-grid .product-native-detail__faq-slot {
-        grid-column: 1 / -1;
-        grid-row: 3;
-    }
-    .product-native-detail__hero-grid:has(.product-native-detail__reviews-slot:empty):has(.product-native-detail__faq-slot:not(:empty)) .product-native-detail__buy-column {
-        grid-row: 1;
-    }
-    .product-native-detail__hero-grid:has(.product-native-detail__reviews-slot:empty):has(.product-native-detail__faq-slot:not(:empty)) .product-native-detail__faq-slot {
-        grid-column: 2;
-        grid-row: 2;
-    }
-}
 @media (max-width: 992px) {
-    .product-native-detail__hero-grid { grid-template-columns: 1fr; }
     .product-native-detail__media-column,
-    .product-native-detail__underflow-column,
-    .product-native-detail__faq-slot,
-    .product-native-detail__buy-column {
-        grid-column: 1;
-        grid-row: auto;
+    .product-native-detail__buy-column,
+    .product-native-detail__detail-sections,
+    .product-native-detail__reviews-anchor,
+    .product-native-detail__faq-slot {
+        float: none;
+        width: 100%;
+        margin-right: 0;
+        min-width: 0;
+        clear: none;
     }
     .product-native-detail__buy-column {
         grid-template-columns: 1fr;

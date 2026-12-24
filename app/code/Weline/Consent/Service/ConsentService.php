@@ -40,6 +40,44 @@ final class ConsentService
         $this->repository->grant($websiteId, $visitorKey, $categoryCode);
     }
 
+    public function deny(int $websiteId, string $visitorKey, string $categoryCode): void
+    {
+        [$visitorKey, $categoryCode] = $this->assertIdentity($websiteId, $visitorKey, $categoryCode);
+        if (!$this->isRecordingEnabled()) {
+            throw new \RuntimeException('consent_recording_disabled');
+        }
+        $this->repository->deny($websiteId, $visitorKey, $categoryCode);
+    }
+
+    /**
+     * 按用户勾选结果保存全部类目偏好：必要类目始终授权，其余类目按是否在列表中分别授权或明确拒绝。
+     *
+     * @param list<string> $grantedCodes
+     */
+    public function savePreferences(int $websiteId, string $visitorKey, array $grantedCodes): void
+    {
+        $this->assertWebsiteId($websiteId);
+        $visitorKey = $this->normalizeVisitorKey($visitorKey);
+        if (!$this->isRecordingEnabled()) {
+            throw new \RuntimeException('consent_recording_disabled');
+        }
+        $selected = [];
+        foreach ($grantedCodes as $code) {
+            $norm = strtolower(trim((string)$code));
+            if ($norm !== '') {
+                $selected[$norm] = true;
+            }
+        }
+        foreach ($this->categories() as $cat) {
+            $code = (string)$cat['code'];
+            if (!empty($cat['required']) || isset($selected[$code])) {
+                $this->repository->grant($websiteId, $visitorKey, $code);
+            } else {
+                $this->repository->deny($websiteId, $visitorKey, $code);
+            }
+        }
+    }
+
     public function withdraw(int $websiteId, string $visitorKey, string $categoryCode): void
     {
         [$visitorKey, $categoryCode] = $this->assertIdentity($websiteId, $visitorKey, $categoryCode);
@@ -53,7 +91,7 @@ final class ConsentService
     }
 
     /**
-     * 横幅是否应展示：任一非必要类目未授权。
+     * 横幅是否应展示：任一非必要类目尚未做出明确决定（granted/denied）。
      */
     public function shouldShowBanner(int $websiteId, string $visitorKey): bool
     {
@@ -63,7 +101,7 @@ final class ConsentService
             if ($cat['required']) {
                 continue;
             }
-            if (!$this->isGranted($websiteId, $visitorKey, $cat['code'])) {
+            if (!$this->repository->hasDecision($websiteId, $visitorKey, $cat['code'])) {
                 return true;
             }
         }

@@ -49,6 +49,7 @@ class ConsentQueryProvider implements QueryProviderInterface
                     'mode' => 'write',
                     'params' => [
                         ['name' => 'categories', 'type' => 'list', 'required' => false],
+                        ['name' => 'save_preferences', 'type' => 'bool', 'required' => false],
                     ],
                     'returns' => ['type' => 'array'],
                 ],
@@ -80,14 +81,22 @@ class ConsentQueryProvider implements QueryProviderInterface
         $this->visitorIdentity->assertNoClientOverride($params);
         $websiteId = $this->websiteId();
         $visitor = $this->visitorIdentity->resolveOrIssue();
-        $codes = $params['categories'] ?? ['analytics', 'marketing'];
-        if (!\is_array($codes) || $codes === []) {
-            $codes = ['analytics', 'marketing'];
+        $savePreferences = !empty($params['save_preferences']);
+        if ($savePreferences) {
+            $codes = isset($params['categories']) && \is_array($params['categories'])
+                ? \array_values(\array_map('strval', $params['categories']))
+                : [];
+            $this->consentService->savePreferences($websiteId, $visitor, $codes);
+        } else {
+            $codes = $params['categories'] ?? ['analytics', 'marketing'];
+            if (!\is_array($codes) || $codes === []) {
+                $codes = ['analytics', 'marketing'];
+            }
+            foreach ($codes as $code) {
+                $this->consentService->grant($websiteId, $visitor, (string)$code);
+            }
+            $this->consentService->grant($websiteId, $visitor, 'necessary');
         }
-        foreach ($codes as $code) {
-            $this->consentService->grant($websiteId, $visitor, (string)$code);
-        }
-        $this->consentService->grant($websiteId, $visitor, 'necessary');
 
         return [
             'success' => true,

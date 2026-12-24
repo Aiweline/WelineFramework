@@ -180,8 +180,20 @@
     var count = root.querySelector('[data-review-count]');
     var writeToggle = root.querySelector('[data-review-write-toggle]');
     var formCollapsed = root.dataset.formCollapsed === '1';
-    if (!fieldsRoot || !itemsRoot || !previewRoot || !form || !submit || !feedback || !count) {
-      return;
+    var required = {
+      '[data-review-fields]': fieldsRoot,
+      '[data-review-items]': itemsRoot,
+      '[data-review-preview]': previewRoot,
+      '[data-review-form]': form,
+      '[data-review-submit]': submit,
+      '[data-review-message]': feedback,
+      '[data-review-count]': count
+    };
+    var missing = Object.keys(required).filter(function (selector) { return !required[selector]; });
+    if (missing.length) {
+      root.dataset.reviewBound = 'broken';
+      throw new Error('[product-reviews] widget markup is broken, missing inside [data-review-root]: ' + missing.join(', ')
+        + '. A wrapper template most likely rewrote the review HTML and closed the root early.');
     }
 
     function setAverageText(value) {
@@ -431,7 +443,10 @@
         }
         if (window.Weline && typeof window.Weline.load === 'function') {
           try {
-            await window.Weline.load('api');
+            await Promise.race([
+              Promise.resolve(window.Weline.load('api')),
+              wait(1500),
+            ]);
           } catch (error) {
             /* retry */
           }
@@ -875,7 +890,23 @@
       }
     });
 
-    boot();
+    Promise.race([
+      Promise.resolve().then(boot),
+      wait(15000).then(function () {
+        throw new Error(messages.loadFailed || '加载超时');
+      })
+    ]).catch(function (error) {
+      if (!itemsRoot.querySelector('.weline-review__item')) {
+        itemsRoot.classList.remove('is-scrollable');
+        itemsRoot.removeAttribute('tabindex');
+        itemsRoot.replaceChildren(make('p', 'weline-review__empty', error && error.message ? error.message : (messages.loadFailed || '加载超时')));
+        count.textContent = error && error.message ? error.message : (messages.loadFailed || '加载超时');
+        if (pagerRoot) {
+          pagerRoot.hidden = true;
+          pagerRoot.replaceChildren();
+        }
+      }
+    });
   }
 
   function parseMessages(root) {

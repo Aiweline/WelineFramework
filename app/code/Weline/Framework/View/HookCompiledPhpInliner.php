@@ -15,7 +15,7 @@ use Weline\Framework\Manager\ObjectManager;
 final class HookCompiledPhpInliner
 {
     /** 烘焙产物形态版本：变更烘焙输出时必须改这个值，让带缓存的 compiled 重编。 */
-    public const COMPILE_SIGNATURE = 'baked-hook-guard-v1';
+    public const COMPILE_SIGNATURE = 'baked-hook-guard-v2';
 
     /** @var array<string, int> */
     private static array $depth = [];
@@ -168,7 +168,8 @@ final class HookCompiledPhpInliner
         $pathsExport = \var_export($paths, true);
         $hookExport = \var_export($hookName, true);
 
-        return '<?php $__w_baked=' . $pathsExport . '; $__w_ok=true;'
+        // 模板来源标记开启时同样回落：直接 include 不经过 ob_file()，标记不到贡献者模板。
+        return '<?php $__w_baked=' . $pathsExport . '; $__w_ok=!\Weline\Framework\View\TemplateSourceMarker::isActive();'
             . ' foreach($__w_baked as $__w_p){ if(!\is_file($__w_p)){ $__w_ok=false; break; } }'
             . ' if($__w_ok){ ' . \implode(' ', $parts) . ' }'
             . ' else { echo $this->getHook(' . $hookExport . '); } ?>';

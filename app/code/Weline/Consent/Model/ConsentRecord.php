@@ -19,6 +19,7 @@ class ConsentRecord extends Model
     public const schema_primary_key = 'record_id';
 
     public const STATUS_GRANTED = 'granted';
+    public const STATUS_DENIED = 'denied';
     public const STATUS_WITHDRAWN = 'withdrawn';
 
     #[Col('int', 11, primaryKey: true, autoIncrement: true, nullable: false, comment: 'Record ID')]

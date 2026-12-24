@@ -16,6 +16,24 @@
  */
 @layer weline-theme, reset, tokens, base, layout, components, utilities, page;
 
+/*
+ * 实底前景色自动对比：调色板未显式给 --color-on-* 时，按对应实底色的 OKLCH 亮度取黑/白字
+ * （L < 0.7 → 白，否则 → 黑）。主题显式声明 --color-on-* 仍优先（未分层/更高层压过 tokens）。
+ * 不支持相对色语法的浏览器跳过本块，回落到各 --weline-theme-on-* 的静态兜底值。
+ */
+@layer tokens {
+    @supports (color: oklch(from red l c h)) {
+        :root {
+            --color-on-primary: oklch(from var(--weline-theme-primary) clamp(0, (0.7 - l) * 1000, 1) 0 0);
+            --color-on-secondary: oklch(from var(--weline-theme-secondary) clamp(0, (0.7 - l) * 1000, 1) 0 0);
+            --color-on-success: oklch(from var(--weline-theme-success) clamp(0, (0.7 - l) * 1000, 1) 0 0);
+            --color-on-warning: oklch(from var(--weline-theme-warning) clamp(0, (0.7 - l) * 1000, 1) 0 0);
+            --color-on-danger: oklch(from var(--weline-theme-danger) clamp(0, (0.7 - l) * 1000, 1) 0 0);
+            --color-on-info: oklch(from var(--weline-theme-info) clamp(0, (0.7 - l) * 1000, 1) 0 0);
+        }
+    }
+}
+
 @layer tokens {
     :root {
         color-scheme: light;

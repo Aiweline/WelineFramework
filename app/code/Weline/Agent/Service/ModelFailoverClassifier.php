@@ -145,7 +145,11 @@ class ModelFailoverClassifier
         foreach ([
             'context length', 'context_length', 'maximum context', 'too many tokens',
             'token limit', 'exceeds the context', 'context window',
-            'prompt is too long', 'reduce the length',
+            'prompt is too long', 'prompt too long', 'reduce the length',
+            // 2026-12-24 实测：pollinations 免费接口对超长提示词回 HTTP 413
+            // 「Prompt too long for the free Classic API」——与上下文超限同语义，
+            // 继续向更小模型降级只会重复失败。
+            'http 413',
             '上下文长度', '超出上下文',
         ] as $h) {
             if (str_contains($m, $h)) {

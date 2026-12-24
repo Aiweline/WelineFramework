@@ -66,12 +66,59 @@
         }).then(done).catch(failed);
     }
     var accepted = false;
-    root.querySelector('[data-consent-dismiss]')?.addEventListener('click', hide);
-    root.querySelector('[data-consent-accept]')?.addEventListener('click', function () {
+    var knownCategories = [];
+    var panel = root.querySelector('[data-consent-panel]');
+    var customizeBtn = root.querySelector('[data-consent-customize]');
+    var categoriesHost = root.querySelector('[data-consent-categories]');
+
+    function syncCategories(result) {
+        if (!categoriesHost || !result || !Array.isArray(result.categories) || result.categories.length === 0) {
+            return;
+        }
+        knownCategories = result.categories.slice();
+        var granted = result.granted || {};
+        result.categories.forEach(function (cat) {
+            if (!cat || !cat.code) {
+                return;
+            }
+            var code = String(cat.code);
+            var existing = categoriesHost.querySelector('input[data-consent-category="' + code + '"]');
+            if (existing) {
+                if (cat.required) {
+                    existing.checked = true;
+                    existing.disabled = true;
+                } else if (granted[code] === true) {
+                    existing.checked = true;
+                }
+                return;
+            }
+            var label = document.createElement('label');
+            label.className = 'w-consent-banner__option';
+            var input = document.createElement('input');
+            input.type = 'checkbox';
+            input.value = code;
+            input.setAttribute('data-consent-category', code);
+            input.checked = Boolean(cat.required || granted[code] === true);
+            if (cat.required) {
+                input.disabled = true;
+            }
+            var text = document.createElement('span');
+            text.textContent = String(cat.name || code);
+            label.appendChild(input);
+            label.appendChild(text);
+            categoriesHost.appendChild(label);
+        });
+    }
+
+    function submitConsent(categories, savePreferences) {
         // 先收起：accept 是异步回源，等响应再隐藏会让用户以为没生效而去刷新页面。
         hide();
         runWithApi(function (consent) {
-            return consent.accept({ categories: ['analytics', 'marketing'] });
+            var payload = { categories: categories };
+            if (savePreferences) {
+                payload.save_preferences = true;
+            }
+            return consent.accept(payload);
         }, function (result) {
             if (result && result.success === true) {
                 accepted = true;
@@ -83,6 +130,44 @@
             }
             show();
         });
+    }
+
+    function collectSelectedCategories() {
+        var selected = [];
+        root.querySelectorAll('input[data-consent-category]').forEach(function (input) {
+            if (input.checked && !input.disabled) {
+                selected.push(String(input.value || input.getAttribute('data-consent-category') || ''));
+            }
+        });
+        return selected.filter(Boolean);
+    }
+
+    function allOptionalCategories() {
+        if (knownCategories.length > 0) {
+            return knownCategories
+                .filter(function (cat) { return cat && cat.code && !cat.required; })
+                .map(function (cat) { return String(cat.code); });
+        }
+        return ['analytics', 'marketing'];
+    }
+
+    root.querySelector('[data-consent-dismiss]')?.addEventListener('click', hide);
+    customizeBtn?.addEventListener('click', function () {
+        if (!panel) {
+            return;
+        }
+        var nextHidden = !panel.hidden;
+        panel.hidden = nextHidden;
+        customizeBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
+    });
+    root.querySelector('[data-consent-accept]')?.addEventListener('click', function () {
+        submitConsent(allOptionalCategories(), true);
+    });
+    root.querySelector('[data-consent-save]')?.addEventListener('click', function () {
+        submitConsent(collectSelectedCategories(), true);
+    });
+    root.querySelector('[data-consent-essential]')?.addEventListener('click', function () {
+        submitConsent([], true);
     });
     runWithApi(function (consent) {
         return consent.status({});
@@ -95,6 +180,7 @@
         if (result && typeof result === 'object') {
             // 横幅自身也回写服务端真值：与像素侧水合互为补充（时间戳守卫防旧响应覆盖新操作）。
             writeback(result);
+            syncCategories(result);
         }
         if (result && result.recording_enabled !== false && result.show_banner === true) {
             show();

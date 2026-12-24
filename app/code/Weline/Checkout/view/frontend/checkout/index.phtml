@@ -1148,11 +1148,17 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
             width: min(100%, var(--weline-layout-content-max-width));
             padding: 28px var(--weline-layout-content-padding-inline) 48px;
         }
-        .weline-checkout__header,
-        .weline-checkout__grid {
-            display: grid;
+        .weline-checkout__header {
+            flex-wrap: wrap;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px 16px;
+        }
+        .weline-checkout__header-actions {
+            justify-content: flex-start;
         }
         .weline-checkout__grid {
+            display: grid;
             grid-template-columns: 1fr;
         }
         .weline-checkout__summary {

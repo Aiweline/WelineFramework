@@ -102,6 +102,56 @@ final class OrmConsentRepository implements ConsentRepositoryInterface
         });
     }
 
+    public function deny(int $websiteId, string $visitorKey, string $categoryCode): void
+    {
+        $category = $this->assertActiveCategory($categoryCode);
+        if ($category['required']) {
+            throw new \RuntimeException('consent_required_cannot_deny');
+        }
+        $now = gmdate('Y-m-d H:i:s');
+        $connection = $this->recordModel->getConnection();
+        $this->transactions->runWrite($connection, function () use (
+            $websiteId,
+            $visitorKey,
+            $categoryCode,
+            $now,
+        ): void {
+            $identity = [
+                ConsentRecord::schema_fields_WEBSITE_ID => $websiteId,
+                ConsentRecord::schema_fields_VISITOR_KEY => $visitorKey,
+                ConsentRecord::schema_fields_CATEGORY_CODE => $categoryCode,
+            ];
+            $row = $identity + [
+                ConsentRecord::schema_fields_STATUS => ConsentRecord::STATUS_DENIED,
+                ConsentRecord::schema_fields_GRANTED_AT => $now,
+                ConsentRecord::schema_fields_WITHDRAWN_AT => $now,
+            ];
+            if (!$this->recordExists($websiteId, $visitorKey, $categoryCode)) {
+                try {
+                    (clone $this->recordModel)->clear()->insert($row)->fetch();
+                } catch (\Throwable $throwable) {
+                    if (!$this->recordExists($websiteId, $visitorKey, $categoryCode)) {
+                        throw $throwable;
+                    }
+                }
+            }
+            (clone $this->recordModel)->clear()
+                ->where($this->identityWhere($websiteId, $visitorKey, $categoryCode))
+                ->update([
+                    ConsentRecord::schema_fields_STATUS => ConsentRecord::STATUS_DENIED,
+                    ConsentRecord::schema_fields_WITHDRAWN_AT => $now,
+                ])
+                ->fetch();
+            $this->appendAudit(
+                $websiteId,
+                $visitorKey,
+                $categoryCode,
+                ConsentAudit::ACTION_DENIED,
+                $now,
+            );
+        });
+    }
+
     public function withdraw(int $websiteId, string $visitorKey, string $categoryCode): bool
     {
         $category = $this->assertActiveCategory($categoryCode);
@@ -148,6 +198,20 @@ final class OrmConsentRepository implements ConsentRepositoryInterface
 
         return (int)$row->getData(ConsentRecord::schema_fields_ID) > 0
             && (string)$row->getData(ConsentRecord::schema_fields_STATUS) === ConsentRecord::STATUS_GRANTED;
+    }
+
+    public function hasDecision(int $websiteId, string $visitorKey, string $categoryCode): bool
+    {
+        $row = (clone $this->recordModel)->clear()
+            ->where($this->identityWhere($websiteId, $visitorKey, $categoryCode))
+            ->find()
+            ->fetch();
+        if ((int)$row->getData(ConsentRecord::schema_fields_ID) <= 0) {
+            return false;
+        }
+        $status = (string)$row->getData(ConsentRecord::schema_fields_STATUS);
+
+        return $status === ConsentRecord::STATUS_GRANTED || $status === ConsentRecord::STATUS_DENIED;
     }
 
     public function listForWebsite(int $websiteId): array

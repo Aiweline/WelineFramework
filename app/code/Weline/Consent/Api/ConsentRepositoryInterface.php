@@ -13,9 +13,13 @@ interface ConsentRepositoryInterface
 
     public function grant(int $websiteId, string $visitorKey, string $categoryCode): void;
 
+    public function deny(int $websiteId, string $visitorKey, string $categoryCode): void;
+
     public function withdraw(int $websiteId, string $visitorKey, string $categoryCode): bool;
 
     public function isGranted(int $websiteId, string $visitorKey, string $categoryCode): bool;
+
+    public function hasDecision(int $websiteId, string $visitorKey, string $categoryCode): bool;
 
     /**
      * @return list<array<string,mixed>>

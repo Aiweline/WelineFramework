@@ -116,4 +116,42 @@ final class ConsentQueryProviderTest extends TestCase
             'categories' => ['analytics'],
         ]);
     }
+
+    public function testSavePreferencesPartialSelectionHidesBanner(): void
+    {
+        $result = $this->provider->execute('accept', [
+            'categories' => ['analytics'],
+            'save_preferences' => true,
+        ]);
+
+        self::assertTrue($result['success']);
+        self::assertFalse($result['show_banner']);
+        self::assertTrue($result['granted']['necessary']);
+        self::assertTrue($result['granted']['analytics']);
+        self::assertFalse($result['granted']['marketing']);
+
+        $status = $this->provider->execute('status');
+        self::assertFalse($status['show_banner']);
+        self::assertTrue($status['granted']['analytics']);
+        self::assertFalse($status['granted']['marketing']);
+    }
+
+    public function testSavePreferencesEssentialOnlyHidesBanner(): void
+    {
+        $result = $this->provider->execute('accept', [
+            'categories' => [],
+            'save_preferences' => true,
+        ]);
+
+        self::assertTrue($result['success']);
+        self::assertFalse($result['show_banner']);
+        self::assertTrue($result['granted']['necessary']);
+        self::assertFalse($result['granted']['analytics']);
+        self::assertFalse($result['granted']['marketing']);
+
+        $status = $this->provider->execute('status');
+        self::assertFalse($status['show_banner']);
+        self::assertFalse($status['granted']['analytics']);
+        self::assertFalse($status['granted']['marketing']);
+    }
 }

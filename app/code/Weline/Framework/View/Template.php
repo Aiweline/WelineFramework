@@ -1300,7 +1300,8 @@ class Template extends DataObject implements RequestLocalInterface
         // origin back out of this map to resolve relative sibling fetches. Record it here
         // so the stat-proof fast path below cannot skip it; compileSourceBytes() repeats
         // the same assignment on the slow path.
-        $this->compiledSourceOrigins[$comFileName] = $tplFile;
+        // 传入的已是编译产物（如 fetchHtml(已编译路径)）时沿用它的真实源文件，否则源头会被记成编译产物本身。
+        $this->compiledSourceOrigins[$comFileName] = $this->compiledSourceOrigins[$tplFile] ?? $tplFile;
         $sourceMtime = (int)@\filemtime($tplFile);
         $sourceSize = (int)@\filesize($tplFile);
         $sourceCtime = (int)@\filectime($tplFile);
@@ -1389,9 +1390,12 @@ class Template extends DataObject implements RequestLocalInterface
             if (!\array_key_exists($region, self::$compileGlobalRegionHtml)) {
                 $html = '';
                 try {
-                    $html = \Weline\Framework\Manager\ObjectManager::getInstance(
-                        \Weline\Framework\Runtime\GlobalRegionInjectorInterface::class
-                    )->render($region);
+                    // 这里的 HTML 会写进编译产物，不能带模板来源标记。
+                    $html = TemplateSourceMarker::suspended(
+                        static fn(): string => \Weline\Framework\Manager\ObjectManager::getInstance(
+                            \Weline\Framework\Runtime\GlobalRegionInjectorInterface::class
+                        )->render($region)
+                    );
                 } catch (\Throwable $error) {
                     if (\function_exists('w_log_warning')) {
                         \w_log_warning('[template-compile] global region inline failed: ' . $error->getMessage(), [
@@ -1636,7 +1640,7 @@ class Template extends DataObject implements RequestLocalInterface
         );
         // Fixed path: overwrite in place (no __bytes_{digest}/ accumulation).
         $compiledPath = $baseCompiledPath;
-        $this->compiledSourceOrigins[$compiledPath] = $originPath;
+        $this->compiledSourceOrigins[$compiledPath] = $this->compiledSourceOrigins[$originPath] ?? $originPath;
         $force = Env::getInstance()->getConfig('template.force_recompile_in_dev', false);
         if (is_file($compiledPath) && !(DEV && in_array($force, [true, 1, '1'], true))) {
             if ($this->compiledFileMatchesIdentity($compiledPath, $compileId)) {
@@ -2582,7 +2586,11 @@ class Template extends DataObject implements RequestLocalInterface
         TemplateRenderRouteTrace::armIfRequested();
         TemplateRenderRouteTrace::begin('ob_file', $routeIdentity);
         try {
-            return $this->obFileInner($filename, $dictionary);
+            $html = $this->obFileInner($filename, $dictionary);
+
+            return TemplateSourceMarker::isActive()
+                ? TemplateSourceMarker::wrap($html, $this->compiledSourceOrigins[$filename] ?? $filename)
+                : $html;
         } finally {
             TemplateRenderRouteTrace::end('ob_file', $routeIdentity);
         }
@@ -2601,7 +2609,8 @@ class Template extends DataObject implements RequestLocalInterface
      */
     public function streamCompiledFile(string $filename, array $dictionary = []): void
     {
-        if (!FiberOutputBuffer::hasActiveCapture()) {
+        // 标记需要拿到完整输出才能包裹，因此开启时也走 ob_file。
+        if (!FiberOutputBuffer::hasActiveCapture() || TemplateSourceMarker::isActive()) {
             echo $this->ob_file($filename, $dictionary);
 
             return;

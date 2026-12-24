@@ -4118,7 +4118,7 @@ private function assert_OutlinedFieldLabel_testOutlinedNotchLabelIsDefaultForLab
     self::assertStringContainsString(':has(.w-language-select)', $css);
     self::assertStringContainsString('.w-language-select:not([data-has-value="true"])', $css);
     self::assertStringContainsString('.w-language-select__placeholder', $css);
-    self::assertStringContainsString('inset-block-start: calc(var(--weline-control-height) / 2)', $css);
+    self::assertStringContainsString('inset-block-start: calc(max(var(--weline-control-height), var(--weline-tap-target-floor, 0px)) / 2)', $css);
     self::assertStringContainsString('display: inline-flex', $css);
     self::assertStringContainsString('-webkit-text-fill-color: transparent', $css);
     self::assertStringContainsString('opacity: 0', $css);

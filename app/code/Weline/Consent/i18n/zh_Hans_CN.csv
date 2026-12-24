@@ -10,3 +10,10 @@ Consent,Consent
 同意,同意
 稍后,稍后
 """Consent 查询器不支持的操作：%{1}""","Consent 查询器不支持的操作：%{1}"
+全部同意,全部同意
+自定义,自定义
+保存偏好,保存偏好
+仅必要,仅必要
+必要 Cookie,必要 Cookie
+分析 Cookie,分析 Cookie
+营销 Cookie,营销 Cookie

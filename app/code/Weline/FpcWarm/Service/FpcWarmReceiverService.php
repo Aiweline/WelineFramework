@@ -173,7 +173,16 @@ final class FpcWarmReceiverService
         $this->writeWarmMetadata($packageDir, $manifest);
         $this->resumeWarmPool((string)$manifest['website_code']);
 
-        return ['ok' => true, 'generation' => FpcHtmlDiskStore::currentGenerationId()];
+        $urls = [];
+        foreach ($this->readEntries($packageDir) as $e) {
+            $u = (string)($e['full_uri'] ?? '');
+            if ($u !== '') {
+                $urls[] = $u;
+            }
+        }
+        $cdn = $this->purgeCdnForUrls((string)($manifest['website_code'] ?? ''), $urls);
+
+        return ['ok' => true, 'generation' => (string)FpcHtmlDiskStore::currentGenerationId(), 'cdn_purge' => $cdn];
     }
 
     /**
@@ -232,7 +241,10 @@ final class FpcWarmReceiverService
         $this->resumeWarmPool((string)($expected['website_code'] ?? ''));
         @\unlink($markerPath);
 
-        return ['ok' => true, 'generation' => (string)FpcHtmlDiskStore::currentGenerationId(), 'warmed' => \count($urls)];
+        // 世代已切换：立即按 URL 小批次清理 CDN（50/批），避免边缘继续命中旧页。
+        $cdn = $this->purgeCdnForUrls((string)($expected['website_code'] ?? ''), $urls);
+
+        return ['ok' => true, 'generation' => (string)FpcHtmlDiskStore::currentGenerationId(), 'warmed' => \count($urls), 'cdn_purge' => $cdn];
     }
 
     /** @return list<string> */
@@ -279,6 +291,75 @@ final class FpcWarmReceiverService
         $ok = FpcHtmlDiskStore::rollbackToPrevious();
 
         return ['ok' => $ok, 'reason' => $ok ? '' : 'no_previous_generation'];
+    }
+
+    /**
+     * 世代激活后立即清理 CDN（按 URL 小批次）。
+     * CDN 未配置时降级为 skipped，不影响激活结果。
+     *
+     * @param list<string> $urls
+     * @return array{ok:bool,batches:int,purged:int,skipped?:bool,errors:list<string>}
+     */
+    public function purgeCdnForUrls(string $websiteCode, array $urls, int $batchSize = 50): array
+    {
+        $websiteCode = \trim($websiteCode);
+        $batchSize = \max(1, \min(50, $batchSize));
+        $normalized = [];
+        foreach ($urls as $url) {
+            $url = \trim((string)$url);
+            if ($url !== '' && \preg_match('#^https?://#i', $url) === 1) {
+                $normalized[$url] = $url;
+            }
+        }
+        $urls = \array_values($normalized);
+        if ($websiteCode === '' || $urls === []) {
+            return ['ok' => true, 'batches' => 0, 'purged' => 0, 'skipped' => true, 'errors' => []];
+        }
+
+        $websiteId = $this->websiteIdByCode($websiteCode);
+        if ($websiteId < 0) {
+            return ['ok' => true, 'batches' => 0, 'purged' => 0, 'skipped' => true, 'errors' => ['website_not_found:' . $websiteCode]];
+        }
+
+        $errors = [];
+        $batches = 0;
+        $purged = 0;
+        try {
+            /** @var \Weline\Cdn\Service\CachePurger $purger */
+            $purger = ObjectManager::getInstance(\Weline\Cdn\Service\CachePurger::class);
+            foreach (\array_chunk($urls, $batchSize) as $chunk) {
+                $batches++;
+                try {
+                    $result = (array)$purger->purgeWebsiteScope($websiteId, $chunk);
+                    if (($result['success'] ?? false) === true) {
+                        $purged += \count($chunk);
+                    } else {
+                        $errors[] = (string)($result['message'] ?? 'purge_failed');
+                    }
+                    if (!empty($result['skipped'])) {
+                        // 未绑定 CDN 域名：记录但不视为失败
+                        return [
+                            'ok' => true,
+                            'batches' => $batches,
+                            'purged' => 0,
+                            'skipped' => true,
+                            'errors' => $errors,
+                        ];
+                    }
+                } catch (\Throwable $e) {
+                    $errors[] = $e->getMessage();
+                }
+            }
+        } catch (\Throwable $e) {
+            $errors[] = $e->getMessage();
+        }
+
+        return [
+            'ok' => $errors === [],
+            'batches' => $batches,
+            'purged' => $purged,
+            'errors' => \array_slice($errors, 0, 10),
+        ];
     }
 
     /** @return array<string,mixed>|null */

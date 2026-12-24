@@ -23,7 +23,10 @@ use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\FiberOutputBuffer;
 use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\Runtime\Runtime;
+use Weline\Framework\View\PublicStaticUrl;
 use Weline\Framework\View\Template;
+use Weline\Framework\View\TemplateSourceMarker;
+use Weline\I18n\Service\InlineEdit\InlinePhraseMarker;
 
 /**
  * Injects the developer tool panel bootstrap into HTML responses.
@@ -519,11 +522,41 @@ class DevToolPanelObserver implements ObserverInterface
         $loaderSrc = \Weline\Framework\View\PublicStaticUrl::fromDevWebPath('/Weline/DeveloperWorkspace/view/statics/js/dev-tool-panel-loader.js?v=20261101-no-auto-reload');
         // HttpOnly cookie 武装徽标时前端读不到 cookie；把服务端真实状态注入 bootstrap，避免开关显示「开启」却仍渲染 timing。
         $tplPerfArmed = TraceGate::isTemplatePerfOverlayRequested() ? '1' : '0';
+        $templateInspector = $this->renderTemplateInspectorScript();
 
         return <<<HTML
 <script data-weline-panel-bootstrap="1" data-api-base="{$apiBase}" data-request-id="{$requestId}" data-token-required="{$tokenRequired}" data-session-url="{$sessionUrl}" data-tpl-perf-armed="{$tplPerfArmed}" data-src="{$loaderSrc}">(function(d,w){if(w.__WELINE_PANEL_BOOT__)return;w.__WELINE_PANEL_BOOT__=1;var s=d.currentScript;function l(){if(d.getElementById('weline-panel-loader-js'))return;var x=d.createElement('script');x.id='weline-panel-loader-js';x.src=s.getAttribute('data-src');x.async=false;x.setAttribute('data-api-base',s.getAttribute('data-api-base')||'');x.setAttribute('data-request-id',s.getAttribute('data-request-id')||'');x.setAttribute('data-token-required',s.getAttribute('data-token-required')||'0');x.setAttribute('data-session-url',s.getAttribute('data-session-url')||'');x.setAttribute('data-tpl-perf-armed',s.getAttribute('data-tpl-perf-armed')||'0');(d.body||d.documentElement).appendChild(x)}if(d.body||d.documentElement){l()}else{d.addEventListener('DOMContentLoaded',l,{once:true})}})(document,window);
-</script>
+</script>{$templateInspector}
 HTML;
+    }
+
+    /**
+     * 模板来源标记开启时，页面不必打开面板也要能悬停查看，因此随面板引导一起输出查看器。
+     */
+    private function renderTemplateInspectorScript(): string
+    {
+        if (!TemplateSourceMarker::isActive()) {
+            return '';
+        }
+        $attributes = [
+            'src' => PublicStaticUrl::fromDevWebPath(
+                '/Weline/DeveloperWorkspace/view/statics/js/template-inspector.js?v=1.3.36'
+            ),
+            'data-label-layout' => InlinePhraseMarker::plain('布局'),
+            'data-label-partial' => InlinePhraseMarker::plain('片段'),
+            'data-label-widget' => InlinePhraseMarker::plain('部件'),
+            'data-label-hook' => InlinePhraseMarker::plain('钩子'),
+            'data-label-template' => InlinePhraseMarker::plain('模板'),
+            'data-label-hint' => InlinePhraseMarker::plain('Alt + 点击复制引用链'),
+            'data-label-copied' => InlinePhraseMarker::plain('已复制'),
+            'data-label-copy-failed' => InlinePhraseMarker::plain('复制失败，请检查剪贴板权限'),
+        ];
+        $html = '<script defer data-weline-template-inspector';
+        foreach ($attributes as $name => $value) {
+            $html .= ' ' . $name . '="' . \htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
+        }
+
+        return $html . '></script>';
     }
 
     /**
@@ -658,10 +691,16 @@ HTML;
             $extraSearchAreasHtml = '';
             try {
                 $template = Template::getInstance();
-                $extraTabsHtml = $template->getHook(HookNames::DEVTOOL_PANEL_TABS_AFTER);
-                $extraSearchAreasHtml = $template->getHook(HookNames::DEVTOOL_PANEL_SEARCH_AREAS_AFTER);
+                // 必须取字符串结果：外层已有输出捕获时，getHook() 会直接写入外层并返回空串，扩展标签随之丢失。
+                // 面板 HTML 跨会话缓存，不能带模板来源标记。
+                $renderHook = static fn(string $name): string => TemplateSourceMarker::suspended(
+                    static fn(): string => $template->getHookResult($name, false, true)->html
+                );
+                $extraTabsHtml = $renderHook(HookNames::DEVTOOL_PANEL_TABS_AFTER);
+                $extraSearchAreasHtml = $renderHook(HookNames::DEVTOOL_PANEL_SEARCH_AREAS_AFTER);
             } catch (\Throwable $e) {
-                // Missing hook registrations must not break the panel.
+                // 扩展标签出错不影响内置标签，但必须留下原因，否则只会看到标签整体消失。
+                \w_log_error('DevToolPanel extension hooks failed: ' . $e->getMessage(), [], 'developer_workspace');
             }
 
             FiberOutputBuffer::beginCapture();
@@ -783,7 +822,7 @@ HTML;
     private function panelShellCacheSignature(string $templatePath): string
     {
         $parts = [
-            'version=20260901-weline-panel-sys-theme-versions-v1',
+            'version=20261224-weline-panel-hook-string-result-v1',
             'template=' . $this->fileCacheSignature($templatePath),
         ];
 

@@ -136,13 +136,17 @@ body, p, li { font-size: var(--weline-font-size-base, 1rem); }
 
     /* ② 触控目标下限 = 0,2,1（:root + :is 取最大项）。实测 :where()(0) 会被皮肤
      * 单类 min-height(0,1,0) 压回 30px，等于契约失效；用 min-* 而非 height，
-     * min 在盒模型里 clamp 皮肤写死的值。a[href] 对行内 <a> 天然无效果。 */
+     * min 在盒模型里 clamp 皮肤写死的值。a[href] 对行内 <a> 天然无效果。
+     * --weline-tap-target-floor 只在本断点存在：依赖控件实高的布局（浮动标签静止位）读它对齐被抬高的盒子。 */
+    :root {
+        --weline-tap-target-floor: var(--weline-tap-target-min, 2.75rem);
+    }
     :root :is(
         a[href], button, [role="button"], summary,
         input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]),
         select, textarea
     ) {
-        min-block-size: var(--weline-tap-target-min, 2.75rem);
+        min-block-size: var(--weline-tap-target-floor);
     }
     :root [data-icon-only="true"] {
         min-inline-size: var(--weline-tap-target-min, 2.75rem);

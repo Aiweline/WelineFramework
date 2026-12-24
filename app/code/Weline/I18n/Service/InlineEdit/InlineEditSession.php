@@ -96,7 +96,12 @@ final class InlineEditSession
         if ($uri === '') {
             return false;
         }
-        $path = (string)(\parse_url($uri, \PHP_URL_PATH) ?: $uri);
+
+        return $this->isBackendPath((string)(\parse_url($uri, \PHP_URL_PATH) ?: $uri));
+    }
+
+    public function isBackendPath(string $path): bool
+    {
         // Typical admin / backend entry segments (legacy names).
         if (\preg_match('#/(admin|backend)(/|$)#i', $path) === 1) {
             return true;

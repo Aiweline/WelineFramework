@@ -2,7 +2,7 @@
 
 return [
     "name" => 'Weline_DeveloperWorkspace',
-    "version" => '1.3.35',
+    "version" => '1.3.36',
     "requires" => [
         'Weline_Ai' => '*',
         'Weline_Backend' => '*',

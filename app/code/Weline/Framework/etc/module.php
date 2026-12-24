@@ -2,7 +2,7 @@
 
 return [
     "name" => 'Weline_Framework',
-        "version" => '2.5.447',
+        "version" => '2.5.448',
     "requires" => [
     ],
     "optional" => [

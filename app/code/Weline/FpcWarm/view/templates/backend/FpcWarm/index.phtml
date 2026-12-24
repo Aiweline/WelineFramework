@@ -7,11 +7,29 @@ $websites = (array)($this->getData('websites') ?: []);
 $syncUrl = (string)($this->getData('syncUrl') ?: '');
 $baseUrl = (string)($this->getData('baseUrl') ?: '');
 $attr = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+$statusLabel = static function (string $status): string {
+    return match (strtolower(\trim($status))) {
+        'active' => '已启用',
+        'done' => '已完成',
+        'received' => '已接收',
+        'running' => '运行中',
+        'pushing' => '传输中',
+        'rendering' => '渲染中',
+        'registered' => '已登记',
+        'queued' => '排队中',
+        'failed' => '失败',
+        'stopped' => '已停止',
+        'activated' => '已激活',
+        'pending' => '待处理',
+        'error' => '异常',
+        default => $status !== '' ? $status : '-',
+    };
+};
 $tone = static function (string $status): string {
     return match (strtolower($status)) {
-        'active', 'done', 'received' => 'success',
-        'running', 'pushing', 'rendering', 'registered', 'queued' => 'warning',
-        'failed' => 'danger',
+        'active', 'done', 'received', 'activated' => 'success',
+        'running', 'pushing', 'rendering', 'registered', 'queued', 'pending' => 'warning',
+        'failed', 'error', 'stopped' => 'danger',
         default => 'secondary',
     };
 };
@@ -161,7 +179,7 @@ $bytes = static function (int $n): string {
               $domains = (array)$a['target_domains'];
               $origin = (string)$a['target_origin'];
             ?>
-              <tr>
+              <tr data-fw-assist-row="<?= (int)$a['assist_id'] ?>">
                 <td class="fw-target">
                   <div class="fw-target__title">
                     <code class="fw-target__name"><?= $attr((string)$a['target_website']) ?></code>
@@ -176,6 +194,23 @@ $bytes = static function (int $n): string {
                       <span class="fw-chip fw-chip--domain"><?= $attr((string)$d) ?></span>
                     <?php endforeach; ?>
                   </div>
+                  <?php if ($domains !== []): $sel = array_flip(array_map('strval', (array)($a['warm_domains_selected'] ?? $domains))); ?>
+                    <details class="fw-domain-select">
+                      <summary><?= __('预热域名') ?>（<?= count((array)($a['warm_domains_selected'] ?? $domains)) ?>/<?= count($domains) ?>）</summary>
+                      <form method="post" action="<?= $attr($baseUrl) ?>/warmdomains" class="w-stack" data-gap="xs" style="margin-top:.35rem;">
+                        <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
+                        <div class="fw-domain-select__list">
+                          <?php foreach ($domains as $d): $dv = (string)$d; ?>
+                            <label class="w-check fw-domain-select__item">
+                              <input type="checkbox" name="domains[]" value="<?= $attr($dv) ?>" <?= isset($sel[$dv]) ? 'checked' : '' ?>>
+                              <code><?= $attr($dv) ?></code>
+                            </label>
+                          <?php endforeach; ?>
+                        </div>
+                        <button class="w-button" data-size="sm" data-variant="outline" type="submit"><?= __('保存域名选择') ?></button>
+                      </form>
+                    </details>
+                  <?php endif; ?>
                   <?php
                   $replState = (array)($a['replication_state'] ?? []);
                   $replStatus = (string)($replState['status'] ?? '');
@@ -184,8 +219,8 @@ $bytes = static function (int $n): string {
                   <?php if ((string)($a['ssh_target'] ?? '') !== ''): ?>
                     <div class="fw-target__meta">
                       <span class="fw-chip" data-tone="<?= $replicaTone($replStatus) ?>"
-                            title="<?= __('主从状态') ?>: <?= $attr($replStatus !== '' ? $replStatus : __('未建立')) ?><?= ($replState['last_probe'] ?? '') !== '' ? ' · ' . $attr((string)$replState['last_probe']) : '' ?>">
-                        <?= __('主从') ?> <?= $attr($replStatus !== '' ? $replStatus : __('未建立')) ?>
+                            title="<?= __('主从状态') ?>: <?= $attr($replStatus !== '' ? $statusLabel($replStatus) : __('未建立')) ?><?= ($replState['last_probe'] ?? '') !== '' ? ' · ' . $attr((string)$replState['last_probe']) : '' ?>">
+                        <?= __('主从') ?> <?= $attr($replStatus !== '' ? $statusLabel($replStatus) : __('未建立')) ?>
                       </span>
                       <?php if (!empty($binlogPolicy['enabled'])): ?>
                         <span class="fw-chip" data-tone="info" title="<?= __('binlog 自动 GC') ?>">
@@ -200,7 +235,7 @@ $bytes = static function (int $n): string {
                     <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
                     <select class="w-select" data-size="sm" name="mode" onchange="this.form.submit()">
                       <?php foreach (['online' => __('在线（HTTP 分片）'), 'ssh' => __('上传（SSH 直传）'), 'replica' => __('从库')] as $mk => $mlabel): ?>
-                        <option value="<?= $attr($mk) ?>" <?= (string)($a['mode'] ?? 'online') === $mk ? 'selected' : '' ?>><?= $attr($mlabel) ?></option>
+                        <option value="<?= $attr($mk) ?>" <?= (string)($a['mode'] ?? 'ssh') === $mk ? 'selected' : '' ?>><?= $attr($mlabel) ?></option>
                       <?php endforeach; ?>
                     </select>
                   </form>
@@ -210,25 +245,38 @@ $bytes = static function (int $n): string {
                 </td>
                 <td class="fw-progress">
                   <div class="fw-progress__head">
-                    <span class="w-badge" data-tone="<?= $tone((string)$a['status']) ?>"><?= $attr((string)$a['status']) ?></span>
-                    <?php if (!empty($a['force_active'])): ?>
-                      <span class="w-badge" data-tone="warning" title="<?= $attr((string)($a['force_until'] ?? '') . ' UTC') ?>"><?= __('强制预热中') ?></span>
-                    <?php endif; ?>
+                    <?php
+                      $assistStatus = (string)$a['status'];
+                      $jobStatus = (string)($last['status'] ?? '');
+                      $effectiveStatus = $assistStatus;
+                      if (in_array($jobStatus, ['rendering', 'pushing', 'queued', 'running'], true)) {
+                          $effectiveStatus = $jobStatus;
+                      } elseif (in_array($assistStatus, ['rendering', 'pushing', 'queued', 'running'], true)) {
+                          $effectiveStatus = $assistStatus;
+                      } elseif ($jobStatus !== '') {
+                          $effectiveStatus = $jobStatus;
+                      }
+                    ?>
+                    <span class="w-badge" data-tone="<?= $tone($effectiveStatus) ?>" data-fw-assist-status><?= $attr($statusLabel($effectiveStatus)) ?></span>
                     <?php if ($last): ?>
-                      <span class="fw-muted" title="<?= $attr((string)$last['deploy_id']) ?>">
-                        <?= $attr((string)$last['status']) ?> · <code class="fw-mono"><?= $attr((string)$last['deploy_id']) ?></code>
+                      <span class="fw-muted" title="<?= $attr((string)$last['deploy_id']) ?>" data-fw-job-line>
+                        <?= $attr($statusLabel((string)$last['status'])) ?> · <code class="fw-mono"><?= $attr((string)$last['deploy_id']) ?></code>
                       </span>
+                    <?php else: ?>
+                      <span class="fw-muted" data-fw-job-line style="display:none"></span>
                     <?php endif; ?>
                   </div>
                   <?php if ($last): ?>
                     <div class="fw-progress__bar" role="progressbar" aria-valuemin="0" aria-valuemax="<?= $total ?>" aria-valuenow="<?= $rendered ?>" aria-label="<?= __('预热进度') ?>">
-                      <span class="fw-progress__fill" data-tone="<?= $pctTone ?>" style="inline-size:<?= $pct ?>%"></span>
+                      <span class="fw-progress__fill" data-tone="<?= $pctTone ?>" style="inline-size:<?= $pct ?>%" data-fw-progress-fill></span>
                     </div>
-                    <div class="fw-progress__meta">
-                      <span><?= __('渲染') ?> <b><?= $rendered ?></b>/<?= $total ?>（<?= $pct ?>%）</span>
-                      <span><?= __('推送') ?> <b><?= (int)$last['pushed'] ?></b></span>
-                      <span data-tone="danger"><?= __('失败') ?> <b><?= $failed ?></b></span>
-                      <span><?= __('待传') ?> <b><?= (int)($a['outbox_pending'] ?? 0) ?></b></span>
+                    <div class="fw-progress__meta" data-fw-progress-meta>
+                      <span><?= __('总量') ?> <b data-fw-total><?= $total ?></b></span>
+                      <span><?= __('已渲染') ?> <b data-fw-rendered><?= $rendered ?></b></span>
+                      <span><?= __('待处理') ?> <b data-fw-remaining><?= max(0, $total - $rendered) ?></b></span>
+                      <span><?= __('已传输') ?> <b data-fw-pushed><?= (int)$last['pushed'] ?></b></span>
+                      <span><?= __('待传') ?> <b data-fw-outbox><?= (int)($a['outbox_pending'] ?? 0) ?></b></span>
+                      <span data-tone="danger"><?= __('失败') ?> <b data-fw-failed><?= $failed ?></b></span>
                     </div>
                   <?php else: ?>
                     <div class="fw-progress__meta"><span class="fw-muted"><?= __('暂无任务') ?></span></div>
@@ -245,6 +293,8 @@ $bytes = static function (int $n): string {
                     <div class="fw-actions__row">
                       <button type="button" class="w-button" data-size="sm" data-variant="outline"
                               data-fw-inventory="<?= (int)$a['assist_id'] ?>"><?= __('盘点') ?></button>
+                      <button type="button" class="w-button" data-size="sm" data-variant="outline"
+                              data-fw-failures-view="<?= (int)$a['assist_id'] ?>"><?= __('查看失败') ?></button>
                       <button type="button" class="w-button" data-size="sm" data-tone="danger" data-variant="outline"
                               data-fw-retry="<?= (int)$a['assist_id'] ?>" <?= ((int)($a['failed_pending'] ?? 0)) <= 0 ? 'disabled' : '' ?>>
                         <?= __('失败重试') ?><?= ((int)($a['failed_pending'] ?? 0)) > 0 ? '（' . (int)$a['failed_pending'] . '）' : '' ?>
@@ -259,18 +309,6 @@ $bytes = static function (int $n): string {
                         <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
                         <button class="w-button" data-size="sm" data-tone="warning" data-variant="outline"><?= __('中断') ?></button>
                       </form>
-                      <details class="fw-actions__more">
-                        <summary><?= __('强制预热') ?></summary>
-                        <form method="post" action="<?= $attr($baseUrl) ?>/forcewindow" class="w-cluster" data-gap="xs" data-align="center">
-                          <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
-                          <?php if (!empty($a['force_active'])): ?>
-                            <small class="w-text" data-tone="muted"><?= $attr((string)($a['force_until'] ?? '')) ?> UTC</small>
-                            <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="0"><?= __('关闭') ?></button>
-                          <?php else: ?>
-                            <button class="w-button" data-size="sm" data-variant="outline" name="minutes" value="30"><?= __('开启 30 分钟') ?></button>
-                          <?php endif; ?>
-                        </form>
-                      </details>
                     </div>
                   </div>
                 </td>
@@ -394,6 +432,33 @@ $bytes = static function (int $n): string {
     </form>
   </dialog>
 
+  <dialog class="fw-dialog fw-dialog--wide" id="fw-failures-dialog">
+    <div class="w-stack" data-gap="md">
+      <h3 class="w-card__title"><?= __('失败记录') ?></h3>
+      <div class="w-cluster" data-gap="sm" data-align="center" data-wrap="wrap">
+        <input class="w-input" data-size="sm" type="search" data-fw-failures-q placeholder="<?= __('搜索路径/原因/分类') ?>" style="inline-size:min(24rem,100%);">
+        <select class="w-input" data-size="sm" data-fw-failures-status style="inline-size:10rem;">
+          <option value="pending"><?= __('待重试') ?></option>
+          <option value=""><?= __('全部状态') ?></option>
+          <option value="retried"><?= __('已重试') ?></option>
+          <option value="ignored"><?= __('已忽略') ?></option>
+        </select>
+        <button type="button" class="w-button" data-size="sm" data-variant="outline" data-fw-failures-search><?= __('搜索') ?></button>
+        <span class="w-muted" data-fw-failures-summary></span>
+      </div>
+      <div class="fw-failures-list" data-fw-failures-list>
+        <p class="w-muted"><?= __('加载中…') ?></p>
+      </div>
+      <div class="w-cluster" data-justify="space-between" data-align="center" data-gap="sm">
+        <div class="w-cluster" data-gap="sm">
+          <button type="button" class="w-button" data-size="sm" data-variant="outline" data-fw-failures-prev><?= __('上一页') ?></button>
+          <button type="button" class="w-button" data-size="sm" data-variant="outline" data-fw-failures-next><?= __('下一页') ?></button>
+        </div>
+        <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('关闭') ?></button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="fw-dialog" id="fw-push-dialog">
     <form method="post" action="<?= $attr($baseUrl) ?>/push" class="w-stack" data-gap="md">
       <h3 class="w-card__title"><?= __('传输并激活') ?></h3>
@@ -442,6 +507,9 @@ $bytes = static function (int $n): string {
         <label class="w-check"><input type="checkbox" data-fw-policy-enabled> <?= __('开启自动 GC') ?></label>
         <label class="w-check"><?= __('阈值') ?>
           <input class="w-input" data-size="sm" type="number" min="64" step="64" data-fw-policy-threshold style="inline-size:7rem;"> MB
+        </label>
+        <label class="w-check"><?= __('保留最后') ?>
+          <input class="w-input" data-size="sm" type="number" min="1" max="50" step="1" data-fw-policy-keep style="inline-size:5rem;"> <?= __('份') ?>
         </label>
         <button type="button" class="w-button" data-size="sm" data-variant="outline" data-fw-policy-save><?= __('保存策略') ?></button>
       </div>
@@ -493,6 +561,13 @@ $bytes = static function (int $n): string {
   .fw-progress__meta b { color: var(--weline-theme-text, inherit); font-weight: 600; }
   .fw-progress__meta [data-tone="danger"] { color: var(--weline-theme-danger, #dc2626); }
   .fw-progress__meta [data-tone="danger"] b { color: inherit; }
+  .fw-dialog--wide { inline-size: min(72rem, calc(100vw - 2rem)); max-inline-size: 72rem; }
+  .fw-failures-list { max-block-size: min(60vh, 40rem); overflow: auto; border: 1px solid var(--weline-theme-border, #e5e7eb); border-radius: .5rem; }
+  .fw-failures-table { inline-size: 100%; border-collapse: collapse; font-size: 13px; }
+  .fw-failures-table th, .fw-failures-table td { padding: .55rem .65rem; border-bottom: 1px solid var(--weline-theme-border, #e5e7eb); vertical-align: top; text-align: start; }
+  .fw-failures-table th { position: sticky; inset-block-start: 0; background: var(--weline-theme-surface, #fff); z-index: 1; }
+  .fw-failures-table .fw-path { word-break: break-all; font-family: var(--weline-font-mono, ui-monospace, Menlo, monospace); }
+  .fw-failures-table .fw-reason { color: var(--weline-theme-danger, #dc2626); word-break: break-word; }
   .fw-actions-cell { min-inline-size: 12rem; }
   .fw-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .35rem; }
   .fw-actions__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; }
@@ -581,7 +656,7 @@ $bytes = static function (int $n): string {
         domainsBox.appendChild(label);
       });
       modesSel.innerHTML = '';
-      const modes = data.modes && data.modes.length ? data.modes : ['online'];
+      const modes = data.modes && data.modes.length ? data.modes : ['ssh', 'online'];
       modes.forEach((m, i) => {
         const o = document.createElement('option');
         o.value = m; o.textContent = m;
@@ -663,6 +738,89 @@ $bytes = static function (int $n): string {
     }
   };
 
+  const failuresDialog = document.getElementById('fw-failures-dialog');
+  let failuresAssistId = 0;
+  let failuresPage = 1;
+  const escHtml = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const loadFailures = async () => {
+    if (!failuresDialog) return;
+    const list = failuresDialog.querySelector('[data-fw-failures-list]');
+    const summary = failuresDialog.querySelector('[data-fw-failures-summary]');
+    const q = (failuresDialog.querySelector('[data-fw-failures-q]')?.value || '').trim();
+    const status = failuresDialog.querySelector('[data-fw-failures-status]')?.value || '';
+    list.innerHTML = '<p class="w-muted">加载中…</p>';
+    try {
+      const url = '<?= $attr($baseUrl) ?>/failures?assist_id=' + encodeURIComponent(failuresAssistId)
+        + '&q=' + encodeURIComponent(q)
+        + '&status=' + encodeURIComponent(status)
+        + '&page=' + encodeURIComponent(failuresPage)
+        + '&page_size=20';
+      const data = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.onload = () => {
+          try { resolve(JSON.parse(xhr.responseText || '{}')); }
+          catch (e) { reject(new Error('JSON parse error: ' + String(xhr.responseText || '').slice(0, 120))); }
+        };
+        xhr.onerror = () => reject(new Error('network_error'));
+        xhr.send();
+      });
+      if (!data || !data.ok) {
+        list.innerHTML = '<p class="w-alert" data-tone="danger">加载失败：' + escHtml((data && (data.error || data.reason)) || 'unknown') + '</p>';
+        if (summary) summary.textContent = '';
+        return;
+      }
+      failuresPage = Number(data.page || 1);
+      if (summary) summary.textContent = '共 ' + (data.total || 0) + ' 条 · 第 ' + (data.page || 1) + '/' + (data.pages || 1) + ' 页';
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) {
+        list.innerHTML = '<p class="w-muted">没有失败记录。</p>';
+        return;
+      }
+      const statusLabel = (s) => ({pending:'待重试', retried:'已重试', ignored:'已忽略'}[s] || s || '-');
+      let html = '<table class="fw-failures-table"><thead><tr><th>ID</th><th>路径</th><th>分类</th><th>原因</th><th>状态</th><th>时间</th></tr></thead><tbody>';
+      for (const it of items) {
+        html += '<tr>'
+          + '<td>' + escHtml(it.id) + '</td>'
+          + '<td class="fw-path">' + escHtml(it.path) + '</td>'
+          + '<td>' + escHtml(it.category || '-') + '</td>'
+          + '<td class="fw-reason">' + escHtml(it.reason || '-') + (Number(it.exit_code) ? ' <span class="w-muted">(exit ' + escHtml(it.exit_code) + ')</span>' : '') + '</td>'
+          + '<td>' + escHtml(statusLabel(it.status)) + (Number(it.retryable) === 0 ? ' <span class="w-muted">不可重试</span>' : '') + '</td>'
+          + '<td>' + escHtml(it.updated_at || it.created_at || '-') + '</td>'
+          + '</tr>';
+      }
+      html += '</tbody></table>';
+      list.innerHTML = html;
+      const prev = failuresDialog.querySelector('[data-fw-failures-prev]');
+      const next = failuresDialog.querySelector('[data-fw-failures-next]');
+      if (prev) prev.disabled = failuresPage <= 1;
+      if (next) next.disabled = failuresPage >= Number(data.pages || 1);
+    } catch (e) {
+      list.innerHTML = '<p class="w-alert" data-tone="danger">加载失败：' + escHtml(e && e.message ? e.message : e) + '</p>';
+    }
+  };
+  const showFailures = async (assistId) => {
+    if (!failuresDialog) return;
+    failuresAssistId = assistId;
+    failuresPage = 1;
+    const q = failuresDialog.querySelector('[data-fw-failures-q]');
+    if (q) q.value = '';
+    const st = failuresDialog.querySelector('[data-fw-failures-status]');
+    if (st) st.value = 'pending';
+    openDialog('fw-failures-dialog');
+    await loadFailures();
+  };
+  if (failuresDialog) {
+    failuresDialog.querySelector('[data-fw-failures-search]')?.addEventListener('click', () => { failuresPage = 1; loadFailures(); });
+    failuresDialog.querySelector('[data-fw-failures-q]')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); failuresPage = 1; loadFailures(); }
+    });
+    failuresDialog.querySelector('[data-fw-failures-status]')?.addEventListener('change', () => { failuresPage = 1; loadFailures(); });
+    failuresDialog.querySelector('[data-fw-failures-prev]')?.addEventListener('click', () => { if (failuresPage > 1) { failuresPage--; loadFailures(); } });
+    failuresDialog.querySelector('[data-fw-failures-next]')?.addEventListener('click', () => { failuresPage++; loadFailures(); });
+  }
+
   const warmDialog = document.getElementById('fw-warm-dialog');
   const showWarm = async (assistId, scope) => {
     if (!warmDialog) { return; }
@@ -733,6 +891,9 @@ $bytes = static function (int $n): string {
   document.querySelectorAll('[data-fw-warm]').forEach((b) => {
     b.addEventListener('click', () => showWarm(Number(b.getAttribute('data-fw-warm'))));
   });
+  document.querySelectorAll('[data-fw-failures-view]').forEach((b) => {
+    b.addEventListener('click', () => showFailures(Number(b.getAttribute('data-fw-failures-view'))));
+  });
   document.querySelectorAll('[data-fw-retry]').forEach((b) => {
     b.addEventListener('click', () => showRetry(Number(b.getAttribute('data-fw-retry'))));
   });
@@ -793,8 +954,10 @@ $bytes = static function (int $n): string {
       : '-';
     const enabled = q('[data-fw-policy-enabled]');
     const threshold = q('[data-fw-policy-threshold]');
+    const keep = q('[data-fw-policy-keep]');
     if (enabled) { enabled.checked = !!policy.enabled; }
     if (threshold) { threshold.value = String(Math.round((Number(policy.threshold_bytes) || 0) / 1048576)); }
+    if (keep) { keep.value = String(policy.keep_last_files || 3); }
     const gc = q('[data-fw-binlog-gc]');
     if (gc) { gc.disabled = !binlog.ok || !(binlog.purgeable_bytes > 0); }
     q('[data-fw-replica-msg]').textContent = policy.last_gc_at
@@ -836,6 +999,7 @@ $bytes = static function (int $n): string {
       fd.set('assist_id', String(replicaAssistId));
       fd.set('enabled', replicaDialog.querySelector('[data-fw-policy-enabled]').checked ? '1' : '');
       fd.set('threshold_mb', String(replicaDialog.querySelector('[data-fw-policy-threshold]').value || 0));
+      fd.set('keep_last_files', String(replicaDialog.querySelector('[data-fw-policy-keep]').value || 3));
       const res = await fetch(BASE + '/replicapolicy', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
       const data = await res.json().catch(() => ({ ok: false }));
       if (!data.ok) {
@@ -847,6 +1011,7 @@ $bytes = static function (int $n): string {
       replicaDialog.querySelector('[data-fw-policy-enabled]').checked = !!policy.enabled;
       replicaDialog.querySelector('[data-fw-policy-threshold]').value =
         String(Math.round((Number(policy.threshold_bytes) || 0) / 1048576));
+      replicaDialog.querySelector('[data-fw-policy-keep]').value = String(policy.keep_last_files || 3);
       replicaDialog.querySelector('[data-fw-replica-msg]').textContent = '策略已保存。';
     });
     replicaDialog.querySelector('[data-fw-binlog-gc]').addEventListener('click', async () => {
@@ -861,5 +1026,78 @@ $bytes = static function (int $n): string {
         : ('GC 失败：' + (data.reason || ''));
     });
   }
+
+  // 实时进度：SSE 推送 assist/job 状态，免手动刷新。
+  const statusLabel = (s) => ({
+    active:'已启用', done:'已完成', received:'已接收', running:'运行中', pushing:'传输中',
+    rendering:'渲染中', registered:'已登记', queued:'排队中', failed:'失败', stopped:'已停止',
+    activated:'已激活', pending:'待处理', error:'异常'
+  })[String(s||'').toLowerCase()] || (s || '-');
+  const statusTone = (s) => {
+    s = String(s||'').toLowerCase();
+    if (['active','done','received','activated'].includes(s)) return 'success';
+    if (['running','pushing','rendering','registered','queued','pending'].includes(s)) return 'warning';
+    if (['failed','error','stopped'].includes(s)) return 'danger';
+    return 'secondary';
+  };
+  // 进行中的任务优先展示任务状态，避免“已完成/失败”掩盖正在渲染的真实状态。
+  const effectiveStatus = (a, job) => {
+    const as = String(a.status||'').toLowerCase();
+    const js = String(job && job.status || '').toLowerCase();
+    if (['rendering','pushing','queued','running'].includes(js)) return js;
+    if (['rendering','pushing','queued','running'].includes(as)) return as;
+    return js || as;
+  };
+  const connectProgress = () => {
+    if (!window.EventSource) return;
+    const url = '<?= $attr($baseUrl) ?>/progressstream';
+    let es;
+    try { es = new EventSource(url); } catch (e) { return; }
+    es.addEventListener('progress', (ev) => {
+      let data; try { data = JSON.parse(ev.data); } catch (e) { return; }
+      (data.assists || []).forEach((a) => {
+        const row = document.querySelector('[data-fw-assist-row="'+a.assist_id+'"]');
+        if (!row) return;
+        const st = row.querySelector('[data-fw-assist-status]');
+        const job = a.job;
+        const es0 = effectiveStatus(a, job);
+        if (st) { st.textContent = statusLabel(es0); st.dataset.tone = statusTone(es0); }
+        const outbox = row.querySelector('[data-fw-outbox]');
+        if (outbox) outbox.textContent = String(a.outbox_pending ?? 0);
+        const jobLine = row.querySelector('[data-fw-job-line]');
+        if (jobLine) {
+          if (job) {
+            jobLine.style.display = '';
+            jobLine.innerHTML = '';
+            jobLine.append(document.createTextNode(statusLabel(job.status) + ' · '));
+            const code = document.createElement('code');
+            code.className = 'fw-mono';
+            code.textContent = job.deploy_id || '';
+            jobLine.append(code);
+            jobLine.title = job.deploy_id || '';
+          } else {
+            jobLine.style.display = 'none';
+            jobLine.textContent = '';
+          }
+        }
+        if (!job) return;
+        const total = Number(job.total || 0);
+        const rendered = Number(job.rendered || 0);
+        const failed = Number(job.failed || 0);
+        const pct = total > 0 ? Math.min(100, Math.round(rendered * 100 / total)) : 0;
+        const fill = row.querySelector('[data-fw-progress-fill]');
+        if (fill) { fill.style.inlineSize = pct + '%'; fill.dataset.tone = failed > 0 ? 'danger' : (pct >= 100 && total > 0 ? 'success' : 'warning'); }
+        const set = (sel, v) => { const el=row.querySelector(sel); if(el) el.textContent=String(v); };
+        set('[data-fw-rendered]', rendered);
+        set('[data-fw-total]', total);
+        set('[data-fw-pct]', pct);
+        set('[data-fw-remaining]', Math.max(0, total - rendered));
+        set('[data-fw-pushed]', Number(job.pushed || 0));
+        set('[data-fw-failed]', failed);
+      });
+    });
+    es.onerror = () => { try { es.close(); } catch (e) {} setTimeout(connectProgress, 5000); };
+  };
+  connectProgress();
 })();
 </script>

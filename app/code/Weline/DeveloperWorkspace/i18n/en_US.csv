@@ -639,3 +639,30 @@ API文档,"API Docs"
 响应,Response
 填写示例数据,"Fill example data"
 "Demo 下载","Demo download"
+开发者,Developer
+模板来源标记,"Template source markers"
+开启模板标记,"Turn on markers"
+关闭模板标记,"Turn off markers"
+开启后，鼠标移到页面任意位置即可看到它来自哪个模板；下方列出本页全部模板的嵌套关系，点击可在页面上定位。只对当前浏览器生效。,"When on, hover anywhere on the page to see which template it comes from. The list below shows how all templates on this page are nested; click one to locate it. Only this browser is affected."
+正在切换，页面即将刷新…,"Switching, the page will reload…"
+切换失败，请重试,"Could not switch. Please try again"
+已复制,Copied
+复制失败，请检查剪贴板权限,"Copy failed. Check clipboard permission"
+按模板路径或模块筛选,"Filter by template path or module"
+重新扫描,Rescan
+处引用,references
+个模板文件,"template files"
+没有匹配的模板,"No matching templates"
+在页面上定位,"Locate on page"
+页面上不可见,"Not visible on page"
+复制路径,"Copy path"
+布局,Layout
+片段,Partial
+部件,Widget
+钩子,Hook
+模板,Template
+"Alt + 点击复制引用链","Alt + click to copy the include chain"
+"weline 面板未授权，无法切换模板来源标记","The weline panel is not authorized to switch template source markers"
+"在 weline 面板授权范围内查看页面引用了哪些模板。","See which templates a page includes, within weline panel authorization."
+开启模板来源标记,"Turn on template source markers"
+关闭模板来源标记,"Turn off template source markers"

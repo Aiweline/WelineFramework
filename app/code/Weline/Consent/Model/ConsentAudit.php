@@ -15,6 +15,7 @@ use Weline\Framework\Database\Schema\Attribute\Table;
 class ConsentAudit extends Model
 {
     public const ACTION_GRANTED = 'granted';
+    public const ACTION_DENIED = 'denied';
     public const ACTION_WITHDRAWN = 'withdrawn';
 
     public const use_main_db_master = true;

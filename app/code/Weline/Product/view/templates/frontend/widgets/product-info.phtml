@@ -1508,3 +1508,35 @@ if ($productBreadcrumbs === []) {
     )), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)), ENT_QUOTES, 'UTF-8') ?>" data-v2="<?= htmlspecialchars((string)((int)$productId), ENT_QUOTES, 'UTF-8') ?>" data-v3="<?= htmlspecialchars((string)(json_encode($currencySymbolClientMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)), ENT_QUOTES, 'UTF-8') ?>" data-v4="<?= htmlspecialchars((string)(json_encode((string)__('按项目确认库存'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v5="<?= htmlspecialchars((string)(json_encode((string)__('仅剩 %{1} 件', ['%{1}']), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v6="<?= htmlspecialchars((string)(json_encode((string)__('有货'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v7="<?= htmlspecialchars((string)(json_encode((string)__('暂时缺货'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v8="<?= htmlspecialchars((string)(json_encode((string)__('规格'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v9="<?= htmlspecialchars((string)(json_encode((string)__('选择图片或视频'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v10="<?= htmlspecialchars((string)(json_encode((string)__('查看商品视频'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v11="<?= htmlspecialchars((string)(json_encode((string)__('查看商品图片'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v12="<?= htmlspecialchars((string)(json_encode((string)__('按项目确认库存'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v13="<?= htmlspecialchars((string)(json_encode((string)__('下单前请联系客服核实所选款式及目的地的预计发货与运输时间'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v14="<?= htmlspecialchars((string)(json_encode((string)__('当前规格暂不可售'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v15="<?= htmlspecialchars((string)(json_encode((string)__($addToCartPhrase), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v16="<?= htmlspecialchars((string)(json_encode((string)__('暂不可售'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v17="<?= htmlspecialchars((string)(json_encode((string)__('暂时缺货'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>"></span>
 
 <span hidden data-widget-script="product-product-info-1" data-v0="<?= htmlspecialchars((string)((int)$productId), ENT_QUOTES, 'UTF-8') ?>" data-v1="<?= htmlspecialchars((string)(json_encode((string)__('请填写邮箱或手机号'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v2="<?= htmlspecialchars((string)(json_encode((string)__('提交失败，请稍后重试。'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v3="<?= htmlspecialchars((string)(json_encode((string)__('提交成功，我们会尽快联系您。'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v4="<?= htmlspecialchars((string)(json_encode((string)__('提交失败，请稍后重试。'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>" data-v5="<?= htmlspecialchars((string)(json_encode((string)__('提交失败，请稍后重试。'), JSON_UNESCAPED_UNICODE)), ENT_QUOTES, 'UTF-8') ?>"></span>
+<script data-weline-pdp-flow>
+(function () {
+  function apply() {
+    var grid = document.querySelector('.product-native-detail__hero-grid');
+    if (!grid) return;
+    var buy = grid.querySelector('.product-native-detail__buy-column');
+    if (!buy) return;
+    var blocks = Array.prototype.slice.call(grid.querySelectorAll(
+      '.mro-flow-box,.product-native-detail__detail-sections,.product-native-detail__reviews-anchor,.product-native-detail__faq-slot,.mro-zone-section'
+    )).filter(function (el) { return !el.closest('.product-native-detail__buy-column'); });
+    if (!blocks.length) return;
+    var stacked = window.matchMedia('(max-width: 992px)').matches;
+    var buyBottom = buy.offsetTop + buy.offsetHeight;
+    // 先恢复自然宽度再测量，避免“先判 full→掉下去→永远 full”的循环
+    blocks.forEach(function (el) { el.classList.remove('is-full-width'); });
+    if (stacked) return;
+    blocks.forEach(function (el) {
+      var top = el.offsetTop;
+      if (top >= buyBottom - 8) el.classList.add('is-full-width');
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
+  else apply();
+  window.addEventListener('resize', apply, { passive: true });
+  window.addEventListener('load', apply, { passive: true });
+  if ('ResizeObserver' in window) {
+    var grid = document.querySelector('.product-native-detail__hero-grid');
+    var buy = grid && grid.querySelector('.product-native-detail__buy-column');
+    if (buy) new ResizeObserver(apply).observe(buy);
+  }
+})();
+</script>

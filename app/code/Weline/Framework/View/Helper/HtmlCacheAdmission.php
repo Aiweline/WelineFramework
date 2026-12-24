@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\Framework\View\Helper;
 
 use Weline\Framework\App\State;
+use Weline\Framework\View\TemplateSourceMarker;
 
 /**
  * Single admission gate for process-level HTML caches (FPC, hook output,
@@ -23,7 +24,7 @@ final class HtmlCacheAdmission
      */
     public static function admitDocument(string $html): bool
     {
-        return self::documentIntegrityIssue($html) === '';
+        return self::documentIntegrityIssue($html) === '' && !TemplateSourceMarker::contains($html);
     }
 
     /** Machine-readable reason a body is not a complete document ('' = complete). */
@@ -76,6 +77,9 @@ final class HtmlCacheAdmission
         }
         if (\stripos($html, '</html>') === false) {
             return 'missing_html_close';
+        }
+        if (TemplateSourceMarker::contains($html)) {
+            return 'template_source_marker';
         }
 
         return '';

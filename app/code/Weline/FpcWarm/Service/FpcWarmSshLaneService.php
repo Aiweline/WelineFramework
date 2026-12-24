@@ -297,7 +297,7 @@ final class FpcWarmSshLaneService
      * @param array{deploy_id:string,origin:string,website_code:string,code_commit:string,theme_build_id:string} $identity
      * @return array{ok:bool,error?:string,pushed?:int,generation?:string,imported?:int}
      */
-    public function shipAndActivate(string $sshTarget, string $sshAppRoot, array $rows, array $identity, int $compressWorkers = 4): array
+    public function shipAndActivate(string $sshTarget, string $sshAppRoot, array $rows, array $identity, int $compressWorkers = 4, bool $activate = true): array
     {
         if ($rows === []) {
             return ['ok' => false, 'error' => 'no_rows'];
@@ -376,25 +376,28 @@ final class FpcWarmSshLaneService
             ];
         }
 
-        // 7) 远端 activate
-        $activateCmd = self::remotePhpCommand($sshAppRoot, [
-            'fpc:warm', 'activate',
-            '--dir=' . $remotePkgDir,
-            '--code-commit=' . (string)$identity['code_commit'],
-            '--theme-build-id=' . (string)$identity['theme_build_id'],
-            '--website=' . (string)$identity['website_code'],
-            '--origin=' . (string)$identity['origin'],
-        ]);
-        if ($isRoot) {
-            $activateCmd = self::wrapDeployUser($activateCmd, 'weline');
-        }
-        $activate = $this->sshExec($sshTarget, $activateCmd);
-        $parsedActivate = self::parseActivateOutput($activate['output']);
-        if (empty($parsedActivate['ok'])) {
-            return [
-                'ok' => false,
-                'error' => 'remote_activate_failed:' . (string)($parsedActivate['reason'] ?? ('exit' . $activate['exit'] . ':' . \substr($activate['output'], 0, 160))),
-            ];
+        $parsedActivate = ['ok' => true, 'generation' => (string)($parsedStage['generation'] ?? ''), 'skipped' => true];
+        if ($activate) {
+            // 7) 远端 activate
+            $activateCmd = self::remotePhpCommand($sshAppRoot, [
+                'fpc:warm', 'activate',
+                '--dir=' . $remotePkgDir,
+                '--code-commit=' . (string)$identity['code_commit'],
+                '--theme-build-id=' . (string)$identity['theme_build_id'],
+                '--website=' . (string)$identity['website_code'],
+                '--origin=' . (string)$identity['origin'],
+            ]);
+            if ($isRoot) {
+                $activateCmd = self::wrapDeployUser($activateCmd, 'weline');
+            }
+            $activateRes = $this->sshExec($sshTarget, $activateCmd);
+            $parsedActivate = self::parseActivateOutput($activateRes['output']);
+            if (empty($parsedActivate['ok'])) {
+                return [
+                    'ok' => false,
+                    'error' => 'remote_activate_failed:' . (string)($parsedActivate['reason'] ?? ('exit' . $activateRes['exit'] . ':' . \substr($activateRes['output'], 0, 160))),
+                ];
+            }
         }
 
         // 8) 远端包清理（叶子已硬链接/拷贝进世代，inbox 不再必要；失败时保留现场）
@@ -405,6 +408,7 @@ final class FpcWarmSshLaneService
             'pushed' => (int)$build['count'],
             'generation' => (string)($parsedActivate['generation'] ?? $parsedStage['generation'] ?? ''),
             'imported' => (int)($parsedStage['imported'] ?? 0),
+            'activated' => $activate,
         ];
     }
 

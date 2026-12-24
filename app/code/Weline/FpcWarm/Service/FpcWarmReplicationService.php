@@ -1030,7 +1030,7 @@ final class FpcWarmReplicationService
     /**
      * 该站点的 binlog 自动 GC 策略（存状态文件 binlog_gc 段）。
      *
-     * @return array{enabled:bool,threshold_bytes:int,last_check_at:string,last_gc_at:string,last_gc_bytes:int,last_result:string}
+     * @return array{enabled:bool,threshold_bytes:int,keep_last_files:int,last_check_at:string,last_gc_at:string,last_gc_bytes:int,last_result:string}
      */
     public function readBinlogPolicy(string $site): array
     {
@@ -1039,6 +1039,8 @@ final class FpcWarmReplicationService
         return [
             'enabled' => !empty($policy['enabled']),
             'threshold_bytes' => \max(0, (int)($policy['threshold_bytes'] ?? self::DEFAULT_BINLOG_THRESHOLD_BYTES)),
+            // 无论从库位点多新，最后 N 份 binlog 永远保留（默认 3，最少 1）。
+            'keep_last_files' => \max(1, (int)($policy['keep_last_files'] ?? 3)),
             'last_check_at' => (string)($policy['last_check_at'] ?? ''),
             'last_gc_at' => (string)($policy['last_gc_at'] ?? ''),
             'last_gc_bytes' => (int)($policy['last_gc_bytes'] ?? 0),
@@ -1047,12 +1049,13 @@ final class FpcWarmReplicationService
     }
 
     /** 保存 binlog 自动 GC 策略；阈值下限 64 MiB，避免手滑设成 0 把 binlog 清光。 */
-    public function writeBinlogPolicy(string $site, bool $enabled, int $thresholdBytes): array
+    public function writeBinlogPolicy(string $site, bool $enabled, int $thresholdBytes, int $keepLastFiles = 3): array
     {
         $state = $this->readState($site);
         $policy = (array)($state['binlog_gc'] ?? []);
         $policy['enabled'] = $enabled;
         $policy['threshold_bytes'] = \max(64 * 1024 * 1024, $thresholdBytes);
+        $policy['keep_last_files'] = \max(1, \min(50, $keepLastFiles));
         $state['binlog_gc'] = $policy;
         $this->writeState($site, $state);
 
@@ -1060,7 +1063,7 @@ final class FpcWarmReplicationService
     }
 
     /** @return array{ok:bool,reason?:string,policy?:array<string,mixed>} */
-    public function saveBinlogPolicy(int $assistId, bool $enabled, int $thresholdBytes): array
+    public function saveBinlogPolicy(int $assistId, bool $enabled, int $thresholdBytes, int $keepLastFiles = 3): array
     {
         $assist = $this->loadAssist($assistId);
         if ($assist === null) {
@@ -1068,7 +1071,7 @@ final class FpcWarmReplicationService
         }
         $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
 
-        return ['ok' => true, 'policy' => $this->writeBinlogPolicy($site, $enabled, $thresholdBytes)];
+        return ['ok' => true, 'policy' => $this->writeBinlogPolicy($site, $enabled, $thresholdBytes, $keepLastFiles)];
     }
 
     /**
@@ -1076,7 +1079,7 @@ final class FpcWarmReplicationService
      *
      * @return array{ok:bool,reason:string,total_bytes:int,file_count:int,oldest:string,newest:string,files:list<array{file:string,bytes:int}>,disk_avail_bytes:int,safe_file:string,safe_pos:int,purgeable_bytes:int,lag:int,replica_running:bool}
      */
-    public function binlogInfo(string $sshTarget, ?array $inst = null): array
+    public function binlogInfo(string $sshTarget, ?array $inst = null, int $keepLastFiles = 0): array
     {
         $inst ??= $this->instance('default');
         $out = [
@@ -1163,10 +1166,14 @@ final class FpcWarmReplicationService
             }
         }
         $out['replica_positions'] = $positions;
+        $out['keep_last_files'] = \max(0, $keepLastFiles);
         if ($allKnown && $positions !== []) {
-            $out['safe_file'] = (string)$names[$minIdx];
+            $out['replica_safe_file'] = (string)$names[$minIdx];
+            // 保留最后 N 份：有效边界取「最慢从库位点」与「保留窗口起点」的更早者。
+            $boundary = \min($minIdx, \max(0, \count($files) - \max(0, $keepLastFiles)));
+            $out['safe_file'] = (string)$names[$boundary];
             $out['safe_pos'] = (int)$out['own_safe_pos'];
-            for ($i = 0; $i < $minIdx; $i++) {
+            for ($i = 0; $i < $boundary; $i++) {
                 $out['purgeable_bytes'] += (int)$files[$i]['bytes'];
             }
         }
@@ -1212,20 +1219,32 @@ final class FpcWarmReplicationService
      * @param list<array{file:string,bytes:int}> $files
      * @return array{bytes:int,safe:bool}
      */
-    public static function purgeableBytes(array $files, string $safeFile): array
+    public static function purgeableBytes(array $files, string $safeFile, int $keepLastFiles = 0): array
     {
         if ($safeFile === '') {
             return ['bytes' => 0, 'safe' => false];
         }
+        $safeIdx = null;
         $bytes = 0;
-        foreach ($files as $f) {
+        $before = [];
+        foreach ($files as $i => $f) {
+            $before[$i] = $bytes;
             if ((string)($f['file'] ?? '') === $safeFile) {
-                return ['bytes' => $bytes, 'safe' => true];
+                $safeIdx = $i;
             }
             $bytes += (int)($f['bytes'] ?? 0);
         }
+        if ($safeIdx === null) {
+            return ['bytes' => 0, 'safe' => false];
+        }
+        // 保留最后 N 份：边界取「从库位点」与「保留窗口起点」的更早者。
+        $boundary = \min($safeIdx, \max(0, \count($files) - \max(0, $keepLastFiles)));
+        $purgeable = 0;
+        for ($i = 0; $i < $boundary; $i++) {
+            $purgeable += (int)($files[$i]['bytes'] ?? 0);
+        }
 
-        return ['bytes' => 0, 'safe' => false];
+        return ['bytes' => $purgeable, 'safe' => true];
     }
 
     /**
@@ -1233,14 +1252,14 @@ final class FpcWarmReplicationService
      *
      * @return array{ok:bool,reason?:string,purged_bytes?:int,before_bytes?:int,after_bytes?:int,kept_from?:string,detail?:string}
      */
-    public function purgeBinlogs(string $sshTarget, ?array $inst = null): array
+    public function purgeBinlogs(string $sshTarget, ?array $inst = null, int $keepLastFiles = 0): array
     {
-        $info = $this->binlogInfo($sshTarget, $inst);
+        $info = $this->binlogInfo($sshTarget, $inst, $keepLastFiles);
         if (empty($info['ok'])) {
             return ['ok' => false, 'reason' => (string)$info['reason']];
         }
         $safe = (string)$info['safe_file'];
-        if (!self::purgeableBytes((array)$info['files'], $safe)['safe']) {
+        if (!self::purgeableBytes((array)$info['files'], $safe, $keepLastFiles)['safe']) {
             return ['ok' => false, 'reason' => 'replica_position_unknown'];
         }
         if ((int)$info['purgeable_bytes'] <= 0) {
@@ -1279,7 +1298,8 @@ final class FpcWarmReplicationService
         }
         $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
         $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
-        $res = $this->purgeBinlogs($sshTarget, $this->instance($site));
+        $policy = $this->readBinlogPolicy($site);
+        $res = $this->purgeBinlogs($sshTarget, $this->instance($site), (int)$policy['keep_last_files']);
         if (!empty($res['ok'])) {
             $state = $this->readState($site);
             $policy = (array)($state['binlog_gc'] ?? []);
@@ -1322,7 +1342,8 @@ final class FpcWarmReplicationService
         $this->writeState($site, $state);
 
         $inst = $this->instance($site);
-        $info = $this->binlogInfo($sshTarget, $inst);
+        $keepLast = (int)$policy['keep_last_files'];
+        $info = $this->binlogInfo($sshTarget, $inst, $keepLast);
         if (empty($info['ok'])) {
             return ['ok' => false, 'action' => 'query_failed', 'reason' => (string)$info['reason']];
         }
@@ -1332,7 +1353,7 @@ final class FpcWarmReplicationService
                 'total_bytes' => (int)$info['total_bytes'], 'threshold_bytes' => (int)$policy['threshold_bytes'],
             ];
         }
-        $res = $this->purgeBinlogs($sshTarget, $inst);
+        $res = $this->purgeBinlogs($sshTarget, $inst, $keepLast);
         $state = $this->readState($site);
         $gcState = (array)($state['binlog_gc'] ?? []);
         $gcState['last_result'] = (string)($res['reason'] ?? 'ok');
@@ -1342,8 +1363,11 @@ final class FpcWarmReplicationService
         }
         $state['binlog_gc'] = $gcState;
         $this->writeState($site, $state);
+        $action = !empty($res['ok'])
+            ? (($res['reason'] ?? '') === 'nothing_to_purge' ? 'nothing_to_purge' : 'purged')
+            : 'purge_failed';
 
-        return $res + ['action' => !empty($res['ok']) ? 'purged' : 'purge_failed'];
+        return $res + ['action' => $action];
     }
 
     /**
@@ -1365,6 +1389,7 @@ final class FpcWarmReplicationService
             ? $this->probe($row)
             : ['managed' => false, 'healthy' => false, 'state' => 'unmanaged', 'reason' => 'ssh_target_or_local_db_missing', 'lag' => -1, 'fingerprint' => ''];
         $state = $this->readState($site);
+        $policy = $this->readBinlogPolicy($site);
 
         return [
             'ok' => true,
@@ -1380,9 +1405,9 @@ final class FpcWarmReplicationService
                 'lag' => (int)($state['lag'] ?? -1),
                 'advanced' => !empty($state['advanced']),
             ],
-            'policy' => $this->readBinlogPolicy($site),
+            'policy' => $policy,
             'binlog' => $refreshBinlog
-                ? $this->binlogInfo($sshTarget, $this->instance($site))
+                ? $this->binlogInfo($sshTarget, $this->instance($site), (int)$policy['keep_last_files'])
                 : ['ok' => false, 'reason' => 'not_queried'],
         ];
     }

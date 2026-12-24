@@ -75,6 +75,6 @@ final class SshLaneFallbackContractTest extends TestCase
         self::assertStringContainsString('function pushViaSshLane', $src);
         self::assertStringContainsString('FpcWarmSshLaneService', $src);
         // 成功后必须清 outbox 行（与 HTTP 通道同一收口语义）
-        self::assertMatchesRegularExpression('/pushViaSshLane[\s\S]{0,4000}->delete\(\)/', $src);
+        self::assertMatchesRegularExpression('/pushViaSshLane[\s\S]{0,7000}->delete\(\)/', $src);
     }
 }

@@ -1737,5 +1737,37 @@ window.WelineWidgetAssets.register('product-product-info-0', function (widgetScr
         applySelection(selection, { pinnedAxes: [] });
     }
     refreshLiveAvailability();
+
+    // PDP 流式布局：右栏还在旁边时后续块收窄，右栏结束后自动全宽。
+    function initPdpFlow() {
+        const grid = document.querySelector('.product-native-detail__hero-grid');
+        if (!grid) return;
+        const buy = grid.querySelector('.product-native-detail__buy-column');
+        if (!buy) return;
+        const blocks = Array.from(grid.querySelectorAll(
+            '.mro-flow-box, .product-native-detail__detail-sections, .product-native-detail__reviews-anchor, .product-native-detail__faq-slot, .mro-zone-section'
+        )).filter(function (el) { return !el.closest('.product-native-detail__buy-column'); });
+        if (!blocks.length) return;
+        const apply = function () {
+            const stacked = window.matchMedia('(max-width: 992px)').matches;
+            // 用 offset 计算文档流位置，避免 sticky 影响
+            const buyBottom = buy.offsetTop + buy.offsetHeight;
+            blocks.forEach(function (el) {
+                if (stacked) { el.classList.remove('is-full-width'); return; }
+                const top = el.offsetTop;
+                if (top >= buyBottom - 8) el.classList.add('is-full-width');
+                else el.classList.remove('is-full-width');
+            });
+        };
+        apply();
+        window.addEventListener('resize', apply, { passive: true });
+        window.addEventListener('load', apply, { passive: true });
+        if ('ResizeObserver' in window) {
+            new ResizeObserver(apply).observe(buy);
+            blocks.forEach(function (el) { new ResizeObserver(apply).observe(el); });
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPdpFlow);
+    else initPdpFlow();
 })();
 });

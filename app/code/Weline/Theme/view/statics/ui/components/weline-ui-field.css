@@ -88,8 +88,9 @@
             .w-search-bar,
             :has(.w-language-select)
         ):has(:is(.w-input, .w-textarea):placeholder-shown):not(:focus-within) > .w-field__label {
-            /* Relative to control height — not 50% of .w-field (hint/error would sink the label). */
-            inset-block-start: calc(var(--weline-control-height) / 2);
+            /* Relative to control height — not 50% of .w-field (hint/error would sink the label).
+               Touch/narrow floor (layout-critical-frontend ②) raises the box above control height. */
+            inset-block-start: calc(max(var(--weline-control-height), var(--weline-tap-target-floor, 0px)) / 2);
             translate: 0 -50%;
             padding-inline: 0;
             color: var(--weline-theme-text-subtle);
@@ -107,7 +108,7 @@
             .w-search-inline,
             .w-search-bar
         ):has(.w-language-select:not([data-has-value="true"])):not(:focus-within) > .w-field__label {
-            inset-block-start: calc(var(--weline-control-height) / 2);
+            inset-block-start: calc(max(var(--weline-control-height), var(--weline-tap-target-floor, 0px)) / 2);
             translate: 0 -50%;
             padding-inline: 0;
             color: var(--weline-theme-text-subtle);
@@ -228,6 +229,10 @@
             font-size: 1rem;
         }
     }
+    .w-input,
+    .w-select {
+        block-size: var(--weline-control-height);
+    }
     .w-textarea { min-block-size: calc(var(--weline-control-height) * 2.5); padding-block: var(--weline-space-2); resize: vertical; }
     .w-input:hover,
     .w-select:hover,
@@ -252,6 +257,7 @@
     }
     .w-input[data-size="sm"],
     .w-select[data-size="sm"] {
+        block-size: var(--weline-control-height-sm);
         min-block-size: var(--weline-control-height-sm);
         padding-inline: var(--weline-space-3);
         border-radius: var(--weline-radius-sm);
@@ -259,6 +265,7 @@
     }
     .w-input[data-size="lg"],
     .w-select[data-size="lg"] {
+        block-size: var(--weline-control-height-lg);
         min-block-size: var(--weline-control-height-lg);
         border-radius: var(--weline-radius-lg);
         font-size: var(--weline-font-size-md);
@@ -269,7 +276,7 @@
         padding: var(--weline-space-1);
         cursor: pointer;
     }
-    .w-input[type="file"] { padding-block: var(--weline-space-1); }
+    .w-input[type="file"] { block-size: auto; padding-block: var(--weline-space-1); }
     .w-select {
         appearance: none;
         padding-inline-end: calc(var(--weline-control-padding-inline) + 1.25rem);

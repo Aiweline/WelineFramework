@@ -10,3 +10,10 @@ Consent,Consent
 同意,Accept
 稍后,Later
 """Consent 查询器不支持的操作：%{1}""","Operation not supported by Consent query: %{1}"
+全部同意,Accept all
+自定义,Customize
+保存偏好,Save preferences
+仅必要,Necessary only
+必要 Cookie,Necessary cookies
+分析 Cookie,Analytics cookies
+营销 Cookie,Marketing cookies

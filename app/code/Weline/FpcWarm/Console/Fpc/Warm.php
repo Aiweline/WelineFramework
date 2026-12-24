@@ -337,6 +337,15 @@ final class Warm extends CommandAbstract implements CommandInterface
             return 1;
         }
         $this->printer->success((string)__('Activated generation=%{1}', [(string)($res['generation'] ?? '')]));
+        $cdn = (array)($res['cdn_purge'] ?? []);
+        if ($cdn !== []) {
+            $this->printer->note((string)__('CDN purge: ok=%{1} batches=%{2} purged=%{3} errors=%{4}', [
+                !empty($cdn['ok']) ? '1' : '0',
+                (string)($cdn['batches'] ?? 0),
+                (string)($cdn['purged'] ?? 0),
+                \implode(';', (array)($cdn['errors'] ?? [])),
+            ]));
+        }
 
         return 0;
     }

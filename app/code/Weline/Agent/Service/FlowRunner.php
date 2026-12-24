@@ -385,8 +385,34 @@ final class FlowRunner
                 $detachedTimeout = (int)(getenv('AGENT_DETACHED_NODE_TIMEOUT') ?: 0) ?: 7200;
                 $det = $exec->awaitAndWriteback($nodeRun, $enq['turn_id'], $detachedTimeout, is_callable($heartbeat) ? $heartbeat : null);
                 if ($det['status'] === 'done') {
-                    $outputs[$nodeKey] = (string)$det['output'];
-                    $emit('node_done', ['node_key' => $nodeKey, 'node_run_id' => (int)$nodeRun->getId(), 'output' => mb_substr((string)$det['output'], 0, 2000)]);
+                    $detOutput = (string)$det['output'];
+                    $workResult = $this->parseWorkResult($detOutput);
+                    $workResultMissing = $workResult === null;
+                    if ($workResultMissing) {
+                        $workResult = $this->inferBlockedWorkResult($detOutput);
+                    }
+                    if ($workResult !== null && ($workResult['status'] ?? '') !== 'done') {
+                        $wrStatus = (string)($workResult['status'] ?? 'missing');
+                        $wrReason = trim((string)($workResult['reason'] ?? ''));
+                        if ($wrReason === '') {
+                            $wrReason = $workResultMissing ? '缺少 [[WORK_RESULT]] 完成标记' : '未提供原因';
+                        }
+                        $wrMsg = '工作未完成(' . $wrStatus . '): ' . $wrReason;
+                        $nodeRun->setData(AgentFlowNodeRun::schema_fields_OUTPUT, $detOutput);
+                        $nodeRun->setData(AgentFlowNodeRun::schema_fields_STATUS, AgentFlowNodeRun::STATUS_FAILED);
+                        $nodeRun->setData(AgentFlowNodeRun::schema_fields_ERROR, mb_substr($wrMsg, 0, 2000));
+                        $nodeRun->setData(AgentFlowNodeRun::schema_fields_FINISHED_TIME, time());
+                        $nodeRun->save();
+                        $emit('node_error', ['node_key' => $nodeKey, 'error' => $wrMsg, 'work_result' => $workResult]);
+                        $run->setData(AgentFlowRun::schema_fields_STATUS, AgentFlowRun::STATUS_FAILED);
+                        $run->setData(AgentFlowRun::schema_fields_FINISHED_TIME, time());
+                        $run->save();
+                        $this->expeditePatrolOnFailure($run);
+                        $this->archiveRunSession($session);
+                        return $run;
+                    }
+                    $outputs[$nodeKey] = $detOutput;
+                    $emit('node_done', ['node_key' => $nodeKey, 'node_run_id' => (int)$nodeRun->getId(), 'output' => mb_substr($detOutput, 0, 2000)]);
                     continue;
                 }
                 if ($det['status'] === 'no_worker') {
@@ -783,6 +809,50 @@ final class FlowRunner
                 'role_name' => (string)$role->getData(AgentRole::schema_fields_NAME),
                 'label' => trim((string)($node['label'] ?? '')),
             ];
+
+            // 工作完成判定：WORK_RESULT 优先；缺失标记时用阻塞信号兜底，避免“未发布却判done”。
+            $workResult = $this->parseWorkResult($output);
+            $workResultMissing = $workResult === null;
+            if ($workResultMissing) {
+                $workResult = $this->inferBlockedWorkResult($output);
+            }
+            if ($workResult !== null && ($workResult['status'] ?? '') !== 'done') {
+                $wrStatus = (string)($workResult['status'] ?? 'missing');
+                $wrReason = trim((string)($workResult['reason'] ?? ''));
+                if ($wrReason === '') {
+                    $wrReason = $workResultMissing ? '缺少 [[WORK_RESULT]] 完成标记' : '未提供原因';
+                }
+                $wrMsg = '工作未完成(' . $wrStatus . '): ' . $wrReason;
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_OUTPUT, $output);
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_MODEL_CODE, (string)($result->modelCode ?? ''));
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_STATUS, AgentFlowNodeRun::STATUS_FAILED);
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_ERROR, mb_substr($wrMsg, 0, 2000));
+                if ($forensicLog !== []) {
+                    $nodeRun->setData(AgentFlowNodeRun::schema_fields_TOOL_CALLS_JSON, $forensicLog);
+                }
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_RETRY_COUNT, max(0, $nodeAttempt - 1));
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_CONTINUE_COUNT, $continueCount ?? 0);
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_DURATION_MS, $durationMs);
+                $nodeRun->setData(AgentFlowNodeRun::schema_fields_FINISHED_TIME, time());
+                $nodeRun->save();
+                $ledger->finishWork($nodeWorklogId, (int)ceil($durationMs / 60000), 'failed', $wrMsg);
+                $ledger->track('flow_node_failed', [
+                    'project_id' => $flowProjectId,
+                    'ref_type' => AgentLedgerService::REF_NODE_RUN,
+                    'ref_id' => (int)$nodeRun->getId(),
+                    'actor_role_id' => (int)$role->getId(),
+                    'actor_agent_code' => (string)($node['agent_code'] ?? ''),
+                    'summary' => '流程节点未完成：' . $nodeKey . ' — ' . mb_substr($wrMsg, 0, 120),
+                    'payload' => ['flow_run_id' => (int)$run->getId(), 'node_key' => $nodeKey, 'work_result' => $workResult, 'marker_missing' => $workResultMissing],
+                ]);
+                $emit('node_error', ['node_key' => $nodeKey, 'error' => $wrMsg, 'work_result' => $workResult]);
+                $run->setData(AgentFlowRun::schema_fields_STATUS, AgentFlowRun::STATUS_FAILED);
+                $run->setData(AgentFlowRun::schema_fields_FINISHED_TIME, time());
+                $run->save();
+                $this->expeditePatrolOnFailure($run);
+                $this->archiveRunSession($session);
+                return $run;
+            }
 
             $nodeRun->setData(AgentFlowNodeRun::schema_fields_OUTPUT, $output);
             $nodeRun->setData(AgentFlowNodeRun::schema_fields_MODEL_CODE, (string)($result->modelCode ?? ''));
@@ -1527,12 +1597,18 @@ final class FlowRunner
             $parts[] = "【节点资料·只读引用】以下资料由节点显式 @资料 指定。资料位置已直白给出；可读不可改，禁止直接修改被引用资料：\n" . $materialContext;
         }
 
-        // 3. 本节点任务（承上启下工作准则 + BUG-230 阻塞诚实通道）
+        // 3. 本节点任务（承上启下工作准则 + BUG-230 阻塞诚实通道 + 工作完成判定标记）
         $parts[] = "【本节点任务】你是流程第 {$position}/{$total} 环（{$nodeKey}）。"
             . "请先理解【最高指示·总背景】与上游交接链，再结合你的角色职责与技能完成本环工作：\n"
             . "1. 需求分析：明确本节点在总背景中的位置与要交付的产出；\n"
             . "2. 承上启下：严格基于上游产出物工作，【最高指示·总背景】不可修改、不可遗漏；\n"
             . "3. 交接输出：在回复末尾输出【交接背景】块供下游节点直接消费，固定四段——需求理解 / 已完成工作与产出物清单 / 关键结论与数据 / 遗留事项与风险。\n"
+            . "4. 完成判定（硬要求）：回复最后一行必须输出机器可读标记 `[[WORK_RESULT]] {\"status\":\"done|blocked|failed\",\"reason\":\"一句话原因\",\"evidence\":[\"关键产出/链接/文件路径或阻塞点\"]}`。"
+            . "status=done 表示本节点任务目标已实际完成且有证据（如发布任务必须有公开链接/审核回执/平台返回ID，不能只写‘待发布/待用户操作’）；"
+            . "status=blocked 表示因外部条件无法完成（缺凭据/缺登录/环境阻塞），必须写明原因与用户下一步；"
+            . "status=failed 表示执行失败未完成。"
+            . "发布/提交类任务：能自审发布的直接自审发布，不要等待人工审核；若平台强制审核则提交后以审核回执作为证据并据实标记。"
+            . "未输出该标记、或 status!=done，节点将被判定为未完成（不会记为 done）。\n"
             . "4. 诚实交付铁律：交付物必须是本节点本次执行实际产出的——严禁复用/引用其他日期目录或历史运行的旧产物冒充本次交付；"
             . "若环境或依赖根本无法满足要求（关键工具缺失、上游产物不存在、权限不足等不可自愈阻塞），"
             . "回复开头第一行单独写【节点阻塞】并如实说明原因——这是受鼓励的正确行为，"
@@ -1555,6 +1631,80 @@ final class FlowRunner
      *
      * @return array{deliverable:string,handoff:string}
      */
+    /**
+     * 解析节点完成判定标记（工作是否实际完成）。
+     *
+     * 约定：回复末尾输出一行
+     *   [[WORK_RESULT]] {"status":"done|blocked|failed","reason":"...","evidence":["..."]}
+     * status=done 才视为节点工作完成；blocked/failed 视为未完成；缺失标记返回 null（兼容旧流程）。
+     *
+     * @return array{status:string,reason:string,evidence:array<mixed>}|null
+     */
+    private function parseWorkResult(string $output): ?array
+    {
+        $text = trim($output);
+        if ($text === '') {
+            return null;
+        }
+        $m = [];
+        // 标准格式：[[WORK_RESULT]] {...}
+        if (preg_match('/\[\[WORK_RESULT\]\]\s*(\{.*\})\s*$/us', $text, $m) !== 1) {
+            // 兼容：标记不在最后一行，取最后一个匹配
+            if (preg_match_all('/\[\[WORK_RESULT\]\]\s*(\{[^\n\r]*\})/us', $text, $all) >= 1) {
+                $m[1] = (string)end($all[1]);
+            } else {
+                // 兼容：WORK_RESULT: {...} / WORK_STATUS: {...}
+                if (preg_match_all('/(?:WORK_RESULT|WORK_STATUS)\s*[:：]\s*(\{[^\n\r]*\})/us', $text, $all2) >= 1) {
+                    $m[1] = (string)end($all2[1]);
+                } else {
+                    // 兼容：末尾 JSON 行含 status=done/blocked/failed
+                    if (preg_match('/(\{[^\n\r]*"status"\s*:\s*"(?:done|blocked|failed)"[^\n\r]*\})\s*$/us', $text, $m2) === 1) {
+                        $m[1] = (string)$m2[1];
+                    } else {
+                        return null;
+                    }
+                }
+            }
+        }
+        $json = json_decode((string)($m[1] ?? ''), true);
+        if (!is_array($json)) {
+            return null;
+        }
+        $status = strtolower(trim((string)($json['status'] ?? '')));
+        if (!in_array($status, ['done', 'blocked', 'failed'], true)) {
+            return null;
+        }
+        $reason = trim((string)($json['reason'] ?? ''));
+        $evidence = $json['evidence'] ?? [];
+        if (!is_array($evidence)) {
+            $evidence = $evidence !== '' ? [(string)$evidence] : [];
+        }
+        $evidence = array_values(array_filter(array_map(static fn($v): string => trim((string)$v), $evidence), static fn(string $v): bool => $v !== ''));
+        return ['status' => $status, 'reason' => $reason, 'evidence' => $evidence];
+    }
+
+    /**
+     * 无 WORK_RESULT 标记时的兜底判定：识别明显“未完成/未发布/待用户操作”类输出，避免误判为 done。
+     * @return array{status:string,reason:string,evidence:array<mixed>}|null
+     */
+    private function inferBlockedWorkResult(string $output): ?array
+    {
+        $text = trim($output);
+        if ($text === '') {
+            return ['status' => 'blocked', 'reason' => '输出为空', 'evidence' => []];
+        }
+        $blockedPatterns = [
+            '/(未发布|没有公开链接|发布阻塞|待用户操作|未能发布|发布失败|未完成发布|工作未完成)/u',
+            '/(全部|所有).{0,20}(渠道|平台).{0,30}(未|失败|阻塞)/u',
+        ];
+        foreach ($blockedPatterns as $p) {
+            if (preg_match($p, $text) === 1) {
+                return ['status' => 'blocked', 'reason' => '输出显示任务未完成/存在阻塞（缺少WORK_RESULT标记）', 'evidence' => []];
+            }
+        }
+        return null;
+    }
+
     private function splitNodeOutput(string $output): array
     {
         $deliverable = $output;

@@ -146,6 +146,41 @@ class FpcWarm extends BackendController
         return '';
     }
 
+    /** 实时进度 SSE：前端点“预热”后即时刷新列表状态/渲染进度。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_index', '查看协助预热', 'fire', '查看协助预热进度')]
+    public function getProgressStream(): void
+    {
+        $sse = new \Weline\Framework\Http\Sse\SseWriter();
+        $sse->start();
+        $started = \time();
+        // 最长 10 分钟；前端断线会自动重连。
+        while ($sse->isAlive() && (\time() - $started) < 600) {
+            $rows = $this->withJobs($this->assistService->listAll(100));
+            $payload = [];
+            foreach ($rows as $a) {
+                $last = $a['jobs'][0] ?? null;
+                $payload[] = [
+                    'assist_id' => (int)$a['assist_id'],
+                    'status' => (string)$a['status'],
+                    'force_active' => !empty($a['force_active']),
+                    'outbox_pending' => (int)($a['outbox_pending'] ?? 0),
+                    'failed_pending' => (int)($a['failed_pending'] ?? 0),
+                    'job' => $last ? [
+                        'status' => (string)($last['status'] ?? ''),
+                        'deploy_id' => (string)($last['deploy_id'] ?? ''),
+                        'total' => (int)($last['total'] ?? 0),
+                        'rendered' => (int)($last['rendered'] ?? 0),
+                        'pushed' => (int)($last['pushed'] ?? 0),
+                        'failed' => (int)($last['failed'] ?? 0),
+                    ] : null,
+                ];
+            }
+            $sse->sendEvent('progress', ['assists' => $payload, 'ts' => \date('Y-m-d H:i:s')]);
+            \sleep(2);
+        }
+        $sse->close();
+    }
+
     /** 已登记条目切换模式（只允许 token 支持的模式）。 */
     #[Acl('Weline_FpcWarm::fpc_warm_assist_mode', '切换协助模式', 'store', '切换已登记条目的协助模式')]
     public function postSwitchMode(): string
@@ -160,28 +195,6 @@ class FpcWarm extends BackendController
             MessageManager::success((string)__('已切换为 %{1} 模式。', [$mode]));
         } else {
             MessageManager::error((string)__('未找到登记。'));
-        }
-        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
-
-        return '';
-    }
-
-    /**
-     * 临时强制预热窗口：开启后 N 分钟内，预热全量重烤且激活跳过线上版本断言；到期自动失效。
-     * 传 minutes=0 立即关闭。
-     */
-    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '临时强制预热', 'store', '开启/关闭临时强制预热窗口')]
-    public function postForceWindow(): string
-    {
-        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
-        $minutes = (int)($this->request->getPost('minutes') ?? 0);
-        $result = $this->assistService->setForceWindow($assistId, $minutes);
-        if (empty($result['ok'])) {
-            MessageManager::error((string)__('操作失败：%{1}', [(string)($result['reason'] ?? '')]));
-        } elseif (!empty($result['active'])) {
-            MessageManager::success((string)__('临时强制预热已开启，截止（UTC）%{1}。', [(string)$result['force_until']]));
-        } else {
-            MessageManager::success((string)__('临时强制预热已关闭。'));
         }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
 
@@ -205,6 +218,10 @@ class FpcWarm extends BackendController
             'dry_run' => (int)($this->request->getPost('dry_run') ?? 0),
             'limit' => (int)($this->request->getPost('limit') ?? 0),
         ];
+        $selectedDomains = $this->loadWarmDomains($assistId);
+        if ($selectedDomains !== null) {
+            $options['domains'] = $selectedDomains;
+        }
         // 只试算是轻活：同步返回计数；真实预热是分钟级重活，交给 detached CLI，
         // 否则会撞 90s 网关读超时 / WLS 内存准入 503（按钮看起来像没反应）。
         if ($options['dry_run'] === 1) {
@@ -302,6 +319,22 @@ class FpcWarm extends BackendController
         return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
     }
 
+    /** 失败列表（AJAX）：弹窗查看，支持搜索/分页。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '查看失败', 'read', '查看失败预热记录')]
+    public function getFailures(): string
+    {
+        $assistId = (int)($this->request->getParam('assist_id') ?? 0);
+        $keyword = (string)($this->request->getParam('q') ?? $this->request->getParam('keyword') ?? '');
+        $page = (int)($this->request->getParam('page') ?? 1);
+        $pageSize = (int)($this->request->getParam('page_size') ?? 20);
+        $status = (string)($this->request->getParam('status') ?? '');
+
+        return \json_encode(
+            $this->assistService->listFailures($assistId, $keyword, $page, $pageSize, $status),
+            \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES
+        ) ?: '{"ok":false}';
+    }
+
     /** 主从 / binlog 面板（AJAX）：状态、binlog 清单、自动 GC 策略。 */
     public function getReplication(): string
     {
@@ -319,7 +352,8 @@ class FpcWarm extends BackendController
         $assistId = (int)($this->request->getPost('assist_id') ?? 0);
         $enabled = (string)($this->request->getPost('enabled') ?? '') !== '';
         $thresholdMb = \max(0, (int)($this->request->getPost('threshold_mb') ?? 0));
-        $res = $this->replicationService->saveBinlogPolicy($assistId, $enabled, $thresholdMb * 1024 * 1024);
+        $keepLast = \max(1, (int)($this->request->getPost('keep_last_files') ?? 3));
+        $res = $this->replicationService->saveBinlogPolicy($assistId, $enabled, $thresholdMb * 1024 * 1024, $keepLast);
 
         return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
     }
@@ -373,6 +407,43 @@ class FpcWarm extends BackendController
     }
 
     /** @return list<array<string,mixed>> */
+    /** 本地保存参与预热的域名选择（子集）。 */
+    #[Acl('Weline_FpcWarm::fpc_warm_assist_warm', '保存预热域名', 'store', '保存本地参与预热的域名')]
+    public function postWarmDomains(): string
+    {
+        $assistId = (int)($this->request->getPost('assist_id') ?? 0);
+        $domains = \array_values(\array_filter(\array_map('strval', (array)($this->request->getPost('domains') ?? []))));
+        $path = $this->warmDomainsPath($assistId);
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        @\file_put_contents($path, \json_encode(['assist_id' => $assistId, 'domains' => $domains], \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES), \LOCK_EX);
+        MessageManager::success((string)__('预热域名已保存。'));
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'assist']));
+
+        return '';
+    }
+
+    private function warmDomainsPath(int $assistId): string
+    {
+        return \rtrim(\defined('BP') ? (string)BP : '', '\\/') . '/var/fpc-warm/warm-domains-' . $assistId . '.json';
+    }
+
+    /** @return list<string>|null null=未设置(默认全选) */
+    private function loadWarmDomains(int $assistId): ?array
+    {
+        $path = $this->warmDomainsPath($assistId);
+        if (!\is_file($path)) {
+            return null;
+        }
+        $json = \json_decode((string)@\file_get_contents($path), true);
+        if (!\is_array($json) || !\array_key_exists('domains', $json)) {
+            return null;
+        }
+        return \array_values(\array_filter(\array_map('strval', (array)$json['domains'])));
+    }
+
     private function withJobs(array $assists): array
     {
         foreach ($assists as &$a) {
@@ -383,6 +454,10 @@ class FpcWarm extends BackendController
             $site = (string)($a['target_website'] ?? '');
             $a['replication_state'] = $this->replicationService->readState($site);
             $a['binlog_policy'] = $this->replicationService->readBinlogPolicy($site);
+            $selected = $this->loadWarmDomains((int)$a['assist_id']);
+            $allDomains = (array)($a['target_domains'] ?? []);
+            $a['warm_domains_selected'] = $selected === null ? $allDomains : $selected;
+            $a['warm_domains_is_custom'] = $selected !== null;
         }
         unset($a);
 

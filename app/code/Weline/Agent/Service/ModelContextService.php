@@ -77,11 +77,24 @@ class ModelContextService
     /** CJK/全角区间（与 OPS _CJK_RE 同范围） */
     private const CJK_PATTERN = '/[\x{2E80}-\x{9FFF}\x{F900}-\x{FAFF}\x{FF00}-\x{FFEF}\x{3000}-\x{303F}]/u';
 
+    /** @var array<string,int>|null 进程内缓存：model_id => context tokens（来自 magpie /v1/models 实时目录） */
+    private static ?array $liveCatalogCtx = null;
+    private static int $liveCatalogFetchedAt = 0;
+    private const LIVE_CATALOG_TTL = 60;
+
     /**
-     * 模型名 → 上下文窗口 tokens（估计）。永远返回 int（兜底 DEFAULT_CTX_TOKENS）。
+     * 模型名 → 上下文窗口 tokens。
+     * 优先实时目录（magpie /v1/models，60s 进程缓存，模型列表变化可自动跟随），
+     * 再回退名称/家族启发式；永远返回 int（兜底 DEFAULT_CTX_TOKENS）。
      */
     public function contextTokens(string $modelCode, string $modelName = ''): int
     {
+        $code = trim($modelCode);
+        $live = $this->liveContextTokens($code);
+        if ($live > 0) {
+            return $live;
+        }
+
         $haystack = mb_strtolower(trim($modelCode . ' ' . $modelName));
         if ($haystack === '') {
             return self::DEFAULT_CTX_TOKENS;
@@ -99,14 +112,74 @@ class ModelContextService
     }
 
     /**
+     * 实时从 magpie /v1/models 取模型上下文窗口（进程内缓存 60s）。
+     * 返回 0 表示未知（调用方回退到启发式）。
+     */
+    public function liveContextTokens(string $modelCode): int
+    {
+        $code = trim($modelCode);
+        if ($code === '') {
+            return 0;
+        }
+        $catalog = $this->getLiveCatalogCtx();
+        if (isset($catalog[$code])) {
+            return (int)$catalog[$code];
+        }
+        return 0;
+    }
+
+    /** @return array<string,int> */
+    private function getLiveCatalogCtx(): array
+    {
+        $now = time();
+        if (self::$liveCatalogCtx !== null && ($now - self::$liveCatalogFetchedAt) < self::LIVE_CATALOG_TTL) {
+            return self::$liveCatalogCtx;
+        }
+        $map = [];
+        try {
+            $base = (string)(getenv('MAGPIE_BASE_URL') ?: (getenv('AGENT_MAGPIE_BASE_URL') ?: 'http://127.0.0.1:3425'));
+            $base = rtrim($base, '/');
+            if ($base !== '') {
+                $ctx = stream_context_create(['http' => ['timeout' => 2, 'ignore_errors' => true], 'https' => ['timeout' => 2, 'ignore_errors' => true]]);
+                $raw = @file_get_contents($base . '/v1/models', false, $ctx);
+                if (is_string($raw) && $raw !== '') {
+                    $data = json_decode($raw, true);
+                    $items = is_array($data['data'] ?? null) ? $data['data'] : (is_array($data) ? $data : []);
+                    foreach ($items as $m) {
+                        if (!is_array($m)) {
+                            continue;
+                        }
+                        $id = trim((string)($m['id'] ?? $m['model'] ?? ''));
+                        if ($id === '') {
+                            continue;
+                        }
+                        $ctxLen = (int)($m['context_length'] ?? $m['context_window'] ?? $m['max_input_tokens'] ?? 0);
+                        if ($ctxLen > 0) {
+                            $map[$id] = $ctxLen;
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // 实时目录不可用时保持空表，回退启发式
+        }
+        self::$liveCatalogCtx = $map;
+        self::$liveCatalogFetchedAt = $now;
+        return self::$liveCatalogCtx;
+    }
+
+    /**
      * 是否「自动路由」模型（上下文跟随实际被路由到的模型，无法在目录里给出单一数值）。
      */
     public function isAutoContext(string $modelCode, string $modelName = ''): bool
     {
         $code = mb_strtolower(trim($modelCode));
         $name = mb_strtolower(trim($modelName));
-        return $code === 'auto/free' || $code === 'auto/auto'
-            || str_contains($name, 'router') || str_contains($name, '自动');
+        return str_starts_with($code, 'auto/')
+            || str_starts_with($code, 'group/')
+            || str_contains($code, 'router')
+            || str_contains($name, 'router') || str_contains($name, 'routing')
+            || str_contains($name, '自动');
     }
 
     /** 文本 → 估算 tokens。CJK/全角≈1 token/字，其余≈4 字符/token。 */

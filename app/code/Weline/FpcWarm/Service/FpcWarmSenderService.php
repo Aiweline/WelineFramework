@@ -959,14 +959,31 @@ final class FpcWarmSenderService
         $themeBuildId = (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID);
         $markerPath = $this->renderCompletePath($websiteCode);
 
-        // mode=ssh：跳过 HTTP 分片通道，直接走 SSH 直传
-        // （2026-12-13 生产实测：高负载生产机 worker 仅 2-3 个时 HTTP 通道结构性不可用）。
+        // 默认 ssh 通道：ssh 不可用时自动回退到 HTTP 分片通道（不阻塞预热推送）。
         if ((string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh') {
-            return $this->pushViaSshLane($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer);
+            $sshRes = $this->pushViaSshLane($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer);
+            if (!empty($sshRes['ok'])) {
+                return $sshRes;
+            }
+            $sshReason = (string)($sshRes['reason'] ?? $sshRes['error'] ?? '?');
+            // 真实业务结果（无待传/被中断）不回退；仅通道不可用/执行失败时回退 online。
+            if (!\in_array($sshReason, ['nothing_to_push', 'interrupted', 'render_incomplete', 'deploy_id_missing', 'site_push_busy'], true)) {
+                \fwrite(\STDERR, '[fpc-warm] SSH lane unavailable (' . $sshReason . '), falling back to HTTP lane...' . \PHP_EOL);
+                // 标记回退后继续走下面的 HTTP 通道。
+                $sshFallbackReason = $sshReason;
+            } else {
+                return $sshRes;
+            }
+        } else {
+            $sshFallbackReason = '';
         }
-        // mode=online 的降级闭包：HTTP 传输类错误收尾失败时，配置了 ssh_target 即自动降级。
-        $trySshFallback = function (array $httpResult) use ($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer): array {
-            if ((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET) === '') {
+        // mode=online（或 ssh 回退）：HTTP 分片通道；配置了 ssh_target 时失败可降级到 ssh。
+        $trySshFallback = function (array $httpResult) use ($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer, $sshFallbackReason): array {
+            // 已经从 ssh 回退过来，不再回环。
+            if ($sshFallbackReason !== '' || (string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET) === '') {
+                if ($sshFallbackReason !== '' && !empty($httpResult['reason'])) {
+                    $httpResult['reason'] = 'ssh_unavailable:' . $sshFallbackReason . '|http_failed:' . (string)$httpResult['reason'];
+                }
                 return $httpResult;
             }
             \fwrite(\STDERR, '[fpc-warm] HTTP lane failed (' . (string)($httpResult['reason'] ?? '?')
@@ -1145,23 +1162,38 @@ final class FpcWarmSenderService
         $assistId = (int)$assist->getId();
         $markerPath = $this->renderCompletePath($websiteCode);
 
-        // 与 HTTP 通道同口径：渲染未完成时等待（手动触发则要求已渲染完）。
-        $idle = 0;
-        while (!\is_file($markerPath)) {
-            if ($shouldStop !== null && $shouldStop()) {
-                return ['ok' => false, 'reason' => 'interrupted'];
-            }
-            if (!$waitForRenderer) {
-                return ['ok' => false, 'reason' => 'render_incomplete'];
-            }
-            if (++$idle % 6 === 1) {
-                \fwrite(\STDERR, '[fpc-warm] ssh lane: waiting for renderer...' . \PHP_EOL);
-            }
-            \sleep(10);
-        }
-        $deployId = \trim((string)@\file_get_contents($markerPath));
+        $deployId = \is_file($markerPath) ? \trim((string)@\file_get_contents($markerPath)) : '';
+        // 无 marker 时：允许边渲染边传输（消费已入队 outbox）；只有完全没待传行才返回。
         if ($deployId === '') {
-            return ['ok' => false, 'reason' => 'deploy_id_missing'];
+            if (!$waitForRenderer) {
+                $model0 = ObjectManager::getInstance(FpcWarmOutbox::class);
+                $peek = (array)$model0->reset()
+                    ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+                    ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
+                    ->order(FpcWarmOutbox::schema_fields_ID, 'ASC')
+                    ->limit(1)
+                    ->select()
+                    ->fetchArray();
+                $deployId = (string)($peek[0][FpcWarmOutbox::schema_fields_DEPLOY_ID] ?? '');
+                if ($deployId === '') {
+                    return ['ok' => false, 'reason' => 'render_incomplete'];
+                }
+            } else {
+                $idle = 0;
+                while (!\is_file($markerPath)) {
+                    if ($shouldStop !== null && $shouldStop()) {
+                        return ['ok' => false, 'reason' => 'interrupted'];
+                    }
+                    if (++$idle % 6 === 1) {
+                        \fwrite(\STDERR, '[fpc-warm] ssh lane: waiting for renderer...' . \PHP_EOL);
+                    }
+                    \sleep(10);
+                }
+                $deployId = \trim((string)@\file_get_contents($markerPath));
+                if ($deployId === '') {
+                    return ['ok' => false, 'reason' => 'deploy_id_missing'];
+                }
+            }
         }
         // 手动 push 时 job 为 null：drain 主路径的 jobByDeploy 在 mode 分支之后才执行，
         // SSH lane 必须自己补齐（2026-12-13 验收实测：job 停在 pushing/pushed=0）。
@@ -1187,7 +1219,8 @@ final class FpcWarmSenderService
             $rows
         )));
 
-        \fwrite(\STDERR, '[fpc-warm] ssh lane: packaging ' . \count($rows) . " pages...\n");
+        $renderComplete = \is_file($this->renderCompletePath($websiteCode));
+        \fwrite(\STDERR, '[fpc-warm] ssh lane: packaging ' . \count($rows) . ' pages... (activate=' . ($renderComplete ? 'yes' : 'no') . ")\n");
         $lane = new FpcWarmSshLaneService($this->bp);
         $result = $lane->shipAndActivate($sshTarget, $sshAppRoot, $rows, [
             'deploy_id' => $deployId,
@@ -1195,7 +1228,7 @@ final class FpcWarmSenderService
             'website_code' => $websiteCode,
             'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
             'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
-        ]);
+        ], 4, $renderComplete);
         if (empty($result['ok'])) {
             if ($job !== null && (int)$job->getId() > 0) {
                 $this->setJobStatus($job, FpcWarmJob::STATUS_FAILED, []);
@@ -1211,6 +1244,7 @@ final class FpcWarmSenderService
             }
         }
         $pushed = (int)($result['pushed'] ?? \count($rowIds));
+        $activated = !empty($result['activated']);
         if ($job !== null && (int)$job->getId() > 0) {
             $fresh = ObjectManager::getInstance(FpcWarmJob::class);
             $fresh->reset()->where(FpcWarmJob::schema_fields_ID, (int)$job->getId())->find()->fetch();
@@ -1219,28 +1253,33 @@ final class FpcWarmSenderService
                     ->setData(FpcWarmJob::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                     ->save();
             }
-            $this->setJobStatus($job, FpcWarmJob::STATUS_ACTIVATED, ['pushed' => $pushed]);
+            if ($activated) {
+                $this->setJobStatus($job, FpcWarmJob::STATUS_ACTIVATED, ['pushed' => $pushed]);
+            }
         }
 
-        // 收尾清理现场（与 HTTP 通道一致）
-        @\unlink($markerPath);
-        $statePath = $this->statePath($websiteCode);
-        $st = \json_decode((string)@\file_get_contents($statePath), true);
-        if (\is_array($st) && !empty($st['spool'])) {
-            @\unlink((string)$st['spool']);
+        if ($activated) {
+            // 收尾清理现场（与 HTTP 通道一致）
+            @\unlink($markerPath);
+            $statePath = $this->statePath($websiteCode);
+            $st = \json_decode((string)@\file_get_contents($statePath), true);
+            if (\is_array($st) && !empty($st['spool'])) {
+                @\unlink((string)$st['spool']);
+            }
+            @\unlink($statePath);
         }
-        @\unlink($statePath);
         $this->gcPayloads();
 
-        \fwrite(\STDERR, '[fpc-warm] ssh lane: activated generation '
-            . (string)($result['generation'] ?? '') . ' pushed=' . $pushed . \PHP_EOL);
+        \fwrite(\STDERR, '[fpc-warm] ssh lane: ' . ($activated ? 'activated' : 'staged_partial')
+            . ' generation ' . (string)($result['generation'] ?? '') . ' pushed=' . $pushed . \PHP_EOL);
 
         return [
             'ok' => true,
+            'reason' => $activated ? 'activated' : 'partial_pushed',
             'pushed' => $pushed,
             'lane' => 'ssh',
             'activation' => [
-                'ok' => true,
+                'ok' => $activated,
                 'generation' => (string)($result['generation'] ?? ''),
                 'imported' => (int)($result['imported'] ?? 0),
             ],
@@ -1257,7 +1296,8 @@ final class FpcWarmSenderService
         $referenced = [];
         /** @var FpcWarmOutbox $model */
         $model = ObjectManager::getInstance(FpcWarmOutbox::class);
-        foreach ((array)$model->reset()->select()->fetchArray() as $r) {
+        // outbox 可能过万行：用 fetchIterator 流式读，避免 Unbounded SELECT 保护抛出。
+        foreach ($model->reset()->select()->fetchIterator() as $r) {
             $rel = (string)($r[FpcWarmOutbox::schema_fields_PAYLOAD_RELPATH] ?? '');
             if ($rel !== '') {
                 $referenced[\basename($rel)] = true;

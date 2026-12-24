@@ -15,6 +15,7 @@ namespace Weline\Framework\Cache;
 
 use Weline\Framework\App\State;
 use Weline\Framework\Env\WelineEnv;
+use Weline\Framework\View\TemplateSourceMarker;
 
 class KeyBuilder
 {
@@ -249,6 +250,9 @@ class KeyBuilder
             // The namespace vector is a set; retain fallback order in content identity.
             $dimensions['translation_locales'] = $context->translationLocales ?? [];
         }
+        if (TemplateSourceMarker::isActive()) {
+            $dimensions['template_source_marker'] = '1';
+        }
         return $dimensions;
     }
 
@@ -454,6 +458,11 @@ class KeyBuilder
             $environment['currency'] = $storefront !== null
                 ? (string)$storefront['currency']
                 : (string)WelineEnv::getCurrency();
+        }
+
+        // 带模板来源标记的 HTML 与普通 HTML 分键；未开启时键保持不变。
+        if (TemplateSourceMarker::isActive()) {
+            $environment['template_source_marker'] = '1';
         }
 
         return self::normalizeContextValue(\array_replace($environment, $context));

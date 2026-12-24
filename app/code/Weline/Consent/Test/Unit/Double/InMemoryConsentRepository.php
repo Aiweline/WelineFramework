@@ -32,6 +32,21 @@ final class InMemoryConsentRepository implements ConsentRepositoryInterface
         $this->audit[] = $this->records[$key] + ['action' => 'granted'];
     }
 
+    public function deny(int $websiteId, string $visitorKey, string $categoryCode): void
+    {
+        if ($categoryCode === 'necessary') {
+            throw new \RuntimeException('consent_required_cannot_deny');
+        }
+        $key = $this->key($websiteId, $visitorKey, $categoryCode);
+        $this->records[$key] = [
+            'website_id' => $websiteId,
+            'visitor_key' => $visitorKey,
+            'category_code' => $categoryCode,
+            'status' => 'denied',
+        ];
+        $this->audit[] = $this->records[$key] + ['action' => 'denied'];
+    }
+
     public function withdraw(int $websiteId, string $visitorKey, string $categoryCode): bool
     {
         if ($categoryCode === 'necessary') {
@@ -49,6 +64,12 @@ final class InMemoryConsentRepository implements ConsentRepositoryInterface
     public function isGranted(int $websiteId, string $visitorKey, string $categoryCode): bool
     {
         return ($this->records[$this->key($websiteId, $visitorKey, $categoryCode)]['status'] ?? '') === 'granted';
+    }
+
+    public function hasDecision(int $websiteId, string $visitorKey, string $categoryCode): bool
+    {
+        $status = (string)($this->records[$this->key($websiteId, $visitorKey, $categoryCode)]['status'] ?? '');
+        return $status === 'granted' || $status === 'denied';
     }
 
     public function listForWebsite(int $websiteId): array

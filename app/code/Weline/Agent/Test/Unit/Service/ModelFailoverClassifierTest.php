@@ -302,4 +302,18 @@ final class ModelFailoverClassifierTest extends TestCase
             'knows no model 404 必须可级联'
         );
     }
+
+    /**
+     * 2026-12-24 实测（run 256 n5）：pollinations 免费接口对超长提示词回
+     * HTTP 413「Prompt too long for the free Classic API」——上下文超限语义，
+     * 不应再向更小模型级联。
+     */
+    public function testHttp413PromptTooLongIsCtxOverflow(): void
+    {
+        $msg = 'AI生成失败（供应商：pollinations，模型：openai · openai-fast (openai-fast)）：AI API 错误 (HTTP 413, api_error): Prompt too long for the free Classic API: 16,000 characters max (about 4,000 tokens)';
+        $this->assertTrue(
+            ModelFailoverClassifier::isCtxOverflow(new \RuntimeException($msg)),
+            'HTTP 413 prompt too long 应判定上下文超限'
+        );
+    }
 }
