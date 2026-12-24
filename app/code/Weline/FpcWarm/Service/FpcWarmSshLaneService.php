@@ -345,6 +345,9 @@ final class FpcWarmSshLaneService
         foreach ((array)$build['entries'] as $entry) {
             $relFiles[] = (string)$entry['body_relpath'];
         }
+        foreach ((new FpcWarmStaticDependencies())->packageFiles($pkgDir) as $rel) {
+            $relFiles[] = $rel;
+        }
         $xfer = $this->rsyncPayloadsParallel(
             $pkgDir,
             $sshTarget,
@@ -469,6 +472,25 @@ final class FpcWarmSshLaneService
         }
         if ($entries === []) {
             return ['ok' => false, 'error' => 'compress_all_failed'];
+        }
+
+        $staticRefs = [];
+        foreach ($items as $item) {
+            $html = \file_get_contents((string)$item['abs']);
+            if (!\is_string($html)) {
+                return ['ok' => false, 'error' => 'payload_unreadable:' . (string)$item['full_uri']];
+            }
+            foreach (FpcWarmStaticDependencies::extractRefs($html) as $ref) {
+                $staticRefs[$ref] = true;
+            }
+        }
+        $deps = (new FpcWarmStaticDependencies())->collect(
+            $pkgDir,
+            $staticRefs,
+            \Weline\Framework\Deploy\DeployStagingSession::staticRoot()
+        );
+        if (empty($deps['ok'])) {
+            return ['ok' => false, 'error' => (string)$deps['reason']];
         }
 
         // entries.jsonl

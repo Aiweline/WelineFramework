@@ -20,6 +20,7 @@ final class FpcWarmPackageBuilder
         private readonly string $primaryOrigin,
         private readonly string $defaultLang = 'en_US',
         private readonly string $defaultCurrency = 'CNY',
+        private readonly ?string $staticRoot = null,
     ) {
     }
 
@@ -41,12 +42,16 @@ final class FpcWarmPackageBuilder
 
         $entries = [];
         $failed = [];
+        $staticRefs = [];
         foreach ($leaves as $leaf) {
             $path = (string)($leaf['path'] ?? '');
             $html = (string)($leaf['html'] ?? '');
             if ($path === '' || $html === '') {
                 $failed[] = $path . ':empty';
                 continue;
+            }
+            foreach (FpcWarmStaticDependencies::extractRefs($html) as $ref) {
+                $staticRefs[$ref] = true;
             }
             $fullUri = $this->origin() . '/' . \ltrim($path, '/');
             $sha = \hash('sha256', $html);
@@ -80,6 +85,11 @@ final class FpcWarmPackageBuilder
 
         if ($entries === []) {
             return ['ok' => false, 'reason' => 'no_entries', 'failed' => $failed];
+        }
+
+        $deps = (new FpcWarmStaticDependencies())->collect($dir, $staticRefs, $this->staticRoot());
+        if (empty($deps['ok'])) {
+            return ['ok' => false, 'reason' => (string)$deps['reason'], 'failed' => $failed];
         }
 
         $manifest = [
@@ -123,5 +133,10 @@ final class FpcWarmPackageBuilder
     private function origin(): string
     {
         return \rtrim($this->primaryOrigin, '/');
+    }
+
+    private function staticRoot(): string
+    {
+        return $this->staticRoot ?? \Weline\Framework\Deploy\DeployStagingSession::staticRoot();
     }
 }

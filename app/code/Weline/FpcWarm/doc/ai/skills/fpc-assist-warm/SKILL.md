@@ -88,6 +88,8 @@ php bin/w fpc:warm warm --assist-id=N --limit=3    # 先试点，确认 ~1–3s/
 
 本机代码必须是目标站部署 commit 的一致 checkout；否则生成的 HTML 与线上不一致（manifest 的身份断言来自目标站回告，不会替你发现代码差异）。
 
+主题编译是 warm 的内置前置（不需要手跑）：渲染前对该站主题执行 `ThemeSiteCompileService`（与 `theme:update -t <主题>` 同一收敛），`--force` 也照跑；被协助方在 stage 新世代前同样编译一次。渲染引用的内容寻址包（`theme-head/`、`widget-assets/` 的 `{hex}.css|js`）随包携带，被协助方只补缺并独立扫描 HTML 校验——这些包名含渲染机主题代次，不随包就必然 404（样式错乱）。
+
 ### 5. 回传并激活
 
 ```bash
@@ -110,6 +112,9 @@ curl -k -H 'Host: <目标域名>' -I https://127.0.0.1/<已预热页面>
 | 现象 | 含义 | 处置 |
 |---|---|---|
 | `render_incomplete` | 渲染未完成，缺完成标记 | 续跑 `warm`，不是传输坏 |
+| `local_theme_compile_failed:*` / stage `theme_compile_failed:*` | 本机 / 目标站该站主题编译未通过（`verify_failed*`、`backoff`、`setup_upgrade_running`、`coalesced`） | 按原因修主题（`theme:update status -t <主题>`），禁止绕过 |
+| `static_dependency_missing_locally:*` | 本机渲染引用的内容寻址包不在本机 `pub/static` | 本机主题产物坏，先修本机再重烤 |
+| `static_dependencies_missing:N:*` / `static_dependency_conflict:*` | 目标站拒绝导入：页面引用的包不在且未随包 / 同名不同字节 | 用同一 commit 重烤重推；禁止手拷 CSS 绕门禁 |
 | 502/503 | 目标站不可用（worker 停 / OOM） | 先修站点，再谈预热 |
 | `403 x-wls-deny-reason: shared_ban` | 协助方出口 IP 被封 | 停请求约 600s，或走回环/穿章 |
 | 后台前缀全 404 | 区域路由或后台入口未生效 | 查 `router.area_routes.backend.prefix` 与 `generated/routers/backend_pc.php`，`setup:upgrade --route` + `server:reload` |

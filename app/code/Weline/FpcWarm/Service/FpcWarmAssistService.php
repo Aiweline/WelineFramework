@@ -233,6 +233,25 @@ final class FpcWarmAssistService
             return ['ok' => false, 'reason' => (string)$replica['reason']];
         }
 
+        // 渲染前先把本机该站主题编译到可用（强制预热同样执行）：渲染产出的
+        // theme-head/widget-assets 包与静态路径都取自本机主题产物。
+        if (empty($options['dry_run']) && empty($options['push_only'])) {
+            /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $compiler */
+            $compiler = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService::class);
+            $compiled = $compiler->compileForWebsite((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE));
+            if (empty($compiled['ok'])) {
+                return ['ok' => false, 'reason' => 'local_' . (string)($compiled['reason'] ?? 'theme_compile_failed')];
+            }
+            if ($onProgress !== null) {
+                foreach ((array)$compiled['themes'] as $t) {
+                    $onProgress([
+                        'ok' => true,
+                        'path' => 'theme#' . (int)$t['theme_id'] . ' compiled ' . ((string)$t['batch_id'] !== '' ? (string)$t['batch_id'] : (string)$t['skipped']),
+                    ]);
+                }
+            }
+        }
+
         $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_RUNNING)
             ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
             ->save();

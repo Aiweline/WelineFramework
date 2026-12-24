@@ -42,6 +42,28 @@ final class FpcWarmReceiverService
             && $activeDeploy === $deployId
             && FpcHtmlDiskStore::stagingGenerationId() !== null;
 
+        // 主题先于暂存世代对齐：编译会推进本站主题代次/页代，必须在导入前完成，
+        // 否则导入的叶子会落在即将作废的页代桶里。同一 deploy 的后续分片已编译过。
+        if (!$reused) {
+            /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $compiler */
+            $compiler = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService::class);
+            $compiled = $compiler->compileForWebsite($websiteCode);
+            if (empty($compiled['ok'])) {
+                return ['ok' => false, 'reason' => (string)($compiled['reason'] ?? 'theme_compile_failed')];
+            }
+        }
+
+        $deps = new FpcWarmStaticDependencies();
+        $staticRoot = \Weline\Framework\Deploy\DeployStagingSession::staticRoot();
+        $installed = $deps->install($packageDir, $staticRoot);
+        if (empty($installed['ok'])) {
+            return ['ok' => false, 'reason' => (string)$installed['reason']];
+        }
+        $verified = $deps->verify($packageDir, $staticRoot);
+        if (empty($verified['ok'])) {
+            return ['ok' => false, 'reason' => (string)$verified['reason']];
+        }
+
         if ($reused) {
             $genId = (string)FpcHtmlDiskStore::stagingGenerationId();
         } else {
