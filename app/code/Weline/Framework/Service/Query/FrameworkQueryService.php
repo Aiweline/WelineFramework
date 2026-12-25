@@ -11,6 +11,13 @@ use Weline\Framework\Service\Query\Provider\QueryProviderInterface;
 
 class FrameworkQueryService
 {
+    /**
+     * Hard cap on per-request service profile steps. Nested query execution
+     * (e.g. /en_US/blog_category, /ar_SA/policy/accessibility) could append
+     * unbounded steps and exhaust worker memory at RequestContext::set().
+     */
+    private const SERVICE_PROFILE_MAX_STEPS = 512;
+
     public function __construct(
         private readonly EventsManager $eventsManager,
         private readonly QueryProviderRegistry $registry
@@ -567,6 +574,9 @@ class FrameworkQueryService
             $step['meta'] = $meta;
         }
         $profile[] = $step;
+        if (\count($profile) > self::SERVICE_PROFILE_MAX_STEPS) {
+            $profile = \array_slice($profile, -self::SERVICE_PROFILE_MAX_STEPS);
+        }
         RequestContext::set('query_bin.service_profile', $profile);
     }
 }
