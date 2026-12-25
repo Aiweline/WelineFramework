@@ -71,6 +71,8 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
     public int $total = 0;
 
     public ?PDOStatement $PDOStatement = null;
+    /** 当前 PDOStatement 已通过 prepare() 绑定的 SQL 文本，用于 fetch 复用避免二次预编译 */
+    protected string $preparedSqlText = '';
     public string $sql = '';
     public string $additional_sql = '';
 
@@ -923,6 +925,7 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
         $this->sql = $sql;
         $this->fetch_type = __FUNCTION__;
         $this->PDOStatement = $this->getConnectionInterface()->prepare($sql);
+        $this->preparedSqlText = $sql;
         return $this;
     }
 
@@ -957,6 +960,7 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
             }
             // 语句已绑定到断开的 PDO，下一次必须在新连接上重新 prepare。
             $this->PDOStatement = null;
+            $this->preparedSqlText = '';
         }
 
         throw new DbException(__('数据库语句执行失败：%{1}', [$driverMessage]));
@@ -1047,7 +1051,15 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
                 }
             } else {
                 try {
-                    $this->PDOStatement = $this->getConnectionInterface()->prepare($this->sql);
+                    // 复用 prepareSql()/query() 已为同一 SQL 编译好的原生语句，避免每次 fetch 二次 prepare 再丢弃旧句柄。
+                    if (
+                        $this->PDOStatement === null
+                        || $this->preparedSqlText === ''
+                        || $this->preparedSqlText !== (string)$this->sql
+                    ) {
+                        $this->PDOStatement = $this->getConnectionInterface()->prepare($this->sql);
+                        $this->preparedSqlText = (string)$this->sql;
+                    }
                     $this->executePreparedStatement($this->PDOStatement, $this->bound_values);
                 } catch (\PDOException $e) {
                     throw $e;
@@ -1246,36 +1258,46 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
         }
 
         $this->executePreparedStatement($this->PDOStatement, $this->bound_values);
-        $batch = [];
-        if ($batchSize === 1) {
-            while (($row = $this->PDOStatement->fetch(PDO::FETCH_ASSOC)) !== false) {
-                if ($model_class) {
-                    yield ObjectManager::make($model_class, ['data' => $row], '__construct');
-                } else {
-                    yield $row;
+        try {
+            $batch = [];
+            if ($batchSize === 1) {
+                while (($row = $this->PDOStatement->fetch(PDO::FETCH_ASSOC)) !== false) {
+                    if ($model_class) {
+                        yield ObjectManager::make($model_class, ['data' => $row], '__construct');
+                    } else {
+                        yield $row;
+                    }
                 }
-            }
-        } else {
-            while (($row = $this->PDOStatement->fetch(PDO::FETCH_ASSOC)) !== false) {
-                if ($model_class) {
-                    $batch[] = ObjectManager::make($model_class, ['data' => $row], '__construct');
-                } else {
-                    $batch[] = $row;
+            } else {
+                while (($row = $this->PDOStatement->fetch(PDO::FETCH_ASSOC)) !== false) {
+                    if ($model_class) {
+                        $batch[] = ObjectManager::make($model_class, ['data' => $row], '__construct');
+                    } else {
+                        $batch[] = $row;
+                    }
+                    if (count($batch) >= $batchSize) {
+                        yield $batch;
+                        $batch = [];
+                    }
                 }
-                if (count($batch) >= $batchSize) {
+                if (!empty($batch)) {
                     yield $batch;
-                    $batch = [];
                 }
             }
-            if (!empty($batch)) {
-                yield $batch;
+        } finally {
+            // 消费者提前 break / 生成器提前销毁 / 中途异常时立即关闭游标并释放语句句柄，避免挂在常驻 Query 上。
+            if ($this->PDOStatement !== null) {
+                try {
+                    $this->PDOStatement->closeCursor();
+                } catch (\Throwable) {
+                }
             }
-        }
-        $this->batch = false;
-        $this->fetch_type = '';
-        $this->clearQuery();
-        if ($this->table_alias !== 'main_table') {
-            $this->alias('main_table');
+            $this->batch = false;
+            $this->fetch_type = '';
+            $this->clearQuery();
+            if ($this->table_alias !== 'main_table') {
+                $this->alias('main_table');
+            }
         }
     }
 
@@ -1492,6 +1514,7 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
         $this->dec_inc_updates = [];
         $this->total = 0;
         $this->_fallback_data = [];
+        $this->preparedSqlText = '';
         $this->ast = [];
         $this->subquery_counter = 0;
     }

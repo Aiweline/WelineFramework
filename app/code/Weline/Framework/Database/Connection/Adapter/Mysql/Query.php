@@ -286,8 +286,10 @@ abstract class Query extends \Weline\Framework\Database\Connection\Api\Sql\Query
 
         if (!empty($this->sql)) {
             $this->PDOStatement = $this->getLink()->prepare($this->sql);
+            $this->preparedSqlText = $this->sql;
         } else {
             $this->PDOStatement = null;
+            $this->preparedSqlText = '';
         }
         return;
 
