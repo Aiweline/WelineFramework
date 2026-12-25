@@ -185,14 +185,14 @@ $this->assign('title', $title);
                 <?php endif; ?>
                 <div class="failure-actions">
                     <?php if ($retryUrl): ?>
-                        <a href="<?= htmlspecialchars((string)$retryUrl) ?>" class="w-btn w-btn-primary">
+                        <a href="<?= htmlspecialchars((string)$retryUrl) ?>" class="w-button" data-tone="primary">
                             <lang>重试结算</lang>
                         </a>
                     <?php endif; ?>
-                    <a href="<?= htmlspecialchars((string)$backToCart) ?>" class="w-btn w-btn-primary">
+                    <a href="<?= htmlspecialchars((string)$backToCart) ?>" class="w-button" data-tone="primary">
                         <lang>返回购物车</lang>
                     </a>
-                    <a href="@url{'faq'}" class="w-btn w-btn-secondary">
+                    <a href="@url{'faq'}" class="w-button" data-tone="secondary">
                         <lang>查看帮助中心</lang>
                     </a>
                 </div>

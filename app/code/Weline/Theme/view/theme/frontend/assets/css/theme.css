@@ -331,9 +331,7 @@ main[data-layout]:not(.weline-main-content) {
     background-color: var(--weline-theme-body-bg, var(--weline-chrome-body-bg, var(--weline-theme-canvas, #ffffff)));
 }
 
-/* ========== Theme component defaults ========== */
-.w-btn,
-.w-button,
+/* ========== 旧 .btn 兼容桥（w-button 与 w-btn 原语唯一权威在 view/ui/css/components/button.css） ========== */
 .btn,
 .button,
 button.btn,
@@ -364,21 +362,18 @@ input[type="reset"].btn {
     transition: transform var(--weline-theme-transition-base), box-shadow var(--weline-theme-transition-base), background-color var(--weline-theme-transition-base), border-color var(--weline-theme-transition-base), color var(--weline-theme-transition-base);
 }
 
-.w-btn:hover,
-.w-button:hover,
 .btn:hover,
 .button:hover,
 a.btn:hover,
 button.btn:hover {
     background: var(--weline-component-primary-hover);
+    border-color: var(--weline-component-primary-hover);
     color: var(--weline-component-primary-text);
     text-decoration: none;
     transform: translateY(-1px);
     box-shadow: var(--weline-component-shadow-sm);
 }
 
-.w-btn:focus-visible,
-.w-button:focus-visible,
 .btn:focus-visible,
 .button:focus-visible,
 button.btn:focus-visible,
@@ -387,10 +382,6 @@ a.btn:focus-visible {
     box-shadow: var(--weline-component-focus-ring);
 }
 
-.w-btn:disabled,
-.w-btn.w-disabled,
-.w-button:disabled,
-.w-button.w-disabled,
 .btn:disabled,
 .btn.disabled,
 .button:disabled,
@@ -405,8 +396,6 @@ input[disabled].btn {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .w-btn,
-    .w-button,
     .btn,
     .button,
     button.btn,
@@ -416,69 +405,46 @@ input[disabled].btn {
     }
 }
 
-
-.w-btn-primary,
-.w-button-primary,
 .btn-primary,
 .button-primary {
     background: var(--weline-component-primary);
+    border-color: var(--weline-component-primary);
     color: var(--weline-component-primary-text);
 }
 
-.w-btn-secondary,
-.w-button-secondary,
 .btn-secondary,
 .button-secondary {
     background: var(--weline-component-secondary);
+    border-color: var(--weline-component-secondary);
     color: var(--weline-theme-on-secondary);
 }
 
-.w-btn-success,
-.btn-success {
-    background: var(--weline-component-success);
-    color: var(--weline-theme-on-success);
-}
+.btn-success { background: var(--weline-component-success); border-color: var(--weline-component-success); color: var(--weline-theme-on-success); }
+.btn-warning { background: var(--weline-component-warning); border-color: var(--weline-component-warning); color: var(--weline-theme-on-warning); }
+.btn-danger { background: var(--weline-component-danger); border-color: var(--weline-component-danger); color: var(--weline-theme-on-danger); }
+.btn-info { background: var(--weline-component-info); border-color: var(--weline-component-info); color: var(--weline-theme-on-info); }
 
-.w-btn-warning,
-.btn-warning {
-    background: var(--weline-component-warning);
-    color: var(--weline-theme-on-warning);
-}
+.btn-success:hover { background: var(--color-success-hover, var(--weline-component-success)); border-color: var(--color-success-hover, var(--weline-component-success)); color: var(--weline-theme-on-success); }
+.btn-warning:hover { background: var(--color-warning-hover, var(--weline-component-warning)); border-color: var(--color-warning-hover, var(--weline-component-warning)); color: var(--weline-theme-on-warning); }
+.btn-danger:hover { background: var(--color-danger-hover, var(--weline-component-danger)); border-color: var(--color-danger-hover, var(--weline-component-danger)); color: var(--weline-theme-on-danger); }
+.btn-info:hover { background: var(--color-info-hover, var(--weline-component-info)); border-color: var(--color-info-hover, var(--weline-component-info)); color: var(--weline-theme-on-info); }
 
-.w-btn-danger,
-.btn-danger {
-    background: var(--weline-component-danger);
-    color: var(--weline-theme-on-danger);
-}
-
-.w-btn-info,
-.btn-info {
-    background: var(--weline-component-info);
-    color: var(--weline-theme-on-info);
-}
-
-.w-btn-outline,
-.w-btn-outline-primary,
-.w-button-outline,
 .btn-outline,
 .btn-outline-primary,
 .button-outline {
     background: transparent;
     border-color: var(--weline-component-primary);
-    color: var(--weline-component-primary);
+    color: var(--weline-theme-primary-emphasis, var(--weline-component-primary));
 }
 
-.w-btn-outline:hover,
-.w-btn-outline-primary:hover,
-.w-button-outline:hover,
 .btn-outline:hover,
 .btn-outline-primary:hover,
 .button-outline:hover {
     background: var(--weline-component-primary);
+    border-color: var(--weline-component-primary);
     color: var(--weline-component-primary-text);
 }
 
-.w-btn-link,
 .btn-link {
     min-height: auto;
     padding: 0;
@@ -488,7 +454,6 @@ input[disabled].btn {
     box-shadow: none;
 }
 
-.w-btn-link:hover,
 .btn-link:hover {
     background: transparent;
     color: var(--weline-layout-link-hover-color);
@@ -706,42 +671,16 @@ input[disabled].btn {
     display: none !important;
 }
 
-.w-btn-sm,
-.btn-sm,
-.w-button[data-size="sm"],
-.w-button[data-size="xs"] {
+.btn-sm {
     min-height: var(--weline-component-control-height-sm);
     padding: var(--weline-space-2) var(--weline-space-3);
     font-size: var(--weline-layout-font-size-xs);
 }
 
-.w-btn-lg,
-.btn-lg,
-.w-button[data-size="lg"] {
+.btn-lg {
     min-height: var(--weline-component-control-height-lg);
     padding: var(--weline-space-3) var(--weline-space-5);
     font-size: var(--weline-layout-font-size-base);
-}
-
-.w-button[data-size="md"] {
-    min-height: var(--weline-component-control-height-md);
-}
-
-.w-button[data-icon-only="true"] {
-    min-inline-size: var(--weline-component-control-height);
-    inline-size: var(--weline-component-control-height);
-    padding-inline: 0;
-}
-
-.w-button[data-icon-only="true"][data-size="sm"],
-.w-button[data-icon-only="true"][data-size="xs"] {
-    min-inline-size: var(--weline-component-control-height-sm);
-    inline-size: var(--weline-component-control-height-sm);
-}
-
-.w-button[data-icon-only="true"][data-size="lg"] {
-    min-inline-size: var(--weline-component-control-height-lg);
-    inline-size: var(--weline-component-control-height-lg);
 }
 
 .w-input,
@@ -760,7 +699,6 @@ textarea:not([class]),
     box-sizing: border-box;
 }
 
-.w-btn-loading,
 .btn-loading {
     cursor: wait;
     pointer-events: none;

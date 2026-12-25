@@ -11,7 +11,7 @@
             "ui-core"
         ]
     },
-    "build_id": "692a383508e164f4115d2ae69a88f58f8debcf45a6418199c70e4ea3f7525a8b",
+    "build_id": "b44ff38bed20aba23e485083e2316e8735c38ba73d1681f4a30634d23b3b7161",
     "bundles": {
         "acl-role-assign-css": {
             "bytes": 2945,
@@ -336,10 +336,10 @@
             "type": "js"
         },
         "foundation": {
-            "bytes": 211308,
+            "bytes": 215860,
             "file": "weline-foundation.css",
-            "gzip_bytes": 35052,
-            "sha256": "a470a1bb9b20578c35512e0cc4413989826b2938a785f4ad805362a4049d43c0",
+            "gzip_bytes": 35363,
+            "sha256": "ec575a05cbd862ab332578ab31fdf8082e9368f7288b4f7733da08a0c929f9db",
             "type": "css"
         },
         "frontend": {
@@ -518,10 +518,10 @@
             "type": "css"
         },
         "theme-editor-js": {
-            "bytes": 1186301,
+            "bytes": 1186313,
             "file": "pages/weline-theme-editor.js",
             "gzip_bytes": 242865,
-            "sha256": "a95e29b75af41a6c977ada00f1d8573c71eed8d7cce193ee670d8f85f4a315f4",
+            "sha256": "df10e3e82049c67a2c3aa12261e5950f92d31ab115ed4b330fcb43ff3345f4c9",
             "type": "js"
         },
         "theme-editor-overlay-css": {
@@ -581,10 +581,10 @@
             "type": "js"
         },
         "ui-button": {
-            "bytes": 23968,
+            "bytes": 28520,
             "file": "components/weline-ui-button.css",
-            "gzip_bytes": 4119,
-            "sha256": "08a9d69248eafe1a8171646cffe9fe87ec623885b5c422a2ce27f18c7e8ced6f",
+            "gzip_bytes": 4495,
+            "sha256": "2e8f99bc73d2b806b1f6dc02ac5bbad6d8dd1ae42ecb9183da0a11f4b1792b30",
             "type": "css"
         },
         "ui-core": {

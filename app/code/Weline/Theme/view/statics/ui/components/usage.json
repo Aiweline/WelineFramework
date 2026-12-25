@@ -19,13 +19,13 @@
     },
     "files": 1192,
     "components": {
-        "button": 23968,
+        "button": 28520,
         "field": 14110,
         "selection": 4800,
         "navigation": 5279,
         "surface": 5535,
         "feedback": 7172
     },
-    "components_total_bytes": 60864,
-    "generated_at": "2026-12-25T10:47:49+08:00"
+    "components_total_bytes": 65416,
+    "generated_at": "2026-12-25T11:36:37+08:00"
 }

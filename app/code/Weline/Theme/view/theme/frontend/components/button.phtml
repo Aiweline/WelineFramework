@@ -111,27 +111,10 @@ $clickAction = (string)($this->getData('onclick') ?? $this->getData('meta.onclic
 $data = $this->getData('data') ?? $this->getData('meta.data') ?? [];
 $attributes = (string)($this->getData('attributes') ?? $this->getData('meta.attributes') ?? '');
 
-$typeDefaults = [
-    'primary' => ['bg' => 'var(--weline-theme-primary)', 'color' => 'var(--weline-theme-on-primary)'],
-    'secondary' => ['bg' => 'var(--weline-theme-surface-muted)', 'color' => 'var(--weline-theme-text)'],
-    'danger' => ['bg' => 'var(--weline-theme-danger)', 'color' => 'var(--weline-theme-on-primary)'],
-    'success' => ['bg' => 'var(--weline-theme-success)', 'color' => 'var(--weline-theme-on-primary)'],
-    'info' => ['bg' => 'var(--weline-theme-info)', 'color' => 'var(--weline-theme-on-primary)'],
-];
-if (!isset($typeDefaults[$type])) {
+$allowedTypes = ['primary', 'secondary', 'success', 'warning', 'danger', 'info', 'neutral'];
+if (!in_array($type, $allowedTypes, true)) {
     $type = 'primary';
 }
-$defaults = $typeDefaults[$type];
-
-$backgroundColor = ThemeUiColor::sanitize(
-    $this->getData('backgroundColor') ?? $this->getData('meta.backgroundColor') ?? '',
-    $defaults['bg']
-);
-$textColor = ThemeUiColor::sanitize(
-    $this->getData('textColor') ?? $this->getData('meta.textColor') ?? '',
-    $defaults['color']
-);
-
 $allowedAlign = ['start', 'center', 'end'];
 if (!in_array($align, $allowedAlign, true)) {
     $align = 'start';
@@ -141,18 +124,42 @@ if (!in_array($size, $allowedSizes, true)) {
     $size = 'md';
 }
 
-$rootStyle = '--wc-button-bg:' . $backgroundColor . ';--wc-button-color:' . $textColor . ';';
+/* 外观统一交给 canonical .w-button（components/button.css）与 data-tone/data-size；
+   仅在用户显式传入自定义背景/文字/圆角参数时映射到 --w-btn-* 槽位。
+   自定义文字色只钉普通态前景，hover/active 前景由基座按状态底色自动对比，杜绝深底深字。 */
+$customBg = ThemeUiColor::sanitize($this->getData('backgroundColor') ?? $this->getData('meta.backgroundColor') ?? '', '');
+$customText = ThemeUiColor::sanitize($this->getData('textColor') ?? $this->getData('meta.textColor') ?? '', '');
+
+$btnStyle = '';
+if ($customBg !== '') {
+    $btnStyle .= '--w-btn-bg:' . $customBg . ';'
+        . '--w-btn-border:' . $customBg . ';'
+        . '--w-btn-hover-bg:' . $customBg . ';'
+        . '--w-btn-hover-border:' . $customBg . ';'
+        . '--w-btn-active-bg:' . $customBg . ';'
+        . '--w-btn-active-border:' . $customBg . ';';
+}
+if ($customText !== '') {
+    $btnStyle .= '--w-btn-fg:' . $customText . ';';
+}
 if ($radius !== '') {
-    $rootStyle .= '--wc-button-radius:' . $radius . ';';
+    $btnStyle .= '--w-btn-radius:' . $radius . ';';
 }
 
 $wrapperClass = trim($wc . ' w-builder-button-wrap w-builder-align-' . $align . ($fullWidth ? ' is-full-width' : '') . ($class !== '' ? ' ' . $class : ''));
-$btnClass = trim('w-btn w-builder-button w-btn-' . $type . ' w-btn-' . $size . ($fullWidth ? ' w-builder-button-full' : '') . ($loading ? ' w-btn-loading' : ''));
+$btnClass = trim('w-button w-builder-button' . ($fullWidth ? ' w-builder-button-full' : ''));
 
 $attrs = [
     'class="' . $esc($btnClass) . '"',
     'data-tone="' . $esc($type) . '"',
+    'data-size="' . $esc($size) . '"',
 ];
+if ($btnStyle !== '') {
+    $attrs[] = 'style="' . $esc($btnStyle) . '"';
+}
+if ($loading) {
+    $attrs[] = 'aria-busy="true"';
+}
 if ($id !== '') {
     $attrs[] = 'id="' . $esc($id) . '"';
 }
@@ -185,7 +192,6 @@ $attrString = implode(' ', $attrs);
          weline-code="<?= $esc($scope->code) ?>"
          data-uid="<?= $esc($scope->uid) ?>"
          data-js-ns="<?= $esc($scope->jsNs) ?>"
-         style="<?= $esc($rootStyle) ?>"
          data-align="<?= $esc($align) ?>">
     <?php if ($href !== ''): ?>
         <?php $safeHref = weline_component_safe_url($href); ?>
@@ -209,6 +215,7 @@ $attrString = implode(' ', $attrs);
 </section>
 
 <style>
+/* 仅外层布局（对齐 / 满宽）；按钮皮肤、尺寸与 hover/active 状态统一由 w-button 基座提供，禁止在此另写按钮样式 */
 .<?= $wc ?> {
     display: flex;
     justify-content: flex-start;
@@ -222,84 +229,7 @@ $attrString = implode(' ', $attrs);
     justify-content: flex-end;
 }
 
-.<?= $wc ?>.is-full-width .w-btn,
-.<?= $wc ?>.is-full-width .w-builder-button {
-    width: 100%;
-}
-
-.<?= $wc ?> .w-btn,
-.<?= $wc ?> .w-builder-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--weline-space-2);
-    padding: var(--weline-space-2) var(--weline-space-4);
-    border: var(--weline-theme-border-width) var(--weline-theme-border-style) transparent;
-    border-radius: var(--wc-button-radius, var(--weline-theme-radius-md));
-    background: var(--wc-button-bg);
-    color: var(--wc-button-color);
-    font-size: var(--weline-font-size-base);
-    font-weight: var(--weline-font-weight-semibold);
-    line-height: 1.2;
-    text-decoration: none;
-    cursor: pointer;
-    transition: background-color var(--weline-theme-transition-base), border-color var(--weline-theme-transition-base), color var(--weline-theme-transition-base), box-shadow var(--weline-theme-transition-base), transform var(--weline-theme-transition-base);
-}
-
-.<?= $wc ?> .w-btn-sm,
-.<?= $wc ?> .w-btn.w-btn-sm {
-    padding: var(--weline-space-1) var(--weline-space-3);
-    font-size: var(--weline-font-size-sm);
-}
-
-.<?= $wc ?> .w-btn-lg,
-.<?= $wc ?> .w-btn.w-btn-lg {
-    padding: var(--weline-space-3) var(--weline-space-6);
-    font-size: var(--weline-font-size-lg);
-}
-
-.<?= $wc ?> .w-btn:hover,
-.<?= $wc ?> .w-builder-button:hover {
-    background: var(--weline-theme-primary-hover);
-    color: var(--wc-button-color);
-    box-shadow: var(--weline-theme-shadow-sm);
-}
-
-.<?= $wc ?> .w-btn[data-tone="secondary"]:hover,
-.<?= $wc ?> .w-btn-secondary:hover {
-    background: var(--weline-theme-surface-hover);
-    color: var(--weline-theme-text);
-}
-
-.<?= $wc ?> .w-btn[data-tone="danger"]:hover,
-.<?= $wc ?> .w-btn-danger:hover {
-    background: var(--weline-theme-danger-hover, var(--weline-theme-danger));
-}
-
-.<?= $wc ?> .w-btn:focus-visible,
-.<?= $wc ?> .w-builder-button:focus-visible {
-    outline: 0;
-    box-shadow: var(--weline-theme-focus-ring);
-}
-
-.<?= $wc ?> .w-btn:disabled,
-.<?= $wc ?> .w-builder-button:disabled,
-.<?= $wc ?> .w-btn[aria-disabled="true"] {
-    opacity: 0.55;
-    cursor: not-allowed;
-    box-shadow: none;
-    transform: none;
-}
-
-.<?= $wc ?> .w-btn-loading {
-    pointer-events: none;
-    opacity: 0.75;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .<?= $wc ?> .w-btn,
-    .<?= $wc ?> .w-builder-button {
-        transition: none;
-    }
+.<?= $wc ?>.is-full-width .w-button {
+    inline-size: 100%;
 }
 </style>

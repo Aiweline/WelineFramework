@@ -516,7 +516,7 @@ body.visual-config-editor-open #layout-wrapper .card:hover{
     color: var(--backend-theme-text-secondary);
     background: var(--backend-theme-surface-subtle);
     border-color: var(--backend-theme-input-border);
-}.w-btn, .w-admin-btn, .btn, .admin-btn, .button, button.btn, a.btn{
+}.w-admin-btn, .btn, .admin-btn, .button, button.btn, a.btn{
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -536,98 +536,103 @@ body.visual-config-editor-open #layout-wrapper .card:hover{
     white-space: nowrap;
     box-shadow: none;
     transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
-}.w-btn:hover, .w-admin-btn:hover, .btn:hover, .admin-btn:hover, .button:hover{
+}.w-admin-btn:hover, .btn:hover, .admin-btn:hover, .button:hover{
+    background: var(--backend-color-bg-secondary-hover, var(--backend-theme-surface-subtle, var(--backend-component-bg-secondary)));
+    border-color: var(--backend-theme-input-border, var(--backend-theme-border-color-subtle));
     color: var(--backend-component-text-primary);
     text-decoration: none;
     transform: translateY(-1px);
-}.w-btn:focus-visible, .w-admin-btn:focus-visible, .btn:focus-visible, .admin-btn:focus-visible, .button:focus-visible{
+}.w-admin-btn:focus-visible, .btn:focus-visible, .admin-btn:focus-visible, .button:focus-visible{
     outline: 2px solid var(--backend-theme-focus-color);
     outline-offset: 2px;
     box-shadow: var(--backend-component-focus-ring);
-}.w-btn:disabled, .w-btn.w-disabled, .w-admin-btn:disabled, .w-admin-btn.w-disabled, .w-button.w-disabled, .btn:disabled, .btn.disabled, .admin-btn:disabled, .admin-btn.disabled, .button:disabled, .button.disabled{
+}.w-admin-btn:disabled, .w-admin-btn.w-disabled, .btn:disabled, .btn.disabled, .admin-btn:disabled, .admin-btn.disabled, .button:disabled, .button.disabled{
     opacity: 0.65;
     cursor: not-allowed;
     pointer-events: none;
     transform: none;
     box-shadow: none;
-}.w-btn-primary, .w-admin-btn-primary, .w-button-primary, .btn-primary, .admin-btn-primary, .button-primary{
+}.w-admin-btn-primary, .btn-primary, .admin-btn-primary, .button-primary{
     border-color: transparent;
-    background: linear-gradient(135deg, var(--backend-theme-primary) 0%, var(--backend-theme-primary-hover) 100%);
+    background: var(--backend-theme-primary);
     color: var(--backend-theme-on-primary);
-    box-shadow: var(--backend-theme-shadow-primary);
-}.w-btn-primary:hover, .w-btn-primary:focus, .w-admin-btn-primary:hover, .w-admin-btn-primary:focus, .w-button-primary:hover, .w-button-primary:focus, .btn-primary:hover, .btn-primary:focus, .admin-btn-primary:hover, .admin-btn-primary:focus, .button-primary:hover, .button-primary:focus{
+}.w-admin-btn-primary:hover, .w-admin-btn-primary:focus, .btn-primary:hover, .btn-primary:focus, .admin-btn-primary:hover, .admin-btn-primary:focus, .button-primary:hover, .button-primary:focus{
+    background: var(--backend-theme-primary-hover);
     color: var(--backend-theme-on-primary);
     border-color: transparent;
-    box-shadow: var(--backend-theme-shadow-primary-hover);
-}.w-btn-success, .w-admin-btn-success, .btn-success, .admin-btn-success{
+}.w-admin-btn-success, .btn-success, .admin-btn-success{
     background: var(--backend-component-success);
+    border-color: var(--backend-component-success);
     color: var(--backend-theme-on-success);
-}.w-btn-success:hover, .w-admin-btn-success:hover, .btn-success:hover, .admin-btn-success:hover{
+}.w-admin-btn-success:hover, .w-admin-btn-success:hover, .btn-success:hover, .admin-btn-success:hover{
     background: var(--backend-theme-success-hover, var(--backend-color-success-hover, var(--backend-component-success)));
     border-color: transparent;
     color: var(--backend-theme-on-success);
-}.w-btn-warning, .w-admin-btn-warning, .btn-warning, .admin-btn-warning{
+}.w-admin-btn-warning, .btn-warning, .admin-btn-warning{
     background: var(--backend-component-warning);
+    border-color: var(--backend-component-warning);
     color: var(--backend-theme-on-warning);
-}.w-btn-warning:hover, .w-admin-btn-warning:hover, .btn-warning:hover, .admin-btn-warning:hover{
+}.w-admin-btn-warning:hover, .btn-warning:hover, .admin-btn-warning:hover{
     background: var(--backend-theme-warning-hover, var(--backend-color-warning-hover, var(--backend-component-warning)));
     border-color: transparent;
     color: var(--backend-theme-on-warning);
-}.w-btn-danger, .w-admin-btn-danger, .btn-danger, .admin-btn-danger{
+}.w-admin-btn-danger, .btn-danger, .admin-btn-danger{
     background: var(--backend-component-danger);
+    border-color: var(--backend-component-danger);
     color: var(--backend-theme-on-danger);
-}.w-btn-danger:hover, .w-admin-btn-danger:hover, .btn-danger:hover, .admin-btn-danger:hover{
+}.w-admin-btn-danger:hover, .btn-danger:hover, .admin-btn-danger:hover{
     background: var(--backend-theme-danger-hover, var(--backend-color-danger-hover, var(--backend-component-danger)));
     border-color: transparent;
     color: var(--backend-theme-on-danger);
-}.w-btn-info, .w-admin-btn-info, .btn-info, .admin-btn-info{
+}.w-admin-btn-info, .btn-info, .admin-btn-info{
     background: var(--backend-component-info);
+    border-color: var(--backend-component-info);
     color: var(--backend-theme-on-info);
-}.w-btn-info:hover, .w-admin-btn-info:hover, .btn-info:hover, .admin-btn-info:hover{
+}.w-admin-btn-info:hover, .btn-info:hover, .admin-btn-info:hover{
     background: var(--backend-theme-info-hover, var(--backend-color-info-hover, var(--backend-component-info)));
     border-color: transparent;
     color: var(--backend-theme-on-info);
-}.w-btn-light, .btn-light{
+}.w-admin-btn-light, .btn-light{
     color: var(--backend-theme-text);
     background: var(--backend-theme-surface-subtle);
     border-color: var(--backend-theme-border-color-subtle);
-}.w-btn-light:hover, .btn-light:hover{
+}.w-admin-btn-light:hover, .btn-light:hover{
     color: var(--backend-theme-text);
     background: var(--backend-theme-surface-muted);
     border-color: var(--backend-theme-border-color);
-}.w-btn-secondary, .w-admin-btn-secondary, .w-button-secondary, .btn-secondary, .admin-btn-secondary, .button-secondary{
+}.w-admin-btn-secondary, .btn-secondary, .admin-btn-secondary, .button-secondary{
     color: var(--backend-theme-on-secondary);
     background: var(--backend-theme-secondary);
     border-color: var(--backend-theme-secondary);
-}.w-btn-secondary:hover, .w-admin-btn-secondary:hover, .w-button-secondary:hover, .btn-secondary:hover, .admin-btn-secondary:hover, .button-secondary:hover{
+}.w-admin-btn-secondary:hover, .btn-secondary:hover, .admin-btn-secondary:hover, .button-secondary:hover{
     color: var(--backend-theme-on-secondary);
     background: var(--backend-theme-secondary-hover);
     border-color: var(--backend-theme-secondary-hover);
-}.w-btn-outline, .w-btn-outline-primary, .w-admin-btn-outline, .btn-outline, .btn-outline-primary, .admin-btn-outline{
+}.w-admin-btn-outline, .btn-outline, .btn-outline-primary, .admin-btn-outline{
     color: var(--backend-component-primary);
     background: transparent;
     border-color: var(--backend-component-primary);
-}.w-btn-outline:hover, .w-btn-outline-primary:hover, .w-admin-btn-outline:hover, .btn-outline:hover, .btn-outline-primary:hover, .admin-btn-outline:hover{
+}.w-admin-btn-outline:hover, .btn-outline:hover, .btn-outline-primary:hover, .admin-btn-outline:hover{
     color: var(--backend-theme-on-primary);
     background: var(--backend-component-primary);
     border-color: var(--backend-component-primary);
-}.w-btn-link, .w-admin-btn-link, .btn-link, .admin-btn-link{
+}.w-admin-btn-link, .btn-link, .admin-btn-link{
     min-height: auto;
     padding: 0;
     border-color: transparent;
     background: transparent;
     color: var(--backend-component-primary);
-}.w-btn-link:hover, .w-admin-btn-link:hover, .btn-link:hover, .admin-btn-link:hover{
+}.w-admin-btn-link:hover, .btn-link:hover, .admin-btn-link:hover{
     background: transparent;
     color: var(--backend-component-primary-dark);
     transform: none;
     box-shadow: none;
     text-decoration: underline;
-}.w-btn-sm, .w-admin-btn-sm, .btn-sm, .admin-btn-sm{
+}.w-admin-btn-sm, .btn-sm, .admin-btn-sm{
     min-height: 32px;
     padding: 0.35rem 0.7rem;
     font-size: 0.75rem;
-}.w-btn-lg, .w-admin-btn-lg, .btn-lg, .admin-btn-lg{
+}.w-admin-btn-lg, .btn-lg, .admin-btn-lg{
     min-height: 48px;
     padding: 0.7rem 1.25rem;
     font-size: 1rem;

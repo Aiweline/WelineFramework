@@ -1621,35 +1621,7 @@ textarea::-webkit-scrollbar-thumb:hover,
     gap: var(--spacing-sm);
 }
 
-.mini-cart-actions .w-btn {
-    flex: 1;
-    padding: var(--weline-space-3) var(--spacing-md);
-    border: none;
-    border-radius: var(--border-radius-md);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 0.2s ease;
-}
-
-.mini-cart-actions .w-btn-primary {
-    background-color: var(--color-primary);
-    color: var(--color-text-primary);
-}
-
-.mini-cart-actions .w-btn-primary:hover {
-    background-color: var(--color-primary-dark);
-}
-
-.mini-cart-actions .w-btn-secondary {
-    background-color: var(--color-bg-primary);
-    color: var(--color-text-primary);
-    border: var(--border-width-thin) solid var(--color-border-default);
-}
-
-.mini-cart-actions .w-btn-secondary:hover {
-    background-color: var(--color-bg-secondary);
-}
+/* 小购物车按钮统一走 w-button 原语（旧 .w-btn 孤儿规则已清除） */
 
 /* ========== 底部导航栏（nav-main）- 亚马逊风格：全宽底色 + 版心内容 ========== */
 .header-main-nav {

@@ -4,6 +4,7 @@
  * 机制：变体只写 --w-btn-* 槽位 Token；本文件统一用 bg/border/color 成对消费。
  * 实底（solid / outline hover / active）前景默认用 contrast-color / OKLCH 按当前状态底色自动取黑或白，
  * 数学上保证最高黑白对比（≥4.58:1），杜绝「背景变深、文字仍是深色」或「红钮悬停变蓝底」。
+ * 兼容入口：遗留 .w-btn / .w-btn-{tone} 类名仅桥接到同一组 --w-btn-* 槽位，禁止在 theme.css 再建平行按钮规则。
  */
 /* 级联层序契约（ThemeCssLayerContract::DECLARATION）：本文件可能先于 foundation.css 解析，
  * 漏写会让浏览器把 weline-theme 追加到层序末尾（=最高优先级），骨架反过来被皮肤压过。 */
@@ -72,12 +73,15 @@
         .w-button { color: var(--w-btn-fg, contrast-color(var(--w-btn-bg))); }
         .w-button:hover { color: var(--w-btn-hover-fg, contrast-color(var(--w-btn-hover-bg))); }
         .w-button:active { color: var(--w-btn-active-fg, contrast-color(var(--w-btn-active-bg))); }
+        .w-btn { color: var(--w-btn-fg, contrast-color(var(--w-btn-bg))); }
+        .w-btn:hover { color: var(--w-btn-hover-fg, contrast-color(var(--w-btn-hover-bg))); }
+        .w-btn:active { color: var(--w-btn-active-fg, contrast-color(var(--w-btn-active-bg))); }
     }
 
     .w-button:focus-visible { outline: 0; box-shadow: var(--weline-theme-focus-ring); }
 
     /* ---------- 实底色调（solid tones）---------- */
-    .w-button:is([data-tone="secondary"], .w-button--secondary) {
+    :is(.w-button, .w-btn):is([data-tone="secondary"], .w-button--secondary, .w-btn-secondary) {
         --w-btn-bg: var(--w-color-secondary);
         --w-btn-border: var(--w-color-secondary);
         --w-btn-hover-bg: var(--w-color-secondary-hover);
@@ -85,7 +89,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-secondary-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-tone="success"], .w-button--success) {
+    :is(.w-button, .w-btn):is([data-tone="success"], .w-button--success, .w-btn-success) {
         --w-btn-bg: var(--w-color-success);
         --w-btn-border: var(--w-color-success);
         --w-btn-hover-bg: var(--w-color-success-hover);
@@ -93,7 +97,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-success-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-tone="warning"], .w-button--warning) {
+    :is(.w-button, .w-btn):is([data-tone="warning"], .w-button--warning, .w-btn-warning) {
         --w-btn-bg: var(--w-color-warning);
         --w-btn-border: var(--w-color-warning);
         --w-btn-hover-bg: var(--w-color-warning-hover);
@@ -101,7 +105,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-warning-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-tone="danger"], .w-button--danger) {
+    :is(.w-button, .w-btn):is([data-tone="danger"], .w-button--danger, .w-btn-danger) {
         --w-btn-bg: var(--w-color-danger);
         --w-btn-border: var(--w-color-danger);
         --w-btn-hover-bg: var(--w-color-danger-hover);
@@ -109,7 +113,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-danger-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-tone="info"], .w-button--info) {
+    :is(.w-button, .w-btn):is([data-tone="info"], .w-button--info, .w-btn-info) {
         --w-btn-bg: var(--w-color-info);
         --w-btn-border: var(--w-color-info);
         --w-btn-hover-bg: var(--w-color-info-hover);
@@ -117,13 +121,13 @@
         --w-btn-active-bg: oklch(from var(--w-color-info-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-tone="primary"], .w-button--primary):not([data-variant], .w-button--outline, .w-button--soft, .w-button--ghost, .w-button--quiet, .w-button--link) {
+    :is(.w-button, .w-btn):is([data-tone="primary"], .w-button--primary, .w-btn-primary):not([data-variant], .w-button--outline, .w-button--soft, .w-button--ghost, .w-button--quiet, .w-button--link) {
         --w-btn-bg: var(--w-color-primary);
         --w-btn-border: var(--w-color-primary);
         --w-btn-hover-bg: var(--w-color-primary-hover);
         --w-btn-hover-border: var(--w-color-primary-hover);
     }
-    .w-button:is([data-tone="neutral"], .w-button--neutral):not([data-variant], .w-button--outline, .w-button--soft, .w-button--ghost, .w-button--quiet, .w-button--link) {
+    :is(.w-button, .w-btn):is([data-tone="neutral"], .w-button--neutral, .w-btn-neutral):not([data-variant], .w-button--outline, .w-button--soft, .w-button--ghost, .w-button--quiet, .w-button--link) {
         --w-btn-bg: var(--w-color-surface);
         --w-btn-border: var(--w-color-border-strong);
         --w-btn-hover-bg: var(--w-color-surface-hover);
@@ -137,7 +141,7 @@
     }
 
     /* ---------- Outline 变体 ---------- */
-    .w-button:is([data-variant="outline"], .w-button--outline) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline) {
         --w-btn-bg: transparent;
         --w-btn-border: var(--w-color-primary);
         --w-btn-fg: var(--w-color-primary-emphasis, var(--w-color-primary));
@@ -147,7 +151,7 @@
         --w-btn-active-border: var(--w-btn-active-bg);
         --w-btn-shadow: none;
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="neutral"], .w-button--neutral) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="neutral"], .w-button--neutral, .w-btn-neutral) {
         --w-btn-border: var(--w-color-border-strong);
         --w-btn-fg: var(--w-color-text);
         --w-btn-hover-bg: var(--w-color-surface-hover);
@@ -155,7 +159,7 @@
         --w-btn-active-bg: var(--w-color-surface-muted);
         --w-btn-active-border: var(--w-color-border-strong);
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="primary"], .w-button--primary) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="primary"], .w-button--primary, .w-btn-primary) {
         --w-btn-border: var(--w-color-primary);
         --w-btn-fg: var(--w-color-primary-emphasis, var(--w-color-primary));
         --w-btn-hover-bg: var(--w-color-primary-hover);
@@ -163,7 +167,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-primary-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="secondary"], .w-button--secondary) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="secondary"], .w-button--secondary, .w-btn-secondary) {
         --w-btn-border: var(--w-color-secondary);
         --w-btn-fg: var(--w-color-secondary-emphasis, var(--w-color-secondary));
         --w-btn-hover-bg: var(--w-color-secondary-hover);
@@ -171,7 +175,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-secondary-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="success"], .w-button--success) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="success"], .w-button--success, .w-btn-success) {
         --w-btn-border: var(--w-color-success);
         --w-btn-fg: var(--w-color-success-emphasis, var(--w-color-success));
         --w-btn-hover-bg: var(--w-color-success-hover);
@@ -179,7 +183,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-success-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="warning"], .w-button--warning) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="warning"], .w-button--warning, .w-btn-warning) {
         --w-btn-border: var(--w-color-warning);
         --w-btn-fg: var(--w-color-warning-emphasis, var(--w-color-warning));
         --w-btn-hover-bg: var(--w-color-warning-hover);
@@ -187,7 +191,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-warning-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="danger"], .w-button--danger) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="danger"], .w-button--danger, .w-btn-danger) {
         --w-btn-border: var(--w-color-danger);
         --w-btn-fg: var(--w-color-danger-emphasis, var(--w-color-danger));
         --w-btn-hover-bg: var(--w-color-danger-hover);
@@ -195,7 +199,7 @@
         --w-btn-active-bg: oklch(from var(--w-color-danger-hover) calc(l * 0.88) c h);
         --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="info"], .w-button--info) {
+    :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):is([data-tone="info"], .w-button--info, .w-btn-info) {
         --w-btn-border: var(--w-color-info);
         --w-btn-fg: var(--w-color-info-emphasis, var(--w-color-info));
         --w-btn-hover-bg: var(--w-color-info-hover);
@@ -205,7 +209,7 @@
     }
 
     /* ---------- Soft 柔底变体（以自身柔底为基底加深，不与表面色混出深底；前景保留同色系强调色） ---------- */
-    .w-button:is([data-variant="soft"], .w-button--soft) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft) {
         --w-btn-bg: var(--w-color-primary-surface);
         --w-btn-border: transparent;
         --w-btn-fg: var(--w-color-primary-emphasis);
@@ -217,7 +221,7 @@
         --w-btn-active-fg: var(--w-color-primary-emphasis);
         --w-btn-shadow: none;
     }
-    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="neutral"], .w-button--neutral) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):is([data-tone="neutral"], .w-button--neutral, .w-btn-neutral) {
         --w-btn-bg: var(--w-color-surface-muted);
         --w-btn-fg: var(--w-color-text);
         --w-btn-hover-bg: var(--w-color-surface-hover);
@@ -225,7 +229,7 @@
         --w-btn-active-bg: color-mix(in srgb, var(--w-color-surface-hover) 80%, var(--w-color-text) 12%);
         --w-btn-active-fg: var(--w-color-text);
     }
-    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="secondary"], .w-button--secondary) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):is([data-tone="secondary"], .w-button--secondary, .w-btn-secondary) {
         --w-btn-bg: var(--w-color-secondary-surface);
         --w-btn-fg: var(--w-color-secondary-emphasis);
         --w-btn-hover-bg: color-mix(in srgb, var(--w-color-secondary) 14%, var(--w-color-secondary-surface));
@@ -233,7 +237,7 @@
         --w-btn-active-bg: color-mix(in srgb, var(--w-color-secondary) 22%, var(--w-color-secondary-surface));
         --w-btn-active-fg: var(--w-color-secondary-emphasis);
     }
-    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="success"], .w-button--success) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):is([data-tone="success"], .w-button--success, .w-btn-success) {
         --w-btn-bg: var(--w-color-success-surface);
         --w-btn-fg: var(--w-color-success-emphasis);
         --w-btn-hover-bg: color-mix(in srgb, var(--w-color-success) 14%, var(--w-color-success-surface));
@@ -241,7 +245,7 @@
         --w-btn-active-bg: color-mix(in srgb, var(--w-color-success) 22%, var(--w-color-success-surface));
         --w-btn-active-fg: var(--w-color-success-emphasis);
     }
-    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="warning"], .w-button--warning) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):is([data-tone="warning"], .w-button--warning, .w-btn-warning) {
         --w-btn-bg: var(--w-color-warning-surface);
         --w-btn-fg: var(--w-color-warning-emphasis);
         --w-btn-hover-bg: color-mix(in srgb, var(--w-color-warning) 14%, var(--w-color-warning-surface));
@@ -249,7 +253,7 @@
         --w-btn-active-bg: color-mix(in srgb, var(--w-color-warning) 22%, var(--w-color-warning-surface));
         --w-btn-active-fg: var(--w-color-warning-emphasis);
     }
-    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="danger"], .w-button--danger) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):is([data-tone="danger"], .w-button--danger, .w-btn-danger) {
         --w-btn-bg: var(--w-color-danger-surface);
         --w-btn-fg: var(--w-color-danger-emphasis);
         --w-btn-hover-bg: color-mix(in srgb, var(--w-color-danger) 14%, var(--w-color-danger-surface));
@@ -257,7 +261,7 @@
         --w-btn-active-bg: color-mix(in srgb, var(--w-color-danger) 22%, var(--w-color-danger-surface));
         --w-btn-active-fg: var(--w-color-danger-emphasis);
     }
-    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="info"], .w-button--info) {
+    :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):is([data-tone="info"], .w-button--info, .w-btn-info) {
         --w-btn-bg: var(--w-color-info-surface);
         --w-btn-fg: var(--w-color-info-emphasis);
         --w-btn-hover-bg: color-mix(in srgb, var(--w-color-info) 14%, var(--w-color-info-surface));
@@ -267,7 +271,7 @@
     }
 
     /* ---------- Ghost / Quiet / Link 轻量变体（跟当前表面前景走，深底自动浅字） ---------- */
-    .w-button:is([data-variant="ghost"], .w-button--ghost, [data-variant="quiet"], .w-button--quiet):not([data-tone="danger"], .w-button--danger, [data-tone="primary"], .w-button--primary) {
+    :is(.w-button, .w-btn):is([data-variant="ghost"], .w-button--ghost, .w-btn-ghost, [data-variant="quiet"], .w-button--quiet, .w-btn-quiet):not([data-tone="danger"], .w-button--danger, [data-tone="primary"], .w-button--primary) {
         --w-btn-bg: transparent;
         --w-btn-border: transparent;
         --w-btn-fg: var(--w-surface-fg, var(--w-color-text));
@@ -279,7 +283,7 @@
         --w-btn-active-fg: var(--w-surface-fg, var(--w-color-text));
         --w-btn-shadow: none;
     }
-    .w-button:is([data-tone="quiet"], .w-button--quiet) {
+    :is(.w-button, .w-btn):is([data-tone="quiet"], .w-button--quiet, .w-btn-quiet) {
         --w-btn-bg: transparent;
         --w-btn-border: transparent;
         --w-btn-fg: var(--w-surface-fg, var(--w-color-text));
@@ -291,7 +295,7 @@
         --w-btn-active-fg: var(--w-surface-fg, var(--w-color-text));
         --w-btn-shadow: none;
     }
-    .w-button:is([data-variant="link"], .w-button--link) {
+    :is(.w-button, .w-btn):is([data-variant="link"], .w-button--link, .w-btn-link) {
         --w-btn-bg: transparent;
         --w-btn-border: transparent;
         --w-btn-fg: var(--w-color-primary-emphasis, var(--w-color-primary));
@@ -306,11 +310,11 @@
         --w-btn-height: auto;
         min-block-size: 0;
     }
-    .w-button:is([data-variant="link"], .w-button--link):hover { text-decoration: underline; box-shadow: none; }
-    .w-button:is([data-variant="link"], .w-button--link):active { transform: none; box-shadow: none; }
+    :is(.w-button, .w-btn):is([data-variant="link"], .w-button--link, .w-btn-link):hover { text-decoration: underline; box-shadow: none; }
+    :is(.w-button, .w-btn):is([data-variant="link"], .w-button--link, .w-btn-link):active { transform: none; box-shadow: none; }
 
     /* ---------- 按钮切换激活态（toggle pressed） ---------- */
-    .w-button:is([aria-pressed="true"], [data-active="true"]) {
+    :is(.w-button, .w-btn):is([aria-pressed="true"], [data-active="true"]) {
         --w-btn-bg: var(--w-color-primary);
         --w-btn-border: var(--w-color-primary);
         --w-btn-hover-bg: var(--w-color-primary-hover);
@@ -318,34 +322,34 @@
         box-shadow: inset 0 0 0 1px var(--w-active-border);
     }
 
-    /* ---------- 尺寸阶梯（data-size 与 .w-button--* 同效） ---------- */
-    .w-button:is([data-size="xs"], .w-button--xs) {
+    /* ---------- 尺寸阶梯（data-size 与修饰类同效） ---------- */
+    :is(.w-button, .w-btn):is([data-size="xs"], .w-button--xs, .w-btn-xs) {
         --w-btn-height: var(--w-btn-height-xs, 1.75rem);
         --w-btn-pad-x: var(--w-space-2, 0.5rem);
         --w-btn-font-size: var(--weline-font-size-xs);
         --w-btn-radius: var(--weline-radius-sm);
     }
-    .w-button:is([data-size="sm"], .w-button--sm) {
+    :is(.w-button, .w-btn):is([data-size="sm"], .w-button--sm, .w-btn-sm) {
         min-block-size: var(--w-control-height-sm, var(--weline-control-height-sm));
         padding-inline: var(--weline-control-padding-inline);
         border-radius: var(--weline-radius-sm);
         font-size: var(--weline-font-size-xs);
     }
-    .w-button:is([data-size="md"], .w-button--md) {
+    :is(.w-button, .w-btn):is([data-size="md"], .w-button--md, .w-btn-md) {
         min-block-size: var(--w-control-height, var(--weline-control-height));
     }
-    .w-button:is([data-size="lg"], .w-button--lg) {
+    :is(.w-button, .w-btn):is([data-size="lg"], .w-button--lg, .w-btn-lg) {
         min-block-size: var(--w-control-height-lg, var(--weline-control-height-lg));
         padding-inline: calc(var(--weline-control-padding-inline) + 0.375rem);
         font-size: var(--weline-font-size-md);
         border-radius: var(--weline-radius-lg);
     }
 
-    /* 图标按钮（含 .w-button--icon 类简写；高特异性防 padding 吃光内容盒） */
-    .w-button:is([data-icon-only="true"], .w-button--icon) { border-radius: var(--weline-radius-round); }
-    .w-button:is([data-icon-only="true"], .w-button--icon)[data-size],
+    /* 图标按钮（含修饰类简写；高特异性防 padding 吃光内容盒） */
+    :is(.w-button, .w-btn):is([data-icon-only="true"], .w-button--icon, .w-btn-icon) { border-radius: var(--weline-radius-round); }
+    :is(.w-button, .w-btn):is([data-icon-only="true"], .w-button--icon, .w-btn-icon)[data-size],
     .w-button.w-button--icon:is(.w-button--sm, .w-button--lg) { padding-inline: 0; }
-    .w-button:is([data-icon-only="true"], .w-button--icon):hover { box-shadow: var(--weline-theme-shadow-sm); }
+    :is(.w-button, .w-btn):is([data-icon-only="true"], .w-button--icon, .w-btn-icon):hover { box-shadow: var(--weline-theme-shadow-sm); }
 
     .w-button-group { display: inline-flex; max-width: 100%; align-items: stretch; flex-wrap: nowrap; vertical-align: middle; }
     .w-button-group[data-density="icon"] { border-radius: var(--weline-radius-md); box-shadow: var(--weline-theme-shadow-xs); }
@@ -355,7 +359,7 @@
     .w-button-group > .w-button + .w-button { margin-inline-start: -1px; }
 
     /* ---------- 反色/深色表面内的按钮（显式成对浅字与浅边，自动适配） ---------- */
-    :is([data-surface="inverse"], .w-surface-inverse, .w-surface-dark, [data-w-surface="dark"]) .w-button:is([data-variant="outline"], .w-button--outline):not([data-tone="primary"], .w-button--primary, [data-tone="danger"], .w-button--danger) {
+    :is([data-surface="inverse"], .w-surface-inverse, .w-surface-dark, [data-w-surface="dark"]) :is(.w-button, .w-btn):is([data-variant="outline"], .w-button--outline, .w-btn-outline):not([data-tone="primary"], .w-button--primary, [data-tone="danger"], .w-button--danger) {
         --w-btn-bg: transparent;
         --w-btn-border: color-mix(in srgb, var(--w-color-on-dark) 42%, transparent);
         --w-btn-fg: var(--w-color-on-dark);
@@ -366,7 +370,7 @@
         --w-btn-active-border: var(--w-color-on-dark);
         --w-btn-active-fg: var(--w-color-on-dark);
     }
-    :is([data-surface="inverse"], .w-surface-inverse, .w-surface-dark, [data-w-surface="dark"]) .w-button:is([data-variant="soft"], .w-button--soft):not([data-tone="primary"], .w-button--primary) {
+    :is([data-surface="inverse"], .w-surface-inverse, .w-surface-dark, [data-w-surface="dark"]) :is(.w-button, .w-btn):is([data-variant="soft"], .w-button--soft, .w-btn-soft):not([data-tone="primary"], .w-button--primary) {
         --w-btn-bg: color-mix(in srgb, var(--w-color-on-dark) 14%, transparent);
         --w-btn-border: transparent;
         --w-btn-fg: var(--w-color-on-dark);
@@ -421,7 +425,45 @@
     .w-button[data-w-close]:empty::before { content: "\00d7"; font-size: var(--weline-font-size-lg); line-height: 1; }
     .w-button[data-w-close]:has(.w-icon, w-icon, svg, img)::before { content: none; }
 
+    /* 遗留 .w-btn 类名兼容消费端：只消费上方已分配的同一组 --w-btn-* 槽位，不定义任何独立变体皮肤 */
+    .w-btn {
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-family: inherit;
+        line-height: 1.1;
+        text-decoration: none;
+        white-space: nowrap;
+        vertical-align: middle;
+        cursor: pointer;
+        user-select: none;
+        gap: var(--w-btn-gap, var(--weline-control-gap));
+        min-block-size: var(--w-btn-height, var(--w-control-height, var(--weline-control-height)));
+        padding-inline: var(--w-btn-pad-x, calc(var(--weline-control-padding-inline) + 0.125rem));
+        border: 1px solid var(--w-btn-border);
+        border-radius: var(--w-btn-radius, var(--weline-radius-md));
+        font-size: var(--w-btn-font-size, var(--weline-font-size-sm));
+        font-weight: 590;
+        letter-spacing: var(--weline-letter-tight);
+        box-shadow: var(--w-btn-shadow, var(--weline-theme-shadow-xs));
+        transition: background-color var(--weline-motion-fast) var(--weline-motion-ease), border-color var(--weline-motion-fast) var(--weline-motion-ease), color var(--weline-motion-fast) var(--weline-motion-ease), box-shadow var(--weline-motion-normal) var(--weline-motion-ease), transform var(--weline-motion-fast) var(--weline-motion-ease);
+        --w-btn-bg: var(--w-color-primary, var(--weline-theme-primary));
+        --w-btn-border: color-mix(in srgb, var(--w-btn-bg) 88%, var(--weline-theme-border));
+        --w-btn-hover-bg: var(--w-color-primary-hover, var(--weline-theme-primary-hover));
+        --w-btn-hover-border: var(--w-btn-hover-bg);
+        --w-btn-active-bg: oklch(from var(--w-btn-hover-bg) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+        background-color: var(--w-btn-bg);
+        border-color: var(--w-btn-border);
+        color: var(--w-btn-fg, oklch(from var(--w-btn-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0));
+    }
+    .w-btn:hover { background-color: var(--w-btn-hover-bg); border-color: var(--w-btn-hover-border, var(--w-btn-hover-bg)); color: var(--w-btn-hover-fg, oklch(from var(--w-btn-hover-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0)); box-shadow: var(--w-btn-hover-shadow, var(--weline-theme-shadow-sm)); }
+    .w-btn:active { background-color: var(--w-btn-active-bg); border-color: var(--w-btn-active-border, var(--w-btn-active-bg)); color: var(--w-btn-active-fg, oklch(from var(--w-btn-active-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0)); transform: translateY(0.5px); box-shadow: none; }
+    .w-btn:focus-visible { outline: 0; box-shadow: var(--weline-theme-focus-ring); }
+    .w-btn:disabled, .w-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; pointer-events: none; box-shadow: none; transform: none; }
+
     @media (prefers-reduced-motion: reduce) {
-        .w-button { transition: none; transform: none; }
+        .w-button, .w-btn { transition: none; transform: none; }
     }
 }

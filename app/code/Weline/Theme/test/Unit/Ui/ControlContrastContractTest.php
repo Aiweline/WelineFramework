@@ -114,6 +114,22 @@ final class ControlContrastContractTest extends TestCase
         self::assertStringContainsString('var(--w-surface-fg-muted, var(--weline-theme-text-muted))', $critical);
     }
 
+    public function testBuilderButtonComponentHasNoParallelButtonSkin(): void
+    {
+        $component = (string)file_get_contents(
+            BP . 'app/code/Weline/Theme/view/theme/frontend/components/button.phtml'
+        );
+        self::assertStringContainsString("'w-button w-builder-button'", $component);
+        self::assertStringNotContainsString('--wc-button-bg', $component);
+        self::assertStringNotContainsString("'w-btn", $component);
+        // 通用组件内嵌 style 只放外层布局，不得自定义按钮 :hover 皮肤
+        self::assertDoesNotMatchRegularExpression('/\.w-btn\b|:hover\s*\{[^}]*background/s', $component);
+
+        $themeCss = (string)file_get_contents(BP . 'app/code/Weline/Theme/view/theme/frontend/assets/css/theme.css');
+        self::assertStringNotContainsString("\n.w-btn,", $themeCss);
+        self::assertStringNotContainsString("\n.w-button:hover,", $themeCss);
+    }
+
     public function testCompiledFoundationCarriesNewContrastTokens(): void
     {
         $compiled = (string)file_get_contents(BP . 'app/code/Weline/Theme/view/statics/ui/weline-foundation.css');

@@ -3341,7 +3341,7 @@
                     <div class="w-badge" data-tone="primary">${escapeHtml(window.__('全局页头/页脚'))}</div>
                     <p class="w-text" data-tone="muted">${escapeHtml(window.__('当前在全局 chrome 载体编辑；修改后全站跟随。'))}</p>
                     <div class="shared-chrome-actions">
-                        <button type="button" class="w-btn" data-tone="neutral" data-chrome-action="restore-all" data-chrome-area="">
+                        <button type="button" class="w-button" data-tone="neutral" data-chrome-action="restore-all" data-chrome-area="">
                             ${escapeHtml(window.__('清空其它布局本地 chrome'))}
                         </button>
                     </div>
@@ -3355,7 +3355,7 @@
                     <div class="w-badge" data-tone="success">${escapeHtml(window.__('全局 · 跟随站点 chrome'))}</div>
                     <p class="w-text" data-tone="muted">${escapeHtml(window.__('默认继承全局页头/页脚。在此编辑会写入全站 chrome（theme scope version），换布局类型不会切换头尾版本。'))}</p>
                     <div class="shared-chrome-actions">
-                        <button type="button" class="w-btn" data-tone="neutral" data-chrome-action="restore-all" data-chrome-area="">
+                        <button type="button" class="w-button" data-tone="neutral" data-chrome-action="restore-all" data-chrome-area="">
                             ${escapeHtml(window.__('清空其它布局本地 chrome'))}
                         </button>
                     </div>
@@ -3367,10 +3367,10 @@
                 <div class="w-badge" data-tone="warning">${escapeHtml(window.__('本布局独立 chrome'))}</div>
                 <p class="w-text" data-tone="muted">${escapeHtml(window.__('此布局已切断全局页头/页脚。恢复继承后将重新跟随站点 chrome。'))}</p>
                 <div class="shared-chrome-actions">
-                    <button type="button" class="w-btn" data-tone="primary" data-chrome-action="restore" data-chrome-area="${escapeHtml(area)}">
+                    <button type="button" class="w-button" data-tone="primary" data-chrome-action="restore" data-chrome-area="${escapeHtml(area)}">
                         ${escapeHtml(window.__('恢复全局继承'))}
                     </button>
-                    <button type="button" class="w-btn" data-tone="neutral" data-chrome-action="restore-all" data-chrome-area="">
+                    <button type="button" class="w-button" data-tone="neutral" data-chrome-action="restore-all" data-chrome-area="">
                         ${escapeHtml(window.__('恢复全部布局继承'))}
                     </button>
                 </div>
