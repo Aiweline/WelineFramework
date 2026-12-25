@@ -1406,14 +1406,18 @@ class Core extends CommandAbstract
         $this->printer->setup(__('刷新反射元数据与编译工厂...'));
 
         $binW = BP . 'bin' . DIRECTORY_SEPARATOR . 'w';
-        $exitCode = $this->runPhpCommand([$binW, 'reflection:compile'], 120, $output);
+        // 生产宿主高负载下 reflection:compile 全量验证常需 5–10 分钟；旧 120s 硬超时必败，
+        // 失败后残留旧 compiled_factories.php，后续 framework:compile 还会给旧工厂写入新 ReleaseStamp 摘要，
+        // 导致 PROD ObjectManager 盲信旧构造参数闭包而线上 500。
+        $exitCode = $this->runPhpCommand([$binW, 'reflection:compile'], 900, $output);
 
         if ($exitCode === 0) {
             $this->printer->success(__('反射工厂刷新完成'));
             return;
         }
 
-        $this->printer->warning(__('反射工厂刷新失败，退出码：%{1}。可手动执行：php bin/w reflection:compile', [$exitCode]));
+        $this->printer->error(__('✗ 反射工厂刷新失败（退出码 %{1}）！compiled_factories.php 仍是旧版本。', [$exitCode]));
+        $this->printer->error(__('生产环境切勿直接启动 Worker；必须先执行 php bin/w reflection:compile 成功，再执行 php bin/w framework:compile 刷新发布戳。', []));
         if (!empty($output)) {
             $this->printer->printList(array_slice($output, -20));
         }
