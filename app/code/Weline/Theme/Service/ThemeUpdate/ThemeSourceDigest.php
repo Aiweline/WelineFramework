@@ -12,8 +12,10 @@ use Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityPageInputDigest;
 /**
  * 主题构建输入的内容摘要：输入不变 → 产物不变 → 不必再建代次。
  *
- * 输入 = 主题及父主题链的设计目录 + 已启用模块的 view/theme + 启用模块集合
+ * 输入 = 主题及父主题链的设计目录 + 已启用模块中含 view/theme 的目录
  *      + 主题链的范围版本行（编辑器发布/内容修订）+ 注入计划摘要（planDigest）。
+ * 不含 view/theme 的模块（如本机 Weline_Demo 或其他站专用模块）不参与主题构建，不计入摘要，
+ * 以免多站协助机与单站生产机跨机协助时因无关模块差异产生假失配。
  * 路径一律相对 BP，跨机器（本机烘焙 ↔ 线上）同一份源得到同一摘要；
  * 宁可多判「有变化」（多编一次），不可漏判（发陈旧产物）。
  *
@@ -23,7 +25,7 @@ use Weline\Theme\Service\LayoutEntity\ThemeLayoutEntityPageInputDigest;
 final class ThemeSourceDigest
 {
     /** 摘要口径变更时递增：旧批次清单里的摘要随之失配，各站各重建一次。 */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     private const STAT_CACHE_RELATIVE = 'theme-update/source-digest-stat.json';
 
@@ -47,25 +49,21 @@ final class ThemeSourceDigest
         foreach ($chain as $path) {
             $roots['design:' . $this->relative($path)] = $path;
         }
-        $moduleNames = [];
         foreach (Env::getInstance()->getActiveModules() as $module) {
             $name = (string)($module['name'] ?? '');
             $basePath = \rtrim(\str_replace('\\', '/', (string)($module['base_path'] ?? '')), '/');
             if ($name === '' || $basePath === '') {
                 continue;
             }
-            $moduleNames[] = $name;
             $themeDir = $basePath . '/view/theme';
             if (\is_dir($themeDir)) {
                 $roots['module:' . $name] = $themeDir;
             }
         }
-        \sort($moduleNames);
         \ksort($roots);
 
         $context = \hash_init('sha256');
         \hash_update($context, 'v' . self::VERSION . "\n");
-        \hash_update($context, 'modules:' . \implode(',', $moduleNames) . "\n");
         foreach ($roots as $key => $root) {
             foreach ($this->fileLines($root) as $line) {
                 \hash_update($context, $key . "\t" . $line . "\n");
