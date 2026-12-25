@@ -2599,7 +2599,10 @@ class Partials extends Block
         $htmlBytes = \strlen($html);
         if ($htmlBytes > self::PARTIAL_OUTPUT_CACHE_ENTRY_MAX_BYTES) {
             // Oversized chrome/listing fragments belong in Shared/MS, not the worker bag.
-            unset(self::$partialOutputCache[$cacheKey]);
+            if (isset(self::$partialOutputCache[$cacheKey])) {
+                self::$partialOutputCacheBytes -= self::partialOutputEntryBytes(self::$partialOutputCache[$cacheKey]);
+                unset(self::$partialOutputCache[$cacheKey]);
+            }
             return;
         }
 
