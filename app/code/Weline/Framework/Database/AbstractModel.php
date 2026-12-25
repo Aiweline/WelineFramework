@@ -1441,8 +1441,10 @@ abstract class AbstractModel extends DataObject
         //            return array_unique(array_merge($_model_fields, array_values($this->force_check_fields)));
         //        }
         # 模型字段缓存 可能在命令行模式下会未初始化__init()函数就调用$this->_cache，所以先判断$this->_cache是否存在
+        // 字段表只由类常量决定，与店面无关；走无维度键。带店面维度会在拼键时解析页代，
+        // 页代又要加载模型 → 本方法，形成无界递归。
         $module__fields_cache_key = $this::class . '_module__fields_cache_key';
-        if (PROD && $this->_cache && $_model_fields = $this->_cache->get($module__fields_cache_key)) {
+        if (PROD && $this->_cache && $_model_fields = $this->_cache->getCustom($module__fields_cache_key)) {
             $this->_model_fields = $_model_fields;
             if (!$remove_force_check_fields) {
                 return array_unique(array_merge($_model_fields, array_values($this->force_check_fields)));
@@ -1471,7 +1473,7 @@ abstract class AbstractModel extends DataObject
         }
         $this->_model_fields = $_fields;
         if (PROD && $this->_cache) {
-            $this->_cache->set($module__fields_cache_key, $_fields);
+            $this->_cache->setCustom($module__fields_cache_key, $_fields);
         }
         if (!$remove_force_check_fields) {
             return array_unique(array_merge($_fields, array_values($this->force_check_fields)));
