@@ -819,6 +819,20 @@ $checks = [
         && (($contract['closeout_delivery_reminder']['requirement_scrutiny_section_title'] ?? '') === '需求纠偏'),
     'closeout reminder requires coupling report' => (bool) ($contract['closeout_delivery_reminder']['coupling_report_required'] ?? false)
         && (($contract['closeout_delivery_reminder']['coupling_section_title'] ?? '') === '耦合提示'),
+    'closeout reminder requires task drift self check' => (bool) ($contract['closeout_delivery_reminder']['task_drift_self_check_required'] ?? false)
+        && (($contract['closeout_delivery_reminder']['task_drift_section_title'] ?? '') === '任务漂移自查')
+        && in_array('task_drift_self_checked', is_array($contract['mandatory_before_closeout'] ?? null) ? $contract['mandatory_before_closeout'] : [], true),
+    'closeout reminder requires genuine completion evidence check' => (bool) ($contract['closeout_delivery_reminder']['genuine_completion_check_required'] ?? false)
+        && (($contract['closeout_delivery_reminder']['genuine_completion_section_title'] ?? '') === '真完成核验')
+        && in_array('genuine_completion_evidence_verified', is_array($contract['mandatory_before_closeout'] ?? null) ? $contract['mandatory_before_closeout'] : [], true),
+    'hard constraint catalog defines task drift and genuine completion gate' => in_array(
+        'closeout_task_drift_and_genuine_completion_gate',
+        array_column(is_array($hardConstraintsPackage['rules'] ?? null) ? $hardConstraintsPackage['rules'] : [], 'id'),
+        true,
+    ) && (static function (): bool {
+        $ids = GuidanceWorkflowCatalog::forTask('改一个后台按钮')['mandatory_before_closeout'] ?? [];
+        return in_array('task_drift_self_checked', $ids, true) && in_array('genuine_completion_evidence_verified', $ids, true);
+    })(),
     'hard_constraints include plan_todo_evidence_closeout' => array_reduce(
         is_array($hardConstraintsPackage['rules'] ?? null) ? $hardConstraintsPackage['rules'] : [],
         static fn (bool $ok, mixed $rule): bool => $ok || (is_array($rule)

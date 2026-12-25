@@ -568,6 +568,11 @@ final class HardConstraintsSymbolDsl
     public static function overrides(): array
     {
         return [
+            'closeout_task_drift_and_genuine_completion_gate' => [
+                'formula' => 'Closeout→□(Pass∧Brief)→Deliver|¬Pass→¬ReportDone',
+                'gloss_zh' => '收口先查任务无漂移与逐项真完成证据；缺一则只报部分完成禁称全成',
+                'cluster' => '§P',
+            ],
             'intent_lane_router' => [
                 'formula' => '∀t.Ask(t)→□Lane(t)',
                 'gloss_zh' => '每条需求先意图车道；未路由禁进队',
@@ -1078,13 +1083,14 @@ final class HardConstraintsSymbolDsl
         $abbr = self::abbr($id);
         if ($forbid && $must) {
             $formula = self::cap('□Obey(' . $abbr . ')∧(Violate→⊥)', self::FORMULA_MAX);
-            $gloss = self::cap('强制遵守+禁止违反「' . $abbr . '」；细则expand', self::GLOSS_MAX);
+            // gloss 不重复 id/abbr（同 JSON 行已有 id 字段，纯冗余浪费 token 预算），全文走 expand。
+            $gloss = self::cap('强制遵守并禁违反；细则expand', self::GLOSS_MAX);
         } elseif ($forbid) {
             $formula = self::cap('Violate(' . $abbr . ')→⊥', self::FORMULA_MAX);
-            $gloss = self::cap('禁止违反「' . $abbr . '」；细则expand', self::GLOSS_MAX);
+            $gloss = self::cap('禁止违反；细则expand', self::GLOSS_MAX);
         } else {
             $formula = self::cap('□Obey(' . $abbr . ')|(¬Obey→⊥)', self::FORMULA_MAX);
-            $gloss = self::cap('必须遵守「' . $abbr . '」；细则expand', self::GLOSS_MAX);
+            $gloss = self::cap('必须遵守；细则expand', self::GLOSS_MAX);
         }
 
         return [$formula, $gloss, $cluster];

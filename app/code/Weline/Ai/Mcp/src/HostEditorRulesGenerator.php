@@ -81,6 +81,8 @@ weline-mcp 已挂载并在本会话使用后，**会话回复以 `weline：` 开
 14. **Google Chrome 先复用再连接（`google_chrome_reuse_before_connect`，硬）**：操作本机已登录 Google Chrome 之前，先读 `~/.cursor/chrome-devtools-grant.json`。记录有效则只走已挂 MCP `user-chrome-devtools`。**禁止** `puppeteer.connect`、直连 `9222`/`ws_endpoint`、再起 `chrome-devtools-mcp`、`--autoConnect` 或新的 `--wsEndpoint`。记录没有或主人已死，仍禁止自己开连接，只走复用启动器。MCP 失败禁止改走 CDP。编辑器内置 Browser 不走本条。
 15. **CSS/JS/主题/Web 前端开发必须走主题开发规范技能（`css_js_theme_work_requires_custom_theme_skill`，硬）**：任何 CSS、按钮 hover、样式、颜色、边框，或 Web 前端开发任务，动手前先 `get_skill(weline-theme-development)`（主题开发规范技能，surface `frontend_development`）并遵循 `app/code/Weline/Theme/doc/设计系统/基础视觉规范.md`（`w-` 组件/修饰类、`--w-*` Token、按钮三态深浅成对、深底自动浅字）；不得只命中 `design_taste`（审美）就跳过主题规范。自定义主题另须 `get_skill(custom_theme_development|weline-custom-theme-development)` 并 Read `app/code/Weline/Theme/doc/开发/自定义主题开发路线.md`；骨架 CSS 先行、Token 实名、色盘/刻度/皮肤进 `theme-head-css-overlay`、图片 WebP 体积预算、JS 只走声明式加载。自定义主题验收一律新开本地站选该主题（`custom_theme_acceptance_new_local_website`，地址 `https://<池子域>/~site/<code>/`），**禁止**切默认站/既有站主题；改过 CSS/JS 的验收 URL 必带 `_wb_nc`。
 
+16. **收口必查任务漂移与真完成（`closeout_task_drift_and_genuine_completion_gate`，硬）**：每次汇报完成或阶段性交付前，强制做两项自查并写进交付汇报——①「任务漂移自查」：对照用户最初目标与最近确认的范围逐项比对本轮改动文件/工作流，写明「无漂移」或列出未经用户批准的支线改动（如用户要改主题 CSS 却改了 MCP 路由/硬约束）；未获批准的支线不得混作主线成果，不得借「顺手优化」扩任务边界。②「真完成核验」：把用户原始交付项拆成清单逐项标「已实测完成(附证据) / 只改代码未实测 / 未做」（含文档与技能是否双写同步、是否已持久化/push）；缺实测或缺项时**只能报「部分完成」**并列明未完成清单，严禁写「全部完成」。会话开头没挂上 MCP 也必须直接执行本自查。
+
 ## 非工程
 
 闲聊 / 概念问答可跳过 MCP（须先经 `requirement_engineering_grade_gate` 判为 `chat`）。打招呼 `hi`/`你好`/`hello` 或「提取技能」须列 MCP 技能+指令。
