@@ -19,19 +19,36 @@ namespace Weline\Server\Service\Runtime;
  */
 final class SslCertReloadLaggardPolicy
 {
+    /** 未上报 READY 的正常 bootstrap 宽限：Worker 冷启动/暖机可达 30–60s 以上。 */
+    public const REGISTERED_BOOTSTRAP_MAX_AGE_SECONDS = 180.0;
+    /** 已上报 READY 但卡在 registered 的半转换确认宽限。 */
+    public const READY_REPORTED_TRANSITION_GRACE_SECONDS = 15.0;
+
     /**
      * 该 preflight 失败是否可计入「过渡态滞后」。
      *
-     * 只有 registered 态的 tls_worker_transition_in_progress 可计数：
+     * 只有 registered 态的 tls_worker_transition_in_progress 且超过对应时间宽限可计数：
+     * - 已上报 READY（ready_reported_at 非空）：超过半转换确认宽限才计入。
+     * - 未上报 READY：仍处框架加载/bootstrap，registered_age 未超过宽限不计入。
      * - starting：有界合法启动过渡（startupTimeout 内），计入会误杀正常启动。
      * - draining/stopping：有界排水/停机（hard deadline 兜底），不由本机制管。
-     * - 其它 code：capability 缺失 / 身份未验证 / 无 IPC 等各有处置语义，
-     *   不属于「READY 半转换陷阱」，不计入。
+     * - 其它 code：capability 缺失 / 身份未验证 / 无 IPC 等各有处置语义，不计入。
+     *
+     * @param array<string,mixed> $context 兼容旧调用：缺省 ready_reported 键时保持原判定
      */
-    public static function countablePreflightWedge(string $code, string $state): bool
+    public static function countablePreflightWedge(string $code, string $state, array $context = []): bool
     {
-        return $code === 'tls_worker_transition_in_progress'
-            && $state === 'registered';
+        if ($code !== 'tls_worker_transition_in_progress' || $state !== 'registered') {
+            return false;
+        }
+        if (!\array_key_exists('ready_reported', $context)) {
+            return true;
+        }
+        if (($context['ready_reported'] ?? false) === true) {
+            return (float)($context['ready_wait_seconds'] ?? 0.0) >= self::READY_REPORTED_TRANSITION_GRACE_SECONDS;
+        }
+
+        return (float)($context['registered_age_seconds'] ?? 0.0) >= self::REGISTERED_BOOTSTRAP_MAX_AGE_SECONDS;
     }
 
     /**
@@ -57,7 +74,7 @@ final class SslCertReloadLaggardPolicy
             }
             $code = (string)($failure['code'] ?? '');
             $state = (string)($failure['state'] ?? '');
-            if (!self::countablePreflightWedge($code, $state)) {
+            if (!self::countablePreflightWedge($code, $state, $failure)) {
                 continue;
             }
             $seen[$clientId] = true;

@@ -2928,7 +2928,8 @@ class Processer
         string $expectedLaunchId = '',
         ?string $expectedPname = null,
         bool $tree = true,
-        array $requiredLiveArguments = []
+        array $requiredLiveArguments = [],
+        float $verifyTimeoutSeconds = 0.05
     ): array {
         $probe = self::probeManagedProcessIdentity(
             $pid,
@@ -2972,7 +2973,9 @@ class Processer
         // 禁止复用传统驱动内部的 wait + retry，否则等待期间 PID 被复用时可能误杀新进程。
         $terminated = $driver->killProcessOnce($pid, $tree);
 
-        $verifyDeadlineNanoseconds = \hrtime(true) + 50_000_000;
+        // 验证窗口可由调用方按场景放宽（默认仍为 50ms）；只等 OS 回收，绝不补发第二次信号。
+        $verifyBudgetNanoseconds = (int)\max(5_000_000, \min(2_000_000_000, $verifyTimeoutSeconds * 1_000_000_000));
+        $verifyDeadlineNanoseconds = \hrtime(true) + $verifyBudgetNanoseconds;
         do {
             $verified = self::probeManagedProcessIdentity(
                 $pid,
@@ -3029,12 +3032,14 @@ class Processer
     public static function terminateManagedProcessLeases(
         array $requests,
         bool $tree = true,
-        float $timeoutSeconds = 2.0
+        float $timeoutSeconds = 2.0,
+        float $verifyTimeoutSeconds = 0.05
     ): array {
         $deadline = self::monotonicDeadlineFrom(
             \hrtime(true),
             \max(0.01, \min(10.0, $timeoutSeconds)),
         );
+        $perTargetVerifySeconds = \max(0.005, \min(2.0, $verifyTimeoutSeconds));
         $outcomes = [];
 
         foreach ($requests as $key => $request) {
@@ -3071,6 +3076,8 @@ class Processer
 
             try {
                 /** @var array<string,string> $requiredLiveArguments */
+                // 单目标验证窗口不得超过本批次剩余总预算，避免个别慢退出目标拖死后续目标。
+                $remainingBatchSeconds = \max(0.005, ($deadline - \hrtime(true)) / 1_000_000_000);
                 $outcomes[$key] = self::terminateManagedProcessLease(
                     $pid,
                     $expectedProcessName,
@@ -3078,6 +3085,7 @@ class Processer
                     $expectedPname,
                     $tree,
                     $requiredLiveArguments,
+                    \min($perTargetVerifySeconds, $remainingBatchSeconds),
                 );
             } catch (\Throwable $throwable) {
                 $outcomes[$key] = [

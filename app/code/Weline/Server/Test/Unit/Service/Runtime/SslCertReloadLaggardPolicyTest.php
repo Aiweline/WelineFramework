@@ -160,4 +160,54 @@ final class SslCertReloadLaggardPolicyTest extends TestCase
         self::assertSame([301], $result['laggards'], '只有连续 10 轮缺席的 301 应被替换');
         self::assertArrayNotHasKey(302, $counts, '302 第 6 轮起恢复健康，计数已重置');
     }
+
+    public function testSlowBootstrapWorkerWithoutReadyReportIsNotCountedInsideBootstrapWindow(): void
+    {
+        // worker_ssl.php 在框架 bootstrap 之前就做早期 REGISTER（sendReady=false），
+        // 线上高负载下 bootstrap 常需 40–60s+。此阶段 state=registered 是合法启动，
+        // 绝不能按「READY 半转换陷阱」累计替换。
+        $failure = [
+            'code' => 'tls_worker_transition_in_progress',
+            'client_id' => 7001,
+            'state' => 'registered',
+            'ready_reported' => false,
+            'registered_age_seconds' => 45.0,
+        ];
+        $counts = [];
+        for ($round = 1; $round <= 20; $round++) {
+            $result = SslCertReloadLaggardPolicy::notePreflightRound($counts, [$failure], 10);
+            $counts = $result['counts'];
+            self::assertSame([], $result['laggards'], '正常 bootstrap 窗口内的 registered 不得进替换名单');
+        }
+        self::assertSame([], $counts, '正常 bootstrap 窗口内的 registered 不得累计滞后计数');
+
+        // 超过 bootstrap 宽限（180s）仍未上报 READY：确属异常滞留，恢复计数。
+        $aged = $failure;
+        $aged['registered_age_seconds'] = 181.0;
+        $result = SslCertReloadLaggardPolicy::notePreflightRound([], [$aged], 10);
+        self::assertSame([7001 => 1], $result['counts'], '超 180s 未上报 READY 的 registered 仍需计入');
+    }
+
+    public function testReadyReportedHalfTransitionCountedOnlyAfterReadyConfirmWindow(): void
+    {
+        $base = [
+            'code' => 'tls_worker_transition_in_progress',
+            'client_id' => 7002,
+            'state' => 'registered',
+            'ready_reported' => true,
+        ];
+        // 已上报 READY 但仍在 Master 准入确认窗口（<15s）内：不计数，防误杀慢准入。
+        $recent = $base + ['ready_wait_seconds' => 3.0];
+        $result = SslCertReloadLaggardPolicy::notePreflightRound([], [$recent], 10);
+        self::assertSame([], $result['counts'], 'READY 上报后 15s 确认宽限内不得计为滞后陷阱');
+
+        // 上报 READY 已 15s+ 仍停留 registered（2026-12-15 半转换陷阱形态）：计入。
+        $stuck = $base + ['ready_wait_seconds' => 15.0];
+        $counts = [];
+        for ($round = 1; $round <= 10; $round++) {
+            $result = SslCertReloadLaggardPolicy::notePreflightRound($counts, [$stuck], 10);
+            $counts = $result['counts'];
+        }
+        self::assertSame([7002], $result['laggards'], '上报 READY 超 15s 仍卡 registered 达阈值后必须可替换');
+    }
 }

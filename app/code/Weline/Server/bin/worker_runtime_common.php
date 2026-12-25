@@ -8,6 +8,91 @@ if (!\function_exists('wlsWorkerMonotonicNow')) {
     }
 }
 
+if (!\function_exists('wlsFiberBoundaryFailureMap')) {
+    /**
+     * 以 Fiber 对象为键记录边界异常。
+     *
+     * PHP Fiber 抛异常终止后 getReturn() 只抛无 previous 的 FiberError，原异常必须在外层
+     * start()/resume() 捕获点或闭包 catch 中显式登记；WeakMap 保证 Fiber 回收后键不泄漏。
+     */
+    function wlsFiberBoundaryFailureMap(): \WeakMap
+    {
+        static $map = null;
+        if (!$map instanceof \WeakMap) {
+            $map = new \WeakMap();
+        }
+
+        return $map;
+    }
+}
+
+if (!\function_exists('wlsRecordFiberBoundaryFailure')) {
+    function wlsRecordFiberBoundaryFailure(\Fiber $fiber, \Throwable $failure): void
+    {
+        wlsFiberBoundaryFailureMap()[$fiber] = $failure;
+    }
+}
+
+if (!\function_exists('wlsResolveTerminatedFiberResponse')) {
+    /**
+     * 解析已终止请求 Fiber 的响应：正常控制流映射为明确 HTTP 响应，边界异常返回 500 并请求响应后隔离 Worker。
+     *
+     * 与纯 HTTP Worker 的 wlsFinalizeTerminatedFiberResponseStep 同语义：
+     * - RequestExitException 是请求退出控制流，返回 204 + Connection: close，不退役整个 Worker。
+     * - ResponseTerminateException 是业务终止响应（如 302），保留其原始状态码与响应头。
+     * - 其它 Throwable（含 Fiber finally 覆盖返回值抛出的异常，或无记录时仅剩 FiberError）说明请求边界不可信：
+     *   返回显式 500 + Connection: close，并请求 request_fiber_boundary_failure 排水退役。
+     */
+    function wlsResolveTerminatedFiberResponse(\Fiber $fiber, ?\Throwable $failure = null): string
+    {
+        $getReturnFailure = null;
+        if ($failure === null) {
+            try {
+                return (string)($fiber->getReturn() ?? '');
+            } catch (\Throwable $getReturnError) {
+                $getReturnFailure = $getReturnError;
+            }
+        }
+
+        $map = wlsFiberBoundaryFailureMap();
+        if ($failure === null) {
+            $recorded = $map[$fiber] ?? null;
+            if ($recorded instanceof \Throwable) {
+                $failure = $recorded;
+            }
+        }
+        unset($map[$fiber]);
+        $boundaryFailure = $failure ?? $getReturnFailure ?? new \RuntimeException('Request Fiber terminated without response');
+
+        try {
+            $requestExit = \Weline\Framework\Runtime\RequestExitException::findInChain($boundaryFailure);
+            if ($requestExit !== null) {
+                return "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            }
+            for ($current = $boundaryFailure; $current !== null; $current = $current->getPrevious()) {
+                if ($current instanceof \Weline\Framework\Http\ResponseTerminateException) {
+                    return $current->toHttpString();
+                }
+            }
+            \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
+                'request_fiber_boundary_failure'
+            );
+            \Weline\Server\Log\WlsLogger::error_(
+                'TLS Request Fiber boundary failed; Worker quarantine requested: '
+                . \get_class($boundaryFailure) . ': ' . $boundaryFailure->getMessage()
+            );
+            $body = 'Internal Server Error';
+            return "HTTP/1.1 500 Internal Server Error\r\n"
+                . "Content-Type: text/plain; charset=utf-8\r\n"
+                . 'Content-Length: ' . \strlen($body) . "\r\n"
+                . "Connection: close\r\n\r\n"
+                . $body;
+        } finally {
+            \Weline\Framework\Runtime\FiberTeardown::release($fiber);
+        }
+    }
+}
+
 if (!\function_exists('wlsWorkerDeferredWarmupMayStart')) {
     /**
      * Keep deferred bootstrap work behind the first network event-loop turn.

@@ -165,6 +165,67 @@ final class QueryProviderRegistryTest extends TestCase
         );
     }
 
+    public function testDeferredFailureIsRetainedAndRetriedAfterDependencyRecovers(): void
+    {
+        [$flakyClass, $flakyFile] = $this->createProviderFixture('flaky_dep', null, null, true, true);
+        [$targetClass, $targetFile] = $this->createProviderFixture('target_dep', null, null, true);
+
+        $registry = new QueryProviderRegistry();
+        $this->setPrivateProperty($registry, 'definitionsLoaded', true);
+        $this->setPrivateProperty($registry, 'providerDefinitions', []);
+        $this->setPrivateProperty($registry, 'deferredDefinitions', [
+            ['class_name' => $flakyClass, 'source_file' => $flakyFile],
+            ['class_name' => $targetClass, 'source_file' => $targetFile],
+        ]);
+
+        $target = $registry->getProvider('target_dep');
+        self::assertInstanceOf(QueryProviderInterface::class, $target, '目标 deferred provider 应能解析');
+        self::assertCount(
+            1,
+            $this->getPrivateProperty($registry, 'deferredDefinitions'),
+            '暂时实例化失败的其它 deferred 定义必须保留，不能被一次性清空',
+        );
+
+        $flakyClass::$failConstruction = false;
+        $flaky = $registry->getProvider('flaky_dep');
+        self::assertInstanceOf(QueryProviderInterface::class, $flaky, '依赖恢复后必须能再次实例化此前失败的 deferred provider');
+        self::assertSame('flaky_dep', $flaky?->getProviderName());
+        self::assertSame([], $this->getPrivateProperty($registry, 'deferredDefinitions'));
+    }
+
+    public function testResolvedDeferredDefinitionIsPromotedAndSharedAcrossFibers(): void
+    {
+        [$dynamicClass, $dynamicFile] = $this->createProviderFixture('cross_fiber_dep', null, null, true);
+
+        $registry = new QueryProviderRegistry();
+        $this->setPrivateProperty($registry, 'definitionsLoaded', true);
+        $this->setPrivateProperty($registry, 'providerDefinitions', []);
+        $this->setPrivateProperty($registry, 'deferredDefinitions', [
+            ['class_name' => $dynamicClass, 'source_file' => $dynamicFile],
+        ]);
+
+        $fromFiberA = null;
+        $fromFiberB = null;
+        $allInFiberB = [];
+        $fiberA = new \Fiber(static function () use ($registry, &$fromFiberA): void {
+            $fromFiberA = $registry->getProvider('cross_fiber_dep');
+        });
+        $fiberA->start();
+        $fiberB = new \Fiber(static function () use ($registry, &$fromFiberB, &$allInFiberB): void {
+            $fromFiberB = $registry->getProvider('cross_fiber_dep');
+            $allInFiberB = \array_keys($registry->getAllProviders());
+        });
+        $fiberB->start();
+
+        self::assertInstanceOf(QueryProviderInterface::class, $fromFiberA, 'Fiber A 必须拿到 deferred provider');
+        self::assertInstanceOf(QueryProviderInterface::class, $fromFiberB, '定义晋升后 Fiber B 也必须拿到同一 provider 定义');
+        self::assertContains('cross_fiber_dep', $allInFiberB, 'Fiber 内 getAllProviders() 必须返回当前 Fiber 的 provider 而非空属性');
+
+        $definitions = $this->getPrivateProperty($registry, 'providerDefinitions');
+        self::assertArrayHasKey('cross_fiber_dep', $definitions, '解析成功的 deferred 定义应晋升为进程共享的具名定义');
+        self::assertSame([], $this->getPrivateProperty($registry, 'deferredDefinitions'));
+    }
+
     /**
      * @return array{0:string,1:string}
      */
@@ -172,7 +233,8 @@ final class QueryProviderRegistryTest extends TestCase
         string $providerName,
         ?string $markerFile = null,
         ?string $markerValue = null,
-        bool $dynamicProviderName = false
+        bool $dynamicProviderName = false,
+        bool $failableConstructor = false
     ): array
     {
         $suffix = strtoupper(bin2hex(random_bytes(4)));
@@ -182,7 +244,13 @@ final class QueryProviderRegistryTest extends TestCase
         $file = $this->tempDir . DIRECTORY_SEPARATOR . $class . '.php';
 
         $constructorBody = '';
-        if ($markerFile !== null && $markerValue !== null) {
+        if ($failableConstructor) {
+            $constructorBody = "    public static bool \$failConstruction = true;\n\n"
+                . "    public function __construct()\n    {\n"
+                . "        if (self::\$failConstruction) {\n"
+                . "            throw new \\RuntimeException('temporary_dependency_unavailable');\n"
+                . "        }\n    }\n\n";
+        } elseif ($markerFile !== null && $markerValue !== null) {
             $constructorBody = "    public function __construct()\n    {\n        file_put_contents(" . var_export($markerFile, true) . ', ' . var_export($markerValue . "\n", true) . ", FILE_APPEND);\n    }\n\n";
         }
 

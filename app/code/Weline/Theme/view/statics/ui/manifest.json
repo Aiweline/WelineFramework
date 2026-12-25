@@ -11,7 +11,7 @@
             "ui-core"
         ]
     },
-    "build_id": "8bf3c0d5d07f59e10b04158602a7b5b80b4b7f232a65d62e5108943ed6aa3698",
+    "build_id": "692a383508e164f4115d2ae69a88f58f8debcf45a6418199c70e4ea3f7525a8b",
     "bundles": {
         "acl-role-assign-css": {
             "bytes": 2945,
@@ -336,10 +336,10 @@
             "type": "js"
         },
         "foundation": {
-            "bytes": 180614,
+            "bytes": 211308,
             "file": "weline-foundation.css",
-            "gzip_bytes": 30225,
-            "sha256": "f7c905be771c417f7f815a3056413b858d8d181cf8573ae9f221d3ebb9ca9fe3",
+            "gzip_bytes": 35052,
+            "sha256": "a470a1bb9b20578c35512e0cc4413989826b2938a785f4ad805362a4049d43c0",
             "type": "css"
         },
         "frontend": {
@@ -371,10 +371,10 @@
             "type": "js"
         },
         "language-switcher-js": {
-            "bytes": 63019,
+            "bytes": 65079,
             "file": "components/weline-language-switcher.js",
-            "gzip_bytes": 14431,
-            "sha256": "32c675cd5a23fe2de1243cd16cb13f86a80d556f09b9441099a3db47f741dd42",
+            "gzip_bytes": 14953,
+            "sha256": "0e6bf4baff86336caa549e080c33259aec54a48dae47ef04fffeaf04f246dd81",
             "type": "js"
         },
         "local-translation-js": {
@@ -581,10 +581,10 @@
             "type": "js"
         },
         "ui-button": {
-            "bytes": 5362,
+            "bytes": 23968,
             "file": "components/weline-ui-button.css",
-            "gzip_bytes": 1785,
-            "sha256": "0b4d7a72afeec12e54f2697b6a8fab603bedb5b4908ac121e1199f6ac2652577",
+            "gzip_bytes": 4119,
+            "sha256": "08a9d69248eafe1a8171646cffe9fe87ec623885b5c422a2ce27f18c7e8ced6f",
             "type": "css"
         },
         "ui-core": {
@@ -595,17 +595,17 @@
             "type": "js"
         },
         "ui-critical": {
-            "bytes": 9093,
+            "bytes": 9141,
             "file": "components/weline-ui-critical.css",
-            "gzip_bytes": 2943,
-            "sha256": "a59e32b5ef75683494b646e111fd48daaea98cd55be9be1e358515cc8819f31c",
+            "gzip_bytes": 2965,
+            "sha256": "efdb5b7a653b06e0fede4f29734e4aceb645ad4fbd713fd87c662cbbaa102ca6",
             "type": "css"
         },
         "ui-feedback": {
-            "bytes": 2914,
+            "bytes": 7172,
             "file": "components/weline-ui-feedback.css",
-            "gzip_bytes": 981,
-            "sha256": "49895bd2281f29207922ffbea2d6f03a31f45c872c161e7dcadfa14cab159e64",
+            "gzip_bytes": 1612,
+            "sha256": "00a13870955fbc7582ef27c737a4f7ae698026d86d6c49e670028009b4515815",
             "type": "css"
         },
         "ui-field": {
@@ -616,10 +616,10 @@
             "type": "css"
         },
         "ui-navigation": {
-            "bytes": 4129,
+            "bytes": 5279,
             "file": "components/weline-ui-navigation.css",
-            "gzip_bytes": 1191,
-            "sha256": "36db623cafaf389bf35066a22affece687b7049c22e93b42b8bb6c24b4260b1c",
+            "gzip_bytes": 1476,
+            "sha256": "694f1d13ea0c4d0e2a3e4e9086c47493716f951bf8d20e7e93878951b1150eea",
             "type": "css"
         },
         "ui-selection": {
@@ -630,17 +630,17 @@
             "type": "css"
         },
         "ui-surface": {
-            "bytes": 4785,
+            "bytes": 5535,
             "file": "components/weline-ui-surface.css",
-            "gzip_bytes": 1166,
-            "sha256": "b00b7b8d1749813d68fbd73d4e2949dd4dd0ed507ea7e8bd1f25147fe6cafb9d",
+            "gzip_bytes": 1442,
+            "sha256": "c08603ea806d5416ebcb98a34497c0e2215124db1e7f7c9c7e7e045d65be5722",
             "type": "css"
         },
         "ui-tokens": {
-            "bytes": 7655,
+            "bytes": 13988,
             "file": "components/weline-ui-tokens.css",
-            "gzip_bytes": 2225,
-            "sha256": "8aef91f0063fbb831562b9f69d19ecb18e104641ef68c66bbc1fcca78099a688",
+            "gzip_bytes": 3298,
+            "sha256": "aea307a59fa37665d786304a6db6999604e392425279bfc0f71e0c6550e2f904",
             "type": "css"
         },
         "websites-admin-css": {

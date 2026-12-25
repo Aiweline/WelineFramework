@@ -108,4 +108,108 @@ final class ServiceOrchestratorPreflightLaggardWiringTest extends TestCase
         }
         self::assertSame([], $laggards, '恢复过一次 READY 的 worker 计数已重置，不得沿用旧计数替换');
     }
+
+    public function testPreflightFailureCarriesAgeAndReadyReportContextSoBootstrapIsProtected(): void
+    {
+        $orchestrator = new ServiceOrchestrator();
+        $now = (float)\hrtime(true) / 1_000_000_000;
+
+        $instance = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 3,
+            epoch: 1,
+            launchId: 'bootstrap-launch-3',
+            pid: 12345,
+            port: 16314,
+            state: ServiceInstance::STATE_REGISTERED,
+            ipcClientId: 903,
+        );
+        $instance->setMeta('slot_id', 'worker#3');
+        $instance->setMeta('lease_id', 'lease-3');
+        $instance->setMeta('generation', 1);
+        $instance->setMeta('register_received_at', $now - 45.0);
+
+        $builder = new \ReflectionMethod(ServiceOrchestrator::class, 'buildTlsTransitionPreflightFailure');
+        $failure = $builder->invoke($orchestrator, $instance, $now);
+
+        self::assertIsArray($failure);
+        self::assertFalse((bool)$failure['ready_reported']);
+        self::assertEqualsWithDelta(45.0, (float)$failure['registered_age_seconds'], 0.01);
+
+        $deferral = new \ReflectionMethod(ServiceOrchestrator::class, 'noteSslCertReloadPreflightDeferral');
+        for ($round = 1; $round <= 12; $round++) {
+            self::assertSame(
+                [],
+                $deferral->invoke($orchestrator, [$failure]),
+                '45s 正常 bootstrap 的 registered 连续多轮 preflight 不得被判定为滞后替换',
+            );
+        }
+
+        // 同一实例随后上报了 READY，但 20s 仍未完成 READY_ACK 晋升：进入半转换滞后计数。
+        $instance->setMeta('ready_reported_at', $now - 20.0);
+        $wedgedFailure = $builder->invoke($orchestrator, $instance, $now);
+        self::assertTrue((bool)$wedgedFailure['ready_reported']);
+        self::assertEqualsWithDelta(20.0, (float)$wedgedFailure['ready_wait_seconds'], 0.01);
+
+        $laggards = [];
+        for ($round = 1; $round <= 10; $round++) {
+            $laggards = $deferral->invoke($orchestrator, [$wedgedFailure]);
+        }
+        self::assertSame([903], $laggards, '上报 READY 后卡 registered 20s 的真半转换陷阱仍须在第 10 轮进入替换名单');
+    }
+
+    public function testHandleReadyRecordsReadyReportTimestampAndNewRegisterClearsIt(): void
+    {
+        $orchestrator = new ServiceOrchestrator();
+        $orchestrator->getRegistry()->registerProvider(new WorkerProvider());
+
+        $instance = new ServiceInstance(
+            role: ControlMessage::ROLE_WORKER,
+            instanceId: 4,
+            epoch: 1,
+            launchId: 'launch-ready-4',
+            pid: 23456,
+            port: 16314,
+            state: ServiceInstance::STATE_READY,
+            ipcClientId: 904,
+        );
+        $instance->setMeta('slot_id', 'worker#4');
+        $instance->setMeta('lease_id', 'lease-4');
+        $instance->setMeta('generation', 1);
+        $instance->setMeta('ready_at', (float)\hrtime(true) / 1_000_000_000);
+        $orchestrator->getRegistry()->addInstance($instance);
+
+        $handleReady = new \ReflectionMethod(ServiceOrchestrator::class, 'handleReady');
+        $handleReady->invoke($orchestrator, [
+            'role' => 'worker',
+            'msg_id' => 'launch-ready-4',
+            'launch_id' => 'launch-ready-4',
+            'slot_id' => 'worker#4',
+            'lease_id' => 'lease-4',
+            'generation' => 1,
+            'epoch' => 1,
+        ], 904);
+        self::assertIsNumeric($instance->getMeta('ready_reported_at'), '收到 READY 时必须记录 ready_reported_at');
+
+        // 预置内存 generation floor，避免单测无实例落盘文件时 rememberSlotGeneration 写盘抛错。
+        (new \ReflectionProperty($orchestrator, 'slotGenerationFloor'))
+            ->setValue($orchestrator, ['worker#4' => 1]);
+
+        $registerIpc = new \ReflectionMethod(ServiceOrchestrator::class, 'registerInstanceIpc');
+        $registerIpc->invoke(
+            $orchestrator,
+            $instance,
+            904,
+            23456,
+            4,
+            1,
+            'launch-ready-4',
+            ControlMessage::PROCESS_KIND_FRAMEWORK,
+            '',
+            'worker#4',
+            'lease-4',
+            1,
+        );
+        self::assertNull($instance->getMeta('ready_reported_at'), '新一轮 REGISTER 必须重置上一轮 ready_reported_at');
+    }
 }

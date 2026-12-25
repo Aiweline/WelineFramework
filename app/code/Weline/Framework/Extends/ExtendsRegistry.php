@@ -184,19 +184,31 @@ class ExtendsRegistry
      */
     private function clearModuleExtends(array &$registry, array $moduleNames): void
     {
+        $sourceSet = [];
         foreach ($moduleNames as $moduleName) {
-            // 1. 清除模块自身的定义
-            if (isset($registry[$moduleName])) {
-                unset($registry[$moduleName]);
-            }
-            
-            // 2. 清除其他模块中由该模块提供的扩展
-            foreach ($registry as $targetModule => &$targetData) {
-                if (isset($targetData['extended_by'][$moduleName])) {
-                    unset($targetData['extended_by'][$moduleName]);
-                }
+            $sourceSet[(string)$moduleName] = true;
+        }
+
+        // 1. 目标模块自身桶只清它自己的 extends 配置/完备性摘要，保留 extended_by：
+        //    extended_by 里装的是「其它源模块贡献给它的扩展」，scanModules 只扫 $moduleNames 的 extends/，
+        //    若整桶 unset，未参与本次增量的源模块（如 Weline_SystemConfig 的 QueryProvider）会被一并抹掉。
+        foreach ($sourceSet as $moduleName => $_) {
+            if (isset($registry[$moduleName]) && \is_array($registry[$moduleName])) {
+                $registry[$moduleName]['extends'] = [];
+                unset($registry[$moduleName]['completeness']);
             }
         }
+
+        // 2. 清除所有目标模块下由本次重扫源模块提供的旧条目，随后由 mergeExtendsRegistry 合并新扫描结果
+        foreach ($registry as &$targetData) {
+            if (!\is_array($targetData) || !\is_array($targetData['extended_by'] ?? null)) {
+                continue;
+            }
+            foreach ($sourceSet as $sourceModule => $_) {
+                unset($targetData['extended_by'][$sourceModule]);
+            }
+        }
+        unset($targetData);
     }
     
     /**

@@ -7338,6 +7338,10 @@ while (true) {
                                 $admissionWaitMs,
                             );
                         } catch (\Weline\Framework\Runtime\RequestExitException $exception) {
+                            $currentFiber = \Fiber::getCurrent();
+                            if ($currentFiber !== null) {
+                                wlsRecordFiberBoundaryFailure($currentFiber, $exception);
+                            }
                             throw $exception;
                         } catch (\Error $exception) {
                             if ($WLS_UOPZ_EXIT_GUARD && \str_contains($exception->getMessage(), 'uopz')) {
@@ -7354,24 +7358,21 @@ while (true) {
                     });
 
                     $fiberScheduler->registerFiber();
+                    $http3FiberBoundaryFailure = null;
                     try {
                         $requestFiber->start();
-                    } catch (\Weline\Framework\Runtime\RequestExitException) {
                     } catch (\Throwable $exception) {
-                        unset($fiberAdmissionWaiters[$http3FiberKey]);
-                        WlsLogger::error_('[HTTP3] Fiber start failed: ' . $exception->getMessage());
+                        $http3FiberBoundaryFailure = $exception;
+                        if (!$exception instanceof \Weline\Framework\Runtime\RequestExitException) {
+                            unset($fiberAdmissionWaiters[$http3FiberKey]);
+                            WlsLogger::error_('[HTTP3] Fiber start failed: ' . $exception->getMessage());
+                        }
                     }
 
                     if ($requestFiber->isTerminated()) {
                         $fiberScheduler->unregisterFiber();
                         unset($fiberAdmissionWaiters[$http3FiberKey]);
-                        $response = '';
-                        try {
-                            $response = (string)($requestFiber->getReturn() ?? '');
-                        } catch (\Throwable) {
-                        } finally {
-                            \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
-                        }
+                        $response = wlsResolveTerminatedFiberResponse($requestFiber, $http3FiberBoundaryFailure);
                         wlsHttp3SubmitResponse(
                             $http3Runtime,
                             $http3Token,
@@ -7492,6 +7493,7 @@ while (true) {
                 wlsResetLongRunningExecutionLimit();
             },
             static function (\Fiber $fiber, \Throwable $failure): void {
+                wlsRecordFiberBoundaryFailure($fiber, $failure);
                 \Weline\Server\Service\WorkerResponseMemoryGuard::requestDrainAfterResponse(
                     'request_fiber_resume_failure'
                 );
@@ -7517,13 +7519,7 @@ while (true) {
                     $afData['handleStartTime'] ?? null,
                     $afFinishedAt,
                 );
-                $afResponse = '';
-                try {
-                    $afResponse = (string)($af->getReturn() ?? '');
-                } catch (\Throwable) {
-                } finally {
-                    \Weline\Framework\Runtime\FiberTeardown::release($af);
-                }
+                $afResponse = wlsResolveTerminatedFiberResponse($af);
                 $fiberScheduler->unregisterFiber();
                 if (($afData['transport'] ?? '') === 'http3') {
                     wlsHttp3SubmitResponse(
@@ -9845,6 +9841,10 @@ while (true) {
                     $admissionWaitMs,
                 );
             } catch (\Weline\Framework\Runtime\RequestExitException $e) {
+                $currentFiber = \Fiber::getCurrent();
+                if ($currentFiber !== null) {
+                    wlsRecordFiberBoundaryFailure($currentFiber, $e);
+                }
                 throw $e;
             } catch (\Error $e) {
                 if ($WLS_UOPZ_EXIT_GUARD && \str_contains($e->getMessage(), 'uopz')) {
@@ -9864,23 +9864,20 @@ while (true) {
         });
 
         $fiberScheduler->registerFiber();
+        $tlsFiberBoundaryFailure = null;
         try {
             $requestFiber->start();
-        } catch (\Weline\Framework\Runtime\RequestExitException) {
         } catch (\Throwable $e) {
-            unset($fiberAdmissionWaiters[$fiberKey]);
-            WlsLogger::error_('Fiber 启动异常: ' . $e->getMessage());
+            $tlsFiberBoundaryFailure = $e;
+            if (!$e instanceof \Weline\Framework\Runtime\RequestExitException) {
+                unset($fiberAdmissionWaiters[$fiberKey]);
+                WlsLogger::error_('Fiber 启动异常: ' . $e->getMessage());
+            }
         }
 
         if ($requestFiber->isTerminated()) {
             $fiberScheduler->unregisterFiber();
-            $fiberResponse = '';
-            try {
-                $fiberResponse = (string) ($requestFiber->getReturn() ?? '');
-            } catch (\Throwable) {
-            } finally {
-                \Weline\Framework\Runtime\FiberTeardown::release($requestFiber);
-            }
+            $fiberResponse = wlsResolveTerminatedFiberResponse($requestFiber, $tlsFiberBoundaryFailure);
             $handleDurationMs = (wlsWorkerMonotonicNow() - $handleStartTime) * 1000;
             $fiberResponse = injectWlsProcessTimeHeader($fiberResponse, $handleDurationMs);
             sslFinalizeHttpResponseAfterHandle(

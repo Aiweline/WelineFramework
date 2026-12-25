@@ -91,11 +91,33 @@ $zedEnvSnapshot = [
     'CURSOR_AGENT' => getenv('CURSOR_AGENT'),
     'CURSOR_EXTENSION_HOST_ROLE' => getenv('CURSOR_EXTENSION_HOST_ROLE'),
     'TERM_PROGRAM' => getenv('TERM_PROGRAM'),
+    'CODEBUDDY_HOST' => getenv('CODEBUDDY_HOST'),
+    'WINDSURF_AGENT' => getenv('WINDSURF_AGENT'),
+    'WINDSURF_SESSION_ID' => getenv('WINDSURF_SESSION_ID'),
+    'TRAE_AGENT' => getenv('TRAE_AGENT'),
+    'TRAE_SESSION_ID' => getenv('TRAE_SESSION_ID'),
+    'QODER_AGENT' => getenv('QODER_AGENT'),
+    'QODER_SESSION_ID' => getenv('QODER_SESSION_ID'),
+    'KIRO_AGENT' => getenv('KIRO_AGENT'),
+    'KIRO_SESSION_ID' => getenv('KIRO_SESSION_ID'),
+    'OPENCODE' => getenv('OPENCODE'),
+    'OPENCODE_SESSION' => getenv('OPENCODE_SESSION'),
+    'DSH_AGENT' => getenv('DSH_AGENT'),
+    'DSH_HOME' => getenv('DSH_HOME'),
+    'VSCODE_PID' => getenv('VSCODE_PID'),
+    'VSCODE_PROCESS_TITLE' => getenv('VSCODE_PROCESS_TITLE'),
 ];
 putenv('CODEX_THREAD_ID');
 putenv('CLAUDECODE');
 putenv('CURSOR_AGENT');
 putenv('CURSOR_EXTENSION_HOST_ROLE');
+foreach ([
+    'CODEBUDDY_HOST', 'WINDSURF_AGENT', 'WINDSURF_SESSION_ID', 'TRAE_AGENT', 'TRAE_SESSION_ID',
+    'QODER_AGENT', 'QODER_SESSION_ID', 'KIRO_AGENT', 'KIRO_SESSION_ID', 'OPENCODE', 'OPENCODE_SESSION',
+    'DSH_AGENT', 'DSH_HOME', 'VSCODE_PID', 'VSCODE_PROCESS_TITLE',
+] as $extraHostEnv) {
+    putenv($extraHostEnv);
+}
 putenv('TERM_PROGRAM=zed');
 $check(
     welineMcpInstallDetectPrimaryHost([], [], null) === 'zed',
@@ -150,6 +172,75 @@ $check(
     $decision['reload_required'] === false && $decision['plugin_refresh_deferred'] === true,
     'source changes do not require restarting the Codex app-server',
 );
+
+// 多数 AI IDE 覆盖：WorkBuddy 环境变量、已安装宿主自动发现、weline： 挂载验收标志。
+putenv('CODEBUDDY_HOST=workbuddy-desktop');
+$check(
+    welineMcpInstallDetectPrimaryHost([], [], null) === 'workbuddy',
+    'CODEBUDDY_HOST env selects the WorkBuddy host',
+);
+putenv('CODEBUDDY_HOST');
+$check(
+    welineMcpInstallDetectPrimaryHost([], [], 'windsurf') === 'windsurf'
+        && welineMcpInstallDetectPrimaryHost([], [], 'trae') === 'trae'
+        && welineMcpInstallDetectPrimaryHost([], [], 'qoder_cli') === 'qoder_cli'
+        && welineMcpInstallDetectPrimaryHost([], [], 'kiro') === 'kiro'
+        && welineMcpInstallDetectPrimaryHost([], [], 'opencode') === 'opencode',
+    'extra AI IDE host kinds map to first-class hosts',
+);
+$workbuddyGuidance = welineMcpInstallResolveGuidance(dirname(__DIR__), 'workbuddy');
+$check(
+    ($workbuddyGuidance['primary_host'] ?? '') === 'workbuddy'
+        && ($workbuddyGuidance['hosts']['workbuddy']['schema_version'] ?? '') === 'workbuddy-mcp-install.v1'
+        && is_array($workbuddyGuidance['detected_hosts'] ?? null),
+    'WorkBuddy is a first-class host with a detected_hosts list',
+);
+$workbuddyTargets = welineMcpInstallHostConfigTargets();
+$check(
+    str_contains((string) ($workbuddyTargets['workbuddy']['config'] ?? ''), '~/.workbuddy-ai/mcp.json')
+        && str_contains((string) ($workbuddyTargets['windsurf']['config'] ?? ''), '~/.codeium/windsurf/mcp_config.json')
+        && str_contains((string) ($workbuddyTargets['opencode']['config'] ?? ''), 'opencode.json'),
+    'known targets document WorkBuddy, Windsurf and OpenCode MCP config locations',
+);
+$check(
+    str_contains(\LearningMcp\ToolService::instructions(), 'weline：')
+        && str_contains((string) file_get_contents(dirname(__DIR__) . '/scripts/ensure-project-guidance.php'), 'weline_reply_marker'),
+    'MCP instructions and ensure carry the weline： live-marker',
+);
+
+// WorkBuddy 信任记录自动落盘：复刻 McpTrustStore 的 trustMaterial/key，免界面点信任。
+$trustDir = sys_get_temp_dir() . '/weline-workbuddy-trust-' . bin2hex(random_bytes(5));
+mkdir($trustDir, 0777, true);
+$trustConfig = $trustDir . '/mcp.json';
+$trustEntry = [
+    'type' => 'stdio',
+    'command' => '/usr/bin/php',
+    'args' => ['/repo/app/code/Weline/Ai/Mcp/bin/learning-mcp', '--config', '/home/u/.learning-mcp/config.yaml'],
+    'env' => ['LEARNING_MCP_DATA_DIR' => '/d', 'LEARNING_MCP_BOUND_REPOSITORY' => '/repo'],
+];
+file_put_contents($trustConfig, json_encode(['mcpServers' => [WELINE_PROJECT_INTELLIGENCE_MCP_SERVER => $trustEntry]], JSON_UNESCAPED_SLASHES));
+file_put_contents($trustDir . '/mcp-approvals.json', json_encode(['other::server' => 111]));
+$trustBefore = welineMcpInstallWorkBuddyTrustStatus($trustConfig, WELINE_PROJECT_INTELLIGENCE_MCP_SERVER);
+$trustApprove = welineMcpInstallWorkBuddyApprove($trustConfig, WELINE_PROJECT_INTELLIGENCE_MCP_SERVER);
+$trustAfter = welineMcpInstallWorkBuddyTrustStatus($trustConfig, WELINE_PROJECT_INTELLIGENCE_MCP_SERVER);
+$trustAgain = welineMcpInstallWorkBuddyApprove($trustConfig, WELINE_PROJECT_INTELLIGENCE_MCP_SERVER);
+$trustRecords = json_decode((string) file_get_contents($trustDir . '/mcp-approvals.json'), true);
+$expectedMaterial = '/usr/bin/php|--config,/home/u/.learning-mcp/config.yaml,/repo/app/code/Weline/Ai/Mcp/bin/learning-mcp|LEARNING_MCP_BOUND_REPOSITORY,LEARNING_MCP_DATA_DIR';
+$check(
+    welineMcpInstallWorkBuddyTrustMaterial($trustEntry) === $expectedMaterial
+        && ($trustBefore['reason'] ?? '') === 'trust_pending'
+        && ($trustApprove['written'] ?? false) === true
+        && ($trustAfter['trusted'] ?? false) === true
+        && ($trustAgain['written'] ?? true) === false
+        && ($trustAgain['reason'] ?? '') === 'already_trusted'
+        && is_array($trustRecords)
+        && ($trustRecords['other::server'] ?? null) === 111
+        && is_numeric($trustRecords[$trustAfter['key'] ?? ''] ?? null),
+    'WorkBuddy trust material/key matches McpTrustStore and stamping is idempotent',
+);
+@unlink($trustConfig);
+@unlink($trustDir . '/mcp-approvals.json');
+@rmdir($trustDir);
 
 $temporary = sys_get_temp_dir() . '/weline-host-detection-' . bin2hex(random_bytes(5));
 $runner = new \LearningMcp\ProcessRunner();

@@ -633,6 +633,8 @@ trait SyncActions
                 'ok' => true,
                 'generation' => (string)($result['generation'] ?? ''),
                 'warmed' => (int)($result['warmed'] ?? 0),
+                'theme_compile' => (array)($result['theme_compile'] ?? []),
+                'cdn_purge' => (array)($result['cdn_purge'] ?? []),
             ]);
         }
 
@@ -650,7 +652,12 @@ trait SyncActions
             return $this->jsonError((string)($result['reason'] ?? 'activate_failed'), 409);
         }
 
-        return $this->fetchJson(['ok' => true, 'generation' => (string)($result['generation'] ?? '')]);
+        return $this->fetchJson([
+            'ok' => true,
+            'generation' => (string)($result['generation'] ?? ''),
+            'theme_compile' => (array)($result['theme_compile'] ?? []),
+            'cdn_purge' => (array)($result['cdn_purge'] ?? []),
+        ]);
     }
 
     /** @param array<string,mixed> $grant */

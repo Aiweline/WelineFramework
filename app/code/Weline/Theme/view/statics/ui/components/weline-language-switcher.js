@@ -239,7 +239,11 @@ function resolveLanguageNavigationHref(locale, optionHref, websiteMount = '') {
 /** Shared in-flight / resolved panel catalogs keyed by website|display|current. */
 const panelCatalogPromises = new Map();
 /** Fail closed: a hung Worker/API must not poison the shared promise map forever. */
-const PANEL_CATALOG_TIMEOUT_MS = 8000;
+const PANEL_CATALOG_TIMEOUT_MS = 18000;
+/** Direct HTTP catalog gets its own budget so a slow origin cannot starve the QueryBin fallback. */
+const PANEL_CATALOG_HTTP_TIMEOUT_MS = 10000;
+/** Cross-page session cache avoids re-paying origin stalls on every navigation. */
+const PANEL_CATALOG_SESSION_TTL_MS = 30 * 60 * 1000;
 
 function panelCatalogCacheKey(root) {
     const websiteId = String(root?.dataset?.websiteId || '');
@@ -248,10 +252,36 @@ function panelCatalogCacheKey(root) {
     return `${websiteId}|${display}|${current}`;
 }
 
+function readSessionCatalogHtml(key) {
+    try {
+        const raw = window.sessionStorage.getItem(`weline.i18n.switcher.v1:${key}`);
+        if (!raw) return '';
+        const parsed = JSON.parse(raw);
+        if (!parsed || Date.now() - Number(parsed.t || 0) > PANEL_CATALOG_SESSION_TTL_MS) return '';
+        return String(parsed.html || '');
+    } catch (_error) {
+        return '';
+    }
+}
+
+function writeSessionCatalogHtml(key, html) {
+    try {
+        window.sessionStorage.setItem(`weline.i18n.switcher.v1:${key}`, JSON.stringify({ t: Date.now(), html }));
+    } catch (_error) {
+        // sessionStorage may be full or disabled; in-memory cache still applies.
+    }
+}
+
 async function fetchLanguageSwitcherCatalogHtml(root) {
     const key = panelCatalogCacheKey(root);
     if (panelCatalogPromises.has(key)) {
         return panelCatalogPromises.get(key);
+    }
+    const cachedHtml = readSessionCatalogHtml(key);
+    if (cachedHtml.trim()) {
+        const cachedPromise = Promise.resolve(cachedHtml);
+        panelCatalogPromises.set(key, cachedPromise);
+        return cachedPromise;
     }
     const errorText = root.dataset.i18nPanelErrorText || 'Unable to load languages.';
     const promise = (async () => {
@@ -268,10 +298,14 @@ async function fetchLanguageSwitcherCatalogHtml(root) {
                      * 公开目录端点优先：语言目录是只读公共数据，
                      * 走 QueryBin 会给每个访客分配 Worker Session，
                      * 量大时出现「工作会话已达上限」。此端点可 HTTP 缓存、无需会话；
-                     * 失败时再回退到 QueryBin 资源。
+                     * 独立超时预算，避免慢 HTTP 把兜底通道一起拖死；失败时再回退到 QueryBin 资源。
                      */
                     const catalogUrl = String(root.getAttribute('data-i18n-catalog-url') || '').trim();
                     if (catalogUrl) {
+                        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+                        const httpTimer = window.setTimeout(() => {
+                            if (controller) controller.abort();
+                        }, PANEL_CATALOG_HTTP_TIMEOUT_MS);
                         try {
                             const url = new URL(catalogUrl, window.location.origin);
                             const websiteId = Number(root.dataset.websiteId || 0) || 0;
@@ -283,14 +317,20 @@ async function fetchLanguageSwitcherCatalogHtml(root) {
                             const response = await fetch(url.toString(), {
                                 credentials: 'same-origin',
                                 headers: { Accept: 'application/json' },
+                                ...(controller ? { signal: controller.signal } : {}),
                             });
                             if (response.ok) {
                                 const payload = await response.json();
                                 const html = String(payload?.data?.html || payload?.html || '');
-                                if (html.trim()) return html;
+                                if (html.trim()) {
+                                    writeSessionCatalogHtml(key, html);
+                                    return html;
+                                }
                             }
                         } catch (_catalogError) {
                             // fall through to QueryBin
+                        } finally {
+                            window.clearTimeout(httpTimer);
                         }
                     }
                     if (typeof window.Weline?.load === 'function') {
@@ -309,6 +349,7 @@ async function fetchLanguageSwitcherCatalogHtml(root) {
                     if (!html.trim()) {
                         throw new Error(errorText);
                     }
+                    writeSessionCatalogHtml(key, html);
                     return html;
                 })(),
                 timeout,
@@ -1447,11 +1488,11 @@ export function register(UI) {
                  * 永远不把「工作会话已达上限」这类内部文案透给店面用户。
                  */
                 const rawMessage = error instanceof Error ? error.message : '';
-                const transient = /worker_capacity|503|500|502|504|Failed to fetch|NetworkError|load failed/i
-                    .test(rawMessage);
+                const transient = /worker_capacity|503|500|502|504|Failed to fetch|NetworkError|load failed|Loading failed|timed out|timeout/i
+                    .test(rawMessage) || rawMessage === (root.dataset.i18nPanelErrorText || '');
                 if (transient && !panelCatalogRetried) {
                     panelCatalogRetried = true;
-                    panelCatalogPromises.delete(root);
+                    panelCatalogPromises.delete(panelCatalogCacheKey(root));
                     renderPanelStatus(
                         root.dataset.i18nPanelLoadingText || 'Loading…',
                         'muted',

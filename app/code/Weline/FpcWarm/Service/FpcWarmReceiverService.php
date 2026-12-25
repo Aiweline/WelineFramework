@@ -258,8 +258,20 @@ final class FpcWarmReceiverService
         }
 
         // 已激活：回写预热事实 + 推进线上预热池账本（池子续跑不重复）
+        $websiteCode = (string)$manifest['website_code'];
         $this->writeWarmMetadata($packageDir, $manifest);
-        $this->resumeWarmPool((string)$manifest['website_code']);
+        $this->resumeWarmPool($websiteCode);
+
+        // push 上线后先收敛线上主题，成功后才清 CDN：顺序反了会让边缘回源拉到引用未就位主题包的页面。
+        $themeCompile = $this->compileThemeBeforeCdnPurge($websiteCode);
+        if (empty($themeCompile['ok'])) {
+            return [
+                'ok' => false,
+                'reason' => 'activate_theme_compile_failed:' . (string)($themeCompile['reason'] ?? 'unknown'),
+                'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
+                'theme_compile' => $themeCompile,
+            ];
+        }
 
         $urls = [];
         foreach ($this->readEntries($packageDir) as $e) {
@@ -268,9 +280,14 @@ final class FpcWarmReceiverService
                 $urls[] = $u;
             }
         }
-        $cdn = $this->purgeCdnForUrls((string)($manifest['website_code'] ?? ''), $urls);
+        $cdn = $this->purgeCdnForUrls($websiteCode, $urls);
 
-        return ['ok' => true, 'generation' => (string)FpcHtmlDiskStore::currentGenerationId(), 'cdn_purge' => $cdn];
+        return [
+            'ok' => true,
+            'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
+            'theme_compile' => $themeCompile,
+            'cdn_purge' => $cdn,
+        ];
     }
 
     /**
@@ -326,13 +343,31 @@ final class FpcWarmReceiverService
             (string)($expected['code_commit'] ?? ''),
             (string)($expected['theme_build_id'] ?? '')
         );
-        $this->resumeWarmPool((string)($expected['website_code'] ?? ''));
+        $websiteCode = (string)($expected['website_code'] ?? '');
+        $this->resumeWarmPool($websiteCode);
         @\unlink($markerPath);
 
-        // 世代已切换：立即按 URL 小批次清理 CDN（50/批），避免边缘继续命中旧页。
-        $cdn = $this->purgeCdnForUrls((string)($expected['website_code'] ?? ''), $urls);
+        // 世代已切换：先把线上主题编译到可用再清 CDN（50/批），否则边缘刷新可能拉到静态包未就位的页。
+        $themeCompile = $this->compileThemeBeforeCdnPurge($websiteCode);
+        if (empty($themeCompile['ok'])) {
+            return [
+                'ok' => false,
+                'reason' => 'activate_theme_compile_failed:' . (string)($themeCompile['reason'] ?? 'unknown'),
+                'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
+                'warmed' => \count($urls),
+                'theme_compile' => $themeCompile,
+            ];
+        }
 
-        return ['ok' => true, 'generation' => (string)FpcHtmlDiskStore::currentGenerationId(), 'warmed' => \count($urls), 'cdn_purge' => $cdn];
+        $cdn = $this->purgeCdnForUrls($websiteCode, $urls);
+
+        return [
+            'ok' => true,
+            'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
+            'warmed' => \count($urls),
+            'theme_compile' => $themeCompile,
+            'cdn_purge' => $cdn,
+        ];
     }
 
     /** @return list<string> */
@@ -379,6 +414,38 @@ final class FpcWarmReceiverService
         $ok = FpcHtmlDiskStore::rollbackToPrevious();
 
         return ['ok' => $ok, 'reason' => $ok ? '' : 'no_previous_generation'];
+    }
+
+    /**
+     * promote 完成后、CDN 清理前收敛线上该站主题（无变更走消费侧校验，有脏标记构建并切换）。
+     *
+     * @return array{ok:bool,reason:string,themes:list<array{theme_id:int,outcome:string,skipped:string,batch_id:string}>}
+     */
+    private function compileThemeBeforeCdnPurge(string $websiteCode): array
+    {
+        try {
+            /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $compiler */
+            $compiler = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService::class);
+            $compiled = (array)$compiler->compileForWebsite($websiteCode);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'reason' => 'exception:' . $e->getMessage(), 'themes' => []];
+        }
+
+        $themes = [];
+        foreach ((array)($compiled['themes'] ?? []) as $t) {
+            $themes[] = [
+                'theme_id' => (int)($t['theme_id'] ?? 0),
+                'outcome' => (string)($t['outcome'] ?? ''),
+                'skipped' => (string)($t['skipped'] ?? ''),
+                'batch_id' => (string)($t['batch_id'] ?? ''),
+            ];
+        }
+
+        return [
+            'ok' => !empty($compiled['ok']),
+            'reason' => (string)($compiled['reason'] ?? ''),
+            'themes' => $themes,
+        ];
     }
 
     /**

@@ -61,6 +61,15 @@ $hostArguments = match ($hostRuntimeKind) {
     'codex_app_server' => ['--host-runtime=codex_app_server'],
     'cursor' => ['--host-runtime=cursor'],
     'claude' => ['--host-runtime=claude'],
+    'workbuddy' => ['--host-runtime=workbuddy'],
+    'windsurf' => ['--host-runtime=windsurf'],
+    'trae' => ['--host-runtime=trae'],
+    'qoder_cli' => ['--host-runtime=qoder_cli'],
+    'kiro' => ['--host-runtime=kiro'],
+    'opencode' => ['--host-runtime=opencode'],
+    'cline' => ['--host-runtime=cline'],
+    'roo' => ['--host-runtime=roo'],
+    'dsh' => ['--host-runtime=dsh'],
     default => [],
 };
 $ensure = welineGuidanceRunPhp($ensureScript, $repoRoot, $hostArguments);
@@ -92,9 +101,14 @@ $hostMcpInstall = [
     'primary_host' => $ensurePayload['primary_host'] ?? null,
     'primary_ready' => $hostReady,
     'hosts' => $ensurePayload['hosts'] ?? null,
+    'detected_hosts' => $ensurePayload['detected_hosts'] ?? [],
+    'workbuddy_trust' => $ensurePayload['workbuddy_trust'] ?? null,
     'registration' => $ensurePayload['registration'] ?? null,
     'agent_next_action' => $ensurePayload['agent_next_action'] ?? null,
 ];
+if (($ensurePayload['workbuddy_trust']['written'] ?? false) === true) {
+    $repairs[] = 'stamped_workbuddy_mcp_trust';
+}
 $userMcp = welineGuidanceUserMcpPath();
 $mcpConfigChanged = false;
 
@@ -154,7 +168,7 @@ if ($branchOk && $stdioOk && $hostReady !== false && $cursorBounceRequired) {
 
 $status = 'ready';
 $blocker = null;
-$nextAction = 'Local STDIO is ready. Verify the current session exposes all mcp_required_tools. For any engineering/coding task, MUST call prepare_project with repository and a stable client_session_id, then obey agent_guidance.hard_constraints before edits. If tools remain missing after a new Agent turn, refresh only this MCP connection/catalog through the host when supported; preserve runnable STDIO and use the documented bounded fallback. Do not restart the shared app-server.';
+$nextAction = 'Local STDIO is ready. Verify the current session exposes all mcp_required_tools. For any engineering/coding task, MUST call prepare_project with repository and a stable client_session_id, then obey agent_guidance.hard_constraints before edits. If tools remain missing after a new Agent turn, refresh only this MCP connection/catalog through the host when supported; preserve runnable STDIO and use the documented bounded fallback. Do not restart the shared app-server. Once weline-mcp is attached and used, start the session reply with "weline：" as the live-marker; do NOT print it before attachment.';
 if ($reloadDecision['plugin_refresh_deferred']) {
     $nextAction = 'Codex plugin files were refreshed non-blockingly; local STDIO remains ready. Verify all mcp_required_tools in the current session; for engineering, prepare_project remains mandatory once tools are visible. No app-server restart is required.';
 }
@@ -252,6 +266,7 @@ welineGuidanceEmit([
     'cursor_mcp_bounce' => $cursorBounce,
     'mcp_host' => $activeHost,
     'host_mcp_install' => $hostMcpInstall,
+    'weline_reply_marker' => 'weline：',
     'ensure_mcp' => [
         'writes_host_config' => false,
         'primary_ready' => $hostReady,
@@ -702,6 +717,14 @@ function welineGuidanceHostRuntimeState(int $latestSourceMtime): array
             'source_latest_mtime' => $latestSourceMtime,
             'current' => true,
             'reason' => 'claude_env',
+        ];
+    }
+    if (getenv('CODEBUDDY_HOST')) {
+        return [
+            'kind' => 'workbuddy',
+            'source_latest_mtime' => $latestSourceMtime,
+            'current' => true,
+            'reason' => 'codebuddy_host_env',
         ];
     }
 

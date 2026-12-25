@@ -27,13 +27,17 @@ class Catalog extends FrontendController
             'current' => (string)($this->request->getParam('current') ?? ''),
         ]);
 
-        $response = $this->fetchJson($this->success('', $payload));
+        // fetchJson() 内部抛 ResponseTerminateException 从不返回，必须直接在最终发出的
+        // Response 上设置缓存头，否则缓存头永远不会上线。
+        $response = \Weline\Framework\Http\Response::json($this->success('', $payload));
         // 目录对所有访客一致：允许浏览器/CDN 缓存，避免每次开面板都回源。
-        if (\is_object($response) && \method_exists($response, 'setHeader')) {
-            $response->setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
-            $response->setHeader('Vary', 'Accept-Encoding');
-        }
+        // 公共共享响应不种身份 Cookie，避免 Set-Cookie / Vary: Cookie 阻断浏览器与 CDN 缓存。
+        $response->setHeader('X-Weline-Protocol-Document', '1');
+        $response->setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+        $response->setHeader('CDN-Cache-Control', 'public, max-age=300');
+        $response->setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=300');
+        $response->setHeader('Vary', 'Accept-Encoding');
 
-        return $response;
+        throw new \Weline\Framework\Http\ResponseTerminateException($response);
     }
 }

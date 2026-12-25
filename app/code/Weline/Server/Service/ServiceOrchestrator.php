@@ -490,6 +490,12 @@ class ServiceOrchestrator
      */
     private array $sslCertReloadPreflightDeferredCounts = [];
     private const SSL_CERT_RELOAD_PREFLIGHT_MAX_CONSECUTIVE_DEFERRED = 10;
+    /** fail-stop 替换移交复活队列后的旧进程退出 fence 最大重试次数（指数退避封顶 30s）。 */
+    private const TLS_FAIL_STOP_RESURRECT_MAX_FENCE_ATTEMPTS = 12;
+    /** fail-stop 滞留 STOPPING 槽位交给自检回收前的最短等待宽限（秒，monotonic）。 */
+    private const TLS_FAIL_STOP_SLOT_REAP_GRACE_SECONDS = 5.0;
+    /** fail-stop 单目标信号后的退出证明窗口（秒）：原硬编码 50ms 在过载宿主必超时。 */
+    private const TLS_FAIL_STOP_PROCESS_VERIFY_SECONDS = 1.0;
     /**
      * 孤儿 worker 收割簿记（Master 侧防御纵深兜底，与 worker 自退 D1 相互独立）。
      *
@@ -17693,6 +17699,8 @@ class ServiceOrchestrator
         $this->applyRegisteredServicePid($instance, $pid);
         $registerReceivedAt = self::monotonicSeconds();
         $instance->setMeta('register_received_at', $registerReceivedAt);
+        // 新一轮 REGISTER 重置上一轮 READY 上报时间，区分「bootstrap 中」与「READY 已上报待晋升」。
+        $instance->setMeta('ready_reported_at', null);
         $instanceStartedMonotonic = $instance->getStartedMonotonic();
         if ($instanceStartedMonotonic > 0.0) {
             $instance->setMeta(
@@ -17994,6 +18002,13 @@ class ServiceOrchestrator
                 "[Orchestrator] 丢弃 msg_id 不完整的 ready: {$instance->role}#{$instance->instanceId}"
             );
             return;
+        }
+
+        // 首次收到合法 READY 即记录上报时刻：READY_ACK 未完成期间处于「半转换」而非纯 bootstrap，
+        // preflight 滞后判定据此应用短确认宽限，避免把正常长 bootstrap 误判成陷阱。
+        if ($instance->getMeta('ready_reported_at') === null) {
+            $instance->setMeta('ready_reported_at', self::monotonicSeconds());
+            $this->registry->updateInstance($instance);
         }
 
         // The same authenticated child may retransmit READY when its final
@@ -28312,6 +28327,20 @@ class ServiceOrchestrator
                 $this->startInstance($provider, $slot, $this->context);
                 continue;
             }
+            // fail-stop 替换后仍滞留 STOPPING 的槽位：全部受管 PID 已确认退出时移交复活队列补位。
+            // 不走 stopInstanceWithProtocol（避免 waitForDrain / waitForInstanceExit 阻塞 Master 主循环），
+            // 也不绕过 scheduleResurrectionWithDelay 既有的 quarantine / 内存 / 租约安全闸。
+            if ($this->isFailStoppedReplacementSlotDead($instance)) {
+                $instance->ipcClientId = null;
+                $instance->setMeta('tls_reload_replacement_pending', true);
+                $this->registry->updateInstance($instance);
+                $reapQueued = $this->queueFailStopReplacementResurrection($instance, 0.0);
+                WlsLogger::warning_(
+                    '[MasterSelfAudit] fail-stop STOPPING dead slot reclaim '
+                    . $role . '#' . (string)$slot . ' queued=' . ($reapQueued ? '1' : '0')
+                );
+                continue;
+            }
             // STARTING / REGISTERED 等过渡态也可能在进程退出后永久占住槽位。
             // 旧逻辑只回收 READY 僵尸，导致自检持续报告容量不足却永远无法补齐。
             // DRAINING / STOPPING 属于显式生命周期意图，仍由排水或停止流程收敛。
@@ -28370,6 +28399,43 @@ class ServiceOrchestrator
                 }
             }
         }
+    }
+
+    /**
+     * fail-stop（替换语义）滞留 STOPPING 且进程确已死透的槽位判定。
+     *
+     * 安全约束：
+     * - 必须携带 tls_reload_fail_stop=true 且 tls_reload_queue_replacement 非 false（containment 不复活）。
+     * - 距 fail-stop 至少经过宽限期，给复活队列自身的 fence 收敛留优先窗口。
+     * - 只用 getManagedPids() 逐个 fresh 探测 EXITED；managedPids 为空或任一 PID 非 EXITED 一律 false，
+     *   绝不 fallback 到共享端口占用判断（共享监听端口永远有其它 Worker 在 listen）。
+     */
+    private function isFailStoppedReplacementSlotDead(ServiceInstance $instance): bool
+    {
+        if ($instance->state !== ServiceInstance::STATE_STOPPING
+            || $instance->getMeta('tls_reload_fail_stop') !== true
+            || $instance->getMeta('tls_reload_queue_replacement') === false) {
+            return false;
+        }
+        $failStopMonotonic = $instance->getMeta('tls_reload_fail_stop_monotonic');
+        $since = \is_numeric($failStopMonotonic)
+            ? (float)$failStopMonotonic
+            : (float)$instance->getStartedMonotonic();
+        if ($since <= 0.0
+            || (self::monotonicSeconds() - $since) < self::TLS_FAIL_STOP_SLOT_REAP_GRACE_SECONDS) {
+            return false;
+        }
+        $managedPids = $instance->getManagedPids();
+        if ($managedPids === []) {
+            return false;
+        }
+        foreach ($managedPids as $pid) {
+            if (Processer::probeProcessState((int)$pid, true) !== Processer::PROCESS_STATE_EXITED) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function isDeadRoleSlotEligibleForImmediateReconciliation(ServiceInstance $instance): bool
@@ -31611,6 +31677,36 @@ class ServiceOrchestrator
     }
 
     /**
+     * 构造 registered 非 READY target 的 preflight 过渡态失败项，附带 bootstrap 年龄与 READY 上报年龄。
+     *
+     * @return array<string,mixed>
+     */
+    private function buildTlsTransitionPreflightFailure(
+        ServiceInstance $instance,
+        float $observedAtMonotonic,
+    ): array {
+        $readyReportedAt = $instance->getMeta('ready_reported_at');
+        $readyReported = \is_numeric($readyReportedAt);
+        $registerReceivedAt = $instance->getMeta('register_received_at');
+        $registeredSince = \is_numeric($registerReceivedAt)
+            ? (float)$registerReceivedAt
+            : (float)$instance->getStartedMonotonic();
+        if ($registeredSince <= 0.0) {
+            $registeredSince = $observedAtMonotonic;
+        }
+        $readyReportedAtValue = $readyReported ? (float)$readyReportedAt : $observedAtMonotonic;
+
+        return \array_merge([
+            'code' => 'tls_worker_transition_in_progress',
+            'client_id' => $instance->ipcClientId ?? 0,
+            'state' => $instance->state,
+            'ready_reported' => $readyReported,
+            'ready_wait_seconds' => $readyReported ? \max(0.0, $observedAtMonotonic - $readyReportedAtValue) : 0.0,
+            'registered_age_seconds' => \max(0.0, $observedAtMonotonic - $registeredSince),
+        ], $this->buildSslCertReloadTargetIdentity($instance));
+    }
+
+    /**
      * Preflight deferral 阶段的过渡态滞后记账。
      *
      * 生产缺陷（2026-12-15 pb4a2ecba）：preflight deferral 提前 return，永远走不到
@@ -31804,6 +31900,7 @@ class ServiceOrchestrator
         string $expectedManifestDigest,
         int $expectedTlsRouteCount,
         string $operationId,
+        int $consecutiveDeferredRounds = self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED,
     ): ?array {
         $result = [
             'committed' => false,
@@ -31850,7 +31947,7 @@ class ServiceOrchestrator
         }
         WlsLogger::error_(
             '[Orchestrator] SSL_CERT_RELOAD laggard replacement: fail-stopping wedged workers after'
-            . ' ' . self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED . ' consecutive deferred rounds'
+            . ' ' . $consecutiveDeferredRounds . ' consecutive deferred rounds'
             . ' operation=' . $operationId
             . ' targets=' . \json_encode($ids)
         );
@@ -31860,7 +31957,7 @@ class ServiceOrchestrator
                 $targets,
                 'tls_reload_laggard_replaced_after_bounded_retries',
                 true,
-                \min(4.0, \max(1.0, \count($targets) * 0.25)),
+                \min(8.0, \max(3.0, \count($targets) * 0.5)),
             );
         } catch (\Throwable $throwable) {
             $outcomes = [[
@@ -31881,7 +31978,8 @@ class ServiceOrchestrator
             }
         }
 
-        if ($result['contained'] !== []) {
+        // 未当场证明退出但已移交复活队列的目标同样依赖主循环驱动 processResurrectQueue 补位。
+        if ($result['contained'] !== [] || $this->resurrectQueue !== []) {
             try {
                 $this->scheduleResurrectQueueMainLoopTaskIfDue(
                     self::monotonicSeconds(),
@@ -32543,6 +32641,8 @@ class ServiceOrchestrator
             try {
                 $instance->state = ServiceInstance::STATE_STOPPING;
                 $instance->setMeta('tls_reload_fail_stop', true);
+                $instance->setMeta('tls_reload_queue_replacement', $queueReplacement);
+                $instance->setMeta('tls_reload_fail_stop_monotonic', self::monotonicSeconds());
                 $instance->setMeta('tls_reload_fail_stop_reason', $reason);
                 $instance->setMeta(
                     'tls_reload_fail_stop_at',
@@ -32604,7 +32704,8 @@ class ServiceOrchestrator
                 $terminations = Processer::terminateManagedProcessLeases(
                     $requests,
                     true,
-                    \max(0.01, \min(2.0, $timeoutSeconds)),
+                    \max(0.5, \min(6.0, $timeoutSeconds)),
+                    self::TLS_FAIL_STOP_PROCESS_VERIFY_SECONDS,
                 );
             } catch (\Throwable $throwable) {
                 $batchFailure = GatewayBoundedText::singleLine(
@@ -32629,6 +32730,8 @@ class ServiceOrchestrator
                         (string)$request['expected_launch_id'],
                         (string)$request['expected_pname'],
                         true,
+                        [],
+                        self::TLS_FAIL_STOP_PROCESS_VERIFY_SECONDS,
                     );
                     if ($batchFailure !== '') {
                         $termination['batch_fallback_reason'] = $batchFailure;
@@ -32745,6 +32848,20 @@ class ServiceOrchestrator
             'signal_sent' => (bool)($termination['terminated'] ?? false),
         ]);
         if (!$released) {
+            if ($queueReplacement) {
+                // 未当场拿到退出证明不等于可以丢弃补位责任：移交复活队列（自带 lease 身份认证 fence，
+                // 旧进程退出证明未成立前绝不拉起新进程），并如实保留 released=false 供 containment 记账。
+                $instance->setMeta('tls_reload_replacement_pending', true);
+                $this->registry->updateInstance($instance);
+                $outcome['replacement_queued'] = $this->queueFailStopReplacementResurrection(
+                    $instance,
+                    0.5,
+                    $lease,
+                );
+            } else {
+                // 安全 containment（queueReplacement=false）保持 fail-closed：绝不自动拉起替换进程。
+                $outcome['replacement_queued'] = false;
+            }
             return $outcome;
         }
         if ($clientId !== null) {
@@ -32771,21 +32888,40 @@ class ServiceOrchestrator
         $current->setMeta('tls_serving_quarantined', !$queueReplacement);
         $this->registry->updateInstance($current);
         if ($queueReplacement) {
-            $this->scheduleResurrectionWithDelay(
+            $outcome['replacement_queued'] = $this->queueFailStopReplacementResurrection(
                 $current,
                 0.0,
-                true,
-                true,
                 $lease,
-            );
-            $outcome['replacement_queued'] = isset(
-                $this->resurrectQueue[$current->getKey()]
             );
         } else {
             unset($this->resurrectQueue[$current->getKey()]);
             $outcome['replacement_queued'] = false;
         }
         return $outcome;
+    }
+
+    /**
+     * 把 fail-stop 补位责任移交延迟复活队列，并放宽旧进程退出 fence 的重试预算。
+     *
+     * 返回 false 表示被既有安全闸（tlsServingQuarantined / 停机流 / 非期望槽位 / 内存 gate 等）拒绝入队，
+     * 调用方不得据此绕过安全闸自行拉进程；若进程后续自然断连或死透，handleIpcDisconnect / 自检仍可重试。
+     */
+    private function queueFailStopReplacementResurrection(
+        ServiceInstance $instance,
+        float $delay,
+        ?array $processLease = null,
+    ): bool {
+        $key = $instance->getKey();
+        $this->scheduleResurrectionWithDelay($instance, $delay, true, true, $processLease);
+        if (!isset($this->resurrectQueue[$key])) {
+            return false;
+        }
+        $this->resurrectQueue[$key]['max_fence_attempts'] = \max(
+            self::TLS_FAIL_STOP_RESURRECT_MAX_FENCE_ATTEMPTS,
+            (int)($this->resurrectQueue[$key]['max_fence_attempts'] ?? 0),
+        );
+
+        return true;
     }
 
     /**
@@ -32967,11 +33103,13 @@ class ServiceOrchestrator
                 continue;
             }
             if ($instance->state !== ServiceInstance::STATE_READY) {
-                $preflightFailures[] = \array_merge([
-                    'code' => 'tls_worker_transition_in_progress',
-                    'client_id' => $clientId ?? 0,
-                    'state' => $instance->state,
-                ], $identity);
+                $preflightFailures[] = $instance->state === ServiceInstance::STATE_REGISTERED
+                    ? $this->buildTlsTransitionPreflightFailure($instance, self::monotonicSeconds())
+                    : \array_merge([
+                        'code' => 'tls_worker_transition_in_progress',
+                        'client_id' => $clientId ?? 0,
+                        'state' => $instance->state,
+                    ], $identity);
                 continue;
             }
             $readinessCapabilities = $instance->getMeta(
@@ -33102,8 +33240,17 @@ class ServiceOrchestrator
                         $expectedManifestDigest,
                         $expectedTlsRouteCount,
                         $operationId,
+                        self::SSL_CERT_RELOAD_PREFLIGHT_MAX_CONSECUTIVE_DEFERRED,
                     );
-                    if ($replacement !== null && ($replacement['contained'] ?? []) !== []) {
+                    $replacementProgress = $replacement !== null && (
+                        ($replacement['contained'] ?? []) !== []
+                        || \array_filter(
+                            $replacement['failures'] ?? [],
+                            static fn ($failure): bool => \is_array($failure)
+                                && ($failure['replacement_queued'] ?? false) === true,
+                        ) !== []
+                    );
+                    if ($replacementProgress) {
                         $this->sslCertReloadPreflightDeferredCounts = [];
                         foreach (($replacement['failures'] ?? []) as $index => $laggardFailure) {
                             $preflightFailures['laggard_replacement:' . $index] = $laggardFailure;
@@ -34654,6 +34801,24 @@ class ServiceOrchestrator
         // Autonomous Worker exits must not inherit the generic 8s IPC
         // reconnect grace: the child has explicitly declared it is leaving.
         if ($this->tryScheduleAutonomousWorkerResurrection($instance, $provider, $trackingPid)) {
+            return;
+        }
+
+        // fail-stop 不是普通优雅停机：STOPPING 断连时把替换补位责任移交复活队列（去重合并已有队列项），
+        // 不能落入下方 STOPPING「Master 编排停机跳过」分支形成永久孤儿槽。containment 不替换时仍走原跳过。
+        if ($instance->state === ServiceInstance::STATE_STOPPING
+            && $instance->getMeta('tls_reload_fail_stop') === true
+            && $instance->getMeta('tls_reload_queue_replacement') === true
+        ) {
+            $failStopDisconnectQueued = $this->queueFailStopReplacementResurrection($instance, 0.0);
+            if ($failStopDisconnectQueued && $this->context !== null) {
+                $this->scheduleResurrectQueueMainLoopTaskIfDue(self::monotonicSeconds());
+                $this->persistServicesInfo($this->context);
+            }
+            WlsLogger::warning_(
+                "[Orchestrator] fail-stop STOPPING 实例断开（{$instance->role}#{$instance->instanceId}），"
+                . ' replacement resurrection queued=' . ($failStopDisconnectQueued ? '1' : '0')
+            );
             return;
         }
 

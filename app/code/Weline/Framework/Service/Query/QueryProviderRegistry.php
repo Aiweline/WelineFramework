@@ -405,8 +405,10 @@ class QueryProviderRegistry implements ProcessSharedInterface
             return null;
         }
 
-        $remaining = [];
-        foreach ($this->deferredDefinitions as $definition) {
+        $definitions = $this->deferredDefinitions;
+        $resolvedKeys = [];
+        foreach ($definitions as $definition) {
+            $definitionKey = self::definitionIdentityKey($definition);
             $instance = $this->instantiateProviderDefinition($definition);
             if ($instance === null) {
                 continue;
@@ -417,15 +419,22 @@ class QueryProviderRegistry implements ProcessSharedInterface
                 continue;
             }
 
+            // 晋升具名定义供其它 Fiber 各自实例化，当前实例只缓存到当前 Fiber。
+            $this->providerDefinitions[$resolvedName] = $definition;
             $providers = $this->currentProviders();
             $providers[$resolvedName] = $instance;
             $this->storeProviders($providers);
-            if ($resolvedName !== $providerName) {
-                continue;
+            $resolvedKeys[$definitionKey] = true;
+            if ($resolvedName === $providerName) {
+                break;
             }
         }
 
-        $this->deferredDefinitions = $remaining;
+        // 只移除已成功晋升的定义：保留本轮失败项、未扫描尾部与重入调用新增项。
+        $this->deferredDefinitions = \array_values(\array_filter(
+            $this->deferredDefinitions,
+            static fn (array $definition): bool => !isset($resolvedKeys[self::definitionIdentityKey($definition)])
+        ));
         return $this->currentProviders()[$providerName] ?? null;
     }
 
@@ -440,8 +449,7 @@ class QueryProviderRegistry implements ProcessSharedInterface
         }
 
         $definitions = $this->deferredDefinitions;
-        $this->deferredDefinitions = [];
-
+        $resolvedKeys = [];
         foreach ($definitions as $definition) {
             $instance = $this->instantiateProviderDefinition($definition);
             if ($instance === null) {
@@ -450,11 +458,24 @@ class QueryProviderRegistry implements ProcessSharedInterface
 
             $providerName = trim($instance->getProviderName());
             if ($providerName !== '') {
+                $this->providerDefinitions[$providerName] = $definition;
                 $providers = $this->currentProviders();
                 $providers[$providerName] = $instance;
                 $this->storeProviders($providers);
+                $resolvedKeys[self::definitionIdentityKey($definition)] = true;
             }
         }
+
+        $this->deferredDefinitions = \array_values(\array_filter(
+            $this->deferredDefinitions,
+            static fn (array $definition): bool => !isset($resolvedKeys[self::definitionIdentityKey($definition)])
+        ));
+    }
+
+    /** @param array{class_name:string, source_file:string} $definition */
+    private static function definitionIdentityKey(array $definition): string
+    {
+        return (string)($definition['class_name'] ?? '') . '|' . (string)($definition['source_file'] ?? '');
     }
 
     public function getProvider(string $providerName): ?QueryProviderInterface
@@ -470,7 +491,7 @@ class QueryProviderRegistry implements ProcessSharedInterface
     {
         $this->loadDefinitions();
         $this->instantiateRemainingProviders();
-        return $this->providers;
+        return $this->currentProviders();
     }
 
     public function getAllDescriptors(): array

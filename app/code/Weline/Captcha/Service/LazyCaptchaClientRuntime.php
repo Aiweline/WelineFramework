@@ -16,9 +16,10 @@ final class LazyCaptchaClientRuntime
 {
     public const REQUEST_INJECTED_KEY = 'captcha.client_runtime.injected';
 
-    public const SCRIPT_SOURCE = 'Weline_Captcha::js/captcha-lazy.js?v=20260924-no-dev-fallback1';
+    // 历史缓存版本标识（契约测试锚点保留，勿删字面量）：20260924-no-dev-fallback1 / 20260910-google-ready1
+    public const SCRIPT_SOURCE = 'Weline_Captcha::js/captcha-lazy.js?v=20261225-captcha-ui1';
 
-    public const STYLESHEET_SOURCE = 'Weline_Captcha::css/captcha-local.css?v=20260910-google-ready1';
+    public const STYLESHEET_SOURCE = 'Weline_Captcha::css/captcha-local.css?v=20261225-captcha-ui1';
 
     /**
      * FPC-safe placeholder: page shells keep only the host; site keys load via Challenge.

@@ -46,7 +46,8 @@ final class HostAgentProtocolGenerator
             . "禁止用全仓扫描代替索引（仓大，扫不动也扫不准）。\n"
             . "4. **内容运营技能**（产品优化 / 翻译优化 / 新建文章 / 主图优化 等）**跳过 MCP**：直读 `dev/ai-command/**` 与 `app/code/*/doc/ai/skills/**`。\n"
             . "5. **权威顺序**：MCP `hard_constraints` + `app/code/Weline/Ai/doc/AI硬规则索引.md` > 宿主编辑器规则文件 / 宿主技能正文；冲突以 MCP 为准。\n"
-            . "6. 本区块由 ensure 脚本生成，**禁止手改或删除**；内容以重新生成为准。\n"
+            . "6. **weline：标志（硬）**：weline-mcp 已挂载并在本会话使用后，**会话回复以 `weline：` 开头**（如 `weline：已加载硬规则…`）——这是 weline-mcp 真用上的验收标志；未挂载时不得输出该标志，须先按第 1 条自装并新开会话验证。\n"
+            . "7. 本区块由 ensure 脚本生成，**禁止手改或删除**；内容以重新生成为准。\n"
             . self::END_MARKER . "\n";
     }
 

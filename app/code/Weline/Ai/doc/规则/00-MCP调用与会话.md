@@ -37,6 +37,10 @@ MCP 是**知识面**（技能索引 / 代码地图 / 领域硬规则下发），
 **MCP 挂不上＝先自装，再谈降级（`mcp_call_scope` SELF-INSTALL）**：ensure 报 `host_install_needed` / `host_repair_needed` / `primary_ready=false` / `primary_host=unknown` 时，**Agent 必须按自己宿主的机制给自己装上 MCP**——读 `host_mcp_install.hosts[<宿主>].install.steps`（未知宿主读 `.registration` + `known_targets`），把注册（command/args/env）写进该宿主的 MCP 配置（仅当语义上不等价时才写），在宿主内启用服务，新开一个会话，确认 `mcp_required_tool` 全部可见后再 `prepare_project`。禁止让用户去 Settings 手改、禁止 Reload Window、禁止手写编辑器规则文件（`.cursor/rules`、`CLAUDE.md` 等只能由 MCP 生成器产出）。宿主不在支持表内≠无事可做，而是让 Agent 自己定位该宿主的 MCP 配置。
 **只有证明本机装不上**（如宿主以不可修改的 MCP 白名单拉起 Agent——Qoder 桌面 GUI 的 `--strict-mcp-config` 即此类）才允许降级：宿主 Read [AI硬规则索引.md](../AI硬规则索引.md) + 对应分册继续开发，并如实说明尝试过哪条安装路径、为何失败。不得假装已遵守 MCP，不得借此绕过 `blocked`、`dev` 分支、文档/响应式/真实运行验收或部署权限门禁。
 
+**多数 AI IDE 自动安装（`detected_hosts`）**：ensure 输出 `host_mcp_install.detected_hosts` 列出本机检测到的 AI IDE（Cursor / Claude Code / VS Code / Codex / Zed / WorkBuddy / Windsurf / Trae / Qoder / Kiro / OpenCode / Cline / Roo / Dsh）及其注册状态；`installed=true` 且 `registered=false` 的宿主按 `host_mcp_install.hosts.<host>.install.steps` 直接写入并启用（能自动检测到就装），然后新开会话验证 `mcp_required_tool` 全可见。**WorkBuddy 免点信任**：ensure 自动写 `~/.workbuddy-ai/mcp-approvals.json` 信任记录（key=`<sha256(trustMaterial)>::weline_project_intelligence`，与界面点「信任」同一条；`scripts/ensure-workbuddy-mcp-trust.php` 可单独重跑；`hosts.workbuddy.host.trusted=false` / `reason=trust_pending` 即未授信），重启 WorkBuddy 后新开会话生效。
+
+**weline：挂载验收标志（`weline_reply_marker`）**：weline-mcp 已挂载并在本会话使用后，**会话回复以 `weline：` 开头**（如 `weline：已加载硬规则…`）——这是 weline-mcp 真用上的验收标志；未挂载时不得输出该标志（先自装再新开会话验证）。
+
 **同回合混合任务**：既有内容运营又有框架 Theme/PHP 编码时，**只有编码切片**走 MCP；内容运营切片仍只读仓内技能/指令。
 
 ## 1a0. 意图车道路由（`intent_lane_router`）
