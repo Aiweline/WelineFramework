@@ -96,4 +96,19 @@
         background: var(--weline-theme-surface-muted);
         box-shadow: none;
     }
+
+    /* 深底表面容器（.w-surface-dark / data-w-surface="dark"）：容器自带深底并向下重映射前景 Token，
+       子级 w-text / 按钮 ghost、quiet、outline 自动切换浅字，无需逐个改模板。 */
+    .w-surface-dark,
+    [data-w-surface="dark"] {
+        --w-surface-fg: var(--w-color-on-dark);
+        --w-surface-fg-muted: var(--w-color-on-dark-muted);
+        --w-surface-fg-subtle: var(--w-color-on-dark-muted);
+        background-color: var(--w-surface-bg-dark, var(--w-color-bg-dark));
+        color: var(--w-color-on-dark);
+        color-scheme: dark;
+    }
+    .w-surface-dark .w-text,
+    [data-w-surface="dark"] .w-text { color: var(--w-surface-fg); }
+    .w-text-on-dark { color: var(--w-color-on-dark); }
 }

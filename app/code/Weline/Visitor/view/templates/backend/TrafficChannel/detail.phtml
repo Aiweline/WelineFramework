@@ -172,12 +172,12 @@ $listDrillUrl = $channelCode !== ''
             </div>
             <div class="w-cluster" data-wrap="true" style="--w-gap:var(--weline-space-2);">
                 <div class="w-button-group" role="group" data-funnel-mode-switch>
-                    <a class="w-button <?= $funnelIsEcommerce ? 'btn-outline-secondary' : 'btn-primary' ?>" href="<?= $h($funnelMarketingUrl) ?>"><lang>营销简漏斗</lang></a>
-                    <a class="w-button <?= $funnelIsEcommerce ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($funnelEcommerceUrl) ?>"><lang>电商四步</lang></a>
+                    <a class="w-button" data-tone="<?= !$funnelIsEcommerce ? 'primary' : 'neutral' ?>"<?= !$funnelIsEcommerce ? '' : ' data-variant="outline"' ?> href="<?= $h($funnelMarketingUrl) ?>"><lang>营销简漏斗</lang></a>
+                    <a class="w-button" data-tone="<?= $funnelIsEcommerce ? 'primary' : 'neutral' ?>"<?= $funnelIsEcommerce ? '' : ' data-variant="outline"' ?> href="<?= $h($funnelEcommerceUrl) ?>"><lang>电商四步</lang></a>
                 </div>
                 <div class="w-button-group" role="group">
-                    <a class="w-button <?= $timelineDays === 7 ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($funnelDay7Url) ?>"><lang>近 7 天</lang></a>
-                    <a class="w-button <?= $timelineDays === 30 ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($funnelDay30Url) ?>"><lang>近 30 天</lang></a>
+                    <a class="w-button" data-tone="<?= $timelineDays === 7 ? 'primary' : 'neutral' ?>"<?= $timelineDays === 7 ? '' : ' data-variant="outline"' ?> href="<?= $h($funnelDay7Url) ?>"><lang>近 7 天</lang></a>
+                    <a class="w-button" data-tone="<?= $timelineDays === 30 ? 'primary' : 'neutral' ?>"<?= $timelineDays === 30 ? '' : ' data-variant="outline"' ?> href="<?= $h($funnelDay30Url) ?>"><lang>近 30 天</lang></a>
                 </div>
             </div>
         </div>
@@ -250,8 +250,8 @@ $listDrillUrl = $channelCode !== ''
                 </span>
             </div>
             <div class="w-button-group" role="group">
-                <a class="w-button <?= $timelineDays === 7 ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($timeline7Url) ?>#channel-timeline"><lang>近 7 天</lang></a>
-                <a class="w-button <?= $timelineDays === 30 ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($timeline30Url) ?>#channel-timeline"><lang>近 30 天</lang></a>
+                <a class="w-button" data-tone="<?= $timelineDays === 7 ? 'primary' : 'neutral' ?>"<?= $timelineDays === 7 ? '' : ' data-variant="outline"' ?> href="<?= $h($timeline7Url) ?>#channel-timeline"><lang>近 7 天</lang></a>
+                <a class="w-button" data-tone="<?= $timelineDays === 30 ? 'primary' : 'neutral' ?>"<?= $timelineDays === 30 ? '' : ' data-variant="outline"' ?> href="<?= $h($timeline30Url) ?>#channel-timeline"><lang>近 30 天</lang></a>
             </div>
         </div>
         <div class="w-card__body">

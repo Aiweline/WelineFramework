@@ -12,6 +12,6 @@ aliases:
 
 正文已收进主题开发技能，本文件只留指针。
 
-Read `dev/ai-command/ai/主题开发.md` 的「审美取舍」，以及宿主 `weline-theme-development` 的同名节。用已有主题变量做取舍，再写样式。
+Read `dev/ai-command/ai/主题开发.md` 的「审美取舍」「基础视觉与激活/对比度硬规范」，以及 `app/code/Weline/Theme/doc/设计系统/基础视觉规范.md`（MCP `get_skill(weline-theme-development)` 同源）。用已有 `--w-*` / `--weline-theme-*` 变量与 `w-*` 组件/修饰类做取舍，再写样式；按钮三态深浅成对、深底自动浅字。
 
 `frontend-design` 仍保留，供门禁点名，内容同样指向那一节。

@@ -24,9 +24,9 @@ $landingUrls = $landing_urls ?? [];
         <h2 class="w-text" data-weight="strong" data-size="xl" style="--w-mb:0;"><lang>流量渠道</lang></h2>
         <div class="w-cluster" data-align="center" style="--w-gap:var(--weline-space-2);">
             <div class="w-button-group" role="group">
-                <a class="w-button <?= $kindFilter === 'campaign' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($campaignUrl) ?>"><lang>投放渠道</lang></a>
-                <a class="w-button <?= $kindFilter === 'rule' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($ruleUrl) ?>"><lang>匹配规则</lang></a>
-                <a class="w-button <?= $kindFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= $h($allUrl) ?>"><lang>全部</lang></a>
+                <a class="w-button" data-tone="<?= $kindFilter === 'campaign' ? 'primary' : 'neutral' ?>"<?= $kindFilter === 'campaign' ? '' : ' data-variant="outline"' ?> href="<?= $h($campaignUrl) ?>"><lang>投放渠道</lang></a>
+                <a class="w-button" data-tone="<?= $kindFilter === 'rule' ? 'primary' : 'neutral' ?>"<?= $kindFilter === 'rule' ? '' : ' data-variant="outline"' ?> href="<?= $h($ruleUrl) ?>"><lang>匹配规则</lang></a>
+                <a class="w-button" data-tone="<?= $kindFilter === 'all' ? 'primary' : 'neutral' ?>"<?= $kindFilter === 'all' ? '' : ' data-variant="outline"' ?> href="<?= $h($allUrl) ?>"><lang>全部</lang></a>
             </div>
             <a class="w-button" href="<?= $h($addUrl) ?>" data-tone="primary" data-size="sm"><lang>新建渠道</lang></a>
         </div>

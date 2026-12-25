@@ -1,5 +1,8 @@
 /* Weline UI source: css/components/feedback.css */
-/* Weline UI · Feedback（Badge / Alert / Loading / Skeleton，Apple 风格） */
+/* Weline UI · Feedback（Badge / Alert / Loading / Skeleton，Token-only）
+ * 徽标默认浅底 + 强调深字（--w-color-*-emphasis，对比度优先于鲜艳字色）+ 细边；
+ * data-tone 与 .w-badge--* 双通道等价；.w-badge--solid / data-variant="solid" 走实底自动对比前景。
+ */
 /* 级联层序契约（ThemeCssLayerContract::DECLARATION）：本文件可能先于 foundation.css 解析，
  * 漏写会让浏览器把 weline-theme 追加到层序末尾（=最高优先级），骨架反过来被皮肤压过。 */
 @layer weline-theme, reset, tokens, base, layout, components, utilities, page;
@@ -10,14 +13,84 @@
         gap: var(--weline-space-1);
         flex-shrink: 0;
         white-space: nowrap;
-        padding: 0.2rem 0.55rem;
+        box-sizing: border-box;
+        padding: 0.15rem 0.55rem;
+        border: 1px solid transparent;
         border-radius: var(--weline-radius-round);
         font-size: var(--weline-font-size-xs);
-        font-weight: 590;
+        font-weight: 600;
+        line-height: 1.45;
         letter-spacing: 0.005em;
+        background: var(--w-color-surface-muted, var(--weline-theme-surface-muted));
+        color: var(--w-color-text, var(--weline-theme-text));
     }
-    .w-badge[data-tone="primary"] { background: color-mix(in srgb, var(--weline-theme-primary) 12%, var(--weline-theme-surface)); color: var(--weline-theme-primary); }
-    .w-badge[data-tone="muted"] { background: var(--weline-theme-surface-muted); color: var(--weline-theme-text-muted); }
+    .w-badge:is([data-tone="primary"], .w-badge--primary) {
+        background: var(--w-color-primary-surface);
+        border-color: var(--w-color-primary-border);
+        color: var(--w-color-primary-emphasis);
+    }
+    .w-badge:is([data-tone="info"], .w-badge--info) {
+        background: var(--w-color-info-surface);
+        border-color: var(--w-color-info-border);
+        color: var(--w-color-info-emphasis);
+    }
+    .w-badge:is([data-tone="secondary"], .w-badge--secondary) {
+        background: var(--w-color-secondary-surface);
+        border-color: var(--w-color-secondary-border);
+        color: var(--w-color-secondary-emphasis);
+    }
+    .w-badge:is([data-tone="success"], .w-badge--success) {
+        background: var(--w-color-success-surface);
+        border-color: var(--w-color-success-border);
+        color: var(--w-color-success-emphasis);
+    }
+    .w-badge:is([data-tone="warning"], .w-badge--warning) {
+        background: var(--w-color-warning-surface);
+        border-color: var(--w-color-warning-border);
+        color: var(--w-color-warning-emphasis);
+    }
+    .w-badge:is([data-tone="danger"], .w-badge--danger) {
+        background: var(--w-color-danger-surface);
+        border-color: var(--w-color-danger-border);
+        color: var(--w-color-danger-emphasis);
+    }
+    .w-badge:is([data-tone="muted"], [data-tone="neutral"], .w-badge--muted, .w-badge--neutral) {
+        background: var(--w-color-surface-muted, var(--weline-theme-surface-muted));
+        border-color: color-mix(in srgb, var(--w-color-border, var(--weline-theme-border)) 70%, transparent);
+        color: var(--w-color-text-muted, var(--weline-theme-text-muted));
+    }
+
+    /* 实底徽标：按实底自动取黑/白字 */
+    .w-badge:is([data-variant="solid"], .w-badge--solid):not([data-tone="muted"], [data-tone="neutral"], .w-badge--muted, .w-badge--neutral) {
+        border-color: transparent;
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="primary"], .w-badge--primary) {
+        background-color: var(--w-color-primary);
+        color: oklch(from var(--w-color-primary) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="success"], .w-badge--success) {
+        background-color: var(--w-color-success);
+        color: oklch(from var(--w-color-success) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="warning"], .w-badge--warning) {
+        background-color: var(--w-color-warning);
+        color: oklch(from var(--w-color-warning) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="danger"], .w-badge--danger) {
+        background-color: var(--w-color-danger);
+        color: oklch(from var(--w-color-danger) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="info"], .w-badge--info) {
+        background-color: var(--w-color-info);
+        color: oklch(from var(--w-color-info) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    @supports (color: contrast-color(red)) {
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="primary"], .w-badge--primary) { color: contrast-color(var(--w-color-primary)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="success"], .w-badge--success) { color: contrast-color(var(--w-color-success)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="warning"], .w-badge--warning) { color: contrast-color(var(--w-color-warning)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="danger"], .w-badge--danger) { color: contrast-color(var(--w-color-danger)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="info"], .w-badge--info) { color: contrast-color(var(--w-color-info)); }
+    }
 
     .w-alert { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: var(--weline-space-3); box-sizing: border-box; padding: var(--weline-space-4); border-radius: var(--weline-radius-md); }
     .w-alert[data-tone="info"] { background: color-mix(in srgb, var(--weline-theme-info) 8%, var(--weline-theme-surface)); border-color: color-mix(in srgb, var(--weline-theme-info) 28%, transparent); color: var(--weline-theme-text); }
@@ -25,10 +98,7 @@
     .w-alert[data-tone="warning"] { background: color-mix(in srgb, var(--weline-theme-warning) 10%, var(--weline-theme-surface)); border-color: color-mix(in srgb, var(--weline-theme-warning) 32%, transparent); color: var(--weline-theme-text); }
     .w-alert[data-tone="danger"] { background: color-mix(in srgb, var(--weline-theme-danger) 8%, var(--weline-theme-surface)); border-color: color-mix(in srgb, var(--weline-theme-danger) 30%, transparent); color: var(--weline-theme-text); }
 
-    .w-spinner {
-        border-radius: var(--weline-radius-round);
-        color: var(--weline-theme-primary);
-    }
+    .w-spinner { border-radius: var(--weline-radius-round); color: var(--weline-theme-primary); }
     .w-skeleton {
         border-radius: var(--weline-radius-md);
         background: linear-gradient(90deg, var(--weline-theme-surface-muted) 25%, var(--weline-theme-surface-hover) 37%, var(--weline-theme-surface-muted) 63%);

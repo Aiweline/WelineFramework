@@ -747,37 +747,37 @@
 
     
     
-    .w-button[data-tone="neutral"] { background: var(--weline-theme-surface); border-color: var(--weline-theme-border-strong); color: var(--weline-theme-text); }
-    .w-button[data-tone="neutral"]:hover { background: var(--weline-theme-surface-hover); }
-    .w-button[data-tone="secondary"] { background: var(--weline-theme-secondary); border-color: var(--weline-theme-secondary); color: var(--weline-theme-on-secondary); }
-    .w-button[data-tone="secondary"]:hover { background: var(--weline-theme-secondary-hover); border-color: var(--weline-theme-secondary-hover); color: var(--weline-theme-on-secondary); }
+    /* 按钮视觉规则唯一消费方在 components/button.css（--w-btn-* 槽位制）。
+       此处旧选择器只桥接槽位变量并保留测试契约选择器，禁止再单独写半截 background/color 互踩。 */
+    .w-button[data-tone="neutral"] { --w-btn-bg: var(--weline-theme-surface); --w-btn-border: var(--weline-theme-border-strong); --w-btn-hover-bg: var(--weline-theme-surface-hover); }
+    .w-button[data-tone="secondary"] { --w-btn-bg: var(--weline-theme-secondary); --w-btn-border: var(--weline-theme-secondary); --w-btn-hover-bg: var(--weline-theme-secondary-hover); --w-btn-hover-border: var(--weline-theme-secondary-hover); }
     .w-button[data-tone="quiet"] { background: transparent; border-color: transparent; color: var(--w-surface-fg, var(--weline-theme-text)); }
-    .w-button[data-tone="quiet"]:hover { background: var(--weline-theme-surface-hover); color: var(--w-surface-fg, var(--weline-theme-text)); }
-    .w-button[data-tone="danger"] { background: var(--weline-theme-danger); border-color: var(--weline-theme-danger); color: var(--weline-theme-on-danger, var(--weline-theme-surface)); }
-    .w-button[data-tone="success"] { background: var(--weline-theme-success); border-color: var(--weline-theme-success); color: var(--weline-theme-on-success, var(--weline-theme-surface)); }
-    .w-button[data-tone="warning"] { background: var(--weline-theme-warning); border-color: var(--weline-theme-warning); color: var(--weline-theme-on-warning, var(--weline-theme-surface)); }
-    .w-button[data-tone="info"] { background: var(--weline-theme-info); border-color: var(--weline-theme-info); color: var(--weline-theme-on-info, var(--weline-theme-surface)); }
-    .w-button[data-variant="outline"] { background: transparent; color: var(--weline-theme-primary); }
-    .w-button[data-variant="outline"][data-tone="neutral"] { border-color: var(--weline-theme-border-strong); color: var(--weline-theme-text); }
-    .w-button[data-variant="outline"][data-tone="secondary"] { border-color: var(--weline-theme-secondary-border, var(--weline-theme-secondary)); color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
-    .w-button[data-variant="outline"][data-tone="success"] { border-color: var(--weline-theme-success); color: var(--weline-theme-success); }
-    .w-button[data-variant="outline"][data-tone="warning"] { border-color: var(--weline-theme-warning); color: var(--weline-theme-warning); }
-    .w-button[data-variant="outline"][data-tone="danger"] { border-color: var(--weline-theme-danger); color: var(--weline-theme-danger); }
-    .w-button[data-variant="outline"][data-tone="info"] { border-color: var(--weline-theme-info); color: var(--weline-theme-info); }
-    .w-button[data-variant="soft"] { border-color: transparent; background: var(--weline-theme-surface-muted); color: var(--weline-theme-text); }
-    .w-button[data-variant="soft"][data-tone="primary"] { background: color-mix(in srgb, var(--weline-theme-primary) 14%, var(--weline-theme-surface)); color: var(--weline-theme-primary); }
-    .w-button[data-variant="soft"][data-tone="secondary"] { background: var(--weline-theme-secondary-surface); color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
-    .w-button[data-variant="soft"][data-tone="success"] { background: var(--weline-theme-success-surface); color: var(--weline-theme-success); }
-    .w-button[data-variant="soft"][data-tone="warning"] { background: var(--weline-theme-warning-surface); color: var(--weline-theme-warning); }
-    .w-button[data-variant="soft"][data-tone="danger"] { background: var(--weline-theme-danger-surface); color: var(--weline-theme-danger); }
-    .w-button[data-variant="soft"][data-tone="info"] { background: var(--weline-theme-info-surface); color: var(--weline-theme-info); }
+    .w-button[data-tone="quiet"]:hover { background: color-mix(in srgb, currentColor 12%, transparent); color: var(--w-surface-fg, var(--weline-theme-text)); }
+    .w-button[data-tone="danger"] { --w-btn-bg: var(--weline-theme-danger); --w-btn-border: var(--weline-theme-danger); --w-btn-hover-bg: var(--weline-theme-danger-hover); }
+    .w-button[data-tone="success"] { --w-btn-bg: var(--weline-theme-success); --w-btn-border: var(--weline-theme-success); --w-btn-hover-bg: var(--weline-theme-success-hover); }
+    .w-button[data-tone="warning"] { --w-btn-bg: var(--weline-theme-warning); --w-btn-border: var(--weline-theme-warning); --w-btn-hover-bg: var(--weline-theme-warning-hover); }
+    .w-button[data-tone="info"] { --w-btn-bg: var(--weline-theme-info); --w-btn-border: var(--weline-theme-info); --w-btn-hover-bg: var(--weline-theme-info-hover); }
+    .w-button[data-variant="outline"] { --w-btn-bg: transparent; }
+    .w-button[data-variant="outline"][data-tone="neutral"] { --w-btn-border: var(--weline-theme-border-strong); }
+    .w-button[data-variant="outline"][data-tone="secondary"] { --w-btn-border: var(--weline-theme-secondary-border, var(--weline-theme-secondary)); }
+    .w-button[data-variant="outline"][data-tone="success"] { --w-btn-border: var(--weline-theme-success); }
+    .w-button[data-variant="outline"][data-tone="warning"] { --w-btn-border: var(--weline-theme-warning); }
+    .w-button[data-variant="outline"][data-tone="danger"] { --w-btn-border: var(--weline-theme-danger); }
+    .w-button[data-variant="outline"][data-tone="info"] { --w-btn-border: var(--weline-theme-info); }
+    .w-button[data-variant="soft"] { --w-btn-bg: var(--weline-theme-surface-muted); --w-btn-border: transparent; }
+    .w-button[data-variant="soft"][data-tone="primary"] { --w-btn-bg: var(--weline-theme-primary-surface); }
+    .w-button[data-variant="soft"][data-tone="secondary"] { --w-btn-bg: var(--weline-theme-secondary-surface); }
+    .w-button[data-variant="soft"][data-tone="success"] { --w-btn-bg: var(--weline-theme-success-surface); }
+    .w-button[data-variant="soft"][data-tone="warning"] { --w-btn-bg: var(--weline-theme-warning-surface); }
+    .w-button[data-variant="soft"][data-tone="danger"] { --w-btn-bg: var(--weline-theme-danger-surface); }
+    .w-button[data-variant="soft"][data-tone="info"] { --w-btn-bg: var(--weline-theme-info-surface); }
     /* Close glyph is a fallback for empty [data-w-close] buttons only.
        Buttons that already embed <w-icon>/svg/text must not also paint ×. */
     .w-button[data-w-close] { min-inline-size: var(--weline-control-height-sm); padding-inline: var(--weline-space-2); }
     .w-button[data-w-close]:empty::before { content: "\00d7"; font-size: var(--weline-font-size-lg); line-height: 1; }
     .w-button[data-w-close]:has(.w-icon, w-icon, svg, img)::before { content: none; }
-    .w-button[data-size="sm"] { min-height: var(--weline-control-height-sm); padding-inline: var(--weline-space-3); font-size: var(--weline-font-size-sm); }
-    .w-button[data-size="lg"] { min-height: var(--weline-control-height-lg); padding-inline: var(--weline-space-5); }
+    .w-button[data-size="sm"] { --w-btn-height: var(--weline-control-height-sm); min-height: var(--weline-control-height-sm); padding-inline: var(--weline-control-padding-inline); font-size: var(--weline-font-size-xs); }
+    .w-button[data-size="lg"] { --w-btn-height: var(--weline-control-height-lg); min-height: var(--weline-control-height-lg); padding-inline: calc(var(--weline-control-padding-inline) + 0.375rem); }
     .w-button[data-icon-only="true"] {
         min-inline-size: var(--weline-control-height);
         inline-size: var(--weline-control-height);
@@ -1078,12 +1078,12 @@
         display: block;
     }
 
-    .w-text { color: var(--weline-theme-text); }
+    .w-text { color: var(--w-surface-fg, var(--weline-theme-text)); }
     .w-text[data-size="sm"] { font-size: var(--weline-font-size-sm); }
     .w-text[data-size="lg"] { font-size: var(--weline-font-size-lg); }
     .w-text[data-weight="strong"] { font-weight: 700; }
     .w-text[data-weight="medium"] { font-weight: 550; }
-    .w-text[data-tone="muted"] { color: var(--weline-theme-text-muted); }
+    .w-text[data-tone="muted"] { color: var(--w-surface-fg-muted, var(--weline-theme-text-muted)); }
     .w-text[data-tone="primary"] { color: var(--weline-theme-primary); }
     .w-text[data-tone="secondary"] { color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
     .w-text[data-tone="success"] { color: var(--weline-theme-success); }

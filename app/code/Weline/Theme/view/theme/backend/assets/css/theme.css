@@ -562,14 +562,30 @@ body.visual-config-editor-open #layout-wrapper .card:hover{
 }.w-btn-success, .w-admin-btn-success, .btn-success, .admin-btn-success{
     background: var(--backend-component-success);
     color: var(--backend-theme-on-success);
+}.w-btn-success:hover, .w-admin-btn-success:hover, .btn-success:hover, .admin-btn-success:hover{
+    background: var(--backend-theme-success-hover, var(--backend-color-success-hover, var(--backend-component-success)));
+    border-color: transparent;
+    color: var(--backend-theme-on-success);
 }.w-btn-warning, .w-admin-btn-warning, .btn-warning, .admin-btn-warning{
     background: var(--backend-component-warning);
+    color: var(--backend-theme-on-warning);
+}.w-btn-warning:hover, .w-admin-btn-warning:hover, .btn-warning:hover, .admin-btn-warning:hover{
+    background: var(--backend-theme-warning-hover, var(--backend-color-warning-hover, var(--backend-component-warning)));
+    border-color: transparent;
     color: var(--backend-theme-on-warning);
 }.w-btn-danger, .w-admin-btn-danger, .btn-danger, .admin-btn-danger{
     background: var(--backend-component-danger);
     color: var(--backend-theme-on-danger);
+}.w-btn-danger:hover, .w-admin-btn-danger:hover, .btn-danger:hover, .admin-btn-danger:hover{
+    background: var(--backend-theme-danger-hover, var(--backend-color-danger-hover, var(--backend-component-danger)));
+    border-color: transparent;
+    color: var(--backend-theme-on-danger);
 }.w-btn-info, .w-admin-btn-info, .btn-info, .admin-btn-info{
     background: var(--backend-component-info);
+    color: var(--backend-theme-on-info);
+}.w-btn-info:hover, .w-admin-btn-info:hover, .btn-info:hover, .admin-btn-info:hover{
+    background: var(--backend-theme-info-hover, var(--backend-color-info-hover, var(--backend-component-info)));
+    border-color: transparent;
     color: var(--backend-theme-on-info);
 }.w-btn-light, .btn-light{
     color: var(--backend-theme-text);

@@ -110,6 +110,94 @@
         --weline-theme-shadow-md: 0 8px 20px rgba(0, 0, 0, 0.08);
         --weline-theme-shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.14);
     }
+
+    /*
+     * 框架统一 --w-* 基础视觉 Token 桥（规范：doc/设计系统/基础视觉规范.md）。
+     * 只引用 --weline-theme-* 语义层，不在此另起色盘；作用域重复声明保证 backend/暗色局部覆盖就地解析。
+     * 自定义主题只需覆盖 --color-* / --backend-color-*（或显式覆盖 --w-*）即可适配全部基础组件。
+     */
+    :root,
+    body,
+    [data-w-area="backend"],
+    [data-theme="dark"],
+    [data-theme-mode="dark"],
+    [data-layout-mode="dark"] {
+        --w-color-canvas: var(--weline-theme-canvas);
+        --w-color-surface: var(--weline-theme-surface);
+        --w-color-surface-raised: var(--weline-theme-surface-raised, var(--weline-theme-surface));
+        --w-color-surface-muted: var(--weline-theme-surface-muted);
+        --w-color-surface-hover: var(--weline-theme-surface-hover);
+        --w-color-text: var(--weline-theme-text);
+        --w-color-text-muted: var(--weline-theme-text-muted);
+        --w-color-text-subtle: var(--weline-theme-text-subtle, var(--weline-theme-text-muted));
+        --w-color-border: var(--weline-theme-border);
+        --w-color-border-strong: var(--weline-theme-border-strong, var(--weline-theme-border));
+        --w-color-bg-dark: var(--weline-theme-bg-dark, #131921);
+        --w-color-on-dark: var(--weline-theme-text-on-dark, #f8fafc);
+        --w-color-on-dark-muted: var(--weline-theme-text-on-dark-muted, #cbd5e1);
+
+        --w-color-primary: var(--weline-theme-primary);
+        --w-color-primary-hover: var(--weline-theme-primary-hover, var(--w-color-primary));
+        --w-color-primary-surface: var(--weline-theme-primary-surface, color-mix(in srgb, var(--w-color-primary) 12%, var(--w-color-surface)));
+        --w-color-primary-border: var(--weline-theme-primary-border, color-mix(in srgb, var(--w-color-primary) 36%, transparent));
+        --w-color-primary-emphasis: var(--weline-theme-primary-emphasis, var(--w-color-primary));
+        --w-color-on-primary: var(--weline-theme-on-primary, #ffffff);
+
+        --w-color-secondary: var(--weline-theme-secondary);
+        --w-color-secondary-hover: var(--weline-theme-secondary-hover, var(--w-color-secondary));
+        --w-color-secondary-surface: var(--weline-theme-secondary-surface, color-mix(in srgb, var(--w-color-secondary) 12%, var(--w-color-surface)));
+        --w-color-secondary-border: var(--weline-theme-secondary-border, color-mix(in srgb, var(--w-color-secondary) 36%, transparent));
+        --w-color-secondary-emphasis: var(--weline-theme-secondary-emphasis, var(--w-color-secondary));
+        --w-color-on-secondary: var(--weline-theme-on-secondary, #ffffff);
+
+        --w-color-success: var(--weline-theme-success);
+        --w-color-success-hover: var(--weline-theme-success-hover, var(--w-color-success));
+        --w-color-success-surface: var(--weline-theme-success-surface, color-mix(in srgb, var(--w-color-success) 12%, var(--w-color-surface)));
+        --w-color-success-border: var(--weline-theme-success-border, color-mix(in srgb, var(--w-color-success) 36%, transparent));
+        --w-color-success-emphasis: var(--weline-theme-success-emphasis, var(--w-color-success));
+        --w-color-on-success: var(--weline-theme-on-success, #ffffff);
+
+        --w-color-warning: var(--weline-theme-warning);
+        --w-color-warning-hover: var(--weline-theme-warning-hover, var(--w-color-warning));
+        --w-color-warning-surface: var(--weline-theme-warning-surface, color-mix(in srgb, var(--w-color-warning) 12%, var(--w-color-surface)));
+        --w-color-warning-border: var(--weline-theme-warning-border, color-mix(in srgb, var(--w-color-warning) 36%, transparent));
+        --w-color-warning-emphasis: var(--weline-theme-warning-emphasis, var(--w-color-warning));
+        --w-color-on-warning: var(--weline-theme-on-warning, #241700);
+
+        --w-color-danger: var(--weline-theme-danger);
+        --w-color-danger-hover: var(--weline-theme-danger-hover, var(--w-color-danger));
+        --w-color-danger-surface: var(--weline-theme-danger-surface, color-mix(in srgb, var(--w-color-danger) 12%, var(--w-color-surface)));
+        --w-color-danger-border: var(--weline-theme-danger-border, color-mix(in srgb, var(--w-color-danger) 36%, transparent));
+        --w-color-danger-emphasis: var(--weline-theme-danger-emphasis, var(--w-color-danger));
+        --w-color-on-danger: var(--weline-theme-on-danger, #ffffff);
+
+        --w-color-info: var(--weline-theme-info);
+        --w-color-info-hover: var(--weline-theme-info-hover, var(--w-color-info));
+        --w-color-info-surface: var(--weline-theme-info-surface, color-mix(in srgb, var(--w-color-info) 12%, var(--w-color-surface)));
+        --w-color-info-border: var(--weline-theme-info-border, color-mix(in srgb, var(--w-color-info) 36%, transparent));
+        --w-color-info-emphasis: var(--weline-theme-info-emphasis, var(--w-color-info));
+        --w-color-on-info: var(--weline-theme-on-info, #ffffff);
+
+        /* 兼容历史误写的 --weline-theme-*-text-emphasis 引用（徽标/文字浅底深字） */
+        --weline-theme-primary-text-emphasis: var(--w-color-primary-emphasis);
+        --weline-theme-secondary-text-emphasis: var(--w-color-secondary-emphasis);
+        --weline-theme-success-text-emphasis: var(--w-color-success-emphasis);
+        --weline-theme-warning-text-emphasis: var(--w-color-warning-emphasis);
+        --weline-theme-danger-text-emphasis: var(--w-color-danger-emphasis);
+        --weline-theme-info-text-emphasis: var(--w-color-info-emphasis);
+
+        /* 激活色 / 激活边框 / 激活文字对比 */
+        --w-active-bg: var(--weline-theme-active-bg, color-mix(in srgb, var(--w-color-primary) 14%, var(--w-color-surface)));
+        --w-active-fg: var(--weline-theme-active-text, var(--w-color-primary-emphasis));
+        --w-active-border: color-mix(in srgb, var(--w-color-primary) 45%, transparent);
+        --w-active-solid-bg: var(--w-color-primary);
+
+        /* 自动对比阈值（OKLCH 亮度低于阈值自动取白字，高于阈值取深墨字）与控制尺度 */
+        --w-contrast-threshold: 0.62;
+        --w-control-height-sm: var(--weline-control-height-sm, 2rem);
+        --w-control-height: var(--weline-control-height, 2.5rem);
+        --w-control-height-lg: var(--weline-control-height-lg, 3rem);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -97,7 +97,7 @@
                                                         <w:icon name="trash" size="sm"></w:icon>
                                                     </button>
                                                 <?php endif; ?>
-                                                <button type="button" class="w-button btn-<?= $status->isActive() ? 'warning' : 'success' ?> weline-order-toggle-status" data-id="<?= $status->getId() ?>" title="<?= $status->isActive() ? __('禁用') : __('启用') ?>">
+                                                <button type="button" class="w-button weline-order-toggle-status" data-tone="<?= $status->isActive() ? 'warning' : 'success' ?>" data-variant="soft" data-size="sm" data-id="<?= $status->getId() ?>" title="<?= $status->isActive() ? __('禁用') : __('启用') ?>">
                                                     <i class="mdi mdi-<?= $status->isActive() ? 'close' : 'check' ?>"></i>
                                                 </button>
                                             </div>

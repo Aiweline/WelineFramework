@@ -92,19 +92,19 @@ $renderHiddenFields = static function (array $fields): string {
 <div class="w-card" data-w-shadow="sm" data-w-border="none" style="--w-mb:var(--weline-space-6);">
     <div class="w-card__body">
         <div class="w-cluster" data-wrap="true" style="--w-gap:var(--weline-space-2);--w-mb:var(--weline-space-4);">
-            <a href="@backend-url('*/backend/countries')?filter=active" class="w-button <?= $currentFilter === 'active' ? 'btn-primary' : 'btn-outline-primary' ?>">
+            <a href="@backend-url('*/backend/countries')?filter=active" class="w-button" data-tone="<?= $currentFilter === 'active' ? 'primary' : 'neutral' ?>"<?= $currentFilter === 'active' ? '' : ' data-variant="outline"' ?>>
                 <?= __('已激活') ?>
             </a>
-            <a href="@backend-url('*/backend/countries')?filter=inactive" class="w-button <?= $currentFilter === 'inactive' ? 'btn-primary' : 'btn-outline-primary' ?>">
+            <a href="@backend-url('*/backend/countries')?filter=inactive" class="w-button" data-tone="<?= $currentFilter === 'inactive' ? 'primary' : 'neutral' ?>"<?= $currentFilter === 'inactive' ? '' : ' data-variant="outline"' ?>>
                 <?= __('已安装未激活') ?>
             </a>
-            <a href="@backend-url('*/backend/countries')?filter=installed" class="w-button <?= $currentFilter === 'installed' ? 'btn-primary' : 'btn-outline-primary' ?>">
+            <a href="@backend-url('*/backend/countries')?filter=installed" class="w-button" data-tone="<?= $currentFilter === 'installed' ? 'primary' : 'neutral' ?>"<?= $currentFilter === 'installed' ? '' : ' data-variant="outline"' ?>>
                 <?= __('已安装') ?>
             </a>
-            <a href="@backend-url('*/backend/countries')?filter=uninstalled" class="w-button <?= $currentFilter === 'uninstalled' ? 'btn-primary' : 'btn-outline-primary' ?>">
+            <a href="@backend-url('*/backend/countries')?filter=uninstalled" class="w-button" data-tone="<?= $currentFilter === 'uninstalled' ? 'primary' : 'neutral' ?>"<?= $currentFilter === 'uninstalled' ? '' : ' data-variant="outline"' ?>>
                 <?= __('未安装') ?>
             </a>
-            <a href="@backend-url('*/backend/countries')?filter=all" class="w-button <?= $currentFilter === 'all' ? 'btn-primary' : 'btn-outline-primary' ?>">
+            <a href="@backend-url('*/backend/countries')?filter=all" class="w-button" data-tone="<?= $currentFilter === 'all' ? 'primary' : 'neutral' ?>"<?= $currentFilter === 'all' ? '' : ' data-variant="outline"' ?>>
                 <?= __('全部') ?>
             </a>
         </div>

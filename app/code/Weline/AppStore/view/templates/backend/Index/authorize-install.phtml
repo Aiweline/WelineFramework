@@ -70,7 +70,7 @@ $displayName = (string)($module['display_name'] ?? $module['name'] ?? '');
                     <a class="w-button" href="<?= $esc($storeUrl) ?>" data-tone="neutral" data-variant="outline">
                         <w:icon name="circle" size="sm"></w:icon><?= __('返回应用商城') ?>
                     </a>
-                    <a class="w-button <?= $updateAvailable ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= $esc($installedUrl ?: $storeUrl) ?>">
+                    <a class="w-button" data-tone="<?= $updateAvailable ? 'primary' : 'neutral' ?>"<?= $updateAvailable ? '' : ' data-variant="outline"' ?> href="<?= $esc($installedUrl ?: $storeUrl) ?>">
                         <i class="bi <?= $updateAvailable ? 'circle' : 'puzzle' ?> me-1"></i><?= $updateAvailable ? __('去更新') : __('我的模块') ?>
                     </a>
                 </div>

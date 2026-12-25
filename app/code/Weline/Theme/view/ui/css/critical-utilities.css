@@ -141,12 +141,12 @@
 }
 
 @layer utilities {
-    .w-text { color: var(--weline-theme-text); }
+    .w-text { color: var(--w-surface-fg, var(--weline-theme-text)); }
     .w-text[data-size="sm"] { font-size: var(--weline-font-size-sm); }
     .w-text[data-size="lg"] { font-size: var(--weline-font-size-lg); }
     .w-text[data-weight="strong"] { font-weight: 700; }
     .w-text[data-weight="medium"] { font-weight: 550; }
-    .w-text[data-tone="muted"] { color: var(--weline-theme-text-muted); }
+    .w-text[data-tone="muted"] { color: var(--w-surface-fg-muted, var(--weline-theme-text-muted)); }
     .w-text[data-tone="primary"] { color: var(--weline-theme-primary); }
     .w-text[data-tone="success"] { color: var(--weline-theme-success); }
     .w-text[data-tone="warning"] { color: var(--weline-theme-warning); }

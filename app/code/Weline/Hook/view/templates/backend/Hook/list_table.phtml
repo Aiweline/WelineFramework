@@ -169,7 +169,7 @@ $buildQuery = static function (array $overrides = []) use (
                 $endPage = min($totalPages, $currentPage + 2);
                 for ($page = $startPage; $page <= $endPage; $page++):
                 ?>
-                    <a class="w-button <?= $page === $currentPage ? 'btn-primary' : 'btn-outline-primary' ?> pagination-link" href="?<?= $buildQuery(['page' => $page]) ?>" data-page="<?= $page ?>" data-size="sm">
+                    <a class="w-button pagination-link" data-tone="<?= $page === $currentPage ? 'primary' : 'neutral' ?>"<?= $page === $currentPage ? '' : ' data-variant="outline"' ?> href="?<?= $buildQuery(['page' => $page]) ?>" data-page="<?= $page ?>" data-size="sm">
                         <?= $page ?>
                     </a>
                 <?php endfor; ?>

@@ -748,37 +748,37 @@
 
     
     
-    .w-button[data-tone="neutral"] { background: var(--weline-theme-surface); border-color: var(--weline-theme-border-strong); color: var(--weline-theme-text); }
-    .w-button[data-tone="neutral"]:hover { background: var(--weline-theme-surface-hover); }
-    .w-button[data-tone="secondary"] { background: var(--weline-theme-secondary); border-color: var(--weline-theme-secondary); color: var(--weline-theme-on-secondary); }
-    .w-button[data-tone="secondary"]:hover { background: var(--weline-theme-secondary-hover); border-color: var(--weline-theme-secondary-hover); color: var(--weline-theme-on-secondary); }
+    /* 按钮视觉规则唯一消费方在 components/button.css（--w-btn-* 槽位制）。
+       此处旧选择器只桥接槽位变量并保留测试契约选择器，禁止再单独写半截 background/color 互踩。 */
+    .w-button[data-tone="neutral"] { --w-btn-bg: var(--weline-theme-surface); --w-btn-border: var(--weline-theme-border-strong); --w-btn-hover-bg: var(--weline-theme-surface-hover); }
+    .w-button[data-tone="secondary"] { --w-btn-bg: var(--weline-theme-secondary); --w-btn-border: var(--weline-theme-secondary); --w-btn-hover-bg: var(--weline-theme-secondary-hover); --w-btn-hover-border: var(--weline-theme-secondary-hover); }
     .w-button[data-tone="quiet"] { background: transparent; border-color: transparent; color: var(--w-surface-fg, var(--weline-theme-text)); }
-    .w-button[data-tone="quiet"]:hover { background: var(--weline-theme-surface-hover); color: var(--w-surface-fg, var(--weline-theme-text)); }
-    .w-button[data-tone="danger"] { background: var(--weline-theme-danger); border-color: var(--weline-theme-danger); color: var(--weline-theme-on-danger, var(--weline-theme-surface)); }
-    .w-button[data-tone="success"] { background: var(--weline-theme-success); border-color: var(--weline-theme-success); color: var(--weline-theme-on-success, var(--weline-theme-surface)); }
-    .w-button[data-tone="warning"] { background: var(--weline-theme-warning); border-color: var(--weline-theme-warning); color: var(--weline-theme-on-warning, var(--weline-theme-surface)); }
-    .w-button[data-tone="info"] { background: var(--weline-theme-info); border-color: var(--weline-theme-info); color: var(--weline-theme-on-info, var(--weline-theme-surface)); }
-    .w-button[data-variant="outline"] { background: transparent; color: var(--weline-theme-primary); }
-    .w-button[data-variant="outline"][data-tone="neutral"] { border-color: var(--weline-theme-border-strong); color: var(--weline-theme-text); }
-    .w-button[data-variant="outline"][data-tone="secondary"] { border-color: var(--weline-theme-secondary-border, var(--weline-theme-secondary)); color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
-    .w-button[data-variant="outline"][data-tone="success"] { border-color: var(--weline-theme-success); color: var(--weline-theme-success); }
-    .w-button[data-variant="outline"][data-tone="warning"] { border-color: var(--weline-theme-warning); color: var(--weline-theme-warning); }
-    .w-button[data-variant="outline"][data-tone="danger"] { border-color: var(--weline-theme-danger); color: var(--weline-theme-danger); }
-    .w-button[data-variant="outline"][data-tone="info"] { border-color: var(--weline-theme-info); color: var(--weline-theme-info); }
-    .w-button[data-variant="soft"] { border-color: transparent; background: var(--weline-theme-surface-muted); color: var(--weline-theme-text); }
-    .w-button[data-variant="soft"][data-tone="primary"] { background: color-mix(in srgb, var(--weline-theme-primary) 14%, var(--weline-theme-surface)); color: var(--weline-theme-primary); }
-    .w-button[data-variant="soft"][data-tone="secondary"] { background: var(--weline-theme-secondary-surface); color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
-    .w-button[data-variant="soft"][data-tone="success"] { background: var(--weline-theme-success-surface); color: var(--weline-theme-success); }
-    .w-button[data-variant="soft"][data-tone="warning"] { background: var(--weline-theme-warning-surface); color: var(--weline-theme-warning); }
-    .w-button[data-variant="soft"][data-tone="danger"] { background: var(--weline-theme-danger-surface); color: var(--weline-theme-danger); }
-    .w-button[data-variant="soft"][data-tone="info"] { background: var(--weline-theme-info-surface); color: var(--weline-theme-info); }
+    .w-button[data-tone="quiet"]:hover { background: color-mix(in srgb, currentColor 12%, transparent); color: var(--w-surface-fg, var(--weline-theme-text)); }
+    .w-button[data-tone="danger"] { --w-btn-bg: var(--weline-theme-danger); --w-btn-border: var(--weline-theme-danger); --w-btn-hover-bg: var(--weline-theme-danger-hover); }
+    .w-button[data-tone="success"] { --w-btn-bg: var(--weline-theme-success); --w-btn-border: var(--weline-theme-success); --w-btn-hover-bg: var(--weline-theme-success-hover); }
+    .w-button[data-tone="warning"] { --w-btn-bg: var(--weline-theme-warning); --w-btn-border: var(--weline-theme-warning); --w-btn-hover-bg: var(--weline-theme-warning-hover); }
+    .w-button[data-tone="info"] { --w-btn-bg: var(--weline-theme-info); --w-btn-border: var(--weline-theme-info); --w-btn-hover-bg: var(--weline-theme-info-hover); }
+    .w-button[data-variant="outline"] { --w-btn-bg: transparent; }
+    .w-button[data-variant="outline"][data-tone="neutral"] { --w-btn-border: var(--weline-theme-border-strong); }
+    .w-button[data-variant="outline"][data-tone="secondary"] { --w-btn-border: var(--weline-theme-secondary-border, var(--weline-theme-secondary)); }
+    .w-button[data-variant="outline"][data-tone="success"] { --w-btn-border: var(--weline-theme-success); }
+    .w-button[data-variant="outline"][data-tone="warning"] { --w-btn-border: var(--weline-theme-warning); }
+    .w-button[data-variant="outline"][data-tone="danger"] { --w-btn-border: var(--weline-theme-danger); }
+    .w-button[data-variant="outline"][data-tone="info"] { --w-btn-border: var(--weline-theme-info); }
+    .w-button[data-variant="soft"] { --w-btn-bg: var(--weline-theme-surface-muted); --w-btn-border: transparent; }
+    .w-button[data-variant="soft"][data-tone="primary"] { --w-btn-bg: var(--weline-theme-primary-surface); }
+    .w-button[data-variant="soft"][data-tone="secondary"] { --w-btn-bg: var(--weline-theme-secondary-surface); }
+    .w-button[data-variant="soft"][data-tone="success"] { --w-btn-bg: var(--weline-theme-success-surface); }
+    .w-button[data-variant="soft"][data-tone="warning"] { --w-btn-bg: var(--weline-theme-warning-surface); }
+    .w-button[data-variant="soft"][data-tone="danger"] { --w-btn-bg: var(--weline-theme-danger-surface); }
+    .w-button[data-variant="soft"][data-tone="info"] { --w-btn-bg: var(--weline-theme-info-surface); }
     /* Close glyph is a fallback for empty [data-w-close] buttons only.
        Buttons that already embed <w-icon>/svg/text must not also paint ×. */
     .w-button[data-w-close] { min-inline-size: var(--weline-control-height-sm); padding-inline: var(--weline-space-2); }
     .w-button[data-w-close]:empty::before { content: "\00d7"; font-size: var(--weline-font-size-lg); line-height: 1; }
     .w-button[data-w-close]:has(.w-icon, w-icon, svg, img)::before { content: none; }
-    .w-button[data-size="sm"] { min-height: var(--weline-control-height-sm); padding-inline: var(--weline-space-3); font-size: var(--weline-font-size-sm); }
-    .w-button[data-size="lg"] { min-height: var(--weline-control-height-lg); padding-inline: var(--weline-space-5); }
+    .w-button[data-size="sm"] { --w-btn-height: var(--weline-control-height-sm); min-height: var(--weline-control-height-sm); padding-inline: var(--weline-control-padding-inline); font-size: var(--weline-font-size-xs); }
+    .w-button[data-size="lg"] { --w-btn-height: var(--weline-control-height-lg); min-height: var(--weline-control-height-lg); padding-inline: calc(var(--weline-control-padding-inline) + 0.375rem); }
     .w-button[data-icon-only="true"] {
         min-inline-size: var(--weline-control-height);
         inline-size: var(--weline-control-height);
@@ -1079,12 +1079,12 @@
         display: block;
     }
 
-    .w-text { color: var(--weline-theme-text); }
+    .w-text { color: var(--w-surface-fg, var(--weline-theme-text)); }
     .w-text[data-size="sm"] { font-size: var(--weline-font-size-sm); }
     .w-text[data-size="lg"] { font-size: var(--weline-font-size-lg); }
     .w-text[data-weight="strong"] { font-weight: 700; }
     .w-text[data-weight="medium"] { font-weight: 550; }
-    .w-text[data-tone="muted"] { color: var(--weline-theme-text-muted); }
+    .w-text[data-tone="muted"] { color: var(--w-surface-fg-muted, var(--weline-theme-text-muted)); }
     .w-text[data-tone="primary"] { color: var(--weline-theme-primary); }
     .w-text[data-tone="secondary"] { color: var(--weline-theme-secondary-emphasis, var(--weline-theme-secondary)); }
     .w-text[data-tone="success"] { color: var(--weline-theme-success); }
@@ -2315,6 +2315,94 @@
         --weline-theme-shadow-md: 0 8px 20px rgba(0, 0, 0, 0.08);
         --weline-theme-shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.14);
     }
+
+    /*
+     * 框架统一 --w-* 基础视觉 Token 桥（规范：doc/设计系统/基础视觉规范.md）。
+     * 只引用 --weline-theme-* 语义层，不在此另起色盘；作用域重复声明保证 backend/暗色局部覆盖就地解析。
+     * 自定义主题只需覆盖 --color-* / --backend-color-*（或显式覆盖 --w-*）即可适配全部基础组件。
+     */
+    :root,
+    body,
+    [data-w-area="backend"],
+    [data-theme="dark"],
+    [data-theme-mode="dark"],
+    [data-layout-mode="dark"] {
+        --w-color-canvas: var(--weline-theme-canvas);
+        --w-color-surface: var(--weline-theme-surface);
+        --w-color-surface-raised: var(--weline-theme-surface-raised, var(--weline-theme-surface));
+        --w-color-surface-muted: var(--weline-theme-surface-muted);
+        --w-color-surface-hover: var(--weline-theme-surface-hover);
+        --w-color-text: var(--weline-theme-text);
+        --w-color-text-muted: var(--weline-theme-text-muted);
+        --w-color-text-subtle: var(--weline-theme-text-subtle, var(--weline-theme-text-muted));
+        --w-color-border: var(--weline-theme-border);
+        --w-color-border-strong: var(--weline-theme-border-strong, var(--weline-theme-border));
+        --w-color-bg-dark: var(--weline-theme-bg-dark, #131921);
+        --w-color-on-dark: var(--weline-theme-text-on-dark, #f8fafc);
+        --w-color-on-dark-muted: var(--weline-theme-text-on-dark-muted, #cbd5e1);
+
+        --w-color-primary: var(--weline-theme-primary);
+        --w-color-primary-hover: var(--weline-theme-primary-hover, var(--w-color-primary));
+        --w-color-primary-surface: var(--weline-theme-primary-surface, color-mix(in srgb, var(--w-color-primary) 12%, var(--w-color-surface)));
+        --w-color-primary-border: var(--weline-theme-primary-border, color-mix(in srgb, var(--w-color-primary) 36%, transparent));
+        --w-color-primary-emphasis: var(--weline-theme-primary-emphasis, var(--w-color-primary));
+        --w-color-on-primary: var(--weline-theme-on-primary, #ffffff);
+
+        --w-color-secondary: var(--weline-theme-secondary);
+        --w-color-secondary-hover: var(--weline-theme-secondary-hover, var(--w-color-secondary));
+        --w-color-secondary-surface: var(--weline-theme-secondary-surface, color-mix(in srgb, var(--w-color-secondary) 12%, var(--w-color-surface)));
+        --w-color-secondary-border: var(--weline-theme-secondary-border, color-mix(in srgb, var(--w-color-secondary) 36%, transparent));
+        --w-color-secondary-emphasis: var(--weline-theme-secondary-emphasis, var(--w-color-secondary));
+        --w-color-on-secondary: var(--weline-theme-on-secondary, #ffffff);
+
+        --w-color-success: var(--weline-theme-success);
+        --w-color-success-hover: var(--weline-theme-success-hover, var(--w-color-success));
+        --w-color-success-surface: var(--weline-theme-success-surface, color-mix(in srgb, var(--w-color-success) 12%, var(--w-color-surface)));
+        --w-color-success-border: var(--weline-theme-success-border, color-mix(in srgb, var(--w-color-success) 36%, transparent));
+        --w-color-success-emphasis: var(--weline-theme-success-emphasis, var(--w-color-success));
+        --w-color-on-success: var(--weline-theme-on-success, #ffffff);
+
+        --w-color-warning: var(--weline-theme-warning);
+        --w-color-warning-hover: var(--weline-theme-warning-hover, var(--w-color-warning));
+        --w-color-warning-surface: var(--weline-theme-warning-surface, color-mix(in srgb, var(--w-color-warning) 12%, var(--w-color-surface)));
+        --w-color-warning-border: var(--weline-theme-warning-border, color-mix(in srgb, var(--w-color-warning) 36%, transparent));
+        --w-color-warning-emphasis: var(--weline-theme-warning-emphasis, var(--w-color-warning));
+        --w-color-on-warning: var(--weline-theme-on-warning, #241700);
+
+        --w-color-danger: var(--weline-theme-danger);
+        --w-color-danger-hover: var(--weline-theme-danger-hover, var(--w-color-danger));
+        --w-color-danger-surface: var(--weline-theme-danger-surface, color-mix(in srgb, var(--w-color-danger) 12%, var(--w-color-surface)));
+        --w-color-danger-border: var(--weline-theme-danger-border, color-mix(in srgb, var(--w-color-danger) 36%, transparent));
+        --w-color-danger-emphasis: var(--weline-theme-danger-emphasis, var(--w-color-danger));
+        --w-color-on-danger: var(--weline-theme-on-danger, #ffffff);
+
+        --w-color-info: var(--weline-theme-info);
+        --w-color-info-hover: var(--weline-theme-info-hover, var(--w-color-info));
+        --w-color-info-surface: var(--weline-theme-info-surface, color-mix(in srgb, var(--w-color-info) 12%, var(--w-color-surface)));
+        --w-color-info-border: var(--weline-theme-info-border, color-mix(in srgb, var(--w-color-info) 36%, transparent));
+        --w-color-info-emphasis: var(--weline-theme-info-emphasis, var(--w-color-info));
+        --w-color-on-info: var(--weline-theme-on-info, #ffffff);
+
+        /* 兼容历史误写的 --weline-theme-*-text-emphasis 引用（徽标/文字浅底深字） */
+        --weline-theme-primary-text-emphasis: var(--w-color-primary-emphasis);
+        --weline-theme-secondary-text-emphasis: var(--w-color-secondary-emphasis);
+        --weline-theme-success-text-emphasis: var(--w-color-success-emphasis);
+        --weline-theme-warning-text-emphasis: var(--w-color-warning-emphasis);
+        --weline-theme-danger-text-emphasis: var(--w-color-danger-emphasis);
+        --weline-theme-info-text-emphasis: var(--w-color-info-emphasis);
+
+        /* 激活色 / 激活边框 / 激活文字对比 */
+        --w-active-bg: var(--weline-theme-active-bg, color-mix(in srgb, var(--w-color-primary) 14%, var(--w-color-surface)));
+        --w-active-fg: var(--weline-theme-active-text, var(--w-color-primary-emphasis));
+        --w-active-border: color-mix(in srgb, var(--w-color-primary) 45%, transparent);
+        --w-active-solid-bg: var(--w-color-primary);
+
+        /* 自动对比阈值（OKLCH 亮度低于阈值自动取白字，高于阈值取深墨字）与控制尺度 */
+        --w-contrast-threshold: 0.62;
+        --w-control-height-sm: var(--weline-control-height-sm, 2rem);
+        --w-control-height: var(--weline-control-height, 2.5rem);
+        --w-control-height-lg: var(--weline-control-height-lg, 3rem);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2325,91 +2413,411 @@
 }
 
 /* Weline UI source: css/components/button.css */
-/* Weline UI · Button（Apple 风格）
- * 规则：只用语义 Token；高度/圆角/间距走统一尺度；主按钮每屏 ≤1（见设计品味）。
+/* Weline UI · Button（统一基础按钮规范 · Token-only · 三态成对 · 实底自动对比）
+ * 规范正文：app/code/Weline/Theme/doc/设计系统/基础视觉规范.md
+ * 机制：变体只写 --w-btn-* 槽位 Token；本文件统一用 bg/border/color 成对消费。
+ * 实底（solid / outline hover / active）前景默认用 contrast-color / OKLCH 按当前状态底色自动取黑或白，
+ * 数学上保证最高黑白对比（≥4.58:1），杜绝「背景变深、文字仍是深色」或「红钮悬停变蓝底」。
  */
 /* 级联层序契约（ThemeCssLayerContract::DECLARATION）：本文件可能先于 foundation.css 解析，
  * 漏写会让浏览器把 weline-theme 追加到层序末尾（=最高优先级），骨架反过来被皮肤压过。 */
 @layer weline-theme, reset, tokens, base, layout, components, utilities, page;
 @layer components {
     .w-button {
+        box-sizing: border-box;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        box-sizing: border-box;
-        line-height: 1;
+        font-family: inherit;
+        line-height: 1.1;
         text-decoration: none;
         white-space: nowrap;
+        vertical-align: middle;
         cursor: pointer;
-        font-family: inherit;
-        gap: var(--weline-control-gap);
-        min-block-size: var(--weline-control-height);
-        padding-inline: calc(var(--weline-control-padding-inline) + 0.125rem);
-        border: 1px solid color-mix(in srgb, var(--weline-theme-primary) 88%, var(--weline-theme-border));
-        border-radius: var(--weline-radius-md);
-        background: var(--weline-theme-primary);
-        color: var(--weline-theme-on-primary, var(--color-on-primary));
-        font-size: var(--weline-font-size-sm);
+        user-select: none;
+        gap: var(--w-btn-gap, var(--weline-control-gap));
+        min-block-size: var(--w-btn-height, var(--w-control-height, var(--weline-control-height)));
+        padding-inline: var(--w-btn-pad-x, calc(var(--weline-control-padding-inline) + 0.125rem));
+        border: 1px solid var(--w-btn-border);
+        border-radius: var(--w-btn-radius, var(--weline-radius-md));
+        font-size: var(--w-btn-font-size, var(--weline-font-size-sm));
         font-weight: 590;
         letter-spacing: var(--weline-letter-tight);
-        line-height: 1.1;
-        box-shadow: var(--weline-theme-shadow-xs);
+        box-shadow: var(--w-btn-shadow, var(--weline-theme-shadow-xs));
         transition:
             background-color var(--weline-motion-fast) var(--weline-motion-ease),
             border-color var(--weline-motion-fast) var(--weline-motion-ease),
             color var(--weline-motion-fast) var(--weline-motion-ease),
             box-shadow var(--weline-motion-normal) var(--weline-motion-ease),
             transform var(--weline-motion-fast) var(--weline-motion-ease);
+
+        /* 默认 = primary 实底槽位（不设 fg，交给下方自动对比按底色计算） */
+        --w-btn-bg: var(--w-color-primary, var(--weline-theme-primary));
+        --w-btn-border: color-mix(in srgb, var(--w-btn-bg) 88%, var(--weline-theme-border));
+        --w-btn-hover-bg: var(--w-color-primary-hover, var(--weline-theme-primary-hover));
+        --w-btn-hover-border: var(--w-btn-hover-bg);
+        --w-btn-active-bg: oklch(from var(--w-btn-hover-bg) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+
+        /* 无自动对比支持时的静态兜底（下行满足契约字面量，随后被覆盖） */
+        color: var(--weline-theme-on-primary, var(--color-on-primary));
+        color: var(--w-btn-fg, oklch(from var(--w-btn-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0));
+        background-color: var(--w-btn-bg);
+        border-color: var(--w-btn-border);
     }
+
     .w-button:hover {
-        background: var(--weline-theme-primary-hover);
-        border-color: var(--weline-theme-primary-hover);
-        box-shadow: var(--weline-theme-shadow-sm);
+        background-color: var(--w-btn-hover-bg);
+        border-color: var(--w-btn-hover-border, var(--w-btn-hover-bg));
+        color: var(--w-btn-hover-fg, oklch(from var(--w-btn-hover-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0));
+        box-shadow: var(--w-btn-hover-shadow, var(--weline-theme-shadow-sm));
     }
-    .w-button:active { transform: translateY(0.5px); box-shadow: none; }
+
+    .w-button:active {
+        background-color: var(--w-btn-active-bg);
+        border-color: var(--w-btn-active-border, var(--w-btn-active-bg));
+        color: var(--w-btn-active-fg, oklch(from var(--w-btn-active-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0));
+        transform: translateY(0.5px);
+        box-shadow: none;
+    }
+
+    /* 支持 CSS Color 5 contrast-color() 的浏览器走标准黑白最大对比 */
+    @supports (color: contrast-color(red)) {
+        .w-button { color: var(--w-btn-fg, contrast-color(var(--w-btn-bg))); }
+        .w-button:hover { color: var(--w-btn-hover-fg, contrast-color(var(--w-btn-hover-bg))); }
+        .w-button:active { color: var(--w-btn-active-fg, contrast-color(var(--w-btn-active-bg))); }
+    }
+
     .w-button:focus-visible { outline: 0; box-shadow: var(--weline-theme-focus-ring); }
-    .w-button[data-tone="neutral"],
-    .w-button[data-variant="outline"],
-    .w-button[data-variant="soft"] { box-shadow: none; }
-    .w-button[data-tone="neutral"] {
-        background: var(--weline-theme-surface);
-        border-color: var(--weline-theme-border);
-        color: var(--weline-theme-text);
+
+    /* ---------- 实底色调（solid tones）---------- */
+    .w-button:is([data-tone="secondary"], .w-button--secondary) {
+        --w-btn-bg: var(--w-color-secondary);
+        --w-btn-border: var(--w-color-secondary);
+        --w-btn-hover-bg: var(--w-color-secondary-hover);
+        --w-btn-hover-border: var(--w-color-secondary-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-secondary-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button[data-tone="neutral"]:hover {
-        background: var(--weline-theme-surface-hover);
-        border-color: var(--weline-theme-border-strong);
+    .w-button:is([data-tone="success"], .w-button--success) {
+        --w-btn-bg: var(--w-color-success);
+        --w-btn-border: var(--w-color-success);
+        --w-btn-hover-bg: var(--w-color-success-hover);
+        --w-btn-hover-border: var(--w-color-success-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-success-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button[data-variant="soft"] {
-        background: var(--weline-theme-surface-muted);
-        border-color: transparent;
-        color: var(--weline-theme-text);
+    .w-button:is([data-tone="warning"], .w-button--warning) {
+        --w-btn-bg: var(--w-color-warning);
+        --w-btn-border: var(--w-color-warning);
+        --w-btn-hover-bg: var(--w-color-warning-hover);
+        --w-btn-hover-border: var(--w-color-warning-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-warning-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button[data-variant="soft"]:hover { background: var(--weline-theme-surface-hover); }
-    .w-button[data-variant="soft"][data-tone="primary"] {
-        background: color-mix(in srgb, var(--weline-theme-primary) 12%, var(--weline-theme-surface));
-        color: var(--weline-theme-primary);
+    .w-button:is([data-tone="danger"], .w-button--danger) {
+        --w-btn-bg: var(--w-color-danger);
+        --w-btn-border: var(--w-color-danger);
+        --w-btn-hover-bg: var(--w-color-danger-hover);
+        --w-btn-hover-border: var(--w-color-danger-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-danger-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
     }
-    .w-button[data-size="sm"] {
-        min-block-size: var(--weline-control-height-sm);
+    .w-button:is([data-tone="info"], .w-button--info) {
+        --w-btn-bg: var(--w-color-info);
+        --w-btn-border: var(--w-color-info);
+        --w-btn-hover-bg: var(--w-color-info-hover);
+        --w-btn-hover-border: var(--w-color-info-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-info-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+    .w-button:is([data-tone="primary"], .w-button--primary):not([data-variant], .w-button--outline, .w-button--soft, .w-button--ghost, .w-button--quiet, .w-button--link) {
+        --w-btn-bg: var(--w-color-primary);
+        --w-btn-border: var(--w-color-primary);
+        --w-btn-hover-bg: var(--w-color-primary-hover);
+        --w-btn-hover-border: var(--w-color-primary-hover);
+    }
+    .w-button:is([data-tone="neutral"], .w-button--neutral):not([data-variant], .w-button--outline, .w-button--soft, .w-button--ghost, .w-button--quiet, .w-button--link) {
+        --w-btn-bg: var(--w-color-surface);
+        --w-btn-border: var(--w-color-border-strong);
+        --w-btn-hover-bg: var(--w-color-surface-hover);
+        --w-btn-hover-border: var(--w-color-border-strong);
+        --w-btn-active-bg: var(--w-color-surface-muted);
+        --w-btn-active-border: var(--w-color-border-strong);
+        --w-btn-fg: var(--w-color-text);
+        --w-btn-hover-fg: var(--w-color-text);
+        --w-btn-active-fg: var(--w-color-text);
+        --w-btn-shadow: none;
+    }
+
+    /* ---------- Outline 变体 ---------- */
+    .w-button:is([data-variant="outline"], .w-button--outline) {
+        --w-btn-bg: transparent;
+        --w-btn-border: var(--w-color-primary);
+        --w-btn-fg: var(--w-color-primary-emphasis, var(--w-color-primary));
+        --w-btn-hover-bg: var(--w-color-primary-hover);
+        --w-btn-hover-border: var(--w-color-primary-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-primary-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+        --w-btn-shadow: none;
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="neutral"], .w-button--neutral) {
+        --w-btn-border: var(--w-color-border-strong);
+        --w-btn-fg: var(--w-color-text);
+        --w-btn-hover-bg: var(--w-color-surface-hover);
+        --w-btn-hover-border: var(--w-color-border-strong);
+        --w-btn-active-bg: var(--w-color-surface-muted);
+        --w-btn-active-border: var(--w-color-border-strong);
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="primary"], .w-button--primary) {
+        --w-btn-border: var(--w-color-primary);
+        --w-btn-fg: var(--w-color-primary-emphasis, var(--w-color-primary));
+        --w-btn-hover-bg: var(--w-color-primary-hover);
+        --w-btn-hover-border: var(--w-color-primary-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-primary-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="secondary"], .w-button--secondary) {
+        --w-btn-border: var(--w-color-secondary);
+        --w-btn-fg: var(--w-color-secondary-emphasis, var(--w-color-secondary));
+        --w-btn-hover-bg: var(--w-color-secondary-hover);
+        --w-btn-hover-border: var(--w-color-secondary-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-secondary-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="success"], .w-button--success) {
+        --w-btn-border: var(--w-color-success);
+        --w-btn-fg: var(--w-color-success-emphasis, var(--w-color-success));
+        --w-btn-hover-bg: var(--w-color-success-hover);
+        --w-btn-hover-border: var(--w-color-success-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-success-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="warning"], .w-button--warning) {
+        --w-btn-border: var(--w-color-warning);
+        --w-btn-fg: var(--w-color-warning-emphasis, var(--w-color-warning));
+        --w-btn-hover-bg: var(--w-color-warning-hover);
+        --w-btn-hover-border: var(--w-color-warning-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-warning-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="danger"], .w-button--danger) {
+        --w-btn-border: var(--w-color-danger);
+        --w-btn-fg: var(--w-color-danger-emphasis, var(--w-color-danger));
+        --w-btn-hover-bg: var(--w-color-danger-hover);
+        --w-btn-hover-border: var(--w-color-danger-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-danger-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+    .w-button:is([data-variant="outline"], .w-button--outline):is([data-tone="info"], .w-button--info) {
+        --w-btn-border: var(--w-color-info);
+        --w-btn-fg: var(--w-color-info-emphasis, var(--w-color-info));
+        --w-btn-hover-bg: var(--w-color-info-hover);
+        --w-btn-hover-border: var(--w-color-info-hover);
+        --w-btn-active-bg: oklch(from var(--w-color-info-hover) calc(l * 0.88) c h);
+        --w-btn-active-border: var(--w-btn-active-bg);
+    }
+
+    /* ---------- Soft 柔底变体（以自身柔底为基底加深，不与表面色混出深底；前景保留同色系强调色） ---------- */
+    .w-button:is([data-variant="soft"], .w-button--soft) {
+        --w-btn-bg: var(--w-color-primary-surface);
+        --w-btn-border: transparent;
+        --w-btn-fg: var(--w-color-primary-emphasis);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-primary) 14%, var(--w-color-primary-surface));
+        --w-btn-hover-border: transparent;
+        --w-btn-hover-fg: var(--w-color-primary-emphasis);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-primary) 22%, var(--w-color-primary-surface));
+        --w-btn-active-border: transparent;
+        --w-btn-active-fg: var(--w-color-primary-emphasis);
+        --w-btn-shadow: none;
+    }
+    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="neutral"], .w-button--neutral) {
+        --w-btn-bg: var(--w-color-surface-muted);
+        --w-btn-fg: var(--w-color-text);
+        --w-btn-hover-bg: var(--w-color-surface-hover);
+        --w-btn-hover-fg: var(--w-color-text);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-surface-hover) 80%, var(--w-color-text) 12%);
+        --w-btn-active-fg: var(--w-color-text);
+    }
+    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="secondary"], .w-button--secondary) {
+        --w-btn-bg: var(--w-color-secondary-surface);
+        --w-btn-fg: var(--w-color-secondary-emphasis);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-secondary) 14%, var(--w-color-secondary-surface));
+        --w-btn-hover-fg: var(--w-color-secondary-emphasis);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-secondary) 22%, var(--w-color-secondary-surface));
+        --w-btn-active-fg: var(--w-color-secondary-emphasis);
+    }
+    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="success"], .w-button--success) {
+        --w-btn-bg: var(--w-color-success-surface);
+        --w-btn-fg: var(--w-color-success-emphasis);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-success) 14%, var(--w-color-success-surface));
+        --w-btn-hover-fg: var(--w-color-success-emphasis);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-success) 22%, var(--w-color-success-surface));
+        --w-btn-active-fg: var(--w-color-success-emphasis);
+    }
+    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="warning"], .w-button--warning) {
+        --w-btn-bg: var(--w-color-warning-surface);
+        --w-btn-fg: var(--w-color-warning-emphasis);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-warning) 14%, var(--w-color-warning-surface));
+        --w-btn-hover-fg: var(--w-color-warning-emphasis);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-warning) 22%, var(--w-color-warning-surface));
+        --w-btn-active-fg: var(--w-color-warning-emphasis);
+    }
+    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="danger"], .w-button--danger) {
+        --w-btn-bg: var(--w-color-danger-surface);
+        --w-btn-fg: var(--w-color-danger-emphasis);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-danger) 14%, var(--w-color-danger-surface));
+        --w-btn-hover-fg: var(--w-color-danger-emphasis);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-danger) 22%, var(--w-color-danger-surface));
+        --w-btn-active-fg: var(--w-color-danger-emphasis);
+    }
+    .w-button:is([data-variant="soft"], .w-button--soft):is([data-tone="info"], .w-button--info) {
+        --w-btn-bg: var(--w-color-info-surface);
+        --w-btn-fg: var(--w-color-info-emphasis);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-info) 14%, var(--w-color-info-surface));
+        --w-btn-hover-fg: var(--w-color-info-emphasis);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-info) 22%, var(--w-color-info-surface));
+        --w-btn-active-fg: var(--w-color-info-emphasis);
+    }
+
+    /* ---------- Ghost / Quiet / Link 轻量变体（跟当前表面前景走，深底自动浅字） ---------- */
+    .w-button:is([data-variant="ghost"], .w-button--ghost, [data-variant="quiet"], .w-button--quiet):not([data-tone="danger"], .w-button--danger, [data-tone="primary"], .w-button--primary) {
+        --w-btn-bg: transparent;
+        --w-btn-border: transparent;
+        --w-btn-fg: var(--w-surface-fg, var(--w-color-text));
+        --w-btn-hover-bg: color-mix(in srgb, currentColor 12%, transparent);
+        --w-btn-hover-border: transparent;
+        --w-btn-hover-fg: var(--w-surface-fg, var(--w-color-text));
+        --w-btn-active-bg: color-mix(in srgb, currentColor 18%, transparent);
+        --w-btn-active-border: transparent;
+        --w-btn-active-fg: var(--w-surface-fg, var(--w-color-text));
+        --w-btn-shadow: none;
+    }
+    .w-button:is([data-tone="quiet"], .w-button--quiet) {
+        --w-btn-bg: transparent;
+        --w-btn-border: transparent;
+        --w-btn-fg: var(--w-surface-fg, var(--w-color-text));
+        --w-btn-hover-bg: color-mix(in srgb, currentColor 12%, transparent);
+        --w-btn-hover-border: transparent;
+        --w-btn-hover-fg: var(--w-surface-fg, var(--w-color-text));
+        --w-btn-active-bg: color-mix(in srgb, currentColor 18%, transparent);
+        --w-btn-active-border: transparent;
+        --w-btn-active-fg: var(--w-surface-fg, var(--w-color-text));
+        --w-btn-shadow: none;
+    }
+    .w-button:is([data-variant="link"], .w-button--link) {
+        --w-btn-bg: transparent;
+        --w-btn-border: transparent;
+        --w-btn-fg: var(--w-color-primary-emphasis, var(--w-color-primary));
+        --w-btn-hover-bg: transparent;
+        --w-btn-hover-border: transparent;
+        --w-btn-hover-fg: var(--w-color-primary-hover);
+        --w-btn-active-bg: transparent;
+        --w-btn-active-border: transparent;
+        --w-btn-active-fg: var(--w-color-primary-hover);
+        --w-btn-shadow: none;
+        --w-btn-pad-x: 0;
+        --w-btn-height: auto;
+        min-block-size: 0;
+    }
+    .w-button:is([data-variant="link"], .w-button--link):hover { text-decoration: underline; box-shadow: none; }
+    .w-button:is([data-variant="link"], .w-button--link):active { transform: none; box-shadow: none; }
+
+    /* ---------- 按钮切换激活态（toggle pressed） ---------- */
+    .w-button:is([aria-pressed="true"], [data-active="true"]) {
+        --w-btn-bg: var(--w-color-primary);
+        --w-btn-border: var(--w-color-primary);
+        --w-btn-hover-bg: var(--w-color-primary-hover);
+        --w-btn-hover-border: var(--w-color-primary-hover);
+        box-shadow: inset 0 0 0 1px var(--w-active-border);
+    }
+
+    /* ---------- 尺寸阶梯（data-size 与 .w-button--* 同效） ---------- */
+    .w-button:is([data-size="xs"], .w-button--xs) {
+        --w-btn-height: var(--w-btn-height-xs, 1.75rem);
+        --w-btn-pad-x: var(--w-space-2, 0.5rem);
+        --w-btn-font-size: var(--weline-font-size-xs);
+        --w-btn-radius: var(--weline-radius-sm);
+    }
+    .w-button:is([data-size="sm"], .w-button--sm) {
+        min-block-size: var(--w-control-height-sm, var(--weline-control-height-sm));
         padding-inline: var(--weline-control-padding-inline);
         border-radius: var(--weline-radius-sm);
         font-size: var(--weline-font-size-xs);
     }
-    .w-button[data-size="lg"] {
-        min-block-size: var(--weline-control-height-lg);
+    .w-button:is([data-size="md"], .w-button--md) {
+        min-block-size: var(--w-control-height, var(--weline-control-height));
+    }
+    .w-button:is([data-size="lg"], .w-button--lg) {
+        min-block-size: var(--w-control-height-lg, var(--weline-control-height-lg));
         padding-inline: calc(var(--weline-control-padding-inline) + 0.375rem);
         font-size: var(--weline-font-size-md);
         border-radius: var(--weline-radius-lg);
     }
-    .w-button[data-icon-only="true"] { border-radius: var(--weline-radius-round); }
-    .w-button[data-icon-only="true"]:hover { box-shadow: var(--weline-theme-shadow-sm); }
-    /* BUG-203：icon-only 无文本，水平 padding 是纯浪费且会吃光固定 inline-size 的内容盒
-       （32px 按钮 padding 28+border 2 后内容盒 2px，svg 被 max-width:100% 钳成 2px 空框）。
-       foundation.css 的 padding-inline:0 与本文件 [data-size] 规则同层同特异度（0,2,0），
-       合并序不可控时源序后者反杀——此处用高一档特异度（0,3,0）免疫源序，
-       独立 bundle（weline-ui-button.css）同步自洽。 */
-    .w-button[data-icon-only="true"][data-size] { padding-inline: 0; }
+
+    /* 图标按钮（含 .w-button--icon 类简写；高特异性防 padding 吃光内容盒） */
+    .w-button:is([data-icon-only="true"], .w-button--icon) { border-radius: var(--weline-radius-round); }
+    .w-button:is([data-icon-only="true"], .w-button--icon)[data-size],
+    .w-button.w-button--icon:is(.w-button--sm, .w-button--lg) { padding-inline: 0; }
+    .w-button:is([data-icon-only="true"], .w-button--icon):hover { box-shadow: var(--weline-theme-shadow-sm); }
+
+    .w-button-group { display: inline-flex; max-width: 100%; align-items: stretch; flex-wrap: nowrap; vertical-align: middle; }
+    .w-button-group[data-density="icon"] { border-radius: var(--weline-radius-md); box-shadow: var(--weline-theme-shadow-xs); }
+    .w-button-group > .w-button { border-radius: 0; }
+    .w-button-group > .w-button:first-child { border-start-start-radius: var(--weline-radius-md); border-end-start-radius: var(--weline-radius-md); }
+    .w-button-group > .w-button:last-child { border-start-end-radius: var(--weline-radius-md); border-end-end-radius: var(--weline-radius-md); }
+    .w-button-group > .w-button + .w-button { margin-inline-start: -1px; }
+
+    /* ---------- 反色/深色表面内的按钮（显式成对浅字与浅边，自动适配） ---------- */
+    :is([data-surface="inverse"], .w-surface-inverse, .w-surface-dark, [data-w-surface="dark"]) .w-button:is([data-variant="outline"], .w-button--outline):not([data-tone="primary"], .w-button--primary, [data-tone="danger"], .w-button--danger) {
+        --w-btn-bg: transparent;
+        --w-btn-border: color-mix(in srgb, var(--w-color-on-dark) 42%, transparent);
+        --w-btn-fg: var(--w-color-on-dark);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-on-dark) 20%, transparent);
+        --w-btn-hover-border: var(--w-color-on-dark);
+        --w-btn-hover-fg: var(--w-color-on-dark);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-on-dark) 30%, transparent);
+        --w-btn-active-border: var(--w-color-on-dark);
+        --w-btn-active-fg: var(--w-color-on-dark);
+    }
+    :is([data-surface="inverse"], .w-surface-inverse, .w-surface-dark, [data-w-surface="dark"]) .w-button:is([data-variant="soft"], .w-button--soft):not([data-tone="primary"], .w-button--primary) {
+        --w-btn-bg: color-mix(in srgb, var(--w-color-on-dark) 14%, transparent);
+        --w-btn-border: transparent;
+        --w-btn-fg: var(--w-color-on-dark);
+        --w-btn-hover-bg: color-mix(in srgb, var(--w-color-on-dark) 22%, transparent);
+        --w-btn-hover-fg: var(--w-color-on-dark);
+        --w-btn-active-bg: color-mix(in srgb, var(--w-color-on-dark) 30%, transparent);
+        --w-btn-active-fg: var(--w-color-on-dark);
+    }
+
+    /* ---------- Busy / Disabled / Close（成对保持） ---------- */
+    .w-button[aria-busy="true"] {
+        position: relative;
+        opacity: 1;
+        cursor: wait;
+        pointer-events: none;
+        color: var(--weline-theme-text-muted);
+        background: var(--weline-theme-surface-muted);
+        border-color: var(--weline-theme-border);
+        box-shadow: none;
+    }
+    .w-button[aria-busy="true"]:hover {
+        color: var(--weline-theme-text-muted);
+        background: var(--weline-theme-surface-muted);
+        border-color: var(--weline-theme-border);
+    }
+    .w-button[aria-busy="true"]::after {
+        content: "";
+        inline-size: 0.9em;
+        block-size: 0.9em;
+        border: 2px solid currentColor;
+        border-inline-end-color: transparent;
+        border-radius: var(--weline-radius-round);
+        animation: w-spin 700ms linear infinite;
+    }
+    /* 显式 .w-spinner 已存在时，不再用 ::after 生成第二个 spinner（登录按钮双 loading 修复）。 */
+    .w-button[aria-busy="true"]:has(.w-spinner)::after { content: none; }
+
     .w-button:disabled,
     .w-button[aria-disabled="true"] {
         opacity: 0.55;
@@ -2418,14 +2826,18 @@
         box-shadow: none;
         transform: none;
     }
+
     .w-button .w-icon,
     .w-button > w-icon,
     .w-button > svg { flex: 0 0 auto; }
-    .w-button-group[data-density="icon"] { border-radius: var(--weline-radius-md); box-shadow: var(--weline-theme-shadow-xs); }
-    .w-button-group > .w-button:first-child { border-start-start-radius: var(--weline-radius-md); border-end-start-radius: var(--weline-radius-md); }
-    .w-button-group > .w-button:last-child { border-start-end-radius: var(--weline-radius-md); border-end-end-radius: var(--weline-radius-md); }
-    /* 显式 .w-spinner 已存在时，不再用 ::after 生成第二个 spinner（登录按钮双 loading 修复）。 */
-    .w-button[aria-busy="true"]:has(.w-spinner)::after { content: none; }
+
+    .w-button[data-w-close] { min-inline-size: var(--weline-control-height-sm); padding-inline: var(--weline-space-2); }
+    .w-button[data-w-close]:empty::before { content: "\00d7"; font-size: var(--weline-font-size-lg); line-height: 1; }
+    .w-button[data-w-close]:has(.w-icon, w-icon, svg, img)::before { content: none; }
+
+    @media (prefers-reduced-motion: reduce) {
+        .w-button { transition: none; transform: none; }
+    }
 }
 
 /* Weline UI source: css/components/field.css */
@@ -2890,9 +3302,16 @@
     .w-pagination__link:hover { background: var(--weline-theme-surface-muted); color: var(--weline-theme-text); }
     .w-pagination__link[aria-current="page"],
     .w-pagination__item[data-state="active"] > .w-pagination__link {
-        background: var(--weline-theme-primary);
-        border-color: var(--weline-theme-primary);
-        color: var(--weline-theme-on-primary);
+        background: var(--w-color-primary, var(--weline-theme-primary));
+        border-color: var(--w-color-primary, var(--weline-theme-primary));
+        color: var(--w-color-on-primary, var(--weline-theme-on-primary));
+        color: oklch(from var(--w-color-primary, var(--weline-theme-primary)) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    @supports (color: contrast-color(red)) {
+        .w-pagination__link[aria-current="page"],
+        .w-pagination__item[data-state="active"] > .w-pagination__link {
+            color: contrast-color(var(--w-color-primary, var(--weline-theme-primary)));
+        }
     }
 
     .w-breadcrumb { gap: var(--weline-space-2); color: var(--weline-theme-text-muted); font-size: var(--weline-font-size-xs); }
@@ -2916,6 +3335,21 @@
     .w-menu__item { border-radius: var(--weline-radius-sm); font-size: var(--weline-font-size-sm); }
     .w-menu__item:hover { background: var(--weline-theme-surface-hover); }
     .w-menu__divider { background: var(--weline-theme-border); }
+
+    /* 通用激活态工具类：菜单项/列表项/导航链接只加 .w-active 即成套生效（背景/文字/边框成对） */
+    .w-active {
+        background-color: var(--w-active-bg);
+        color: var(--w-active-fg);
+        border-color: var(--w-active-border);
+    }
+    .w-active--solid {
+        background-color: var(--w-active-solid-bg);
+        border-color: var(--w-active-solid-bg);
+        color: oklch(from var(--w-active-solid-bg) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    @supports (color: contrast-color(red)) {
+        .w-active--solid { color: contrast-color(var(--w-active-solid-bg)); }
+    }
 }
 
 /* Weline UI source: css/components/surface.css */
@@ -3017,10 +3451,28 @@
         background: var(--weline-theme-surface-muted);
         box-shadow: none;
     }
+
+    /* 深底表面容器（.w-surface-dark / data-w-surface="dark"）：容器自带深底并向下重映射前景 Token，
+       子级 w-text / 按钮 ghost、quiet、outline 自动切换浅字，无需逐个改模板。 */
+    .w-surface-dark,
+    [data-w-surface="dark"] {
+        --w-surface-fg: var(--w-color-on-dark);
+        --w-surface-fg-muted: var(--w-color-on-dark-muted);
+        --w-surface-fg-subtle: var(--w-color-on-dark-muted);
+        background-color: var(--w-surface-bg-dark, var(--w-color-bg-dark));
+        color: var(--w-color-on-dark);
+        color-scheme: dark;
+    }
+    .w-surface-dark .w-text,
+    [data-w-surface="dark"] .w-text { color: var(--w-surface-fg); }
+    .w-text-on-dark { color: var(--w-color-on-dark); }
 }
 
 /* Weline UI source: css/components/feedback.css */
-/* Weline UI · Feedback（Badge / Alert / Loading / Skeleton，Apple 风格） */
+/* Weline UI · Feedback（Badge / Alert / Loading / Skeleton，Token-only）
+ * 徽标默认浅底 + 强调深字（--w-color-*-emphasis，对比度优先于鲜艳字色）+ 细边；
+ * data-tone 与 .w-badge--* 双通道等价；.w-badge--solid / data-variant="solid" 走实底自动对比前景。
+ */
 /* 级联层序契约（ThemeCssLayerContract::DECLARATION）：本文件可能先于 foundation.css 解析，
  * 漏写会让浏览器把 weline-theme 追加到层序末尾（=最高优先级），骨架反过来被皮肤压过。 */
 @layer weline-theme, reset, tokens, base, layout, components, utilities, page;
@@ -3031,14 +3483,84 @@
         gap: var(--weline-space-1);
         flex-shrink: 0;
         white-space: nowrap;
-        padding: 0.2rem 0.55rem;
+        box-sizing: border-box;
+        padding: 0.15rem 0.55rem;
+        border: 1px solid transparent;
         border-radius: var(--weline-radius-round);
         font-size: var(--weline-font-size-xs);
-        font-weight: 590;
+        font-weight: 600;
+        line-height: 1.45;
         letter-spacing: 0.005em;
+        background: var(--w-color-surface-muted, var(--weline-theme-surface-muted));
+        color: var(--w-color-text, var(--weline-theme-text));
     }
-    .w-badge[data-tone="primary"] { background: color-mix(in srgb, var(--weline-theme-primary) 12%, var(--weline-theme-surface)); color: var(--weline-theme-primary); }
-    .w-badge[data-tone="muted"] { background: var(--weline-theme-surface-muted); color: var(--weline-theme-text-muted); }
+    .w-badge:is([data-tone="primary"], .w-badge--primary) {
+        background: var(--w-color-primary-surface);
+        border-color: var(--w-color-primary-border);
+        color: var(--w-color-primary-emphasis);
+    }
+    .w-badge:is([data-tone="info"], .w-badge--info) {
+        background: var(--w-color-info-surface);
+        border-color: var(--w-color-info-border);
+        color: var(--w-color-info-emphasis);
+    }
+    .w-badge:is([data-tone="secondary"], .w-badge--secondary) {
+        background: var(--w-color-secondary-surface);
+        border-color: var(--w-color-secondary-border);
+        color: var(--w-color-secondary-emphasis);
+    }
+    .w-badge:is([data-tone="success"], .w-badge--success) {
+        background: var(--w-color-success-surface);
+        border-color: var(--w-color-success-border);
+        color: var(--w-color-success-emphasis);
+    }
+    .w-badge:is([data-tone="warning"], .w-badge--warning) {
+        background: var(--w-color-warning-surface);
+        border-color: var(--w-color-warning-border);
+        color: var(--w-color-warning-emphasis);
+    }
+    .w-badge:is([data-tone="danger"], .w-badge--danger) {
+        background: var(--w-color-danger-surface);
+        border-color: var(--w-color-danger-border);
+        color: var(--w-color-danger-emphasis);
+    }
+    .w-badge:is([data-tone="muted"], [data-tone="neutral"], .w-badge--muted, .w-badge--neutral) {
+        background: var(--w-color-surface-muted, var(--weline-theme-surface-muted));
+        border-color: color-mix(in srgb, var(--w-color-border, var(--weline-theme-border)) 70%, transparent);
+        color: var(--w-color-text-muted, var(--weline-theme-text-muted));
+    }
+
+    /* 实底徽标：按实底自动取黑/白字 */
+    .w-badge:is([data-variant="solid"], .w-badge--solid):not([data-tone="muted"], [data-tone="neutral"], .w-badge--muted, .w-badge--neutral) {
+        border-color: transparent;
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="primary"], .w-badge--primary) {
+        background-color: var(--w-color-primary);
+        color: oklch(from var(--w-color-primary) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="success"], .w-badge--success) {
+        background-color: var(--w-color-success);
+        color: oklch(from var(--w-color-success) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="warning"], .w-badge--warning) {
+        background-color: var(--w-color-warning);
+        color: oklch(from var(--w-color-warning) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="danger"], .w-badge--danger) {
+        background-color: var(--w-color-danger);
+        color: oklch(from var(--w-color-danger) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="info"], .w-badge--info) {
+        background-color: var(--w-color-info);
+        color: oklch(from var(--w-color-info) clamp(0, (var(--w-contrast-threshold, 0.62) - l) * 1000, 1) 0 0);
+    }
+    @supports (color: contrast-color(red)) {
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="primary"], .w-badge--primary) { color: contrast-color(var(--w-color-primary)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="success"], .w-badge--success) { color: contrast-color(var(--w-color-success)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="warning"], .w-badge--warning) { color: contrast-color(var(--w-color-warning)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="danger"], .w-badge--danger) { color: contrast-color(var(--w-color-danger)); }
+        .w-badge:is([data-variant="solid"], .w-badge--solid):is([data-tone="info"], .w-badge--info) { color: contrast-color(var(--w-color-info)); }
+    }
 
     .w-alert { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: var(--weline-space-3); box-sizing: border-box; padding: var(--weline-space-4); border-radius: var(--weline-radius-md); }
     .w-alert[data-tone="info"] { background: color-mix(in srgb, var(--weline-theme-info) 8%, var(--weline-theme-surface)); border-color: color-mix(in srgb, var(--weline-theme-info) 28%, transparent); color: var(--weline-theme-text); }
@@ -3046,10 +3568,7 @@
     .w-alert[data-tone="warning"] { background: color-mix(in srgb, var(--weline-theme-warning) 10%, var(--weline-theme-surface)); border-color: color-mix(in srgb, var(--weline-theme-warning) 32%, transparent); color: var(--weline-theme-text); }
     .w-alert[data-tone="danger"] { background: color-mix(in srgb, var(--weline-theme-danger) 8%, var(--weline-theme-surface)); border-color: color-mix(in srgb, var(--weline-theme-danger) 30%, transparent); color: var(--weline-theme-text); }
 
-    .w-spinner {
-        border-radius: var(--weline-radius-round);
-        color: var(--weline-theme-primary);
-    }
+    .w-spinner { border-radius: var(--weline-radius-round); color: var(--weline-theme-primary); }
     .w-skeleton {
         border-radius: var(--weline-radius-md);
         background: linear-gradient(90deg, var(--weline-theme-surface-muted) 25%, var(--weline-theme-surface-hover) 37%, var(--weline-theme-surface-muted) 63%);

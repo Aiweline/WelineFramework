@@ -3,7 +3,8 @@
 > 状态：**现行**（2026-10-21 起）
 > 适用：前台默认主题 + 后台默认主题 + 所有模块页面/组件（`app/code/**/view/**`）
 > 权威优先级：MCP `hard_constraints` > `AI硬规则索引.md` > 本文 > 旧组件文档
-> 视觉判断：`../设计品味.md`；后台页面骨架：`../backend/后端主题开发标准.md`
+> 视觉判断：`../设计品味.md`；后台页面骨架：`../backend/后端主题开发标准.md`  
+> 基础视觉硬规范：[`基础视觉规范.md`](./基础视觉规范.md)（`--w-*` Token 桥、`.w-*` 类修饰、三态成对与实底自动对比、反色面按钮、激活类）
 
 ---
 
@@ -125,6 +126,8 @@ app/code/Weline/Theme/view/ui/css/
 - 主按钮每屏 ≤1；危险操作 `data-tone="danger"`；工具栏用 `neutral`/`outline`/`soft`。
 - 尺寸：默认 40px；表格/工具条 32px（`data-size="sm"`）；登录/空态 48px（`lg`）。
 - 图标按钮必须 `data-icon-only="true"` + `aria-label`。
+- **双通道等价（`基础视觉规范.md`）**：除 `data-variant`/`data-tone`/`data-size` 外，也支持纯类修饰 `.w-button--outline`、`.w-button--soft`、`.w-button--ghost`、`.w-button--link`、`.w-button--{tone}`、`.w-button--{size}`（如 `class="w-button w-button--outline w-button--danger w-button--sm"`）。禁止混写冲突属性与类，禁止内联 `style` 改按钮背景/文字色。
+- **三态成对 + 实底自动对比（硬）**：普通、`:hover`、`:active` 各自成对消费 `--w-btn-{state}-bg/border/fg`；实底前景默认按当前态底色经 `contrast-color()` / OKLCH 自动取黑或白（对比度数学保证 ≥4.58:1）。任何按钮 outline hover 填充实底深色时文字自动变浅；实色 danger/success 悬停保持自身色相不变蓝。写新变体只设 `--w-btn-*` 槽位，不得只改 `background` 不配 `color`。
 
 ### 3.2 Field `.w-field` + `.w-input/.w-select/.w-textarea`
 

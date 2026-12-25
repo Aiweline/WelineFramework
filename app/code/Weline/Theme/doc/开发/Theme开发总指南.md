@@ -34,6 +34,7 @@
    - Slot 属性：`app/code/Weline/Theme/doc/widget-slot-attributes.md`
    - **前台 section `weline-code`（强约束）**：`app/code/Weline/Theme/doc/frontend-section-weline-code.md`
    - **CSS/PHTML 变量强约束（`REQ-THEME-0007`）**：`app/code/Weline/Theme/doc/theme-css-variables-only.md`（审计清单：`theme-hardcoded-visual-audit.md`）
+   - **基础视觉与激活/对比度规范（`w-` 类 + `--w-*` Token）**：`app/code/Weline/Theme/doc/设计系统/基础视觉规范.md`（按钮/徽标/激活类、实底深背景自动浅字、反色面按钮、自定义主题变量继承）
    - **theme.css 架构 vs 风格（硬）**：`app/code/Weline/Theme/doc/theme-css-architecture-vs-style.md`
    - Theme.js：`app/code/Weline/Theme/doc/Theme.js使用指南.md`
    - **主题发布 ↔ 店面世代身份（维护必读）**：`app/code/Weline/Theme/doc/架构/主题开发与店面世代.md`

@@ -908,9 +908,9 @@ if (!\is_string($wlsPanelRuntimeConfigJson)) {
             '<div class="wls-section-title"><w:icon name="home" size="sm"></w:icon> WLS 性能诊断</div>' +
             '<div id="wls-performance-summary" class="wls-summary-bar">等待加载性能快照...</div>' +
             '<div class="wls-doc-links">' +
-            '<button type="button" data-wls-action="load-performance-summary" class="wls-doc-link" style="border: none; cursor: pointer;"><w:icon name="refresh" size="sm"></w:icon> 刷新快照</button>' +
-            '<button type="button" data-wls-action="publish-performance-report" class="wls-doc-link" style="border: none; cursor: pointer; background: #5a6b5a;"><w:icon name="code" size="sm"></w:icon> 发布 AI 报告</button>' +
-            '<button type="button" data-wls-action="mount-performance-diagnostics" class="wls-doc-link" style="border: none; cursor: pointer; background: #6b7b6b;"><w:icon name="chart" size="sm"></w:icon> 刷新明细</button>' +
+            '<button type="button" data-wls-action="load-performance-summary" class="wls-doc-link" style="cursor: pointer;"><w:icon name="refresh" size="sm"></w:icon> 刷新快照</button>' +
+            '<button type="button" data-wls-action="publish-performance-report" class="wls-doc-link" style="cursor: pointer;"><w:icon name="code" size="sm"></w:icon> 发布 AI 报告</button>' +
+            '<button type="button" data-wls-action="mount-performance-diagnostics" class="wls-doc-link" style="cursor: pointer;"><w:icon name="chart" size="sm"></w:icon> 刷新明细</button>' +
             '</div>' +
             '<div id="weline-panel-wls-diagnostics" class="wls-panel"><div class="wls-loading">等待加载 WLS 性能明细...</div></div>' +
             '</div>';
@@ -1077,10 +1077,10 @@ if (!\is_string($wlsPanelRuntimeConfigJson)) {
                 html += '<div class="wls-section wls-section--links wls-tab-pane"' + wlsPaneAttrs('links', activeWlsSectionTab) + '><div class="wls-section-title"><w:icon name="link" size="sm"></w:icon> 快速链接</div><div class="wls-doc-links">';
                 html += '<a href="@url{'dev/tool/docs'}" target="_blank" class="wls-doc-link"><w:icon name="circle" size="sm"></w:icon> WLS 使用指南</a>';
                 html += '<a href="@url{'dev/tool/docs'}" target="_blank" class="wls-doc-link"><w:icon name="folder" size="sm"></w:icon> Server 模块文档</a>';
-                html += '<a href="' + (window.location.origin + '/_wls/health') + '" target="_blank" class="wls-doc-link" style="background: #6b7b6b;"><w:icon name="heart" size="sm"></w:icon> 健康检查</a>';
-                html += '<button type="button" class="wls-doc-link" id="wls-set-health-allow-cookie-btn" data-wls-action="set-health-allow-cookie" style="background: #6b7b6b; border: none; cursor: pointer;"><w:icon name="unlock" size="sm"></w:icon> <?= __("放行健康检查（开发模式）") ?></button>';
-                html += '<a href="@backend-url{'server/backend/server-monitor'}" target="_blank" class="wls-doc-link" style="background: #5a6b5a;"><w:icon name="grid" size="sm"></w:icon> 监控面板</a>';
-                html += '<a href="@backend-url{'server/backend/server-monitor/attack-log'}" target="_blank" class="wls-doc-link" style="background: #8b5a5a;"><w:icon name="shield" size="sm"></w:icon> 攻击日志</a></div></div>';
+                html += '<a href="' + (window.location.origin + '/_wls/health') + '" target="_blank" class="wls-doc-link"><w:icon name="heart" size="sm"></w:icon> 健康检查</a>';
+                html += '<button type="button" class="wls-doc-link" id="wls-set-health-allow-cookie-btn" data-wls-action="set-health-allow-cookie" style="cursor: pointer;"><w:icon name="unlock" size="sm"></w:icon> <?= __("放行健康检查（开发模式）") ?></button>';
+                html += '<a href="@backend-url{'server/backend/server-monitor'}" target="_blank" class="wls-doc-link"><w:icon name="grid" size="sm"></w:icon> 监控面板</a>';
+                html += '<a href="@backend-url{'server/backend/server-monitor/attack-log'}" target="_blank" class="wls-doc-link"><w:icon name="shield" size="sm"></w:icon> 攻击日志</a></div></div>';
             }
             html += renderWlsPerformanceSectionShell(activeWlsSectionTab, isWls);
             html += '</div>';
