@@ -39,6 +39,9 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
     /** Default retention window; measured to keep the 857 keys that recompiled within 6h. */
     private const DEFAULT_KEEP_HOURS = 6;
 
+    /** 单轮位置游标清扫默认时间预算（秒），保证 cron 到点收工不卡盘 */
+    private const DEFAULT_MAX_SECONDS = 45;
+
     /**
      * Shared disk bytecode cache, injected by the WLS runtime. Kept in sync with
      * LongRunningPhpRuntime::RELATIVE_FILE_CACHE_DIR; duplicated here so this
@@ -75,24 +78,30 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
         }
 
         $cutoff = \time() - ($keepHours * 3600);
-        $scan = $this->scanTree($root, $cutoff);
+        if (!$dedupe) {
+            // 默认 GC 走「对应位置 + 游标 + 时间预算」：不整树全扫，只看 mtime 过期，
+            // 顺手清掉过期空目录；超时准点收工并把游标写盘，下一轮接着处理。
+            $sweep = $this->sweepByPositionCursor($root, $cutoff, !$dryRun, $options['max-seconds']);
+        } else {
+            $single = $this->sweepByAge($root, $cutoff, !$dryRun);
+            $sweep = ['scan' => $single['scan'], 'deleted' => $single['deleted'], 'dirs_removed' => 0, 'positions_done' => 0, 'positions_total' => 0];
+        }
+        $scan = $sweep['scan'];
+        $deleted = $sweep['deleted'];
 
         $this->printing->keyValue([
             __('编译根目录') => $root,
             __('保留窗口') => $keepHours . ' 小时',
             __('模式') => $dryRun ? __('演练（不删除）') : __('执行删除'),
+            __('本轮覆盖位置') => ($sweep['positions_done'] ?? 0) . '/' . ($sweep['positions_total'] ?? 0),
+            __('清理空目录') => (string)($sweep['dirs_removed'] ?? 0),
             __('产物总数') => $scan['total_files'],
             __('占用空间') => $this->formatBytes($scan['total_bytes']),
             __('陈旧产物') => $scan['stale_files'],
             __('可释放空间') => $this->formatBytes($scan['stale_bytes']),
         ], ':', 14);
 
-        // Dedup runs after the age sweep so it never spends hashing effort on
-        // artifacts that are about to be deleted anyway.
-        $deleted = ['files' => 0, 'bytes' => 0, 'errors' => 0];
-        if ($scan['stale_files'] > 0 && !$dryRun) {
-            $deleted = $this->deleteStale($root, $cutoff);
-
+        if (!$dryRun && ($deleted['files'] > 0 || $deleted['errors'] > 0)) {
             $this->printing->successIcon(__('已删除 %{1} 个产物，释放 %{2}', [
                 $deleted['files'],
                 $this->formatBytes($deleted['bytes']),
@@ -121,7 +130,9 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
         }
 
         if ($binGc) {
-            $binResult = $this->collectOrphanBytecode($dryRun);
+            // 字节码孤儿回收同样限制时间预算（20s），防止 .bin 树过大拖住整轮 GC
+            $binBudget = \max(5, (int)\floor($options['max-seconds'] * 0.45));
+            $binResult = $this->collectOrphanBytecode($dryRun, (float)$binBudget);
 
             $this->printing->keyValue([
                 __('字节码缓存目录') => $binResult['root'] === '' ? __('（不可用）') : $binResult['root'],
@@ -155,6 +166,7 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
         $dedupe = false;
         $binGc = false;
 
+        $maxSeconds = self::DEFAULT_MAX_SECONDS;
         foreach ($args as $key => $value) {
             if (!\is_string($value)) {
                 continue;
@@ -175,6 +187,13 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
                 $keepHours = (int)$match[1];
                 continue;
             }
+            if (\preg_match('/^--max-seconds=(\d+)$/', $value, $match) === 1) {
+                $maxSeconds = (int)$match[1];
+                continue;
+            }
+            if ($value === '--max-seconds' && isset($args[$key + 1]) && \is_numeric($args[$key + 1])) {
+                $maxSeconds = (int)$args[$key + 1];
+            }
             // Supports: --keep-hours 6
             if ($value === '--keep-hours' && isset($args[$key + 1]) && \is_numeric($args[$key + 1])) {
                 $keepHours = (int)$args[$key + 1];
@@ -184,8 +203,11 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
         if ($keepHours < 1) {
             $keepHours = self::DEFAULT_KEEP_HOURS;
         }
+        if ($maxSeconds < 1) {
+            $maxSeconds = self::DEFAULT_MAX_SECONDS;
+        }
 
-        return ['keep-hours' => $keepHours, 'purge' => $purge, 'dedupe' => $dedupe, 'bin-gc' => $binGc];
+        return ['keep-hours' => $keepHours, 'purge' => $purge, 'dedupe' => $dedupe, 'bin-gc' => $binGc, 'max-seconds' => $maxSeconds];
     }
 
     private function validateRoot(string $root): string
@@ -210,52 +232,232 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
     }
 
     /**
-     * @return array{total_files:int,total_bytes:int,stale_files:int,stale_bytes:int}
+     * 按「<Vendor>/<Module>/<section>/<position>」对应位置游标分批清扫。
+     *
+     * - 不做整棵树一次性全扫：每次最多运行 $maxSeconds 秒；
+     * - 只按 lstat 的 mtime 判过期，绝不打开/读取文件内容；
+     * - 后序遍历顺手 rmdir 掉过期且已清空的目录（消除百万级历史空目录，越跑越快）；
+     * - 游标记录上次处理的位置路径，下轮从未处理过的下一个位置继续。
+     *
+     * @return array{scan:array<string,int>,deleted:array{files:int,bytes:int,errors:int},dirs_removed:int,positions_done:int,positions_total:int}
      */
-    private function scanTree(string $root, int $cutoff): array
+    private function sweepByPositionCursor(string $root, int $cutoff, bool $doDelete, int $maxSeconds): array
+    {
+        $rootReal = \realpath($root);
+        $rootNorm = \rtrim((string)$rootReal, '/\\');
+        $positions = $this->listVariantPositions($rootNorm);
+        \sort($positions, \SORT_STRING);
+        $totalPositions = \count($positions);
+        $deadline = \microtime(true) + $maxSeconds;
+
+        $cursorFile = \dirname($rootNorm) . DIRECTORY_SEPARATOR . 'complicate-gc-position.cursor';
+        $lastPos = '';
+        if (\is_file($cursorFile)) {
+            $lastPos = (string)@\file_get_contents($cursorFile);
+        }
+
+        $startIndex = 0;
+        if ($lastPos !== '' && $totalPositions > 0) {
+            foreach ($positions as $idx => $pos) {
+                if (\strcmp($pos, $lastPos) > 0) {
+                    $startIndex = $idx;
+                    break;
+                }
+            }
+        }
+
+        $scan = ['total_files' => 0, 'total_bytes' => 0, 'stale_files' => 0, 'stale_bytes' => 0];
+        $deleted = ['files' => 0, 'bytes' => 0, 'errors' => 0];
+        $dirsRemoved = 0;
+        $done = 0;
+
+        if ($totalPositions === 0) {
+            $sub = $this->sweepOnePosition($rootNorm, $cutoff, $doDelete, $deadline, $scan, $deleted, $dirsRemoved);
+        } else {
+            $count = $totalPositions;
+            for ($step = 0; $step < $count; $step++) {
+                if ($step > 0 && \microtime(true) >= $deadline) {
+                    break;
+                }
+                $pos = $positions[($startIndex + $step) % $count];
+                $innerDeadline = \min($deadline, \microtime(true) + 5.0);
+                $this->sweepOnePosition($pos, $cutoff, $doDelete, $innerDeadline, $scan, $deleted, $dirsRemoved);
+                $done++;
+                if (\microtime(true) >= $deadline) {
+                    $lastPos = $pos;
+                    break;
+                }
+                $lastPos = $pos;
+            }
+        }
+
+        if ($doDelete && $lastPos !== '') {
+            @\file_put_contents($cursorFile, $lastPos, \LOCK_EX);
+        }
+
+        return [
+            'scan' => $scan,
+            'deleted' => $deleted,
+            'dirs_removed' => $dirsRemoved,
+            'positions_done' => $done,
+            'positions_total' => $totalPositions,
+        ];
+    }
+
+    /**
+     * 只浅层枚举到变体位置一层（vendor / module / section / position），不深入每个位置内部。
+     *
+     * @return list<string>
+     */
+    private function listVariantPositions(string $root): array
+    {
+        $positions = [];
+        $listDirs = static function (string $dir): array {
+            $entries = @\scandir($dir, \SCANDIR_SORT_NONE);
+            if (!\is_array($entries)) {
+                return [];
+            }
+            $dirs = [];
+            foreach ($entries as $e) {
+                if ($e === '.' || $e === '..') {
+                    continue;
+                }
+                $p = $dir . '/' . $e;
+                if (\is_dir($p) && !\is_link($p)) {
+                    $dirs[] = $p;
+                }
+            }
+            return $dirs;
+        };
+
+        foreach ($listDirs($root) as $vendorDir) {
+            foreach ($listDirs($vendorDir) as $moduleDir) {
+                $sections = $listDirs($moduleDir);
+                foreach ($sections as $sectionDir) {
+                    $variants = $listDirs($sectionDir);
+                    if ($variants === []) {
+                        // section 本身即一个位置
+                        $positions[] = $sectionDir;
+                    } else {
+                        foreach ($variants as $v) {
+                            $positions[] = $v;
+                        }
+                    }
+                }
+            }
+        }
+        return $positions;
+    }
+
+    /**
+     * 单个位置内的后序 mtime 过期清扫（lstat 一次拿 type/size/mtime，不读文件内容），严格受 $deadline 约束。
+     */
+    private function sweepOnePosition(string $dir, int $cutoff, bool $doDelete, float $deadline, array &$scan, array &$deleted, int &$dirsRemoved): void
+    {
+        $rootSt = @\lstat($dir);
+        $stack = [[$dir, false, \is_array($rootSt) ? (int)$rootSt['mtime'] : \time()]];
+        $steps = 0;
+        while ($stack !== []) {
+            if ((++$steps & 31) === 0 && \microtime(true) >= $deadline) {
+                return;
+            }
+            [$path, $post, $origMtime] = \array_pop($stack);
+            if ($post) {
+                // 后序收尾：按「进入目录前的原始 mtime」判过期（删文件会刷新父目录 mtime，不能删后再读），
+                // 非空目录 rmdir 由系统调用原子拒绝，不会误删存活文件。
+                if ($path !== $dir && $doDelete && $origMtime < $cutoff && @\rmdir($path)) {
+                    $dirsRemoved++;
+                }
+                continue;
+            }
+
+            $dirStat = @\lstat($path);
+            $dirMtime = \is_array($dirStat) ? (int)$dirStat['mtime'] : \time();
+            $entries = @\scandir($path, \SCANDIR_SORT_NONE);
+            if (!\is_array($entries)) {
+                continue;
+            }
+            foreach ($entries as $name) {
+                if ($name === '.' || $name === '..') {
+                    continue;
+                }
+                $full = $path . '/' . $name;
+                $st = @\lstat($full);
+                if (!\is_array($st)) {
+                    continue;
+                }
+                $mode = (int)$st['mode'] & 0170000;
+                if ($mode === 0040000) {
+                    $stack[] = [$full, true, (int)$st['mtime']];
+                    $stack[] = [$full, false, (int)$st['mtime']];
+                } elseif ($mode === 0100000) {
+                    $size = (int)$st['size'];
+                    $scan['total_files']++;
+                    $scan['total_bytes'] += $size;
+                    if ((int)$st['mtime'] < $cutoff) {
+                        $scan['stale_files']++;
+                        $scan['stale_bytes'] += $size;
+                        if ($doDelete) {
+                            if (@\unlink($full)) {
+                                $deleted['files']++;
+                                $deleted['bytes'] += $size;
+                            } else {
+                                $deleted['errors']++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 单遍按 mtime 扫描并（可选）删除过期产物；不打开/读取任何产物文件内容。
+     *
+     * @return array{scan:array{total_files:int,total_bytes:int,stale_files:int,stale_bytes:int},deleted:array{files:int,bytes:int,errors:int}}
+     */
+    private function sweepByAge(string $root, int $cutoff, bool $doDelete): array
     {
         $scan = ['total_files' => 0, 'total_bytes' => 0, 'stale_files' => 0, 'stale_bytes' => 0];
+        $deleted = ['files' => 0, 'bytes' => 0, 'errors' => 0];
+        $directories = [];
+
         foreach ($this->iterateEntries($root) as $entry) {
             $size = $entry['size'];
             $scan['total_files']++;
             $scan['total_bytes'] += $size;
-            if ($entry['mtime'] < $cutoff) {
-                $scan['stale_files']++;
-                $scan['stale_bytes'] += $size;
-            }
-        }
-
-        return $scan;
-    }
-
-    /**
-     * @return array{files:int,bytes:int,errors:int}
-     */
-    private function deleteStale(string $root, int $cutoff): array
-    {
-        $result = ['files' => 0, 'bytes' => 0, 'errors' => 0];
-        $directories = [];
-
-        foreach ($this->iterateEntries($root) as $entry) {
             if ($entry['mtime'] >= $cutoff) {
                 continue;
             }
-            $path = $entry['path'];
-            if (!\is_file($path) || \is_link($path)) {
+            $scan['stale_files']++;
+            $scan['stale_bytes'] += $size;
+            if (!$doDelete) {
                 continue;
             }
-            $size = $entry['size'];
+            $path = $entry['path'];
             if (@\unlink($path)) {
-                $result['files']++;
-                $result['bytes'] += $size;
+                $deleted['files']++;
+                $deleted['bytes'] += $size;
                 $directories[\dirname($path)] = true;
             } else {
-                $result['errors']++;
+                $deleted['errors']++;
             }
         }
 
-        // Remove directories that became empty, deepest first, without ever
-        // touching the compile root itself.
+        if ($doDelete && $directories !== []) {
+            $this->pruneEmptyDirs($directories, $root);
+        }
+
+        return ['scan' => $scan, 'deleted' => $deleted];
+    }
+
+    /**
+     * Remove directories that became empty, deepest first, without ever touching the compile root.
+     *
+     * @param array<string,bool> $directories
+     */
+    private function pruneEmptyDirs(array $directories, string $root): void
+    {
         $rootNorm = \rtrim(\str_replace('\\', '/', $root), '/');
         \krsort($directories);
         $remaining = \array_keys($directories);
@@ -269,12 +471,11 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
                 if (!\is_dir($directory) || \is_link($directory)) {
                     continue;
                 }
-                $entries = @\scandir($directory);
+                $entries = @\scandir($directory, \SCANDIR_SORT_NONE);
                 if (!\is_array($entries) || \count(\array_diff($entries, ['.', '..'])) > 0) {
                     continue;
                 }
                 if (!@\rmdir($directory)) {
-                    $result['errors']++;
                     continue;
                 }
                 $parent = \dirname($directory);
@@ -284,8 +485,6 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
             }
             $remaining = \array_keys($next);
         }
-
-        return $result;
     }
 
     /**
@@ -300,29 +499,40 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
         if (!\is_string($rootReal) || $rootReal === '') {
             return;
         }
-        $rootLen = \strlen(\rtrim($rootReal, '/\\')) + 1;
+        $rootNorm = \rtrim($rootReal, '/\\');
+        $rootPrefix = \str_replace('\\', '/', $rootNorm) . '/';
 
+        // 不设置 FOLLOW_SYMLINKS：迭代器不会下钻目录符号链接；叠加 isLink 判断跳过文件符号链接，
+        // 因此无需对每个文件调用 realpath()（百万级文件下 realpath 逐组件 lstat 是主要 I/O 瓶颈）。
         $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+            new \RecursiveDirectoryIterator($rootNorm, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::CATCH_GET_CHILD
         );
 
-        foreach ($iterator as $file) {
-            if (!$file->isFile() || $file->isLink()) {
-                continue;
+        try {
+            foreach ($iterator as $file) {
+                try {
+                    if (!$file instanceof \SplFileInfo || $file->isLink() || !$file->isFile()) {
+                        continue;
+                    }
+                    $path = $file->getPathname();
+                    if (!\str_starts_with(\str_replace('\\', '/', $path), $rootPrefix)) {
+                        continue;
+                    }
+                    yield [
+                        'path' => $path,
+                        'size' => (int)$file->getSize(),
+                        'mtime' => (int)$file->getMTime(),
+                    ];
+                } catch (\RuntimeException) {
+                    // 单条目在扫描中被删除或无权限读取时跳过，继续回收其余产物
+                    continue;
+                }
             }
-            $path = $file->getPathname();
-            $real = \realpath($path);
-            // Reject a symlinked ancestor masquerading as a compile artifact.
-            if (!\is_string($real) || \strlen($real) <= $rootLen
-                || !\str_starts_with(\str_replace('\\', '/', $real), \rtrim(\str_replace('\\', '/', $rootReal), '/') . '/')) {
-                continue;
-            }
-            $mtime = @\filemtime($real);
-            yield [
-                'path' => $real,
-                'size' => (int)$file->getSize(),
-                'mtime' => $mtime === false ? 0 : (int)$mtime,
-            ];
+        } catch (\UnexpectedValueException) {
+            // 根目录或深层目录在扫描期间变为不可读时不抛出，保证其余 GC 阶段（去重/字节码）照常执行
+            return;
         }
     }
 
@@ -470,7 +680,7 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
      *
      * @return array{root:string,total_files:int,orphan_files:int,orphan_bytes:int,deleted_files:int,errors:int}
      */
-    private function collectOrphanBytecode(bool $dryRun): array
+    private function collectOrphanBytecode(bool $dryRun, float $maxSeconds = 20.0): array
     {
         $result = [
             'root' => '',
@@ -495,7 +705,11 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
             return $result;
         }
 
+        $deadline = \microtime(true) + $maxSeconds;
         foreach ($this->iterateBytecodeEntries($real) as $entry) {
+            if (\microtime(true) >= $deadline) {
+                break;
+            }
             $result['total_files']++;
             if ($entry['source_exists']) {
                 continue;
@@ -527,32 +741,42 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
     {
         $root = \rtrim($root, '/\\') . \DIRECTORY_SEPARATOR;
         $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::CATCH_GET_CHILD
         );
 
-        foreach ($iterator as $file) {
-            if (!$file instanceof \SplFileInfo || !$file->isFile() || $file->isLink()) {
-                continue;
-            }
-            if (\strtolower($file->getExtension()) !== 'bin') {
-                continue;
-            }
+        try {
+            foreach ($iterator as $file) {
+                try {
+                    if (!$file instanceof \SplFileInfo || !$file->isFile() || $file->isLink()) {
+                        continue;
+                    }
+                    if (\strtolower($file->getExtension()) !== 'bin') {
+                        continue;
+                    }
 
-            $path = $file->getPathname();
-            $relative = \substr($path, \strlen($root));
+                    $path = $file->getPathname();
+                    $relative = \substr($path, \strlen($root));
 
-            // Strip the leading {system_id}/ segment, then the trailing ".bin".
-            $slash = \strpos($relative, \DIRECTORY_SEPARATOR);
-            if ($slash === false) {
-                continue;
+                    // Strip the leading {system_id}/ segment, then the trailing ".bin".
+                    $slash = \strpos($relative, \DIRECTORY_SEPARATOR);
+                    if ($slash === false) {
+                        continue;
+                    }
+                    $source = '/' . \str_replace(\DIRECTORY_SEPARATOR, '/', \substr($relative, $slash + 1, -4));
+
+                    yield [
+                        'path' => $path,
+                        'size' => (int)$file->getSize(),
+                        'source_exists' => \is_file($source),
+                    ];
+                } catch (\RuntimeException) {
+                    continue;
+                }
             }
-            $source = '/' . \str_replace(\DIRECTORY_SEPARATOR, '/', \substr($relative, $slash + 1, -4));
-
-            yield [
-                'path' => $path,
-                'size' => (int)$file->getSize(),
-                'source_exists' => \is_file($source),
-            ];
+        } catch (\UnexpectedValueException) {
+            return;
         }
     }
 
@@ -581,7 +805,7 @@ class ComplicateGc implements \Weline\Framework\Console\CommandInterface
             $this->tip(),
             [
                 '--keep-hours=N' => __('保留最近 N 小时内的产物，默认 6'),
-                '--dedupe' => __('内容级去重：相同字节的产物合并为硬链接'),
+                '--dedupe' => __('手动内容级去重（需逐文件读取做 sha256，大目录很慢；自动 cron 不启用）'),
                 '--bin-gc' => __('清理源文件已不存在的 opcache 盘缓存（.bin）'),
                 '--purge' => __('执行删除；不加时只打印将要释放的空间'),
             ],

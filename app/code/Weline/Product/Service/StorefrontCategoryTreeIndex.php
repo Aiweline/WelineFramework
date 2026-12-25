@@ -26,6 +26,7 @@ final class StorefrontCategoryTreeIndex
         private readonly StorefrontScopeHotCache $hotCache,
         private readonly ProductCategoryAttributeService $categoryAttributes,
         private readonly Url $url,
+        private readonly ?ProductShardProvisioner $provisioner = null,
     ) {
     }
 
@@ -49,6 +50,10 @@ final class StorefrontCategoryTreeIndex
     public function forWebsite(int $websiteId, string $locale = ''): array
     {
         $websiteId = max(0, $websiteId);
+        // Storefront read tolerance: 分片未就绪返回空树索引，杜绝缓存冷构建时抛 RuntimeException 500。
+        if (isset($this->provisioner) && !$this->provisioner->isReady($websiteId)) {
+            return ['by_id' => [], 'by_parent' => [], 'by_path' => []];
+        }
         $logicalKey = self::logicalCacheKey($websiteId);
         $locale = $locale !== '' ? $locale : (string)WelineEnv::getLangLocal();
 

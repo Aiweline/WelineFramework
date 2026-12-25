@@ -15,6 +15,7 @@ final class StorefrontCategoryViewService
         private readonly CategoryLinkRepository $categoryLinks,
         private readonly StorefrontCategoryTreeIndex $tree,
         private readonly Url $url,
+        private readonly ?ProductShardProvisioner $provisioner = null,
     ) {
     }
 
@@ -43,6 +44,19 @@ final class StorefrontCategoryViewService
     public function resolveRootLanding(): array
     {
         $websiteId = (int)$this->currentScope()->websiteId;
+        // Storefront read tolerance: 商品分片未就绪时渲染空分类落地页，绝不抛 500（与 StorefrontCatalogViewService 一致）。
+        if (isset($this->provisioner) && !$this->provisioner->isReady($websiteId)) {
+            return [
+                'children' => [],
+                'tree' => [],
+                'breadcrumbs' => [
+                    [
+                        'label' => (string)__('分类'),
+                        'url' => '',
+                    ],
+                ],
+            ];
+        }
         $children = [];
         foreach ($this->tree->childrenOf($websiteId, 0) as $row) {
             if (!is_array($row) || StorefrontCategoryPublicFilter::shouldHideFromCustomers($row)) {
@@ -82,6 +96,9 @@ final class StorefrontCategoryViewService
         }
 
         $websiteId = (int)$this->currentScope()->websiteId;
+        if (isset($this->provisioner) && !$this->provisioner->isReady($websiteId)) {
+            return null;
+        }
         $category = $this->tree->findByPath($websiteId, $slugPath);
         if ($category === null) {
             return null;
@@ -131,6 +148,9 @@ final class StorefrontCategoryViewService
         }
 
         $websiteId = (int)$this->currentScope()->websiteId;
+        if (isset($this->provisioner) && !$this->provisioner->isReady($websiteId)) {
+            return null;
+        }
         $segments = explode('/', $slugPath);
         $breadcrumbs = [];
         $prefix = [];

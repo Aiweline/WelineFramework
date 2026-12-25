@@ -34,6 +34,7 @@ final class StorefrontProductWidgetCatalog
     public function __construct(
         private readonly StorefrontCatalogViewService $catalog,
         private readonly ProductRepository $products,
+        private readonly ?ProductShardProvisioner $provisioner = null,
     ) {
     }
 
@@ -600,6 +601,9 @@ final class StorefrontProductWidgetCatalog
      */
     public function cardsByIds(array $productIds, int $limit = 12, bool $withReviews = true): array
     {
+        if (!$this->isShardReadyForStorefront()) {
+            return [];
+        }
         $limit = max(1, min(24, $limit));
         $orderedIds = [];
         $seen = [];
@@ -732,6 +736,10 @@ final class StorefrontProductWidgetCatalog
      */
     public function newArrivalCards(int $limit = 8, int $days = 30, bool $withReviews = true): array
     {
+        // Storefront read tolerance: 分片未就绪返回空列表，由控制器走空目录渲染，绝不抛 500。
+        if (!$this->isShardReadyForStorefront()) {
+            return [];
+        }
         $limit = max(1, min(24, $limit));
         $days = max(1, min(365, $days));
         $cutoff = (new \DateTimeImmutable('today'))
@@ -1287,6 +1295,18 @@ final class StorefrontProductWidgetCatalog
         }
 
         return (float)($card['price'] ?? 0) > 0.0;
+    }
+
+    /**
+     * 前台只读分片就绪判定：测试桩未注入 provisioner 时保持原行为；生产由容器注入后按真实分片状态短路。
+     */
+    private function isShardReadyForStorefront(): bool
+    {
+        if (!isset($this->provisioner) || $this->provisioner === null) {
+            return true;
+        }
+        $websiteId = max(0, (int)$this->currentScope()->websiteId);
+        return $this->provisioner->isReady($websiteId);
     }
 
     private function currentScope(): ScopeIdentity

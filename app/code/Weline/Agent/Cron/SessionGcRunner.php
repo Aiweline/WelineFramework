@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Weline\Agent\Cron;
 
 use Weline\Agent\Service\AssetLifecycleService;
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Cron\CronTaskInterface;
 
 /**
@@ -12,7 +13,7 @@ use Weline\Cron\CronTaskInterface;
  * 物理清理过期 deleted/archived 会话（含全部消息）+ 孤儿消息，防会话表无界暴涨。
  * active 会话永不触碰；保留产物在会话删除时点已按用户选择处理，GC 只清实体。
  */
-class SessionGcRunner implements CronTaskInterface
+class SessionGcRunner implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function __construct(
         private readonly AssetLifecycleService $lifecycle,
@@ -56,5 +57,13 @@ class SessionGcRunner implements CronTaskInterface
     public function unlock_timeout(int $minute = 30): int
     {
         return 10;
+    }
+
+    /**
+     * 高负载 shed 豁免：游标分批的有界 GC，若被 shed 在常驻高负载宿主上会每天错过 04:10 唯一窗口。
+     */
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 }

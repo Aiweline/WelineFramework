@@ -53,10 +53,16 @@ final class LogDirectoryGcService
         $liveFiles = [];
         if (is_dir($logDir)) {
             $iterator = new \RecursiveIteratorIterator(
-                new \RecursiveDirectoryIterator($logDir, \FilesystemIterator::SKIP_DOTS)
+                new \RecursiveDirectoryIterator($logDir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::LEAVES_ONLY,
+                \RecursiveIteratorIterator::CATCH_GET_CHILD
             );
             foreach ($iterator as $fileInfo) {
-                if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
+                try {
+                    if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
+                        continue;
+                    }
+                } catch (\RuntimeException) {
                     continue;
                 }
                 $path = $fileInfo->getPathname();
@@ -260,17 +266,23 @@ final class LogDirectoryGcService
         $cutoff = time() - ($retentionDays * 86400);
         $removed = 0;
         $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($historyRoot, \FilesystemIterator::SKIP_DOTS)
+            new \RecursiveDirectoryIterator($historyRoot, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::CATCH_GET_CHILD
         );
         foreach ($iterator as $fileInfo) {
-            if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
-                continue;
-            }
-            $mtime = (int)$fileInfo->getMTime();
-            if ($mtime > 0 && $mtime < $cutoff) {
-                if (@unlink($fileInfo->getPathname())) {
-                    $removed++;
+            try {
+                if (!$fileInfo instanceof \SplFileInfo || !$fileInfo->isFile()) {
+                    continue;
                 }
+                $mtime = (int)$fileInfo->getMTime();
+                if ($mtime > 0 && $mtime < $cutoff) {
+                    if (@unlink($fileInfo->getPathname())) {
+                        $removed++;
+                    }
+                }
+            } catch (\RuntimeException) {
+                continue;
             }
         }
         return $removed;

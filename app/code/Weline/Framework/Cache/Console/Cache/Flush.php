@@ -66,7 +66,11 @@ class Flush implements \Weline\Framework\Console\CommandInterface
         $this->printing->progressBar(0, $totalDirs, __('过期缓存清理中...'), 30);
         
         $currentIndex = 0;
+        $globalDeadline = \microtime(true) + 180.0; // 整轮全局预算上限 180s，超时本轮收工
         foreach ($allDirs as $dirInfo) {
+            if (\microtime(true) > $globalDeadline) {
+                break;
+            }
             $currentIndex++;
             $dirPath = $dirInfo['path'];
             $dirName = $dirInfo['name'];
@@ -123,7 +127,14 @@ class Flush implements \Weline\Framework\Console\CommandInterface
             if (!\is_string($dirPath) || !\is_dir($dirPath)) {
                 continue;
             }
-            $dirs[] = ['name' => \basename($dirPath), 'path' => $dirPath];
+            $dirName = \basename($dirPath);
+            // 排除 core:update 常驻 git 缓存仓等非缓存池目录：
+            // 全树扫 git 工作区既极慢（数万源码文件），又会把 mtime>24h 的源码按非信封文件误删，
+            // 造成后续 core:update 报「补缺：同步本地缺失的核心文件」。
+            if ($dirName === 'core-update' || \file_exists($dirPath . \DIRECTORY_SEPARATOR . '.git')) {
+                continue;
+            }
+            $dirs[] = ['name' => $dirName, 'path' => $dirPath];
         }
 
         return $dirs;
@@ -135,61 +146,57 @@ class Flush implements \Weline\Framework\Console\CommandInterface
      * @param string $cacheDir 缓存目录路径
      * @return array 返回清理结果 ['count' => 文件数量, 'size' => 文件大小]
      */
-    private function cleanupExpiredCache(string $cacheDir): array
+    private function cleanupExpiredCache(string $cacheDir, float $maxSeconds = 20.0): array
     {
         $cleanedCount = 0;
         $totalSize = 0;
         $now = time();
+        $cutoff = $now - 86400; // mtime 超过 24h 即视为过期缓存
+        $deadline = \microtime(true) + $maxSeconds;
+        $maxDepth = 4; // 缓存文件标准位置为 <pool>/<2字符分片>/<hash>（深度1），最多下探4层
 
-        if (!is_dir($cacheDir)) {
+        if (!\is_dir($cacheDir)) {
             return ['count' => 0, 'size' => 0];
         }
 
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($cacheDir, \RecursiveDirectoryIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST
-        );
-
-        foreach ($iterator as $file) {
-            if (!$file->isFile()) {
+        // 只按位置 + mtime 判过期：不打开、不读取任何文件内容（零 file_get_contents / open 句柄 I/O），
+        // 用 scandir(SCANDIR_SORT_NONE) + lstat 避免迭代器对象与排序开销，避免高负载宿主上卡死。
+        $stack = [[\rtrim($cacheDir, '/\\'), 0]];
+        while ($stack !== []) {
+            if (\microtime(true) > $deadline) {
+                break; // 单池时间预算耗尽即收工，留给下一轮 cron，不无限占盘拖慢调度
+            }
+            [$dir, $depth] = \array_pop($stack);
+            $entries = @\scandir($dir, \SCANDIR_SORT_NONE);
+            if (!\is_array($entries)) {
                 continue;
             }
-            $path = $file->getPathname();
-            // FileAdapter 信封 carries its own TTL: prefer it over mtime so
-            // permanent (expires=0) pools are never touched and short-TTL
-            // pools are reclaimed exactly at expiry instead of a flat 24h.
-            $expires = $this->readEnvelopeExpires($path);
-            $stale = $expires !== null
-                ? ($expires > 0 && $expires < $now)
-                : ($now - $file->getMTime() > 86400);
-            if (!$stale) {
-                continue;
+            foreach ($entries as $name) {
+                if ($name === '.' || $name === '..') {
+                    continue;
+                }
+                $path = $dir . \DIRECTORY_SEPARATOR . $name;
+                $stat = @\lstat($path);
+                if (!\is_array($stat)) {
+                    continue;
+                }
+                $type = (int)$stat['mode'] & 0170000;
+                if ($type === 0100000) { // 普通文件（不含符号链接）
+                    if ((int)$stat['mtime'] < $cutoff && @\unlink($path)) {
+                        $cleanedCount++;
+                        $totalSize += (int)$stat['size'];
+                    }
+                } elseif ($type === 0040000 && $depth < $maxDepth) {
+                    $stack[] = [$path, $depth + 1];
+                }
             }
-            $fileSize = $file->getSize();
-            if (unlink($path)) {
-                $cleanedCount++;
-                $totalSize += $fileSize;
+            if (\count($stack) > 2000) {
+                // 防止异常嵌套目录导致栈无限增长
+                $stack = \array_slice($stack, 0, 2000);
             }
         }
 
         return ['count' => $cleanedCount, 'size' => $totalSize];
-    }
-
-    /**
-     * Reads the `expires` field from a FileAdapter envelope
-     * (`a:3:{s:7:"expires";i:<unix>;...}`). Returns null for foreign formats.
-     */
-    private function readEnvelopeExpires(string $path): ?int
-    {
-        $head = @\file_get_contents($path, false, null, 0, 128);
-        if (!\is_string($head)) {
-            return null;
-        }
-        if (\preg_match('/^a:3:\{s:7:"expires";i:(\d+);/', $head, $m) !== 1) {
-            return null;
-        }
-
-        return (int)$m[1];
     }
     
     /**
