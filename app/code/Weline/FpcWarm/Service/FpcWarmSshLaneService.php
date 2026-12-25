@@ -294,7 +294,7 @@ final class FpcWarmSshLaneService
      * 打包全部 pending outbox 行（brotli 预压缩）+ 并行直传 + 远端 stage/activate。
      *
      * @param list<array<string,mixed>> $rows    outbox 行（含 payload_relpath/path/lang/currency/id）
-     * @param array{deploy_id:string,origin:string,website_code:string,code_commit:string,theme_build_id:string} $identity
+     * @param array{deploy_id:string,origin:string,website_code:string,code_commit:string,theme_build_id:string,theme_epochs?:array<string,int>} $identity
      * @return array{ok:bool,error?:string,pushed?:int,generation?:string,imported?:int}
      */
     public function shipAndActivate(string $sshTarget, string $sshAppRoot, array $rows, array $identity, int $compressWorkers = 4, bool $activate = true): array
@@ -421,7 +421,7 @@ final class FpcWarmSshLaneService
      * 单进程约 5 分钟）；无 pcntl 退化为顺序压缩。
      *
      * @param list<array<string,mixed>> $rows
-     * @param array{deploy_id:string,origin:string,website_code:string,code_commit:string,theme_build_id:string} $identity
+     * @param array{deploy_id:string,origin:string,website_code:string,code_commit:string,theme_build_id:string,theme_epochs?:array<string,int>} $identity
      * @return array{ok:bool,error?:string,count?:int,entries?:list<array<string,mixed>>}
      */
     public function buildCompressedPackage(string $pkgDir, array $rows, array $identity, int $workers = 4): array
@@ -515,6 +515,7 @@ final class FpcWarmSshLaneService
             'deploy_id' => (string)$identity['deploy_id'],
             'code_commit' => (string)$identity['code_commit'],
             'theme_build_id' => (string)$identity['theme_build_id'],
+            'theme_epochs' => (array)($identity['theme_epochs'] ?? []),
         ];
         if (@\file_put_contents($pkgDir . '/manifest.json', \json_encode($manifest, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES) . "\n") === false) {
             return ['ok' => false, 'error' => 'manifest_write_failed'];

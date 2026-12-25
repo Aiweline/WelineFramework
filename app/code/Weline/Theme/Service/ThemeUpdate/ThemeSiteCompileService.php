@@ -30,7 +30,7 @@ final class ThemeSiteCompileService
      *   ok:bool,
      *   reason?:string,
      *   website_code:string,
-     *   themes:list<array{theme_id:int,outcome:string,skipped:string,batch_id:string}>
+     *   themes:list<array{theme_id:int,outcome:string,skipped:string,batch_id:string,epoch:int}>
      * }
      */
     public function compileForWebsite(string $websiteCode, bool $fullBuild = false): array
@@ -58,6 +58,7 @@ final class ThemeSiteCompileService
                 'outcome' => $compiled ? 'compiled' : 'failed',
                 'skipped' => $skipped,
                 'batch_id' => (string)($result['batch_id'] ?? ($result['state']['current'] ?? '')),
+                'epoch' => $this->batches->pointerEpoch($themeId),
             ];
             if (!$compiled) {
                 $failed[] = $themeId . ':' . ($skipped !== '' ? $skipped : $outcome);

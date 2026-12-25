@@ -919,6 +919,14 @@ final class ThemeUpdateBatchService
         return \is_array($rows) ? \array_values($rows) : [];
     }
 
+    /** 当前库里该主题指针的切换世代（店面世代编码的 `.e{epoch}` 段）；无指针为 0。 */
+    public function pointerEpoch(int $themeId, int $websiteId = 0, string $area = self::AREA_FRONTEND): int
+    {
+        $row = $this->findPointerRow(\max(0, $websiteId), $themeId, $area);
+
+        return $row === null ? 0 : (int)($row->toState()['epoch'] ?? 0);
+    }
+
     /**
      * 删除历史代次（永不删当前与回滚目标）。
      *

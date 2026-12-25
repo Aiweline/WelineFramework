@@ -335,16 +335,20 @@ final class FpcWarmAssistService
         // 渲染前先把本机该站主题编译到可用（强制预热同样执行）：渲染产出的
         // theme-head/widget-assets 包与静态路径都取自本机主题产物。
         // 编译与渲染同库（临时库）同状态命名空间；临时库里的代次记录来自线上、本机无产物，故全量编译。
+        // 页面烘焙的主题切换世代随包上送；目标站 stage 全量编译后必须到达同一世代才导入。
+        $themeEpochs = [];
         if ($renderEnvFile !== '') {
             $compiled = $this->compileSiteThemesInEnv($websiteCode, $renderEnvFile);
             if (empty($compiled['ok'])) {
                 return ['ok' => false, 'reason' => 'local_' . (string)($compiled['reason'] ?? 'theme_compile_failed')];
             }
-            if ($onProgress !== null) {
-                foreach ((array)$compiled['themes'] as $t) {
+            foreach ((array)$compiled['themes'] as $t) {
+                $themeEpochs[(string)(int)$t['theme_id']] = (int)($t['epoch'] ?? 0);
+                if ($onProgress !== null) {
                     $onProgress([
                         'ok' => true,
-                        'path' => 'theme#' . (int)$t['theme_id'] . ' compiled ' . ((string)$t['batch_id'] !== '' ? (string)$t['batch_id'] : (string)$t['skipped']),
+                        'path' => 'theme#' . (int)$t['theme_id'] . ' compiled ' . ((string)$t['batch_id'] !== '' ? (string)$t['batch_id'] : (string)$t['skipped'])
+                            . ' epoch=' . (int)($t['epoch'] ?? 0),
                     ]);
                 }
             }
@@ -362,6 +366,7 @@ final class FpcWarmAssistService
         try {
             $result = $sender->run([
                 'render_env_file' => $renderEnvFile,
+                'theme_epochs' => $themeEpochs,
                 'assist_id' => $assistId,
                 'website_code' => $websiteCode,
                 'origin' => $origin,

@@ -11,6 +11,7 @@ FPC 协助预热：让另一台 Weline 框架 checkout（协助方）替目标�
     - 复制期间暂停从库 SQL 线程取一致快照，会话开 `sql_log_bin=0` + `NO_AUTO_VALUE_ON_ZERO`（否则 `website_id=0` 默认站会被自增改号或撞键，表现为全站 404「当前请求没有匹配到可用网站」），复制后在线程恢复前逐表比对精确行数，不齐即失败并删库。
     - 暂停前在复制状态里落 `clone_pause{pid}` 标记；进程在暂停期间被杀时，`assertWarmReplica` / 巡检 `probe` 调 `recoverAbandonedClonePause` 接管：持有进程已死且 SQL 线程干净停止才恢复线程并删半成品库；有 `Last_SQL_Error` 一律失败，交修复流程。
     - 有视图 / 触发器 / 存储过程的库拒绝复制（`clone_unsupported_*`），不做半套拷贝。
+- **主题切换世代门禁（2026-12-25）**：店面世代编码末段 `.e{epoch}` 是主题指针切换世代，页面里烘焙的世代与线上不一致时前端会一直提示「主题已发布新版本」。协助方在临时库全量编译（世代 = 从库世代 + 1），把 `{theme_id: epoch}` 写进每个包的 `manifest.theme_epochs`（HTTP 分片、整包、SSH 通道三条路径一致）；目标站 `stage` 见到该字段即走 `alignThemeEpochs`：已在该世代直接通过（同一部署后续分片）；本站超前拒绝；否则全量编译后逐主题比对，不等返回 `theme_epoch_mismatch:…`，不开暂存世代、不导入、不激活。不带该字段的旧包保持原有增量编译。世代变了的渲染不会续进旧部署（续跑身份含世代；只推送不编译时沿用已存部署）。
 - **激活安全**：目标站把回传包导入 staging 世代（从 live 硬链接播种），断言 code commit / theme build id / expected count 后原子 promote；协助期间线上预热池暂停，激活或中断后恢复。
 - **关键代码**：`Controller/Backend/FpcWarm.php`（管控台）、`Controller/Backend/Sync.php` + `Controller/SyncActions.php`（同步端点）、`Service/FpcWarmAssistService.php`（登记/预热/回传）、`Service/FpcWarmGrantService.php`（授权）、`Service/FpcWarmSenderService.php`（渲染与打包）、`Service/FpcWarmReceiverService.php`（staging/激活）、`Console/Fpc/Warm.php`（`fpc:warm register|warm|push|stage|activate|rollback|list|replication`）。
 

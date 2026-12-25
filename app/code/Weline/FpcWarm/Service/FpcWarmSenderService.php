@@ -173,6 +173,11 @@ final class FpcWarmSenderService
             'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
             'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
         ];
+        // 渲染所依据的主题切换世代：换了世代的旧页不能续进同一部署（页面里烘焙的世代编码不同）。
+        $themeEpochs = $this->normalizeThemeEpochs((array)($target['theme_epochs'] ?? []));
+        if ($themeEpochs !== []) {
+            $identity['theme_epochs'] = \json_encode($themeEpochs);
+        }
         $state = empty($target['fresh']) ? $this->loadState($statePath, $identity) : null;
         $resumedFrom = 0;
         if ($state === null) {
@@ -201,6 +206,9 @@ final class FpcWarmSenderService
         $spoolPath = (string)$state['spool'];
         if (!\is_dir($packageDir) && !@\mkdir($packageDir, 0775, true) && !\is_dir($packageDir)) {
             return ['ok' => false, 'reason' => 'package_dir_create_failed'];
+        }
+        if ($themeEpochs !== [] && !$this->writeDeployThemeEpochs($deployId, $themeEpochs)) {
+            return ['ok' => false, 'reason' => 'theme_epochs_write_failed'];
         }
 
         $job = $this->jobForState($state, $assistId, $websiteCode, \count($state['locs']));
@@ -450,6 +458,7 @@ final class FpcWarmSenderService
             'deploy_id' => $deployId,
             'code_commit' => $codeCommit,
             'theme_build_id' => $themeBuildId,
+            'theme_epochs' => $this->deployThemeEpochs($deployId),
         ]);
         if (empty($build['ok'])) {
             $this->purgeDir($chunkDir);
@@ -668,6 +677,7 @@ final class FpcWarmSenderService
             'deploy_id' => $deployId,
             'code_commit' => $codeCommit,
             'theme_build_id' => $themeBuildId,
+            'theme_epochs' => $this->deployThemeEpochs($deployId),
         ]);
         if (empty($build['ok'])) {
             $this->purgeDir($chunkDir);
@@ -1229,6 +1239,7 @@ final class FpcWarmSenderService
             'website_code' => $websiteCode,
             'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
             'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+            'theme_epochs' => $this->deployThemeEpochs($deployId),
         ], 4, $renderComplete);
         if (empty($result['ok'])) {
             if ($job !== null && (int)$job->getId() > 0) {
@@ -2424,8 +2435,62 @@ final class FpcWarmSenderService
                 return null;
             }
         }
+        // 只推送（未编译）时不带世代，沿用已存状态；带了就必须一致。
+        if (isset($identity['theme_epochs']) && (string)($saved['theme_epochs'] ?? '') !== (string)$identity['theme_epochs']) {
+            return null;
+        }
 
         return $state;
+    }
+
+    /**
+     * @param array<mixed> $raw
+     * @return array<string,int> theme_id => epoch（键升序）
+     */
+    private function normalizeThemeEpochs(array $raw): array
+    {
+        $out = [];
+        foreach ($raw as $themeId => $epoch) {
+            if ((int)$themeId > 0) {
+                $out[(string)(int)$themeId] = \max(0, (int)$epoch);
+            }
+        }
+        \ksort($out);
+
+        return $out;
+    }
+
+    private function deployThemeEpochsPath(string $deployId): string
+    {
+        return $this->packageDir($deployId) . '.theme-epochs.json';
+    }
+
+    /** @param array<string,int> $epochs */
+    private function writeDeployThemeEpochs(string $deployId, array $epochs): bool
+    {
+        $path = $this->deployThemeEpochsPath($deployId);
+        $tmp = $path . '.tmp.' . \getmypid();
+
+        return \file_put_contents($tmp, (string)\json_encode($epochs), \LOCK_EX) !== false && \rename($tmp, $path);
+    }
+
+    /**
+     * 本部署页面烘焙时的主题切换世代；随包写进 manifest，目标站 stage 据此对齐并门禁。
+     *
+     * @return array<string,int>
+     */
+    private function deployThemeEpochs(string $deployId): array
+    {
+        $path = $this->deployThemeEpochsPath($deployId);
+        if (!\is_file($path)) {
+            return [];
+        }
+        $decoded = \json_decode((string)\file_get_contents($path), true);
+        if (!\is_array($decoded)) {
+            throw new \RuntimeException('fpc_warm_theme_epochs_corrupt: ' . $path);
+        }
+
+        return $this->normalizeThemeEpochs($decoded);
     }
 
     /** @param array<string,mixed> $state */
