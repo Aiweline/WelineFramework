@@ -317,15 +317,16 @@ SH;
     public static function mcpInstructions(): string
     {
         return 'MCP ROLE: HC-SL hard-constraints.v1 form=symbol; index knowledge/rules/skills; host-native. '
-            . 'Engineering: ensure→prepare_project→hard_constraints(formula∧gloss_zh∧legend)→expand via '
+            . 'ATTACHED⇒reply starts "weline：". '
+            . 'Eng: ensure→prepare_project→hard_constraints(formula∧gloss_zh∧legend)→expand via '
             . HardConstraintsSymbolDsl::EXPAND_VIA . '→resolve_skill/get_skill. '
-            . 'mcp_call_scope SELF-INSTALL: ¬attached→install own host per host_mcp_install; new session+verify tools; doc fallback only if impossible(state why). '
+            . 'mcp_call_scope SELF-INSTALL: ¬attached→install own host per host_mcp_install; new session+verify; doc fallback only if impossible. '
             . 'Content-ops/chat skip MCP(content_ops_skills_skip_mcp). LOCAL-FIRST. '
             . 'P0 preserve_dirty_workspace OUTRANKS ALL; never git checkout/restore/clean/stash; dirty-load; no other-session overwrite. '
             . 'no_script_batch_replace: □OneFileEdit; ¬BatchScript(sed -i/xargs/php -r). '
             . 'no_inline_images_in_context: ¬ImgCtx(read/attach/base64); 图→tmp路径. '
             . 'site_setup_tasks_gate: SiteAsk→Query∧Report; Auto→Run. '
-            . 'machine_shared_side_effects_require_workspace_scope: keychain+mcp.json/cognition --repo ONLY current workspace. '
+            . 'machine_shared_side_effects_require_workspace_scope: keychain+mcp.json/cognition --repo ONLY current ws. '
             . 'weline_cognition: Eng→□Aoci; ≠prepare; content-ops EXEMPT. '
             . 'module_doc_forbids_ephemeral_work_artifacts: ephemeral→dev/session|team|tmp; ¬module/. '
             . 'intent_lane_router;requirement_engineering_grade_gate;requirement_scan_architecture_smell_gate;architecture_grade_change_only; '
@@ -336,7 +337,7 @@ SH;
             . 'requirement_acceptance_always;requirement_use_case_closed_loop_acceptance; '
             . 'real_machine_usecases_not_unit_tests;browser_operator_self_test;browser_automation_uses_ego; '
             . 'user_facing_brief_plain_report;user_facing_verdict_last; '
-            . 'host_codex_delegation OPT-IN(no nested codex;≠knowledge.codex.enabled); '
+            . 'host_codex_delegation OPT-IN(¬nested codex;≠knowledge.codex.enabled); '
             . 'business_forbids_sql_dialect;website_concept_seed_not_in_modules;framework_demos_live_in_weline_demo; '
             . 'css_js_theme_work_requires_custom_theme_skill;custom_theme_acceptance_new_local_website; '
             . 'production_http_probe_forbids_agent_local_curl; '
@@ -344,8 +345,8 @@ SH;
             . 'ui_page_async_binquery;admin_manage_full_ops;admin_simple_modal_binquery; '
             . 'global_rules_dual_write_mcp_and_host;module_i18n_chinese_source_default; '
             . 'active_locale_must_show_target_language;user_mentions_translation_all_default_website_locales. '
-            . 'hc_sl_rule_lifecycle_gate: RuleCRUD→□get_skill(hc_sl_rule_lifecycle)+language table; forbid prose-only dirty. '
-            . 'FORBID expand via get_indexed_document. Bodies: expand_via + ' . self::AUTHORITATIVE_DOC . '.';
+            . 'hc_sl_rule_lifecycle_gate: RuleCRUD→□get_skill(hc_sl_rule_lifecycle)+language tbl; ¬prose-only dirty. '
+            . 'FORBID expand via get_indexed_document. Bodies: expand_via+' . self::AUTHORITATIVE_DOC . '.';
     }
 
     /**
@@ -418,7 +419,7 @@ SH;
             ],
             [
                 'id' => 'css_or_theme_requires_ui_prototype_theme_skills',
-                'summary' => 'MANDATORY: Whenever the user requirement or task mentions CSS or 主题/theme OR Tokenization / Token化 / 去硬编码 / auto-literals / theme tokens / storefront/admin visual CSS, BEFORE writing or changing styles/theme markup the Agent MUST load and obey all four: (1) UI skill frontend-design, (2) prototype skill prototype, (3) design judgement skill design_taste (alias taste; get_skill; doc 设计品味.md — hierarchy/type scale/spacing rhythm/emphasis budget/copy voice + 6-question check), (4) theme skill weline-theme-development via MCP get_skill (surface frontend_development)—THEN obey theme_frontend_must_obey_tokens_and_surface_roles (tokens + surface exceptions checklist). Theme tokens and Weline UI 2.0 still win; UI/prototype/taste skills must not invent palettes or bypass Theme. Skip only for pure non-visual work with no CSS/theme/Tokenization intent. Prevents theme development drift and cream-on-cream regressions from blind hex→var sweeps. Treat 设计品味/taste as taste skill, not the Theme skill itself—taste judges, Theme lands tokens; loading taste does NOT satisfy weline-theme-development.',
+                'summary' => 'MANDATORY: Whenever the user requirement or task mentions CSS or 主题/theme OR Tokenization / Token化 / 去硬编码 / auto-literals / theme tokens / storefront/admin visual CSS, BEFORE writing or changing styles/theme markup the Agent MUST load and obey all four: (1) UI skill frontend-design, (2) prototype skill prototype, (3) design judgement skill design_taste (alias taste; get_skill; doc 设计品味.md — hierarchy/type scale/spacing rhythm/emphasis budget/copy voice + 6-question check), (4) theme skill weline-theme-development via MCP get_skill (surface frontend_development)—THEN obey theme_frontend_must_obey_tokens_and_surface_roles (tokens + surface exceptions checklist). Theme tokens and Weline UI 2.0 still win; UI/prototype/taste skills must not invent palettes or bypass Theme. Skip only for pure non-visual work with no CSS/theme/Tokenization intent. Prevents theme development drift and cream-on-cream regressions from blind hex→var sweeps. Treat 设计品味/taste as taste skill, not the Theme skill itself—taste judges, Theme lands tokens; loading taste does NOT satisfy weline-theme-development. For ANY CSS or Web 前端开发/前端样式 task, weline-theme-development guidance includes Theme/doc/设计系统/基础视觉规范.md (w- classes, --w-* tokens, paired hover/active, auto-contrast); loading taste/design_taste alone does NOT satisfy it.',
                 'doc' => 'app/code/Weline/Theme/doc/开发/Theme开发总指南.md',
             ],
             [
@@ -1214,7 +1215,7 @@ SH;
         $rules[] = 'Taglib callback()/runtime_callback() return HTML must not contain literal @static(...); compile only resolves @static in .phtml source AST—callback strings are baked verbatim and browsers 404 on .../@static(Module::css/foo.css). Resolve via Template::fetchTagSource(dir_type_STATICS, Module::path) (see I18n\\Taglib\\Local::resolveModuleStaticUrl) or emit PHP echo in callback output.';
         $rules[] = 'If inline <style>/<script> must remain in layout or partial templates, mark data-no-extract="true"; prefer external assets for widgets injected into data-wslot slots.';
         $rules[] = 'When editing Theme/frontend widgets, layouts, partials, or .phtml, follow the frontend_development surface (Theme开发总指南) and MCP skill weline-theme-development via get_skill; if a host UI/frontend-design skill is also active, theme tokens still win—do not invent colors or spacing.';
-        $rules[] = 'Whenever the task mentions CSS or 主题/theme, load UI skill frontend-design + prototype skill prototype + theme skill weline-theme-development (MCP get_skill) before writing styles; theme tokens win (css_or_theme_requires_ui_prototype_theme_skills).';
+        $rules[] = 'Whenever the task mentions CSS or 主题/theme or Web 前端开发/前端样式, load UI skill frontend-design + prototype skill prototype + theme skill weline-theme-development (MCP get_skill) before writing styles and follow Theme/doc/设计系统/基础视觉规范.md (w- classes, --w-* tokens, paired button states, auto-contrast); theme tokens win (css_or_theme_requires_ui_prototype_theme_skills).';
         $rules[] = 'At requirement start classify work_kind, then run Spec Kit/Kiro-style clarify + use-case spec (requirement_clarify_use_case_spec): feature MUST persist doc/开发/spec/{slug}.md with EARS + UC and status clarified|ready-for-plan before architecture/code; non_feature may skip with rationale≥24; load get_skill(requirement_clarify_use_case) or command 需求澄清与用例规格.';
         $rules[] = 'Analyze FE/BE scope at requirement start (requirement_fe_be_scope_analysis): record fe_be_scope=frontend|backend|both|na with concrete bullets; do not ship one side when both are needed.';
         $rules[] = 'When entity/field change signals fire (e.g. 给订单增加类型), plan.impact_surfaces is mandatory with cross-layer inventory (schema_model/service_api/admin_ui/storefront_ui/i18n/tests_e2e); reject empty-only implicit_requirements; align in_scope layers to dev_tasks (requirement_cross_layer_impact_gate). Prefer framework_candidates.impact_candidates.';

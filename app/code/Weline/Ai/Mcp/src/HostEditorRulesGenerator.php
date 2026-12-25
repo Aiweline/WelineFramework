@@ -57,6 +57,10 @@ alwaysApply: true
 
 工程需求讨论/分析与为此扫码时：**Cognition 须参与**相关结构认知；扫描需求路径时**顺带**标周边架构级 vs 补丁级隐患；疑点用 Weline MCP 读模块 `doc/` 索引对比正确做法；面向用户汇报「架构隐患/周边发现」，**由用户决定是否顺带处理**——禁止擅自扩大修范围。
 
+## weline： 标志（硬 · 挂载验收）
+
+weline-mcp 已挂载并在本会话使用后，**会话回复以 `weline：` 开头**（如 `weline：已加载硬规则…`）——这是 weline-mcp 真用上的验收标志；未挂载时不得输出该标志，先按下方第 12 条自装并新开会话验证。
+
 ## 工程任务（强制）
 
 改代码 / 模块文档 / 诊断评审 / 部署规划 / 功能验收收口（不含上一节内容运营技能）：
@@ -75,7 +79,7 @@ alwaysApply: true
 12. MCP 挂不上＝**先自装再降级**（`mcp_call_scope` SELF-INSTALL，硬）：ensure 报未挂载时，Agent 按 `host_mcp_install` 用自己宿主的机制给自己装上（未知宿主自行定位 MCP 配置 + `known_targets`），宿主内启用后新会话验证工具；禁止让用户手改 Settings、禁止 Reload Window。只有证明本机装不上（如宿主以不可修改的 MCP 白名单拉起 Agent）才用宿主 Read 打开 `AI硬规则索引.md` 继续，并如实说明尝试与失败原因；不得编造规则，不得假装已遵守 MCP。
 13. **根因修复（`no_error_masking_or_patch_workaround`，硬）**：错误必须真实暴露并保留原因链；**禁止**空/静默 `catch`、`catch` 后返回默认值当成功、`@` 抑制、静默降级/假数据/隐藏开关、删·弱化·跳过断言与测试、`--no-verify`、单站 `if`/白名单绕校验、绕 Provider·Taglib·Event·Service、改 `generated`·`vendor`、复制逻辑不修机制的补丁式修复。仍失败只能如实报「代码已改，验收未完成」+ 真实报错 + 阻塞原因。
 14. **Google Chrome 先复用再连接（`google_chrome_reuse_before_connect`，硬）**：操作本机已登录 Google Chrome 之前，先读 `~/.cursor/chrome-devtools-grant.json`。记录有效则只走已挂 MCP `user-chrome-devtools`。**禁止** `puppeteer.connect`、直连 `9222`/`ws_endpoint`、再起 `chrome-devtools-mcp`、`--autoConnect` 或新的 `--wsEndpoint`。记录没有或主人已死，仍禁止自己开连接，只走复用启动器。MCP 失败禁止改走 CDP。编辑器内置 Browser 不走本条。
-15. **CSS/JS/主题/前端改动必须走主题开发技能（`css_js_theme_work_requires_custom_theme_skill`，硬）**：任何店面/后台 CSS、JS、主题、布局、partial、组件观感、主题图片改动，动手前先 `get_skill(custom_theme_development|weline-custom-theme-development)` 并 Read `app/code/Weline/Theme/doc/开发/自定义主题开发路线.md`；骨架 CSS 先行、Token 实名、色盘/刻度/皮肤进 `theme-head-css-overlay`、图片 WebP 体积预算、JS 只走声明式加载。自定义主题验收一律新开本地站选该主题（`custom_theme_acceptance_new_local_website`，地址 `https://<池子域>/~site/<code>/`），**禁止**切默认站/既有站主题；改过 CSS/JS 的验收 URL 必带 `_wb_nc`。
+15. **CSS/JS/主题/Web 前端开发必须走主题开发规范技能（`css_js_theme_work_requires_custom_theme_skill`，硬）**：任何 CSS、按钮 hover、样式、颜色、边框，或 Web 前端开发任务，动手前先 `get_skill(weline-theme-development)`（主题开发规范技能，surface `frontend_development`）并遵循 `app/code/Weline/Theme/doc/设计系统/基础视觉规范.md`（`w-` 组件/修饰类、`--w-*` Token、按钮三态深浅成对、深底自动浅字）；不得只命中 `design_taste`（审美）就跳过主题规范。自定义主题另须 `get_skill(custom_theme_development|weline-custom-theme-development)` 并 Read `app/code/Weline/Theme/doc/开发/自定义主题开发路线.md`；骨架 CSS 先行、Token 实名、色盘/刻度/皮肤进 `theme-head-css-overlay`、图片 WebP 体积预算、JS 只走声明式加载。自定义主题验收一律新开本地站选该主题（`custom_theme_acceptance_new_local_website`，地址 `https://<池子域>/~site/<code>/`），**禁止**切默认站/既有站主题；改过 CSS/JS 的验收 URL 必带 `_wb_nc`。
 
 ## 非工程
 

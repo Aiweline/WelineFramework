@@ -54,6 +54,31 @@ skillCheck(
 );
 skillCheck(($theme['static_skill_files'] ?? true) === false, 'theme skill static_skill_files=false');
 
+// CSS 与 Web 前端开发任务必须命中讲组件与 Token 规范的主题技能（weline-theme-development = frontend_development），不被 design_taste 单独截胡，也不强塞团队专席规章。
+skillCheck(
+    is_string($theme['content'] ?? null) && str_contains((string) $theme['content'], '基础视觉规范.md'),
+    'weline-theme-development skill body references 基础视觉规范.md'
+);
+foreach ([
+    '改一下按钮 hover 的 CSS',
+    'css 颜色不对',
+    '做一个前端页面',
+    'web 前端开发任务',
+    '前端开发这个页面',
+    '调整按钮样式',
+    '按钮边框颜色不好看',
+    '改个样式表',
+    '前端 hover 文字看不清',
+    '界面颜色不好看',
+] as $webCssTask) {
+    $hits = McpSkillCatalog::resolve($webCssTask, 5, false);
+    $hitIds = array_map(static fn (array $row): string => (string) ($row['skill_id'] ?? ''), $hits);
+    skillCheck(in_array('frontend_development', $hitIds, true), 'CSS/Web frontend task hits weline-theme-development (frontend_development): ' . $webCssTask);
+    // 专席技能 theme_development 不应在纯样式任务里以高优先位强推
+    $seatIdx = array_search('theme_development', $hitIds, true);
+    skillCheck($seatIdx === false || $seatIdx >= 3, 'seat-only theme_development not forced above component spec: ' . $webCssTask);
+}
+
 $browser = McpSkillCatalog::get('local-browser-urls', true);
 skillCheck(is_array($browser), 'get by host alias local-browser-urls');
 skillCheck(($browser['skill_id'] ?? '') === GuidanceWorkflowCatalog::SURFACE_WEBUI_BROWSER_CLOSEOUT, 'browser alias maps to webui surface');

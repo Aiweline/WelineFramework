@@ -28,6 +28,7 @@ return [
     'authoritative_docs' => [
         'app/code/Weline/Theme/doc/theme-unified-spec.md',
         'dev/ai-command/ai/主题开发.md',
+        'app/code/Weline/Theme/doc/设计系统/基础视觉规范.md',
         'app/code/Weline/Theme/doc/开发/Theme开发总指南.md',
         'app/code/Weline/Theme/doc/theme-css-variables-only.md',
         'app/code/Weline/Theme/doc/theme-storefront-token-consumption.md',
@@ -50,7 +51,7 @@ return [
         '开工首条回报写 work_mode 与 area；先读 theme-unified-spec.md，再读 主题开发.md P0 节 + Theme开发总指南.md。',
         '按 mode 落盘：default_theme 只放机制/默认信息，禁具体设计主题资产/模板/服务/命名；design_theme 只 app/design 同 key 文件覆盖；runtime 改 PHP 并升版。',
         '品牌内容迁出默认主题：同 key 复制到 app/design/{Vendor}/{theme}，设计主题 head/overlay 挂载，默认层还原通用结构；禁在默认层留 @import/<link> 指向设计主题资产。',
-        'Token 取 --weline-theme-*/--color-*，间距/圆角/字号取 --weline-space/radius/font-size；禁裸 px。',
+        'Token 取 --w-*/--weline-theme-*/--color-*；用 w-button--* 类；三态成对（见 基础视觉规范.md）。',
         'components 与 statics/ui 双层复用；外国注入 defer Team:部件开发工程师:，同身份 XOR。',
         '编译矩阵按改面跑 welineModules/welineUi/disk:compile/theme:upgrade。',
         '双轨收口；Browser 预览三态与店面同构，按 webui_browser_closeout 交证据。',

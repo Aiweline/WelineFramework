@@ -24,6 +24,7 @@ final class McpSkillCatalog
      */
     private const HOST_SHELL_ALIASES = [
         'weline-theme-development' => GuidanceWorkflowCatalog::SURFACE_FRONTEND_DEVELOPMENT,
+        '主题开发' => 'theme_development',
         'weline-custom-theme-development' => 'custom_theme_development',
         'custom-theme-development' => 'custom_theme_development',
         'custom_theme_development' => 'custom_theme_development',
@@ -68,9 +69,9 @@ final class McpSkillCatalog
      * 组合路由：单靠触发词只能命中零散词，复合需求必须按施工面补齐同组技能。
      *
      * when 命中任意关键词即触发；also 非空时须至少命中其中一个（同组近义词）。
-     * add 里的技能若已被触发词命中，分数抬到不低于 BUNDLE_SCORE（组合面必选）。
+     * add 里的技能若已被触发词命中，分数抬到不低于 min_score（缺省为 BUNDLE_SCORE，组合面必选）。
      *
-     * @var list<array{id:string, when:list<string>, also?:list<string>, add:list<string>}>
+     * @var list<array{id:string, when:list<string>, also?:list<string>, add:list<string>, min_score?:float}>
      */
     private const ROUTING_BUNDLES = [
         // 模板 + 用户可见文案：补齐模板 i18n 规范
@@ -110,6 +111,13 @@ final class McpSkillCatalog
             'id' => 'widget_base',
             'when' => ['部件', 'widget', '轮播'],
             'add' => ['frontend_development'],
+        ],
+        // CSS / Web 前端开发必须命中讲组件与 Token 规范的主题开发规范技能（weline-theme-development = frontend_development），不被 design_taste 单独截胡。
+        [
+            'id' => 'web_frontend_css_hits_theme_ui_spec',
+            'when' => ['css', '样式', '按钮', 'hover', '颜色', '配色', '边框', '前端', '网页开发', '界面'],
+            'add' => ['frontend_development'],
+            'min_score' => 0.65,
         ],
         // 主题/CSS/视觉刻度：补齐设计品味判断层
         [
@@ -1379,14 +1387,15 @@ final class McpSkillCatalog
                         continue;
                     }
                     $source = 'bundle:' . (string) $bundle['id'];
+                    $minScore = (float) ($bundle['min_score'] ?? self::BUNDLE_SCORE);
                     if (isset($matched[$addId])) {
                         // 组合面必选：已由触发词命中但分数偏低时，抬到兜底分（不覆盖更高的专有词分）。
                         foreach ($scored as $i => $row) {
                             if ((string) $row['skill_id'] !== $addId) {
                                 continue;
                             }
-                            if ((float) $row['score'] < self::BUNDLE_SCORE) {
-                                $scored[$i]['score'] = self::BUNDLE_SCORE;
+                            if ((float) $row['score'] < $minScore) {
+                                $scored[$i]['score'] = $minScore;
                                 $scored[$i]['routing_source'] = $source;
                             }
                             break;
@@ -1394,7 +1403,7 @@ final class McpSkillCatalog
                         continue;
                     }
                     $row = self::publicSkill($byId[$addId], $includeContent);
-                    $row['score'] = self::BUNDLE_SCORE;
+                    $row['score'] = $minScore;
                     $row['matched_triggers'] = [];
                     $row['routing_source'] = $source;
                     $scored[] = $row;
@@ -1469,7 +1478,7 @@ final class McpSkillCatalog
     }
 
     /**
-     * @param array{id:string, when:list<string>, also?:list<string>, add:list<string>} $bundle
+     * @param array{id:string, when:list<string>, also?:list<string>, add:list<string>, min_score?:float} $bundle
      */
     private static function bundleApplies(array $bundle, string $taskLower): bool
     {
