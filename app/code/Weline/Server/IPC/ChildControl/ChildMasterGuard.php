@@ -123,6 +123,14 @@ class ChildMasterGuard
      */
     private function isTransientLeaseCredentialReason(string $reason): bool
     {
+        // The ledger can transiently lack this child's record while the Master
+        // rewrites/re-authorizes the ledger for a generation transition (the
+        // ledger is published as a whole file). A single miss must not kill a
+        // healthy, still-serving child; tolerate up to
+        // CREDENTIAL_ASSERT_RETRY_STREAK consecutive observations, then exit.
+        if (\str_starts_with($reason, 'Managed-child credential record missing for this PID')) {
+            return true;
+        }
         foreach (['missing', 'not running', 'stale', 'incomplete', 'not uniquely authorized'] as $hardSignal) {
             if (\str_contains($reason, $hardSignal)) {
                 return false;
