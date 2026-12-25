@@ -472,6 +472,37 @@ final class ThemeUpdateRuntime
      */
     public static function markDirty(int $themeId, string $reason = 'publish', array $layouts = []): void
     {
+        self::writeDirty($themeId, $reason, $layouts, true);
+    }
+
+    /**
+     * 源文件可能变了（setup:upgrade / 部署）：不代表有新发布内容。
+     * 收敛时按构建输入摘要裁决：摘要与当前代次相同 → 原代次直接沿用，不编译不换代。
+     * 不会覆盖已有的「内容已发布」标记。
+     */
+    public static function markSourceDirty(int $themeId, string $reason): void
+    {
+        self::writeDirty($themeId, $reason, [], false);
+    }
+
+    /**
+     * 只有「源文件可能变了」类标记、没有待发布内容。
+     * 旧格式标记（无 content 字段）按有内容处理——宁可多编一次。
+     */
+    public static function isSourceOnlyDirty(int $themeId): bool
+    {
+        $file = self::dirtyFile($themeId);
+        if ($themeId < 1 || !\is_file($file)) {
+            return false;
+        }
+        $decoded = \json_decode(self::dirtyToken($themeId), true);
+
+        return \is_array($decoded) && ($decoded['content'] ?? true) === false;
+    }
+
+    /** @param list<array{type?:string,option?:string}> $layouts */
+    private static function writeDirty(int $themeId, string $reason, array $layouts, bool $content): void
+    {
         if ($themeId < 1) {
             return;
         }
@@ -489,11 +520,16 @@ final class ThemeUpdateRuntime
             return;
         }
         $merged = self::mergeDirtyLayouts($file, $layouts);
+        if (!$content && \is_file($file)) {
+            $previous = \json_decode((string)\file_get_contents($file), true);
+            $content = !\is_array($previous) || ($previous['content'] ?? true) !== false;
+        }
         $payload = \json_encode([
             'at' => \date('c'),
             'reason' => $reason,
             'layouts' => $merged['layouts'],
             'all' => $merged['all'],
+            'content' => $content,
         ], JSON_UNESCAPED_UNICODE);
         if ($payload === false || \file_put_contents($file, $payload) === false) {
             return;

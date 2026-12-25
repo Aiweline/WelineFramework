@@ -239,6 +239,14 @@ class Update extends AbstractConsole
             $this->printHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
             return;
         }
+        if (($result['skipped'] ?? '') === 'unchanged') {
+            $this->printing->note(__('主题 #%{1} 构建输入无变化，沿用当前代次 %{2}（不编译、不换世代）。', [
+                (string)$themeId,
+                (string)($result['batch_id'] ?? ''),
+            ]));
+            $this->printHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
+            return;
+        }
         if (($result['skipped'] ?? '') === 'verify_failed_current') {
             $this->failOnHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
         }
@@ -486,6 +494,15 @@ class Update extends AbstractConsole
         $mode = (string)($result['mode'] ?? '');
         $skipped = (string)($result['skipped'] ?? '');
         if ($skipped === 'no_dirty') {
+            $this->printHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
+
+            return;
+        }
+        if ($skipped === 'unchanged') {
+            $this->printing->note(__('主题 #%{1} 构建输入无变化，沿用当前代次 %{2}（不编译、不换世代）。', [
+                $themeId,
+                (string)($result['batch_id'] ?? ''),
+            ]));
             $this->printHeadPackCheck((array)($result['check'] ?? []), (string)$themeId);
 
             return;

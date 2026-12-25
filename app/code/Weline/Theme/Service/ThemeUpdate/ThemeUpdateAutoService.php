@@ -41,8 +41,15 @@ final class ThemeUpdateAutoService
             && $this->batches->batchSourceDigest($current) === $digest;
 
         if (!$unchanged) {
-            $result = $this->run($themeId, true);
+            // 有标记交给 run（只有源文件标记时按摘要沿用，有发布内容按受影响布局增量）；
+            // 无标记而摘要不同（如库从别处复制来）→ 直接增量构建。
+            $result = ThemeUpdateRuntime::isDirty($themeId)
+                ? $this->run($themeId)
+                : $this->buildAndPromote($themeId, []);
             $after = $this->batches->pointerState($themeId);
+            if (($result['skipped'] ?? '') === 'unchanged') {
+                return $this->convergeResult(true, 'unchanged', '', $after, $digest);
+            }
             if (self::fleetOutcome($result) !== 'success') {
                 return $this->convergeResult(false, 'failed', 'compile:' . (string)($result['skipped'] ?? 'unknown'), $after, $digest);
             }
@@ -206,11 +213,69 @@ final class ThemeUpdateAutoService
             return ['mode' => 'batch', 'skipped' => 'setup_upgrade_running'];
         }
 
-        $dirtyLayouts = ThemeUpdateRuntime::dirtyLayouts($themeId);
-        $buildOptions = [];
-        if (empty($dirtyLayouts['all']) && $dirtyLayouts['layouts'] !== []) {
-            $buildOptions['layout_targets'] = $dirtyLayouts['layouts'];
+        // 只有「源文件可能变了」（setup:upgrade/部署）而无待发布内容：输入摘要没变就沿用当前代次。
+        if (!$force && $dirty && !$waiting && ThemeUpdateRuntime::isSourceOnlyDirty($themeId)) {
+            $carried = $this->carryOverIfUnchanged($themeId);
+            if ($carried !== null) {
+                return $carried;
+            }
         }
+
+        $buildOptions = [];
+        if ($force) {
+            // 只有强制才全量：按源码重固化全部页面、主题静态全部覆盖。
+            $buildOptions['fresh'] = true;
+        } else {
+            $dirtyLayouts = ThemeUpdateRuntime::dirtyLayouts($themeId);
+            if (empty($dirtyLayouts['all']) && $dirtyLayouts['layouts'] !== []) {
+                $buildOptions['layout_targets'] = $dirtyLayouts['layouts'];
+            }
+        }
+
+        return $this->buildAndPromote($themeId, $buildOptions);
+    }
+
+    /**
+     * 当前代次的构建输入摘要与现在一致、本机产物在 → 沿用，不建代次、不换世代，只清标记。
+     * 摘要不同/无代次/本机缺产物 → null，交给构建。
+     *
+     * @return array<string,mixed>|null
+     */
+    private function carryOverIfUnchanged(int $themeId): ?array
+    {
+        $current = $this->batches->pointerState($themeId)['current'];
+        if ($current === '' || !ThemeUpdateBatchService::hasLocalArtifacts($current)) {
+            return null;
+        }
+        $token = ThemeUpdateRuntime::dirtyToken($themeId);
+        $digest = $this->sourceDigest->forTheme($themeId);
+        if ($this->batches->batchSourceDigest($current) !== $digest) {
+            return null;
+        }
+        $check = $this->builder->checkHeadPackLeaves($themeId);
+        if (($check['ok'] ?? false) !== true) {
+            return ['mode' => 'batch', 'skipped' => 'verify_failed_current', 'check' => $check];
+        }
+        if (ThemeUpdateRuntime::dirtyToken($themeId) === $token) {
+            ThemeUpdateRuntime::clearDirty($themeId);
+        }
+
+        return [
+            'mode' => 'batch',
+            'skipped' => 'unchanged',
+            'batch_id' => $current,
+            'source_digest' => $digest,
+            'check' => $check,
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $buildOptions
+     * @return array<string,mixed>
+     */
+    private function buildAndPromote(int $themeId, array $buildOptions): array
+    {
+        $scope = ThemeUpdateFlight::scopeForTheme($themeId);
 
         return $this->flights->execute(
             $scope,
@@ -296,7 +361,7 @@ final class ThemeUpdateAutoService
         }
 
         return match ((string)($result['skipped'] ?? '')) {
-            'no_dirty', 'coalesced', 'backoff', 'setup_upgrade_running' => 'benign',
+            'no_dirty', 'unchanged', 'coalesced', 'backoff', 'setup_upgrade_running' => 'benign',
             default => 'failure',
         };
     }

@@ -99,11 +99,30 @@ final class ThemeUpdateBuildService
         $checks = [];
 
         $themePrefix = $this->resolveThemePrefix($themeId);
+        $timings = [];
+        $lapAt = \microtime(true);
+        $lap = static function (string $phase) use (&$timings, &$lapAt): void {
+            $now = \microtime(true);
+            $timings[$phase] = \round($now - $lapAt, 3);
+            $lapAt = $now;
+        };
 
         // 1) 静态：只硬链接「主题自有」子树（设计命名空间 + Weline/Theme）
         if (empty($options['skip_static'])) {
             $copied = $this->linkCurrentStaticTree($staticDir, $themePrefix);
-            $publishResult = $this->publishThemeStaticIntoBatch($batchId, $staticDir, $themeId);
+            $lap('static_link');
+            $previousBatch = (string)($this->batches->pointerState($themeId)['current'] ?? '');
+            $compareRoot = ($previousBatch !== '' && $previousBatch !== $batchId)
+                ? ThemeUpdateBatchService::staticRoot($previousBatch)
+                : '';
+            $publishResult = $this->publishThemeStaticIntoBatch(
+                $batchId,
+                $staticDir,
+                $themeId,
+                empty($options['fresh']),
+                \is_dir($compareRoot) ? $compareRoot : ''
+            );
+            $lap('static_publish');
             $published = (int)($publishResult['count'] ?? 0);
             $changedFiles = (array)($publishResult['files'] ?? []);
             $checks[] = [
@@ -123,6 +142,7 @@ final class ThemeUpdateBuildService
             // 复制保证批目录始终是一份完整、自洽的快照。
             $entityCopied = 0;
             $this->linkCurrentEntityTree($entityDir, $batchId, $entityCopied);
+            $lap('entity_link');
             ThemeLayoutEntityPaths::forceRoot($entityDir);
             $purge = [];
             if (!empty($options['fresh'])) {
@@ -210,6 +230,7 @@ final class ThemeUpdateBuildService
                 ThemeLayoutEntityPaths::forceRoot(null);
                 \Weline\Theme\Service\ThemeUpdate\ThemeUpdateRuntime::forceBatch(null);
             }
+            $lap('solidify');
             $entityFiles = $this->countFiles($entityDir);
             $rewritten = $this->rewriteEntityStaticPrefixes($entityDir, $this->deployStaticBuildId(), $themePrefix);
             $checks[] = [
@@ -235,6 +256,7 @@ final class ThemeUpdateBuildService
         // ThemeSpecViolationException → storefront head 三段式拼接降级 →
         // 整页丢 suffix 样式（2026-11-23 hanfu 事故）。与 theme:compile spec 同判定。
         $checks[] = $this->checkThemeSpecCompliance($themeId);
+        $lap('verify');
 
         $ok = true;
         foreach ($checks as $check) {
@@ -253,11 +275,13 @@ final class ThemeUpdateBuildService
             'layout_targets' => $layoutTargetsUsed ?? [],
             'static_files' => $this->countFiles($staticDir, 200000, true),
             // 本批次实际发布的主题静态文件（相对 pub/static/<batch>/），供 promote 增量镜像
-            'static_changed_files' => array_slice($changedFiles ?? [], 0, 5000),
+            // 超过上限记为 null（未知）→ promote 全量镜像，截断清单会漏搬文件。
+            'static_changed_files' => \count($changedFiles ?? []) <= 5000 ? ($changedFiles ?? []) : null,
             'entity_files' => $entityFiles,
             'checks' => $checks,
             'verify' => ['ok' => $ok, 'checks' => $checks],
             'source_digest' => $sourceDigest,
+            'timings' => $timings,
             'created_at' => \date('c'),
         ];
         if (!$materialize) {
@@ -1111,10 +1135,13 @@ final class ThemeUpdateBuildService
      *
      * 复用部署链路的 `StaticAssetMode` 贡献者，写到 `DeployStagingSession` 的 staging 根，
      * 再以硬链接覆盖进 `pub/static/<batch>/`。失败时返回 -1（降级为仅用部署目录内容）。
+     * `$onlyChanged`：只覆盖内容与批次里已有文件不同的文件；强制全量（fresh）时全部覆盖并全部记为变化。
+     * `files` 是相对上一代（`$compareRoot` = 当前代次批根）真正变化的文件，promote 只镜像这些：
+     * 链接底座取自部署树，不含上一代写进主题世代段的产物，不能拿底座当「上一代」比较。
      *
      * @return array{count:int,files:list<string>} count=-1 表示发布失败
      */
-    private function publishThemeStaticIntoBatch(string $batchId, string $staticDir, int $themeId): array
+    private function publishThemeStaticIntoBatch(string $batchId, string $staticDir, int $themeId, bool $onlyChanged = true, string $compareRoot = ''): array
     {
         $session = null;
         $stagingRoot = '';
@@ -1154,7 +1181,21 @@ final class ThemeUpdateBuildService
 
             $overlaid = 0;
             $files = [];
-            $this->overlayTree($stagingRoot, $staticDir, $overlaid, $files, '');
+            $this->overlayTree($stagingRoot, $staticDir, $overlaid, $files, '', $onlyChanged, $compareRoot);
+            if ($onlyChanged && $compareRoot !== '') {
+                // 上一代有、本代主题产物已删的文件也算变化：promote 镜像见源缺失即删目标
+                foreach ((array)@scandir($stagingRoot) as $top) {
+                    if ($top === '.' || $top === '..' || !is_dir($stagingRoot . DIRECTORY_SEPARATOR . $top)) {
+                        continue;
+                    }
+                    foreach ((array)@scandir($stagingRoot . DIRECTORY_SEPARATOR . $top) as $owned) {
+                        if ($owned === '.' || $owned === '..') {
+                            continue;
+                        }
+                        $this->collectRemoved($compareRoot, $staticDir, $top . '/' . $owned, $files);
+                    }
+                }
+            }
 
             return ['count' => $overlaid, 'files' => $files];
         } catch (\Throwable) {
@@ -1176,9 +1217,11 @@ final class ThemeUpdateBuildService
     /**
      * 递归把 $src 覆盖进 $dst（硬链接优先，跨设备则复制）。
      *
-     * @param list<string> $collected 收集被覆盖文件的相对路径（相对 $dst 根）
+     * @param list<string> $collected 收集变化文件的相对路径（相对 $dst 根）
+     * @param bool $onlyChanged 目标已有同内容文件则不覆盖（不计数）
+     * @param string $compareRoot 非空时「变化」相对该根（上一代批根）判定，与是否覆盖无关；空则以实际覆盖为准
      */
-    private function overlayTree(string $src, string $dst, int &$count, array &$collected = [], string $prefix = ''): void
+    private function overlayTree(string $src, string $dst, int &$count, array &$collected = [], string $prefix = '', bool $onlyChanged = false, string $compareRoot = ''): void
     {
         if (!is_dir($dst) && !@mkdir($dst, 0775, true) && !is_dir($dst)) {
             return;
@@ -1192,18 +1235,69 @@ final class ThemeUpdateBuildService
             if (is_link($to)) {
                 @unlink($to);
             }
+            $relative = $prefix === '' ? $item : ($prefix . '/' . $item);
             if (is_dir($from)) {
-                $this->overlayTree($from, $to, $count, $collected, $prefix === '' ? $item : ($prefix . '/' . $item));
+                $this->overlayTree($from, $to, $count, $collected, $relative, $onlyChanged, $compareRoot);
                 continue;
             }
-            if (is_link($to) || is_file($to)) {
-                @unlink($to);
-            }
-            if (@link($from, $to) || @copy($from, $to)) {
+            $written = false;
+            if (!($onlyChanged && self::sameFileContent($from, $to))) {
+                if (is_link($to) || is_file($to)) {
+                    @unlink($to);
+                }
+                if (!@link($from, $to) && !@copy($from, $to)) {
+                    continue;
+                }
                 $count++;
-                $collected[] = $prefix === '' ? $item : ($prefix . '/' . $item);
+                $written = true;
+            }
+            $changed = ($onlyChanged && $compareRoot !== '')
+                ? !self::sameFileContent($from, $compareRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative))
+                : $written;
+            if ($changed) {
+                $collected[] = $relative;
             }
         }
+    }
+
+    /**
+     * 上一代批根 `$relative` 子树下存在、本批次已没有的文件，追加进 `$collected`。
+     *
+     * @param list<string> $collected
+     */
+    private function collectRemoved(string $compareRoot, string $staticDir, string $relative, array &$collected): void
+    {
+        $previous = $compareRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+        if (is_link($previous)) {
+            return;
+        }
+        if (is_dir($previous)) {
+            foreach ((array)@scandir($previous) as $item) {
+                if ($item !== '.' && $item !== '..') {
+                    $this->collectRemoved($compareRoot, $staticDir, $relative . '/' . $item, $collected);
+                }
+            }
+            return;
+        }
+        if (is_file($previous) && !file_exists($staticDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative))) {
+            $collected[] = $relative;
+        }
+    }
+
+    private static function sameFileContent(string $a, string $b): bool
+    {
+        if (!\is_file($b) || \is_link($b)) {
+            return false;
+        }
+        $sizeA = \filesize($a);
+        if ($sizeA === false || $sizeA !== \filesize($b)) {
+            return false;
+        }
+        if (\fileinode($a) === \fileinode($b) && \stat($a)['dev'] === \stat($b)['dev']) {
+            return true;
+        }
+
+        return \hash_file('xxh128', $a) === \hash_file('xxh128', $b);
     }
 
     /** 递归删除目录树（仅用于清理 staging）。 */

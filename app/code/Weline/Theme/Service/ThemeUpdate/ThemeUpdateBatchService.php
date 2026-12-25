@@ -765,11 +765,21 @@ final class ThemeUpdateBatchService
             : $row->toState();
 
         $next = ThemeUpdatePointerPlanner::planPromote($state, $batchId);
+        $timings = [];
+        $lapAt = \microtime(true);
+        $lap = static function (string $phase) use (&$timings, &$lapAt): void {
+            $now = \microtime(true);
+            $timings[$phase] = \round($now - $lapAt, 3);
+            $lapAt = $now;
+        };
         $pinnedBuild = self::pinnedStaticBuildForBatch($batchId);
         $this->commitPointer($row, $websiteId, $themeId, $area, $next, (int)$state['epoch'], $batchId);
         $this->persistPointerConfig($websiteId, $themeId, $area, $batch, $next['epoch'], $pinnedBuild);
+        $lap('pointer');
         $this->promotePageGenerationForThemeRelease($themeId, $websiteId, $area, $batchId);
+        $lap('page_generation');
         $this->mirrorThemeStaticToDeploy($batchId, $pinnedBuild);
+        $lap('mirror_static');
         // Batch promote writes theme statics into the live tree, but `theme:update` never
         // ran the framework-side static compile (`deploy:upgrade` does): weline-core.js
         // merge, the static build id, and the incomplete-generation heal. Without it the
@@ -777,10 +787,13 @@ final class ThemeUpdateBatchService
         // widget scripts (store music, currency, cart …) silently stopped loading.
         // Must run AFTER the mirror so the build id covers the freshly mirrored files.
         $this->compileStaticRuntime();
+        $lap('static_runtime');
         $this->rotateStorefrontHtmlGeneration();
+        $lap('rotate_html');
         // rotate 把 live 翻到空世代，pg/current 由第一个请求按 worker 的
         // pageGenerationToken() 重新初始化（请求期唯一写入权，见 FpcHtmlDiskStore::pageDirectory）。
         $errors = $this->invalidateThemeCaches($themeId, 'theme_update_promote');
+        $lap('invalidate_caches');
         // 自动回收历史代次，避免批次目录无界增长（失败不影响切换，但必须上报）
         try {
             // 自动 GC 只删目录，不再重复清缓存（promote 本身已清过）
@@ -788,8 +801,9 @@ final class ThemeUpdateBatchService
         } catch (\Throwable $e) {
             $errors[] = 'gc: ' . \get_class($e) . ': ' . $e->getMessage();
         }
+        $lap('gc');
 
-        return $next + ['post_switch_errors' => $errors];
+        return $next + ['post_switch_errors' => $errors, 'timings' => $timings];
     }
 
     /**
@@ -1709,9 +1723,9 @@ final class ThemeUpdateBatchService
             return;
         }
 
-        // 增量镜像：只覆盖本批次真正发布过的文件（避免每次遍历 1.4 万文件）
+        // 增量镜像：只覆盖本批次内容真正变化的文件（避免每次遍历 1.4 万文件）；无变化则一个不搬
         $changed = $this->changedStaticFiles($batchId);
-        if ($changed !== []) {
+        if ($changed !== null) {
             foreach ($changed as $relative) {
                 $from = $batchRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
                 $to = $deployRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
@@ -1997,22 +2011,21 @@ final class ThemeUpdateBatchService
      *
      * @return list<string> 相对 pub/static/<batch>/ 的路径
      */
-    private function changedStaticFiles(string $batchId): array
+    /**
+     * 本批次真正变化的主题静态文件。null = 清单没记录（旧批次），调用方须全量镜像；
+     * [] = 记录了且没有变化。
+     *
+     * @return list<string>|null
+     */
+    private function changedStaticFiles(string $batchId): ?array
     {
-        try {
-            $row = $this->batch->reset()->clearQuery()
-                ->where(ThemeUpdateBatch::schema_fields_BATCH_ID, $batchId)
-                ->find()->fetchArray();
-        } catch (\Throwable) {
-            return [];
+        $manifest = $this->loadBatch($batchId)->getManifest();
+        if (!\array_key_exists('static_changed_files', $manifest)) {
+            return null;
         }
-        if (!is_array($row)) {
-            return [];
-        }
-        $manifest = json_decode((string)($row[ThemeUpdateBatch::schema_fields_MANIFEST_JSON] ?? ''), true);
-        $files = is_array($manifest) ? ($manifest['static_changed_files'] ?? []) : [];
+        $files = $manifest['static_changed_files'];
         if (!is_array($files)) {
-            return [];
+            return null;
         }
 
         return array_values(array_filter(array_map('strval', $files)));

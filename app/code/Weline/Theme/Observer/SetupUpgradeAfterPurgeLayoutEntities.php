@@ -136,7 +136,7 @@ final class SetupUpgradeAfterPurgeLayoutEntities implements ObserverInterface
         $plan = self::decideDeferPlan($candidates);
 
         foreach ($plan['dirty'] as $themeId) {
-            ThemeUpdateRuntime::markDirty($themeId, $reason);
+            ThemeUpdateRuntime::markSourceDirty($themeId, $reason);
         }
 
         if ($plan['in_place'] !== []) {
