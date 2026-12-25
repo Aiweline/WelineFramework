@@ -237,6 +237,19 @@ final class CheckoutGroupSubmitService
         $shippableLines = [];
         foreach ($lines as $line) {
             if ((bool) ($line['requires_shipping'] ?? true)) {
+                // Frozen cart lines store line-total weight_minor/volume_minor (unit * qty),
+                // while ShippingQuote -> PackingSplitter input expects per-unit weight/volume
+                // (it expands each line into qty unit rows of qty_minor=1). Normalize here so
+                // freeze quote shipping matches preview listQuoteOptions for qty > 1.
+                $qty = max(1, (int) ($line['qty_minor'] ?? $line['qty'] ?? 1));
+                $unitWeight = max(0, (int) ($line['weight_minor'] ?? 0));
+                $unitVolume = max(0, (int) ($line['volume_minor'] ?? 0));
+                if ($qty > 1) {
+                    $unitWeight = (int) round($unitWeight / $qty);
+                    $unitVolume = (int) round($unitVolume / $qty);
+                }
+                $line['weight_minor'] = $unitWeight;
+                $line['volume_minor'] = $unitVolume;
                 $shippableLines[] = $line;
             }
         }

@@ -570,4 +570,56 @@ final class CheckoutGroupSubmitServiceTest extends TestCase
         );
         self::assertSame($first['quote_token'], $second['quote_token']);
     }
+
+    public function testFreezeShippingQuoteReceivesPerUnitWeightFromFrozenLineTotals(): void
+    {
+        $delegate = ScopedShippingQuoteService::forTesting($this->rates(), '1');
+        $quotes = new class($delegate) implements ShippingQuoteServiceInterface {
+            public array $capturedLines = [];
+
+            public function __construct(private readonly ShippingQuoteServiceInterface $delegate)
+            {
+            }
+
+            public function activeConfigVersion(): string
+            {
+                return $this->delegate->activeConfigVersion();
+            }
+
+            public function listOptions(ShippingQuoteRequest $request): array
+            {
+                return $this->delegate->listOptions($request);
+            }
+
+            public function quote(ShippingQuoteRequest $request, string $serviceCode): ShippingQuote
+            {
+                $this->capturedLines = $request->lines;
+                return $this->delegate->quote($request, $serviceCode);
+            }
+        };
+        $svc = CheckoutGroupSubmitService::forTesting($quotes);
+
+        $frozen = $svc->freezeAndQuote(
+            lines: [[
+                'line_uuid' => 'line-qty2',
+                'name' => 'Weighted item',
+                'qty_minor' => 2,
+                'unit_price_minor' => 6400,
+                'requires_shipping' => true,
+                // CheckoutCartSnapshotService freeze output is line-total (500 * 2).
+                'weight_minor' => 1000,
+                'volume_minor' => 2500,
+            ]],
+            address: ['country_code' => 'US'],
+            scope: ['website_id' => 0, 'store_id' => 0],
+            serviceCode: 'std',
+            currency: 'CNY',
+        );
+
+        self::assertNotEmpty($frozen['quote_token']);
+        self::assertCount(1, $quotes->capturedLines);
+        self::assertSame(2, $quotes->capturedLines[0]['qty_minor']);
+        self::assertSame(500, $quotes->capturedLines[0]['weight_minor']);
+        self::assertSame(1250, $quotes->capturedLines[0]['volume_minor']);
+    }
 }

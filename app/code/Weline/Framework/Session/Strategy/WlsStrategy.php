@@ -140,9 +140,18 @@ final class WlsStrategy implements SessionStrategyInterface
         }
 
         $data = $this->storage->read($sessionId);
-        // Re-assert under the active CookieScope name so QueryBin (scoped) and
-        // document navigations (sometimes unscoped) share one login jar entry.
-        $this->setCookie($sessionId, $this->cookieLifetime);
+        // Re-assert under the active CookieScope wire name ONLY when the request's
+        // resolved session id is not already carried by that wire cookie (e.g. alias
+        // migration from unscoped/legacy cookie). Blindly re-emitting Set-Cookie on
+        // every session read lets a slow parallel sub-request that started before
+        // login/register session rotation overwrite the browser's newer session
+        // cookie with its stale session id when the response finishes later.
+        $wireCookieName = \Weline\Framework\Session\SessionCookieNameResolver::resolveFor($this->cookieLegacyName);
+        $requestCookies = \Weline\Framework\Context::getCurrent()?->get('input.cookie', []);
+        $wireCookieValue = \is_array($requestCookies) ? ($requestCookies[$wireCookieName] ?? null) : null;
+        if (!\is_string($wireCookieValue) || \trim($wireCookieValue) !== $sessionId) {
+            $this->setCookie($sessionId, $this->cookieLifetime);
+        }
 
         return $sessionId;
     }
