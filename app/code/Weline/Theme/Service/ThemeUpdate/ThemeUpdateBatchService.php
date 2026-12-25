@@ -69,8 +69,7 @@ final class ThemeUpdateBatchService
 
     public static function pointerFile(): string
     {
-        return rtrim((string)BP, '/\\') . DIRECTORY_SEPARATOR
-            . str_replace('/', DIRECTORY_SEPARATOR, self::POINTER_FILE_RELATIVE);
+        return \Weline\Framework\App\Env::scopedVarPath(\substr(self::POINTER_FILE_RELATIVE, \strlen('var/')));
     }
 
     /**

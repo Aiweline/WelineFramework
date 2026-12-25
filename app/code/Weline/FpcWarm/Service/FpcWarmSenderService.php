@@ -82,8 +82,9 @@ final class FpcWarmSenderService
             return ['ok' => false, 'reason' => 'site_warm_busy'];
         }
 
-        // 烘焙环境必须已生成（由 AssistService 在登记时写入）
-        $envPath = $this->envProfile->path($websiteCode);
+        // 烘焙环境必须已生成（由 AssistService 在登记时写入）；渲染改连单次预热临时库时由调用方给出其环境。
+        $renderEnvFile = \trim((string)($target['render_env_file'] ?? ''));
+        $envPath = $renderEnvFile !== '' ? $renderEnvFile : $this->envProfile->path($websiteCode);
         if (!\is_file($envPath)) {
             return ['ok' => false, 'reason' => 'env_profile_missing'];
         }

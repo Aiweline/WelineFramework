@@ -208,6 +208,55 @@ final class FpcWarmAssistService
     }
 
     /**
+     * 在指定烘焙环境（临时库 + 独立状态命名空间）里全量跑 `theme:update site`。
+     *
+     * @return array{ok:bool,reason?:string,themes?:list<array<string,mixed>>}
+     */
+    private function compileSiteThemesInEnv(string $websiteCode, string $envFile): array
+    {
+        if (!\is_file($envFile)) {
+            return ['ok' => false, 'reason' => 'theme_compile_env_missing'];
+        }
+        $cmd = [
+            \PHP_BINARY,
+            '-d', 'opcache.enable_cli=0',
+            $this->bp . 'bin' . \DIRECTORY_SEPARATOR . 'w',
+            'theme:update',
+            'site',
+            '--site=' . $websiteCode,
+            '-f',
+        ];
+        $env = \getenv();
+        $env['WELINE_ENV_FILE'] = $envFile;
+        $proc = \proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $this->bp, $env);
+        if (!\is_resource($proc)) {
+            return ['ok' => false, 'reason' => 'theme_compile_spawn_failed'];
+        }
+        \fclose($pipes[0]);
+        $stdout = (string)\stream_get_contents($pipes[1]);
+        \fclose($pipes[1]);
+        $exit = \proc_close($proc);
+
+        $result = null;
+        foreach (\preg_split('/\R/', $stdout) ?: [] as $line) {
+            $pos = \strpos($line, \Weline\Theme\Console\Theme\Update::SITE_RESULT_PREFIX);
+            if ($pos !== false) {
+                $result = \json_decode(\substr($line, $pos + \strlen(\Weline\Theme\Console\Theme\Update::SITE_RESULT_PREFIX)), true);
+            }
+        }
+        if (!\is_array($result)) {
+            $tail = \trim(\substr(\trim($stdout), -400));
+
+            return ['ok' => false, 'reason' => 'theme_compile_no_result:exit=' . $exit . ($tail !== '' ? ':' . $tail : '')];
+        }
+        if ($exit !== 0 && !empty($result['ok'])) {
+            return ['ok' => false, 'reason' => 'theme_compile_exit_' . $exit];
+        }
+
+        return $result;
+    }
+
+    /**
      * 立即预热：解析目标 → 调用 SenderService。
      *
      * @return array<string,mixed>
@@ -233,12 +282,61 @@ final class FpcWarmAssistService
             return ['ok' => false, 'reason' => (string)$replica['reason']];
         }
 
+        $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        // 要渲染时：从从库复制一个临时库，主题编译与渲染都连它（从库只读，绝不写回）；
+        // 本次预热结束（成功/失败/中断）即删除临时库与其本地运行态，下次重新复制。
+        $renders = empty($options['dry_run']) && empty($options['push_only']);
+        $renderEnvFile = '';
+        if ($renders) {
+            try {
+                $clone = $replication->openWarmClone($websiteCode);
+            } catch (\Throwable $e) {
+                return ['ok' => false, 'reason' => 'warm_clone_failed:' . $e->getMessage()];
+            }
+            if (empty($clone['ok'])) {
+                return ['ok' => false, 'reason' => 'warm_clone_failed:' . (string)$clone['reason']];
+            }
+            $renderEnvFile = (string)$clone['env_file'];
+            if ($onProgress !== null) {
+                $onProgress(['ok' => true, 'path' => 'warm clone ' . $clone['database'] . ' tables=' . $clone['tables'] . ' ' . $clone['seconds'] . 's']);
+            }
+        }
+
+        try {
+            return $this->warmWithRenderEnv($assist, $assistId, $websiteCode, $origin, $host, $prevStatus, $force, $renderEnvFile, $onProgress, $shouldStop, $options);
+        } finally {
+            try {
+                if ($renders) {
+                    $replication->closeWarmClone($websiteCode);
+                }
+            } finally {
+                $this->releaseWarmHeapInHostWorker();
+            }
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
+     */
+    private function warmWithRenderEnv(
+        FpcWarmAssist $assist,
+        int $assistId,
+        string $websiteCode,
+        string $origin,
+        string $host,
+        string $prevStatus,
+        bool $force,
+        string $renderEnvFile,
+        ?callable $onProgress,
+        ?callable $shouldStop,
+        array $options
+    ): array {
         // 渲染前先把本机该站主题编译到可用（强制预热同样执行）：渲染产出的
         // theme-head/widget-assets 包与静态路径都取自本机主题产物。
-        if (empty($options['dry_run']) && empty($options['push_only'])) {
-            /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $compiler */
-            $compiler = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService::class);
-            $compiled = $compiler->compileForWebsite((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE));
+        // 编译与渲染同库（临时库）同状态命名空间；临时库里的代次记录来自线上、本机无产物，故全量编译。
+        if ($renderEnvFile !== '') {
+            $compiled = $this->compileSiteThemesInEnv($websiteCode, $renderEnvFile);
             if (empty($compiled['ok'])) {
                 return ['ok' => false, 'reason' => 'local_' . (string)($compiled['reason'] ?? 'theme_compile_failed')];
             }
@@ -258,12 +356,12 @@ final class FpcWarmAssistService
 
         // 协助期间暂停线上预热池（账本 assist_pause）；activate 成功或中断时恢复。
         $poolGate = new FpcWarmPoolGate($this->bp);
-        $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
         $poolGate->pause($websiteCode, 'assist-' . $assistId . '-' . \date('YmdHis'));
 
         $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
         try {
             $result = $sender->run([
+                'render_env_file' => $renderEnvFile,
                 'assist_id' => $assistId,
                 'website_code' => $websiteCode,
                 'origin' => $origin,
@@ -285,7 +383,6 @@ final class FpcWarmAssistService
         } finally {
             // 预热完成（成功或失败）即恢复预热池：池子续跑时会跳过已标 fpc_warm 的 loc。
             $poolGate->resume($websiteCode);
-            $this->releaseWarmHeapInHostWorker();
         }
 
         // 渲染完成只代表「待回传」：真正 done 要等 push+activate；失败态才置 failed。

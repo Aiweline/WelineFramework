@@ -345,7 +345,7 @@ final class PublishStateStore
     /** @return array<string,string> 链键 => pair_segment（来自主题更新指针） */
     private static function pointerPairs(): array
     {
-        $file = \rtrim((string)BP, '/\\') . '/var/theme-update/current.json';
+        $file = \Weline\Framework\App\Env::scopedVarPath('theme-update/current.json');
         if (!\is_file($file)) {
             return [];
         }
@@ -374,7 +374,7 @@ final class PublishStateStore
     /** 从主题更新指针文件里取该站该主题的 pair_segment（无则回退 batch_id）。 */
     private static function pointerPairSegment(): string
     {
-        $file = \rtrim((string)BP, '/\\') . '/var/theme-update/current.json';
+        $file = \Weline\Framework\App\Env::scopedVarPath('theme-update/current.json');
         if (!\is_file($file)) {
             return '';
         }
@@ -481,7 +481,7 @@ final class PublishStateStore
             return self::$stateFileOverride;
         }
 
-        return \rtrim((string)BP, '/\\') . '/' . self::STATE_FILE;
+        return \Weline\Framework\App\Env::scopedVarPath(\substr(self::STATE_FILE, \strlen('var/')));
     }
 
     /**

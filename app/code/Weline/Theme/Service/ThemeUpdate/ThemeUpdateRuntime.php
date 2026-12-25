@@ -462,8 +462,7 @@ final class ThemeUpdateRuntime
 
     public static function dirtyFile(int $themeId): string
     {
-        return rtrim((string)BP, '/\\') . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR
-            . 'theme-update' . DIRECTORY_SEPARATOR . 'dirty' . DIRECTORY_SEPARATOR . max(0, $themeId) . '.json';
+        return Env::scopedVarPath('theme-update/dirty/' . max(0, $themeId) . '.json');
     }
 
     /**

@@ -278,6 +278,11 @@ final class FpcWarmReplicationService
         if ((int)($db['hostport'] ?? 0) !== (int)$inst['port']) {
             return ['ok' => false, 'reason' => 'replica_required:env_not_replica_instance'];
         }
+        try {
+            $this->recoverAbandonedClonePause($site);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'reason' => 'replica_required:clone_pause_unrecovered:' . $e->getMessage()];
+        }
         $st = $this->replicaStatus($inst);
         if ($st === null) {
             return ['ok' => false, 'reason' => 'replica_required:local_mariadb_unreachable'];
@@ -296,6 +301,256 @@ final class FpcWarmReplicationService
         }
 
         return ['ok' => true, 'reason' => 'ok', 'state' => self::STATE_RUNNING];
+    }
+
+    // ------------------------------------------------------------------
+    // 单次预热临时库：从库只读，预热期间要写库（主题编译代次/指针、渲染副作用）
+    // 一律写在从从库复制出的临时库里，预热结束即删，下次重新复制。
+    // ------------------------------------------------------------------
+
+    /** 临时库名：同站固定一个，开新库前先删旧的（上次异常中断的残留）。 */
+    public function warmCloneDatabase(string $site): string
+    {
+        $profile = $this->envProfile->read($site);
+        $source = \preg_replace('/[^A-Za-z0-9_]/', '', (string)($profile['db']['database'] ?? '')) ?? '';
+        if ($source === '') {
+            throw new \RuntimeException('fpc_warm_clone_source_db_unknown: ' . $site);
+        }
+
+        return \substr($source, 0, 54) . '_warmrun';
+    }
+
+    /**
+     * 复制本站从库为临时库并写出指向它的烘焙环境。
+     *
+     * 复制期间暂停从库 SQL 线程，拿到一致快照；无论成败都恢复复制。
+     *
+     * @return array{ok:bool,reason:string,env_file?:string,database?:string,tables?:int,seconds?:float}
+     */
+    public function openWarmClone(string $site): array
+    {
+        $profile = $this->envProfile->read($site);
+        $db = (array)($profile['db'] ?? []);
+        $source = \preg_replace('/[^A-Za-z0-9_]/', '', (string)($db['database'] ?? '')) ?? '';
+        $user = \preg_replace('/[^A-Za-z0-9_]/', '', (string)($db['username'] ?? '')) ?? '';
+        if ($source === '' || $user === '') {
+            return ['ok' => false, 'reason' => 'clone_profile_incomplete'];
+        }
+        $clone = $this->warmCloneDatabase($site);
+        $inst = $this->instance($site);
+        $started = \microtime(true);
+
+        $tables = $this->rootQuery($inst, "SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$source}'");
+        $views = \array_values(\array_filter($tables, static fn (array $r): bool => ($r[1] ?? '') !== 'BASE TABLE'));
+        if ($views !== []) {
+            return ['ok' => false, 'reason' => 'clone_unsupported_views:' . \implode(',', \array_column($views, 0))];
+        }
+        $routines = $this->rootQuery($inst, "SELECT (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = '{$source}')"
+            . " + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '{$source}')");
+        if ((int)($routines[0][0] ?? 0) > 0) {
+            return ['ok' => false, 'reason' => 'clone_unsupported_triggers_or_routines'];
+        }
+        $columns = [];
+        foreach ($this->rootQuery($inst, "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$source}'"
+            . " AND EXTRA NOT LIKE '%GENERATED%' ORDER BY TABLE_NAME, ORDINAL_POSITION") as $row) {
+            $columns[(string)$row[0]][] = '`' . \str_replace('`', '``', (string)$row[1]) . '`';
+        }
+        $charset = $this->rootQuery($inst, "SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '{$source}'");
+        if ($charset === []) {
+            return ['ok' => false, 'reason' => 'clone_source_db_missing:' . $source];
+        }
+
+        // 显式主键 0 的行（如 website_id=0 默认站）在缺 NO_AUTO_VALUE_ON_ZERO 时会被自增改号或撞键。
+        $sql = "SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET SESSION unique_checks = 0;\n"
+            . "SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO');\n"
+            . "DROP DATABASE IF EXISTS `{$clone}`;\n"
+            . "CREATE DATABASE `{$clone}` CHARACTER SET {$charset[0][0]} COLLATE {$charset[0][1]};\n";
+        foreach ($tables as $row) {
+            $t = '`' . \str_replace('`', '``', (string)$row[0]) . '`';
+            $cols = \implode(',', $columns[(string)$row[0]] ?? []);
+            if ($cols === '') {
+                return ['ok' => false, 'reason' => 'clone_table_without_columns:' . $row[0]];
+            }
+            $sql .= "CREATE TABLE `{$clone}`.{$t} LIKE `{$source}`.{$t};\n"
+                . "INSERT INTO `{$clone}`.{$t} ({$cols}) SELECT {$cols} FROM `{$source}`.{$t};\n";
+        }
+        $sql .= "GRANT ALL PRIVILEGES ON `{$clone}`.* TO '{$user}'@'127.0.0.1';\n"
+            . "GRANT ALL PRIVILEGES ON `{$clone}`.* TO '{$user}'@'localhost';\n";
+
+        // 进程在暂停期间被杀时 finally 不会执行：先落标记，交给 recoverAbandonedClonePause 接管。
+        $this->writeState($site, ['clone_pause' => ['pid' => \getmypid(), 'database' => $clone, 'at' => \date('Y-m-d H:i:s')]]);
+        $this->rootExec($inst, 'STOP SLAVE SQL_THREAD;');
+        try {
+            $this->rootExec($inst, $sql);
+            $this->assertCloneRowCounts($inst, $source, $clone, \array_column($tables, 0));
+        } catch (\Throwable $e) {
+            $this->dropCloneDatabase($inst, $clone);
+            throw $e;
+        } finally {
+            $this->rootExec($inst, 'START SLAVE SQL_THREAD;');
+            $this->writeState($site, ['clone_pause' => null]);
+        }
+        $this->envProfile->writeWarmClone($site, $clone);
+        // 上次异常中断留下的运行态（站点目录缓存等）是旧临时库推导出来的，不得带进新库。
+        $this->removeWarmCloneScope($this->envProfile->warmClonePath($site));
+
+        return [
+            'ok' => true,
+            'reason' => 'ok',
+            'env_file' => $this->envProfile->warmClonePath($site),
+            'database' => $clone,
+            'tables' => \count($tables),
+            'seconds' => \round(\microtime(true) - $started, 1),
+        ];
+    }
+
+    /** 删除临时库、它的烘焙环境与该环境下的全部本地运行态（下次预热重新复制）。 */
+    public function closeWarmClone(string $site): void
+    {
+        $envFile = $this->envProfile->warmClonePath($site);
+        if (\is_file($envFile)) {
+            $this->removeWarmCloneScope($envFile);
+        }
+        $this->dropCloneDatabase($this->instance($site), $this->warmCloneDatabase($site));
+        $this->envProfile->deleteWarmClone($site);
+    }
+
+    private function removeWarmCloneScope(string $envFile): void
+    {
+        $this->removeTree(\dirname(\Weline\Framework\App\Env::scopedVarPath('x', \Weline\Framework\App\Env::stateScopeForFile($envFile))));
+    }
+
+    /**
+     * 复制临时库的进程在暂停 SQL 线程期间死亡 → 恢复线程并删掉半成品临时库。
+     *
+     * 只接管自己留下的现场：标记在、持有进程已死、SQL 线程是干净停止（无 Last_SQL_Error）。
+     * 真实复制错误停下的线程不在此处理（交给修复流程，不能掩盖）。
+     *
+     * @return string 已执行的恢复动作（空串 = 无需恢复）
+     */
+    public function recoverAbandonedClonePause(string $site): string
+    {
+        $pause = $this->readState($site)['clone_pause'] ?? null;
+        if (!\is_array($pause) || (int)($pause['pid'] ?? 0) <= 0) {
+            return '';
+        }
+        $pid = (int)$pause['pid'];
+        if (!\function_exists('posix_kill')) {
+            throw new \RuntimeException('fpc_warm_clone_pause_recovery_requires_posix: pid=' . $pid);
+        }
+        if ($pid === \getmypid() || \posix_kill($pid, 0)) {
+            return '';
+        }
+        $inst = $this->instance($site);
+        $st = $this->replicaStatus($inst);
+        if (\is_array($st) && $st !== [] && (string)($st['Slave_SQL_Running'] ?? '') !== 'Yes') {
+            $sqlError = \trim((string)($st['Last_SQL_Error'] ?? ''));
+            if ($sqlError !== '') {
+                throw new \RuntimeException('fpc_warm_clone_pause_sql_error: ' . $sqlError);
+            }
+            $this->rootExec($inst, 'START SLAVE SQL_THREAD;');
+        }
+        $this->dropCloneDatabase($inst, $this->warmCloneDatabase($site));
+        $this->writeState($site, ['clone_pause' => null]);
+
+        return 'resumed_sql_thread_after_dead_pid_' . $pid;
+    }
+
+    /**
+     * 复制线程暂停期间逐表比对精确行数：任何一张表不齐即失败（不拿缺行的库去渲染）。
+     *
+     * @param list<string> $tables
+     */
+    private function assertCloneRowCounts(array $inst, string $source, string $clone, array $tables): void
+    {
+        $mismatch = [];
+        foreach (\array_chunk($tables, 100) as $chunk) {
+            $parts = [];
+            foreach ($chunk as $name) {
+                $t = '`' . \str_replace('`', '``', (string)$name) . '`';
+                $parts[] = "SELECT '" . \str_replace(["\\", "'"], ["\\\\", "\\'"], (string)$name) . "',"
+                    . " (SELECT COUNT(*) FROM `{$source}`.{$t}), (SELECT COUNT(*) FROM `{$clone}`.{$t})";
+            }
+            foreach ($this->rootQuery($inst, \implode("\nUNION ALL ", $parts) . ';') as $row) {
+                if (($row[1] ?? '') !== ($row[2] ?? '')) {
+                    $mismatch[] = $row[0] . '(' . ($row[1] ?? '?') . '→' . ($row[2] ?? '?') . ')';
+                }
+            }
+        }
+        if ($mismatch !== []) {
+            throw new \RuntimeException('fpc_warm_clone_row_mismatch: ' . \implode(', ', \array_slice($mismatch, 0, 20)));
+        }
+    }
+
+    private function dropCloneDatabase(array $inst, string $clone): void
+    {
+        if (!\str_ends_with($clone, '_warmrun')) {
+            throw new \LogicException('fpc_warm_refuse_drop_non_clone: ' . $clone);
+        }
+        $this->rootExec($inst, "SET SESSION sql_log_bin = 0; DROP DATABASE IF EXISTS `{$clone}`;");
+    }
+
+    private function removeTree(string $dir): void
+    {
+        $root = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'env-scope' . \DIRECTORY_SEPARATOR;
+        if (!\str_starts_with($dir . \DIRECTORY_SEPARATOR, $root) || \rtrim($dir, '\\/') . \DIRECTORY_SEPARATOR === $root) {
+            throw new \LogicException('fpc_warm_refuse_remove_outside_env_scope: ' . $dir);
+        }
+        if (!\is_dir($dir)) {
+            return;
+        }
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($items as $item) {
+            $path = $item->getPathname();
+            if (!($item->isDir() && !$item->isLink() ? \rmdir($path) : \unlink($path))) {
+                throw new \RuntimeException('fpc_warm_scope_remove_failed: ' . $path);
+            }
+        }
+        if (!\rmdir($dir)) {
+            throw new \RuntimeException('fpc_warm_scope_remove_failed: ' . $dir);
+        }
+    }
+
+    /** @return list<list<string>> */
+    private function rootQuery(array $inst, string $sql): array
+    {
+        $rows = [];
+        foreach (\preg_split('/\R/', \rtrim($this->rootExec($inst, $sql, true))) ?: [] as $line) {
+            if ($line !== '') {
+                $rows[] = \explode("\t", $line);
+            }
+        }
+
+        return $rows;
+    }
+
+    /** 以 root 经 socket 执行 SQL；失败抛出带 mysql 原文的异常。 */
+    private function rootExec(array $inst, string $sql, bool $tabular = false): string
+    {
+        $cmd = ['mysql', '--socket=' . (string)$inst['socket'], '-uroot'];
+        if ($tabular) {
+            $cmd[] = '-N';
+            $cmd[] = '-B';
+        }
+        $proc = \proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!\is_resource($proc)) {
+            throw new \RuntimeException('fpc_warm_mysql_spawn_failed');
+        }
+        \fwrite($pipes[0], $sql);
+        \fclose($pipes[0]);
+        $out = (string)\stream_get_contents($pipes[1]);
+        $err = (string)\stream_get_contents($pipes[2]);
+        \fclose($pipes[1]);
+        \fclose($pipes[2]);
+        $code = \proc_close($proc);
+        if ($code !== 0) {
+            throw new \RuntimeException('fpc_warm_mysql_failed(' . $code . '): ' . \trim(\substr($err, 0, 600)));
+        }
+
+        return $out;
     }
 
     // ------------------------------------------------------------------
@@ -339,6 +594,14 @@ final class FpcWarmReplicationService
         if (!$this->portAlive('127.0.0.1', $inst['port'])) {
             $out['state'] = self::STATE_ERROR;
             $out['reason'] = 'mariadb_down';
+
+            return $this->recordProbe($site, $out);
+        }
+        try {
+            $this->recoverAbandonedClonePause($site);
+        } catch (\Throwable $e) {
+            $out['state'] = self::STATE_ERROR;
+            $out['reason'] = 'clone_pause_unrecovered:' . $e->getMessage();
 
             return $this->recordProbe($site, $out);
         }

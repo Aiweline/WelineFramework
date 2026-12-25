@@ -25,7 +25,11 @@ class FileAdapter implements CacheAdapterInterface
     {
         $this->identity = $identity;
         $configured = (string)($config['path'] ?? 'var/cache/');
-        $basePath = DirectoryList::resolveConfiguredDataPathStatic($configured);
+        // 改用其它 env 档案（另一套库）时，相对 var/ 的缓存根随档案隔离：库内 ID 互不对应，共用即串数据。
+        $relative = \ltrim(\str_replace('\\', '/', \trim($configured)), '/');
+        $basePath = \Weline\Framework\App\Env::stateScope() !== '' && \str_starts_with(\strtolower($relative), 'var/')
+            ? \Weline\Framework\App\Env::scopedVarPath(\substr($relative, 4))
+            : DirectoryList::resolveConfiguredDataPathStatic($configured);
         // DS 是 App::init / app/autoload.php 定义的引导常量；Pest/裸 CLI 场景可能尚未定义，
         // 不能假设它存在（否则 "Undefined constant DS" 直接炸掉 ObjectManager 缓存初始化）。
         $ds = \defined('DS') ? \DS : \DIRECTORY_SEPARATOR;

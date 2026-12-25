@@ -13,6 +13,7 @@ use Weline\Theme\Service\ThemeApplicationUsageService;
  * 供站点级重活（FPC 协助预热的本地渲染前、被协助方导入前）在渲染/导入之前对齐主题产物；
  * 与 `theme:update -t <theme>` 同一条机制：有脏标记或首次无代次 → 构建 + 校验 + 切换；
  * 无变更 → 只做头部皮肤包消费侧校验。任何不能证明「已编译可用」的结果都返回 ok=false。
+ * `$fullBuild`：库里的代次记录不对应本机产物时（如从别处复制来的库）必须全量构建，不能按「无脏标记」放行。
  */
 final class ThemeSiteCompileService
 {
@@ -32,7 +33,7 @@ final class ThemeSiteCompileService
      *   themes:list<array{theme_id:int,outcome:string,skipped:string,batch_id:string}>
      * }
      */
-    public function compileForWebsite(string $websiteCode): array
+    public function compileForWebsite(string $websiteCode, bool $fullBuild = false): array
     {
         $websiteCode = \strtolower(\trim($websiteCode));
         $out = ['ok' => false, 'website_code' => $websiteCode, 'themes' => []];
@@ -47,7 +48,7 @@ final class ThemeSiteCompileService
 
         $failed = [];
         foreach ($themeIds as $themeId) {
-            $firstBuild = $this->batches->listBatches($themeId, 0, ThemeUpdateBatchService::AREA_FRONTEND, 1) === [];
+            $firstBuild = $fullBuild || $this->batches->listBatches($themeId, 0, ThemeUpdateBatchService::AREA_FRONTEND, 1) === [];
             $result = $this->auto->run($themeId, $firstBuild, false);
             $skipped = (string)($result['skipped'] ?? '');
             $outcome = ThemeUpdateAutoService::fleetOutcome($result);

@@ -181,8 +181,7 @@ final class ThemeUpdateAutoService
 
     private static function backoffFile(int $themeId): string
     {
-        return rtrim((string)BP, '/\\') . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR
-            . 'theme-update' . DIRECTORY_SEPARATOR . 'backoff' . DIRECTORY_SEPARATOR . max(0, $themeId) . '.json';
+        return \Weline\Framework\App\Env::scopedVarPath('theme-update/backoff/' . max(0, $themeId) . '.json');
     }
 
     /** 退避未过期时返回重试时间，否则 null。 */

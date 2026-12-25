@@ -328,8 +328,7 @@ final class ThemeUpdateFlight
             return rtrim($this->root, '/\\');
         }
 
-        return rtrim((string)BP, '/\\') . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR
-            . 'theme-update' . DIRECTORY_SEPARATOR . 'flight';
+        return \Weline\Framework\App\Env::scopedVarPath('theme-update/flight');
     }
 
     private function stateFile(string $scope): string

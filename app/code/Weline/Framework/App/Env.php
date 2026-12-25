@@ -81,6 +81,40 @@ class Env extends DataObject
         self::configStore()->resetEnvFile();
     }
 
+    /**
+     * 当前 env 档案的状态命名空间：默认 env.php 为空串；改用其它 env 文件时由该文件路径派生。
+     *
+     * 同一份代码树上不同 env 档案连的是不同数据库，库内自增 ID（主题、站点等）互不对应，
+     * 以这些 ID 做键的本地运行态（指针、脏标记、退避、在飞锁）必须按档案隔离。
+     */
+    public static function stateScope(): string
+    {
+        return self::stateScopeForFile(self::envFile());
+    }
+
+    /** 指定 env 文件对应的状态命名空间（默认 env.php 为空串）。 */
+    public static function stateScopeForFile(string $file): string
+    {
+        if ($file === self::path_ENV_FILE) {
+            return '';
+        }
+        $real = \realpath($file) ?: $file;
+        $base = \preg_replace('/\.env\.php$|\.php$/', '', \basename($real)) ?? '';
+        $base = \trim((string)\preg_replace('/[^a-z0-9_-]+/', '-', \strtolower($base)), '-');
+
+        return ($base !== '' ? $base . '-' : '') . \substr(\sha1($real), 0, 10);
+    }
+
+    /** `var/` 下按 env 档案隔离的路径；默认档案即 `var/{relative}`。 */
+    public static function scopedVarPath(string $relative, ?string $scope = null): string
+    {
+        $relative = \trim(\str_replace('\\', '/', $relative), '/');
+        $scope ??= self::stateScope();
+        $path = \rtrim((string)BP, '/\\') . '/var/' . ($scope === '' ? '' : 'env-scope/' . $scope . '/') . $relative;
+
+        return \str_replace('/', \DIRECTORY_SEPARATOR, $path);
+    }
+
     public const path_SYSTEM_META_DATA = self::path_framework_generated . 'configs.php'; //FIXME 元数据等待开发
 
     public const path_MODULES_FILE = APP_ETC_PATH . 'modules.php';

@@ -29,6 +29,7 @@ use Weline\Theme\Service\Warmup\StorefrontFpcPrewarmer;
  *   php bin/w theme:update promote  <batch_id> [--dry-run]
  *   php bin/w theme:update rollback -t hanfu [--dry-run]
  *   php bin/w theme:update gc       -t hanfu [--keep 2] [--dry-run]
+ *   php bin/w theme:update site     --site amayum [-f]  # 按站点解析其前台主题逐个收敛（-f 全量；输出 THEME_SITE_COMPILE 机读行）
  *
  * 不带子命令 = 增量收敛（ThemeUpdateAutoService）：无发布变更也要跑消费侧校验（头部皮肤包），绝不无条件重固。
  * `-f/--force` = 删除**本次目标范围/版本**的固化产物后全量重建。默认只处理当前激活版本；
@@ -41,6 +42,9 @@ use Weline\Theme\Service\Warmup\StorefrontFpcPrewarmer;
  */
 class Update extends AbstractConsole
 {
+    /** `site` 子命令的机读结果行前缀（调用方按此行解析 JSON）。 */
+    public const SITE_RESULT_PREFIX = 'THEME_SITE_COMPILE ';
+
     public function execute(array $args = [], array $data = [])
     {
         // Cli 传入的 $args 形如 {"0":"theme:update","1":"status","2":"-t","3":"hanfu","t":"hanfu"}
@@ -178,6 +182,21 @@ class Update extends AbstractConsole
 
             case 'build':
                 $this->buildBatch($this->requireThemeId($themeName), $this->buildOptionsFrom($options));
+
+                return;
+
+            case 'site':
+                $siteCode = \trim((string)($options['site'] ?? ''));
+                if ($siteCode === '') {
+                    throw new ConsoleException(__('用法：theme:update site --site <website_code>'));
+                }
+                /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $siteCompiler */
+                $siteCompiler = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService::class);
+                $compiled = $siteCompiler->compileForWebsite($siteCode, !empty($options['force']));
+                echo self::SITE_RESULT_PREFIX, \json_encode($compiled, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), \PHP_EOL;
+                if (empty($compiled['ok'])) {
+                    throw new ConsoleException(__('站点 %{1} 主题编译未通过：%{2}', [$siteCode, (string)($compiled['reason'] ?? 'unknown')]));
+                }
 
                 return;
 
@@ -355,6 +374,7 @@ class Update extends AbstractConsole
                 '-h, --help' => '显示帮助信息',
                 '-t, --theme <name>' => '主题名（如 hanfu）；默认构建、status/list/rollback 要带；gc 省略 -t 时对全部主题/范围生效',
                 '--website <id>' => '站点ID，默认 0（全站默认）；gc 全量时可用来收窄',
+                '--site <code>' => 'site 子命令：按网站编码编译该站前台主题（库连接取当前 env；协助预热用 WELINE_ENV_FILE 指向站点从库）',
                 '--area <area>' => '区域：frontend（默认）/ backend；gc 全量时可用来收窄',
                 '--keep <n>' => 'GC 时额外保留的历史代次数量，默认 ' . ThemeUpdatePointerPlanner::DEFAULT_KEEP . '（只保留上一个版本与本次版本）',
                 '--no-purge-artifacts' => '手动 gc 时跳过「清理引用已删代次的编译产物/缓存」（快，但可能残留）',
