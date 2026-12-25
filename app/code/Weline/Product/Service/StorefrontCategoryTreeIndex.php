@@ -26,7 +26,7 @@ final class StorefrontCategoryTreeIndex
         private readonly StorefrontScopeHotCache $hotCache,
         private readonly ProductCategoryAttributeService $categoryAttributes,
         private readonly Url $url,
-        private readonly ?ProductShardProvisioner $provisioner = null,
+        private readonly ProductShardProvisioner $provisioner,
     ) {
     }
 

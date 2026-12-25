@@ -34,7 +34,7 @@ final class StorefrontProductWidgetCatalog
     public function __construct(
         private readonly StorefrontCatalogViewService $catalog,
         private readonly ProductRepository $products,
-        private readonly ?ProductShardProvisioner $provisioner = null,
+        private readonly ProductShardProvisioner $provisioner,
     ) {
     }
 

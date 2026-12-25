@@ -140,7 +140,15 @@ final class StorefrontProductWidgetCatalogTest extends TestCase
         }
         $products = (new \ReflectionClass(ProductRepository::class))->newInstanceWithoutConstructor();
 
-        return [new StorefrontProductWidgetCatalog($catalog, $products), $mediaKey, $fullKey, $summaryKey];
+        $reg = $this->createStub(\Weline\Product\Model\ProductShardRegistry::class);
+        $reg->method('isReady')->willReturn(true);
+        $provRc = new \ReflectionClass(\Weline\Product\Service\ProductShardProvisioner::class);
+        $provisioner = $provRc->newInstanceWithoutConstructor();
+        $regProp = $provRc->getProperty('registry');
+        $regProp->setAccessible(true);
+        $regProp->setValue($provisioner, $reg);
+
+        return [new StorefrontProductWidgetCatalog($catalog, $products, $provisioner), $mediaKey, $fullKey, $summaryKey];
     }
 
     private function offer(int $id, bool $hanfu = false): array

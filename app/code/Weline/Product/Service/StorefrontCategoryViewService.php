@@ -15,7 +15,7 @@ final class StorefrontCategoryViewService
         private readonly CategoryLinkRepository $categoryLinks,
         private readonly StorefrontCategoryTreeIndex $tree,
         private readonly Url $url,
-        private readonly ?ProductShardProvisioner $provisioner = null,
+        private readonly ProductShardProvisioner $provisioner,
     ) {
     }
 

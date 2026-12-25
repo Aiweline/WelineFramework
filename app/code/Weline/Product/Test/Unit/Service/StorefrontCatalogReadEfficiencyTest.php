@@ -180,7 +180,7 @@ final class StorefrontCatalogReadEfficiencyTest extends TestCase
         $url->method('getFrontendUrl')->willReturn('/en_US/category/first');
         $index = new StorefrontCategoryTreeIndex(
             new CategoryRepository($this->provisioner, fn(int $id): Category => $this->model(Category::class, $id)),
-            $cache, new ProductCategoryAttributeService($attributes), $url,
+            $cache, new ProductCategoryAttributeService($attributes), $url, $this->provisioner,
         );
         $previous = Context::getCurrent();
         $enter = static function (): void {

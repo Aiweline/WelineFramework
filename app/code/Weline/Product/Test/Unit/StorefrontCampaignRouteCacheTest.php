@@ -246,7 +246,14 @@ final class StorefrontCampaignRouteCacheTest extends TestCase
         $this->hotCache->rememberPolicy(StorefrontCatalogCacheCoordinator::categoryTreePolicy(),
             $treeClass::logicalCacheKey(3), static fn(): array => ['by_id' => [], 'by_parent' => [], 'by_path' => []]);
         $links = (new \ReflectionClass(\Weline\Product\Repository\CategoryLinkRepository::class))->newInstanceWithoutConstructor();
-        $view = new \Weline\Product\Service\StorefrontCategoryViewService($links, $tree, $this->url);
+        $reg = $this->createStub(\Weline\Product\Model\ProductShardRegistry::class);
+        $reg->method('isReady')->willReturn(true);
+        $provRc = new \ReflectionClass(\Weline\Product\Service\ProductShardProvisioner::class);
+        $provisioner = $provRc->newInstanceWithoutConstructor();
+        $regProp = $provRc->getProperty('registry');
+        $regProp->setAccessible(true);
+        $regProp->setValue($provisioner, $reg);
+        $view = new \Weline\Product\Service\StorefrontCategoryViewService($links, $tree, $this->url, $provisioner);
         $result = $view->synthesizePageFromPublicPath('clothes/winter/coats');
         self::assertSame([['category/clothes', 'category/clothes/winter', 'category/clothes/winter/coats']], array_values(array_filter($this->url->batches)));
         self::assertSame(3, $this->url->calls);
