@@ -128,6 +128,7 @@ app/code/Weline/Theme/view/ui/css/
 - 图标按钮必须 `data-icon-only="true"` + `aria-label`。
 - **双通道等价（`基础视觉规范.md`）**：除 `data-variant`/`data-tone`/`data-size` 外，也支持纯类修饰 `.w-button--outline`、`.w-button--soft`、`.w-button--ghost`、`.w-button--link`、`.w-button--{tone}`、`.w-button--{size}`（如 `class="w-button w-button--outline w-button--danger w-button--sm"`）。禁止混写冲突属性与类，禁止内联 `style` 改按钮背景/文字色。
 - **三态成对 + 实底自动对比（硬）**：普通、`:hover`、`:active` 各自成对消费 `--w-btn-{state}-bg/border/fg`；实底前景默认按当前态底色经 `contrast-color()` / OKLCH 自动取黑或白（对比度数学保证 ≥4.58:1）。任何按钮 outline hover 填充实底深色时文字自动变浅；实色 danger/success 悬停保持自身色相不变蓝。写新变体只设 `--w-btn-*` 槽位，不得只改 `background` 不配 `color`。
+- **唯一原语与通用组件收敛（硬）**：`w-button` 是全站唯一按钮原语；通用组件 `view/theme/frontend/components/button.phtml` 已统一输出 `w-button` + `data-tone`/`data-size`（自定义背景/文字/圆角参数只映射 `--w-btn-*` 槽位，loading 走原生 `aria-busy="true"`），内嵌 `<style>` 只写外层布局。禁止新代码使用旧平行类 `w-btn`（基座仅为外部存量保留同槽位兼容别名）或 `btn-*` 混搭；禁止通用组件/模块内嵌 `<style>` 自写按钮皮肤或私有 `:hover` 背景/文字覆盖。
 
 ### 3.2 Field `.w-field` + `.w-input/.w-select/.w-textarea`
 

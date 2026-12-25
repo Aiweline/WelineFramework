@@ -56,8 +56,8 @@ return [
     'procedure' => [
         '读总指南 + 基础视觉规范.md + 设计品味；先定层再落文件，禁改 generated/view/tpl。',
         'CSS/主题按 prototype→design_taste→frontend-design→theme 加载。',
-        '按钮徽标用 w-button/w-badge 或 w-button--* 类 + --w-* Token；禁 btn-* 混搭。',
-        '视觉只取 Token 与 w-*；后台页对齐 w-backend-page/w-card/w-field/w-table。',
+        '按钮唯一原语 w-button（data-* 或 w-button--*），徽标 w-badge；禁 w-btn 平行类。',
+        '视觉取 Token/w-*；后台对齐 w-backend-page/w-card/w-field/w-table。',
         '控件查场景映射表：区域 w:theme:address、浮层 Weline.UI、URL 用 @url。',
         '业务只走 Weline.Api→query-bin；源串简中并补中英 CSV + i18n:collect。',
         '跑验证命令，按 webui_browser_closeout 交证据与交付地址。',
@@ -72,7 +72,7 @@ return [
         'verification_commands 全过',
     ],
     'anti_patterns' => [
-        'Bootstrap/Element/Ant 类名或内联 style 拼视觉',
+        '内联 style 改色、w-btn 平行类或组件私有 hover',
         '.w-container 内叠双 gutter（max-width+padding）',
         'hover 只改深色背景不配字色（深底深字）',
         '原生 fetch/axios 当主链、BinQuery 当回退',
@@ -81,7 +81,7 @@ return [
         '改 generated/ 或 view/tpl 当源',
     ],
     'evidence' => [
-        'check-section-code / check-theme-layout-widgets 输出',
+        'check-section-code / 布局部件门禁输出',
         'i18n:collect + 中英 CSV diff',
         'Browser 截图 + 交付地址',
     ],
@@ -92,7 +92,7 @@ return [
         ['id' => 'theme_address_for_region_pickers', 'summary' => '国家/省/市/区必须 <w:theme:address>；禁手写 select、ISO input、自造 chips。'],
         ['id' => 'weline_ui_floating_primitives', 'summary' => '浮层用 Weline.UI.dialog / anchored-float；禁私造 modal、手写 left/top。'],
         ['id' => 'section_identity', 'summary' => 'section 与 w:slot wrapper="section" 必带非空 weline-code；改后 check-section-code。'],
-        ['id' => 'weline_ui_theme_first', 'summary' => '只用 Weline UI 2.0 与 --w-*/Theme Token；禁第三方 UI、hex 与半截 hover 变色（三态成对、实底自动浅字）。'],
+        ['id' => 'weline_ui_theme_first', 'summary' => '只用 Weline UI 与 --w-* Token；禁 w-btn 平行类、组件私有 hover（如自写 button.phtml 皮肤）、第三方 UI 与半截变色（三态成对、实底自动浅字）。'],
         ['id' => 'ui_skill_requires_theme_skill', 'summary' => '用 UI/原型技能写界面也先 get_skill(weline-theme-development)；即便未提 CSS。', 'authoritative_skill' => 'weline-theme-development'],
         ['id' => 'css_or_theme_requires_ui_prototype_theme_skills', 'summary' => '提 CSS/主题先加载 frontend-design+prototype+theme；禁自造色板。', 'required_companion_skills' => ['frontend-design', 'prototype', 'weline-theme-development']],
         ['id' => 'backend_admin_ui_requires_frontend_theme_skills', 'summary' => '后台页先 get_skill(weline-theme-development)；对齐 w-backend-page/w-card，搜索条紧凑。', 'authoritative_skill' => 'weline-theme-development'],

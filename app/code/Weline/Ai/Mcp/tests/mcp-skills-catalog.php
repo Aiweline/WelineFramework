@@ -59,6 +59,12 @@ skillCheck(
     is_string($theme['content'] ?? null) && str_contains((string) $theme['content'], '基础视觉规范.md'),
     'weline-theme-development skill body references 基础视觉规范.md'
 );
+skillCheck(
+    is_string($theme['content'] ?? null)
+    && str_contains((string) $theme['content'], '禁 w-btn')
+    && str_contains((string) $theme['content'], '私有 hover'),
+    'weline-theme-development skill body forbids w-btn parallel class and private component hover'
+);
 foreach ([
     '改一下按钮 hover 的 CSS',
     'css 颜色不对',

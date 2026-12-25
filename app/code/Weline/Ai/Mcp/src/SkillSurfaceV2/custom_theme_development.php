@@ -52,7 +52,7 @@ return [
         '建骨架：register + frontend/{colors,variables,assets,head,layouts}。',
         '色盘/刻度：colors/_*.css 只覆盖叶子；variables/_*.css 补字号与节奏。',
         '挂盘：色盘/刻度/皮肤写进 theme-head-css-overlay.php 的 common 或 layouts。',
-        '骨架 CSS 先行；基础组件只改 --color-*/--w-* 变量适配，类用 w-button--*/w-active。',
+        '骨架先行；组件只改 --color-*/--w-* 变量，用 w-button 槽位（禁 w-btn 与私有 hover）。',
         '图片 WebP + 预算（banner 70–120KB），img 给尺寸；JS 走 theme:js。',
         '编译矩阵 → 三档验收（溢出/对比度/破图/locale）→ 交付 URL 带穿章与 _wb_nc。',
     ],
