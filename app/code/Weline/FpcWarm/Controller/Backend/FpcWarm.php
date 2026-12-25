@@ -44,6 +44,7 @@ class FpcWarm extends BackendController
         $this->assign('websites', $this->websiteOptions());
         $this->assign('syncUrl', $this->defaultSyncUrl());
         $this->assign('baseUrl', $this->_url->getBackendUrl('fpcwarm/backend/fpcwarm'));
+        $this->assign('issuedGrant', $this->pullIssuedGrant());
 
         return (string)$this->fetch();
     }
@@ -70,7 +71,8 @@ class FpcWarm extends BackendController
         if (empty($result['ok'])) {
             MessageManager::error((string)__('生成失败：%{1}', [(string)($result['reason'] ?? '')]));
         } else {
-            MessageManager::success((string)__('已生成。token 只显示一次，请立即交给协助方：%{1}', [(string)$result['token']]));
+            $this->stashIssuedGrant($result, '已生成', $websiteCode);
+            MessageManager::success((string)__('授权已生成，请在下方「新签发授权」卡片一键复制同步地址与 token（仅显示一次）。'));
         }
 
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
@@ -86,7 +88,8 @@ class FpcWarm extends BackendController
         if (empty($result['ok'])) {
             MessageManager::error((string)__('轮换失败。'));
         } else {
-            MessageManager::success((string)__('已轮换，旧 token 立即失效。新 token：%{1}', [(string)$result['token']]));
+            $this->stashIssuedGrant($result, '已轮换');
+            MessageManager::success((string)__('已轮换，旧 token 立即失效。请在下方卡片复制新 token（仅显示一次）。'));
         }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
 
@@ -552,5 +555,39 @@ class FpcWarm extends BackendController
         } catch (\Throwable) {
             return '';
         }
+    }
+
+    /** @param array<string,mixed> $result */
+    private function stashIssuedGrant(array $result, string $action, string $websiteCode = ''): void
+    {
+        try {
+            MessageManager::session()->set('fpcwarm_issued_grant', [
+                'grant_id' => (int)($result['grant_id'] ?? 0),
+                'sync_url' => (string)($result['sync_url'] ?? $this->defaultSyncUrl()),
+                'token' => (string)($result['token'] ?? ''),
+                'website_code' => $websiteCode,
+                'action' => $action,
+            ]);
+        } catch (\Throwable) {
+            // Session 异常时退回纯文本 flash，不阻断签发流程。
+            MessageManager::success((string)__('新 token：%{1}', [(string)($result['token'] ?? '')]));
+        }
+    }
+
+    /** 一次性取出刚签发/轮换的完整 token（取出即删，避免刷新重复暴露）。 */
+    private function pullIssuedGrant(): array
+    {
+        try {
+            $session = MessageManager::session();
+            $issued = $session->get('fpcwarm_issued_grant');
+            if (\is_array($issued) && (string)($issued['token'] ?? '') !== '') {
+                $session->delete('fpcwarm_issued_grant');
+                return $issued;
+            }
+        } catch (\Throwable) {
+            // 忽略 session 读取异常
+        }
+
+        return [];
     }
 }

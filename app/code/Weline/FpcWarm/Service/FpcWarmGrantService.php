@@ -117,7 +117,12 @@ final class FpcWarmGrantService
             ->setData(FpcWarmGrant::schema_fields_STATUS, FpcWarmGrant::STATUS_ACTIVE)
             ->save();
 
-        return ['ok' => true, 'grant_id' => $grantId, 'token' => $token];
+        return [
+            'ok' => true,
+            'grant_id' => $grantId,
+            'token' => $token,
+            'sync_url' => (string)$grant->getData(FpcWarmGrant::schema_fields_SYNC_URL),
+        ];
     }
 
     public function revoke(int $grantId): bool
