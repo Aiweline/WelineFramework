@@ -173,10 +173,10 @@ final class FpcWarmSenderService
             'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
             'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
         ];
-        // 渲染所依据的主题切换世代：换了世代的旧页不能续进同一部署（页面里烘焙的世代编码不同）。
-        $themeEpochs = $this->normalizeThemeEpochs((array)($target['theme_epochs'] ?? []));
-        if ($themeEpochs !== []) {
-            $identity['theme_epochs'] = \json_encode($themeEpochs);
+        // 渲染所依据的主题代次：换了代次的旧页不能续进同一部署（页面里烘焙的世代编码不同）。
+        $themeBatches = $this->normalizeThemeBatches((array)($target['theme_batches'] ?? []));
+        if ($themeBatches !== []) {
+            $identity['theme_batches'] = \json_encode($themeBatches);
         }
         $state = empty($target['fresh']) ? $this->loadState($statePath, $identity) : null;
         $resumedFrom = 0;
@@ -207,8 +207,8 @@ final class FpcWarmSenderService
         if (!\is_dir($packageDir) && !@\mkdir($packageDir, 0775, true) && !\is_dir($packageDir)) {
             return ['ok' => false, 'reason' => 'package_dir_create_failed'];
         }
-        if ($themeEpochs !== [] && !$this->writeDeployThemeEpochs($deployId, $themeEpochs)) {
-            return ['ok' => false, 'reason' => 'theme_epochs_write_failed'];
+        if ($themeBatches !== [] && !$this->writeDeployThemeBatches($deployId, $themeBatches)) {
+            return ['ok' => false, 'reason' => 'theme_batches_write_failed'];
         }
 
         $job = $this->jobForState($state, $assistId, $websiteCode, \count($state['locs']));
@@ -458,7 +458,7 @@ final class FpcWarmSenderService
             'deploy_id' => $deployId,
             'code_commit' => $codeCommit,
             'theme_build_id' => $themeBuildId,
-            'theme_epochs' => $this->deployThemeEpochs($deployId),
+            'theme_batches' => $this->deployThemeBatches($deployId),
         ]);
         if (empty($build['ok'])) {
             $this->purgeDir($chunkDir);
@@ -677,7 +677,7 @@ final class FpcWarmSenderService
             'deploy_id' => $deployId,
             'code_commit' => $codeCommit,
             'theme_build_id' => $themeBuildId,
-            'theme_epochs' => $this->deployThemeEpochs($deployId),
+            'theme_batches' => $this->deployThemeBatches($deployId),
         ]);
         if (empty($build['ok'])) {
             $this->purgeDir($chunkDir);
@@ -1239,7 +1239,7 @@ final class FpcWarmSenderService
             'website_code' => $websiteCode,
             'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
             'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
-            'theme_epochs' => $this->deployThemeEpochs($deployId),
+            'theme_batches' => $this->deployThemeBatches($deployId),
         ], 4, $renderComplete);
         if (empty($result['ok'])) {
             if ($job !== null && (int)$job->getId() > 0) {
@@ -2435,8 +2435,8 @@ final class FpcWarmSenderService
                 return null;
             }
         }
-        // 只推送（未编译）时不带世代，沿用已存状态；带了就必须一致。
-        if (isset($identity['theme_epochs']) && (string)($saved['theme_epochs'] ?? '') !== (string)$identity['theme_epochs']) {
+        // 只推送（未编译）时不带代次，沿用已存状态；带了就必须一致。
+        if (isset($identity['theme_batches']) && (string)($saved['theme_batches'] ?? '') !== (string)$identity['theme_batches']) {
             return null;
         }
 
@@ -2445,14 +2445,18 @@ final class FpcWarmSenderService
 
     /**
      * @param array<mixed> $raw
-     * @return array<string,int> theme_id => epoch（键升序）
+     * @return array<string,array{batch_id:string,epoch:int,source_digest:string}> theme_id => 代次（键升序）
      */
-    private function normalizeThemeEpochs(array $raw): array
+    private function normalizeThemeBatches(array $raw): array
     {
         $out = [];
-        foreach ($raw as $themeId => $epoch) {
-            if ((int)$themeId > 0) {
-                $out[(string)(int)$themeId] = \max(0, (int)$epoch);
+        foreach ($raw as $themeId => $batch) {
+            if ((int)$themeId > 0 && \is_array($batch)) {
+                $out[(string)(int)$themeId] = [
+                    'batch_id' => (string)($batch['batch_id'] ?? ''),
+                    'epoch' => \max(0, (int)($batch['epoch'] ?? 0)),
+                    'source_digest' => (string)($batch['source_digest'] ?? ''),
+                ];
             }
         }
         \ksort($out);
@@ -2460,37 +2464,37 @@ final class FpcWarmSenderService
         return $out;
     }
 
-    private function deployThemeEpochsPath(string $deployId): string
+    private function deployThemeBatchesPath(string $deployId): string
     {
-        return $this->packageDir($deployId) . '.theme-epochs.json';
+        return $this->packageDir($deployId) . '.theme-batches.json';
     }
 
-    /** @param array<string,int> $epochs */
-    private function writeDeployThemeEpochs(string $deployId, array $epochs): bool
+    /** @param array<string,array{batch_id:string,epoch:int,source_digest:string}> $batches */
+    private function writeDeployThemeBatches(string $deployId, array $batches): bool
     {
-        $path = $this->deployThemeEpochsPath($deployId);
+        $path = $this->deployThemeBatchesPath($deployId);
         $tmp = $path . '.tmp.' . \getmypid();
 
-        return \file_put_contents($tmp, (string)\json_encode($epochs), \LOCK_EX) !== false && \rename($tmp, $path);
+        return \file_put_contents($tmp, (string)\json_encode($batches), \LOCK_EX) !== false && \rename($tmp, $path);
     }
 
     /**
-     * 本部署页面烘焙时的主题切换世代；随包写进 manifest，目标站 stage 据此对齐并门禁。
+     * 本部署页面烘焙时的主题代次；随包写进 manifest，目标站 stage 据此沿用同一代次并门禁。
      *
-     * @return array<string,int>
+     * @return array<string,array{batch_id:string,epoch:int,source_digest:string}>
      */
-    private function deployThemeEpochs(string $deployId): array
+    private function deployThemeBatches(string $deployId): array
     {
-        $path = $this->deployThemeEpochsPath($deployId);
+        $path = $this->deployThemeBatchesPath($deployId);
         if (!\is_file($path)) {
             return [];
         }
         $decoded = \json_decode((string)\file_get_contents($path), true);
         if (!\is_array($decoded)) {
-            throw new \RuntimeException('fpc_warm_theme_epochs_corrupt: ' . $path);
+            throw new \RuntimeException('fpc_warm_theme_batches_corrupt: ' . $path);
         }
 
-        return $this->normalizeThemeEpochs($decoded);
+        return $this->normalizeThemeBatches($decoded);
     }
 
     /** @param array<string,mixed> $state */

@@ -927,6 +927,58 @@ final class ThemeUpdateBatchService
         return $row === null ? 0 : (int)($row->toState()['epoch'] ?? 0);
     }
 
+    /** @return array{current:string,previous:string,epoch:int} */
+    public function pointerState(int $themeId, int $websiteId = 0, string $area = self::AREA_FRONTEND): array
+    {
+        $row = $this->findPointerRow(\max(0, $websiteId), $themeId, $area);
+        $state = $row?->toState() ?? [];
+
+        return [
+            'current' => (string)($state['current'] ?? ''),
+            'previous' => (string)($state['previous'] ?? ''),
+            'epoch' => (int)($state['epoch'] ?? 0),
+        ];
+    }
+
+    /** 批次清单记录的构建输入摘要；旧批次（摘要口径之前建的）为空串。 */
+    public function batchSourceDigest(string $batchId): string
+    {
+        return (string)($this->loadBatch($batchId)->getManifest()['source_digest'] ?? '');
+    }
+
+    /** 本机磁盘上该批次的静态根与实体根是否都有产物（库里有行不代表本机有文件）。 */
+    public static function hasLocalArtifacts(string $batchId): bool
+    {
+        foreach ([self::staticRoot($batchId), self::entityRoot($batchId)] as $dir) {
+            if (!\is_dir($dir)) {
+                return false;
+            }
+            $entries = \scandir($dir);
+            if ($entries === false || \count($entries) <= 2) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 本机补齐「已是当前指针」的批次后，做 promote 的本机部署侧动作（镜像主题静态 + 静态运行时编译），
+     * 不动指针、不换世代、不轮转 HTML 世代。
+     */
+    public function realizeCurrentLocally(string $batchId): void
+    {
+        $batch = $this->loadBatch($batchId);
+        $themeId = (int)$batch->getData(ThemeUpdateBatch::schema_fields_THEME_ID);
+        $websiteId = (int)$batch->getData(ThemeUpdateBatch::schema_fields_WEBSITE_ID);
+        $area = (string)$batch->getData(ThemeUpdateBatch::schema_fields_AREA);
+        if ($this->pointerState($themeId, $websiteId, $area)['current'] !== $batchId) {
+            throw new \RuntimeException('theme_update_realize_not_current: ' . $batchId);
+        }
+        $this->mirrorThemeStaticToDeploy($batchId, self::pinnedStaticBuildForBatch($batchId));
+        $this->compileStaticRuntime();
+    }
+
     /**
      * 删除历史代次（永不删当前与回滚目标）。
      *

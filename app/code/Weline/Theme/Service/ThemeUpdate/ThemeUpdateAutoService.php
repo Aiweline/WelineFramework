@@ -17,8 +17,133 @@ final class ThemeUpdateAutoService
     public function __construct(
         private readonly ThemeUpdateBuildService $builder,
         private readonly ThemeUpdateBatchService $batches,
+        private readonly ThemeSourceDigest $sourceDigest,
         private readonly ThemeUpdateFlightRunner $flights = new ThemeUpdateFlightRunner(),
     ) {
+    }
+
+    /**
+     * 按构建输入摘要收敛（跨机器可比，不依赖本机运行态脏标记）：
+     *
+     * - 摘要 = 当前代次清单记录的摘要、无脏标记、本机有产物 → unchanged，零构建、世代不变；
+     * - 摘要相同但本机缺产物（库从别处复制来）→ materialized：本机补齐当前代次，不换代、世代不变；
+     * - 其余（无代次 / 摘要不同 / 旧代次无摘要 / 有脏标记）→ compiled：增量构建新代次并切换。
+     *
+     * @return array{ok:bool,outcome:string,reason:string,batch_id:string,epoch:int,source_digest:string}
+     */
+    public function converge(int $themeId): array
+    {
+        $digest = $this->sourceDigest->forTheme($themeId);
+        $state = $this->batches->pointerState($themeId);
+        $current = $state['current'];
+        $unchanged = $current !== ''
+            && !ThemeUpdateRuntime::isDirty($themeId)
+            && $this->batches->batchSourceDigest($current) === $digest;
+
+        if (!$unchanged) {
+            $result = $this->run($themeId, true);
+            $after = $this->batches->pointerState($themeId);
+            if (self::fleetOutcome($result) !== 'success') {
+                return $this->convergeResult(false, 'failed', 'compile:' . (string)($result['skipped'] ?? 'unknown'), $after, $digest);
+            }
+
+            return $this->convergeResult(true, 'compiled', '', $after, $this->batches->batchSourceDigest($after['current']));
+        }
+
+        if (ThemeUpdateBatchService::hasLocalArtifacts($current)) {
+            $check = $this->builder->checkHeadPackLeaves($themeId);
+            if (($check['ok'] ?? false) !== true) {
+                return $this->convergeResult(false, 'failed', 'verify_failed_current', $state, $digest);
+            }
+
+            return $this->convergeResult(true, 'unchanged', '', $state, $digest);
+        }
+
+        $held = $this->flights->hold(
+            ThemeUpdateFlight::scopeForTheme($themeId),
+            function () use ($themeId, $current, $digest): array {
+                $built = $this->builder->build($themeId, [
+                    'batch_id' => $current,
+                    'materialize' => true,
+                    'source_digest' => $digest,
+                ]);
+                if (($built['manifest']['verify']['ok'] ?? false) !== true) {
+                    return ['reason' => 'materialize_verify_failed'];
+                }
+                $this->batches->realizeCurrentLocally($current);
+
+                return ['reason' => ''];
+            }
+        );
+        $reason = isset($held['skipped']) ? 'materialize_' . $held['skipped'] : (string)$held['reason'];
+
+        return $this->convergeResult($reason === '', $reason === '' ? 'materialized' : 'failed', $reason, $state, $digest);
+    }
+
+    /**
+     * 被协助方沿用协助方定下的代次：同一批次号、同一世代、同一构建输入。
+     *
+     * 已是该批次且世代相同 → aligned（零构建）；否则要求本机世代恰好落后一代、
+     * 本机输入摘要与协助方一致，才用该批次号增量构建并切换。任何一条不成立都拒绝，
+     * 不能把协助方按另一份源码/内容烘的页面装到这里。
+     *
+     * @return array{ok:bool,outcome:string,reason:string,batch_id:string,epoch:int,source_digest:string}
+     */
+    public function adopt(int $themeId, string $batchId, int $expectedEpoch, string $expectedDigest): array
+    {
+        $state = $this->batches->pointerState($themeId);
+        if ($state['current'] === $batchId) {
+            return $state['epoch'] === $expectedEpoch
+                ? $this->convergeResult(true, 'aligned', '', $state, $expectedDigest)
+                : $this->convergeResult(false, 'failed', 'epoch_mismatch:' . $state['epoch'] . '!=' . $expectedEpoch, $state, $expectedDigest);
+        }
+        if ($state['epoch'] + 1 !== $expectedEpoch) {
+            return $this->convergeResult(false, 'failed', 'epoch_gap:' . $state['epoch'] . '->' . $expectedEpoch, $state, $expectedDigest);
+        }
+        $digest = $this->sourceDigest->forTheme($themeId);
+        if ($expectedDigest === '' || $digest !== $expectedDigest) {
+            return $this->convergeResult(false, 'failed', 'source_mismatch', $state, $digest);
+        }
+
+        $held = $this->flights->hold(
+            ThemeUpdateFlight::scopeForTheme($themeId),
+            function () use ($themeId, $batchId, $digest): array {
+                $token = ThemeUpdateRuntime::dirtyToken($themeId);
+                $built = $this->builder->build($themeId, ['batch_id' => $batchId, 'source_digest' => $digest]);
+                if (($built['manifest']['verify']['ok'] ?? false) !== true) {
+                    return ['reason' => 'adopt_verify_failed'];
+                }
+                $this->batches->promote($batchId);
+                if (ThemeUpdateRuntime::dirtyToken($themeId) === $token) {
+                    ThemeUpdateRuntime::clearDirty($themeId);
+                }
+
+                return ['reason' => ''];
+            }
+        );
+        $after = $this->batches->pointerState($themeId);
+        $reason = isset($held['skipped']) ? 'adopt_' . $held['skipped'] : (string)$held['reason'];
+        if ($reason === '' && ($after['current'] !== $batchId || $after['epoch'] !== $expectedEpoch)) {
+            $reason = 'epoch_mismatch:' . $after['epoch'] . '!=' . $expectedEpoch;
+        }
+
+        return $this->convergeResult($reason === '', $reason === '' ? 'adopted' : 'failed', $reason, $after, $digest);
+    }
+
+    /**
+     * @param array{current:string,previous:string,epoch:int} $state
+     * @return array{ok:bool,outcome:string,reason:string,batch_id:string,epoch:int,source_digest:string}
+     */
+    private function convergeResult(bool $ok, string $outcome, string $reason, array $state, string $digest): array
+    {
+        return [
+            'ok' => $ok,
+            'outcome' => $outcome,
+            'reason' => $reason,
+            'batch_id' => $state['current'],
+            'epoch' => $state['epoch'],
+            'source_digest' => $digest,
+        ];
     }
 
     /**

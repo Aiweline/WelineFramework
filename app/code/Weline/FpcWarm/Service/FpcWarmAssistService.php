@@ -208,7 +208,7 @@ final class FpcWarmAssistService
     }
 
     /**
-     * 在指定烘焙环境（临时库 + 独立状态命名空间）里全量跑 `theme:update site`。
+     * 在指定烘焙环境（临时库 + 独立状态命名空间）里跑 `theme:update site`（按构建输入摘要收敛，不加 -f）。
      *
      * @return array{ok:bool,reason?:string,themes?:list<array<string,mixed>>}
      */
@@ -224,7 +224,6 @@ final class FpcWarmAssistService
             'theme:update',
             'site',
             '--site=' . $websiteCode,
-            '-f',
         ];
         $env = \getenv();
         $env['WELINE_ENV_FILE'] = $envFile;
@@ -334,20 +333,25 @@ final class FpcWarmAssistService
     ): array {
         // 渲染前先把本机该站主题编译到可用（强制预热同样执行）：渲染产出的
         // theme-head/widget-assets 包与静态路径都取自本机主题产物。
-        // 编译与渲染同库（临时库）同状态命名空间；临时库里的代次记录来自线上、本机无产物，故全量编译。
-        // 页面烘焙的主题切换世代随包上送；目标站 stage 全量编译后必须到达同一世代才导入。
-        $themeEpochs = [];
+        // 编译与渲染同库（临时库）同状态命名空间；按构建输入摘要收敛：输入未变且本机已有该代次产物则零编译，
+        // 本机缺产物只补齐当前代次，输入变了才增量构建新代次。
+        // 页面烘焙所在的代次（批次号 + 世代 + 输入摘要）随包上送；目标站沿用同一代次后才导入。
+        $themeBatches = [];
         if ($renderEnvFile !== '') {
             $compiled = $this->compileSiteThemesInEnv($websiteCode, $renderEnvFile);
             if (empty($compiled['ok'])) {
                 return ['ok' => false, 'reason' => 'local_' . (string)($compiled['reason'] ?? 'theme_compile_failed')];
             }
             foreach ((array)$compiled['themes'] as $t) {
-                $themeEpochs[(string)(int)$t['theme_id']] = (int)($t['epoch'] ?? 0);
+                $themeBatches[(string)(int)$t['theme_id']] = [
+                    'batch_id' => (string)($t['batch_id'] ?? ''),
+                    'epoch' => (int)($t['epoch'] ?? 0),
+                    'source_digest' => (string)($t['source_digest'] ?? ''),
+                ];
                 if ($onProgress !== null) {
                     $onProgress([
                         'ok' => true,
-                        'path' => 'theme#' . (int)$t['theme_id'] . ' compiled ' . ((string)$t['batch_id'] !== '' ? (string)$t['batch_id'] : (string)$t['skipped'])
+                        'path' => 'theme#' . (int)$t['theme_id'] . ' ' . (string)($t['outcome'] ?? '') . ' ' . (string)($t['batch_id'] ?? '')
                             . ' epoch=' . (int)($t['epoch'] ?? 0),
                     ]);
                 }
@@ -366,7 +370,7 @@ final class FpcWarmAssistService
         try {
             $result = $sender->run([
                 'render_env_file' => $renderEnvFile,
-                'theme_epochs' => $themeEpochs,
+                'theme_batches' => $themeBatches,
                 'assist_id' => $assistId,
                 'website_code' => $websiteCode,
                 'origin' => $origin,

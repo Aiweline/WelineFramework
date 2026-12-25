@@ -8,12 +8,12 @@ use Weline\Theme\Api\DefaultThemeInterface;
 use Weline\Theme\Service\ThemeApplicationUsageService;
 
 /**
- * 按网站编译主题：解析该站 frontend 应用的主题，逐个收敛到「已编译且头部皮肤包可产出」。
+ * 按网站收敛主题：解析该站 frontend 应用的主题，逐个对齐到「当前代次产物可用」。
  *
- * 供站点级重活（FPC 协助预热的本地渲染前、被协助方导入前）在渲染/导入之前对齐主题产物；
- * 与 `theme:update -t <theme>` 同一条机制：有脏标记或首次无代次 → 构建 + 校验 + 切换；
- * 无变更 → 只做头部皮肤包消费侧校验。任何不能证明「已编译可用」的结果都返回 ok=false。
- * `$fullBuild`：库里的代次记录不对应本机产物时（如从别处复制来的库）必须全量构建，不能按「无脏标记」放行。
+ * 供站点级重活（FPC 协助预热的本地渲染前、被协助方导入前）在渲染/导入之前对齐主题产物。
+ * 默认按构建输入摘要收敛（{@see ThemeUpdateAutoService::converge()}）：输入没变就不建代次、不换世代；
+ * `$fullBuild` 才无条件构建新代次。被协助方用 {@see adoptForWebsite()} 沿用协助方的代次。
+ * 任何不能证明「产物可用」的结果都返回 ok=false。
  */
 final class ThemeSiteCompileService
 {
@@ -30,17 +30,86 @@ final class ThemeSiteCompileService
      *   ok:bool,
      *   reason?:string,
      *   website_code:string,
-     *   themes:list<array{theme_id:int,outcome:string,skipped:string,batch_id:string,epoch:int}>
+     *   themes:list<array{theme_id:int,outcome:string,reason:string,batch_id:string,epoch:int,source_digest:string}>
      * }
      */
     public function compileForWebsite(string $websiteCode, bool $fullBuild = false): array
+    {
+        return $this->eachTheme($websiteCode, function (int $themeId) use ($fullBuild): array {
+            if (!$fullBuild) {
+                return $this->auto->converge($themeId);
+            }
+            $result = $this->auto->run($themeId, true, false);
+            $ok = ThemeUpdateAutoService::fleetOutcome($result) === 'success';
+            $state = $this->batches->pointerState($themeId);
+
+            return [
+                'ok' => $ok,
+                'outcome' => $ok ? 'compiled' : 'failed',
+                'reason' => $ok ? '' : 'compile:' . (string)($result['skipped'] ?? 'unknown'),
+                'batch_id' => $state['current'],
+                'epoch' => $state['epoch'],
+                'source_digest' => $ok && $state['current'] !== '' ? $this->batches->batchSourceDigest($state['current']) : '',
+            ];
+        });
+    }
+
+    /**
+     * 沿用协助方定下的代次。协助方的主题集合必须与本站解析出的主题集合完全一致。
+     *
+     * @param array<int|string,array{batch_id:string,epoch:int,source_digest:string}> $expected theme_id => 协助方代次
+     * @return array{ok:bool,reason?:string,website_code:string,themes:list<array<string,mixed>>}
+     */
+    public function adoptForWebsite(string $websiteCode, array $expected): array
+    {
+        $normalized = [];
+        foreach ($expected as $themeId => $batch) {
+            $normalized[(int)$themeId] = (array)$batch;
+        }
+        $result = $this->eachTheme($websiteCode, function (int $themeId) use ($normalized): array {
+            $batch = $normalized[$themeId] ?? null;
+            if ($batch === null) {
+                return [
+                    'ok' => false,
+                    'outcome' => 'failed',
+                    'reason' => 'theme_not_in_package',
+                    'batch_id' => '',
+                    'epoch' => 0,
+                    'source_digest' => '',
+                ];
+            }
+
+            return $this->auto->adopt(
+                $themeId,
+                (string)($batch['batch_id'] ?? ''),
+                (int)($batch['epoch'] ?? 0),
+                (string)($batch['source_digest'] ?? '')
+            );
+        });
+        $resolved = [];
+        foreach ($result['themes'] as $theme) {
+            $resolved[(int)$theme['theme_id']] = true;
+        }
+        $missing = \array_diff(\array_keys($normalized), \array_keys($resolved));
+        if ($missing !== [] && $result['ok']) {
+            $result['ok'] = false;
+            $result['reason'] = 'theme_not_resolved:' . \implode(',', $missing);
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param callable(int):array{ok:bool,outcome:string,reason:string,batch_id:string,epoch:int,source_digest:string} $one
+     * @return array{ok:bool,reason?:string,website_code:string,themes:list<array<string,mixed>>}
+     */
+    private function eachTheme(string $websiteCode, callable $one): array
     {
         $websiteCode = \strtolower(\trim($websiteCode));
         $out = ['ok' => false, 'website_code' => $websiteCode, 'themes' => []];
         if ($websiteCode === '') {
             return ['reason' => 'website_code_empty'] + $out;
         }
-
         $themeIds = $this->themeIdsForWebsite($websiteCode);
         if ($themeIds === []) {
             return ['reason' => 'website_theme_unresolved'] + $out;
@@ -48,20 +117,10 @@ final class ThemeSiteCompileService
 
         $failed = [];
         foreach ($themeIds as $themeId) {
-            $firstBuild = $fullBuild || $this->batches->listBatches($themeId, 0, ThemeUpdateBatchService::AREA_FRONTEND, 1) === [];
-            $result = $this->auto->run($themeId, $firstBuild, false);
-            $skipped = (string)($result['skipped'] ?? '');
-            $outcome = ThemeUpdateAutoService::fleetOutcome($result);
-            $compiled = $outcome === 'success' || $skipped === 'no_dirty';
-            $out['themes'][] = [
-                'theme_id' => $themeId,
-                'outcome' => $compiled ? 'compiled' : 'failed',
-                'skipped' => $skipped,
-                'batch_id' => (string)($result['batch_id'] ?? ($result['state']['current'] ?? '')),
-                'epoch' => $this->batches->pointerEpoch($themeId),
-            ];
-            if (!$compiled) {
-                $failed[] = $themeId . ':' . ($skipped !== '' ? $skipped : $outcome);
+            $result = $one($themeId);
+            $out['themes'][] = ['theme_id' => $themeId] + $result;
+            if (($result['ok'] ?? false) !== true) {
+                $failed[] = $themeId . ':' . (string)($result['reason'] ?? 'unknown');
             }
         }
         if ($failed !== []) {

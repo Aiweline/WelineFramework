@@ -26,7 +26,7 @@ final class FpcWarmPackageBuilder
 
     /**
      * @param iterable<array{path:string,html:string,lang:string,currency:string}> $leaves
-     * @param array{warm_mode?:string,deploy_id?:string,code_commit?:string,theme_build_id?:string,theme_epochs?:array<string,int>} $meta
+     * @param array{warm_mode?:string,deploy_id?:string,code_commit?:string,theme_build_id?:string,theme_batches?:array<string,array{batch_id:string,epoch:int,source_digest:string}>} $meta
      * @return array{ok:bool,reason?:string,package_dir?:string,entry_count?:int,failed?:list<string>}
      */
     public function build(iterable $leaves, array $meta = []): array

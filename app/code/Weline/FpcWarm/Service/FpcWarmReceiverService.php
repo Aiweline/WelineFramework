@@ -44,9 +44,9 @@ final class FpcWarmReceiverService
 
         // 主题先于暂存世代对齐：编译会推进本站主题代次/页代，必须在导入前完成，
         // 否则导入的叶子会落在即将作废的页代桶里。同一 deploy 的后续分片已编译过。
-        $expectedEpochs = (array)($manifest['theme_epochs'] ?? []);
-        if ($expectedEpochs !== []) {
-            $aligned = $this->alignThemeEpochs($websiteCode, $expectedEpochs);
+        $expectedBatches = (array)($manifest['theme_batches'] ?? []);
+        if ($expectedBatches !== []) {
+            $aligned = $this->adoptThemeBatches($websiteCode, $expectedBatches);
             if (empty($aligned['ok'])) {
                 return ['ok' => false, 'reason' => (string)$aligned['reason']];
             }
@@ -128,59 +128,24 @@ final class FpcWarmReceiverService
     }
 
     /**
-     * 包里的页面烘焙于协助方全量编译后的主题切换世代（店面世代编码 `.e{epoch}`）。
-     * 本站全量编译到同一世代后才允许导入；世代对不上时导入的页会让前端一直提示「主题已发布新版本」。
-     * 已在该世代（同一部署先前分片已对齐）不重复编译；本站超前或编译后仍不等则拒绝。
+     * 包里的页面烘焙于协助方的主题代次（批次号 + 店面世代编码 `.e{epoch}` + 构建输入摘要）。
+     * 本站沿用同一代次后才允许导入：已是该代次 → 零编译；本站恰好落后一代且输入一致 →
+     * 用同一批次号增量构建并切换；其余（超前、跳代、源码/内容不一致）一律拒绝。
+     * 世代对不上时导入的页会让前端一直提示「主题已发布新版本」。
      *
-     * @param array<mixed> $expected theme_id => epoch
+     * @param array<mixed> $expected theme_id => {batch_id, epoch, source_digest}
      * @return array{ok:bool,reason:string}
      */
-    private function alignThemeEpochs(string $websiteCode, array $expected): array
+    private function adoptThemeBatches(string $websiteCode, array $expected): array
     {
-        /** @var \Weline\Theme\Service\ThemeUpdate\ThemeUpdateBatchService $batches */
-        $batches = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeUpdateBatchService::class);
-        $mismatch = function () use ($batches, $expected): array {
-            $diff = [];
-            foreach ($expected as $themeId => $epoch) {
-                $actual = $batches->pointerEpoch((int)$themeId);
-                if ($actual !== (int)$epoch) {
-                    $diff[(int)$themeId] = ['expected' => (int)$epoch, 'actual' => $actual];
-                }
-            }
-
-            return $diff;
-        };
-        $before = $mismatch();
-        if ($before === []) {
-            return ['ok' => true, 'reason' => 'theme_epoch_already_aligned'];
-        }
-        foreach ($before as $themeId => $d) {
-            if ($d['actual'] > $d['expected']) {
-                return ['ok' => false, 'reason' => 'theme_epoch_mismatch:target_ahead:' . \json_encode($before)];
-            }
-        }
-
         /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $compiler */
         $compiler = ObjectManager::getInstance(\Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService::class);
-        $compiled = $compiler->compileForWebsite($websiteCode, true);
-        if (empty($compiled['ok'])) {
-            return ['ok' => false, 'reason' => (string)($compiled['reason'] ?? 'theme_compile_failed')];
-        }
-        $compiledIds = [];
-        foreach ((array)($compiled['themes'] ?? []) as $t) {
-            $compiledIds[(int)($t['theme_id'] ?? 0)] = true;
-        }
-        foreach ($expected as $themeId => $_) {
-            if (!isset($compiledIds[(int)$themeId])) {
-                return ['ok' => false, 'reason' => 'theme_epoch_mismatch:theme_not_resolved:' . (int)$themeId];
-            }
-        }
-        $after = $mismatch();
-        if ($after !== []) {
-            return ['ok' => false, 'reason' => 'theme_epoch_mismatch:' . \json_encode($after)];
+        $adopted = $compiler->adoptForWebsite($websiteCode, $expected);
+        if (empty($adopted['ok'])) {
+            return ['ok' => false, 'reason' => 'theme_batch_mismatch:' . (string)($adopted['reason'] ?? 'unknown')];
         }
 
-        return ['ok' => true, 'reason' => 'theme_epoch_aligned'];
+        return ['ok' => true, 'reason' => 'theme_batch_aligned'];
     }
 
     private function stagingMarkerPath(): string
@@ -419,7 +384,7 @@ final class FpcWarmReceiverService
     /**
      * promote 完成后、CDN 清理前收敛线上该站主题（无变更走消费侧校验，有脏标记构建并切换）。
      *
-     * @return array{ok:bool,reason:string,themes:list<array{theme_id:int,outcome:string,skipped:string,batch_id:string}>}
+     * @return array{ok:bool,reason:string,themes:list<array{theme_id:int,outcome:string,reason:string,batch_id:string}>}
      */
     private function compileThemeBeforeCdnPurge(string $websiteCode): array
     {
@@ -436,7 +401,7 @@ final class FpcWarmReceiverService
             $themes[] = [
                 'theme_id' => (int)($t['theme_id'] ?? 0),
                 'outcome' => (string)($t['outcome'] ?? ''),
-                'skipped' => (string)($t['skipped'] ?? ''),
+                'reason' => (string)($t['reason'] ?? ''),
                 'batch_id' => (string)($t['batch_id'] ?? ''),
             ];
         }

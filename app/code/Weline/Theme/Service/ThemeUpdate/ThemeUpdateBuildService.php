@@ -31,6 +31,7 @@ final class ThemeUpdateBuildService
     public function __construct(
         private readonly ThemeUpdateBatchService $batches,
         private readonly WelineTheme $theme,
+        private readonly ThemeSourceDigest $sourceDigest,
     ) {
     }
 
@@ -61,7 +62,11 @@ final class ThemeUpdateBuildService
     }
 
     /**
-     * @param array{layouts?:list<string>,options?:list<string>,all_versions?:bool,skip_static?:bool,skip_entities?:bool,fresh?:bool,batch_id?:string} $options
+     * `source_digest`：调用方已算好的输入摘要（不给则构建开始时现算），写进清单供下次收敛比对。
+     * `materialize`：只在本机重新产出「已是当前指针」的批次产物（如库从别处复制而来），
+     * 不写批次行——那一行的状态与清单属于产出它的那台机器。
+     *
+     * @param array{layouts?:list<string>,options?:list<string>,all_versions?:bool,skip_static?:bool,skip_entities?:bool,fresh?:bool,batch_id?:string,source_digest?:string,materialize?:bool} $options
      * @return array{batch_id:string,static_ns:string,entity_root:string,manifest:array<string,mixed>}
      */
     public function build(int $themeId, array $options = []): array
@@ -72,8 +77,16 @@ final class ThemeUpdateBuildService
         if (self::setupUpgradeInProgress()) {
             throw new \RuntimeException('theme_update_blocked_by_setup_upgrade');
         }
+        $sourceDigest = (string)($options['source_digest'] ?? '');
+        if ($sourceDigest === '') {
+            $sourceDigest = $this->sourceDigest->forTheme($themeId);
+        }
+        $materialize = !empty($options['materialize']);
 
         $reuse = (string)($options['batch_id'] ?? '');
+        if ($materialize && $reuse === '') {
+            throw new \InvalidArgumentException('theme_update_materialize_requires_batch_id');
+        }
         if ($reuse !== '') {
             $this->batches->ensureBuilding($themeId, $reuse);
             $batchId = $reuse;
@@ -244,9 +257,12 @@ final class ThemeUpdateBuildService
             'entity_files' => $entityFiles,
             'checks' => $checks,
             'verify' => ['ok' => $ok, 'checks' => $checks],
+            'source_digest' => $sourceDigest,
             'created_at' => \date('c'),
         ];
-        $this->batches->finishBuild($batchId, $manifest);
+        if (!$materialize) {
+            $this->batches->finishBuild($batchId, $manifest);
+        }
 
         return [
             'batch_id' => $batchId,
