@@ -17,7 +17,6 @@ final class WorkerProcessLease
     private static int $pid = 0;
     private static string $processName = '';
     private static string $launchId = '';
-    private static bool $shutdownRegistered = false;
 
     public static function register(string $processName, string $launchId, int $epoch): void
     {
@@ -42,15 +41,21 @@ final class WorkerProcessLease
         self::$pid = $pid;
         self::$processName = $processName;
         self::$launchId = $launchId;
-
-        if (!self::$shutdownRegistered) {
-            self::$shutdownRegistered = true;
-            \register_shutdown_function(static function (): void {
-                self::release();
-            });
-        }
+        // NOTE: The lease is deliberately NOT released from a shutdown function.
+        // PHP runs shutdown handlers while the process is still alive; removing
+        // the lease there breaks the invariant "a live managed process owns its
+        // lease" and makes the Master's resurrection/reload identity fence see
+        // RUNNING + missing lease -> managed_lease_record_missing_or_conflicting
+        // -> stale_process_not_released (3 attempts) -> whole-batch turnover.
+        // Master cleanup (cleanupInstancePidFile) after exit proof and the
+        // periodic Processer::cleanupStalePidFiles() GC own lease removal once
+        // the process is actually gone.
     }
 
+    /**
+     * Explicit lease release for callers that already hold exit proof.
+     * Never call this while the current process is still running.
+     */
     public static function release(): void
     {
         $pid = self::$pid;

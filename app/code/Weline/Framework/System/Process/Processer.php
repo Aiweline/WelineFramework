@@ -2492,57 +2492,65 @@ class Processer
             return $result;
         }
 
+        $expectedCanonicalName = self::getTaskName($expectedPname);
         $record = self::getManagedProcessLeaseRecord($pid, $expectedPname);
         if ($record === []) {
-            $result['reason'] = 'managed_lease_record_missing_or_conflicting';
-            return $result;
-        }
+            // A live process may legitimately have no lease record at this instant
+            // (e.g. a Worker finishing shutdown after releasing its lease, or a
+            // lease index republish race). The frozen generation expectation is
+            // still verifiable against the live OS identity: fall through to the
+            // live identity fence instead of failing closed on the missing record.
+            // Without a readable live identity the result stays UNKNOWN.
+            if ($liveIdentity === '') {
+                $result['reason'] = 'live_identity_unavailable';
+                return $result;
+            }
+        } else {
+            $recordedPid = (int)($record['pid'] ?? 0);
+            if ($recordedPid <= 0) {
+                $result['reason'] = 'recorded_pid_missing';
+                return $result;
+            }
+            if ($recordedPid !== $pid) {
+                $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
+                $result['reason'] = 'recorded_pid_mismatch';
+                return $result;
+            }
 
-        $recordedPid = (int)($record['pid'] ?? 0);
-        if ($recordedPid <= 0) {
-            $result['reason'] = 'recorded_pid_missing';
-            return $result;
-        }
-        if ($recordedPid !== $pid) {
-            $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
-            $result['reason'] = 'recorded_pid_mismatch';
-            return $result;
-        }
+            $recordedLaunchId = \trim((string)($record['launch_id'] ?? ''));
+            $recordedProcessName = self::getRecordedProcessName($record);
+            $recordedPname = \trim((string)($record['pname'] ?? ''));
+            $result['recorded_launch_id'] = $recordedLaunchId;
+            $result['recorded_process_name'] = $recordedProcessName;
+            $result['recorded_pname'] = $recordedPname;
+            if ($recordedLaunchId === '') {
+                $result['reason'] = 'recorded_launch_id_missing';
+                return $result;
+            }
+            if (!\hash_equals($expectedLaunchId, $recordedLaunchId)) {
+                $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
+                $result['reason'] = 'recorded_launch_id_mismatch';
+                return $result;
+            }
+            if ($recordedPname === '') {
+                $result['reason'] = 'recorded_pname_missing';
+                return $result;
+            }
+            if (self::buildPnameKey($recordedPname) !== self::buildPnameKey($expectedPname)) {
+                $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
+                $result['reason'] = 'recorded_pname_mismatch';
+                return $result;
+            }
 
-        $recordedLaunchId = \trim((string)($record['launch_id'] ?? ''));
-        $recordedProcessName = self::getRecordedProcessName($record);
-        $recordedPname = \trim((string)($record['pname'] ?? ''));
-        $result['recorded_launch_id'] = $recordedLaunchId;
-        $result['recorded_process_name'] = $recordedProcessName;
-        $result['recorded_pname'] = $recordedPname;
-        if ($recordedLaunchId === '') {
-            $result['reason'] = 'recorded_launch_id_missing';
-            return $result;
-        }
-        if (!\hash_equals($expectedLaunchId, $recordedLaunchId)) {
-            $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
-            $result['reason'] = 'recorded_launch_id_mismatch';
-            return $result;
-        }
-        if ($recordedPname === '') {
-            $result['reason'] = 'recorded_pname_missing';
-            return $result;
-        }
-        if (self::buildPnameKey($recordedPname) !== self::buildPnameKey($expectedPname)) {
-            $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
-            $result['reason'] = 'recorded_pname_mismatch';
-            return $result;
-        }
-
-        $expectedCanonicalName = self::getTaskName($expectedPname);
-        if ($recordedProcessName === '' || $expectedCanonicalName === '') {
-            $result['reason'] = 'recorded_process_name_missing';
-            return $result;
-        }
-        if ($recordedProcessName !== $expectedCanonicalName) {
-            $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
-            $result['reason'] = 'recorded_process_name_mismatch';
-            return $result;
+            if ($recordedProcessName === '' || $expectedCanonicalName === '') {
+                $result['reason'] = 'recorded_process_name_missing';
+                return $result;
+            }
+            if ($recordedProcessName !== $expectedCanonicalName) {
+                $result['state'] = self::PROCESS_STATE_IDENTITY_MISMATCH;
+                $result['reason'] = 'recorded_process_name_mismatch';
+                return $result;
+            }
         }
 
         if ($requiredLiveArguments !== []) {
