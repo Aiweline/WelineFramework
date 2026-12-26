@@ -1249,26 +1249,78 @@ final class ProjectCertificateGenerationStore
      */
     public function pendingRetirementIntents(?float $deadlineMonotonic = null): array
     {
-        $pending = [];
-        foreach ($this->disabledCertificates($deadlineMonotonic) as $domain => $_disabled) {
-            try {
-                $intent = $this->retirementIntent(
-                    (string)$domain,
-                    $deadlineMonotonic,
-                );
-            } catch (\Throwable) {
-                // 单条历史 tombstone 读取异常不得让整个 pending 队列探测崩掉
-                // （否则队列头部一条坏记录会让全站退役永久停摆）。
-                continue;
-            }
-            if (\is_array($intent)
-                && \hash_equals('pending', (string)($intent['state'] ?? ''))
-            ) {
-                $pending[(string)$domain] = $intent;
-            }
-        }
-        \ksort($pending, SORT_STRING);
-        return $pending;
+        // 热路径探测（Agent 探测窗口仅 250ms）：单次拿锁、单遍扫描、每份 tombstone 只读一次。
+        // 旧实现先 disabledCertificates() 全量读一遍（含 chown/二次 lstat/恢复扫描），再逐域名
+        // 调 retirementIntent 各抢一次 activation.lock 重读同一文件（3 次文件读 + N+1 次锁），
+        // 213 条积压时耗时 ~520ms 必然超出 250ms 探测预算抛 deadline exhausted，导致永不派生回放。
+        $this->ensureStoreDirectories();
+        return $this->withRetirementStateLock(
+            $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
+            function () use ($deadlineMonotonic): array {
+                $root = $this->storeRoot . DIRECTORY_SEPARATOR . 'disabled';
+                $handle = @\opendir($root);
+                if (!\is_resource($handle)) {
+                    throw new \RuntimeException(
+                        'Unable to enumerate disabled certificate tombstones.',
+                    );
+                }
+                $pending = [];
+                $count = 0;
+                try {
+                    while (($leaf = @\readdir($handle)) !== false) {
+                        $this->retirementDeadlineRemaining($deadlineMonotonic);
+                        if (\preg_match('/\A[a-f0-9]{32}\.json\z/D', $leaf) !== 1) {
+                            continue;
+                        }
+                        if (++$count > self::MAX_ACTIVE_MANIFESTS) {
+                            throw new \RuntimeException(
+                                'Disabled certificate tombstone set is malformed or outside bounds.',
+                            );
+                        }
+                        $path = $root . DIRECTORY_SEPARATOR . $leaf;
+                        if (!\is_file($path) || \is_link($path)) {
+                            continue;
+                        }
+                        try {
+                            $manifest = $this->readManifest($path);
+                            $domain = $this->normalizeDomain((string)($manifest['domain'] ?? ''));
+                        } catch (\Throwable) {
+                            continue;
+                        }
+                        if ($domain === ''
+                            || !\hash_equals(
+                                \substr(\hash('sha256', $domain), 0, 32) . '.json',
+                                $leaf,
+                            )
+                            || isset($pending[$domain])
+                            || (int)($manifest['generation'] ?? 0) < 1
+                            || !\is_array($manifest['retirement_intent'] ?? null)
+                        ) {
+                            continue;
+                        }
+                        try {
+                            $disabled = $this->supersedeDisabledIfNewerActiveUnlocked(
+                                $domain,
+                                $manifest,
+                            );
+                        } catch (\Throwable) {
+                            continue;
+                        }
+                        $intent = $disabled['retirement_intent'] ?? null;
+                        if (\is_array($intent)
+                            && \hash_equals('pending', (string)($intent['state'] ?? ''))
+                        ) {
+                            $pending[$domain] = $intent;
+                        }
+                    }
+                } finally {
+                    @\closedir($handle);
+                }
+                \ksort($pending, SORT_STRING);
+                return $pending;
+            },
+            $deadlineMonotonic,
+        );
     }
 
     /**
@@ -1632,15 +1684,10 @@ final class ProjectCertificateGenerationStore
                 ) {
                     return null;
                 }
-                $active = $this->readActiveRetirementPointerUnlocked($domain);
-                if (\is_array($active)
-                    && (int)$active['generation'] > (int)$disabled['generation']
-                ) {
-                    $disabled = $this->supersedeRetirementIntentUnlocked(
-                        $disabled,
-                        $active,
-                    );
-                }
+                $disabled = $this->supersedeDisabledIfNewerActiveUnlocked(
+                    $domain,
+                    $disabled,
+                );
                 return \is_array($disabled['retirement_intent'] ?? null)
                     ? $disabled['retirement_intent']
                     : null;
@@ -1669,6 +1716,23 @@ final class ProjectCertificateGenerationStore
      *
      * @return array{generation:int,source_digest:string}|null
      */
+    /**
+     * @param array<string,mixed> $disabled
+     * @return array<string,mixed>
+     */
+    private function supersedeDisabledIfNewerActiveUnlocked(
+        string $domain,
+        array $disabled,
+    ): array {
+        $active = $this->readActiveRetirementPointerUnlocked($domain);
+        if (\is_array($active)
+            && (int)$active['generation'] > (int)($disabled['generation'] ?? 0)
+        ) {
+            return $this->supersedeRetirementIntentUnlocked($disabled, $active);
+        }
+        return $disabled;
+    }
+
     private function readActiveRetirementPointerUnlocked(string $domain): ?array
     {
         $file = $this->activeManifestFile($domain);
