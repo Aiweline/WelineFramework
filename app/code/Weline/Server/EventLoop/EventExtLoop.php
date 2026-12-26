@@ -269,7 +269,9 @@ final class EventExtLoop implements EventLoopInterface
             return;
         }
 
-        $watchers[$rid]->del();
+        // 连接可能已被调用方 fclose()，其 fd 早已由内核从 epoll 摘除——此时 libevent del() 会抛 EBADF
+        // PHP Warning（每个断连刷两条 Bad file descriptor），free() 仍会正常释放事件结构体内存。
+        @$watchers[$rid]->del();
         $watchers[$rid]->free();
         if ($read) {
             unset($this->readWatchers[$rid], $this->readResources[$rid], $this->readyRead[$rid]);

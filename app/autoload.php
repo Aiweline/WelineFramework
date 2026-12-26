@@ -35,13 +35,16 @@ if (!\defined('APP_CODE_PATH')) {
 // 注册 app/code 和 generated/code 优先的自动加载器（在 Composer 之前，prepend=true）
 // 顺序：classmap → generated/code → app/code（兜底，classmap 未刷新时新类仍可加载）
 $welineProjectAutoloader = static function ($class) {
-    static $loadedFiles = [];
+    static $loadedFiles = null;
     static $classMap = null;
     static $classMapLoaded = false;
     static $repairing = [];
 
     $symbolExists = static function (string $symbol): bool {
-        return \class_exists($symbol, false) || \interface_exists($symbol, false) || \trait_exists($symbol, false);
+        return \class_exists($symbol, false)
+            || \interface_exists($symbol, false)
+            || \trait_exists($symbol, false)
+            || (\function_exists('enum_exists') && \enum_exists($symbol, false));
     };
 
     if ($symbolExists($class)) {
@@ -60,19 +63,27 @@ $welineProjectAutoloader = static function ($class) {
     // 文件已入 included_files 而类未声明，require_once 永久空转）。
     // 自愈：失效 opcache 条目后裸 require 一次强制重新执行。
     // 仅对声明文件无写副作用的类声明文件安全；深度守卫防递归。
-    $requireWithRepair = static function (string $path) use (&$requireWithRepair, $symbolExists, &$repairing, $class): bool {
+    $requireWithRepair = static function (string $path) use (&$requireWithRepair, $symbolExists, &$repairing, &$loadedFiles, $class): bool {
         if (isset($repairing[$class])) {
             return false;
+        }
+        // 常驻 Worker 冷页需加载上千个类：每次调用 get_included_files() 都会复制数千项数组并做
+        // O(N) in_array 线性扫描，累积成 O(类数 × 已包含文件数) 的 CPU 放大（生产采样占 autoload 大头）。
+        // 改为进程内 O(1) 关联表：启动仅快照一次，后续每次 require_once 尝试后同步记账（PHP 在执行前即入 included_files）。
+        if ($loadedFiles === null) {
+            $loadedFiles = \array_fill_keys(\get_included_files(), true);
         }
         // 文件已在 included_files 而符号未注册 = 部分包含毒化（此前 include 中途炸过，
         // require_once 对它会永久空转）。新鲜 Error（本次加载才炸）必须原样抛出，
         // 否则真因被吞成 class-not-found 误诊。
-        $poisoned = \in_array($path, \get_included_files(), true);
+        $poisoned = isset($loadedFiles[$path]);
         $freshError = null;
         try {
             require_once $path;
         } catch (\Error $error) {
             $freshError = $error;
+        } finally {
+            $loadedFiles[$path] = true;
         }
         if ($symbolExists($class)) {
             return true;
@@ -117,7 +128,6 @@ $welineProjectAutoloader = static function ($class) {
     if ($classMap !== null && isset($classMap[$class])) {
         $cachedPath = $classMap[$class];
         if (\is_file($cachedPath)) {
-            $loadedFiles[$cachedPath] = true;
             if ($requireWithRepair($cachedPath)) {
                 return true;
             }
@@ -128,7 +138,6 @@ $welineProjectAutoloader = static function ($class) {
 
     $generatedPath = BP . 'generated' . \DIRECTORY_SEPARATOR . 'code' . \DIRECTORY_SEPARATOR . $relativePath;
     if (\is_file($generatedPath)) {
-        $loadedFiles[$generatedPath] = true;
         if ($requireWithRepair($generatedPath)) {
             return true;
         }
@@ -136,7 +145,6 @@ $welineProjectAutoloader = static function ($class) {
 
     $fullPath = APP_CODE_PATH . $relativePath;
     if (\is_file($fullPath)) {
-        $loadedFiles[$fullPath] = true;
         if ($requireWithRepair($fullPath)) {
             return true;
         }

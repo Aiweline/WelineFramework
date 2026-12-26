@@ -5790,10 +5790,13 @@ while (true) {
         $controlMessageConsumer($deferredSslCertReload);
     }
     // ========== Homepage keep-warm / Process L1 Hydrate (idle, low priority) ==========
+    // 必须初始化并纳入终止清理：漏清时终止 Fiber 永远非 null，后续循环恒判「正在运行」导致首页 keep-warm 终生停跑。
+    $homepageKeepWarmFiber = $homepageKeepWarmFiber ?? null;
     foreach ([
         'processL1HydrateFiber',
         'deferredWarmupFiber',
         'sharedRuntimeConnectionWarmupFiber',
+        'homepageKeepWarmFiber',
     ] as $bgFiberVar) {
         $bgFiber = ${$bgFiberVar} ?? null;
         if ($bgFiber instanceof \Fiber && $bgFiber->isTerminated()) {

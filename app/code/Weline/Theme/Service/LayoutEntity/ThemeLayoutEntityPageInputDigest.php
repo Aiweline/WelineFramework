@@ -63,18 +63,18 @@ final class ThemeLayoutEntityPageInputDigest
             return $value;
         }
         if (\array_is_list($value)) {
-            $out = [];
+            // Schwartzian transform：每项只 json_encode 一次用于排序键，避免 usort 比较器 O(N log N) 次全量子树编码。
+            // 排序键与原 strcmp(json_encode(a), json_encode(b)) 完全一致，输出顺序与摘要不变。
+            $decorated = [];
             foreach ($value as $item) {
-                $out[] = self::canonicalize($item);
+                $item = self::canonicalize($item);
+                $decorated[] = [
+                    'k' => \json_encode($item, JSON_UNESCAPED_SLASHES) ?: '',
+                    'v' => $item,
+                ];
             }
-            \usort($out, static function ($a, $b): int {
-                return \strcmp(
-                    \json_encode($a, JSON_UNESCAPED_SLASHES) ?: '',
-                    \json_encode($b, JSON_UNESCAPED_SLASHES) ?: '',
-                );
-            });
-
-            return $out;
+            \usort($decorated, static fn(array $a, array $b): int => \strcmp($a['k'], $b['k']));
+            return \array_column($decorated, 'v');
         }
         \ksort($value);
         foreach ($value as $k => $v) {
