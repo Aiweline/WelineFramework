@@ -764,6 +764,8 @@ if ($controlPort > 0 || $supervisorEnabled) {
 $runtime = null;
 $runtimeError = null;
 $fpcFastPath = null;
+$bootstrapGenerationLockDir = BP . 'generated' . DIRECTORY_SEPARATOR . 'framework';
+$bootstrapSharedLockHeld = false;
 
 try {
     WlsLogger::info_("Worker 启动，监听 tcp://{$host}:{$port}");
@@ -778,69 +780,16 @@ try {
             \fwrite(STDOUT, $tip . "\n");
         }
     }
-    // 编译产物自愈：Worker 启动是 GenerationRepairService 契约允许的控制面调用点
-    // （Web 请求永不编译）。不阻塞启动——后台派生 `php bin/w framework:compile --ensure`
-    // 子进程修复后立刻继续预检：产物原子发布（旧/新二选一，无半成品），
-    // 并发 Worker 的子进程经编译目录锁串行发布、后到者覆盖，允许冗余编译。
-    // Worker 的 WLS_* 环境变量（WLS_PROCESS_ROLE/WLS_INSTANCE 等）会让
-    // Runtime::detectMode() 把子进程误判为 WLS 模式、CLI 引导静默退出，
-    // 派生前必须按前缀剥离。编译链需要完整 CLI 引导环境（Common 助手、
-    // PROD、模块配置），Worker 进程 bootstrap 前不具备，故走子进程而非进程内调用。
-    // 修复不阻塞也不致命：容器预检仍是最终闸门——产物缺失时本 Worker 预检失败，
-    // 但自愈子进程已脱壳运行，下一轮 Worker 复验即过。
-    try {
-        $generationRoot = BP . 'generated';
-        $generationDirectory = $generationRoot . \DIRECTORY_SEPARATOR . 'framework';
-        $generationModulesRoot = BP . 'app' . \DIRECTORY_SEPARATOR . 'code' . \DIRECTORY_SEPARATOR . 'Weline';
-        $generationIsValid = static function () use ($generationModulesRoot, $generationDirectory, $generationRoot): bool {
-            return (new \Weline\Framework\Compilation\FrameworkCompileManifest())->isPublishedGenerationValid(
-                $generationModulesRoot,
-                $generationDirectory,
-                $generationRoot . \DIRECTORY_SEPARATOR . 'hooks.php',
-            );
-        };
-        if (!$generationIsValid()) {
-            $ensureEnvStrip = '';
-            foreach ((array)\getenv() as $ensureEnvName => $ensureEnvValue) {
-                if (\is_string($ensureEnvName)
-                    && \str_starts_with($ensureEnvName, 'WLS_')
-                    && \preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $ensureEnvName) === 1
-                ) {
-                    $ensureEnvStrip .= ' -u ' . $ensureEnvName;
-                }
-            }
-            // var/ 是可搬迁根（env.php directories.var）：Worker 引导期尚未跑
-            // DirectoryList::defineBootstrapConstants，按 env 文件解析，禁止拼 BP 字面量。
-            $ensureVarRoot = \defined('VAR_DIR')
-                ? (string)\constant('VAR_DIR')
-                : \Weline\Framework\App\DirectoryList::bootstrapFromEnvFile(BP)->getVar();
-            $ensureAudit = $ensureVarRoot . 'log' . \DIRECTORY_SEPARATOR
-                . 'wls' . \DIRECTORY_SEPARATOR . 'generation-ensure.log';
-            @\file_put_contents(
-                $ensureAudit,
-                \date(\DATE_ATOM) . ' pid=' . (\getmypid() ?: 0) . ' spawn=ensure'
-                . ' php=' . \PHP_BINARY . "\n",
-                \FILE_APPEND,
-            );
-            // 后台脱壳：`&` 让 exec 立即返回，子进程 reparent 后独立跑完编译；
-            // 结果由子进程自身追加到审计文件。
-            \exec(
-                '( env' . $ensureEnvStrip
-                . ' ' . \PHP_BINARY
-                . ' ' . \escapeshellarg(BP . 'bin' . \DIRECTORY_SEPARATOR . 'w')
-                . ' framework:compile --ensure'
-                . ' ; echo ensure_exit=$? ) >> ' . \escapeshellarg($ensureAudit) . ' 2>&1 &'
-            );
-            WlsLogger::info_('[WorkerBoot] framework generation stale; ensure subprocess spawned');
-        }
-    } catch (\Throwable $generationEnsureError) {
-        WlsLogger::warning_(
-            '[WorkerBoot] framework generation ensure skipped: '
-            . $generationEnsureError::class . ' ' . $generationEnsureError->getMessage()
-        );
-        WlsLogger::flush_(true);
-    }
-
+    // 数据面纯度铁律（2026-12-25 编译风暴架构根治）：
+    // Worker 是请求服务数据面，启动/自举/回收时永不编译、永不派生编译子进程、
+    // 也不做全树源码 mtime/ctime/inode 比对（避免换 inode/touch 触发伪失效）。
+    // 编译与激活只由显式控制面命令负责（编译索引命令 + server:reload / server:start）。
+    // 启动期仅在下方通过共享读锁（LOCK_SH）等待正在进行的显式编译原子落地后再读取产物，
+    // 杜绝读取半发布混搭世代导致的预检失败与 Master 补位重生循环。
+    // 与控制面 FrameworkCompiler 的 LOCK_EX 目录锁配对：显式编译进行期间本 Worker 最多等待 30s，
+    // 待原子世代完整发布后一次性读取一致产物（共享锁只包住启动预检，读完立即释放，绝不全程持有）。
+    $bootstrapPublisher = new \Weline\Framework\Compilation\AtomicCompiledFilePublisher(30_000);
+    $bootstrapSharedLockHeld = $bootstrapPublisher->acquireDirectoryLock($bootstrapGenerationLockDir, \LOCK_SH);
     $runtime = new \Weline\Server\Runtime\WlsRuntime();
     $runtime->bootstrap();
     $fpcFastPath = new \Weline\Server\Service\WorkerFullPageCacheFastPath(
@@ -935,6 +884,11 @@ try {
     $runtimeError = $e->getMessage();
     WlsLogger::error_("框架运行时初始化失败: " . $e->getMessage());
     w_log_error('[WLS Worker] Bootstrap error: ' . $e->getMessage());
+} finally {
+    if ($bootstrapSharedLockHeld) {
+        \Weline\Framework\Compilation\AtomicCompiledFilePublisher::releaseDirectoryLock($bootstrapGenerationLockDir);
+        $bootstrapSharedLockHeld = false;
+    }
 }
 
 // Bootstrap 失败时仍补齐地址，避免后续代码访问未定义变量（维护 Worker 不做 Session/Memory 预检）
@@ -3591,6 +3545,14 @@ while (true) {
     // Rolling-drain A5（wls-rolling-drain 2026-12-08）：autonomous self-drain is
     // ONLY legitimate when master IPC is dead (master itself is gone — no
     // serialization is possible anyway). While IPC is alive the worker must
+    // 只有真正进入排水（关监听 / 在途排空 / 退出态）才启用 admission 拒新；
+    // await_master 等接班 Worker 期间继续正常服役，杜绝「占监听却拒新」的 503 窗口。
+    if (($shouldExit || $ipcDraining || $memoryDrainDrainRequested)
+        && !\Weline\Server\Service\WorkerResponseMemoryGuard::retirementDrainEnforced()
+    ) {
+        \Weline\Server\Service\WorkerResponseMemoryGuard::noteRetirementDrainEnforced();
+    }
+
     // re-emit its intent and keep waiting: the 30s self-determination timeout
     // was the second root cause of concurrent drains (齐排) under synchronized
     // memory climb.
@@ -6021,8 +5983,12 @@ function wlsDispatchRequestFiberStep(
             );
             if (($memoryGate['admit'] ?? false) !== true) {
                 $activeRequests--;
-                \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
-                $resp = wlsFiberAdmissionUnavailableResponse('memory_pressure');
+                if (($memoryGate['reason'] ?? null) === 'retirement_draining') {
+                    $resp = wlsFiberAdmissionUnavailableResponse('retirement_draining');
+                } else {
+                    \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
+                    $resp = wlsFiberAdmissionUnavailableResponse('memory_pressure');
+                }
                 @\fwrite($conn, $resp);
                 @\fclose($conn);
                 unset(
@@ -6165,8 +6131,8 @@ function wlsDispatchRequestFiberStep(
                     $admissionRejectReason
                 );
                 if (!$admitted) {
-                    $reason = ($admissionRejectReason === 'memory_pressure')
-                        ? 'memory_pressure'
+                    $reason = ($admissionRejectReason === 'memory_pressure' || $admissionRejectReason === 'retirement_draining')
+                        ? (string) $admissionRejectReason
                         : 'timeout';
                     if ($reason === 'memory_pressure') {
                         \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
@@ -6182,6 +6148,9 @@ function wlsDispatchRequestFiberStep(
                 // Unlimited path already waited at accept; final soft re-check only.
                 $memoryGate = wlsFiberAdmissionMemoryGateEvaluate(true);
                 if (($memoryGate['admit'] ?? false) !== true) {
+                    if (($memoryGate['reason'] ?? null) === 'retirement_draining') {
+                        return wlsFiberAdmissionUnavailableResponse('retirement_draining');
+                    }
                     \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
                     WlsLogger::warning_(
                         'Fiber 准入内存门闩拒绝 (unlimited max_active recheck, connId: ' . $fiberConnId . ')'

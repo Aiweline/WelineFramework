@@ -646,7 +646,7 @@ if (!\function_exists('wlsFiberAdmissionUnavailableResponse')) {
 function wlsFiberAdmissionUnavailableResponse(string $reason = 'timeout'): string
 {
     $body = 'Service Unavailable';
-    $retryAfter = $reason === 'queue_full' ? '1' : '2';
+    $retryAfter = $reason === 'retirement_draining' ? '0' : ($reason === 'queue_full' ? '1' : '2');
 
     return 'HTTP/1.1 503 Service Unavailable' . "\r\n"
         . 'Content-Type: text/plain; charset=utf-8' . "\r\n"
@@ -708,7 +708,7 @@ function wlsFiberAdmissionWaitForMemoryOrReject(int $waitMs, int $sliceMs = 25):
             $nextCompactAt = $now + 2.0;
         }
         $gate = wlsFiberAdmissionMemoryGateEvaluate($compact);
-        if (($gate['admit'] ?? false) === true) {
+        if (($gate['admit'] ?? false) === true || ($gate['reason'] ?? null) === 'retirement_draining') {
             return $gate;
         }
         if (($gate['critical'] ?? false) === true) {
@@ -842,6 +842,12 @@ function wlsAwaitFiberAdmissionSlot(
                 if (($gate['admit'] ?? false) === true) {
                     return true;
                 }
+                // 已正式排水：绝不把请求压在队列里等到超时，立即返回让上游/代理切到健康节点。
+                if (($gate['reason'] ?? null) === 'retirement_draining') {
+                    $rejectReason = 'retirement_draining';
+
+                    return false;
+                }
                 // Hard floor: fail-closed early (system near collapse). Soft miss → keep waiting.
                 if (($gate['critical'] ?? false) === true) {
                     $rejectReason = 'memory_pressure';
@@ -852,9 +858,13 @@ function wlsAwaitFiberAdmissionSlot(
 
             if ($now >= $deadline) {
                 $gate = wlsFiberAdmissionMemoryGateEvaluate(false, $activeForAdmission);
-                $rejectReason = (($gate['admit'] ?? false) !== true)
-                    ? 'memory_pressure'
-                    : 'timeout';
+                if (($gate['reason'] ?? null) === 'retirement_draining') {
+                    $rejectReason = 'retirement_draining';
+                } else {
+                    $rejectReason = (($gate['admit'] ?? false) !== true)
+                        ? 'memory_pressure'
+                        : 'timeout';
+                }
 
                 return false;
             }

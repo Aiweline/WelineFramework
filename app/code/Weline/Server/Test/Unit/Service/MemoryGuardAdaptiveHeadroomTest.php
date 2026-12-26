@@ -435,13 +435,19 @@ PHP);
         WorkerResponseMemoryGuard::noteRetirementIntent();
         self::assertTrue(WorkerResponseMemoryGuard::retirementIntentNoted());
 
+        // 阶段一：仅发出回收意向、仍在 await_master 等接班 Worker 时就绪期间，继续正常接客（否则开监听却拒新产生 43s+ 503 窗口）。
+        $intentGate = WorkerResponseMemoryGuard::evaluateAdmissionMemoryGate(true, 2);
+        self::assertTrue($intentGate['admit'], 'await_master 意向等待期必须继续正常服役');
+
+        // 阶段二：进入正式排水（收到 TYPE_DRAIN/关闭监听）后，终生拒新且保持队列语义 critical=false。
+        WorkerResponseMemoryGuard::noteRetirementDrainEnforced();
         $gate = WorkerResponseMemoryGuard::evaluateAdmissionMemoryGate(true, 2);
-        self::assertFalse($gate['admit'], '意向发出后 admission 恒拒');
-        self::assertFalse($gate['critical'], '队列等待语义（critical=false）非 503');
+        self::assertFalse($gate['admit'], '正式排水后 admission 恒拒');
+        self::assertFalse($gate['critical'], '队列等待语义（critical=false）非硬失败');
         self::assertSame('retirement_draining', $gate['reason']);
         self::assertFalse($gate['compacted'], '已判死 worker 不为拒收再做 STW 回收');
 
-        // 终生语义：再评估仍恒拒（不存在回心转意）。
+        // 终生语义：排水标志一经置位再评估仍恒拒（不存在回心转意）。
         $gate2 = WorkerResponseMemoryGuard::evaluateAdmissionMemoryGate(true, 0);
         self::assertFalse($gate2['admit']);
         self::assertSame('retirement_draining', $gate2['reason']);
@@ -684,7 +690,7 @@ PHP);
         self::assertNotFalse($fnPos, 'evaluateAdmissionMemoryGate missing');
         $body = \substr($source, (int)$fnPos, 2600);
 
-        $retirePos = \strpos($body, 'if (self::$retirementIntentNoted) {');
+        $retirePos = \strpos($body, 'if (self::$retirementDrainEnforced) {');
         $compactPos = \strpos($body, 'compactForNewRequestHeadroom');
         self::assertNotFalse($retirePos, 'retirement 早退缺失');
         self::assertNotFalse($compactPos, 'compaction 调用缺失');

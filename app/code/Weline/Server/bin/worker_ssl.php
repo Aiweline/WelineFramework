@@ -6728,6 +6728,14 @@ while (true) {
         }
     }
 
+    // 只有真正进入排水（关监听 / 在途排空 / 退出态）才启用 admission 拒新；
+    // await_master 等接班 Worker 期间继续正常服役，杜绝「占监听却拒新」的 503 窗口。
+    if (($shouldExit || $ipcDraining || $memoryDrainDrainRequested)
+        && !\Weline\Server\Service\WorkerResponseMemoryGuard::retirementDrainEnforced()
+    ) {
+        \Weline\Server\Service\WorkerResponseMemoryGuard::noteRetirementDrainEnforced();
+    }
+
     // Rolling-drain A5（wls-rolling-drain 2026-12-08）：与 worker.php 同型——
     // 只有 master IPC 失联才允许自排水；IPC 在线时重发意向并延长等待窗口，
     // 串行裁决权在 master 滚动闸。
@@ -7227,6 +7235,17 @@ while (true) {
                             $fiberAdmissionQueueSliceMs
                         );
                         if (($http3MemoryGate['admit'] ?? false) !== true) {
+                            if (($http3MemoryGate['reason'] ?? null) === 'retirement_draining') {
+                                wlsHttp3SubmitResponse(
+                                    $http3Runtime,
+                                    $http3Token,
+                                    $rawRequest,
+                                    wlsFiberAdmissionUnavailableResponse('retirement_draining'),
+                                    $policyStartedAt,
+                                    $activeRequests,
+                                );
+                                continue;
+                            }
                             \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
                             wlsHttp3SubmitResponse(
                                 $http3Runtime,
@@ -7292,8 +7311,8 @@ while (true) {
                                     $admissionRejectReason
                                 );
                                 if (!$admitted) {
-                                    $reason = ($admissionRejectReason === 'memory_pressure')
-                                        ? 'memory_pressure'
+                                    $reason = ($admissionRejectReason === 'memory_pressure' || $admissionRejectReason === 'retirement_draining')
+                                        ? (string) $admissionRejectReason
                                         : 'timeout';
                                     if ($reason === 'memory_pressure') {
                                         \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
@@ -7308,6 +7327,9 @@ while (true) {
                                 unset($fiberAdmissionWaiters[$http3FiberKey]);
                                 $memoryGate = wlsFiberAdmissionMemoryGateEvaluate(true);
                                 if (($memoryGate['admit'] ?? false) !== true) {
+                                    if (($memoryGate['reason'] ?? null) === 'retirement_draining') {
+                                        return wlsFiberAdmissionUnavailableResponse('retirement_draining');
+                                    }
                                     \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
                                     return wlsFiberAdmissionUnavailableResponse('memory_pressure');
                                 }
@@ -9527,8 +9549,13 @@ while (true) {
                     $fiberAdmissionQueueSliceMs
                 );
                 if (($memoryGate['admit'] ?? false) !== true) {
-                    \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
-                    $resp = wlsFiberAdmissionUnavailableResponse('memory_pressure');
+                    $isDrainReject = ($memoryGate['reason'] ?? null) === 'retirement_draining';
+                    if (!$isDrainReject) {
+                        \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
+                    }
+                    $resp = $isDrainReject
+                        ? wlsFiberAdmissionUnavailableResponse('retirement_draining')
+                        : wlsFiberAdmissionUnavailableResponse('memory_pressure');
                     if ($http2ResponseStreamId > 0
                         && $http2ResponseAdapter instanceof \Weline\Server\Protocol\Http2\ConnectionAdapter
                     ) {
@@ -9686,8 +9713,8 @@ while (true) {
                                 return (string)$lateHit['response'];
                             }
                         }
-                        $reason = ($admissionRejectReason === 'memory_pressure')
-                            ? 'memory_pressure'
+                        $reason = ($admissionRejectReason === 'memory_pressure' || $admissionRejectReason === 'retirement_draining')
+                            ? (string) $admissionRejectReason
                             : 'timeout';
                         if ($reason === 'memory_pressure') {
                             \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
@@ -9702,6 +9729,9 @@ while (true) {
                     unset($fiberAdmissionWaiters[$fiberKey]);
                     $memoryGate = wlsFiberAdmissionMemoryGateEvaluate(true);
                     if (($memoryGate['admit'] ?? false) !== true) {
+                        if (($memoryGate['reason'] ?? null) === 'retirement_draining') {
+                            return wlsFiberAdmissionUnavailableResponse('retirement_draining');
+                        }
                         \Weline\Server\Service\WorkerResponseMemoryGuard::noteAdmissionMemoryReject();
                         return wlsFiberAdmissionUnavailableResponse('memory_pressure');
                     }

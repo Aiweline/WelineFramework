@@ -211,6 +211,13 @@ final class WorkerResponseMemoryGuard
      * 已判死，不存在「回心转意」，无需复位逻辑（进程随退役消亡）。
      */
     private static bool $retirementIntentNoted = false;
+
+    /**
+     * 真正进入排水（TYPE_DRAIN / 已关监听 / 等待在途归零退出）才为 true。
+     * 仅发出回收意向、仍在 await_master 等待 new-first 接班 Worker 就绪期间不得置位——
+     * 否则监听 socket 还开着接新请求，准入却恒拒，造成长达数十秒的错误 503 窗口。
+     */
+    private static bool $retirementDrainEnforced = false;
     private static ?string $drainAfterResponseReason = null;
     private static int $incompleteRequestFiberCancelStreak = 0;
     /** Passiveive counters for Master capacity advisor (statusReport scalars). */
@@ -452,11 +459,9 @@ final class WorkerResponseMemoryGuard
         bool $compactIfNeeded = true,
         ?int $activeFibers = null,
     ): array {
-        // D-FW-27b 阶段二：退役意向终生恒拒（队列等待语义 `critical=false` 非 503）。
-        // 「drain 期禁新 admit」兜底保险——主保险由余量不变式 admission≥drain+20MiB
-        // 自然达成（意图发出前准入已关）。早退在 compaction 之前：已判死的 worker
-        // 不值得为拒收再做一次 STW 回收；意图即终生，不存在回心转意，无需复位逻辑。
-        if (self::$retirementIntentNoted) {
+        // D-FW-27b：仅真正进入排水（已关监听/在途排空）才恒拒新 admit（`critical=false` 队列语义，调用方快速放行重试）。
+        // 仅发出回收意向的 await_master 窗口保持正常服役：new-first 语义由接班 Worker READY 后再收 TYPE_DRAIN 保证。
+        if (self::$retirementDrainEnforced) {
             self::$lastAdmissionActiveFibers = $activeFibers;
 
             return [
@@ -1345,12 +1350,25 @@ final class WorkerResponseMemoryGuard
         return self::$retirementIntentNoted;
     }
 
+    /** 进入真实排水阶段（关闭监听/排空在途退出）时置位，准入层据此停止接收新 Fiber。 */
+    public static function noteRetirementDrainEnforced(): void
+    {
+        self::$retirementIntentNoted = true;
+        self::$retirementDrainEnforced = true;
+    }
+
+    public static function retirementDrainEnforced(): bool
+    {
+        return self::$retirementDrainEnforced;
+    }
+
     /**
      * @internal 测试专用：复位终生标志与斜率样本（worker 进程内真实路径从不复位）。
      */
     public static function resetRetirementIntentForTests(): void
     {
         self::$retirementIntentNoted = false;
+        self::$retirementDrainEnforced = false;
         self::$memorySlopeSamples = [];
         self::$lastAdmissionMemoryRejectAt = 0.0;
     }
