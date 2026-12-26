@@ -261,7 +261,7 @@ private function assert_LanguageInjectLocales_testLanguageSwitcherAttrDocumentsL
 
 private function assert_LanguageSelectExcludeSiteLanguages_testLanguageSelectDeclaresExcludeSiteLanguagesAttribute(): void
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSelect.php';
+    $path = dirname(__DIR__, 3) . '/Taglib/LanguageSelect.php';
     self::assertFileExists($path);
     $content = (string) file_get_contents($path);
     self::assertStringContainsString("'exclude-site-languages' => false", $content);
@@ -273,7 +273,7 @@ private function assert_LanguageSelectExcludeSiteLanguages_testLanguageSelectDec
 
 private function assert_LanguageSelectExcludeSiteLanguages_testLanguageSupportRequestFormUsesExcludeSiteLanguages(): void
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/view/templates/frontend/language-support-request.phtml';
+    $path = dirname(__DIR__, 3) . '/view/templates/frontend/language-support-request.phtml';
     self::assertFileExists($path);
     $content = (string) file_get_contents($path);
     self::assertStringContainsString('exclude-site-languages="true"', $content);
@@ -359,21 +359,21 @@ private function assert_LanguageSelectSearchFocus_testSearchFocusIsDeferredPastT
 
 private function read_LanguageSelectSearchFocus(string $path): string
 {
-    $content = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/' . $path);
+    $content = file_get_contents(dirname(__DIR__, 3) . '/' . $path);
     self::assertIsString($content, $path . ' must be readable');
     return $content;
 }
 
 private function readTheme_LanguageSelectSearchFocus(string $path): string
 {
-    $content = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Theme/' . $path);
+    $content = file_get_contents(dirname(__DIR__, 4) . '/Theme/' . $path);
     self::assertIsString($content, $path . ' must be readable');
     return $content;
 }
 
 private function assert_LanguageSelectThemeTokens_testLanguageSelectStylesPreferThemeTokensOverBackendFallbacks(): void
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSelect.php';
+    $path = dirname(__DIR__, 3) . '/Taglib/LanguageSelect.php';
     self::assertFileExists($path);
     $content = (string) file_get_contents($path);
     self::assertStringContainsString('--weline-theme-surface', $content);
@@ -387,7 +387,7 @@ private function assert_LanguageSelectThemeTokens_testLanguageSelectStylesPrefer
 
 private function assert_LanguageSwitcherCatalogHotCache_testCatalogUsesStorefrontScopeHotCacheWithoutPathBoundHtml(): void
 {
-    $taglib = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSwitcher.php');
+    $taglib = (string) file_get_contents(dirname(__DIR__, 3) . '/Taglib/LanguageSwitcher.php');
     self::assertSame('i18n.language_switcher.catalog', LanguageSwitcher::CATALOG_CACHE_RESOURCE);
     self::assertInstanceOf(CachePolicy::class, LanguageSwitcher::catalogCachePolicy());
     self::assertSame('i18n.language_switcher.catalog', LanguageSwitcher::catalogCachePolicy()->resource);
@@ -425,7 +425,7 @@ private function assert_LanguageSwitcherClickRace_testTaglibUsesTheLazyUiCompone
     $runtime = $this->read_LanguageSwitcherClickRace('view/statics/js/language-switcher.js');
     self::assertStringContainsString('weline-ui-2-language-switcher-', $taglib);
     self::assertStringContainsString('SWITCHER_MARKUP_VERSION', $taglib);
-    self::assertSame('component-28-trigger-label-compact', \Weline\I18n\Taglib\LanguageSwitcher::SWITCHER_MARKUP_VERSION);
+    self::assertSame('component-29-meta-panel-flags', \Weline\I18n\Taglib\LanguageSwitcher::SWITCHER_MARKUP_VERSION);
     self::assertStringContainsString('data-i18n-panel-lazy', $taglib);
     self::assertStringContainsString('renderLazyPanelCatalog', $taglib);
     self::assertStringContainsString('getLanguageSwitcherCatalog', $runtime);
@@ -473,6 +473,28 @@ private function assert_LanguageSwitcherClickRace_testTaglibUsesTheLazyUiCompone
     self::assertStringContainsString('focusSearch', $runtime);
     self::assertStringContainsString('window.setTimeout', $runtime);
     self::assertStringContainsString("navigation === 'emit'", $runtime);
+    // Meta-first panel: language codes + exact localized URLs come from <head> hreflang alternates;
+    // API catalog stays fallback only. Flag hydration is opt-out via show-flag and cache-first.
+    self::assertStringContainsString("'show-flag' => false", $taglib);
+    $compiledSwitcher = (LanguageSwitcher::callback())('w:i18n:switcher', [], [], ['show-flag' => 'false']);
+    self::assertStringContainsString("'show_flag' => \$Taglib__show_flag ?? null", $compiledSwitcher);
+    self::assertStringContainsString('data-i18n-show-flag=', $taglib);
+    self::assertStringContainsString('function readMetaAlternateLanguages', $runtime);
+    self::assertStringContainsString('link[rel~="alternate"][hreflang]', $runtime);
+    self::assertStringContainsString('function renderMetaLanguageOptions', $runtime);
+    self::assertStringContainsString('data-i18n-meta-href', $runtime);
+    self::assertStringContainsString('function shouldShowFlags', $runtime);
+    self::assertStringContainsString('FLAG_GROUP_SIZE = 16', $runtime);
+    self::assertStringContainsString('function readFlagIdbEntry', $runtime);
+    self::assertStringContainsString('function markFlagsMissing', $runtime);
+    $loadStart = strpos($runtime, 'const loadPanelCatalog = async');
+    self::assertNotFalse($loadStart);
+    $loadSlice = substr($runtime, $loadStart, 1600);
+    $metaPos = strpos($loadSlice, 'if (renderMetaPanel()) return;');
+    $apiPos = strpos($loadSlice, 'await fetchLanguageSwitcherCatalogHtml(root)');
+    self::assertNotFalse($metaPos);
+    self::assertNotFalse($apiPos);
+    self::assertLessThan($apiPos, $metaPos, 'loadPanelCatalog must render meta alternates before calling catalog API');
     self::assertStringContainsString('writeLanguagePreference(locale', $runtime);
     self::assertStringContainsString('resolveLanguageNavigationHref', $runtime);
     self::assertStringContainsString('rebuildPathWithLocale', $runtime);
@@ -486,13 +508,13 @@ private function assert_LanguageSwitcherClickRace_testTaglibUsesTheLazyUiCompone
     self::assertStringContainsString('window.location.reload();', $runtime);
     self::assertStringNotContainsString('<script', $taglib);
     self::assertStringNotContainsString('window.WelineI18n', $runtime);
-    $i18nJs = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Framework/View/statics/js/i18n.js');
+    $i18nJs = file_get_contents(dirname(__DIR__, 4) . '/Framework/View/statics/js/i18n.js');
     self::assertIsString($i18nJs);
     self::assertStringContainsString('[data-country-flag], .w-language-switcher__flag, .weline-choice-flag', $i18nJs);
     self::assertStringContainsString('[data-w-menu-trigger] [data-country-flag]', $i18nJs);
     self::assertStringContainsString('Never wipe a painted', $i18nJs);
     self::assertStringContainsString('optionPainted', $i18nJs);
-    $themeJs = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Theme/view/theme/frontend/assets/js/theme.js');
+    $themeJs = file_get_contents(dirname(__DIR__, 4) . '/Theme/view/theme/frontend/assets/js/theme.js');
     self::assertIsString($themeJs);
     self::assertStringContainsString('Never wipe a painted', $themeJs);
     self::assertStringContainsString('optionPainted', $themeJs);
@@ -537,17 +559,17 @@ private function assert_LanguageSwitcherClickRace_testLiveHttpRequestBeatsStaleT
 
 private function read_LanguageSwitcherClickRace(string $path): string
 {
-    $content = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/' . $path);
+    $content = file_get_contents(dirname(__DIR__, 3) . '/' . $path);
     self::assertIsString($content, $path . ' must be readable');
     return $content;
 }
 
 private function assert_LanguageSwitcherPanelLazy_testStorefrontLazyPanelSkipsFullCatalogSsrAndExposesQueryOp(): void
 {
-    $taglib = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSwitcher.php');
-    $runtime = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/view/statics/js/language-switcher.js');
-    $query = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/extends/module/Weline_Framework/Query/I18nQueryProvider.php');
-    self::assertSame('component-28-trigger-label-compact', LanguageSwitcher::SWITCHER_MARKUP_VERSION);
+    $taglib = (string) file_get_contents(dirname(__DIR__, 3) . '/Taglib/LanguageSwitcher.php');
+    $runtime = (string) file_get_contents(dirname(__DIR__, 3) . '/view/statics/js/language-switcher.js');
+    $query = (string) file_get_contents(dirname(__DIR__, 3) . '/extends/module/Weline_Framework/Query/I18nQueryProvider.php');
+    self::assertSame('component-29-meta-panel-flags', LanguageSwitcher::SWITCHER_MARKUP_VERSION);
     self::assertStringContainsString('$lazyPanel = !$isBackendArea', $taglib);
     self::assertStringContainsString('data-i18n-panel-lazy="1"', $taglib);
     self::assertStringContainsString('data-i18n-panel-pending="1"', $taglib);
@@ -575,7 +597,7 @@ private function assert_LanguageSwitcherPanelLazy_testStorefrontLazyPanelSkipsFu
     self::assertStringContainsString('loadPanelCatalog', $runtime);
     self::assertStringContainsString('data-i18n-panel-lazy', $runtime);
     // Storefront loads Theme UI component mirror, not I18n statics path.
-    $themeUi = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/Theme/view/statics/ui/components/weline-language-switcher.js');
+    $themeUi = (string) file_get_contents(dirname(__DIR__, 4) . '/Theme/view/statics/ui/components/weline-language-switcher.js');
     self::assertStringContainsString('fetchLanguageSwitcherCatalogHtml', $themeUi);
     self::assertStringContainsString('PANEL_CATALOG_TIMEOUT_MS', $themeUi);
     self::assertStringContainsString("aria-expanded') === 'true'", $themeUi);
@@ -591,7 +613,7 @@ private function assert_LanguageSwitcherTagName_testCanonicalTagNameIsI18nSwitch
 
 private function assert_LanguageSwitcherTagName_testLegacyAliasIsRemoved(): void
 {
-    self::assertFileDoesNotExist('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSwitcherLegacyAlias.php');
+    self::assertFileDoesNotExist(dirname(__DIR__, 3) . '/Taglib/LanguageSwitcherLegacyAlias.php');
     self::assertFalse(defined(LanguageSwitcher::class . '::LEGACY_TAG_NAME'));
 }
 
@@ -634,7 +656,7 @@ private function assert_LanguageSwitcherTriggerLabel_testTriggerLabelMatchesClie
 
 private function assert_LocalBulkMode_testLocalTagDeclaresBulkModeAndSharedDialog(): void
 {
-    $source = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/Local.php');
+    $source = (string) file_get_contents(dirname(__DIR__, 3) . '/Taglib/Local.php');
     self::assertStringContainsString("'mode' => false", $source);
     self::assertStringContainsString("'bulk-fields' => false", $source);
     self::assertStringContainsString('isBulkRenderTagKey', $source);
@@ -650,7 +672,7 @@ private function assert_LocalBulkMode_testLocalTagDeclaresBulkModeAndSharedDialo
 
 private function assert_LocalBulkMode_testResumableTaskRegistrationExists(): void
 {
-    $source = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/etc/resumable_tasks.php');
+    $source = (string) file_get_contents(dirname(__DIR__, 3) . '/etc/resumable_tasks.php');
     self::assertStringContainsString('TaglibLocalBulkTranslationTaskHandler::TYPE_CODE', $source);
     self::assertStringContainsString('TaglibLocalBulkTranslationTaskHandler::class', $source);
     self::assertStringContainsString('Weline_I18n::i18n_dictionaries', $source);
@@ -658,7 +680,7 @@ private function assert_LocalBulkMode_testResumableTaskRegistrationExists(): voi
 
 private function assert_LocalBulkMode_testBulkTranslationJsUsesRuntimeTaskAndModalLock(): void
 {
-    $source = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/view/statics/js/local-bulk-translation.js');
+    $source = (string) file_get_contents(dirname(__DIR__, 3) . '/view/statics/js/local-bulk-translation.js');
     self::assertStringContainsString('i18n.taglib_local_bulk', $source);
     self::assertStringContainsString('runTranslationTaskPolling', $source);
     self::assertStringContainsString('resolveRuntimeStartError', $source);
@@ -671,8 +693,8 @@ private function assert_LocalBulkMode_testBulkTranslationJsUsesRuntimeTaskAndMod
 
 private function assert_LocalTranslationTriggerClamp_testTriggerTextUsesThreeLineClampAndAllowsWrap(): void
 {
-    $css = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/view/statics/css/local-translation.css');
-    $taglib = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/Local.php');
+    $css = (string) file_get_contents(dirname(__DIR__, 3) . '/view/statics/css/local-translation.css');
+    $taglib = (string) file_get_contents(dirname(__DIR__, 3) . '/Taglib/Local.php');
     self::assertStringContainsString('Tag-level affordance: light primary wash', $css);
     self::assertStringContainsString('w-local-translation__trigger-text', $css);
     self::assertStringContainsString('-webkit-line-clamp: 3', $css);

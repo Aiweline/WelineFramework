@@ -11,7 +11,7 @@
             "ui-core"
         ]
     },
-    "build_id": "b44ff38bed20aba23e485083e2316e8735c38ba73d1681f4a30634d23b3b7161",
+    "build_id": "bd5a7291cc1ac3b3a56e659805ab3a1cee8daf57ea6f7d0bf78321e66e9398ac",
     "bundles": {
         "acl-role-assign-css": {
             "bytes": 2945,
@@ -371,10 +371,10 @@
             "type": "js"
         },
         "language-switcher-js": {
-            "bytes": 65079,
+            "bytes": 81754,
             "file": "components/weline-language-switcher.js",
-            "gzip_bytes": 14953,
-            "sha256": "0e6bf4baff86336caa549e080c33259aec54a48dae47ef04fffeaf04f246dd81",
+            "gzip_bytes": 18907,
+            "sha256": "02d1596819db0c4bc4398b7c94ab89cf2081e5e2da64c3560b149333f460a97c",
             "type": "js"
         },
         "local-translation-js": {
