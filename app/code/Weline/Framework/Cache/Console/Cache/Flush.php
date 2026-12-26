@@ -152,12 +152,12 @@ class Flush implements \Weline\Framework\Console\CommandInterface
         $totalSize = 0;
         $now = time();
         // router 池承载 FPC 全页 HTML（permanent/expires=0，键随爬虫参数/多语言组合膨胀）。
-        // 只按 mtime 判冷条目：超过 router_max_age（默认 4h）未重写的条目按缓存淘汰删除，下次访问正常回源。
-        // 仍零文件内容读取，单池时间预算封顶；起始分片按小时轮转，避免预算截断只清前几个分片。
+        // 只按 mtime 判冷条目：超过 router_max_age（默认 12h，兼顾详情页长 TTL 保温与控容）未重写的条目按缓存淘汰删除，
+        // 下次访问正常回源。仍零文件内容读取，单池时间预算封顶；起始分片按小时轮转，避免预算截断只清前几个分片。
         $maxAgeSeconds = 86400;
         if ($poolName === 'router') {
-            $configuredAge = \Weline\Framework\App\Env::get('cache.gc.router_max_age_seconds', 4 * 3600);
-            $maxAgeSeconds = \is_numeric($configuredAge) && (int) $configuredAge >= 600 ? (int) $configuredAge : 4 * 3600;
+            $configuredAge = \Weline\Framework\App\Env::get('cache.gc.router_max_age_seconds', 12 * 3600);
+            $maxAgeSeconds = \is_numeric($configuredAge) && (int) $configuredAge >= 600 ? (int) $configuredAge : 12 * 3600;
         }
         $cutoff = $now - $maxAgeSeconds;
         $deadline = \microtime(true) + $maxSeconds;
