@@ -118,6 +118,11 @@ final class CertificateMaterialUpdateCoordinator
                 }
             }
         }
+        // 主机确证无网关（无 host-id、非空痕迹目录、unit、launcher、socket）时，
+        // 不存在持有旧证书的网关，不能把 requested_mode=auto 回退到 native/fallback_wls
+        // 的端点强行送去 submitBuiltRegistration（必抛错导致 runtime_pending 永不收敛）。
+        $hostGatewayRevocationAbsent = $revocationCommitted
+            && \hash_equals('absent', $gatewayHostTrustState);
         foreach ($endpoints as $instanceName => $endpoint) {
             if ($revocationCommitted) {
                 $this->assertRetirementBudget($deadlineMonotonic, 0.01);
@@ -161,7 +166,7 @@ final class CertificateMaterialUpdateCoordinator
             $rawMasterPid = (int)($endpoint['master_pid'] ?? 0);
             $gatewayParticipant = GatewayRuntimeServingProjection::participatesInGateway(
                 $endpoint,
-            );
+            ) && !$hostGatewayRevocationAbsent;
             if ($revocationCommitted && $gatewayParticipant) {
                 // A stale/dead project endpoint is still recovery evidence
                 // that this host gateway may retain the project's old TLS.
@@ -521,6 +526,7 @@ final class CertificateMaterialUpdateCoordinator
                 $masterLeases,
                 $gatewayRetirementRequired,
                 $gatewayObservationIndeterminate,
+                $hostGatewayRevocationAbsent,
                 $gatewayAbsenceEvidenceDigest,
                 $endpointSnapshotDigest,
                 $nativeContainmentTargets,
@@ -543,6 +549,7 @@ final class CertificateMaterialUpdateCoordinator
                         $transactions,
                         $gatewayRetirementRequired,
                         $gatewayObservationIndeterminate,
+                        $hostGatewayRevocationAbsent,
                         $gatewayAbsenceEvidenceDigest,
                         $endpointSnapshotDigest,
                         $nativeContainmentTargets,
@@ -595,6 +602,7 @@ final class CertificateMaterialUpdateCoordinator
                         = $gatewayObservationIndeterminate;
                     foreach ($currentEndpoints as $currentEndpoint) {
                         if (\is_array($currentEndpoint)
+                            && !$hostGatewayRevocationAbsent
                             && GatewayRuntimeServingProjection::participatesInGateway(
                                 $currentEndpoint,
                             )
@@ -611,6 +619,11 @@ final class CertificateMaterialUpdateCoordinator
                             // first snapshot. Require an exact guardian/register
                             // receipt instead of preserving stale absence proof.
                             $finalGatewayRetirementRequired = true;
+                        } elseif (\hash_equals('absent', $finalHostTrust)) {
+                            // Re-verified under the final lifecycle fence: this host
+                            // has no gateway footprint at all, so native proofs close
+                            // runtime retirement on their own ('not_observed').
+                            $finalGatewayRetirementRequired = false;
                         }
                     } catch (\Throwable $throwable) {
                         $finalHostTrust = 'indeterminate';
@@ -1813,8 +1826,27 @@ final class CertificateMaterialUpdateCoordinator
                 'Trusted WLS Gateway host identity is indeterminate or unsafe.',
             );
         }
+        // An installer that aborts before first run can leave behind a bare empty
+        // home directory (production: empty /var/lib/weline-gateway with no trust/,
+        // no bin/, no unit, no socket). An empty plain directory contains no trust
+        // keys, state, binaries or sockets — do not wedge revocation forever on it.
+        // Non-empty directories, unreadable dirs, symlinks and plain files still
+        // fail closed as partial/unsafe gateway footprints.
+        $home = $paths->home();
+        $homeStatus = @\lstat($home);
+        if (\is_array($homeStatus)) {
+            $isPlainDir = ((int)($homeStatus['mode'] ?? 0) & 0170000) === 0040000;
+            $entries = $isPlainDir ? @\scandir($home, SCANDIR_SORT_NONE) : false;
+            $entryCount = \is_array($entries)
+                ? \count(\array_diff($entries, ['.', '..']))
+                : -1;
+            if ($entryCount !== 0) {
+                throw new \RuntimeException(
+                    'Trusted WLS Gateway footprint exists without its host identity.',
+                );
+            }
+        }
         foreach ([
-            $paths->home(),
             $paths->serviceDefinitionFile(),
             $paths->launcherFile(),
             $paths->projectSocketFile(),

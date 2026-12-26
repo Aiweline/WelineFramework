@@ -478,7 +478,19 @@ class ServiceOrchestrator
      * wedged Worker can never hold a retirement pending forever.
      */
     private array $sslCertReloadLaggardDeferredCounts = [];
+    /** @var array<int,float> client_id => 本轮连续未 ACK 首次失败的 monotonic 时刻 */
+    private array $sslCertReloadLaggardFirstMissMonotonic = [];
     private const SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED = 3;
+    /**
+     * 进入 laggard fail-stop 的最小首次失败时间跨度（秒）。
+     *
+     * 退役回放等调用方会在一轮不可收敛批处理里几十秒内连发多轮 reload（实测 56 秒 3 轮）；
+     * 单 Worker 只要正在同步渲染一个 30–60s 的慢请求就会连续错过这 3 轮，若只数轮次就会把
+     * 仍在正常服务但繁忙的健康 Worker 当死进程强杀并掐断在途请求（生产 2026-12-27 实证
+     * Worker 3 完成 53.4s 渲染后 3s 即被 laggard replacement 强杀）。要求失败跨度同时
+     * 达到 90s，既保留对真 wedged Worker（持续数分钟不 ACK）的替换能力，又免疫单请求慢尖峰。
+     */
+    private const SSL_CERT_RELOAD_LAGGARD_MIN_SPAN_SECONDS = 90.0;
     /**
      * Preflight 阶段过渡态滞后计数（client_id => 连续轮次）。
      *
@@ -31642,6 +31654,7 @@ class ServiceOrchestrator
     {
         // Bump every member that failed this round; success is proven by a
         // later ACK, which clears its count there.
+        $nowMonotonic = self::monotonicSeconds();
         $seen = [];
         foreach ($failures as $failure) {
             if (!\is_array($failure)) {
@@ -31654,6 +31667,9 @@ class ServiceOrchestrator
             $seen[$clientId] = true;
             $count = (int)($this->sslCertReloadLaggardDeferredCounts[$clientId] ?? 0) + 1;
             $this->sslCertReloadLaggardDeferredCounts[$clientId] = $count;
+            if ($count <= 1 || !isset($this->sslCertReloadLaggardFirstMissMonotonic[$clientId])) {
+                $this->sslCertReloadLaggardFirstMissMonotonic[$clientId] = $nowMonotonic;
+            }
         }
 
         if ($this->sslCertReloadLaggardDeferredCounts === []) {
@@ -31666,9 +31682,13 @@ class ServiceOrchestrator
                 // Healthy this round: a member that reappears in a later
                 // expected set starts counting from zero again.
                 unset($this->sslCertReloadLaggardDeferredCounts[$clientId]);
+                unset($this->sslCertReloadLaggardFirstMissMonotonic[$clientId]);
                 continue;
             }
-            if ($count >= self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED) {
+            $firstMissAt = (float)($this->sslCertReloadLaggardFirstMissMonotonic[$clientId] ?? $nowMonotonic);
+            if ($count >= self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED
+                && ($nowMonotonic - $firstMissAt) >= self::SSL_CERT_RELOAD_LAGGARD_MIN_SPAN_SECONDS
+            ) {
                 $laggards[] = (int)$clientId;
             }
         }
@@ -33502,6 +33522,7 @@ class ServiceOrchestrator
             // Full ACK set: every laggard converged (or was replaced and
             // caught up) — reset the bounded-retry bookkeeping.
             $this->sslCertReloadLaggardDeferredCounts = [];
+            $this->sslCertReloadLaggardFirstMissMonotonic = [];
             // preflight 过渡态滞后计数同一笔账：全量成功即全员就绪，一并清零，
             // 避免健康收敛后残留计数在下一轮误触发替换。
             $this->sslCertReloadPreflightDeferredCounts = [];
@@ -33546,6 +33567,7 @@ class ServiceOrchestrator
                         || ($containment['contained'] ?? []) === [];
                     if (!$deferred) {
                         $this->sslCertReloadLaggardDeferredCounts = [];
+                        $this->sslCertReloadLaggardFirstMissMonotonic = [];
                     }
                     foreach (($containment['failures'] ?? []) as $index => $laggardFailure) {
                         $failures['laggard_replacement:' . $index] = $laggardFailure;

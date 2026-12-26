@@ -1,0 +1,246 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Weline\Server\Test\Unit\Service\Edge;
+
+use PHPUnit\Framework\TestCase;
+use Weline\Server\Service\Edge\CertificateMaterialUpdateCoordinator;
+use Weline\Server\Service\Edge\Gateway\GatewayPaths;
+use Weline\Server\Service\Edge\Gateway\ProjectCertificateGenerationStore;
+
+/**
+ * 防退役重播风暴与空壳网关痕迹误判回归测试。
+ *
+ * 生产实证（2026-12-27 changanhanfu 宿主机）：
+ * - /var/lib/weline-gateway 只是安装中止留下的空目录（无 trust/host-id、无 socket、无 unit、无进程），
+ *   hostGatewayTrustObservation 却因 home() 存在抛错 -> gatewayObservationIndeterminate=true，
+ *   导致全部站点退役证明集恒 incomplete、runtime_pending 永不收敛（有的卡了 2 个月）。
+ * - requested_mode=auto 且已回退 fallback_wls、registration NEVER_ATTEMPTED 的端点被判为网关参与者，
+ *   向不存在的网关 submitBuiltRegistration 必抛错，同样卡死退役。
+ * - 卡死队列每 15 分钟回放对未变化 manifest 连发多轮 SSL_CERT_RELOAD，把正在慢渲染的忙 Worker
+ *   打到 laggard fail-stop。
+ */
+final class CertificateRetirementStormGuardTest extends TestCase
+{
+    private string $projectRoot = '';
+    private string $gatewayHome = '';
+    /** @var array<string, string|false> */
+    private array $savedEnv = [];
+
+    protected function setUp(): void
+    {
+        $base = \PHP_OS_FAMILY === 'Darwin' ? '/tmp' : \sys_get_temp_dir();
+        $this->projectRoot = \realpath($this->makeTempDir($base, 'wls-ret-storm-proj-'));
+        $this->makeDir($this->projectRoot . '/app/etc/ssl');
+
+        $this->gatewayHome = $this->makeTempDir(
+            \sys_get_temp_dir(),
+            'wls-gw-observe-',
+        );
+
+        foreach (['WLS_GATEWAY_TEST_MODE', 'WLS_GATEWAY_HOME'] as $name) {
+            $this->savedEnv[$name] = \getenv($name);
+        }
+        \putenv('WLS_GATEWAY_TEST_MODE=1');
+        \putenv('WLS_GATEWAY_HOME=' . $this->gatewayHome);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->savedEnv as $name => $value) {
+            $value === false ? \putenv($name) : \putenv($name . '=' . $value);
+        }
+        $this->removeTree($this->projectRoot);
+        $this->removeTree($this->gatewayHome);
+    }
+
+    public function testMissingGatewayHomeObservedAsAbsent(): void
+    {
+        $this->removeTree($this->gatewayHome);
+        self::assertSame('absent', $this->observeHostGatewayTrust());
+    }
+
+    public function testEmptyPlainGatewayHomeDirectoryDoesNotBlockRevocation(): void
+    {
+        self::assertIsArray(\lstat($this->gatewayHome));
+        self::assertSame([], \array_diff((array)\scandir($this->gatewayHome, SCANDIR_SORT_NONE), ['.', '..']));
+        self::assertSame('absent', $this->observeHostGatewayTrust());
+    }
+
+    public function testNonEmptyGatewayHomeWithoutHostIdStillFailsClosed(): void
+    {
+        \file_put_contents($this->gatewayHome . '/unexpected-marker', 'x');
+        $this->expectRuntimeMessage('Trusted WLS Gateway footprint exists without its host identity.');
+        $this->observeHostGatewayTrust();
+    }
+
+    public function testSymlinkedHomePointingToNonEmptyDirStillFailsClosed(): void
+    {
+        $target = \sys_get_temp_dir() . '/wls-gw-link-target-' . \bin2hex(\random_bytes(8));
+        $this->makeDir($target);
+        $linkPath = $this->gatewayHome . '-link';
+        try {
+            self::assertTrue(\symlink($target, $linkPath));
+            \putenv('WLS_GATEWAY_HOME=' . $linkPath);
+            self::assertSame('absent', $this->observeHostGatewayTrust(), '软链指向空目录等价于空 home');
+            \file_put_contents($target . '/real-file', '1');
+            $this->expectRuntimeMessage('Trusted WLS Gateway footprint exists without its host identity.');
+            $this->observeHostGatewayTrust();
+        } finally {
+            if (\is_link($linkPath)) {
+                @\unlink($linkPath);
+            }
+            $this->removeTree($target);
+        }
+    }
+
+    public function testSpecificSocketFootprintWithoutHostIdStillFailsClosed(): void
+    {
+        $paths = new GatewayPaths();
+        $socketDir = \dirname($paths->projectSocketFile());
+        $this->makeDir($socketDir);
+        \file_put_contents($paths->projectSocketFile(), '');
+        $this->expectRuntimeMessage('Trusted WLS Gateway footprint exists without its host identity.');
+        $this->observeHostGatewayTrust();
+    }
+
+    public function testHostIdPresentObservedAsPresent(): void
+    {
+        $paths = new GatewayPaths();
+        $this->makeDir(\dirname($paths->hostIdFile()));
+        \file_put_contents($paths->hostIdFile(), 'host-test-id');
+        self::assertSame('present', $this->observeHostGatewayTrust());
+    }
+
+    public function testCoordinatorRevocationGatesGatewayProofOnConfirmedAbsentHostGateway(): void
+    {
+        $source = $this->readSource('app/code/Weline/Server/Service/Edge/CertificateMaterialUpdateCoordinator.php');
+        self::assertStringContainsString('$hostGatewayRevocationAbsent', $source);
+        self::assertStringContainsString('&& !$hostGatewayRevocationAbsent;', $source);
+        self::assertStringContainsString('&& !$hostGatewayRevocationAbsent', $source);
+        self::assertStringContainsString(
+            "} elseif (\\hash_equals('absent', \$finalHostTrust)) {",
+            $source,
+        );
+        self::assertStringContainsString('$finalGatewayRetirementRequired = false;', $source);
+        // 空目录不判足迹，但非空与特定工件仍 fail-closed。
+        self::assertStringContainsString('$entryCount !== 0', $source);
+        self::assertStringNotContainsString("foreach ([\n            \$paths->home(),", $source);
+    }
+
+    public function testRuntimeNotifyCooldownSidecarIsolatesDomainsAndPersistsAtomically(): void
+    {
+        $store = new ProjectCertificateGenerationStore($this->projectRoot);
+
+        self::assertFalse($store->runtimeRetirementNotifyCoolingDown('Example.COM.', 60));
+        $store->noteRuntimeRetirementNotifyAt('Example.COM.');
+
+        self::assertTrue($store->runtimeRetirementNotifyCoolingDown('example.com', 60));
+        self::assertFalse($store->runtimeRetirementNotifyCoolingDown('other.example.test', 60), '不同域名冷却必须互相隔离');
+        self::assertFalse($store->runtimeRetirementNotifyCoolingDown('example.com', 0), '冷却秒数为 0 时不拦截');
+
+        $sidecar = $this->projectRoot . '/app/etc/ssl/.wls-generations/retirement-runtime-notify-at.json';
+        self::assertFileExists($sidecar);
+        $decoded = \json_decode((string)\file_get_contents($sidecar), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+        self::assertArrayHasKey('example.com', $decoded);
+
+        // 异常/非标准历史域名键不得抛 InvalidArgumentException 中断回放。
+        $store->noteRuntimeRetirementNotifyAt('weird_host_with_underscore.test');
+        self::assertTrue($store->runtimeRetirementNotifyCoolingDown('weird_host_with_underscore.test', 60));
+        $store->noteRuntimeRetirementNotifyAt('');
+        self::assertFalse($store->runtimeRetirementNotifyCoolingDown('', 60));
+    }
+
+    public function testRuntimePendingReplayPerformsSingleNotifyAndDefersWithoutTwelveStepLoop(): void
+    {
+        $source = $this->readSource('app/code/Weline/Server/Service/SslCertificateService.php');
+        self::assertStringContainsString('RETIREMENT_RUNTIME_NOTIFY_COOLDOWN_SECONDS', $source);
+        self::assertStringContainsString('deferred_runtime_notify_cooldown', $source);
+        self::assertStringContainsString('deferred_runtime_proof_incomplete', $source);
+        self::assertStringContainsString('$store->noteRuntimeRetirementNotifyAt($domain, $deadlineMonotonic);', $source);
+        self::assertStringContainsString('$deferredItems', $source);
+
+        // RUNTIME_PENDING 分支内必须恰好只有 1 次 notify() 调用，且未推进阶段先 deferred 返回。
+        $anchor = \strpos($source, "'deferred_runtime_notify_cooldown'");
+        self::assertIsInt($anchor);
+        $block = \substr($source, $anchor - 200, 2600);
+        self::assertSame(1, \substr_count($block, '->notify('), '单次回放每个卡死域名最多广播一次 notify，严禁循环连发');
+        $notifyPos = \strpos($block, '->notify(');
+        self::assertIsInt($notifyPos);
+        $afterNotify = \substr($block, $notifyPos);
+        $deferredPos = \strpos($afterNotify, "'deferred' => true");
+        $continuePos = \strpos($afterNotify, 'continue;');
+        self::assertIsInt($deferredPos);
+        self::assertIsInt($continuePos);
+        self::assertLessThan($continuePos, $deferredPos, '必须先处理证明未推进 deferred 返回，再允许阶段已推进时 continue');
+    }
+
+    public function testWlsRuntimeAccountsPostPreTelemetryExitStages(): void
+    {
+        $source = $this->readSource('app/code/Weline/Server/Runtime/WlsRuntime.php');
+        self::assertStringContainsString("\$timing['post_headers_ms']", $source);
+        self::assertStringContainsString("\$timing['title_probe_ms']", $source);
+        self::assertStringContainsString("\$timing['global_regions_ms']", $source);
+    }
+
+    private function observeHostGatewayTrust(): string
+    {
+        $coord = new CertificateMaterialUpdateCoordinator();
+        $method = new \ReflectionMethod($coord, 'hostGatewayTrustObservation');
+        return (string)$method->invoke($coord, null);
+    }
+
+    private function expectRuntimeMessage(string $expected): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage($expected);
+    }
+
+    private function readSource(string $relative): string
+    {
+        $raw = \file_get_contents((string)\constant('BP') . $relative);
+        self::assertIsString($raw);
+        return $raw;
+    }
+
+    private function makeTempDir(string $base, string $prefix): string
+    {
+        $dir = \rtrim($base, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $prefix . \bin2hex(\random_bytes(8));
+        $this->makeDir($dir);
+        return $dir;
+    }
+
+    private function makeDir(string $dir): void
+    {
+        if (!\is_dir($dir)) {
+            self::assertTrue(\mkdir($dir, 0700, true), 'Failed to create directory: ' . $dir);
+        }
+    }
+
+    private function removeTree(string $path): void
+    {
+        if ($path === '' || !\file_exists($path) || \is_link($path)) {
+            if (\is_link($path)) {
+                @\unlink($path);
+            }
+            return;
+        }
+        $items = \scandir($path, SCANDIR_SORT_NONE);
+        if (\is_array($items)) {
+            foreach ($items as $item) {
+                if ($item === '.' || $item === '..') {
+                    continue;
+                }
+                $child = $path . DIRECTORY_SEPARATOR . $item;
+                if (\is_dir($child) && !\is_link($child)) {
+                    $this->removeTree($child);
+                } else {
+                    @\unlink($child);
+                }
+            }
+        }
+        @\rmdir($path);
+    }
+}

@@ -5852,11 +5852,18 @@ class WlsRuntime implements RuntimeInterface, RequestPipelineStageListenerInterf
                 $request->getResponse()->setHeader('X-Weline-Request-Id', TraceGate::ensureRequestId());
             } catch (\Throwable) {
             }
+            $postHeaderT = \microtime(true);
             $this->applyDynamicFirstRenderHeaders($timing, $request, false);
+            $timing['post_headers_ms'] = \round((\microtime(true) - $postHeaderT) * 1000, 2);
+            $titleProbeT = \microtime(true);
             $this->applyTitleLocaleProbeToPendingResponse($resultStr, $request);
+            $timing['title_probe_ms'] = \round((\microtime(true) - $titleProbeT) * 1000, 2);
             $this->clearRequestContextProfileSnapshots();
 
-            return $this->withGlobalRegions($resultStr);
+            $globalRegionsT = \microtime(true);
+            $resultStr = $this->withGlobalRegions($resultStr);
+            $timing['global_regions_ms'] = \round((\microtime(true) - $globalRegionsT) * 1000, 2);
+            return $resultStr;
             
         } catch (\Weline\Framework\Http\StaticFileException $staticEx) {
             // 静态文件异常：转换为文件响应

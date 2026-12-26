@@ -62,6 +62,8 @@ class SslCertificateService
     public const PROVIDER_LOCAL_CA = 'local_ca';
 
     private const LOCAL_CA_DIRNAME = '_local_ca';
+    /** 单个域名 runtime 阶段重播最小冷却秒数：防止不收敛队列在 12 步内连发或高频重发 SSL_CERT_RELOAD。 */
+    private const RETIREMENT_RUNTIME_NOTIFY_COOLDOWN_SECONDS = 60;
     private const LOCAL_CA_CERT_FILENAME = 'rootCA.pem';
     private const LOCAL_CA_KEY_FILENAME = 'rootCA.key';
     private const LOCAL_CA_SERIAL_FILENAME = 'serial.txt';
@@ -10944,12 +10946,48 @@ CNF;
                 ProjectCertificateGenerationStore::RETIREMENT_PHASE_RUNTIME_PENDING,
                 $phase,
             )) {
+                // 防重播风暴：证明未齐时 notify() 静默返回且不推进 phase，旧逻辑会在 12 步循环里立即连发
+                // 最多 12 次 SSL_CERT_RELOAD 广播（生产曾出现 213 条 ai-test 死队列单批打出上百次重载广播，
+                // 15min 一轮的 Worker drain/硬期限强杀循环）。改为：① 每域名 60s 冷却；② 每次回放每域名
+                // 最多 notify 一次，未推进阶段立即返回非抛错 deferred（交游标公平轮转，不打断整批其余域名）。
+                // 安全语义保留：冷却到期仍会真实重播吊销；一旦阶段推进立刻 continue 走后续阶段，合法退役零延迟。
+                if ($store->runtimeRetirementNotifyCoolingDown(
+                    $domain,
+                    self::RETIREMENT_RUNTIME_NOTIFY_COOLDOWN_SECONDS,
+                    $deadlineMonotonic,
+                )) {
+                    return [
+                        'success' => false,
+                        'phase' => 'deferred_runtime_notify_cooldown',
+                        'domain' => $domain,
+                        'cert_id' => $certId,
+                        'deferred' => true,
+                    ];
+                }
+                $store->noteRuntimeRetirementNotifyAt($domain, $deadlineMonotonic);
                 (new CertificateMaterialUpdateCoordinator())->notify(
                     $domain,
                     ['wls_revocation_intent' => $intent],
                     '',
                     $deadlineMonotonic,
                 );
+                $afterNotify = $store->retirementIntent($domain, $deadlineMonotonic);
+                $afterState = (string)($afterNotify['state'] ?? 'pending');
+                $afterPhase = (string)($afterNotify['phase'] ?? '');
+                if (\hash_equals('pending', $afterState)
+                    && \hash_equals(
+                        ProjectCertificateGenerationStore::RETIREMENT_PHASE_RUNTIME_PENDING,
+                        $afterPhase,
+                    )
+                ) {
+                    return [
+                        'success' => false,
+                        'phase' => 'deferred_runtime_proof_incomplete',
+                        'domain' => $domain,
+                        'cert_id' => $certId,
+                        'deferred' => true,
+                    ];
+                }
                 continue;
             }
             if (\hash_equals(
@@ -12413,6 +12451,7 @@ CNF;
                 try {
                     $attempted = 0;
                     $completed = 0;
+                    $deferredItems = 0;
                     $failures = [];
                     foreach ($pending as $domain => $intent) {
                         if ($deadline - (\hrtime(true) / 1_000_000_000) < 0.25) {
@@ -12431,6 +12470,8 @@ CNF;
                                 )
                             ) {
                                 ++$completed;
+                            } elseif (($result['deferred'] ?? false) === true) {
+                                ++$deferredItems;
                             }
                         } catch (\Throwable $throwable) {
                             $failures[] = (string)$domain . ': '
@@ -12465,7 +12506,8 @@ CNF;
                         'attempted' => $attempted,
                         'completed' => $completed,
                         'failures' => [],
-                        'deferred' => $attempted < \count($pending)
+                        'deferred' => $deferredItems > 0
+                            || $attempted < \count($pending)
                             || \count($pending) >= $maximumIntents,
                     ];
                 } finally {

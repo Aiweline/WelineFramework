@@ -1498,6 +1498,113 @@ final class ProjectCertificateGenerationStore
     }
 
     /**
+     * Runtime-stage notify cooldown sidecar (separate from intent manifests so
+     * identity digests, phases and phase_receipts remain untouched).
+     */
+    private function runtimeNotifyCooldownPath(): string
+    {
+        return $this->storeRoot . DIRECTORY_SEPARATOR . 'retirement-runtime-notify-at.json';
+    }
+
+    public function runtimeRetirementNotifyCoolingDown(
+        string $domain,
+        int $cooldownSeconds = 60,
+        ?float $deadlineMonotonic = null,
+    ): bool {
+        $domain = $this->normalizeRuntimeNotifyKey($domain);
+        if ($domain === '' || $cooldownSeconds <= 0) {
+            return false;
+        }
+        $this->ensureStoreDirectories();
+
+        return (bool)$this->withRetirementStateLock(
+            $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
+            function () use ($domain, $cooldownSeconds): bool {
+                $map = $this->readRuntimeNotifyCooldownMap();
+                $last = (int)($map[$domain] ?? 0);
+
+                return $last > 0 && (\time() - $last) < $cooldownSeconds;
+            },
+            $deadlineMonotonic,
+            3.0,
+        );
+    }
+
+    public function noteRuntimeRetirementNotifyAt(
+        string $domain,
+        ?float $deadlineMonotonic = null,
+    ): void {
+        $domain = $this->normalizeRuntimeNotifyKey($domain);
+        if ($domain === '') {
+            return;
+        }
+        $this->ensureStoreDirectories();
+
+        $this->withRetirementStateLock(
+            $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
+            function () use ($domain): void {
+                $now = \time();
+                $map = \array_filter(
+                    $this->readRuntimeNotifyCooldownMap(),
+                    static fn(int $ts): bool => $ts > ($now - 86400),
+                );
+                $map[$domain] = $now;
+                if (\count($map) > 512) {
+                    \arsort($map, SORT_NUMERIC);
+                    $map = \array_slice($map, 0, 512, true);
+                }
+                $encoded = \json_encode($map, JSON_UNESCAPED_SLASHES);
+                if (\is_string($encoded)) {
+                    $this->atomicWrite($this->runtimeNotifyCooldownPath(), $encoded, 0600);
+                }
+            },
+            $deadlineMonotonic,
+            3.0,
+        );
+    }
+
+    /**
+     * Cooldown keys must never throw on malformed historical domain strings.
+     */
+    private function normalizeRuntimeNotifyKey(string $domain): string
+    {
+        $domain = \trim($domain);
+        if ($domain === '' || \strlen($domain) > 253) {
+            return '';
+        }
+        try {
+            return $this->normalizeDomain($domain);
+        } catch (\Throwable) {
+            return \strtolower(\rtrim($domain, '.'));
+        }
+    }
+
+    /** @return array<string,int> */
+    private function readRuntimeNotifyCooldownMap(): array
+    {
+        $path = $this->runtimeNotifyCooldownPath();
+        if (!\is_file($path)) {
+            return [];
+        }
+        $raw = @\file_get_contents($path);
+        if (!\is_string($raw) || $raw === '') {
+            return [];
+        }
+        $decoded = \json_decode($raw, true);
+        if (!\is_array($decoded)) {
+            return [];
+        }
+        $out = [];
+        foreach ($decoded as $k => $v) {
+            if (\is_string($k) && \is_numeric($v) && (int)$v > 0) {
+                $out[$k] = (int)$v;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Read one embedded retirement intent and durably supersede it before it
      * can be replayed when a newer active generation already exists.
      *
