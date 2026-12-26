@@ -505,8 +505,10 @@
             const acceptableThemeIds = payload && Array.isArray(payload.acceptable_theme_published_version_ids)
                 ? payload.acceptable_theme_published_version_ids.map((id) => String(id || '').trim()).filter(Boolean)
                 : [];
+            const stripTuEpoch = (id) => String(id || '').trim().replace(/\.e\d+$/i, '').toLowerCase();
+            const pageBaseThemeId = stripTuEpoch(pageThemeId);
             const pageGenerationAcceptable = acceptableThemeIds.some(
-                (acceptableId) => acceptableId.toLowerCase() === pageThemeId.toLowerCase(),
+                (acceptableId) => stripTuEpoch(acceptableId) === pageBaseThemeId,
             );
             if (serverThemeId !== ''
                 && pageThemeId !== ''
