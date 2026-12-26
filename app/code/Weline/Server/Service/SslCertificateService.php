@@ -12494,13 +12494,23 @@ CNF;
                         }
                     }
                     if ($failures !== []) {
-                        throw new \RuntimeException(
-                            \Weline\Server\Service\Edge\Gateway\GatewayBoundedText::singleLine(
-                                \implode('; ', $failures),
-                                4096,
-                                'Certificate retirement replay did not converge.',
-                            ),
+                        $failureSummary = \Weline\Server\Service\Edge\Gateway\GatewayBoundedText::singleLine(
+                            \implode('; ', $failures),
+                            4096,
+                            'Certificate retirement replay did not converge.',
                         );
+                        // wls.log.verbose 默认 false 时 warning_ 被静默丢弃，运维只能看到退避重试
+                        // 而看不到为何不可收敛（线上曾有 intent 卡死 2 个月原因无日志）。用 error_
+                        // 记录有界原因（与 ServiceOrchestrator workers preserved 的日志口径一致）。
+                        \Weline\Server\Log\WlsLogger::error_(
+                            '[CertificateRetirement] replay batch did not converge: '
+                                . \Weline\Server\Service\Edge\Gateway\GatewayBoundedText::singleLine(
+                                    $failureSummary,
+                                    2000,
+                                    'certificate retirement replay did not converge',
+                                ),
+                        );
+                        throw new \RuntimeException($failureSummary);
                     }
                     return [
                         'attempted' => $attempted,
