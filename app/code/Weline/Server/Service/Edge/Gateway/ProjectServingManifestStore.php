@@ -69,8 +69,22 @@ final class ProjectServingManifestStore
             throw new \RuntimeException('WLS serving manifest 项目根路径不可用。');
         }
         $this->projectRoot = \rtrim($canonical, '/\\');
-        $this->storeRoot = $this->projectRoot . DIRECTORY_SEPARATOR . 'var'
-            . DIRECTORY_SEPARATOR . 'server' . DIRECTORY_SEPARATOR . 'serving-manifest';
+        // var 或 var/server 可能软链到独立数据盘（生产 amayum：var -> /data/weline/<site>/var）。
+        // storeRoot/manifestRoot 统一锚定到 realpath 后的规范目录，使内部 current/manifest/LKG/锁路径
+        // 与 realpath 结果一致（samePath 自洽）；projectRoot 字段仍保留原值作项目身份核对。
+        $serverReal = \realpath(
+            $this->projectRoot . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'server',
+        );
+        if (!\is_string($serverReal) || $serverReal === '') {
+            $varReal = \realpath($this->projectRoot . DIRECTORY_SEPARATOR . 'var');
+            $serverReal = (\is_string($varReal) && $varReal !== '')
+                ? \rtrim($varReal, '/\\') . DIRECTORY_SEPARATOR . 'server'
+                : '';
+        }
+        $this->storeRoot = (\is_string($serverReal) && $serverReal !== ''
+            ? \rtrim($serverReal, '/\\')
+            : $this->projectRoot . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'server')
+            . DIRECTORY_SEPARATOR . 'serving-manifest';
         $this->manifestRoot = $this->storeRoot . DIRECTORY_SEPARATOR . 'manifests';
         $this->projectOwner = \is_int($status['uid'] ?? null) ? (int)$status['uid'] : -1;
         $this->projectGroup = \is_int($status['gid'] ?? null) ? (int)$status['gid'] : -1;
@@ -658,7 +672,7 @@ final class ProjectServingManifestStore
             || (((int)($status['mode'] ?? 0) & 0170000) !== 0040000)
             || !\is_string($canonical)
             || !$this->samePath($canonical, $this->storeRoot)
-            || !$this->pathInside($canonical, $this->projectRoot)
+            || !$this->pathInside($canonical, \dirname($this->storeRoot))
             || (\PHP_OS_FAMILY !== 'Windows'
                 && ((((int)$status['mode']) & 0777) !== 0700
                     || ($this->projectOwner >= 0
@@ -4183,7 +4197,8 @@ final class ProjectServingManifestStore
         $real = \realpath($path);
         if (!\is_string($real)
             || !$this->samePath($path, $real)
-            || !$this->pathInside($real, $this->projectRoot)
+            || (!$this->pathInside($real, $this->projectRoot)
+                && !$this->pathInside($real, $this->storeRoot))
             || \is_link($real)
         ) {
             throw new \RuntimeException('WLS serving 材料路径逃逸出项目根。');
@@ -4450,10 +4465,13 @@ final class ProjectServingManifestStore
             $status = @\lstat($path);
             $real = \realpath($path);
             if (!\is_array($status)
-                || \is_link($path)
-                || ((int)($status['mode'] ?? 0) & 0170000) !== 0040000
                 || !\is_string($real)
-                || !$this->pathInside($real, $this->projectRoot)
+                || ($index < 2
+                    ? !\is_dir($real)
+                    : (\is_link($path)
+                        || ((int)($status['mode'] ?? 0) & 0170000) !== 0040000
+                        || !\hash_equals($path, $real)
+                        || !$this->pathInside($real, \dirname($this->storeRoot))))
                 || (\PHP_OS_FAMILY !== 'Windows'
                     && $index >= 2
                     && (!@\chmod($path, 0700)
@@ -4573,6 +4591,13 @@ final class ProjectServingManifestStore
             || \is_link($path)
         ) {
             throw new \RuntimeException('WLS serving manifest 所有权目标不安全。');
+        }
+        $ownerStat = @\lstat($path);
+        if (\is_array($ownerStat)
+            && (int)($ownerStat['uid'] ?? -1) === $this->projectOwner
+            && (int)($ownerStat['gid'] ?? -1) === $this->projectGroup
+        ) {
+            return;
         }
         $owner = \is_resource($handle) && \function_exists('fchown')
             ? @\fchown($handle, $this->projectOwner)

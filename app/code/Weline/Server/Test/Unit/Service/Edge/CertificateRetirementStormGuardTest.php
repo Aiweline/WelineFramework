@@ -181,6 +181,53 @@ final class CertificateRetirementStormGuardTest extends TestCase
         self::assertLessThan($continuePos, $deferredPos, '必须先处理证明未推进 deferred 返回，再允许阶段已推进时 continue');
     }
 
+    public function testManifestStoreSupportsSymlinkedVarOutsideProjectRootButRejectsSymlinkedLeaf(): void
+    {
+        $base = \PHP_OS_FAMILY === 'Darwin' ? '/tmp' : \sys_get_temp_dir();
+        $proj = $this->makeTempDir($base, 'wls-psm-proj-');
+        $extVar = $this->makeTempDir($base, 'wls-psm-extvar-');
+        $projReal = (string)\realpath($proj);
+        $extVarReal = (string)\realpath($extVar);
+        try {
+            $this->makeDir($extVarReal . '/server');
+            self::assertTrue(\symlink($extVarReal, $projReal . '/var'), 'var 软链到外部数据目录必须成功');
+
+            $store = new \Weline\Server\Service\Edge\Gateway\ProjectServingManifestStore($projReal);
+            $expectedStoreRoot = $extVarReal . '/server/serving-manifest';
+            $prop = new \ReflectionProperty($store, 'storeRoot');
+            self::assertSame($expectedStoreRoot, $prop->getValue($store), 'storeRoot 必须规范化到 var/server 的 realpath 下');
+            self::assertSame($projReal, (new \ReflectionProperty($store, 'projectRoot'))->getValue($store));
+
+            $ensure = new \ReflectionMethod($store, 'ensureStoreDirectories');
+            $ensure->invoke($store);
+            self::assertDirectoryExists($expectedStoreRoot . '/manifests');
+            self::assertFalse(\is_link($expectedStoreRoot));
+            self::assertStringStartsWith(
+                $expectedStoreRoot . '/current-',
+                $store->currentPointerPath('default'),
+            );
+
+            // 引用读取与加锁路径（含 publish.lock）也必须在该规范目录下正常工作。
+            $count = $store->withCertificateSnapshotReferences(static fn(array $refs): int => \count($refs));
+            self::assertIsInt($count);
+            self::assertFileExists($expectedStoreRoot . '/publish.lock');
+
+            // 安全反向用例：若 serving-manifest 叶子本身被替换为软链，仍然必须拒绝。
+            $this->removeTree($expectedStoreRoot);
+            self::assertTrue(\symlink($extVarReal, $expectedStoreRoot), '先移除外层真实目录再测叶子软链');
+            // 上面把 expectedStoreRoot 链成了软链（叶子软链）→ 应抛「目录不安全」。
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('WLS serving manifest 目录不安全。');
+            $ensure->invoke($store);
+        } finally {
+            if (\is_link($projReal . '/var')) {
+                @\unlink($projReal . '/var');
+            }
+            $this->removeTree($proj);
+            $this->removeTree($extVar);
+        }
+    }
+
     public function testSslReloadReadTimeoutCoversMasterFailStopWindow(): void
     {
         $source = $this->readSource('app/code/Weline/Server/Service/Control/IpcControlGateway.php');
