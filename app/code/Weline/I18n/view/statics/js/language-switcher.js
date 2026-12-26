@@ -91,6 +91,23 @@ function peelLivePreviewPathMount(pathname) {
  * Live preview: visible path must stay /~preview/{token}/… — never re-stack
  * data-website-mount (/~site/{code}) in front of the preview mount.
  */
+function isBackendSwitchContext() {
+    try {
+        if (typeof document !== 'undefined'
+            && String(document.documentElement?.getAttribute?.('data-w-area') || '').toLowerCase() === 'backend') {
+            return true;
+        }
+    } catch (_error) {
+    }
+    const area = String(
+        window.site?.area
+        || window.Weline?.config?.area
+        || window.__WelineThemeConfig?.area
+        || '',
+    ).toLowerCase();
+    return area === 'backend';
+}
+
 function rebuildPathWithLocale(pathname, locale, websiteMount = '') {
     const targetLang = String(locale || '').trim();
     if (!targetLang || !LOCALE_PATH_PATTERN.test(targetLang)) {
@@ -132,9 +149,11 @@ function rebuildPathWithLocale(pathname, locale, websiteMount = '') {
     const out = [];
     if (mountParts.length > 0) {
         out.push(...mountParts);
-    } else if (remain.length > 0) {
+    } else if (remain.length > 0 && isBackendSwitchContext()) {
         const maybeBackend = remain[0];
-        // Opaque backend area key (not a short route token like "dev" / "media").
+        // Opaque backend area key (e.g. 32-char random token). Only hoists in backend
+        // area — storefront slugs like "fcdc-customization-oem" (21 chars) must never
+        // be hoisted ahead of locale, which produced /{slug}/es_ES invalid URLs.
         if (/^[A-Za-z0-9_-]{16,}$/.test(maybeBackend)) {
             out.push(remain.shift());
         }
@@ -368,6 +387,230 @@ async function fetchLanguageSwitcherCatalogHtml(root) {
     }
 }
 
+function shouldShowFlags(root) {
+    if (!(root instanceof HTMLElement)) return true;
+    return String(root.getAttribute('data-i18n-show-flag') || '1').trim() !== '0';
+}
+
+function normalizeMetaLocaleCode(hreflang) {
+    const raw = String(hreflang || '').trim().toLowerCase();
+    if (!raw || raw === 'x-default' || raw.includes('*')) return '';
+    const parts = raw.split('-').filter(Boolean);
+    if (!parts.length || !/^[a-z]{2,3}$/.test(parts[0])) return '';
+    const normalized = [parts[0]];
+    for (let i = 1; i < parts.length; i += 1) {
+        const part = parts[i];
+        if (part.length === 4 && /^[a-z]{4}$/.test(part)) {
+            normalized.push(part[0].toUpperCase() + part.slice(1));
+        } else if (/^[a-z]{2}$|^[a-z]{3}$/.test(part) && (i === parts.length - 1 || part.length === 2)) {
+            normalized.push(part.toUpperCase());
+        } else if (/^\d{3}$/.test(part)) {
+            normalized.push(part);
+        } else {
+            return '';
+        }
+    }
+    return normalized.join('_');
+}
+
+function metaLocaleCountryCode(localeCode) {
+    const parts = normalizeLangCode(localeCode).split('_').filter(Boolean);
+    // Only explicit region segments after language (skip script names like Hans/Hant).
+    const regions = parts.slice(1).filter((part) => /^[A-Z]{2}$/.test(part));
+    return regions.length ? regions[regions.length - 1].toLowerCase() : '';
+}
+
+function safeDisplayOf(names, bcp47, fallback) {
+    if (!names) return fallback;
+    try {
+        const value = String(names.of(bcp47) || '').trim();
+        return value || fallback;
+    } catch (_error) {
+        return fallback;
+    }
+}
+
+/**
+ * Read language codes + per-language page URLs from <head>
+ * <link rel="alternate" hreflang="..."> (rendered by Seo HeadRenderer).
+ * Zero network — this is the primary panel source; API is fallback only.
+ */
+function readMetaAlternateLanguages(root) {
+    const links = Array.from(document.querySelectorAll('link[rel~="alternate"][hreflang]'));
+    const rawDisplayLocale = String(
+        root?.dataset?.i18nDisplayLocale
+        || document.documentElement?.getAttribute?.('lang')
+        || 'en',
+    ).trim();
+    // Intl.DisplayNames requires BCP-47 tags (zh-Hans-CN), not internal zh_Hans_CN.
+    const displayLocale = rawDisplayLocale.replace(/_/g, '-');
+    const canIntl = typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function';
+    let displayNames = null;
+    let regionNames = null;
+    if (canIntl) {
+        try { displayNames = new Intl.DisplayNames([displayLocale], { type: 'language' }); } catch (_error) {}
+        try { regionNames = new Intl.DisplayNames([displayLocale], { type: 'region' }); } catch (_error) {}
+    }
+    const selfNamesCache = new Map();
+    const seen = new Set();
+    const items = [];
+
+    for (const link of links) {
+        if (!(link instanceof HTMLLinkElement)) continue;
+        const code = normalizeMetaLocaleCode(link.getAttribute('hreflang'));
+        if (!code) continue;
+        const key = code.toLowerCase();
+        if (seen.has(key)) continue;
+        const rawHref = String(link.getAttribute('href') || '').trim();
+        if (!rawHref) continue;
+        let absoluteHref = '';
+        try {
+            const parsed = new URL(rawHref, window.location.href);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+            // Defensive repair: if a malformed meta href ends with its own locale segment
+            // after route segments (e.g. /fcdc-customization-oem/es_ES), normalize locale
+            // back to canonical prefix position (/es_ES/fcdc-customization-oem).
+            const segments = parsed.pathname.split('/').filter(Boolean);
+            const lastSegment = normalizeLangCode(segments[segments.length - 1] || '');
+            if (segments.length >= 2 && sameLang(lastSegment, code) && LOCALE_PATH_PATTERN.test(lastSegment)) {
+                const repairedPath = rebuildPathWithLocale(parsed.pathname, code, root?.dataset?.websiteMount || '');
+                parsed.pathname = repairedPath;
+            }
+            absoluteHref = parsed.href;
+        } catch (_error) {
+            continue;
+        }
+        seen.add(key);
+
+        const bcp47 = code.replace(/_/g, '-');
+        const name = safeDisplayOf(displayNames, bcp47, code);
+        let selfName = name;
+        if (canIntl) {
+            try {
+                if (!selfNamesCache.has(key)) {
+                    selfNamesCache.set(key, new Intl.DisplayNames([bcp47], { type: 'language' }));
+                }
+                selfName = safeDisplayOf(selfNamesCache.get(key), bcp47, name);
+            } catch (_error) {
+                selfName = name;
+            }
+        }
+        const country = metaLocaleCountryCode(code);
+        const countryName = country ? safeDisplayOf(regionNames, country.toUpperCase(), '') : '';
+        items.push({
+            code,
+            href: absoluteHref,
+            name,
+            selfName,
+            country,
+            countryName,
+        });
+    }
+    return items;
+}
+
+function renderMetaLanguageOptions(root, list) {
+    if (!(root instanceof HTMLElement) || !(list instanceof HTMLElement)) return false;
+    const items = readMetaAlternateLanguages(root);
+    if (!items.length) return false;
+
+    const currentCode = String(root.dataset.i18nCurrentLocale || '').trim();
+    const showFlag = shouldShowFlags(root);
+    const groups = [];
+    const groupIndexByCountry = new Map();
+    items.forEach((item) => {
+        const key = item.country.toUpperCase();
+        if (!groupIndexByCountry.has(key)) {
+            groupIndexByCountry.set(key, groups.length);
+            groups.push({ country: key, countryName: item.countryName, items: [] });
+        }
+        groups[groupIndexByCountry.get(key)].items.push(item);
+    });
+
+    // Keep parity with server grouping: pin current locale group and item first.
+    const currentGroupIndex = groups.findIndex((group) => group.items.some((item) => sameLang(item.code, currentCode)));
+    if (currentGroupIndex >= 0) {
+        const [currentGroup] = groups.splice(currentGroupIndex, 1);
+        const activeIdx = currentGroup.items.findIndex((item) => sameLang(item.code, currentCode));
+        if (activeIdx > 0) {
+            const [activeItem] = currentGroup.items.splice(activeIdx, 1);
+            currentGroup.items.unshift(activeItem);
+        }
+        groups.unshift(currentGroup);
+    }
+
+    const switcherBaseId = String(root.dataset.i18nSwitcherId || 'weline-i18n').trim();
+    const groupsNodes = groups.map((group, groupIndex) => {
+        const groupEl = document.createElement('div');
+        groupEl.className = 'w-language-switcher__group';
+        groupEl.setAttribute('role', 'group');
+        if (group.country) {
+            const groupId = `${switcherBaseId}-meta-group-${groupIndex}`;
+            groupEl.setAttribute('aria-labelledby', groupId);
+            const header = document.createElement('div');
+            header.id = groupId;
+            header.className = 'w-menu__header w-language-switcher__group-label';
+            const labelSpan = document.createElement('span');
+            labelSpan.textContent = group.countryName || group.country;
+            const codeSmall = document.createElement('small');
+            codeSmall.textContent = group.country;
+            header.append(labelSpan, codeSmall);
+            groupEl.append(header);
+        }
+
+        group.items.forEach((item) => {
+            const active = sameLang(item.code, currentCode);
+            const option = document.createElement('a');
+            option.className = 'w-menu__item w-language-switcher__option';
+            option.setAttribute('role', 'menuitemradio');
+            option.setAttribute('aria-checked', active ? 'true' : 'false');
+            option.dataset.state = active ? 'active' : 'idle';
+            option.setAttribute('data-i18n-authoritative-href', '1');
+            option.setAttribute('data-i18n-meta-href', '1');
+            option.setAttribute('data-language-option', '1');
+            option.dataset.lang = item.code;
+            option.setAttribute('data-compact-label', shortLocale(item.code));
+            option.href = item.href;
+
+            const metaParts = [item.code];
+            if (item.selfName && item.selfName !== item.name) metaParts.push(item.selfName);
+            if (item.countryName && item.countryName !== item.name && !metaParts.includes(item.countryName)) {
+                metaParts.push(item.countryName);
+            }
+            option.setAttribute('data-w-search', `${item.code} ${item.name} ${item.selfName} ${item.countryName}`.toLocaleLowerCase());
+
+            if (showFlag) {
+                const flag = document.createElement('span');
+                flag.className = 'w-language-switcher__flag';
+                flag.setAttribute('data-country-flag', item.country || '');
+                flag.setAttribute('aria-hidden', 'true');
+                option.append(flag);
+            }
+
+            const copy = document.createElement('span');
+            copy.className = 'w-language-switcher__copy';
+            const strong = document.createElement('strong');
+            strong.textContent = item.name;
+            const small = document.createElement('small');
+            small.textContent = metaParts.join(' | ');
+            copy.append(strong, small);
+            option.append(copy);
+            groupEl.append(option);
+        });
+        return groupEl;
+    });
+
+    const empty = list.querySelector('[data-w-language-empty]');
+    const keepEmpty = empty instanceof HTMLElement ? empty : null;
+    list.replaceChildren();
+    if (keepEmpty) {
+        keepEmpty.hidden = true;
+        list.append(keepEmpty);
+    }
+    groupsNodes.forEach((node) => list.append(node));
+    return true;
+}
+
 function refreshLanguageOptionHrefs(root, panel) {
     const mount = root instanceof HTMLElement ? (root.dataset.websiteMount || '') : '';
     const scopes = [];
@@ -378,6 +621,8 @@ function refreshLanguageOptionHrefs(root, panel) {
         scope.querySelectorAll('[data-language-option][data-lang]').forEach((option) => {
             if (!(option instanceof HTMLAnchorElement) || seen.has(option)) return;
             seen.add(option);
+            // Meta alternate href is already the exact localized URL for this page.
+            if (option.getAttribute('data-i18n-meta-href') === '1') return;
             const locale = String(option.dataset.lang || '').trim();
             if (!locale) return;
             const href = resolveLanguageNavigationHref(
@@ -736,6 +981,9 @@ function syncLanguageSwitcherTriggerFlag(root, option) {
     if (!(root instanceof HTMLElement) || !(option instanceof Element)) {
         return;
     }
+    if (!shouldShowFlags(root)) {
+        return;
+    }
     const optionFlag = option.querySelector('[data-country-flag], .w-language-switcher__flag');
     const triggerFlag = root.querySelector('[data-w-menu-trigger] [data-country-flag], [data-w-menu-trigger] .w-language-switcher__flag');
     if (!(optionFlag instanceof HTMLElement) || !(triggerFlag instanceof HTMLElement)) {
@@ -783,7 +1031,10 @@ function navigateLanguageOption(option, root) {
         root,
         panelEl instanceof HTMLElement ? panelEl : root.querySelector('[data-w-menu-panel]'),
     );
-    const href = resolveLanguageNavigationHref(
+    const metaHref = option.getAttribute('data-i18n-meta-href') === '1'
+        ? String(option.getAttribute('href') || '').trim()
+        : '';
+    const href = metaHref || resolveLanguageNavigationHref(
         locale,
         option.getAttribute('href') || '',
         root.dataset.websiteMount || '',
@@ -853,15 +1104,21 @@ function installGlobalLanguageOptionCapture() {
 
 const FLAG_CACHE_PREFIX = 'weline.i18n.flag.v1.';
 const FLAG_SCOPE_PREFIX = 'weline.i18n.supported-locales.v1.';
-const FLAG_GROUP_SIZE = 6;
+const FLAG_GROUP_SIZE = 16;
 const FLAG_ASSET_VERSION = 'flag-icons-4x3-v1';
-/** Skip localStorage for lipis detail flags (e.g. ES ~81KB) to avoid main-thread stalls. */
+/** Large lipis detail flags (e.g. ES ~81KB) persist in IndexedDB instead of localStorage. */
 const FLAG_LOCAL_STORAGE_MAX_BYTES = 12 * 1024;
+const FLAG_IDB_NAME = 'weline-i18n-flags-v1';
+const FLAG_IDB_STORE = 'flags';
+const FLAG_MISSING_CACHE_KEY = 'weline.i18n.flag.missing.v1';
+const FLAG_MISSING_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** @type {Map<string, {version: string, svg: string, sha256: string}>} */
 const flagMemoryCache = new Map();
 /** @type {Map<string, Promise<Record<string, any>>>} */
 const flagGroupInflight = new Map();
+/** @type {Promise<IDBDatabase|null>|null} */
+let flagIdbPromise = null;
 let flagHydrateChain = Promise.resolve();
 
 function normalizeCountryFlagCode(code) {
@@ -950,6 +1207,96 @@ function readFlagCache(code) {
     }
 }
 
+function openFlagIdb() {
+    if (flagIdbPromise) return flagIdbPromise;
+    flagIdbPromise = new Promise((resolve) => {
+        try {
+            if (!window.indexedDB) {
+                resolve(null);
+                return;
+            }
+            const req = window.indexedDB.open(FLAG_IDB_NAME, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (db && !db.objectStoreNames.contains(FLAG_IDB_STORE)) {
+                    db.createObjectStore(FLAG_IDB_STORE);
+                }
+            };
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+            req.onblocked = () => resolve(null);
+        } catch (_error) {
+            resolve(null);
+        }
+    });
+    return flagIdbPromise;
+}
+
+async function readFlagIdbEntry(code) {
+    const db = await openFlagIdb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+        try {
+            const req = db.transaction(FLAG_IDB_STORE, 'readonly').objectStore(FLAG_IDB_STORE).get(code);
+            req.onsuccess = () => {
+                const entry = req.result;
+                if (entry && typeof entry.svg === 'string' && entry.svg
+                    && (!entry.version || entry.version === FLAG_ASSET_VERSION)) {
+                    flagMemoryCache.set(code, entry);
+                    resolve(entry);
+                    return;
+                }
+                resolve(null);
+            };
+            req.onerror = () => resolve(null);
+        } catch (_error) {
+            resolve(null);
+        }
+    });
+}
+
+async function writeFlagIdbEntry(code, entry) {
+    const db = await openFlagIdb();
+    if (!db) return;
+    try {
+        db.transaction(FLAG_IDB_STORE, 'readwrite').objectStore(FLAG_IDB_STORE).put(entry, code);
+    } catch (_error) {
+        // Quota / private mode — memory cache still serves this tab.
+    }
+}
+
+function readFlagMissingMap() {
+    try {
+        const raw = window.localStorage?.getItem?.(FLAG_MISSING_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_error) {
+        return {};
+    }
+}
+
+function isFlagMissingCached(code) {
+    const ts = Number(readFlagMissingMap()[code] || 0);
+    return ts > 0 && (Date.now() - ts) < FLAG_MISSING_CACHE_TTL_MS;
+}
+
+function markFlagsMissing(codes) {
+    const valid = codes.map(normalizeCountryFlagCode).filter(Boolean);
+    if (!valid.length) return;
+    try {
+        const map = readFlagMissingMap();
+        const now = Date.now();
+        Object.keys(map).forEach((key) => {
+            if (now - Number(map[key] || 0) >= FLAG_MISSING_CACHE_TTL_MS) delete map[key];
+        });
+        valid.forEach((code) => {
+            map[code] = now;
+        });
+        window.localStorage?.setItem?.(FLAG_MISSING_CACHE_KEY, JSON.stringify(map));
+    } catch (_error) {
+    }
+}
+
 function writeFlagCache(code, payload) {
     const entry = {
         version: String(payload?.version || FLAG_ASSET_VERSION),
@@ -959,6 +1306,7 @@ function writeFlagCache(code, payload) {
     if (!entry.svg) return;
     flagMemoryCache.set(code, entry);
     if (entry.svg.length > FLAG_LOCAL_STORAGE_MAX_BYTES) {
+        void writeFlagIdbEntry(code, entry);
         return;
     }
     try {
@@ -1070,19 +1418,39 @@ async function fetchCountryFlagGroup(codes) {
 async function hydrateCountryFlags(scopes = [], options = {}) {
     const mode = String(options.mode || 'trigger');
     const { slotsByCode, ordered, rootForScope } = collectFlagSlots(scopes, mode);
-    // Keep scope fingerprint fresh, but do not prefetch every country on first paint.
-    const scopeDiff = resolveForcedFlagCountries(rootForScope);
+    const owningRoot = scopes.find((scope) => scope instanceof HTMLElement && (
+        scope.matches?.('[data-i18n-switcher], [data-w-component~="language-switcher"]')
+        || scope.hasAttribute('data-i18n-show-flag')
+    )) || rootForScope;
+    if (owningRoot && !shouldShowFlags(owningRoot)) return;
+    // Refresh scope fingerprint only — cached flags are never force-refetched.
+    resolveForcedFlagCountries(rootForScope);
     if (ordered.length === 0) return;
 
-    const missing = [];
+    const pending = [];
     ordered.forEach((code) => {
-        const force = mode === 'panel' && scopeDiff.forced.has(code);
-        const cached = force ? null : readFlagCache(code);
+        const cached = readFlagCache(code);
         if (cached?.svg) {
             (slotsByCode.get(code) || []).forEach((slot) => paintCountryFlagSlot(slot, cached.svg));
             return;
         }
-        missing.push(code);
+        if (isFlagMissingCached(code)) return;
+        pending.push(code);
+    });
+    if (pending.length === 0) return;
+
+    // Large flags persisted in IndexedDB: resolve locally before calling API.
+    const idbResolved = await Promise.all(pending.map(async (code) => ({
+        code,
+        entry: await readFlagIdbEntry(code),
+    })));
+    const missing = [];
+    idbResolved.forEach(({ code, entry }) => {
+        if (entry?.svg) {
+            (slotsByCode.get(code) || []).forEach((slot) => paintCountryFlagSlot(slot, entry.svg));
+        } else {
+            missing.push(code);
+        }
     });
     if (missing.length === 0) return;
 
@@ -1090,16 +1458,23 @@ async function hydrateCountryFlags(scopes = [], options = {}) {
         const group = missing.slice(offset, offset + FLAG_GROUP_SIZE);
         try {
             const payload = await fetchCountryFlagGroup(group);
-            const flags = payload && typeof payload === 'object' ? (payload.flags || {}) : {};
-            const version = String(payload?.version || FLAG_ASSET_VERSION);
+            const data = payload?.data && typeof payload.data === 'object' && !payload.flags ? payload.data : payload;
+            const flags = data && typeof data === 'object' ? (data.flags || {}) : {};
+            const version = String(data?.version || FLAG_ASSET_VERSION);
+            const absent = new Set(Array.isArray(data?.missing) ? data.missing : []);
             group.forEach((code) => {
                 const entry = flags[code];
-                if (!entry || typeof entry.svg !== 'string' || !entry.svg) return;
+                if (!entry || typeof entry.svg !== 'string' || !entry.svg) {
+                    absent.add(code);
+                    return;
+                }
                 writeFlagCache(code, { ...entry, version });
                 (slotsByCode.get(code) || []).forEach((slot) => paintCountryFlagSlot(slot, entry.svg));
             });
+            // Negative-cache nonexistent country codes so they aren't re-requested on every open.
+            markFlagsMissing(Array.from(absent));
         } catch (_error) {
-            // Soft-fail: keep empty placeholders when API/CDN is unavailable.
+            // Soft-fail without negative caching: transient API/CDN errors may succeed next time.
         }
     }
 }
@@ -1449,9 +1824,29 @@ export function register(UI) {
             list.setAttribute('data-i18n-panel-pending', '1');
         };
 
+        const renderMetaPanel = () => {
+            if (root.getAttribute('data-i18n-panel-lazy') !== '1') return false;
+            panel = resolvePanel() || panel;
+            const list = panel?.querySelector?.('[data-w-language-list]');
+            if (!(list instanceof HTMLElement)) return false;
+            if (!renderMetaLanguageOptions(root, list)) return false;
+            list.removeAttribute('data-i18n-panel-pending');
+            panelCatalogLoaded = true;
+            panelCatalogRetried = false;
+            refreshLanguageOptionHrefs(root, panel);
+            bindPanelClick();
+            bindSearch();
+            search = panel?.querySelector?.('[data-w-language-search]') || search;
+            applySearchFilter(search instanceof HTMLInputElement ? search.value : '');
+            return true;
+        };
+
         const loadPanelCatalog = async (force = false) => {
             if (root.getAttribute('data-i18n-panel-lazy') !== '1') return;
             if ((panelCatalogLoaded && !force) || panelCatalogLoading) return;
+            // Meta <link rel="alternate" hreflang> carries language codes + exact page URLs:
+            // render locally with zero API request. API catalog is fallback only.
+            if (renderMetaPanel()) return;
             panel = resolvePanel() || panel;
             const list = panel?.querySelector?.('[data-w-language-list]');
             if (!(list instanceof HTMLElement)) return;
@@ -1469,6 +1864,9 @@ export function register(UI) {
                     list.append(keepEmpty);
                 }
                 list.append(trustedFragment(html));
+                if (!shouldShowFlags(root)) {
+                    list.querySelectorAll('.w-language-switcher__flag').forEach((slot) => slot.remove());
+                }
                 list.removeAttribute('data-i18n-panel-pending');
                 panelCatalogLoaded = true;
                 refreshLanguageOptionHrefs(root, panel);
@@ -1519,6 +1917,8 @@ export function register(UI) {
         bindPanelClick();
         bindSearch();
         bindRequest();
+        // Render meta-derived options immediately so the menu opens with zero API latency.
+        renderMetaPanel();
         scheduleCountryFlagHydration([root], { mode: 'trigger' });
         if (root.getAttribute('data-i18n-surface') === 'dialog') {
             const dialog = root.closest('dialog');
