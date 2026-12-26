@@ -347,11 +347,11 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
                     }
                     $code = ThemeScopeGenerationCode::fromVersion($published);
                     if ($code !== '') {
+                        $ids[$code] = true;
                         $epoch = $this->storefrontTuEpoch($candidateThemeId);
                         if ($epoch > 0) {
-                            $code .= '.e' . $epoch;
+                            $ids[$code . '.e' . $epoch] = true;
                         }
-                        $ids[$code] = true;
                     }
                     $legacy = ThemeScopeGenerationCode::legacyNumericId($published);
                     if ($legacy !== '') {
@@ -377,10 +377,10 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
                         }
                         $recentCode = ThemeScopeGenerationCode::fromVersion($recentVersion);
                         if ($recentCode !== '') {
-                            if ($epoch > 0) {
-                                $recentCode .= '.e' . $epoch;
-                            }
                             $ids[$recentCode] = true;
+                            if ($epoch > 0) {
+                                $ids[$recentCode . '.e' . $epoch] = true;
+                            }
                         }
                     }
                 }
@@ -472,11 +472,11 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
         if ($themeId < 1) {
             return false;
         }
+        $clientBaseCode = self::versionBaseCode($clientVersionId);
         /** @var ThemeScopeVersionService $versions */
         $versions = ObjectManager::getInstance(ThemeScopeVersionService::class);
         foreach ($this->themeIdChain($themeId) as $candidateThemeId) {
             foreach ($this->storefrontScopeProbeList($candidateThemeId) as $scope) {
-                $epoch = $this->storefrontTuEpoch($candidateThemeId);
                 try {
                     $recent = $versions->listRecentSealedVersions(
                         $candidateThemeId,
@@ -496,10 +496,11 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
                     if ($code === '') {
                         continue;
                     }
-                    if ($epoch > 0) {
-                        $code .= '.e' . $epoch;
-                    }
-                    if (\strcasecmp($code, $clientVersionId) === 0) {
+                    // Compare base version codes (no .e{epoch}): each sealed row was stamped
+                    // under the epoch active when it was rendered, not the current epoch.
+                    // Appending the current epoch here made previous-epoch pages (and
+                    // assist-warm pages rendered under another host's epoch) 409 forever.
+                    if (\strcasecmp($code, $clientBaseCode) === 0) {
                         return true;
                     }
                 }
@@ -527,11 +528,17 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
      * code (theme + area + storeMode + scope fingerprint + version number) keeps the owner
      * quad check while dropping the assumption that the Scope string is enumerable.
      */
+    public static function versionBaseCode(string $code): string
+    {
+        return (string)\preg_replace('/\.e\d+$/D', '', \trim($code));
+    }
+
     private function isPublishedStorefrontGenerationCode(string $clientVersionId): bool
     {
+        $clientBaseCode = self::versionBaseCode($clientVersionId);
         if (\preg_match(
-            '/^t(\d+)\.frontend\.([A-Za-z0-9._:+-]{1,32})\.([a-f0-9]{12})\.v(\d+)(?:\.e\d+)?$/D',
-            $clientVersionId,
+            '/^t(\d+)\.frontend\.([A-Za-z0-9._:+-]{1,32})\.([a-f0-9]{12})\.v(\d+)$/D',
+            $clientBaseCode,
             $matched,
         ) !== 1) {
             return false;
@@ -584,11 +591,7 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
                 if ($code === '') {
                     continue;
                 }
-                $epoch = $this->storefrontTuEpoch($candidateThemeId);
-                if ($epoch > 0) {
-                    $code .= '.e' . $epoch;
-                }
-                if (\strcasecmp($code, $clientVersionId) === 0) {
+                if (\strcasecmp($code, $clientBaseCode) === 0) {
                     return true;
                 }
             }
