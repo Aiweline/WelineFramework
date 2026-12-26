@@ -193,9 +193,10 @@ final class CertificateRetirementStormGuardTest extends TestCase
             self::assertTrue(\symlink($extVarReal, $projReal . '/var'), 'var 软链到外部数据目录必须成功');
 
             $store = new \Weline\Server\Service\Edge\Gateway\ProjectServingManifestStore($projReal);
+            $logicalStoreRoot = $projReal . '/var/server/serving-manifest';
             $expectedStoreRoot = $extVarReal . '/server/serving-manifest';
             $prop = new \ReflectionProperty($store, 'storeRoot');
-            self::assertSame($expectedStoreRoot, $prop->getValue($store), 'storeRoot 必须规范化到 var/server 的 realpath 下');
+            self::assertSame($logicalStoreRoot, $prop->getValue($store), 'storeRoot 字符串保持项目内逻辑路径以兼容存量指针');
             self::assertSame($projReal, (new \ReflectionProperty($store, 'projectRoot'))->getValue($store));
 
             $ensure = new \ReflectionMethod($store, 'ensureStoreDirectories');
@@ -203,19 +204,28 @@ final class CertificateRetirementStormGuardTest extends TestCase
             self::assertDirectoryExists($expectedStoreRoot . '/manifests');
             self::assertFalse(\is_link($expectedStoreRoot));
             self::assertStringStartsWith(
-                $expectedStoreRoot . '/current-',
+                $logicalStoreRoot . '/current-',
                 $store->currentPointerPath('default'),
             );
 
-            // 引用读取与加锁路径（含 publish.lock）也必须在该规范目录下正常工作。
+            // 引用读取与加锁路径（含 publish.lock）也必须在该目录下正常工作。
             $count = $store->withCertificateSnapshotReferences(static fn(array $refs): int => \count($refs));
             self::assertIsInt($count);
             self::assertFileExists($expectedStoreRoot . '/publish.lock');
 
+            // canonicalManifestPathMatches 对同一物理文件，无论传软链前缀字符串还是 realpath 前缀都判真。
+            $manifestRel = '/manifests/9-' . \str_repeat('a', 64) . '.json';
+            $realFile = $expectedStoreRoot . $manifestRel;
+            \file_put_contents($realFile, '{}');
+            $cm = new \ReflectionMethod($store, 'canonicalManifestPathMatches');
+            self::assertTrue($cm->invoke($store, $logicalStoreRoot . $manifestRel, 9, \str_repeat('a', 64)));
+            self::assertTrue($cm->invoke($store, $realFile, 9, \str_repeat('a', 64)));
+            self::assertFalse($cm->invoke($store, $logicalStoreRoot . '/manifests/9-' . \str_repeat('b', 64) . '.json', 9, \str_repeat('a', 64)));
+
             // 安全反向用例：若 serving-manifest 叶子本身被替换为软链，仍然必须拒绝。
+            @\unlink($realFile);
             $this->removeTree($expectedStoreRoot);
-            self::assertTrue(\symlink($extVarReal, $expectedStoreRoot), '先移除外层真实目录再测叶子软链');
-            // 上面把 expectedStoreRoot 链成了软链（叶子软链）→ 应抛「目录不安全」。
+            self::assertTrue(\symlink($extVarReal, $logicalStoreRoot), '叶子路径建软链');
             $this->expectException(\RuntimeException::class);
             $this->expectExceptionMessage('WLS serving manifest 目录不安全。');
             $ensure->invoke($store);

@@ -69,22 +69,11 @@ final class ProjectServingManifestStore
             throw new \RuntimeException('WLS serving manifest 项目根路径不可用。');
         }
         $this->projectRoot = \rtrim($canonical, '/\\');
-        // var 或 var/server 可能软链到独立数据盘（生产 amayum：var -> /data/weline/<site>/var）。
-        // storeRoot/manifestRoot 统一锚定到 realpath 后的规范目录，使内部 current/manifest/LKG/锁路径
-        // 与 realpath 结果一致（samePath 自洽）；projectRoot 字段仍保留原值作项目身份核对。
-        $serverReal = \realpath(
-            $this->projectRoot . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'server',
-        );
-        if (!\is_string($serverReal) || $serverReal === '') {
-            $varReal = \realpath($this->projectRoot . DIRECTORY_SEPARATOR . 'var');
-            $serverReal = (\is_string($varReal) && $varReal !== '')
-                ? \rtrim($varReal, '/\\') . DIRECTORY_SEPARATOR . 'server'
-                : '';
-        }
-        $this->storeRoot = (\is_string($serverReal) && $serverReal !== ''
-            ? \rtrim($serverReal, '/\\')
-            : $this->projectRoot . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'server')
-            . DIRECTORY_SEPARATOR . 'serving-manifest';
+        // 保留项目内逻辑路径字符串作为 storeRoot（兼容存量指针 JSON 中的 "path" 字符串与 Worker
+        // --serving-manifest 参数）；路径安全校验统一用 realpath 比对真实落点（见 canonicalManifestPathMatches
+        // 与 stableFileRead），从而同时支持 var 软链到 /data/... 的独立数据盘布局。
+        $this->storeRoot = $this->projectRoot . DIRECTORY_SEPARATOR . 'var'
+            . DIRECTORY_SEPARATOR . 'server' . DIRECTORY_SEPARATOR . 'serving-manifest';
         $this->manifestRoot = $this->storeRoot . DIRECTORY_SEPARATOR . 'manifests';
         $this->projectOwner = \is_int($status['uid'] ?? null) ? (int)$status['uid'] : -1;
         $this->projectGroup = \is_int($status['gid'] ?? null) ? (int)$status['gid'] : -1;
@@ -671,8 +660,8 @@ final class ProjectServingManifestStore
             || \is_link($this->storeRoot)
             || (((int)($status['mode'] ?? 0) & 0170000) !== 0040000)
             || !\is_string($canonical)
-            || !$this->samePath($canonical, $this->storeRoot)
-            || !$this->pathInside($canonical, \dirname($this->storeRoot))
+            || !\hash_equals($canonical, (string)\realpath($this->storeRoot))
+            || !\hash_equals((string)\realpath(\dirname($this->storeRoot)), \dirname($canonical))
             || (\PHP_OS_FAMILY !== 'Windows'
                 && ((((int)$status['mode']) & 0777) !== 0700
                     || ($this->projectOwner >= 0
@@ -4195,10 +4184,16 @@ final class ProjectServingManifestStore
             throw new \RuntimeException('WLS serving 材料路径不安全。');
         }
         $real = \realpath($path);
+        $inStore = $this->pathInside($path, $this->storeRoot);
+        $storeReal = \realpath($this->storeRoot);
         if (!\is_string($real)
-            || !$this->samePath($path, $real)
-            || (!$this->pathInside($real, $this->projectRoot)
-                && !$this->pathInside($real, $this->storeRoot))
+            || ($inStore
+                ? (!\is_string($storeReal)
+                    || !\hash_equals(
+                        $real,
+                        \rtrim($storeReal, '/\\') . \substr($path, \strlen($this->storeRoot)),
+                    ))
+                : (!$this->samePath($path, $real) || !$this->pathInside($real, $this->projectRoot)))
             || \is_link($real)
         ) {
             throw new \RuntimeException('WLS serving 材料路径逃逸出项目根。');
@@ -4471,7 +4466,7 @@ final class ProjectServingManifestStore
                     : (\is_link($path)
                         || ((int)($status['mode'] ?? 0) & 0170000) !== 0040000
                         || !\hash_equals($path, $real)
-                        || !$this->pathInside($real, \dirname($this->storeRoot))))
+                        || !$this->pathInside($real, (string)\realpath(\dirname($this->storeRoot)))))
                 || (\PHP_OS_FAMILY !== 'Windows'
                     && $index >= 2
                     && (!@\chmod($path, 0700)
@@ -4531,12 +4526,13 @@ final class ProjectServingManifestStore
         }
         $expected = $this->manifestPath($generation, $digest);
         $real = \realpath($path);
-        $root = \realpath($this->manifestRoot);
+        $expectedReal = \realpath($expected);
+        // 只要求解析后的真实文件与期望不可变清单 realpath 完全相等：既防路径逃逸与文件替换，
+        // 又兼容存量指针/Worker 参数携带 /www/.../var 软链前缀字符串、真实数据在 /data/... 的布局。
         return \is_string($real)
-            && \is_string($root)
-            && $this->samePath($path, $real)
-            && $this->samePath($expected, $real)
-            && $this->pathInside($real, $root);
+            && \is_string($expectedReal)
+            && $this->samePath($real, $expectedReal)
+            && !\is_link($path);
     }
 
     private function atomicWrite(string $path, string $contents, int $mode): void
@@ -4586,8 +4582,10 @@ final class ProjectServingManifestStore
             return;
         }
         $real = \realpath($path);
+        $storeReal = \realpath($this->storeRoot);
         if (!\is_string($real)
-            || !$this->pathInside($real, $this->storeRoot)
+            || !\is_string($storeReal)
+            || !$this->pathInside($real, $storeReal)
             || \is_link($path)
         ) {
             throw new \RuntimeException('WLS serving manifest 所有权目标不安全。');
