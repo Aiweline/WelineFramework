@@ -47,11 +47,12 @@ class CacheCleanup implements CronTaskInterface, CronTaskHostLoadExemptInterface
     }
 
     /**
-     * 执行时间 - 每天凌晨2点执行
+     * 执行时间 - 每 4 小时第 17 分钟错峰执行（任务内部有单池/全局时间预算与 mtime 规则，
+     * 避免永久 FPC 池一天涨满磁盘才在凌晨清一次）。
      */
     public function cron_time(): string
     {
-        return '0 2 * * *';
+        return '17 */4 * * *';
     }
 
     /**
