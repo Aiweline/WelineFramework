@@ -331,7 +331,11 @@ class IpcControlGateway implements IpcControlGatewayInterface
         // the bounded fail-stop containment window before returning a terminal
         // receipt; keep the publication transaction/socket alive for both.
         $ackTimeout = \max(0.5, \min(20.0, $timeout));
-        $readTimeout = \min(32.0, $ackTimeout + 6.0);
+        // Master 在 ACK 预算之后还有 preflight 复核 + laggard/隔离 fail-stop 窗口（最长 ~8s）+
+        // 终止 manifest 提交（~2s）。旧值只加 6s（8+6=14s），线上 Master 实测一轮耗时 17–20s：
+        // 客户端 14s 提前断开并报告 terminal_contract_missing，Master 却继续在后端强杀/替换 Worker，
+        // 下一轮回放随即撞上上一代 Worker 正在换代，形成超时→提前断开→重试→撞过渡态的恶性循环。
+        $readTimeout = \min(45.0, $ackTimeout + 22.0);
         $result = $this->command(
             $instanceName,
             ControlMessage::ACTION_SSL_CERT_RELOAD,

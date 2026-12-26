@@ -179,6 +179,13 @@ final class CertificateRetirementStormGuardTest extends TestCase
         self::assertLessThan($continuePos, $deferredPos, '必须先处理证明未推进 deferred 返回，再允许阶段已推进时 continue');
     }
 
+    public function testSslReloadReadTimeoutCoversMasterFailStopWindow(): void
+    {
+        $source = $this->readSource('app/code/Weline/Server/Service/Control/IpcControlGateway.php');
+        self::assertStringContainsString('$readTimeout = \\min(45.0, $ackTimeout + 22.0);', $source);
+        self::assertStringNotContainsString('$readTimeout = \\min(32.0, $ackTimeout + 6.0);', $source);
+    }
+
     public function testWlsRuntimeAccountsPostPreTelemetryExitStages(): void
     {
         $source = $this->readSource('app/code/Weline/Server/Runtime/WlsRuntime.php');
