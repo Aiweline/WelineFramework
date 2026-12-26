@@ -83,7 +83,7 @@ class Flush implements \Weline\Framework\Console\CommandInterface
             }
 
             try {
-                $result = $this->cleanupExpiredCache($dirPath);
+                $result = $this->cleanupExpiredCache($dirPath, 20.0, $dirName);
                 $cleanedCount += $result['count'];
                 $totalSize += $result['size'];
             } catch (\Exception $e) {
@@ -146,53 +146,96 @@ class Flush implements \Weline\Framework\Console\CommandInterface
      * @param string $cacheDir 缓存目录路径
      * @return array 返回清理结果 ['count' => 文件数量, 'size' => 文件大小]
      */
-    private function cleanupExpiredCache(string $cacheDir, float $maxSeconds = 20.0): array
+    private function cleanupExpiredCache(string $cacheDir, float $maxSeconds = 20.0, string $poolName = ''): array
     {
         $cleanedCount = 0;
         $totalSize = 0;
         $now = time();
-        $cutoff = $now - 86400; // mtime 超过 24h 即视为过期缓存
+        // router 池承载 FPC 全页 HTML（permanent/expires=0，键随爬虫参数/多语言组合膨胀）。
+        // 只按 mtime 判冷条目：超过 router_max_age（默认 4h）未重写的条目按缓存淘汰删除，下次访问正常回源。
+        // 仍零文件内容读取，单池时间预算封顶；起始分片按小时轮转，避免预算截断只清前几个分片。
+        $maxAgeSeconds = 86400;
+        if ($poolName === 'router') {
+            $configuredAge = \Weline\Framework\App\Env::get('cache.gc.router_max_age_seconds', 4 * 3600);
+            $maxAgeSeconds = \is_numeric($configuredAge) && (int) $configuredAge >= 600 ? (int) $configuredAge : 4 * 3600;
+        }
+        $cutoff = $now - $maxAgeSeconds;
         $deadline = \microtime(true) + $maxSeconds;
-        $maxDepth = 4; // 缓存文件标准位置为 <pool>/<2字符分片>/<hash>（深度1），最多下探4层
+        $maxDepth = 4;
 
         if (!\is_dir($cacheDir)) {
             return ['count' => 0, 'size' => 0];
         }
 
-        // 只按位置 + mtime 判过期：不打开、不读取任何文件内容（零 file_get_contents / open 句柄 I/O），
-        // 用 scandir(SCANDIR_SORT_NONE) + lstat 避免迭代器对象与排序开销，避免高负载宿主上卡死。
-        $stack = [[\rtrim($cacheDir, '/\\'), 0]];
-        while ($stack !== []) {
-            if (\microtime(true) > $deadline) {
-                break; // 单池时间预算耗尽即收工，留给下一轮 cron，不无限占盘拖慢调度
+        $root = \rtrim($cacheDir, '/\\');
+        $topEntries = @\scandir($root, \SCANDIR_SORT_NONE);
+        if (!\is_array($topEntries)) {
+            return ['count' => 0, 'size' => 0];
+        }
+        $topNames = [];
+        foreach ($topEntries as $name) {
+            if ($name !== '.' && $name !== '..') {
+                $topNames[] = $name;
             }
-            [$dir, $depth] = \array_pop($stack);
-            $entries = @\scandir($dir, \SCANDIR_SORT_NONE);
-            if (!\is_array($entries)) {
+        }
+        if ($topNames !== []) {
+            $shift = (int) (\floor($now / 3600) % \count($topNames));
+            $topNames = \array_merge(\array_slice($topNames, $shift), \array_slice($topNames, 0, $shift));
+        }
+
+        foreach ($topNames as $topName) {
+            if (\microtime(true) > $deadline) {
+                break;
+            }
+            $topPath = $root . \DIRECTORY_SEPARATOR . $topName;
+            $topStat = @\lstat($topPath);
+            if (!\is_array($topStat)) {
                 continue;
             }
-            foreach ($entries as $name) {
-                if ($name === '.' || $name === '..') {
-                    continue;
+            $topType = (int)$topStat['mode'] & 0170000;
+            if ($topType === 0100000) {
+                if ((int)$topStat['mtime'] < $cutoff && @\unlink($topPath)) {
+                    $cleanedCount++;
+                    $totalSize += (int)$topStat['size'];
                 }
-                $path = $dir . \DIRECTORY_SEPARATOR . $name;
-                $stat = @\lstat($path);
-                if (!\is_array($stat)) {
-                    continue;
-                }
-                $type = (int)$stat['mode'] & 0170000;
-                if ($type === 0100000) { // 普通文件（不含符号链接）
-                    if ((int)$stat['mtime'] < $cutoff && @\unlink($path)) {
-                        $cleanedCount++;
-                        $totalSize += (int)$stat['size'];
-                    }
-                } elseif ($type === 0040000 && $depth < $maxDepth) {
-                    $stack[] = [$path, $depth + 1];
-                }
+                continue;
             }
-            if (\count($stack) > 2000) {
-                // 防止异常嵌套目录导致栈无限增长
-                $stack = \array_slice($stack, 0, 2000);
+            if ($topType !== 0040000) {
+                continue;
+            }
+
+            $stack = [[$topPath, 1]];
+            while ($stack !== []) {
+                if (\microtime(true) > $deadline) {
+                    break 2;
+                }
+                [$dir, $depth] = \array_pop($stack);
+                $entries = @\scandir($dir, \SCANDIR_SORT_NONE);
+                if (!\is_array($entries)) {
+                    continue;
+                }
+                foreach ($entries as $name) {
+                    if ($name === '.' || $name === '..') {
+                        continue;
+                    }
+                    $path = $dir . \DIRECTORY_SEPARATOR . $name;
+                    $stat = @\lstat($path);
+                    if (!\is_array($stat)) {
+                        continue;
+                    }
+                    $type = (int)$stat['mode'] & 0170000;
+                    if ($type === 0100000) {
+                        if ((int)$stat['mtime'] < $cutoff && @\unlink($path)) {
+                            $cleanedCount++;
+                            $totalSize += (int)$stat['size'];
+                        }
+                    } elseif ($type === 0040000 && $depth < $maxDepth) {
+                        $stack[] = [$path, $depth + 1];
+                    }
+                }
+                if (\count($stack) > 2000) {
+                    $stack = \array_slice($stack, 0, 2000);
+                }
             }
         }
 
