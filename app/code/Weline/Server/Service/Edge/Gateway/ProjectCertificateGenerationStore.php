@@ -1254,73 +1254,95 @@ final class ProjectCertificateGenerationStore
         // 调 retirementIntent 各抢一次 activation.lock 重读同一文件（3 次文件读 + N+1 次锁），
         // 213 条积压时耗时 ~520ms 必然超出 250ms 探测预算抛 deadline exhausted，导致永不派生回放。
         $this->ensureStoreDirectories();
-        return $this->withRetirementStateLock(
-            $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
-            function () use ($deadlineMonotonic): array {
-                $root = $this->storeRoot . DIRECTORY_SEPARATOR . 'disabled';
-                $handle = @\opendir($root);
-                if (!\is_resource($handle)) {
+        // 热探测走无锁乐观原子读：tombstone 由 atomicWrite 原子发布，readManifest 校验信封
+        // sha256，探测结果在执行回放前还会在锁内被 retirementIntent 重读复核身份。
+        // 不抢 activation.lock 排他锁可彻底避开锁等待把 250ms 探测预算吃光。
+        $root = $this->storeRoot . DIRECTORY_SEPARATOR . 'disabled';
+        $handle = @\opendir($root);
+        if (!\is_resource($handle)) {
+            throw new \RuntimeException(
+                'Unable to enumerate disabled certificate tombstones.',
+            );
+        }
+        $pending = [];
+        $supersedeCandidates = [];
+        $count = 0;
+        try {
+            while (($leaf = @\readdir($handle)) !== false) {
+                $this->retirementDeadlineRemaining($deadlineMonotonic);
+                if (\preg_match('/\A[a-f0-9]{32}\.json\z/D', $leaf) !== 1) {
+                    continue;
+                }
+                if (++$count > self::MAX_ACTIVE_MANIFESTS) {
                     throw new \RuntimeException(
-                        'Unable to enumerate disabled certificate tombstones.',
+                        'Disabled certificate tombstone set is malformed or outside bounds.',
                     );
                 }
-                $pending = [];
-                $count = 0;
-                try {
-                    while (($leaf = @\readdir($handle)) !== false) {
-                        $this->retirementDeadlineRemaining($deadlineMonotonic);
-                        if (\preg_match('/\A[a-f0-9]{32}\.json\z/D', $leaf) !== 1) {
-                            continue;
-                        }
-                        if (++$count > self::MAX_ACTIVE_MANIFESTS) {
-                            throw new \RuntimeException(
-                                'Disabled certificate tombstone set is malformed or outside bounds.',
-                            );
-                        }
-                        $path = $root . DIRECTORY_SEPARATOR . $leaf;
-                        if (!\is_file($path) || \is_link($path)) {
-                            continue;
-                        }
-                        try {
-                            $manifest = $this->readManifest($path);
-                            $domain = $this->normalizeDomain((string)($manifest['domain'] ?? ''));
-                        } catch (\Throwable) {
-                            continue;
-                        }
-                        if ($domain === ''
-                            || !\hash_equals(
-                                \substr(\hash('sha256', $domain), 0, 32) . '.json',
-                                $leaf,
-                            )
-                            || isset($pending[$domain])
-                            || (int)($manifest['generation'] ?? 0) < 1
-                            || !\is_array($manifest['retirement_intent'] ?? null)
-                        ) {
-                            continue;
-                        }
-                        try {
-                            $disabled = $this->supersedeDisabledIfNewerActiveUnlocked(
-                                $domain,
-                                $manifest,
-                            );
-                        } catch (\Throwable) {
-                            continue;
-                        }
-                        $intent = $disabled['retirement_intent'] ?? null;
-                        if (\is_array($intent)
-                            && \hash_equals('pending', (string)($intent['state'] ?? ''))
-                        ) {
-                            $pending[$domain] = $intent;
-                        }
-                    }
-                } finally {
-                    @\closedir($handle);
+                $path = $root . DIRECTORY_SEPARATOR . $leaf;
+                if (!\is_file($path) || \is_link($path)) {
+                    continue;
                 }
-                \ksort($pending, SORT_STRING);
-                return $pending;
-            },
-            $deadlineMonotonic,
-        );
+                try {
+                    $manifest = $this->readManifest($path);
+                    $domain = $this->normalizeDomain((string)($manifest['domain'] ?? ''));
+                } catch (\Throwable) {
+                    continue;
+                }
+                if ($domain === ''
+                    || !\hash_equals(
+                        \substr(\hash('sha256', $domain), 0, 32) . '.json',
+                        $leaf,
+                    )
+                    || (int)($manifest['generation'] ?? 0) < 1
+                    || !\is_array($manifest['retirement_intent'] ?? null)
+                ) {
+                    continue;
+                }
+                $intent = $manifest['retirement_intent'];
+                if (!\hash_equals('pending', (string)($intent['state'] ?? ''))) {
+                    continue;
+                }
+                $active = $this->readActiveRetirementPointerUnlocked($domain);
+                if (\is_array($active)
+                    && (int)$active['generation'] > (int)$manifest['generation']
+                ) {
+                    // 已存在更高代 active，本轮直接排除回放；落盘 supersede 放到锁内尽力补齐。
+                    $supersedeCandidates[$domain] = $manifest;
+                    continue;
+                }
+                $pending[$domain] = $intent;
+            }
+        } finally {
+            @\closedir($handle);
+        }
+        if ($supersedeCandidates !== []) {
+            try {
+                $this->withRetirementStateLock(
+                    $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
+                    function () use ($supersedeCandidates): void {
+                        foreach ($supersedeCandidates as $domain => $disabled) {
+                            try {
+                                $current = $this->readDisabledUnlocked((string)$domain);
+                                if (!\is_array($current)) {
+                                    continue;
+                                }
+                                $this->supersedeDisabledIfNewerActiveUnlocked(
+                                    (string)$domain,
+                                    $current,
+                                );
+                            } catch (\Throwable) {
+                                continue;
+                            }
+                        }
+                    },
+                    $deadlineMonotonic,
+                );
+            } catch (\Throwable) {
+                // supersede 持久化失败不影响本轮探测返回，下轮再试。
+            }
+        }
+        \ksort($pending, SORT_STRING);
+        return $pending;
     }
 
     /**
@@ -1576,7 +1598,7 @@ final class ProjectCertificateGenerationStore
         $this->ensureStoreDirectories();
 
         return (bool)$this->withRetirementStateLock(
-            $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
+            $this->storeRoot . DIRECTORY_SEPARATOR . 'retirement-runtime-notify.lock',
             function () use ($domain, $cooldownSeconds): bool {
                 $map = $this->readRuntimeNotifyCooldownMap();
                 $last = (int)($map[$domain] ?? 0);
@@ -1599,7 +1621,7 @@ final class ProjectCertificateGenerationStore
         $this->ensureStoreDirectories();
 
         $this->withRetirementStateLock(
-            $this->storeRoot . DIRECTORY_SEPARATOR . 'activation.lock',
+            $this->storeRoot . DIRECTORY_SEPARATOR . 'retirement-runtime-notify.lock',
             function () use ($domain): void {
                 $now = \time();
                 $map = \array_filter(
@@ -6022,6 +6044,14 @@ final class ProjectCertificateGenerationStore
             throw new \RuntimeException(
                 'Certificate generation ownership target is unsafe.'
             );
+        }
+        // 幂等短路：uid/gid 已匹配时不再执行 fchown/fchgrp。
+        // Linux 上 chown 即便属主未变也会刷新 inode ctime 并触发元数据回写，
+        // 导致 root 运行的 Agent 每次只读扫描都把 200+ 文件重写成脏 inode。
+        if ((int)($status['uid'] ?? -1) === $this->projectOwner
+            && (int)($status['gid'] ?? -1) === $this->projectGroup
+        ) {
+            return;
         }
         $ownerApplied = \is_resource($handle)
             && \function_exists('fchown')
