@@ -35,7 +35,7 @@ class LanguageSwitcher implements TaglibInterface
     public const CATALOG_CACHE_RESOURCE = 'i18n.language_switcher.catalog';
     /** Bumped when storefront switcher DOM contract changes (chrome partial cache key). */
     /** Storefront: trigger SSR + lazy panel catalog (click / menu:open). */
-    public const SWITCHER_MARKUP_VERSION = 'component-28-trigger-label-compact';
+    public const SWITCHER_MARKUP_VERSION = 'component-29-meta-panel-flags';
     public const TAG_NAME = 'i18n:switcher';
 
     /** 进程袋身份（显式命名，禁止匿名登记）。 */
@@ -110,6 +110,7 @@ class LanguageSwitcher implements TaglibInterface
             'website-id' => false,
             'show-request' => false,
             'label-mode' => false,
+            'show-flag' => false,
             'show-search' => false,
             'search-placeholder' => false,
             'surface' => false,
@@ -132,6 +133,7 @@ class LanguageSwitcher implements TaglibInterface
                 . '\'website_id\' => $Taglib__website_id ?? null,'
                 . '\'show_request\' => $Taglib__show_request ?? null,'
                 . '\'label_mode\' => (string)($Taglib__label_mode ?? \'short\'),'
+                . '\'show_flag\' => $Taglib__show_flag ?? null,'
                 . '\'show_search\' => $Taglib__show_search ?? null,'
                 . '\'search_placeholder\' => (string)($Taglib__search_placeholder ?? \'\'),'
                 . '\'surface\' => (string)($Taglib__surface ?? \'\'),'
@@ -176,6 +178,10 @@ class LanguageSwitcher implements TaglibInterface
             $labelMode = \strtolower(\trim((string)($attributes['label_mode'] ?? 'short')));
             if (!\in_array($labelMode, ['short', 'display'], true)) {
                 $labelMode = 'short';
+            }
+            $showFlag = self::normalizeOptionalBool($attributes['show_flag'] ?? null);
+            if ($showFlag === null) {
+                $showFlag = true;
             }
             $showSearch = self::normalizeOptionalBool($attributes['show_search'] ?? null);
             if ($showSearch === null) {
@@ -291,7 +297,7 @@ class LanguageSwitcher implements TaglibInterface
             $currentName = htmlspecialchars($currentLabelRaw, ENT_QUOTES, 'UTF-8');
             $currentCountryCode = self::resolveLanguageCountryCode($welineCurrentLanguage);
             // Trigger only: compact data-URI first paint. Panel options stay empty placeholders.
-            $currentFlag = CountryFlagMarkup::triggerHtml($currentCountryCode);
+            $currentFlag = $showFlag ? CountryFlagMarkup::triggerHtml($currentCountryCode) : '';
             $renderFor = strtolower(trim((string)($attributes['for'] ?? '')));
             $switcherId = SwitcherInstanceId::create('weline-i18n-switcher');
             $parts = explode('_', $currentCode);
@@ -369,6 +375,7 @@ class LanguageSwitcher implements TaglibInterface
                     'navigation' => $navigation,
                     'show_search' => $showSearch ? '1' : '0',
                     'label_mode' => $labelMode,
+                    'show_flag' => $showFlag ? '1' : '0',
                     'lazy_panel' => $lazyPanel ? '1' : '0',
                     'surface' => $surface,
                     'markup' => 'weline-ui-2-language-switcher-' . self::SWITCHER_MARKUP_VERSION,
@@ -432,6 +439,7 @@ class LanguageSwitcher implements TaglibInterface
                     $supportedScope['countries'],
                     $websiteMount,
                     $surface === 'column',
+                    $showFlag,
                 );
             }
             $html = [];
@@ -443,6 +451,7 @@ class LanguageSwitcher implements TaglibInterface
                 . ' data-i18n-supported-countries="' . $safeSupportedCountries . '"'
                 . ' data-i18n-display-locale="' . htmlspecialchars($displayLocale, ENT_QUOTES, 'UTF-8') . '"'
                 . ' data-i18n-current-locale="' . htmlspecialchars($currentCode, ENT_QUOTES, 'UTF-8') . '"'
+                . ' data-i18n-show-flag="' . ($showFlag ? '1' : '0') . '"'
                 . ($lazyPanel ? ' data-i18n-panel-lazy="1"' : '')
                 . ($lazyPanel
                     ? ' data-i18n-panel-loading-text="' . htmlspecialchars($labelPanelLoading, ENT_QUOTES, 'UTF-8') . '"'
@@ -494,6 +503,7 @@ class LanguageSwitcher implements TaglibInterface
                     $currentCurrency,
                     $backendRoute,
                     $labelUngrouped,
+                    $showFlag,
                 );
             }
             $html[] = '        </div>';
@@ -1140,6 +1150,7 @@ class LanguageSwitcher implements TaglibInterface
             (string)($ui['navigation'] ?? ''),
             (string)($ui['show_search'] ?? '0'),
             (string)($ui['label_mode'] ?? ''),
+            (string)($ui['show_flag'] ?? '1'),
             (string)($ui['lazy_panel'] ?? '0'),
             (string)($ui['markup'] ?? ''),
             (string)($ui['mount'] ?? ''),
@@ -1355,6 +1366,7 @@ class LanguageSwitcher implements TaglibInterface
                 );
                 $displayLocale = $displayOverride !== '' ? $displayOverride : $scope->displayLocale;
                 $currentCode = $scope->currentCode;
+                $showFlag = self::normalizeOptionalBool($params['show_flag'] ?? null) ?? true;
                 $languages = self::buildLanguagesFromScope($scope, $displayLocale);
                 $groups = self::groupLanguagesByCountry($languages, $displayLocale, $currentCode);
                 $labelUngrouped = self::translateChrome('未分组国家', $displayLocale);
@@ -1371,6 +1383,7 @@ class LanguageSwitcher implements TaglibInterface
                     WelineEnv::getCurrency() ?: self::defaultCurrency(),
                     '',
                     $labelUngrouped,
+                    $showFlag,
                 );
                 $optionCount = 0;
                 foreach ($groups as $group) {
@@ -1416,6 +1429,7 @@ class LanguageSwitcher implements TaglibInterface
         string $supportedCountries,
         string $websiteMount,
         bool $columnOnly = false,
+        bool $showFlag = true,
     ): string {
         $dialogId = $switcherId . '-dialog';
         $titleId = $switcherId . '-title';
@@ -1429,6 +1443,7 @@ class LanguageSwitcher implements TaglibInterface
             $currentCurrency,
             $backendRoute,
             $labelUngrouped,
+            $showFlag,
         );
         $menu = '<div class="w-language-switcher"'
             . ' data-w-component="language-switcher"'
@@ -1439,6 +1454,7 @@ class LanguageSwitcher implements TaglibInterface
             . ' data-i18n-supported-countries="' . $safe($supportedCountries) . '"'
             . ' data-i18n-display-locale="' . $safe($displayLocale) . '"'
             . ' data-i18n-current-locale="' . $safe($currentCode) . '"'
+            . ' data-i18n-show-flag="' . ($showFlag ? '1' : '0') . '"'
             . ' data-website-id="' . $websiteId . '"'
             . ' data-website-mount="' . $safe($websiteMount) . '">'
             . '<div id="' . $safe($panelId) . '" class="w-language-switcher__menu" data-w-menu-panel'
@@ -1488,6 +1504,7 @@ class LanguageSwitcher implements TaglibInterface
         string $currentCurrency,
         string $backendRoute,
         string $labelUngrouped,
+        bool $showFlag = true,
     ): string {
         $chunks = [];
         foreach ($languageGroups as $groupIndex => $languageGroup) {
@@ -1541,7 +1558,9 @@ class LanguageSwitcher implements TaglibInterface
                     . ' data-w-search="' . htmlspecialchars(\mb_strtolower($searchBlob), ENT_QUOTES, 'UTF-8') . '"'
                     . ' data-lang="' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '"'
                     . ' href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '">'
-                    . CountryFlagMarkup::placeholderHtml(self::resolveLanguageCountryCode($language, $countryCodeRaw))
+                    . ($showFlag
+                        ? CountryFlagMarkup::placeholderHtml(self::resolveLanguageCountryCode($language, $countryCodeRaw))
+                        : '')
                     . '<span class="w-language-switcher__copy"><strong>'
                     . htmlspecialchars($nameRaw, ENT_QUOTES, 'UTF-8') . '</strong><small>'
                     . htmlspecialchars(\implode(' | ', $metaParts), ENT_QUOTES, 'UTF-8')
@@ -2353,6 +2372,6 @@ class LanguageSwitcher implements TaglibInterface
 
     public static function document(): string
     {
-        return '<p><code>&lt;w:i18n:switcher /&gt;</code> 按国家分组、支持搜索的标准语言切换标签。</p>';
+        return '<p><code>&lt;w:i18n:switcher /&gt;</code> 按国家分组、支持搜索的标准语言切换标签。前台优先读取页面 <code>&lt;head&gt;</code> 中的 <code>hreflang</code> 语言链接渲染面板，目录 API 仅兜底；<code>show-flag="false"</code> 可关闭国旗（默认 true，开启时仅对浏览器缓存中缺失的国旗请求接口）。</p>';
     }
 }
