@@ -1774,10 +1774,10 @@ class Start extends CommandAbstract
             $config['public_origin'] = $publicOrigin;
             $managedNginxStatus = $managedNginxService->doctorSnapshot();
             $managedOwner = \trim((string)($managedNginxStatus['owner_instance'] ?? ''));
-            if ((bool)($managedNginxStatus['running'] ?? false) && $managedOwner === '') {
-                $this->printer->error(__('托管 Nginx 正在运行但缺少可验证 owner；请先执行身份审查与显式停止。'));
-                return 1;
-            }
+            // 托管 Nginx 存活但 owner 文件缺失（如部分停机中优雅退出超时后 clearOwner）时，
+            // 不在前置检查一刀切拒绝：下游 prepareAndStart 内建同 upstream 接管校验
+            // （仅 activeConfigUpstreamPort === 本实例 upstream 端口才写回 owner 并 reload，
+            // 端口不符或 PID 身份不可信仍拒绝）。这里继续拦截已归属其它实例的 Nginx。
             if ($managedOwner !== '' && !\hash_equals($managedOwner, $instanceName)) {
                 $this->printer->error(__(
                     '托管 Nginx 已绑定实例 %{1}；请先停止该 owner，再启动实例 %{2}。',
