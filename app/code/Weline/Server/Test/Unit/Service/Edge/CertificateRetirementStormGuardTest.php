@@ -6,7 +6,9 @@ namespace Weline\Server\Test\Unit\Service\Edge;
 
 use PHPUnit\Framework\TestCase;
 use Weline\Server\Service\Edge\CertificateMaterialUpdateCoordinator;
+use Weline\Server\Service\Edge\Gateway\GatewayClient;
 use Weline\Server\Service\Edge\Gateway\GatewayPaths;
+use Weline\Server\Service\Edge\Gateway\GatewayProjectStateFilesystem;
 use Weline\Server\Service\Edge\Gateway\ProjectCertificateGenerationStore;
 
 /**
@@ -183,6 +185,100 @@ final class CertificateRetirementStormGuardTest extends TestCase
         self::assertStringContainsString("\$timing['post_headers_ms']", $source);
         self::assertStringContainsString("\$timing['title_probe_ms']", $source);
         self::assertStringContainsString("\$timing['global_regions_ms']", $source);
+    }
+
+    public function testUnreadableActiveSnapshotCannotCrashPendingScanOrBlockSupersede(): void
+    {
+        $domain = 'legacy-active.example.test';
+        [$certPath, $keyPath] = $this->createSelfSignedCertFiles($domain);
+        $store = new ProjectCertificateGenerationStore($this->projectRoot);
+        $active = $store->activate(
+            $domain,
+            $certPath,
+            $keyPath,
+            '',
+            [],
+            null,
+            ProjectCertificateGenerationStore::TRUST_PROFILE_TEST,
+            ProjectCertificateGenerationStore::PROVIDER_EXTERNAL,
+        );
+        self::assertIsArray($active);
+
+        // 保存一份 Store 自己产出的合法 active 信封模板，随后停用生成 pending 退役 intent。
+        $activeFile = $this->projectRoot . '/app/etc/ssl/.wls-generations/active/'
+            . \substr(\hash('sha256', $domain), 0, 32) . '.json';
+        $envelope = \json_decode((string)\file_get_contents($activeFile), true, 512, JSON_THROW_ON_ERROR);
+        $store->deactivate($domain);
+        self::assertCount(1, $store->pendingRetirementIntents());
+
+        // 生产同款病灶：active manifest 还在（generation 不高于 disabled），但它指向的
+        // 快照目录 / PEM 文件不存在（旧 readActiveUnlocked 会重读 PEM 并重验摘要而抛异常）。
+        $envelope['payload']['generation'] = 1;
+        $envelope['payload']['source_digest'] = \str_repeat('b', 64);
+        $envelope['sha256'] = \hash('sha256', GatewayClient::canonicalJson($envelope['payload']));
+        GatewayProjectStateFilesystem::atomicWrite(
+            $activeFile,
+            \json_encode($envelope, JSON_UNESCAPED_SLASHES),
+            0600,
+        );
+        self::assertDirectoryDoesNotExist(
+            $this->projectRoot . '/app/etc/ssl/.wls-generations/snapshots/' . \str_repeat('b', 64),
+        );
+
+        $intent = $store->retirementIntent($domain);
+        self::assertIsArray($intent, 'active 快照不可读时不得让 retirementIntent 抛异常崩溃');
+        self::assertSame('pending', $intent['state']);
+        $pending = $store->pendingRetirementIntents();
+        self::assertCount(1, $pending);
+        self::assertArrayHasKey($domain, $pending);
+
+        // 更高代 active 指针（即便快照 PEM 缺失）仍能通过轻量指针判定 supersede 并清出 pending 队列。
+        $envelope['payload']['generation'] = 5;
+        $envelope['payload']['source_digest'] = \str_repeat('c', 64);
+        $envelope['sha256'] = \hash('sha256', GatewayClient::canonicalJson($envelope['payload']));
+        GatewayProjectStateFilesystem::atomicWrite(
+            $activeFile,
+            \json_encode($envelope, JSON_UNESCAPED_SLASHES),
+            0600,
+        );
+
+        $superseded = $store->retirementIntent($domain);
+        self::assertIsArray($superseded);
+        self::assertSame('superseded', $superseded['state']);
+        self::assertSame(5, $superseded['superseded_by_generation']);
+        self::assertSame([], $store->pendingRetirementIntents(), '已 supersede 的墓碑必须立即退出回放队列');
+    }
+
+    /** @return array{0:string,1:string} */
+    private function createSelfSignedCertFiles(string $domain): array
+    {
+        $dir = $this->projectRoot . '/app/etc/ssl/' . $domain;
+        $this->makeDir($dir);
+        $configPath = $dir . '/openssl.cnf';
+        \file_put_contents($configPath, "[req]\ndistinguished_name = dn\nprompt = no\nreq_extensions = server_ext\nx509_extensions = server_ext\n[dn]\nCN = {$domain}\n[server_ext]\nbasicConstraints = CA:FALSE\nkeyUsage = digitalSignature, keyEncipherment\nextendedKeyUsage = serverAuth\nsubjectAltName = @alt_names\n[alt_names]\nDNS.1 = {$domain}\n");
+        $opts = [
+            'config' => $configPath,
+            'digest_alg' => 'sha256',
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            'private_key_bits' => 2048,
+            'req_extensions' => 'server_ext',
+            'x509_extensions' => 'server_ext',
+        ];
+        $key = \openssl_pkey_new($opts);
+        self::assertNotFalse($key);
+        $csr = \openssl_csr_new(['commonName' => $domain], $key, $opts);
+        self::assertNotFalse($csr);
+        $x509 = \openssl_csr_sign($csr, null, $key, 30, $opts);
+        self::assertNotFalse($x509);
+        self::assertTrue(\openssl_x509_export($x509, $certPem));
+        self::assertTrue(\openssl_pkey_export($key, $keyPem, null, $opts));
+        $certFile = $dir . '/fullchain.pem';
+        $keyFile = $dir . '/privkey.pem';
+        \file_put_contents($certFile, $certPem);
+        \file_put_contents($keyFile, $keyPem);
+        \chmod($certFile, 0600);
+        \chmod($keyFile, 0600);
+        return [$certFile, $keyFile];
     }
 
     private function observeHostGatewayTrust(): string

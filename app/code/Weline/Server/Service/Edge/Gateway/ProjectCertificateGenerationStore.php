@@ -1251,10 +1251,16 @@ final class ProjectCertificateGenerationStore
     {
         $pending = [];
         foreach ($this->disabledCertificates($deadlineMonotonic) as $domain => $_disabled) {
-            $intent = $this->retirementIntent(
-                (string)$domain,
-                $deadlineMonotonic,
-            );
+            try {
+                $intent = $this->retirementIntent(
+                    (string)$domain,
+                    $deadlineMonotonic,
+                );
+            } catch (\Throwable) {
+                // 单条历史 tombstone 读取异常不得让整个 pending 队列探测崩掉
+                // （否则队列头部一条坏记录会让全站退役永久停摆）。
+                continue;
+            }
             if (\is_array($intent)
                 && \hash_equals('pending', (string)($intent['state'] ?? ''))
             ) {
@@ -1626,7 +1632,7 @@ final class ProjectCertificateGenerationStore
                 ) {
                     return null;
                 }
-                $active = $this->readActiveUnlocked($domain, false);
+                $active = $this->readActiveRetirementPointerUnlocked($domain);
                 if (\is_array($active)
                     && (int)$active['generation'] > (int)$disabled['generation']
                 ) {
@@ -1652,6 +1658,42 @@ final class ProjectCertificateGenerationStore
      * @param array<string,mixed> $expectedIntent
      * @param array<string,mixed> $proof
      */
+    /**
+     * 仅读取 active 清单信封中的代际指针用于退役 supersede 判定（带信封 sha256 完整性校验）。
+     *
+     * 不走 readActiveUnlocked：后者每次都会重读 fullchain/privkey 重算哈希、重新 OpenSSL 解析
+     * 证书并写 chown 权限——在 activation.lock 排他锁内对数百个 legacy 域名做全量重验会触发
+     * 探测 deadline exhausted / 状态锁超时，且任何一份历史快照 material 摘要重算不一致都会
+     * 直接抛异常炸掉 pendingRetirementIntents（生产 changanhanfu 127.0.0.1 实证）。
+     * 指针损坏/不可读时返回 null：不凭不可信的 active 指针去 supersede 有效的吊销意图。
+     *
+     * @return array{generation:int,source_digest:string}|null
+     */
+    private function readActiveRetirementPointerUnlocked(string $domain): ?array
+    {
+        $file = $this->activeManifestFile($domain);
+        if (!\is_file($file) || \is_link($file)) {
+            return null;
+        }
+        try {
+            $manifest = $this->readManifest($file);
+        } catch (\Throwable) {
+            return null;
+        }
+        if (($manifest['schema_version'] ?? null) !== self::SCHEMA_VERSION
+            || !\hash_equals($domain, (string)($manifest['domain'] ?? ''))
+            || !\is_int($manifest['generation'] ?? null)
+            || (int)$manifest['generation'] < 1
+        ) {
+            return null;
+        }
+
+        return [
+            'generation' => (int)$manifest['generation'],
+            'source_digest' => \strtolower(\trim((string)($manifest['source_digest'] ?? ''))),
+        ];
+    }
+
     public function completeRetirementIntent(
         array $expectedIntent,
         array $proof,
