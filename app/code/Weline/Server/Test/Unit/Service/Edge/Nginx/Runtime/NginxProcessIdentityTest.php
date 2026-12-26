@@ -91,6 +91,32 @@ final class NginxProcessIdentityTest extends TestCase
         self::assertStringContainsString('argv', $wrong['reason']);
     }
 
+    public function testRelativeConfigPathResolvedAgainstPrefixIsAccepted(): void
+    {
+        [$identity, , , , $binary] = $this->fixture('relative-conf');
+        $prefix = $this->root . DIRECTORY_SEPARATOR . 'relative-conf';
+        // fixture prefix 需要确认实际值：从 identity 反射读取 prefix/config 以精确对齐
+        $rp = new \ReflectionProperty(NginxProcessIdentity::class, 'prefix');
+        $rc = new \ReflectionProperty(NginxProcessIdentity::class, 'config');
+        $prefix = (string)$rp->getValue($identity);
+        $config = (string)$rc->getValue($identity);
+        $relConfig = 'conf/nginx.conf';
+        if (!\str_ends_with(\str_replace('\\', '/', $config), '/conf/nginx.conf')) {
+            $relConfig = \ltrim(\substr($config, \strlen($prefix)), '/');
+        }
+
+        $command = 'nginx: master process ' . $binary . ' -p ' . $prefix . ' -c ' . $relConfig;
+        $ok = $identity->inspect(45123, $command, true);
+        self::assertTrue($ok['ok'], $ok['reason'] ?? 'expected relative -c resolved via -p to match');
+
+        $wrong = $identity->inspect(
+            45124,
+            'nginx: master process ' . $binary . ' -p ' . $prefix . ' -c ../outside.conf',
+            true,
+        );
+        self::assertFalse($wrong['ok']);
+    }
+
     public function testClearRequiresMatchingPid(): void
     {
         [$identity, $command] = $this->fixture();

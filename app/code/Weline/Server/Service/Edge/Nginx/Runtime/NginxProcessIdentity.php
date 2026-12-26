@@ -424,19 +424,47 @@ final class NginxProcessIdentity
         for ($index = $binaryIndex + 1; $index < $count; ++$index) {
             $token = $tokens[$index];
             if ($token === '-p' && isset($tokens[$index + 1])) {
-                if ($this->normalizePath($tokens[$index + 1]) !== $prefix) {
+                if ($this->resolveNginxArgPath($tokens[$index + 1], $prefix) !== $prefix) {
                     return false;
                 }
                 ++$prefixMatches;
             }
             if ($token === '-c' && isset($tokens[$index + 1])) {
-                if ($this->normalizePath($tokens[$index + 1]) !== $config) {
+                // nginx 官方语义：相对 -c 路径是相对于 -p prefix 解析的，且 master 进程标题保留原始相对写法。
+                if ($this->resolveNginxArgPath($tokens[$index + 1], $prefix) !== $config) {
                     return false;
                 }
                 ++$configMatches;
             }
         }
         return $prefixMatches === 1 && $configMatches === 1;
+    }
+
+    private function resolveNginxArgPath(string $raw, string $normalizedPrefix): string
+    {
+        $raw = \trim($raw);
+        $isAbsolute = \str_starts_with($raw, '/')
+            || \str_starts_with($raw, '\\')
+            || \preg_match('/\A[A-Za-z]:[\/\\\\]/', $raw) === 1;
+        $candidate = $isAbsolute ? $raw : ($normalizedPrefix . '/' . $raw);
+        $candidate = $this->normalizePath($candidate);
+        $segments = \explode(DIRECTORY_SEPARATOR, $candidate);
+        $stack = [];
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                if ($stack === []) {
+                    return '';
+                }
+                \array_pop($stack);
+                continue;
+            }
+            $stack[] = $segment;
+        }
+
+        return (\str_starts_with($candidate, DIRECTORY_SEPARATOR) ? DIRECTORY_SEPARATOR : '') . \implode(DIRECTORY_SEPARATOR, $stack);
     }
 
     /** @param array<string,mixed> $record @param array<string,string> $expected */

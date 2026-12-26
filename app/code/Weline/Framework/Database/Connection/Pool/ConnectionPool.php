@@ -184,9 +184,13 @@ class ConnectionPool
 
     public static function isDisconnectException(\Throwable $exception): bool
     {
+        $code = (string) $exception->getCode();
+        if ($code === '2006' || $code === '2013') {
+            return true;
+        }
         $message = \strtolower((string) $exception->getMessage());
 
-        return \str_contains($message, 'no connection to the server')
+        $matched = \str_contains($message, 'no connection to the server')
             || \str_contains($message, 'server closed the connection')
             || \str_contains($message, 'terminating connection')
             || \str_contains($message, 'ssl connection has been closed')
@@ -197,6 +201,13 @@ class ConnectionPool
             || \str_contains($message, 'connection refused')
             || \str_contains($message, 'broken pipe')
             || \str_contains($message, 'connection reset by peer');
+        if ($matched) {
+            return true;
+        }
+
+        $previous = $exception->getPrevious();
+
+        return $previous instanceof \Throwable ? self::isDisconnectException($previous) : false;
     }
 
     /**
@@ -408,6 +419,31 @@ class ConnectionPool
     public static function resolveIdleTtlSeconds(): float
     {
         return self::resolveNonNegativeSeconds('db.pool.idle_ttl_seconds', 300.0);
+    }
+
+    /**
+     * 新建物理连接的会话 wait_timeout（`db.pool.session_wait_timeout_seconds`，默认 600 秒；0 = 沿用服务端全局值）。
+     * 全局 wait_timeout 常为 8 小时，长驻守护进程或泄漏租约一旦持有连接不放，空闲连接会在服务端挂数小时。
+     * 连接池自身 idle_ttl（默认 300s）会先于会话超时回收空闲连接，二者不会互相争抢。
+     */
+    public static function resolveSessionWaitTimeoutSeconds(): float
+    {
+        return self::resolveNonNegativeSeconds('db.pool.session_wait_timeout_seconds', 600.0);
+    }
+
+    private static function configureNewConnectionSession(PDO $connection): void
+    {
+        $sessionTimeout = (int) \round(self::resolveSessionWaitTimeoutSeconds());
+        if ($sessionTimeout < 60) {
+            return;
+        }
+        try {
+            if (\strtolower((string) $connection->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'mysql') {
+                @$connection->exec('SET SESSION wait_timeout = ' . $sessionTimeout);
+            }
+        } catch (\Throwable) {
+            // 会话超时设置失败不阻断连接建立，服务端全局 wait_timeout 仍是兜底。
+        }
     }
 
     /**
@@ -759,6 +795,7 @@ class ConnectionPool
             if (!$connection instanceof PDO) {
                 throw new \UnexpectedValueException('Connection factory must return PDO.');
             }
+            self::configureNewConnectionSession($connection);
             $connectionId = spl_object_id($connection);
             $pool['in_use'][$connectionId] = $connection;
             $pool['current_size']++;
@@ -851,6 +888,7 @@ class ConnectionPool
                 if (!$connection instanceof PDO) {
                     throw new \UnexpectedValueException('Connection factory must return PDO.');
                 }
+                self::configureNewConnectionSession($connection);
                 if (\microtime(true) >= $deadline) {
                     $connection = null;
                     break;
@@ -1253,6 +1291,7 @@ class ConnectionPool
             self::$activeLeases = [];
             self::$ownerConnections = [];
             self::$rawOwners = [];
+            self::$supportsResetConnection = null;
         } else {
             // 关闭指定配置的连接池
             $poolKey = self::getPoolKey($configProvider);
@@ -1640,9 +1679,9 @@ class ConnectionPool
                     @$connection->exec('RESET CONNECTION');
                 }
                 if (self::$supportsResetConnection !== true) {
-                    $connection->exec('SET SESSION sql_mode = DEFAULT');
-                    $connection->exec('SET SESSION time_zone = DEFAULT');
-                    $connection->exec('SET SESSION wait_timeout = DEFAULT');
+                    // 单条合并语句把 3 次网络往返降为 1 次；不重置 wait_timeout，
+                    // 避免每次归还都把连接级超时改回全局 8 小时，覆盖建连时的会话超时保护。
+                    $connection->exec('SET SESSION sql_mode = DEFAULT, time_zone = DEFAULT');
                 }
             }
         } catch (\Throwable) {

@@ -107,7 +107,7 @@ final class LogDirectoryGcService
         }
 
         foreach (array_unique($liveFiles) as $livePath) {
-            $stats['pruned_archives'] += $this->pruneArchivesForLive($livePath, $maxFiles);
+            $stats['pruned_archives'] += $this->pruneArchivesForLive($livePath, $maxFiles, $historyRetentionDays);
         }
 
         if (is_dir($logDir)) {
@@ -228,8 +228,11 @@ final class LogDirectoryGcService
         }
     }
 
-    private function pruneArchivesForLive(string $livePath, int $maxFiles): int
-    {
+    private function pruneArchivesForLive(
+        string $livePath,
+        int $maxFiles,
+        int $historyRetentionDays = self::DEFAULT_HISTORY_RETENTION_DAYS
+    ): int {
         $dir = dirname($livePath);
         $info = pathinfo($livePath);
         $base = $info['filename'] ?? '';
@@ -243,16 +246,32 @@ final class LogDirectoryGcService
             $files,
             fn(string $f): bool => $this->isRotatedArchiveName(basename($f))
         ));
-        if (count($archives) <= $maxFiles) {
+        if ($archives === []) {
             return 0;
         }
-        usort($archives, static fn(string $a, string $b): int => (filemtime($a) ?: 0) <=> (filemtime($b) ?: 0));
-        $toDelete = count($archives) - $maxFiles;
         $removed = 0;
-        for ($i = 0; $i < $toDelete; $i++) {
-            if (@unlink($archives[$i])) {
-                $removed++;
+        usort($archives, static fn(string $a, string $b): int => (filemtime($a) ?: 0) <=> (filemtime($b) ?: 0));
+        // 除了个数上限，再加两条硬上界，防止像 timing-*.log 单个归档就近 1GB、4 个归档 1.5GB 永不清理：
+        // 1) 超期归档（默认与 history 同为 7 天，60s 边界容差）直接删除；
+        // 2) 同一日志家族归档总字节数设上限（最低 64MB，最高 512MB）。
+        $cutoff = time() - max(1, $historyRetentionDays) * 86400 + 60;
+        $byteBudget = max(67108864, min($maxSize * max(1, $maxFiles), 536870912));
+        $keep = [];
+        $keptBytes = 0;
+        for ($i = \count($archives) - 1; $i >= 0; $i--) {
+            $archive = $archives[$i];
+            $mtime = (int)(@filemtime($archive) ?: 0);
+            $size = (int)(@filesize($archive) ?: 0);
+            $tooOld = $mtime > 0 && $mtime < $cutoff;
+            $overBudget = \count($keep) >= $maxFiles || ($keptBytes + $size) > $byteBudget;
+            if ($tooOld || $overBudget) {
+                if (@unlink($archive)) {
+                    $removed++;
+                }
+                continue;
             }
+            $keep[] = $archive;
+            $keptBytes += $size;
         }
         return $removed;
     }

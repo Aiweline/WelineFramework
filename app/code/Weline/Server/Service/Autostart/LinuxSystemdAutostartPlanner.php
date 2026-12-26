@@ -17,7 +17,7 @@ final class LinuxSystemdAutostartPlanner
      * v5：edge_adapter=nginx 时 health 脚本追加边缘探针。nginx 死了只重启 nginx，
      *     不再让「WLS 活着、nginx 死了」的场景变成 521 长夜（2026-11-26 长安汉服事故）。
      */
-    public const GENERATOR_VERSION = 5;
+    public const GENERATOR_VERSION = 6;
 
     public const MARKER = 'X-Weline-Wls-Autostart';
     public const MARKER_VALUE = '1';
@@ -97,6 +97,9 @@ final class LinuxSystemdAutostartPlanner
             $healthScriptPath,
             self::MARKER_VALUE,
         ];
+        if ($edgePublicHost !== '') {
+            $fingerprintInput[] = 'probe_host=' . $edgePublicHost;
+        }
         if ($edgeEnabled) {
             $fingerprintInput[] = 'edge=' . $edgeAdapter;
             $fingerprintInput[] = 'edge_host=' . $edgePublicHost;
@@ -135,6 +138,7 @@ final class LinuxSystemdAutostartPlanner
                 'php_binary' => $phpBinary,
                 'run_user' => $runUser,
             ] : null,
+            $edgePublicHost,
         );
 
         $serviceBody = <<<UNIT
@@ -148,7 +152,7 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 KillMode=process
-TimeoutStartSec=180
+TimeoutStartSec=600
 ExecStart={$scriptPath} start
 ExecStop={$scriptPath} stop
 
@@ -272,7 +276,21 @@ case "\${1:-}" in
   start)
     log "autostart begin instance=\$INSTANCE"
     run_w server:shared:start -n || true
-    run_w{$startArgLine}
+    rc=0
+    run_w{$startArgLine} || rc=\$?
+    if [ "\$rc" -ne 0 ]; then
+      # Worker 已 READY（degraded 退出码 2）但收尾验收/托管 nginx 检查返回非零时，
+      # 若实例实际已有 Worker 运行中，不能把健康 serving 实例判成 systemd failed 诱发后续反复互撞。
+      status_out="\$(runuser -u "\$RUN_USER" -- /bin/bash -c 'cd "\$0" || exit 1; exec "\$@"' "\$PROJECT" "\$PHP" -d "memory_limit=\$PHP_MEM" bin/w server:status "\$INSTANCE" 2>&1 || true)"
+      case "\$status_out" in
+        *运行中*|*Running*)
+          log "server:start rc=\$rc but server:status reports running workers; mark unit start healthy"
+          ;;
+        *)
+          exit "\$rc"
+          ;;
+      esac
+    fi
     log "autostart finished instance=\$INSTANCE"
     ;;
   stop)
@@ -297,10 +315,16 @@ SH;
         int $healthPort,
         string $serviceUnit,
         ?array $edge = null,
+        string $publicHost = '',
     ): string {
         $escapedStart = $this->shellSingleQuote($startScriptPath);
         $escapedRoot = $this->shellSingleQuote($projectRoot);
         $escapedServiceUnit = $this->shellSingleQuote($serviceUnit);
+        $probeHost = $this->shellSingleQuote(
+            $publicHost !== ''
+                ? $publicHost
+                : ($edge !== null && !empty($edge['public_host']) ? (string)$edge['public_host'] : 'localhost')
+        );
 
         $edgeHealthyFn = '';
         $edgeHealthyBody = '';
@@ -365,7 +389,7 @@ SH;
             $edgeRepairBranch = <<<'SH'
 
 # 分层修复：WLS 健康但边缘死了，只重启 nginx；不动 WLS。
-if port_listening "$PROBE_PORT" && probe_worker; then
+if port_listening "$PROBE_PORT" && probe_worker_once; then
   if ! edge_listening || ! probe_edge; then
     edge_now="$(date +%s)"
     if [[ -f "$COOLDOWN" ]]; then
@@ -408,10 +432,12 @@ PROJECT={$escapedRoot}
 SERVICE_UNIT={$escapedServiceUnit}
 COOLDOWN=/run/weline-wls-health-\$(basename {$escapedStart}).cooldown
 COOLDOWN_SEC=300
+FAILCOUNT=/run/weline-wls-health-\$(basename {$escapedStart}).failcount
 UA="Mozilla/5.0 (compatible; weline-wls-health/1.1)"
 HDR="\$(mktemp /tmp/weline-wls-health-hdr.XXXXXX)"
 trap 'rm -f "\$HDR"' EXIT
 PROBE_PORT={$healthPort}
+PROBE_HOST={$probeHost}
 
 mkdir -p /run /var/log
 exec 9>"\$LOCK"
@@ -429,13 +455,18 @@ has_wls_marker() {
   grep -qiE "^(x-weline-request-id|x-wls-request-id|x-weline-fpc|x-wls-fpc-status|x-weline-cache-status|x-wls-edge-cache):[[:space:]]*.+" "\$HDR"
 }
 
-probe_worker() {
+probe_worker_once() {
   local code
   : > "\$HDR"
-  code="\$(curl -sk -D "\$HDR" -o /dev/null --max-time 8 -A "\$UA" \\
-    -H "Host: localhost" \\
+  # 探轻量 /robots.txt 而非 DB 密集首页；带 X-Forwarded-Proto 避免直连明文 Worker 被判 URL 入口不一致 409。
+  # `|| true` 防止 curl 失败已输出 000 后再 echo 000 拼出 000000。
+  code="\$(curl -sk -D "\$HDR" -o /dev/null --connect-timeout 3 --max-time 20 -A "\$UA" \\
+    -H "Host: \${PROBE_HOST}" \\
+    -H "X-Forwarded-Proto: https" \\
+    -H "X-Forwarded-Port: 443" \\
     -w "%{http_code}" \\
-    "http://127.0.0.1:\${PROBE_PORT}/" 2>/dev/null || echo 000)"
+    "http://127.0.0.1:\${PROBE_PORT}/robots.txt" 2>/dev/null || true)"
+  code="\${code:-000}"
   case "\$code" in
     200|301|302|303|307|308|401|403)
       if has_wls_marker || grep -qiE "^(server|content-type):" "\$HDR"; then
@@ -449,37 +480,68 @@ probe_worker() {
   esac
   return 1
 }
+
+probe_worker() {
+  probe_worker_once && return 0
+  sleep 2
+  probe_worker_once
+}
+
+heal_wls() {
+  rm -f "\$FAILCOUNT"
+  if [ "\$(id -u)" = "0" ] && command -v systemctl >/dev/null 2>&1; then
+    local st
+    st="\$(systemctl is-active "\$SERVICE_UNIT" 2>/dev/null || true)"
+    if [ "\$st" = "active" ] || [ "\$st" = "activating" ]; then
+      # Type=oneshot RemainAfterExit=yes 在 active(exited) 时 systemctl start 是 no-op，必须 restart。
+      log "unhealthy; systemctl restart \$SERVICE_UNIT (state=\$st)"
+      exec 9>&-
+      exec systemctl restart "\$SERVICE_UNIT"
+    fi
+    systemctl reset-failed "\$SERVICE_UNIT" >/dev/null 2>&1 || true
+    log "unhealthy; systemctl start \$SERVICE_UNIT"
+    exec 9>&-
+    exec systemctl start "\$SERVICE_UNIT"
+  fi
+
+  log "unhealthy; invoking \$START start"
+  exec 9>&-
+  exec "\$START" start
+}
 {$edgeHealthyFn}
 {$edgeHealthyBody}
 {$edgeRestartFn}
 
 if healthy; then
+  rm -f "\$FAILCOUNT"
   exit 0
 fi
 {$edgeRepairBranch}
 
-now="\$(date +%s)"
-if [[ -f "\$COOLDOWN" ]]; then
-  last="\$(cat "\$COOLDOWN" 2>/dev/null || echo 0)"
-  case "\$last" in ""|*[!0-9]*) last=0 ;; esac
-  if [[ \$((now - last)) -lt "\$COOLDOWN_SEC" ]]; then
-    log "unhealthy; heal cooldown remaining \$((COOLDOWN_SEC - (now - last)))s"
+# 端口与 Master 仍在：仅是 HTTP 响应慢/繁忙，连续 3 个健康周期失败才升级重启，避免误杀慢请求中的 Worker。
+if port_listening "\$PROBE_PORT" && pgrep -f "weline-wls-master-" >/dev/null 2>&1; then
+  fails="\$(cat "\$FAILCOUNT" 2>/dev/null || echo 0)"
+  case "\$fails" in ""|*[!0-9]*) fails=0 ;; esac
+  fails=\$((fails + 1))
+  printf "%s" "\$fails" > "\$FAILCOUNT"
+  if [ "\$fails" -lt 3 ]; then
+    log "worker HTTP probe failed but master alive and :\${PROBE_PORT} listening (consecutive=\${fails}/3); skip WLS heal"
     exit 0
   fi
+  now="\$(date +%s)"
+  if [[ -f "\$COOLDOWN" ]]; then
+    last="\$(cat "\$COOLDOWN" 2>/dev/null || echo 0)"
+    case "\$last" in ""|*[!0-9]*) last=0 ;; esac
+    if [[ \$((now - last)) -lt "\$COOLDOWN_SEC" ]]; then
+      log "unhealthy; heal cooldown remaining \$((COOLDOWN_SEC - (now - last)))s"
+      exit 0
+    fi
+  fi
+  printf "%s" "\$now" > "\$COOLDOWN"
 fi
-printf "%s" "\$now" > "\$COOLDOWN"
 
-# 由 systemd 拉起服务单元：health 服务是 Type=oneshot，直接在它的 cgroup 里
-# exec 启动脚本时，单元结束时会把刚拉起的实例一起带走（2026-10-26 实测 origin 303→000）。
-if [ "\$(id -u)" = "0" ] && command -v systemctl >/dev/null 2>&1; then
-  log "unhealthy; systemctl start \$SERVICE_UNIT"
-  exec 9>&-
-  exec systemctl start "\$SERVICE_UNIT"
-fi
-
-log "unhealthy; invoking \$START start"
-exec 9>&-
-exec "\$START" start
+# 端口未监听或 Master 已退出：真宕机立即拉起，不受 cooldown 阻挡。
+heal_wls
 SH;
     }
 

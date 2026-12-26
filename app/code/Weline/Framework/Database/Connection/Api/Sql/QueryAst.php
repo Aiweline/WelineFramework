@@ -20,6 +20,7 @@ use Weline\Framework\Database\Connection\Api\Sql\Dialect\TableNameStrategyInterf
 use Weline\Framework\Database\Connection\Pool\ConnectionPool;
 use Weline\Framework\Database\Exception\DbException;
 use Weline\Framework\Database\Transaction\TransactionCoordinator;
+use Weline\Framework\Database\TransactionContext;
 use Weline\Framework\Database\Util\SelectFieldListSplitter;
 use Weline\Framework\Database\Helper\Tool;
 use Weline\Framework\App\Exception;
@@ -113,6 +114,9 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
      * 子查询计数器，用于生成唯一的子查询标识
      */
     protected int $subquery_counter = 0;
+
+    /** 防止断连只读重试自身递归重试。 */
+    private bool $disconnectReadRetryAttempted = false;
 
     protected IdentifierFormatterInterface $identifierFormatter;
     protected TableNameStrategyInterface $tableNameStrategy;
@@ -943,7 +947,13 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
      */
     private function executePreparedStatement(PDOStatement $statement, array $bindings = []): void
     {
-        if ($statement->execute($bindings)) {
+        try {
+            $executed = $statement->execute($bindings);
+        } catch (\Throwable $e) {
+            $this->markStatementConnectionUnhealthyOnDisconnect($e);
+            throw $e;
+        }
+        if ($executed) {
             return;
         }
 
@@ -964,6 +974,82 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
         }
 
         throw new DbException(__('数据库语句执行失败：%{1}', [$driverMessage]));
+    }
+
+    private function markStatementConnectionUnhealthyOnDisconnect(\Throwable $e): void
+    {
+        if (!ConnectionPool::isDisconnectException($e)) {
+            return;
+        }
+        try {
+            ConnectionPool::markConnectionUnhealthy($this->getLink());
+        } catch (\Throwable) {
+            // 标记失败不能掩盖原始断连异常。
+        }
+        $this->PDOStatement = null;
+        $this->preparedSqlText = '';
+    }
+
+    /**
+     * 仅对非事务态的独立只读查询允许断连后自动重连一次：
+     * 会话空闲超时（wait_timeout）或服务端连接被回收时，避免把 2006/2013 直接放大为请求 5xx。
+     * 写查询（insert/update/delete）、批量写和事务内查询绝不重试，防止重复写入或提交到已回滚事务。
+     */
+    private function shouldRetryDisconnectedRead(\Throwable $e): bool
+    {
+        if ($this->disconnectReadRetryAttempted || !ConnectionPool::isDisconnectException($e)) {
+            return false;
+        }
+        if ($this->batch || \in_array($this->fetch_type, ['insert', 'update', 'delete'], true)) {
+            return false;
+        }
+        try {
+            if ($this->connection === null || TransactionContext::transactionState($this->connection) !== null) {
+                return false;
+            }
+            if ($this->getConnectionInterface()->getDriverType() !== 'mysql') {
+                return false;
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+        try {
+            if ($this->getConnectionInterface()->inTransaction()) {
+                return false;
+            }
+        } catch (\Throwable $txError) {
+            if (!ConnectionPool::isDisconnectException($txError)) {
+                return false;
+            }
+        }
+
+        $sql = (string) \preg_replace('/\A(?:--[^\r\n]*(?:\r?\n)|\/\*.*?\*\/\s*)+/s', '', \ltrim((string) $this->sql));
+
+        return \preg_match('/\A(?:SELECT|WITH|SHOW|EXPLAIN)\b/i', $sql) === 1;
+    }
+
+    private function reconnectConnectionForReadRetry(): bool
+    {
+        try {
+            $connector = $this->getConnector();
+            try {
+                $oldPdo = $connector->getWrappedConnection()->getPdo();
+                ConnectionPool::discardConnection($oldPdo, $connector->getConfigProvider());
+            } catch (\Throwable) {
+                // 旧连接已不可读时直接走 close 释放本地引用。
+            }
+            $connector->close();
+            $this->PDOStatement = null;
+            $this->preparedSqlText = '';
+            // 触发 create() 获取新物理连接，并在新连接上重新 prepare：
+            // fetch() 入口有 PDOStatement===null 直接 return false 的护栏，不能留空递归。
+            $this->PDOStatement = $this->getConnectionInterface()->prepare((string)$this->sql);
+            $this->preparedSqlText = (string)$this->sql;
+
+            return $this->PDOStatement !== null;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function fetch(string $model_class = ''): mixed
@@ -1051,30 +1137,44 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
                 }
             } else {
                 try {
-                    // 复用 prepareSql()/query() 已为同一 SQL 编译好的原生语句，避免每次 fetch 二次 prepare 再丢弃旧句柄。
-                    if (
-                        $this->PDOStatement === null
-                        || $this->preparedSqlText === ''
-                        || $this->preparedSqlText !== (string)$this->sql
-                    ) {
-                        $this->PDOStatement = $this->getConnectionInterface()->prepare($this->sql);
-                        $this->preparedSqlText = (string)$this->sql;
+                    try {
+                        // 复用 prepareSql()/query() 已为同一 SQL 编译好的原生语句，避免每次 fetch 二次 prepare 再丢弃旧句柄。
+                        if (
+                            $this->PDOStatement === null
+                            || $this->preparedSqlText === ''
+                            || $this->preparedSqlText !== (string)$this->sql
+                        ) {
+                            $this->PDOStatement = $this->getConnectionInterface()->prepare($this->sql);
+                            $this->preparedSqlText = (string)$this->sql;
+                        }
+                        $this->executePreparedStatement($this->PDOStatement, $this->bound_values);
+                    } catch (\Throwable $e) {
+                        $this->markStatementConnectionUnhealthyOnDisconnect($e);
+                        throw $e;
                     }
-                    $this->executePreparedStatement($this->PDOStatement, $this->bound_values);
-                } catch (\PDOException $e) {
+                    if ($enforceFetchedRowLimit) {
+                        $origin_data = $this->collectStatementResultSets($this->PDOStatement, $fetchRowLimit);
+                    } else {
+                        $origin_data = [];
+                        do {
+                            $fetched = $this->PDOStatement->fetchAll(PDO::FETCH_ASSOC);
+                            $origin_data[] = $fetched;
+                        } while ($this->PDOStatement->nextRowset());
+                        if (count($origin_data) == 1) {
+                            $origin_data = $origin_data[0];
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    $this->markStatementConnectionUnhealthyOnDisconnect($e);
+                    if ($this->shouldRetryDisconnectedRead($e) && $this->reconnectConnectionForReadRetry()) {
+                        $this->disconnectReadRetryAttempted = true;
+                        try {
+                            return $this->fetch($model_class);
+                        } finally {
+                            $this->disconnectReadRetryAttempted = false;
+                        }
+                    }
                     throw $e;
-                }
-                if ($enforceFetchedRowLimit) {
-                    $origin_data = $this->collectStatementResultSets($this->PDOStatement, $fetchRowLimit);
-                } else {
-                    $origin_data = [];
-                    do {
-                        $fetched = $this->PDOStatement->fetchAll(PDO::FETCH_ASSOC);
-                        $origin_data[] = $fetched;
-                    } while ($this->PDOStatement->nextRowset());
-                    if (count($origin_data) == 1) {
-                        $origin_data = $origin_data[0];
-                    }
                 }
             }
         }
