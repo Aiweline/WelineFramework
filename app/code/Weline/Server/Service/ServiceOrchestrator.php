@@ -468,29 +468,7 @@ class ServiceOrchestrator
      * }|null
      */
     private ?array $pendingSslCertReloadAck = null;
-    /**
-     * Deferred-reload laggard tracking (industry-standard bounded-retry-then-
-     * replace, cf. etcd/ZooKeeper config-change convergence and Kubernetes
-     * rollout stuck-pod replacement). Keyed by client_id: each deferred round
-     * bumps the lagging member's count; once a member misses
-     * self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED consecutive rounds it is
-     * fail-stopped and replaced (healthy members are untouched), so a single
-     * wedged Worker can never hold a retirement pending forever.
-     */
-    private array $sslCertReloadLaggardDeferredCounts = [];
-    /** @var array<int,float> client_id => 本轮连续未 ACK 首次失败的 monotonic 时刻 */
-    private array $sslCertReloadLaggardFirstMissMonotonic = [];
     private const SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED = 3;
-    /**
-     * 进入 laggard fail-stop 的最小首次失败时间跨度（秒）。
-     *
-     * 退役回放等调用方会在一轮不可收敛批处理里几十秒内连发多轮 reload（实测 56 秒 3 轮）；
-     * 单 Worker 只要正在同步渲染一个 30–60s 的慢请求就会连续错过这 3 轮，若只数轮次就会把
-     * 仍在正常服务但繁忙的健康 Worker 当死进程强杀并掐断在途请求（生产 2026-12-27 实证
-     * Worker 3 完成 53.4s 渲染后 3s 即被 laggard replacement 强杀）。要求失败跨度同时
-     * 达到 90s，既保留对真 wedged Worker（持续数分钟不 ACK）的替换能力，又免疫单请求慢尖峰。
-     */
-    private const SSL_CERT_RELOAD_LAGGARD_MIN_SPAN_SECONDS = 90.0;
     /**
      * Preflight 阶段过渡态滞后计数（client_id => 连续轮次）。
      *
@@ -31641,62 +31619,6 @@ class ServiceOrchestrator
     }
 
     /**
-     * Track per-client consecutive deferred-miss counts and return the members
-     * that crossed self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED. Members that
-     * ACK in a later round reset to zero, so a one-off ACK jitter never
-     * accumulates toward replacement.
-     *
-     * @param array<string|int,mixed> $failures Terminal failure receipts of
-     *        this round (ack_timeout / ack_operation_mismatch / ...).
-     * @return list<int> client_ids that must now be replaced.
-     */
-    private function noteSslCertReloadDeferredLaggards(array $failures): array
-    {
-        // Bump every member that failed this round; success is proven by a
-        // later ACK, which clears its count there.
-        $nowMonotonic = self::monotonicSeconds();
-        $seen = [];
-        foreach ($failures as $failure) {
-            if (!\is_array($failure)) {
-                continue;
-            }
-            $clientId = (int)($failure['client_id'] ?? 0);
-            if ($clientId < 1) {
-                continue;
-            }
-            $seen[$clientId] = true;
-            $count = (int)($this->sslCertReloadLaggardDeferredCounts[$clientId] ?? 0) + 1;
-            $this->sslCertReloadLaggardDeferredCounts[$clientId] = $count;
-            if ($count <= 1 || !isset($this->sslCertReloadLaggardFirstMissMonotonic[$clientId])) {
-                $this->sslCertReloadLaggardFirstMissMonotonic[$clientId] = $nowMonotonic;
-            }
-        }
-
-        if ($this->sslCertReloadLaggardDeferredCounts === []) {
-            return [];
-        }
-
-        $laggards = [];
-        foreach ($this->sslCertReloadLaggardDeferredCounts as $clientId => $count) {
-            if (!isset($seen[$clientId])) {
-                // Healthy this round: a member that reappears in a later
-                // expected set starts counting from zero again.
-                unset($this->sslCertReloadLaggardDeferredCounts[$clientId]);
-                unset($this->sslCertReloadLaggardFirstMissMonotonic[$clientId]);
-                continue;
-            }
-            $firstMissAt = (float)($this->sslCertReloadLaggardFirstMissMonotonic[$clientId] ?? $nowMonotonic);
-            if ($count >= self::SSL_CERT_RELOAD_MAX_CONSECUTIVE_DEFERRED
-                && ($nowMonotonic - $firstMissAt) >= self::SSL_CERT_RELOAD_LAGGARD_MIN_SPAN_SECONDS
-            ) {
-                $laggards[] = (int)$clientId;
-            }
-        }
-
-        return $laggards;
-    }
-
-    /**
      * 构造 registered 非 READY target 的 preflight 过渡态失败项，附带 bootstrap 年龄与 READY 上报年龄。
      *
      * @return array<string,mixed>
@@ -33519,10 +33441,7 @@ class ServiceOrchestrator
             $success = false;
         }
         if ($success) {
-            // Full ACK set: every laggard converged (or was replaced and
-            // caught up) — reset the bounded-retry bookkeeping.
-            $this->sslCertReloadLaggardDeferredCounts = [];
-            $this->sslCertReloadLaggardFirstMissMonotonic = [];
+            // Full ACK set: reset preflight bounded-retry bookkeeping.
             // preflight 过渡态滞后计数同一笔账：全量成功即全员就绪，一并清零，
             // 避免健康收敛后残留计数在下一轮误触发替换。
             $this->sslCertReloadPreflightDeferredCounts = [];
@@ -33550,31 +33469,14 @@ class ServiceOrchestrator
             // 关键分类：忙/未就绪/瞬时不一致 → 延迟重试，保留 worker 与旧代证书；
             // 只有确认性失败才进入 containment（否则一次 ACK 抖动就会永久停摆）。
             if ($this->sslCertReloadFailureIsDeferrable($failures, $mutationException !== null)) {
-                $laggards = $this->noteSslCertReloadDeferredLaggards($failures);
-                if ($laggards !== []) {
-                    // Bounded-retry-then-replace: a member that keeps missing
-                    // reload rounds is wedged (never an ordinary ACK jitter).
-                    // Replace only the laggards, exactly like a stuck rollout
-                    // pod; healthy ACKed members keep serving undisturbed.
-                    $containment = $this->replaceSslCertReloadLaggards(
-                        $laggards,
-                        $expectedManifestGeneration,
-                        $expectedManifestDigest,
-                        $expectedTlsRouteCount,
-                        $operationId,
-                    );
-                    $deferred = $containment === null
-                        || ($containment['contained'] ?? []) === [];
-                    if (!$deferred) {
-                        $this->sslCertReloadLaggardDeferredCounts = [];
-                        $this->sslCertReloadLaggardFirstMissMonotonic = [];
-                    }
-                    foreach (($containment['failures'] ?? []) as $index => $laggardFailure) {
-                        $failures['laggard_replacement:' . $index] = $laggardFailure;
-                    }
-                } else {
-                    $deferred = true;
-                }
+                // 「可延迟、保留 Worker」分支绝不再 fail-stop laggard：
+                // ack_timeout / ack_operation_mismatch / IPC 抖动 / 过渡态都只是 Worker 繁忙或正在换代，
+                // 不是进程死亡证明。旧实现在本分支调 replaceSslCertReloadLaggards 强杀累计失败成员，
+                // 且计数跨十几分钟安静期不清零——繁忙渲染的 Worker 在 02:01 攒 2 次失败，隔 14 分钟后
+                // 再超时 1 次就被当「连续第 3 次」强杀（生产 2026-12-27 02:15 实证）。保留 Worker 并
+                // 返回 deferred 交调用方退避重试；真卡死 Worker 由 preflight registered 过渡态滞后策略
+                // （带 15s/180s 启动年龄宽限）与 Master 自检负责替换。
+                $deferred = true;
                 // 用 error_ 而非 warning_：wls.log.verbose 默认 false 时 fileEnabled=false，
                 // WARNING 级别会被静默丢弃，运维看不到「因可延迟失败跳过 containment」这一关键决策。
                 WlsLogger::error_(
