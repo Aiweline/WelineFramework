@@ -163,6 +163,8 @@ final class CertificateRetirementStormGuardTest extends TestCase
         self::assertStringContainsString('deferred_runtime_proof_incomplete', $source);
         self::assertStringContainsString('$store->noteRuntimeRetirementNotifyAt($domain, $deadlineMonotonic);', $source);
         self::assertStringContainsString('$deferredItems', $source);
+        self::assertStringContainsString('$runtimePendingNotified', $source);
+        self::assertStringContainsString('if ($isRuntimePending && $runtimePendingNotified >= 1) {', $source);
 
         // RUNTIME_PENDING 分支内必须恰好只有 1 次 notify() 调用，且未推进阶段先 deferred 返回。
         $anchor = \strpos($source, "'deferred_runtime_notify_cooldown'");

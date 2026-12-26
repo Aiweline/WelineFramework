@@ -12452,6 +12452,7 @@ CNF;
                     $attempted = 0;
                     $completed = 0;
                     $deferredItems = 0;
+                    $runtimePendingNotified = 0;
                     $failures = [];
                     foreach ($pending as $domain => $intent) {
                         if ($deadline - (\hrtime(true) / 1_000_000_000) < 0.25) {
@@ -12459,6 +12460,23 @@ CNF;
                         }
                         ++$attempted;
                         try {
+                            $isRuntimePending = \hash_equals(
+                                ProjectCertificateGenerationStore::RETIREMENT_PHASE_RUNTIME_PENDING,
+                                (string)($intent['phase'] ?? ''),
+                            ) && \hash_equals('pending', (string)($intent['state'] ?? 'pending'));
+                            if ($isRuntimePending && $runtimePendingNotified >= 1) {
+                                // 防 laggard 连环误杀闸：单个 runtime_pending 的 notify 内部已含至多
+                                // 2 轮 SSL_CERT_RELOAD（$publish + refreshNativeTlsProofs），一批若对多个
+                                // 卡死域名连调 notify 会在 1 分钟内打出 4–32 轮重载广播，把正在慢渲染的
+                                // 繁忙 Worker 打到连续 3 轮 ack_timeout 后被 Master fail-stop。限制每轮
+                                // 最多通知 1 个，游标在 finally 照常轮转（公平），其余标记 deferred
+                                // 交给 Agent 退避形成安静窗口；一旦 completed>0 退避自动缩回 10s 快排。
+                                ++$deferredItems;
+                                continue;
+                            }
+                            if ($isRuntimePending) {
+                                ++$runtimePendingNotified;
+                            }
                             $result = $this->resumeCertificateRetirementIntent(
                                 $intent,
                                 $deadline,
