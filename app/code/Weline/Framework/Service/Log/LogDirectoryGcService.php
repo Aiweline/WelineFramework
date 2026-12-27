@@ -51,6 +51,7 @@ final class LogDirectoryGcService
         }
 
         $liveFiles = [];
+        $datedArchiveFiles = [];
         if (is_dir($logDir)) {
             $iterator = new \RecursiveIteratorIterator(
                 new \RecursiveDirectoryIterator($logDir, \FilesystemIterator::SKIP_DOTS),
@@ -77,6 +78,10 @@ final class LogDirectoryGcService
                 $size = (int)@$fileInfo->getSize();
                 $stats['bytes_before'] += $size;
                 if ($this->isRotatedArchiveName(basename($path))) {
+                    // WLS 直接按天写 error-YYYY-MM-DD.log / crash-YYYY-MM-DD.log，
+                    // 目录中可能没有对应的 error.log / crash.log 基准文件。先收集起来，
+                    // 后面统一把没有基准文件的孤儿日期日志家族也纳入保留期/个数/字节清理。
+                    $datedArchiveFiles[] = $path;
                     continue;
                 }
                 $liveFiles[] = $path;
@@ -106,8 +111,43 @@ final class LogDirectoryGcService
             }
         }
 
+        $handledArchiveKeys = [];
         foreach (array_unique($liveFiles) as $livePath) {
-            $stats['pruned_archives'] += $this->pruneArchivesForLive($livePath, $maxFiles, $historyRetentionDays);
+            $stats['pruned_archives'] += $this->pruneArchivesForLive(
+                $livePath,
+                $maxFiles,
+                $maxSize,
+                $historyRetentionDays,
+            );
+            $dir = \dirname($livePath);
+            $base = (string)(\pathinfo($livePath, \PATHINFO_FILENAME) ?? '');
+            $handledArchiveKeys[$dir . "\0" . $base] = true;
+        }
+
+        if ($datedArchiveFiles !== []) {
+            $orphanGroups = [];
+            foreach ($datedArchiveFiles as $archivePath) {
+                $dir = \dirname($archivePath);
+                $derivedBase = (string)\preg_replace(
+                    '/-\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2}-\d{2})?(?:-\d+)?\.log$/i',
+                    '',
+                    \basename($archivePath),
+                );
+                $key = $dir . "\0" . $derivedBase;
+                if ($derivedBase === '' || isset($handledArchiveKeys[$key])) {
+                    // 有同名基准文件的家族已经由 pruneArchivesForLive 处理，避免重复计数。
+                    continue;
+                }
+                $orphanGroups[$key][] = $archivePath;
+            }
+            foreach ($orphanGroups as $groupFiles) {
+                $stats['pruned_archives'] += $this->pruneArchiveFileList(
+                    $groupFiles,
+                    $maxFiles,
+                    $maxSize,
+                    $historyRetentionDays,
+                );
+            }
         }
 
         if (is_dir($logDir)) {
@@ -231,6 +271,7 @@ final class LogDirectoryGcService
     private function pruneArchivesForLive(
         string $livePath,
         int $maxFiles,
+        int $maxSize,
         int $historyRetentionDays = self::DEFAULT_HISTORY_RETENTION_DAYS
     ): int {
         $dir = dirname($livePath);
@@ -246,6 +287,18 @@ final class LogDirectoryGcService
             $files,
             fn(string $f): bool => $this->isRotatedArchiveName(basename($f))
         ));
+        return $this->pruneArchiveFileList($archives, $maxFiles, $maxSize, $historyRetentionDays);
+    }
+
+    /**
+     * @param list<string> $archives
+     */
+    private function pruneArchiveFileList(
+        array $archives,
+        int $maxFiles,
+        int $maxSize,
+        int $historyRetentionDays
+    ): int {
         if ($archives === []) {
             return 0;
         }

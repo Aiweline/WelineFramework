@@ -306,6 +306,11 @@ class Run implements CommandInterface
 
         # 进程信息管理
         $upgradeIntentSkipNoted = false;
+        // 固定本轮调度 tick 的基准时刻，禁止在循环里对每个任务重新取当前时间判 isDue：
+        // 整点/半点（:00/:30）同时触发大批 */5 任务，父进程逐个 spawn 子进程耗数十秒后，
+        // 若按循环实时时间判 isDue，排在后面的 */30 / 每日定点任务已到 :01/:31 而判为未到期，
+        // 走 else 只更新 pre_run_date 不更新 run_date，被每轮永久静默跳过。
+        $taskRunTickAt = \time();
         /**@var CronTask $taskModel */
         foreach ($tasks as $key => $taskModel) {
                 // 回收上一轮已退出的子进程：父进程运行期间不回收会让 [php] <defunct>
@@ -322,15 +327,15 @@ class Run implements CommandInterface
                 $command_file = BP . 'bin' . DIRECTORY_SEPARATOR . 'w';
                 $task_start_time = (float)$taskModel->getData($taskModel::schema_fields_RUN_TIME);
                 $task_start_time = $task_start_time > 0 ? $task_start_time : microtime(true);
-                $task_run_date = date('Y-m-d H:i:s');
+                $task_run_date = date('Y-m-d H:i:s', $taskRunTickAt);
                 # 上锁
                 $cron = $this->resolveCronExpression((string) $taskModel->getData('cron_time'));
-                # 设置程序预计数据
+                # 设置程序预计数据（统一相对本轮 tick 基准计算，避免 spawn 途中跨分钟导致前后不一致）
                 $taskModel->setData($taskModel::schema_fields_BLOCK_TIME, 0);
                 $taskModel->setData($taskModel::schema_fields_RUNTIME_ERROR, '');
-                $taskModel->setData($taskModel::schema_fields_NEXT_RUN_DATE, $cron->getNextRunDate()->format('Y-m-d H:i:s'));
-                $taskModel->setData($taskModel::schema_fields_MAX_NEXT_RUN_DATE, $cron->getNextRunDate('now', 3)->format('Y-m-d H:i:s'));
-                $taskModel->setData($taskModel::schema_fields_PRE_RUN_DATE, $cron->getPreviousRunDate()->format('Y-m-d H:i:s'));
+                $taskModel->setData($taskModel::schema_fields_NEXT_RUN_DATE, $cron->getNextRunDate($task_run_date)->format('Y-m-d H:i:s'));
+                $taskModel->setData($taskModel::schema_fields_MAX_NEXT_RUN_DATE, $cron->getNextRunDate($task_run_date, 3)->format('Y-m-d H:i:s'));
+                $taskModel->setData($taskModel::schema_fields_PRE_RUN_DATE, $cron->getPreviousRunDate($task_run_date)->format('Y-m-d H:i:s'));
                 # ----------优先使用已记录 PID 检测，避免 Windows 每个任务都全表扫描进程---------------
 
                 $taskFence = $this->taskFence($taskModel);
