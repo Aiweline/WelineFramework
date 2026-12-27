@@ -312,16 +312,13 @@ final class FpcWarmReceiverService
         $this->writeWarmMetadata($packageDir, $manifest);
         $this->resumeWarmPool($websiteCode);
 
-        // push 上线后先收敛线上主题，成功后才清 CDN：顺序反了会让边缘回源拉到引用未就位主题包的页面。
-        $themeCompile = $this->compileThemeBeforeCdnPurge($websiteCode);
-        if (empty($themeCompile['ok'])) {
-            return [
-                'ok' => false,
-                'reason' => 'activate_theme_compile_failed:' . (string)($themeCompile['reason'] ?? 'unknown'),
-                'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
-                'theme_compile' => $themeCompile,
-            ];
-        }
+        // 主题代次已在 stage 导入叶子前对齐；promote 后禁止再编译主题推高 epoch（后台残留
+        // dirty 标记会让刚 promote 的叶子瞬间脱离当前页代/世代桶，FPC 全量 miss 冷渲染）。
+        $themeCompile = [
+            'ok' => true,
+            'reason' => 'aligned_in_stage',
+            'themes' => [],
+        ];
 
         $urls = [];
         foreach ($this->readEntries($packageDir) as $e) {
@@ -397,17 +394,12 @@ final class FpcWarmReceiverService
         $this->resumeWarmPool($websiteCode);
         @\unlink($markerPath);
 
-        // 世代已切换：先把线上主题编译到可用再清 CDN（50/批），否则边缘刷新可能拉到静态包未就位的页。
-        $themeCompile = $this->compileThemeBeforeCdnPurge($websiteCode);
-        if (empty($themeCompile['ok'])) {
-            return [
-                'ok' => false,
-                'reason' => 'activate_theme_compile_failed:' . (string)($themeCompile['reason'] ?? 'unknown'),
-                'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
-                'warmed' => \count($urls),
-                'theme_compile' => $themeCompile,
-            ];
-        }
+        // 同 activate：主题代次已在 stage 对齐并据此烘焙导入，此处禁止再次编译推高 epoch。
+        $themeCompile = [
+            'ok' => true,
+            'reason' => 'aligned_in_stage',
+            'themes' => [],
+        ];
 
         $cdn = $this->purgeCdnForUrls($websiteCode, $urls);
 
