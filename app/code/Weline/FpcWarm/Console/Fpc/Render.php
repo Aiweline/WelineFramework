@@ -53,6 +53,11 @@ final class Render extends CommandAbstract implements CommandInterface
 
             return 2;
         }
+        if (\Weline\Framework\View\Helper\HtmlCacheAdmission::isLocalOrLoopbackHost($host)) {
+            \fwrite(\STDERR, '[fpc:render] --host must be target online domain, refusing local/loopback host: ' . $host . \PHP_EOL);
+
+            return 2;
+        }
 
         // 常驻模式：一次 bootstrap 服务多页（同 WLS worker 生命周期），避免每页冷启动。
         if ($this->flagPresent($args, $data, ['serve'])) {

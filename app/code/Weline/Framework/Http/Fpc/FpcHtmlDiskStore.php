@@ -472,6 +472,18 @@ final class FpcHtmlDiskStore
 
             return false;
         }
+        if ($plainForLocale !== ''
+            && !\Weline\Framework\View\Helper\HtmlCacheAdmission::admitHost($plainForLocale, $fullUri)
+        ) {
+            if (\function_exists('w_log_warning')) {
+                \w_log_warning(
+                    '[FpcHtmlDiskStore] publish refused: canonical host mismatches URL host; '
+                    . 'refusing cross-host html-disk leaf for ' . $fullUri
+                );
+            }
+
+            return false;
+        }
         $dir = \dirname($htmlPath);
         if (!self::ensureDirectory($dir)) {
             return false;

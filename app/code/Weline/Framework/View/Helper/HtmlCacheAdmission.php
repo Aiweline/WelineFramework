@@ -102,6 +102,101 @@ final class HtmlCacheAdmission
      * Path-locale FPC identity must not store/serve a body frozen under another
      * locale (e.g. /en_GB leaf with data-local=zh_Hans_CN). Unprefixed URLs skip.
      */
+    /**
+     * Cross-host FPC isolation gate: never cache or serve a storefront document
+     * whose canonical/base/og:url host belongs to another website (e.g. an internal
+     * loopback host's demo page returned for a public shop domain).
+     */
+    public static function admitHost(string $html, string $fullUri): bool
+    {
+        if ($html === '' || $fullUri === '') {
+            return true;
+        }
+        $expectedHost = (string)(\parse_url($fullUri, \PHP_URL_HOST) ?: '');
+        if ($expectedHost === '') {
+            return true;
+        }
+        $bodyHost = self::extractCanonicalHost($html);
+        if ($bodyHost === '') {
+            return true;
+        }
+
+        return self::hostsEquivalentForFpc($bodyHost, $expectedHost);
+    }
+
+    /** Extract host from <link rel=canonical>, <base href>, or og:url ('' when absent). */
+    public static function extractCanonicalHost(string $html): string
+    {
+        $url = '';
+        if (\preg_match('/<link\b[^>]*\brel\s*=\s*["\']canonical["\'][^>]*>/i', $html, $m) === 1
+            || \preg_match('/<link\b[^>]*\bhref\s*=\s*["\'][^"\']+["\'][^>]*\brel\s*=\s*["\']canonical["\'][^>]*>/i', $html, $m) === 1
+        ) {
+            if (\preg_match('/\bhref\s*=\s*["\']([^"\']+)["\']/i', $m[0], $hm) === 1) {
+                $url = $hm[1];
+            }
+        }
+        if ($url === '' && \preg_match('/<base\b[^>]*\bhref\s*=\s*["\']([^"\']+)["\']/i', $html, $m) === 1) {
+            $url = $m[1];
+        }
+        if ($url === '' && \preg_match('/<meta\b[^>]*\bproperty\s*=\s*["\']og:url["\'][^>]*>/i', $html, $m) === 1
+            && \preg_match('/\bcontent\s*=\s*["\']([^"\']+)["\']/i', $m[0], $cm) === 1
+        ) {
+            $url = $cm[1];
+        }
+        if ($url === '') {
+            return '';
+        }
+        try {
+            $host = (string)(\parse_url($url, \PHP_URL_HOST) ?: '');
+        } catch (\Throwable) {
+            return '';
+        }
+
+        return \strtolower(\rtrim($host, '.'));
+    }
+
+    /** True for localhost, *.localhost, *.weline.localhost and loopback IP literals. */
+    public static function isLocalOrLoopbackHost(string $host): bool
+    {
+        $host = \strtolower(\trim($host));
+        if ($host !== '' && $host[0] === '[') {
+            $end = \strpos($host, ']');
+            if ($end !== false) {
+                $host = \substr($host, 1, $end - 1);
+            }
+        } else {
+            $colon = \strrpos($host, ':');
+            if ($colon !== false && \substr_count($host, ':') === 1) {
+                $host = \substr($host, 0, $colon);
+            }
+        }
+        $host = \rtrim($host, '.');
+        if ($host === 'localhost' || \str_ends_with($host, '.localhost') || \str_ends_with($host, '.weline.localhost')) {
+            return true;
+        }
+        if ($host === '::1' || $host === '0:0:0:0:0:0:0:1') {
+            return true;
+        }
+        if (\filter_var($host, \FILTER_VALIDATE_IP, \FILTER_FLAG_IPV4) !== false) {
+            return \str_starts_with($host, '127.');
+        }
+
+        return false;
+    }
+
+    private static function hostsEquivalentForFpc(string $a, string $b): bool
+    {
+        $norm = static function (string $h): string {
+            $h = \strtolower(\rtrim(\trim($h), '.'));
+            if (\str_starts_with($h, 'www.')) {
+                $h = \substr($h, 4);
+            }
+            return $h;
+        };
+
+        return $norm($a) !== '' && $norm($a) === $norm($b);
+    }
+
     public static function admitPathLocale(string $html, string $fullUriOrPath): bool
     {
         if ($html === '') {

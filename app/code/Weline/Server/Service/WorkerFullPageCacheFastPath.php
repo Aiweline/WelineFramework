@@ -16,6 +16,7 @@ use Weline\Framework\Http\Fpc\FpcBypassFactsBuilder;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\RequestContext;
 use Weline\Framework\Runtime\ScopeIdentity;
+use Weline\Framework\View\Helper\HtmlCacheAdmission;
 use Weline\Framework\Router\FullPageCacheCoordinator;
 use Weline\Server\Runtime\WlsRuntime;
 use Weline\Server\Security\WorkerPolicyDecision;
@@ -62,6 +63,16 @@ final class WorkerFullPageCacheFastPath
         $headers = $decision->headers;
         $host = \trim((string)($headers['host'] ?? ''));
         if ($host === '' || $this->isProtocolUpgrade($headers)) {
+            return null;
+        }
+        // Never serve or prime FPC fastpath cache for internal/loopback hostnames or
+        // internal health probes: those requests belong to non-public scopes and
+        // must not interact with guest storefront FPC state in a persistent worker.
+        if (HtmlCacheAdmission::isLocalOrLoopbackHost($host)
+            || \str_contains(\strtolower((string)($headers['cache-control'] ?? '')), 'no-cache')
+            || \strtolower((string)($headers['x-weline-internal-health'] ?? '')) === '1'
+            || \stripos((string)($headers['user-agent'] ?? ''), 'weline-wls-health') !== false
+        ) {
             return null;
         }
 
@@ -281,7 +292,14 @@ final class WorkerFullPageCacheFastPath
             return null;
         }
 
+        // Final defense against cross-host contamination (including formatted L1
+        // wire strings which bypass Coordinator's per-body admission): a cached
+        // document baked for another domain may never be served for $host.
+        if (!$this->cachedWireResponseMatchesHost($cached['response'], $fullUri)) {
+            return null;
+        }
         if (RouteHintService::isEnabled()) {
+            $cached['response'] = $this->stripCachedRouteHint($cached['response']);
             $cached['response'] = RouteHintService::addHintToResponse(
                 $cached['response'],
                 RouteHintService::extractSniFromHeaders($headers),
@@ -323,6 +341,54 @@ final class WorkerFullPageCacheFastPath
         ]);
         $context->set('route.is_static', false);
         $context->set('route.is_media', false);
+    }
+
+    /** Strip baked X-Weline-Route-Hint header so hint reflects current request. */
+    private function stripCachedRouteHint(string $http): string
+    {
+        $end = \strpos($http, "\r\n\r\n");
+        if ($end === false) {
+            return $http;
+        }
+        $head = (string)\preg_replace('/^X-Weline-Route-Hint:[^\r\n]*\r\n/mi', '', \substr($http, 0, $end + 2));
+
+        return $head . \substr($http, $end + 2);
+    }
+
+    /** Verify (decoded when needed) cached HTML canonical host matches request host. */
+    private function cachedWireResponseMatchesHost(string $http, string $fullUri): bool
+    {
+        $end = \strpos($http, "\r\n\r\n");
+        if ($end === false) {
+            return true;
+        }
+        $head = \strtolower(\substr($http, 0, $end));
+        $body = \substr($http, $end + 4);
+        if ($body === '' || \str_starts_with($http, 'HTTP/1.1 204') || \str_starts_with($http, 'HTTP/1.1 304')) {
+            return true;
+        }
+        $plain = '';
+        try {
+            if (\str_contains($head, 'content-encoding: br') || \str_contains($head, 'content-encoding:br')) {
+                if (!\function_exists('brotli_uncompress')) {
+                    return true;
+                }
+                $decoded = @\brotli_uncompress($body);
+                $plain = \is_string($decoded) ? $decoded : '';
+            } elseif (\str_contains($head, 'content-encoding: gzip') || \str_contains($head, 'content-encoding:gzip')) {
+                $decoded = @\gzdecode($body);
+                $plain = \is_string($decoded) ? $decoded : '';
+            } else {
+                $plain = $body;
+            }
+        } catch (\Throwable) {
+            return true;
+        }
+        if ($plain === '' || \stripos($plain, '<html') === false) {
+            return true;
+        }
+
+        return HtmlCacheAdmission::admitHost($plain, $fullUri);
     }
 
     /** @param array<string, string> $headers */
