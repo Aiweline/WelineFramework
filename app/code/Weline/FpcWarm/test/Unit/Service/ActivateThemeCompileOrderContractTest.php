@@ -27,35 +27,34 @@ final class ActivateThemeCompileOrderContractTest extends TestCase
         self::assertLessThan($render, $compile, '本地 warm 必须先编译本机主题再渲染');
     }
 
-    public function testActivateCompilesThemeAfterPromoteBeforeCdnPurge(): void
+    public function testActivateNeverRecompilesThemeEpochAfterPromote(): void
     {
-        $method = $this->methodSource(FpcWarmReceiverService::class, 'activate');
-        $promote = \strpos($method, 'FpcHtmlDiskStore::promoteStagingGeneration()');
-        $compile = \strpos($method, '$this->compileThemeBeforeCdnPurge(');
-        $purge = \strpos($method, '$this->purgeCdnForUrls(');
-        self::assertNotFalse($promote);
-        self::assertNotFalse($compile);
-        self::assertNotFalse($purge);
-        self::assertLessThan($compile, $promote, '必须先 promote 再编译线上主题');
-        self::assertLessThan($purge, $compile, '必须先编译线上主题再清 CDN');
-        self::assertStringContainsString('activate_theme_compile_failed:', $method, '主题编译失败必须失败关闭（返回 ok=false）');
-        self::assertStringContainsString("'theme_compile' => \$themeCompile", $method);
-        self::assertStringContainsString("'cdn_purge' => \$cdn", $method);
+        foreach (['activate', 'activateDeploy'] as $methodName) {
+            $method = $this->methodSource(FpcWarmReceiverService::class, $methodName);
+            $promote = \strpos($method, 'FpcHtmlDiskStore::promoteStagingGeneration()');
+            $purge = \strpos($method, '$this->purgeCdnForUrls(');
+            self::assertNotFalse($promote, $methodName . ' 必须 promote');
+            self::assertNotFalse($purge, $methodName . ' 必须清 CDN');
+            self::assertLessThan($purge, $promote, $methodName . ' 必须先 promote 再清 CDN');
+            self::assertStringNotContainsString('compileThemeBeforeCdnPurge(', $method, $methodName . ' promote 后不得重新编译主题推高 epoch');
+            self::assertStringNotContainsString('activate_theme_compile_failed:', $method);
+        }
     }
 
-    public function testActivateDeployCompilesThemeAfterPromoteBeforeCdnPurge(): void
+    public function testStageAlignsThemeBeforeImportAndDeployKeepsAssertions(): void
     {
+        $stage = $this->methodSource(FpcWarmReceiverService::class, 'stage');
+        $adopt = \strpos($stage, '$this->adoptThemeBatches(');
+        $import = \strpos($stage, '->import($packageDir');
+        self::assertNotFalse($adopt);
+        self::assertNotFalse($import);
+        self::assertLessThan($import, $adopt, '代次对齐必须先于叶子导入');
+
         $method = $this->methodSource(FpcWarmReceiverService::class, 'activateDeploy');
-        $promote = \strpos($method, 'FpcHtmlDiskStore::promoteStagingGeneration()');
-        $compile = \strpos($method, '$this->compileThemeBeforeCdnPurge(');
-        $purge = \strpos($method, '$this->purgeCdnForUrls(');
-        self::assertNotFalse($promote);
-        self::assertNotFalse($compile);
-        self::assertNotFalse($purge);
-        self::assertLessThan($compile, $promote, 'activateDeploy 必须先 promote 再编译线上主题');
-        self::assertLessThan($purge, $compile, 'activateDeploy 必须先编译线上主题再清 CDN');
-        self::assertStringContainsString('activate_theme_compile_failed:', $method);
-        self::assertStringContainsString("'theme_compile' => \$themeCompile", $method);
+        self::assertStringContainsString("'version_mismatch:code_commit'", $method);
+        self::assertStringContainsString("'version_mismatch:theme_build_id'", $method);
+        self::assertStringContainsString("'incomplete:'", $method);
+        self::assertStringContainsString("'cdn_purge' => \$cdn", $method);
     }
 
     private function methodSource(string $class, string $method): string

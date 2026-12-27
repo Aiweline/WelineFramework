@@ -709,6 +709,8 @@ class ServiceOrchestrator
      * its replacement generation.
      */
     private bool $workerEmergencyRestartInProgress = false;
+    private float $lastEmergencyFullRestartAt = 0.0;
+    private const EMERGENCY_FULL_RESTART_COOLDOWN_SEC = 120.0;
     private float $lastWorkerSlotReconcileAt = 0.0;
 
     /** Master 自检间隔（秒），0=关闭 */
@@ -20136,6 +20138,31 @@ class ServiceOrchestrator
             return;
         }
 
+        // 防误杀扩容踩踏：registry 里 state 未达 READY（如 READY ack 丢失停在 registered、
+        // 或 IPC 瞬断）但 OS 进程仍活着的 Worker 绝不能按「全部失联」一锅端杀掉。
+        // 真全灭（OS 层已无存活 Worker 进程）才走紧急拉起，并加 120s 冷却防抖。
+        $nowMono = self::monotonicSeconds();
+        if ($this->lastEmergencyFullRestartAt > 0.0
+            && ($nowMono - $this->lastEmergencyFullRestartAt) < self::EMERGENCY_FULL_RESTART_COOLDOWN_SEC
+        ) {
+            return;
+        }
+        $liveOsWorkerPids = [];
+        foreach ($this->registry->getInstancesByRole('worker') as $worker) {
+            $pid = $this->getInstanceTrackingPid($worker);
+            if ($pid > 0 && (!\function_exists('posix_kill') || @\posix_kill($pid, 0) !== false)) {
+                $liveOsWorkerPids[$pid] = true;
+            }
+        }
+        if ($liveOsWorkerPids !== []) {
+            WlsLogger::warning_(
+                '[Orchestrator] emergency full worker restart SKIPPED: '
+                . \count($liveOsWorkerPids)
+                . ' worker OS processes still alive (registry state/IPC lag, refusing mass-kill)'
+            );
+            return;
+        }
+        $this->lastEmergencyFullRestartAt = $nowMono;
         $this->workerEmergencyRestartInProgress = true;
         try {
             $releasedWorkers = $this->killKnownWorkerProcessesForEmergencyRestart();
@@ -21436,6 +21463,30 @@ class ServiceOrchestrator
         return $allGone;
     }
 
+    /**
+     * drain_first 先杀后启安全闸：至少保留 2 个（desired<2 时保留 desired 个）
+     * READY 且 IPC 正常的 Worker 承接流量，且其它 canonical Worker 不得处于
+     * draining/stopping 或非 READY 启动过渡态——杜绝双槽 1 秒内先后排空造成 0 就绪窗口。
+     */
+    private function canGrantDrainFirstRecycleSafely(int $excludeWorkerId): bool
+    {
+        $desired = (int)($this->desiredState[ControlMessage::ROLE_WORKER] ?? 0);
+        $minReady = $desired >= 2 ? 2 : \max(1, $desired);
+        if ($this->countLiveAcceptingWorkers() < $minReady) {
+            return false;
+        }
+        foreach ($this->registry->getInstancesByRole(ControlMessage::ROLE_WORKER) as $w) {
+            if ((int)$w->instanceId === $excludeWorkerId || $this->isDirectReloadSurgeWorker($w)) {
+                continue;
+            }
+            if ($w->state !== ServiceInstance::STATE_READY) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function grantNextPlannedWorkerRecycle(): void
     {
         if ($this->activePlannedWorkerRecycle !== null
@@ -21494,6 +21545,26 @@ class ServiceOrchestrator
                 );
             }
 
+            // 防双槽同时 drain_first 空洞：仅当剩余 READY 可接流 Worker 充足、
+            // 且其它 canonical Worker 不在启动/排水中才允许先杀后启；否则重新入队稍后重试。
+            if (!$this->canGrantDrainFirstRecycleSafely($workerId)) {
+                $this->pendingPlannedWorkerRecycles[$workerId] = $row;
+                WlsLogger::warning_(
+                    '[Orchestrator][PlannedRecycle] phase=drain_first_deferred worker#'
+                    . $workerId . ' reason=other_workers_not_steady_ready'
+                );
+                if (!$this->hasMainLoopTask('planned_recycle_drain_defer_retry')) {
+                    $this->scheduleMainLoopTask(
+                        'planned_recycle_drain_defer_retry',
+                        'planned_recycle_drain_defer_retry',
+                        function (): void {
+                            SchedulerSystem::yieldDelay(8000);
+                            $this->grantNextPlannedWorkerRecycle();
+                        }
+                    );
+                }
+                return;
+            }
             $this->activePlannedWorkerRecycle = [
                 'instance_id' => $workerId,
                 'pid' => $pid,

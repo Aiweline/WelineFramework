@@ -182,11 +182,15 @@ private function assert_InquirySubmissionCaptchaGuard_testRendererInjectsLazyCap
 
 private function assert_InquirySubmissionCaptchaGuard_testCaptchaModuleRegistersLazyRuntime(): void
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline' . '/Captcha/view/statics/frontend/weline.modules.js';
+    $captchaRoot = \dirname(__DIR__, 4) . '/Captcha';
+    $path = $captchaRoot . '/view/statics/frontend/weline.modules.js';
     $src = (string) file_get_contents($path);
     self::assertStringContainsString('captchaLazy', $src);
     self::assertStringContainsString('captcha-lazy.js', $src);
-    self::assertStringContainsString('globalVar: null', $src);
+    self::assertStringContainsString("globalVar: 'Weline.Captcha'", $src);
+    self::assertStringNotContainsString('globalVar: null', $src);
+    $lazyJs = (string) file_get_contents($captchaRoot . '/view/statics/js/captcha-lazy.js');
+    self::assertStringContainsString('w.WelineCaptchaLazyModule = api;', $lazyJs);
 }
 
 private function assert_InquirySubmissionCaptchaGuard_testQueryProviderAcceptsCaptchaFieldsOnSubmit(): void

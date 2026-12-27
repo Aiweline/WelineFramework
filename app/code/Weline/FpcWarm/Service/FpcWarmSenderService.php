@@ -1645,6 +1645,9 @@ final class FpcWarmSenderService
         if (!\Weline\Framework\View\Helper\HtmlCacheAdmission::admitPathLocale($html, $fullUri)) {
             return 'path_locale_mismatch';
         }
+        if (!\Weline\Framework\View\Helper\HtmlCacheAdmission::admitHost($html, $fullUri)) {
+            return 'host_mismatch';
+        }
 
         return '';
     }

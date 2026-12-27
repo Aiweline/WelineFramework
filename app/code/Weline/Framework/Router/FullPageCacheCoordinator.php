@@ -1917,6 +1917,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             if ($body !== ''
                 && \Weline\Framework\View\Helper\HtmlCacheAdmission::admit($body)
                 && \Weline\Framework\View\Helper\HtmlCacheAdmission::admitPathLocale($body, $fullUri)
+                && \Weline\Framework\View\Helper\HtmlCacheAdmission::admitHost($body, $fullUri)
             ) {
                 [$responseBody, $hitEncoding] = $this->resolveEncodedHitBody(
                     $payload,
@@ -1997,6 +1998,9 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                 continue;
             }
             if (!\Weline\Framework\View\Helper\HtmlCacheAdmission::admitPathLocale($body, $fullUri)) {
+                continue;
+            }
+            if (!\Weline\Framework\View\Helper\HtmlCacheAdmission::admitHost($body, $fullUri)) {
                 continue;
             }
 
@@ -2335,6 +2339,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if ($body === ''
             || !\Weline\Framework\View\Helper\HtmlCacheAdmission::admit($body)
             || !\Weline\Framework\View\Helper\HtmlCacheAdmission::admitPathLocale($body, $fullUri)
+            || !\Weline\Framework\View\Helper\HtmlCacheAdmission::admitHost($body, $fullUri)
         ) {
             return null;
         }

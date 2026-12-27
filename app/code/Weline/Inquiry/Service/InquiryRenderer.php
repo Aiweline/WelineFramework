@@ -106,7 +106,8 @@ final class InquiryRenderer implements InquiryRendererInterface
             'website_id' => $this->websiteId(),
             'mode' => $mode,
             'skin' => $skin,
-            'selector' => preg_match('/^[#.][A-Za-z][A-Za-z0-9_:-]{0,127}$/', $selector) ? $selector : '',
+            'selector' => $this->normalizeTriggerSelector($selector),
+            'triggerLabel' => (string)__('获取报价'),
             'allowJs' => $this->trustedJsAllowed(),
             'customJs' => $customJs,
             'addressLoader' => $this->addressAssetUrl(self::ADDRESS_LOADER_SOURCE),
@@ -270,6 +271,11 @@ function addCaptchaHost(form){
   return host;
 }
 var captchaModulePromise=null;
+function resolveCaptchaRuntime(loaded){
+  var m=(window.Weline&&window.Weline.Captcha&&window.Weline.Captcha.__runtime==="captcha-lazy")?window.Weline.Captcha:((loaded&&loaded.__runtime==="captcha-lazy")?loaded:window.Weline.Captcha);
+  if(m&&typeof m.boot==="function"){try{m.boot(root);}catch(e){}}
+  return m||null;
+}
 function ensureCaptchaModule(){
   if(!c.captchaEnabled)return Promise.resolve(null);
   if(window.Weline&&window.Weline.Captcha&&window.Weline.Captcha.__runtime==="captcha-lazy"){
@@ -281,9 +287,9 @@ function ensureCaptchaModule(){
       if(!window.Weline||typeof window.Weline.load!=="function"){throw new Error("captcha_module");}
       var modulePath=text(c.captchaModulePath||"");
       return window.Weline.load(moduleName,modulePath||null);
-    }).then(function(){
-      if(window.Weline&&window.Weline.Captcha&&typeof window.Weline.Captcha.boot==="function"){window.Weline.Captcha.boot(root);}
-      return window.Weline&&window.Weline.Captcha;
+    }).then(resolveCaptchaRuntime,function(err){
+      captchaModulePromise=null;
+      throw err;
     });
   }
   return captchaModulePromise;
@@ -325,8 +331,10 @@ function render(data){
   mountInquiryForm(form);
   if(c.captchaEnabled){ensureInquiryCaptcha(form).catch(function(){});}
   form.addEventListener("weline:form:verification-error",function(){message.textContent=c.captchaLoadFailed||c.submitFailed;});
+  var submitKey="",submitting=false;
   form.addEventListener("submit",function(e){
     e.preventDefault();
+    if(submitting||form.dataset.inquirySubmitting==="1")return;
     if(c.captchaEnabled&&form.dataset.welineCaptchaPending==="1")return;
     // 2026-12-13 D9 fix: XHR submissions never pass through Weline.Form's native-submit
     // pipeline, so nothing dispatched weline:form:prepare-submit and remote captcha
@@ -353,20 +361,27 @@ function render(data){
       if(!hidden||!String(hidden.value||"").trim()){message.textContent=c.countryRequired||"Please select country / region";return;}
     }
     submit.disabled=true;
+    submitting=true;
+    form.dataset.inquirySubmitting="1";
     Promise.resolve().then(function(){return ensureInquiryCaptcha(form);}).then(function(){
       var values={},dataForm=new FormData(form);
-      dataForm.forEach(function(v,k){var m=/^values\[([^\]]+)\](\[\])?$/.exec(k);if(!m)return;if(m[2]){(values[m[1]]||(values[m[1]]=[])).push(v)}else{values[m[1]]=v}});
-      return Promise.resolve().then(function(){return Weline.load("api")}).then(function(api){
-        var key=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().replace(/-/g,""):String(Date.now())+Math.random().toString(16).slice(2);
-        var payload={code:c.code,values:values,idempotency_key:key,website_id:Number(c.website_id||0)||0};
-        if(c.captchaEnabled){Object.assign(payload,captchaPayload(dataForm));}
-        return api.resource("inquiry").submit(payload);
-      }).then(function(result){message.textContent=result.message||copy.success_message||c.submitted;form.reset();if(window.WelineThemeAddress&&typeof window.WelineThemeAddress.boot==="function"){window.WelineThemeAddress.boot();}mountInquiryForm(form);if(c.captchaEnabled){ensureInquiryCaptcha(form).catch(function(){});}});
+      dataForm.forEach(function(v,k){if(typeof File!=="undefined"&&v instanceof File){return;}var m=/^values\[([^\]]+)\](\[\])?$/.exec(k);if(!m)return;if(m[2]){(values[m[1]]||(values[m[1]]=[])).push(v)}else{values[m[1]]=v}});
+      if(!submitKey){submitKey=(window.crypto&&crypto.randomUUID)?crypto.randomUUID().replace(/-/g,""):String(Date.now())+Math.random().toString(16).slice(2);}
+      var payload={code:c.code,values:values,idempotency_key:submitKey,website_id:Number(c.website_id||0)||0};
+      if(c.captchaEnabled){Object.assign(payload,captchaPayload(dataForm));}
+      return Promise.resolve().then(function(){return Weline.load("api")}).then(function(api){return api.resource("inquiry").submit(payload)});
+    }).then(function(result){
+      submitKey="";
+      message.textContent=(result&&result.message)||copy.success_message||c.submitted;
+      try{form.reset();if(window.WelineThemeAddress&&typeof window.WelineThemeAddress.boot==="function"){window.WelineThemeAddress.boot();}mountInquiryForm(form);}catch(ignore){}
+      if(c.captchaEnabled){ensureInquiryCaptcha(form).catch(function(){});}
     }).catch(function(err){
       delete form.dataset.welineCaptchaVerified;
-      message.textContent=(err&&err.message==="captcha_load")||(err&&err.message==="captcha_module")?(c.captchaLoadFailed||c.submitFailed):(c.captchaFailed||c.submitFailed);
+      var rawMsg=(err&&typeof err.message==="string")?err.message.trim():"";
+      var msg=(rawMsg==="captcha_load"||rawMsg==="captcha_module")?(c.captchaLoadFailed||c.submitFailed):(rawMsg!==""&&rawMsg.length<200?rawMsg:(c.submitFailed||c.captchaFailed));
+      message.textContent=msg;
       if(c.captchaEnabled){form.dispatchEvent(new CustomEvent("weline:captcha:refresh-requested",{bubbles:true,detail:{form:form}}));}
-    }).finally(function(){submit.disabled=false;});
+    }).finally(function(){submitting=false;submit.disabled=false;delete form.dataset.inquirySubmitting;});
   });
   if(c.allowJs&&c.customJs&&!customRan){var script=document.createElement("script");script.text=c.customJs;root.appendChild(script);customRan=true}
 }
@@ -379,14 +394,47 @@ function ensure(){
 }
 function open(){if(modal)modal.hidden=false;ensure().catch(function(){})}
 function close(){if(modal&&c.mode!=="inline")modal.hidden=true}
-root.querySelectorAll("[data-inquiry-open]").forEach(function(button){button.addEventListener("click",open)});
 root.querySelectorAll("[data-inquiry-close]").forEach(function(button){button.addEventListener("click",close)});
-if(c.selector){document.querySelectorAll(c.selector).forEach(function(button){button.addEventListener("click",function(e){e.preventDefault();open()})})}
+if(root.__inquiryDelegatedBound!==true){
+  root.__inquiryDelegatedBound=true;
+  document.addEventListener("click",function(e){
+    if(e.defaultPrevented||!e.target)return;
+    var openBtn=e.target.closest?e.target.closest("[data-inquiry-open]"):null;
+    if(openBtn&&openBtn.getAttribute("data-inquiry-open")===c.id){e.preventDefault();open();return}
+    if(c.selector&&e.target.closest){var hit=null;try{hit=e.target.closest(c.selector)}catch(ignore){}if(hit){e.preventDefault();open()}}
+  });
+}
+if(c.mode!=="inline"&&c.selector){
+  var selectorSeen=false;
+  try{selectorSeen=!!document.querySelector(c.selector)}catch(ignore){}
+  if(!selectorSeen){
+    var ensureFallbackTrigger=function(){
+      if(!root||root.querySelector(".weline-inquiry__trigger"))return;
+      var found=false;try{found=!!document.querySelector(c.selector)}catch(ignore){}
+      if(found)return;
+      var btn=el("button",{type:"button",class:"weline-inquiry__trigger","data-inquiry-open":c.id},text(c.triggerLabel||"Contact us"));
+      var modalNode=root.querySelector("[data-inquiry-modal]");
+      root.insertBefore(btn,modalNode||null);
+    };
+    setTimeout(ensureFallbackTrigger,300);
+    setTimeout(ensureFallbackTrigger,1500);
+  }
+}
 if(c.mode==="inline")ensure().catch(function(){})
 })
 JS;
 
         return '<script>' . $js . '(' . $config . ');</script>';
+    }
+
+    private function normalizeTriggerSelector(string $selector): string
+    {
+        $selector = trim($selector);
+        if ($selector === '' || mb_strlen($selector) > 200 || preg_match('/[<>{}\x00-\x1f]/', $selector) === 1) {
+            return '';
+        }
+
+        return $selector;
     }
 
     private function trustedJsAllowed(): bool
