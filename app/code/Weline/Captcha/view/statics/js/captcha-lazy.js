@@ -18,6 +18,7 @@
     'use strict';
     w.Weline = w.Weline || {};
     if (w.Weline.Captcha && w.Weline.Captcha.__runtime === 'captcha-lazy') {
+        w.WelineCaptchaLazyModule = w.Weline.Captcha;
         return;
     }
 
@@ -583,6 +584,8 @@
         boot: boot,
     };
     w.Weline.Captcha = api;
+    // Default Weline.load('captchaLazy') convention fallback when module config is absent.
+    w.WelineCaptchaLazyModule = api;
 
     if (d.readyState === 'loading') {
         d.addEventListener('DOMContentLoaded', function () { boot(d); });

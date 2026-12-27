@@ -8,9 +8,9 @@ window.WelineModulesConfig.moduleAliases = window.WelineModulesConfig.moduleAlia
 Object.assign(window.WelineModulesConfig.modules, {
     captchaLazy: {
         paths: [
-            'Weline_Captcha::js/captcha-lazy.js?v=20260909-mo-guard1',
+            'Weline_Captcha::js/captcha-lazy.js?v=20261227-captcha-global1',
         ],
-        globalVar: null,
+        globalVar: 'Weline.Captcha',
         description: 'FPC-safe lazy captcha client runtime (Weline.Captcha)',
     },
 });

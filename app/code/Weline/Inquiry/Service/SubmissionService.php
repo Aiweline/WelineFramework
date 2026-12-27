@@ -50,9 +50,23 @@ final class SubmissionService
         $result = [];
         foreach ((array)($schema['fields'] ?? []) as $field) {
             if (!is_array($field)) { continue; }
-            $key = (string)$field['key']; $type = (string)$field['type']; $value = $values[$key] ?? ($type === 'checkbox' ? [] : '');
-            if ($type === 'checkbox') { $value = is_array($value) ? array_values(array_map('strval', $value)) : [(string)$value]; }
-            else { $value = trim((string)$value); }
+            $key = (string)$field['key']; $type = (string)$field['type'];
+            $raw = $values[$key] ?? ($type === 'checkbox' ? [] : '');
+            $isNonEmptyScalar = static fn(mixed $v): bool => is_scalar($v) && (string)$v !== '';
+            if ($type === 'checkbox') {
+                $items = is_array($raw) ? $raw : [$raw];
+                $value = array_values(array_map('strval', array_filter($items, $isNonEmptyScalar)));
+            } elseif ($type === 'file') {
+                // Attachments are stored via upload tickets (_attachments); never cast arrays to "Array".
+                if (is_array($raw)) {
+                    $value = array_values(array_map('strval', array_filter($raw, $isNonEmptyScalar)));
+                } else {
+                    $value = is_scalar($raw) ? trim((string)$raw) : '';
+                }
+            } else {
+                // Malformed array/object payloads for scalar fields must not emit "Array" warnings.
+                $value = is_scalar($raw) ? trim((string)$raw) : '';
+            }
             if (($field['required'] ?? false) && ($value === '' || $value === [])) { throw new \InvalidArgumentException((string)__('请填写：%{1}', $key)); }
             if ($value !== '' && $type === 'email' && filter_var($value, FILTER_VALIDATE_EMAIL) === false) { throw new \InvalidArgumentException((string)__('邮箱格式不正确')); }
             if ($value !== '' && in_array($type, ['select', 'radio'], true)) { $allowed = array_column((array)$field['options'], 'value'); if (!in_array($value, $allowed, true)) { throw new \InvalidArgumentException((string)__('选择项无效')); } }
