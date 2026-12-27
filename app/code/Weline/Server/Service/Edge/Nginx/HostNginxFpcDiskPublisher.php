@@ -280,6 +280,7 @@ NGINX;
             . "}\n"
             . "location @wls_html_origin {\n"
             . "    proxy_pass http://{$upstreamHost}:{$upstreamPort};\n"
+            . "    proxy_cache off;\n"
             . "    proxy_http_version 1.1;\n"
             . "    proxy_set_header Connection \"\";\n"
             . "    proxy_set_header Host \$host;\n"

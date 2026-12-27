@@ -59,6 +59,11 @@ final class FpcWarmReceiverService
             }
         }
 
+        $packageCheck = $this->validatePackageForOnlineTarget($packageDir, $origin);
+        if ($packageCheck !== null) {
+            return ['ok' => false, 'reason' => $packageCheck];
+        }
+
         $deps = new FpcWarmStaticDependencies();
         $staticRoot = \Weline\Framework\Deploy\DeployStagingSession::staticRoot();
         $installed = $deps->install($packageDir, $staticRoot);
@@ -136,6 +141,86 @@ final class FpcWarmReceiverService
      * @param array<mixed> $expected theme_id => {batch_id, epoch, source_digest}
      * @return array{ok:bool,reason:string}
      */
+    /**
+     * 推送落盘前硬性核验（防本地域名/串站页/epoch 不一致页污染线上 FPC）：
+     * 1) origin 与叶子 canonical host 必须是在线域名且互相匹配（绝不允许本地/内部域名）；
+     * 2) 叶子烘焙的世代编码 `.e{epoch}` 必须等于主题代次对齐后线上真实生效的 epoch。
+     * 在开启 staging 世代与导入之前拒绝，失败包绝不进入 promote 流程。
+     */
+    private function validatePackageForOnlineTarget(string $packageDir, string $origin): ?string
+    {
+        $originHost = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
+        if ($originHost === '' || \Weline\Framework\View\Helper\HtmlCacheAdmission::isLocalOrLoopbackHost($originHost)) {
+            return 'origin_host_not_online_domain';
+        }
+        $entries = $this->readEntries($packageDir);
+        if ($entries === []) {
+            return null;
+        }
+        $total = \count($entries);
+        $sampleCount = \min($total, 120);
+        $step = $total / $sampleCount;
+        $epochsByTheme = [];
+        $checked = 0;
+        for ($i = 0; $i < $sampleCount; $i++) {
+            $entry = $entries[(int)\floor($i * $step)];
+            if (!\is_array($entry)) {
+                continue;
+            }
+            $rel = (string)($entry['body_relpath'] ?? '');
+            if ($rel === '' || \str_contains($rel, '..')) {
+                continue;
+            }
+            $file = \rtrim($packageDir, '/\\') . \DIRECTORY_SEPARATOR . $rel;
+            if (!\is_file($file)) {
+                continue;
+            }
+            $raw = (string)@\file_get_contents($file);
+            if ($raw === '') {
+                continue;
+            }
+            if (($entry['encoding'] ?? '') === 'br' && \function_exists('brotli_uncompress')) {
+                $decoded = @\brotli_uncompress($raw);
+                $html = \is_string($decoded) ? $decoded : '';
+            } else {
+                $html = $raw;
+            }
+            if ($html === '') {
+                continue;
+            }
+            $checked++;
+            if (!\Weline\Framework\View\Helper\HtmlCacheAdmission::admitHost($html, (string)($entry['full_uri'] ?? $origin))) {
+                return 'package_leaf_host_mismatch';
+            }
+            if (\preg_match('/\bt(\d+)\.frontend\.[A-Za-z0-9._:+-]+\.[a-f0-9]{12}\.v(\d+)\.e(\d+)\b/', $html, $m) === 1) {
+                $tid = (int)$m[1];
+                $ep = (int)$m[3];
+                if (isset($epochsByTheme[$tid]) && $epochsByTheme[$tid] !== $ep) {
+                    return 'package_mixed_theme_epochs';
+                }
+                $epochsByTheme[$tid] = $ep;
+            }
+        }
+        if ($checked === 0) {
+            return null;
+        }
+        foreach ($epochsByTheme as $themeId => $bakedEpoch) {
+            if ($bakedEpoch <= 0) {
+                continue;
+            }
+            try {
+                $onlineEpoch = \Weline\Theme\Service\ThemeUpdate\ThemeUpdateRuntime::epochForTheme((int)$themeId);
+            } catch (\Throwable) {
+                $onlineEpoch = 0;
+            }
+            if ($onlineEpoch > 0 && $onlineEpoch !== $bakedEpoch) {
+                return 'theme_epoch_mismatch:baked_e' . $bakedEpoch . '_online_e' . $onlineEpoch;
+            }
+        }
+
+        return null;
+    }
+
     private function adoptThemeBatches(string $websiteCode, array $expected): array
     {
         /** @var \Weline\Theme\Service\ThemeUpdate\ThemeSiteCompileService $compiler */
@@ -227,16 +312,13 @@ final class FpcWarmReceiverService
         $this->writeWarmMetadata($packageDir, $manifest);
         $this->resumeWarmPool($websiteCode);
 
-        // push 上线后先收敛线上主题，成功后才清 CDN：顺序反了会让边缘回源拉到引用未就位主题包的页面。
-        $themeCompile = $this->compileThemeBeforeCdnPurge($websiteCode);
-        if (empty($themeCompile['ok'])) {
-            return [
-                'ok' => false,
-                'reason' => 'activate_theme_compile_failed:' . (string)($themeCompile['reason'] ?? 'unknown'),
-                'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
-                'theme_compile' => $themeCompile,
-            ];
-        }
+        // 主题代次已在 stage 导入叶子前对齐；promote 后禁止再编译主题推高 epoch（后台残留
+        // dirty 标记会让刚 promote 的叶子瞬间脱离当前页代/世代桶，FPC 全量 miss 冷渲染）。
+        $themeCompile = [
+            'ok' => true,
+            'reason' => 'aligned_in_stage',
+            'themes' => [],
+        ];
 
         $urls = [];
         foreach ($this->readEntries($packageDir) as $e) {
@@ -312,17 +394,12 @@ final class FpcWarmReceiverService
         $this->resumeWarmPool($websiteCode);
         @\unlink($markerPath);
 
-        // 世代已切换：先把线上主题编译到可用再清 CDN（50/批），否则边缘刷新可能拉到静态包未就位的页。
-        $themeCompile = $this->compileThemeBeforeCdnPurge($websiteCode);
-        if (empty($themeCompile['ok'])) {
-            return [
-                'ok' => false,
-                'reason' => 'activate_theme_compile_failed:' . (string)($themeCompile['reason'] ?? 'unknown'),
-                'generation' => (string)FpcHtmlDiskStore::currentGenerationId(),
-                'warmed' => \count($urls),
-                'theme_compile' => $themeCompile,
-            ];
-        }
+        // 同 activate：主题代次已在 stage 对齐并据此烘焙导入，此处禁止再次编译推高 epoch。
+        $themeCompile = [
+            'ok' => true,
+            'reason' => 'aligned_in_stage',
+            'themes' => [],
+        ];
 
         $cdn = $this->purgeCdnForUrls($websiteCode, $urls);
 

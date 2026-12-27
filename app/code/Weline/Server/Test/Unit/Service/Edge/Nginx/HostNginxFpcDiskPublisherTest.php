@@ -118,6 +118,14 @@ final class HostNginxFpcDiskPublisherTest extends TestCase
         self::assertStringContainsString($paths['server'], $notice);
     }
 
+    public function testProxiedOriginBlockDisablesNginxGlobalProxyCache(): void
+    {
+        $src = (string)\file_get_contents((string)(new \ReflectionClass(HostNginxFpcDiskPublisher::class))->getFileName());
+        $pos = \strpos($src, 'proxy_pass http://{$upstreamHost}:{$upstreamPort}');
+        self::assertNotFalse($pos);
+        self::assertStringContainsString('proxy_cache off;', \substr($src, $pos, 160));
+    }
+
     private function makeTree(): string
     {
         $root = \sys_get_temp_dir() . '/wls-fpc-nginx-' . \bin2hex(\random_bytes(4));
