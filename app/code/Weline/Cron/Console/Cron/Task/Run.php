@@ -306,11 +306,15 @@ class Run implements CommandInterface
 
         # 进程信息管理
         $upgradeIntentSkipNoted = false;
-        // 固定本轮调度 tick 的基准时刻，禁止在循环里对每个任务重新取当前时间判 isDue：
-        // 整点/半点（:00/:30）同时触发大批 */5 任务，父进程逐个 spawn 子进程耗数十秒后，
-        // 若按循环实时时间判 isDue，排在后面的 */30 / 每日定点任务已到 :01/:31 而判为未到期，
-        // 走 else 只更新 pre_run_date 不更新 run_date，被每轮永久静默跳过。
-        $taskRunTickAt = \time();
+        // 固定本轮调度 tick 的基准时刻（优先用 PHP 进程启动时间 REQUEST_TIME）：
+        // 1) .sh 错峰 sleep（0~59 秒）发生在 PHP 启动之前，因此 REQUEST_TIME 必落在 crontab 触发的
+        //    那一分钟（如 21:00:00~21:00:59），不受 PHP 引导和后续 spawn 耗时影响；若改在循环开始
+        //    取 time()，错峰 48s + 引导 15s 时已跨入 :01，*/30 整半点任务照样被误判跳过（daocharms 实证）。
+        // 2) 循环内 spawn 子进程耗数十秒，也必须统一用本轮 tick 判 isDue，不能逐任务取实时时间。
+        $requestTime = (int)($_SERVER['REQUEST_TIME'] ?? 0);
+        $taskRunTickAt = $requestTime > 0 ? $requestTime : \time();
+        $isAutoScheduleTick = !$process && !$force && $task_names === [] && !$manualSse;
+        $misfireWindowSeconds = $isAutoScheduleTick ? $this->resolveMisfireWindowSeconds() : 0;
         /**@var CronTask $taskModel */
         foreach ($tasks as $key => $taskModel) {
                 // 回收上一轮已退出的子进程：父进程运行期间不回收会让 [php] <defunct>
@@ -330,6 +334,18 @@ class Run implements CommandInterface
                 $task_run_date = date('Y-m-d H:i:s', $taskRunTickAt);
                 # 上锁
                 $cron = $this->resolveCronExpression((string) $taskModel->getData('cron_time'));
+                // 读取覆盖前的库内 next_run_date 做有限窗口补跑（misfire catch-up）：
+                // 每分钟 crontab 用 flock -n 单飞（上一轮跑过 60s-stagger 即整分钟丢弃），像
+                // cache_cleanup（17 */4 * * *）这种 4 小时仅 1 分钟到期的任务一旦丢轮就会推迟 4 小时；
+                // 子进程 handoff 超时失败同样不更新 next_run_date。逾期不超过窗口（默认 10 分钟）即补跑，
+                // claim 成功后 next_run_date 被推进到未来时点，保证只补一次、不重复执行。
+                $misfireDue = $isAutoScheduleTick
+                    && !$cron->isDue($task_run_date)
+                    && self::isMisfireCatchUpDue(
+                        $taskModel->getData(CronTask::schema_fields_NEXT_RUN_DATE),
+                        $taskRunTickAt,
+                        $misfireWindowSeconds,
+                    );
                 # 设置程序预计数据（统一相对本轮 tick 基准计算，避免 spawn 途中跨分钟导致前后不一致）
                 $taskModel->setData($taskModel::schema_fields_BLOCK_TIME, 0);
                 $taskModel->setData($taskModel::schema_fields_RUNTIME_ERROR, '');
@@ -486,7 +502,7 @@ class Run implements CommandInterface
                         continue;
                     }
                 }
-                if ($forceTask || $cron->isDue($task_run_date)) {
+                if ($forceTask || $misfireDue || $cron->isDue($task_run_date)) {
                     if ($forceTask || ($taskModel->getData($taskModel::schema_fields_STATUS) !== CronStatus::BLOCK->value)) {
                         // Upgrade priority: stop claiming (including -force) while setup intent is live.
                         if (SetupUpgradeIntent::isActive()) {
@@ -1111,6 +1127,9 @@ class Run implements CommandInterface
             CronTask::schema_fields_PID => $retainedPid,
             CronTask::schema_fields_LAUNCH_ID => $retainedPid > 0 ? $launchId : '',
             CronTask::schema_fields_BLOCK_TIME => 0,
+            // claimTaskLaunch 已把 next_run_date 推进到下一周期；启动/handoff 失败后回拨到 60s 前，
+            // 使下一轮自动调度能在 misfire 窗口内补跑重试，而不必等到下个周期（如 4 小时后）。
+            CronTask::schema_fields_NEXT_RUN_DATE => date('Y-m-d H:i:s', time() - 60),
             CronTask::schema_fields_RUNTIME => max(0, microtime(true) - (float)$runStart),
             CronTask::schema_fields_RUNTIME_ERROR_DATE => date('Y-m-d H:i:s'),
             CronTask::schema_fields_RUNTIME_ERROR => $message,
@@ -1396,6 +1415,46 @@ class Run implements CommandInterface
         $normalized = \strtolower(\trim((string)$value));
 
         return !\in_array($normalized, ['0', 'off', 'false', 'no', 'never'], true);
+    }
+
+    /**
+     * 自动调度过期窗口补跑秒数（默认 600s=10 分钟，0 关闭；上限 3600s 防低频任务跨半天补跑）。
+     */
+    private function resolveMisfireWindowSeconds(): int
+    {
+        try {
+            $configured = Env::getInstance()->getConfig('cron.misfire_window_seconds', 600);
+        } catch (\Throwable) {
+            $configured = 600;
+        }
+        if (!\is_numeric($configured)) {
+            return 600;
+        }
+        return \max(0, \min(3600, (int)$configured));
+    }
+
+    /**
+     * 库内保存的下次应跑时点是否已逾期且仍在补跑窗口内。
+     * 仅当 storedNextRun <= tickAt 且 >= tickAt - windowSeconds 时为真；
+     * 已推进到未来（说明已 claim）或超过窗口上限的一律返回 false。
+     */
+    private static function isMisfireCatchUpDue(
+        mixed $storedNextRunRaw,
+        int $tickAt,
+        int $windowSeconds,
+    ): bool {
+        if ($windowSeconds <= 0) {
+            return false;
+        }
+        $raw = \is_string($storedNextRunRaw) ? \trim($storedNextRunRaw) : '';
+        if ($raw === '' || $raw === '0') {
+            return false;
+        }
+        $nextTs = \strtotime($raw);
+        if ($nextTs === false || $nextTs < 1) {
+            return false;
+        }
+        return $nextTs <= $tickAt && $nextTs >= ($tickAt - $windowSeconds);
     }
 
     /**
