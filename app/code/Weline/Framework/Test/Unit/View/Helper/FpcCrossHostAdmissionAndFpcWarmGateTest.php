@@ -110,4 +110,15 @@ final class FpcCrossHostAdmissionAndFpcWarmGateTest extends TestCase
         $renderSrc = (string)file_get_contents($renderPath);
         self::assertStringContainsString('isLocalOrLoopbackHost', $renderSrc, 'fpc:render must reject local domain host');
     }
+
+
+    public function testRenderServeResetsRequestBoundaryStateBetweenPages(): void
+    {
+        $path = dirname(__DIR__, 5) . '/FpcWarm/Console/Fpc/Render.php';
+        $src = (string)file_get_contents($path);
+        self::assertStringContainsString('StateManager::reset()', $src);
+        self::assertStringContainsString('RequestContext::cleanup()', $src);
+        self::assertStringContainsString('Url::resetParserRequestCaches()', $src);
+        self::assertStringContainsString('ObjectManager::removeInstance(\\Weline\\Framework\\Http\\Request::class)', $src);
+    }
 }

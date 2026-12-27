@@ -176,7 +176,19 @@ final class Render extends CommandAbstract implements CommandInterface
         ];
 
         HeaderCollector::reset();
+        // --serve 常驻渲染必须执行与 WLS Worker 完全一致的请求边界重置：
+        // 共享 Request 单例、RequestContext 备忘录与 Url 解析缓存不清理时，
+        // 第 2 页起会复用第 1 页的 URI/语言渲染结果（曾导致多语言页全串成首页）。
         try {
+            \Weline\Framework\Runtime\StateManager::reset();
+            if (Context::hasCurrent()) {
+                try {
+                    \Weline\Framework\Runtime\RequestContext::cleanup();
+                } catch (\Throwable) {
+                }
+            }
+            \Weline\Framework\Http\Url::resetParserRequestCaches();
+            \Weline\Framework\Http\Sse\SseContext::reset();
             $request = WlsRequest::fromRaw($rawRequest, $serverInfo);
             $context = Context::fromRequest($request, [
                 'mode' => 'fpm',
@@ -192,7 +204,23 @@ final class Render extends CommandAbstract implements CommandInterface
                     $status = (int)$response->getStatusCode();
                 }
             } finally {
+                if (\session_status() === PHP_SESSION_ACTIVE) {
+                    @\session_write_close();
+                }
+                try {
+                    \Weline\Framework\Runtime\RequestContext::cleanup();
+                } catch (\Throwable) {
+                }
+                \Weline\Framework\Http\Sse\SseContext::reset();
                 Context::leave();
+                \Weline\Framework\Manager\ObjectManager::removeInstance(\Weline\Framework\Http\Request::class);
+                try {
+                    $resolvedClass = \Weline\Framework\Manager\ObjectManager::parserClass(\Weline\Framework\Http\Request::class);
+                    if ($resolvedClass !== \Weline\Framework\Http\Request::class) {
+                        \Weline\Framework\Manager\ObjectManager::removeInstance($resolvedClass);
+                    }
+                } catch (\Throwable) {
+                }
             }
         } catch (\Throwable $e) {
             return ['ok' => false, 'html' => '', 'status' => 0, 'error' => $e->getMessage()];
