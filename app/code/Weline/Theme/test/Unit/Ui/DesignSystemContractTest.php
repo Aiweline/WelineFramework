@@ -250,9 +250,14 @@ final class DesignSystemContractTest extends TestCase
             self::assertStringNotContainsString('renderInlineStyle', $code, 'Design theme must not inline component CSS: ' . $rel);
             if (str_contains($code, 'PACK_STOREFRONT') && preg_match('/->try[A-Za-z]*LinkHtml\(/', $code) === 1) {
                 self::assertMatchesRegularExpression(
-                    '/->try(?:Link|PreloadLink)Html\(/',
+                    '/->tryLinkHtml\(/',
                     $code,
                     'Pack-emitting theme head must delegate to the pack service: ' . $rel
+                );
+                self::assertStringNotContainsString(
+                    'tryPreloadLinkHtml',
+                    $code,
+                    'Design theme storefront/overlay packs must block first paint (CSS关键路径契约 §5.3): ' . $rel
                 );
             }
             if (str_contains($src, 'theme:layout-critical')) {
@@ -261,6 +266,40 @@ final class DesignSystemContractTest extends TestCase
             }
         }
         self::assertNotEmpty($themesWithCritical, 'Every design theme needs an inline layout-critical head.');
+    }
+
+    public function testDefaultThemeLayoutsDeclareColorModeBeforeFirstPaint(): void
+    {
+        $patterns = [
+            BP . 'app/code/Weline/*/view/theme/frontend/layouts/*/*.phtml',
+            BP . 'app/code/Weline/*/view/theme/frontend/layouts/*/*/*.phtml',
+        ];
+        $files = [];
+        foreach ($patterns as $pattern) {
+            $files = array_merge($files, glob($pattern) ?: []);
+        }
+        self::assertNotEmpty($files, 'Default Theme storefront layouts must exist.');
+        foreach ($files as $file) {
+            $rel = str_replace(BP, '', $file);
+            if (str_contains($rel, '/layouts/test/')) {
+                continue;
+            }
+            $src = (string)file_get_contents($file);
+            if (!preg_match('/<html\s+lang=[^>]*>/i', $src, $m)) {
+                continue;
+            }
+            $tag = $m[0];
+            self::assertStringContainsString(
+                'data-theme="light"',
+                $tag,
+                'Storefront layout must stamp data-theme before first paint: ' . $rel
+            );
+            self::assertStringContainsString(
+                'data-theme-preference="light"',
+                $tag,
+                'Storefront layout must stamp data-theme-preference before first paint: ' . $rel
+            );
+        }
     }
 
     public function testTagStagesSeparateStaticAndDynamicRendering(): void

@@ -7,7 +7,7 @@ $meta = $this->getData('meta') ?? [];
 $title = (string)($meta['title'] ?? __('迷你购物车'));
 ?>
 <!DOCTYPE html>
-<html lang="{{htmlLang}}" dir="{{htmlDir}}">
+<html lang="{{htmlLang}}" dir="{{htmlDir}}" data-w-area="frontend" data-theme-preference="light" data-theme="light">
 <head>
     <w:block class="Weline\Theme\Block\Partials" area="frontend" type="head" default-option="default"/>
     <?php // mini-cart-drawer.css：由 chrome bake→head，预览布局勿再 @static ?>
