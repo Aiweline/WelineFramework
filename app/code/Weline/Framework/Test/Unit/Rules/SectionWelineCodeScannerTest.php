@@ -52,6 +52,16 @@ final class SectionWelineCodeScannerTest extends TestCase
         self::assertSame([], $violations);
     }
 
+    public function testPhpBlockBetweenAttributesDoesNotHideLaterWelineCode(): void
+    {
+        $file = $this->write(
+            'theme/frontend/php-between-attrs.phtml',
+            "<section class=\"account-index\"<?= \$shell ? ' data-shell=\"1\"' : '' ?> weline-code=\"customer.account.index.section_1\">\n</section>\n"
+        );
+        $violations = $this->scanner->scanFile($file, 'theme/frontend/php-between-attrs.phtml');
+        self::assertSame([], $violations);
+    }
+
     public function testMultilineOpenTagIsDetected(): void
     {
         $file = $this->write(

@@ -895,7 +895,7 @@
         'region.format_suggestion': 4 * 60 * 60 * 1000,
         'region.has_streets': 4 * 60 * 60 * 1000,
         'region.streets': 4 * 60 * 60 * 1000,
-        'consent.status': 60 * 60 * 1000,
+        // consent.status 为访客私有状态（HttpOnly Cookie 维度不在缓存 key 内），禁止 L1 缓存以防跨页回放旧状态。
         'order.getCheckoutRemark': 30 * 60 * 1000,
         'compare.list': 15 * 60 * 1000,
         'compare.pageView': 15 * 60 * 1000,
@@ -2267,9 +2267,13 @@
     };
 
     const getDefaultWorkerUrl = () => {
+        const withWorkerStamp = (rawUrl) => {
+            const u = String(rawUrl || '');
+            return u + (u.indexOf('?') === -1 ? '?' : '&') + 'v=20261225-consent-cachefix-1';
+        };
         if (window.Weline && window.Weline.staticResourceResolver) {
             try {
-                return window.Weline.staticResourceResolver.resolve('Weline_Frontend::js/weline-api-worker.js');
+                return withWorkerStamp(window.Weline.staticResourceResolver.resolve('Weline_Frontend::js/weline-api-worker.js'));
             } catch (error) {
                 /* fall through */
             }

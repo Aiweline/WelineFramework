@@ -21,7 +21,7 @@ use Weline\Framework\Manager\ObjectManager;
  */
 final class Warm extends CommandAbstract implements CommandInterface
 {
-    public const ACTIONS = ['register', 'warm', 'push', 'purge', 'stage', 'activate', 'rollback', 'list', 'replication'];
+    public const ACTIONS = ['register', 'warm', 'push', 'purge', 'stage', 'activate', 'rollback', 'list', 'replication', 'inventory'];
 
     public function tip(): string
     {
@@ -77,6 +77,7 @@ final class Warm extends CommandAbstract implements CommandInterface
             'rollback' => $this->doRollback(),
             'list' => $this->doList(),
             'replication' => $this->doReplication($args, $data),
+            'inventory' => $this->doInventory($args, $data),
         };
     }
 
@@ -95,6 +96,17 @@ final class Warm extends CommandAbstract implements CommandInterface
         $op = \strtolower($this->opt($args, $data, 'op', 'status'));
         /** @var \Weline\FpcWarm\Service\FpcWarmReplicationService $svc */
         $svc = ObjectManager::getInstance(\Weline\FpcWarm\Service\FpcWarmReplicationService::class);
+        if ($op === 'panel') {
+            $res = $svc->refreshPanelCache($assistId);
+            if (empty($res['ok'])) {
+                $this->printer->error((string)__('Replication panel failed: %{1}', [(string)($res['reason'] ?? '')]));
+
+                return 1;
+            }
+            $this->printer->printing(\json_encode($res, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRETTY_PRINT));
+
+            return 0;
+        }
         if ($op === 'setup') {
             $res = $svc->ensure($assistId);
             if (empty($res['ok'])) {
@@ -361,6 +373,28 @@ final class Warm extends CommandAbstract implements CommandInterface
             return 1;
         }
         $this->printer->success((string)__('Rolled back to previous generation.'));
+
+        return 0;
+    }
+
+    private function doInventory(array $args, array $data): int
+    {
+        $assistId = (int)$this->opt($args, $data, 'assist-id', '0');
+        if ($assistId <= 0) {
+            $this->printer->error((string)__('Required: --assist-id'));
+
+            return 2;
+        }
+        $force = isset($data['force']) || \in_array('--force', $args, true);
+        /** @var FpcWarmAssistService $svc */
+        $svc = ObjectManager::getInstance(FpcWarmAssistService::class);
+        $res = $svc->inventory($assistId, [], $force);
+        if (empty($res['ok'])) {
+            $this->printer->error((string)__('Inventory failed: %{1}', [(string)($res['reason'] ?? '')]));
+
+            return 1;
+        }
+        $this->printer->printing(\json_encode($res, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRETTY_PRINT));
 
         return 0;
     }

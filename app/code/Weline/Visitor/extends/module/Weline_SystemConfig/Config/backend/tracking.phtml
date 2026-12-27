@@ -19,30 +19,6 @@
         scope="global,website" />
 </w:config:group>
 
-<w:config:group code="visitor_panel_security" label="访问面板门禁" description="生产环境访问 Weline 面板和读取访问/WLS 数据接口时使用。仍必须先配置 env: dev_tool.panel.enable_in_prod=true。" sort="15">
-    <w:config:field
-        key="visitor/panel/access_token_hash"
-        label="访问面板 Token Hash"
-        description="推荐配置 SHA-256、bcrypt 或 argon2 hash。生产环境输入 weline 后，面板 session 与数据接口会用此 token 校验。"
-        type="text"
-        value-type="string"
-        default=""
-        scope="global,website"
-        sensitive="true"
-        validation="max:255" />
-
-    <w:config:field
-        key="visitor/panel/access_token"
-        label="访问面板明文 Token"
-        description="仅用于调试或后台自动轮换后的临时写入；生产优先使用 Token Hash，避免长期保存明文。"
-        type="text"
-        value-type="string"
-        default=""
-        scope="global,website"
-        sensitive="true"
-        validation="max:255" />
-</w:config:group>
-
 <w:config:group code="visitor_buffer" label="采集缓冲与同意模式" description="访问事件先进入 Weline Pixel 标准事件，WLS 下可写入热缓冲后批量持久化。" sort="20">
     <w:config:field
         key="visitor/tracking/hot_buffer_enabled"

@@ -479,7 +479,7 @@ class EgoBrowserService
                 proc_close($process);
                 return ['success' => false, 'stdout' => $stdout, 'stderr' => "timeout({$timeout}s)", 'exit_code' => 124];
             }
-            usleep(50000);
+            \Weline\Framework\Runtime\SchedulerSystem::usleep(50000);
         }
         $stdout .= (string)stream_get_contents($pipes[1]);
         $stderr .= (string)stream_get_contents($pipes[2]);

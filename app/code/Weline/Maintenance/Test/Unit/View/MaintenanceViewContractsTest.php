@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace Weline\Maintenance\Test\Unit\View;
 
 use PHPUnit\Framework\TestCase;
+use Weline\DeveloperWorkspace\Interface\PanelTabProviderInterface;
+use Weline\Framework\Service\Query\Provider\AbstractPanelQueryProvider;
+use Weline\Maintenance\Extends\Module\Weline_DeveloperWorkspace\PanelTabProvider\MaintenanceAdvancedTabProvider;
+use Weline\Maintenance\Extends\Module\Weline_DeveloperWorkspace\PanelTabProvider\MaintenancePreviewTabProvider;
+use Weline\Maintenance\Extends\Module\Weline_Framework\Query\MaintenancePanelQueryProvider;
 use Weline\Maintenance\Service\MaintenanceDevPreview;
 use Weline\Theme\Helper\SiteBrand;
 
@@ -31,11 +36,11 @@ final class MaintenanceViewContractsTest extends TestCase
     private function contractChecks(): array
     {
         return [
-            'MaintenanceDevToolPanelHook::testTabsAfterHookDefersToDynamicRegistration' => function () {
-            $this->assert_MaintenanceDevToolPanelHook_testTabsAfterHookDefersToDynamicRegistration();
+            'MaintenancePanelTabProvider::testManifestsDeclareParentAndSubTabContracts' => function () {
+            $this->assert_MaintenancePanelTabProvider_testManifestsDeclareParentAndSubTabContracts();
         },
-            'MaintenanceDevToolPanelHook::testSearchAreasAfterHookRegistersFarRightParentWithSubtabs' => function () {
-            $this->assert_MaintenanceDevToolPanelHook_testSearchAreasAfterHookRegistersFarRightParentWithSubtabs();
+            'MaintenancePanelTabProvider::testBundleAndQueryProviderContractsAndLegacyHooksRemoved' => function () {
+            $this->assert_MaintenancePanelTabProvider_testBundleAndQueryProviderContractsAndLegacyHooksRemoved();
         },
             'MaintenanceFavicon::testStandaloneTemplateDeclaresFaviconLinks' => function () {
             $this->assert_MaintenanceFavicon_testStandaloneTemplateDeclaresFaviconLinks();
@@ -64,33 +69,88 @@ final class MaintenanceViewContractsTest extends TestCase
         ];
     }
 
-private function assert_MaintenanceDevToolPanelHook_testTabsAfterHookDefersToDynamicRegistration(): void
+private function assert_MaintenancePanelTabProvider_testManifestsDeclareParentAndSubTabContracts(): void
 {
-    $source = $this->hook_MaintenanceDevToolPanelHook('tabs-after.phtml');
-    self::assertStringContainsString('search-areas-after', $source);
-    self::assertStringNotContainsString('dev-tool-tab', $source);
-    self::assertStringNotContainsString('w:icon', $source);
+    $moduleRoot = \dirname(__DIR__, 3);
+    $parent = new MaintenanceAdvancedTabProvider();
+    $preview = new MaintenancePreviewTabProvider();
+    self::assertInstanceOf(PanelTabProviderInterface::class, $parent);
+    self::assertInstanceOf(PanelTabProviderInterface::class, $preview);
+
+    $context = ['area' => 'frontend', 'locale' => 'zh_CN', 'is_backend' => false];
+    self::assertSame(MaintenanceDevPreview::isAvailable(), $parent->isAvailable($context));
+    self::assertSame(MaintenanceDevPreview::isAvailable(), $preview->isAvailable($context));
+
+    $parentManifest = $parent->getManifest();
+    self::assertSame('maintenance-advanced', $parentManifest['id']);
+    self::assertNull($parentManifest['parent']);
+    self::assertSame(9990, $parentManifest['order']);
+    self::assertSame('maintenance_panel', $parentManifest['query_provider']);
+    self::assertSame([], $parentManifest['allowed_operations']);
+
+    $previewManifest = $preview->getManifest();
+    self::assertSame('maintenance-preview', $previewManifest['id']);
+    self::assertSame('maintenance-advanced', $previewManifest['parent']);
+    self::assertSame(10, $previewManifest['order']);
+    self::assertSame('maintenance_panel', $previewManifest['query_provider']);
+    self::assertSame(['previewInfo'], $previewManifest['allowed_operations']);
+
+    foreach ([$parentManifest, $previewManifest] as $manifest) {
+        self::assertStringContainsString('panel-tabs/maintenance-advanced.js', $manifest['entry']['js']);
+        self::assertStringContainsString('panel-tabs/maintenance.css', $manifest['entry']['css']);
+    }
+    self::assertFileExists($moduleRoot . '/view/statics/panel-tabs/maintenance-advanced.js');
+    self::assertFileExists($moduleRoot . '/view/statics/panel-tabs/maintenance.css');
 }
 
-private function assert_MaintenanceDevToolPanelHook_testSearchAreasAfterHookRegistersFarRightParentWithSubtabs(): void
+private function assert_MaintenancePanelTabProvider_testBundleAndQueryProviderContractsAndLegacyHooksRemoved(): void
 {
-    $source = $this->hook_MaintenanceDevToolPanelHook('search-areas-after.phtml');
-    self::assertStringContainsString('dev-tool-search-area-maintenance-advanced', $source);
-    self::assertStringContainsString('order: 9990', $source);
-    self::assertStringContainsString('WelinePanel.registerTab', $source);
-    self::assertStringContainsString('WelineAdvancedMaintenance', $source);
-    self::assertStringContainsString('registerChild', $source);
-    self::assertStringContainsString('wam-subtab', $source);
-    self::assertStringContainsString('MaintenanceDevPreview::URI_MARKER', $source);
-    self::assertStringContainsString('target="_blank"', $source);
-    self::assertStringNotContainsString('<iframe', $source);
-    self::assertStringNotContainsString('w:icon', $source);
-    self::assertStringNotContainsString('dev-tool-maintenance-preview-refresh', $source);
-}
+    $moduleRoot = \dirname(__DIR__, 3);
+    $provider = new MaintenancePanelQueryProvider();
+    self::assertInstanceOf(AbstractPanelQueryProvider::class, $provider);
+    self::assertSame('maintenance_panel', $provider->getProviderName());
 
-private function hook_MaintenanceDevToolPanelHook(string $filename): string
-{
-    return (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Maintenance' . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel/' . $filename);
+    $descriptor = $provider->getDescriptor();
+    self::assertSame('Weline_Maintenance', $descriptor['module']);
+    $operations = array_column($descriptor['operations'], null, 'name');
+    self::assertArrayHasKey('previewInfo', $operations);
+    self::assertSame('read', $operations['previewInfo']['mode']);
+    self::assertTrue($operations['previewInfo']['frontend']);
+    self::assertFalse($operations['previewInfo']['external']);
+    self::assertContains('w_fpc_pierce', array_column($operations['previewInfo']['params'], 'name'));
+
+    $info = $provider->execute('previewInfo', []);
+    self::assertIsArray($info);
+    if (MaintenanceDevPreview::isAvailable()) {
+        self::assertTrue($info['success']);
+        self::assertSame(MaintenanceDevPreview::URI_MARKER, $info['preview_url']);
+        self::assertSame(MaintenanceDevPreview::apiUrl(), $info['preview_api_url']);
+    } else {
+        self::assertFalse($info['success']);
+    }
+
+    $js = (string)\file_get_contents($moduleRoot . '/view/statics/panel-tabs/maintenance-advanced.js');
+    self::assertStringContainsString("WelinePanelRegistry.define(PARENT_TAB_ID", $js);
+    self::assertStringContainsString("WelinePanelRegistry.define(PREVIEW_TAB_ID", $js);
+    self::assertStringContainsString("'maintenance-advanced'", $js);
+    self::assertStringContainsString("'maintenance-preview'", $js);
+    self::assertStringContainsString("ctx.query('previewInfo'", $js);
+    self::assertStringContainsString('maintenance-advanced-links__btn', $js);
+    self::assertStringContainsString('noopener noreferrer', $js);
+    self::assertStringNotContainsString('WelinePanel.registerTab', $js);
+    self::assertStringNotContainsString('WelineAdvancedMaintenance', $js);
+    self::assertStringNotContainsString('registerChild', $js);
+    self::assertStringNotContainsString('__WELINE_ADVANCED_MAINTENANCE_CHILDREN__', $js);
+    self::assertStringNotContainsString('dev-tool-content', $js);
+    self::assertStringNotContainsString('fetch(', $js);
+    self::assertStringNotContainsString('<iframe', $js);
+
+    $css = (string)\file_get_contents($moduleRoot . '/view/statics/panel-tabs/maintenance.css');
+    self::assertStringContainsString('#dev-tool-panel', $css);
+
+    $hookDir = $moduleRoot . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel';
+    self::assertFileDoesNotExist($hookDir . '/tabs-after.phtml');
+    self::assertFileDoesNotExist($hookDir . '/search-areas-after.phtml');
 }
 
 private function assert_MaintenanceFavicon_testStandaloneTemplateDeclaresFaviconLinks(): void

@@ -136,8 +136,8 @@
             description: "Weline前端框架主入口"
         },
         welineApi: {
-            origin_paths: ["app/code/Weline/Frontend/view/statics/js/weline-api.js"],
-            paths: ["Weline_Frontend::js/weline-api.js"],
+            origin_paths: ["app/code/Weline/Frontend/view/statics/js/weline-api.js?v=20261225-consent-cachefix-1"],
+            paths: ["Weline_Frontend::js/weline-api.js?v=20261225-consent-cachefix-1"],
             globalVar: "WelineApiModule",
             description: "Weline API模块"
         },
@@ -179,8 +179,8 @@
             description: "前台账户会话与顶栏账户 chrome"
         },
         customerAccount: {
-            origin_paths: ["app/code/Weline/Customer/view/statics/js/account-index.js?v=20261009-scope-css-hoist-retry"],
-            paths: ["Weline_Customer::js/account-index.js?v=20261009-scope-css-hoist-retry"],
+            origin_paths: ["app/code/Weline/Customer/view/statics/js/account-index.js?v=20261226-fpc-account-shell-2"],
+            paths: ["Weline_Customer::js/account-index.js?v=20261226-fpc-account-shell-2"],
             globalVar: "WelineCustomerAccount",
             load: "eager",
             description: "前台用户中心账户页交互"
@@ -526,8 +526,8 @@
             description: "B2B 购买方式切换兜底启动（主包缓存失效时仍生效）"
         },
         consentBanner: {
-            origin_paths: ["app/code/Weline/Consent/view/statics/js/consent-banner.js?v=20261223-consent-banner-2"],
-            paths: ["Weline_Consent::js/consent-banner.js?v=20261223-consent-banner-2"],
+            origin_paths: ["app/code/Weline/Consent/view/statics/js/consent-banner.js?v=20261223-consent-banner-2-serial1"],
+            paths: ["Weline_Consent::js/consent-banner.js?v=20261223-consent-banner-2-serial1"],
             globalVar: "WelineConsentBanner",
             load: "eager",
             description: "店面 Cookie 同意横幅"
@@ -624,8 +624,8 @@
             description: "顶栏收藏角标水合（SSR 游客空角标）"
         },
         storeMusic: {
-            origin_paths: ["app/code/Weline/StoreMusic/view/statics/js/store-music.js?v=20261014-pause-closes-autoplay"],
-            paths: ["Weline_StoreMusic::js/store-music.js?v=20261014-pause-closes-autoplay"],
+            origin_paths: ["app/code/Weline/StoreMusic/view/statics/js/store-music.js?v=20261014-pause-closes-autoplay-panelpos1"],
+            paths: ["Weline_StoreMusic::js/store-music.js?v=20261014-pause-closes-autoplay-panelpos1"],
             globalVar: "WelineStoreMusic",
             load: "defer",
             description: "进店音乐"
@@ -645,8 +645,8 @@
             description: "真实商品三维镇内选购"
         },
         appDownloadFloat: {
-            origin_paths: ["app/code/Weline/Theme/view/statics/js/widgets/widget-assets-runtime.js", "app/code/Weline/App/view/statics/js/widgets/app-download-async.js"],
-            paths: ["Weline_Theme::js/widgets/widget-assets-runtime.js", "Weline_App::js/widgets/app-download-async.js"],
+            origin_paths: ["app/code/Weline/Theme/view/statics/js/widgets/widget-assets-runtime.js", "app/code/Weline/App/view/statics/js/widgets/app-download-async.js?v=20261225-app-download-bind1"],
+            paths: ["Weline_Theme::js/widgets/widget-assets-runtime.js", "Weline_App::js/widgets/app-download-async.js?v=20261225-app-download-bind1"],
             globalVar: null,
             load: "defer",
             description: "下载 App 悬浮部件的异步模块（占位注入后接管二维码与版本水合）"

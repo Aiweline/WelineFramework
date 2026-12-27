@@ -63,7 +63,7 @@ final class DevToolMemoryLimitBootstrap
         // 没必要为了「可能放大 memory_limit」去装配整个 DeveloperWorkspace 服务图
         // （实测该次装配 200–300 ms/请求，且是请求级实例，预热也救不了）。
         try {
-            $cookieName = \trim((string)Env::get('dev_tool.panel.cookie_name', 'w_weline_panel'));
+            $cookieName = \Weline\Framework\Http\Fpc\FpcPierceStamp::COOKIE_NAME;
             if ($cookieName === '') {
                 return false;
             }

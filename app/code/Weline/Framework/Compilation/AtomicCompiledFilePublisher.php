@@ -188,6 +188,57 @@ final class AtomicCompiledFilePublisher
     }
 
     /**
+     * 单次非阻塞目录锁尝试（与 FrameworkCompiler 共用同一 .framework-compile.lock）。
+     *
+     * 返回 true 仅表示本次调用新拿到了锁；若当前 PID 已持有兼容锁返回 false
+     * （与 acquireDirectoryLock 的重入语义一致，调用方只对 true 负责释放）。
+     * 与阻塞版不同：拿不到锁立即返回 false，绝不进入锁等待队列——用于单飞合并路径。
+     */
+    public function tryAcquireDirectoryLockNowait(string $directory, int $mode = \LOCK_EX): bool
+    {
+        if (\trim($directory) === '') {
+            throw new \InvalidArgumentException('Compiled artifact lock directory must not be empty.');
+        }
+        if ($mode !== \LOCK_SH && $mode !== \LOCK_EX) {
+            throw new \InvalidArgumentException('Compiled artifact lock mode must be LOCK_SH or LOCK_EX.');
+        }
+
+        $this->ensureDirectory($directory);
+        $resolvedDirectory = \realpath($directory) ?: $directory;
+        $key = self::directoryLockKey($resolvedDirectory);
+        $pid = (int)(\getmypid() ?: 0);
+        $existing = self::$directoryLocks[$key] ?? null;
+        if ($existing !== null) {
+            return false;
+        }
+
+        $lockFile = $resolvedDirectory . \DIRECTORY_SEPARATOR . self::LOCK_FILE;
+        $handle = @\fopen($lockFile, 'c+be');
+        if (!\is_resource($handle)) {
+            $handle = @\fopen($lockFile, 'c+b');
+        }
+        if (!\is_resource($handle)) {
+            throw new \RuntimeException("Unable to open framework compile lock: {$lockFile}.");
+        }
+
+        if (!@\flock($handle, $mode | \LOCK_NB)) {
+            @\fclose($handle);
+            return false;
+        }
+
+        self::$directoryLocks[$key] = ['pid' => $pid, 'handle' => $handle, 'mode' => $mode];
+        $this->registerShutdownRelease();
+        if ($mode === \LOCK_EX) {
+            @\ftruncate($handle, 0);
+            @\rewind($handle);
+            @\fwrite($handle, "pid={$pid}\nacquired_at=" . \date(\DATE_ATOM) . "\n");
+            @\fflush($handle);
+        }
+
+        return true;
+    }
+
+    /**
      * Release one directory lock owned by the current PID without disturbing
      * caller-owned locks for another compilation directory.
      */

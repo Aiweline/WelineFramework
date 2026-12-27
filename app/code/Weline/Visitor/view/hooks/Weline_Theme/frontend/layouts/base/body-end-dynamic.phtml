@@ -284,6 +284,9 @@ if ($__visitor_pixel_enabled || $__visitor_ga4_enabled) {
 (function () {
     'use strict';
 
+    if (window.__WelinePixelLazyScheduled || window.__WelinePixelLoaded) {
+        return;
+    }
     var visitorTrackingConfig = <?= $__visitor_tracking_json ?>;
     window.__WelineVisitorTrackingConfig = visitorTrackingConfig;
     window.__WelinePixelEnv = Object.assign({}, window.__WelinePixelEnv || {}, <?= $__pixel_env_json ?>);

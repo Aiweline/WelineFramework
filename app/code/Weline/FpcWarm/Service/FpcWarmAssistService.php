@@ -170,29 +170,17 @@ final class FpcWarmAssistService
     private function handshake(string $syncUrl, string $token, string $host = ''): array
     {
         $url = \rtrim($syncUrl, '/') . '?action=register';
-        $ch = \curl_init($url);
-        if ($ch === false) {
-            return ['ok' => false, 'error' => 'curl_init_failed'];
-        }
         $headers = ['Authorization: Bearer ' . $token, 'Accept: application/json'];
         // WLS attack_guard 拦默认 curl UA（server.request.attack_guard 403），显式声明调用方。
         $headers[] = 'User-Agent: WelineFpcWarm/1.0';
         if ($host !== '') {
             $headers[] = 'Host: ' . $host;
         }
-        \curl_setopt_array($ch, [
-            \CURLOPT_RETURNTRANSFER => true,
-            \CURLOPT_HTTPHEADER => $headers,
-            // 线上站点在负载高时 register 可达十几秒（实测 2.4s~14.4s），30s 会偶发超时。
-            \CURLOPT_TIMEOUT => 60,
-            \CURLOPT_CONNECTTIMEOUT => 10,
-            \CURLOPT_SSL_VERIFYPEER => false,
-            \CURLOPT_SSL_VERIFYHOST => 0,
-        ]);
-        $resp = (string)\curl_exec($ch);
-        $status = (int)\curl_getinfo($ch, \CURLINFO_RESPONSE_CODE);
-        $err = (string)\curl_error($ch);
-        \curl_close($ch);
+        // 线上站点在负载高时 register 可达十几秒（实测 2.4s~14.4s），30s 会偶发超时。
+        $http = FpcWarmCooperativeHttp::get($url, $headers, 60, 10);
+        $resp = $http['body'];
+        $status = $http['status'];
+        $err = $http['error'];
         if ($resp === '' && $err !== '') {
             return ['ok' => false, 'error' => 'curl:' . $err];
         }
@@ -429,6 +417,9 @@ final class FpcWarmAssistService
             return ['ok' => false, 'reason' => 'assist_not_found'];
         }
         $args = [$action, '--assist-id=' . $assistId];
+        if ($action === 'replication') {
+            $args[] = '--op=panel';
+        }
         if ($action === 'warm') {
             $scope = (string)($options['scope'] ?? '');
             if ($scope !== '') {
@@ -482,7 +473,8 @@ final class FpcWarmAssistService
         } catch (\Throwable $e) {
             return ['ok' => false, 'reason' => 'spawn_exception:' . $e->getMessage()];
         }
-        if ($pid > 0) {
+        $statusChanging = !\in_array($action, ['inventory', 'replication'], true);
+        if ($pid > 0 && $statusChanging) {
             // 立即标记状态，让页面重定向/SSE 能马上看到“已启动”。
             $next = $action === 'push' ? FpcWarmAssist::STATUS_PUSHING : FpcWarmAssist::STATUS_RUNNING;
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, $next)
@@ -544,6 +536,8 @@ final class FpcWarmAssistService
         $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
         $inventory = $sender->inventory($assist, $categories);
         if (empty($inventory['ok'])) {
+            @\unlink($this->inventoryPendingPath($assistId));
+
             return $inventory;
         }
         $inventory['outbox_pending'] = $this->outboxPending($assistId);
@@ -554,8 +548,63 @@ final class FpcWarmAssistService
             @\mkdir($dir, 0775, true);
         }
         @\file_put_contents($cacheFile, \json_encode($inventory, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES), \LOCK_EX);
+        @\unlink($this->inventoryPendingPath($assistId));
 
         return $inventory;
+    }
+
+    /**
+     * 后台 AJAX 盘点：命中短缓存立刻返回；否则拉起 CLI 写缓存，避免请求 Fiber 上 curl 120s。
+     *
+     * @return array<string,mixed>
+     */
+    public function inventoryForHttp(int $assistId, bool $force = false): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $cacheFile = $this->inventoryCachePath($assistId, []);
+        $cached = $this->readInventoryCacheFile($cacheFile);
+        $pendingFile = $this->inventoryPendingPath($assistId);
+        $inflight = \is_file($pendingFile) && (\time() - (int)@\filemtime($pendingFile)) < 90;
+        if (!$force && !$inflight && $cached !== null && (\time() - (int)@\filemtime($cacheFile)) < 60) {
+            return $cached;
+        }
+        if (!$inflight) {
+            $dir = \dirname($pendingFile);
+            if (!\is_dir($dir)) {
+                @\mkdir($dir, 0775, true);
+            }
+            @\file_put_contents($pendingFile, (string)\time(), \LOCK_EX);
+            $spawn = $this->spawnBackground($assistId, 'inventory', ['force' => 1]);
+            if (empty($spawn['ok'])) {
+                @\unlink($pendingFile);
+
+                return ['ok' => false, 'reason' => 'inventory_spawn_failed:' . (string)($spawn['reason'] ?? '')];
+            }
+        }
+        $out = $cached ?? ['ok' => true, 'assist_id' => $assistId];
+        $out['pending'] = true;
+        $out['ok'] = true;
+        return $out;
+    }
+
+    private function inventoryPendingPath(int $assistId): string
+    {
+        return \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'cache'
+            . \DIRECTORY_SEPARATOR . 'fpcwarm' . \DIRECTORY_SEPARATOR . 'inventory-' . $assistId . '.pending';
+    }
+
+    /** @return array<string,mixed>|null */
+    private function readInventoryCacheFile(string $cacheFile): ?array
+    {
+        if (!\is_file($cacheFile)) {
+            return null;
+        }
+        $cached = \json_decode((string)@\file_get_contents($cacheFile), true);
+
+        return \is_array($cached) && !empty($cached['ok']) ? $cached : null;
     }
 
     /** 清掉盘点缓存（预热/回传/清理后数据已变）。 */

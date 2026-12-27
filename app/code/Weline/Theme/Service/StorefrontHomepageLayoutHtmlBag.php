@@ -47,6 +47,18 @@ final class StorefrontHomepageLayoutHtmlBag implements ProcessSharedInterface
     private const LOGICAL_KEY_PREFIX = 'theme.layout_html.v28.';
     /** Gzip envelope marker (ASCII — avoids null-byte FileAdapter edge cases). */
     private const PACK_PREFIX = 'HPLH1:';
+    /**
+     * 诊断/穿章/跟踪参数不改变店面外壳 HTML，不得进入 bag key。
+     * `_wb_nc` 仍留给 FPC/静态打穿，禁止并进 Framework FPC IGNORABLE。
+     *
+     * @var list<string>
+     */
+    private const BAG_IGNORED_QUERY_KEYS = [
+        'w_fpc_pierce', '_weline_dev', 'n', '_t',
+        '_wb_nc', 'wls_tpl_perf',
+        'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+        'gclid', 'fbclid',
+    ];
 
     public function __construct(
         private readonly StorefrontScopeHotCache $hotCache,
@@ -150,13 +162,8 @@ final class StorefrontHomepageLayoutHtmlBag implements ProcessSharedInterface
             return 'q0';
         }
         \parse_str($query, $params);
-        $ignored = [
-            'w_fpc_pierce', '_weline_dev', 'n', '_t',
-            'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
-            'gclid', 'fbclid',
-        ];
         foreach (\array_keys($params) as $key) {
-            if (\in_array((string)$key, $ignored, true)) {
+            if (\in_array((string)$key, self::BAG_IGNORED_QUERY_KEYS, true)) {
                 unset($params[$key]);
             }
         }
@@ -181,13 +188,8 @@ final class StorefrontHomepageLayoutHtmlBag implements ProcessSharedInterface
                 return false;
             }
             \parse_str($query, $params);
-            $ignored = [
-                'w_fpc_pierce', '_weline_dev', 'n', '_t',
-                'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
-                'gclid', 'fbclid',
-            ];
             foreach (\array_keys($params) as $key) {
-                if (!\in_array((string)$key, $ignored, true)) {
+                if (!\in_array((string)$key, self::BAG_IGNORED_QUERY_KEYS, true)) {
                     return true;
                 }
             }

@@ -1,8 +1,10 @@
 <?php
 /** @var \Weline\Framework\View\Template $this */
 /** @var \Weline\Customer\Model\Customer $user */
-$user = $user ?? $this->getData('user');
-if (!$user instanceof \Weline\Customer\Model\Customer) { try { $sessionUser = \Weline\Framework\Session\SessionFactory::getInstance()->createFrontendSession()->getUser(); if ($sessionUser instanceof \Weline\Customer\Model\Customer) { $user = $sessionUser; } } catch (\Throwable) { }
+$accountShellOnly = (bool)$this->getData('account_shell_only')
+    || (bool)\Weline\Framework\Runtime\RequestContext::get('customer.account_shell_only', false);
+$user = $accountShellOnly ? null : ($user ?? $this->getData('user'));
+if (!$accountShellOnly && !$user instanceof \Weline\Customer\Model\Customer) { try { $sessionUser = \Weline\Framework\Session\SessionFactory::getInstance()->createFrontendSession()->getUser(); if ($sessionUser instanceof \Weline\Customer\Model\Customer) { $user = $sessionUser; } } catch (\Throwable) { }
 }
 $avatar = is_object($user) && method_exists($user, 'getAvatar') ? (string)($user->getAvatar() ?? '') : '';
 $username = is_object($user) && method_exists($user, 'getUsername') ? (string)($user->getUsername() ?? '') : '';
@@ -27,11 +29,11 @@ if (!is_string($accountLogoutConfigJson) || $accountLogoutConfigJson === '') { $
         </div>
         <div class="account-sidebar__user-info">
             <h4 class="account-sidebar__username"><?= htmlspecialchars($username) ?></h4>
-            <?php if ($email): ?>
+            <?php if ($accountShellOnly || $email !== ''): ?>
                 <p class="account-sidebar__email"><?= htmlspecialchars($email) ?></p>
             <?php endif; ?>
-            <?php if ($user instanceof \Weline\Customer\Model\Customer && (int)$user->getId() > 0): ?>
-                <p class="account-sidebar__login-status" data-account-login-status="signed-in">
+            <?php if ($accountShellOnly || ($user instanceof \Weline\Customer\Model\Customer && (int)$user->getId() > 0)): ?>
+                <p class="account-sidebar__login-status" data-account-login-status="signed-in"<?= $accountShellOnly ? ' hidden' : '' ?>>
                     <span class="account-sidebar__login-status-dot" aria-hidden="true"></span>
                     <lang>已登录</lang>
                 </p>

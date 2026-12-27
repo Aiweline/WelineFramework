@@ -1860,6 +1860,27 @@ $checks = [
                 || str_contains((string) ($rule['summary'] ?? ''), 'ask'))),
         false,
     ),
+    'hard_constraints include theme_edit_preserve_existing_functionality' => array_reduce(
+        is_array($hardConstraintsPackage['rules'] ?? null) ? $hardConstraintsPackage['rules'] : [],
+        static fn (bool $ok, mixed $rule): bool => $ok || (is_array($rule)
+            && ($rule['id'] ?? '') === 'theme_edit_preserve_existing_functionality'
+            && str_contains((string) ($rule['summary'] ?? ''), 'ABSTRACT')
+            && (str_contains((string) ($rule['summary'] ?? ''), 'FORBID')
+                || str_contains((string) ($rule['summary'] ?? ''), '禁止'))
+            && (str_contains((string) ($rule['summary'] ?? ''), 'explicitly')
+                || str_contains((string) ($rule['summary'] ?? ''), '明确'))
+            && str_contains((string) ($rule['summary'] ?? ''), 'mini-cart')),
+        false,
+    ),
+    'mcp_operational include theme_edit_preserve_existing_functionality' => array_reduce(
+        is_array($hardConstraintsPackage['mcp_operational'] ?? null) ? $hardConstraintsPackage['mcp_operational'] : [],
+        static fn (bool $ok, mixed $rule): bool => $ok || (is_array($rule)
+            && ($rule['id'] ?? '') === 'theme_edit_preserve_existing_functionality'
+            && str_contains((string) ($rule['summary'] ?? ''), 'theme')
+            && (str_contains((string) ($rule['summary'] ?? ''), 'FORBID')
+                || str_contains((string) ($rule['summary'] ?? ''), '禁止'))),
+        false,
+    ),
     'hard_constraints include theme_design_multi_path_is_inheritance_normal' => array_reduce(
         is_array($hardConstraintsPackage['rules'] ?? null) ? $hardConstraintsPackage['rules'] : [],
         static fn (bool $ok, mixed $rule): bool => $ok || (is_array($rule)

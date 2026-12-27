@@ -6,6 +6,7 @@ namespace Weline\DeveloperWorkspace\Test\Unit\Query;
 
 use PHPUnit\Framework\TestCase;
 use Weline\DeveloperWorkspace\Extends\Module\Weline_Framework\Query\DeveloperWorkspaceAdminQueryProvider;
+use Weline\DeveloperWorkspace\Extends\Module\Weline_Framework\Query\PanelCoreQueryProvider;
 
 final class DeveloperWorkspaceAdminQueryProviderTest extends TestCase
 {
@@ -20,55 +21,41 @@ final class DeveloperWorkspaceAdminQueryProviderTest extends TestCase
         self::assertSame('write', $operations['adminRequest']['mode']);
         self::assertSame('any', $operations['docsRequest']['auth']);
         self::assertSame('read', $operations['docsRequest']['mode']);
-        self::assertSame('any', $operations['panelRequest']['auth']);
-        self::assertSame('write', $operations['panelRequest']['mode']);
+        // 通用 URL 白名单桥 panelRequest 已退役，替换为 panel_core 显式命名操作
+        self::assertArrayNotHasKey('panelRequest', $operations);
     }
 
-    public function testPanelOperationRejectsUnknownPathsBeforeDispatch(): void
+    public function testPanelCoreProviderExposesExplicitOperationsWithPierceParam(): void
     {
-        $response = (new DeveloperWorkspaceAdminQueryProvider())->execute('panelRequest', [
-            'url' => '/dev/tool/rest/v1/unknown/action',
-            'method' => 'GET',
-        ]);
-
-        self::assertTrue($response['__weline_panel_response']);
-        self::assertSame(400, $response['status']);
-        self::assertFalse($response['success']);
-        self::assertStringContainsString('Unsupported panel path', $response['body']);
+        $ops = [];
+        foreach ((new PanelCoreQueryProvider())->getDescriptor()['operations'] as $op) {
+            $ops[$op['name']] = $op;
+            self::assertTrue($op['frontend']);
+            self::assertFalse($op['external']);
+            self::assertContains('w_fpc_pierce', array_column($op['params'], 'name'));
+        }
+        foreach (['manifests', 'verifyPierce', 'panelShell', 'panelRoutes', 'panelDocSearch', 'panelTrace', 'panelDbExplain'] as $expected) {
+            self::assertArrayHasKey($expected, $ops);
+        }
     }
 
-    public function testDevToolPanelFrameworkApisPreferPanelRequestBridge(): void
+    public function testPanelCoreRejectsUnknownOperationBeforeDispatch(): void
     {
-        $source = file_get_contents(dirname(__DIR__, 3) . '/view/hooks/dev-tool-panel.phtml');
-
-        self::assertIsString($source);
-        self::assertStringContainsString('function loadRoutes(type)', $source);
-        self::assertStringContainsString('return devToolFetchJson(url)', $source);
-        self::assertStringContainsString("return fetch(url.href, {", $source);
-        self::assertStringNotContainsString("return Weline.adminRequest('developer_workspace', url)", $source);
-        self::assertStringNotContainsString("Weline.adminRequest('developer_workspace', url.href", $source);
-        self::assertStringNotContainsString("Weline.adminRequest('developer_workspace', url, { method: 'POST'", $source);
-        self::assertStringContainsString('developerWorkspaceRequest', $source);
-        self::assertStringContainsString('panelRequest', $source);
+        $provider = new PanelCoreQueryProvider();
+        $this->expectException(\InvalidArgumentException::class);
+        $provider->execute('unknownArbitraryUrlForward', ['url' => '/dev/tool/rest/v1/unknown']);
     }
 
     public function testPublicDocumentationOperationRejectsWritesAndNonDocumentationPaths(): void
     {
         $provider = new DeveloperWorkspaceAdminQueryProvider();
-
         self::assertSame(
             ['success' => false, 'message' => 'Documentation bridge only accepts GET'],
-            $provider->execute('docsRequest', [
-                'url' => '/dev/tool/docs/tree',
-                'method' => 'POST',
-            ])
+            $provider->execute('docsRequest', ['url' => '/dev/tool/docs/tree', 'method' => 'POST'])
         );
         self::assertSame(
             ['success' => false, 'message' => 'Unsupported documentation path: /dev/tool/rest/v1/routes'],
-            $provider->execute('docsRequest', [
-                'url' => '/dev/tool/rest/v1/routes',
-                'method' => 'GET',
-            ])
+            $provider->execute('docsRequest', ['url' => '/dev/tool/rest/v1/routes', 'method' => 'GET'])
         );
     }
 }

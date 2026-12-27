@@ -203,9 +203,9 @@ private function assert_EventSandboxMonitor_testSandboxBusAndMonitorContract(): 
     $pixel = (string) \file_get_contents($root . '/view/statics/js/pixel.js');
     $phtml = (string) \file_get_contents($root . '/view/taglib/js/pixel.phtml');
     $monitor = (string) \file_get_contents($root . '/view/statics/js/event-sandbox-monitor.js');
-    $panel = (string) \file_get_contents($root . '/view/statics/js/weline-panel-visitor.js');
+    $panel = (string) \file_get_contents($root . '/view/statics/panel-tabs/visitor.js');
     $bootstrap = (string) \file_get_contents($root . '/Service/VisitorPanelBootstrapHtmlService.php');
-    $bodyEnd = (string) \file_get_contents($root . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end.phtml');
+    $bodyEnd = (string) \file_get_contents($root . '/view/hooks/Weline_Theme/frontend/layouts/base/body-end-dynamic.phtml');
     self::assertStringContainsString('WelineEventSandbox', $pixel);
     self::assertStringContainsString('normalizeEnvelope', $pixel);
     self::assertStringContainsString('subscribe', $pixel);
@@ -331,8 +331,9 @@ private function assert_EventSandboxMonitor_testSandboxBusAndMonitorContract(): 
     self::assertStringContainsString('开启事件监视', $panel);
     self::assertStringContainsString('WelineEventSandbox', $panel);
     self::assertStringContainsString('event-sandbox-monitor.js', $bootstrap);
-    self::assertStringContainsString("PANEL_SCRIPT_VERSION = '20260922-ga4-debug1'", $bootstrap);
     self::assertStringContainsString("PANEL_SCRIPT_VERSION . '-wesm'", $bootstrap);
+    self::assertStringNotContainsString('__WELINE_PANEL_TAB_QUEUE__', $bootstrap);
+    self::assertStringNotContainsString('weline-panel-visitor.js', $bootstrap);
     self::assertStringContainsString('weline_event_sandbox_monitor_v1', $bootstrap);
     self::assertStringContainsString('event-sandbox-monitor.js', $bodyEnd);
     self::assertStringContainsString('weline_event_sandbox_monitor_v1', $bodyEnd);

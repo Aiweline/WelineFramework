@@ -2,57 +2,38 @@
 
 declare(strict_types=1);
 
-/*
- * This file was authored by Qiuyefei and belongs to Aiweline.
- * Email: aiweline@qq.com
- * Website: aiweline.com
- * Forum: https://bbs.aiweline.com
- */
-
 namespace Weline\DeveloperWorkspace\Observer;
 
-use Weline\DeveloperWorkspace\Api\HookNames;
-use Weline\Framework\Cache\RuntimeCachePolicy;
 use Weline\DeveloperWorkspace\Service\DevToolPayloadStore;
 use Weline\DeveloperWorkspace\Service\PanelAccessService;
 use Weline\Framework\App\Env;
+use Weline\Framework\Cache\RuntimeCachePolicy;
 use Weline\Framework\Event\Event;
 use Weline\Framework\Event\ObserverInterface;
 use Weline\Framework\Http\Request;
 use Weline\Framework\Manager\ObjectManager;
 use Weline\Framework\Runtime\FiberOutputBuffer;
-use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\Runtime\Runtime;
+use Weline\Framework\Runtime\TraceGate;
 use Weline\Framework\View\PublicStaticUrl;
-use Weline\Framework\View\Template;
 use Weline\Framework\View\TemplateSourceMarker;
 use Weline\I18n\Service\InlineEdit\InlinePhraseMarker;
 
 /**
- * Injects the developer tool panel bootstrap into HTML responses.
+ * 向 HTML 页面注入极简引子（只监听 weline 键盘词 / weline-panel:open，零外链预载）。
  *
- * Request-lifecycle contract (panel-armed):
- * - Spans accumulate request-locally in TraceGate (no compact dict / shared-cache writes).
- * - After {@see TelemetryBroadcaster} finishes {@code request_collected}, Framework
- *   dispatches {@code telemetry::trace_flush}; this observer then writes compact
- *   payload once to SharedCache (+ file) under {@code trace:{request_id}} (TTL 300s).
- * - The Weline panel reads {@code window.__WELINE_REQUEST_ID__} / header, then Trace REST
- *   {@code ?id=}; successful SharedCache read deletes the entry (panel keeps client copy).
+ * Trace 落盘契约：
+ * - 只有开发者显式武装（TraceGate::isArmed）或带有效穿章且显式声明 X-Weline-Trace 的请求才写入存储；
+ *   普通访客与仅注入引子的请求绝不写 trace 文件/缓存。
+ * - trace 存储采用非破坏读取 + TTL 过期，不再读一次即删。
+ * - 壳 HTML 不做跨请求缓存（由 panel_core.panelShell 按需渲染）。
  */
 class DevToolPanelObserver implements ObserverInterface
 {
+    public const BOOT_ASSET_VERSION = '20261225-provider-final1';
+
     private const TRACE_FLUSH_EVENT = 'Weline_Framework::telemetry::trace_flush';
-
-    private const DEFAULT_MAX_RESPONSE_BYTES = 1048576;
-    private const MAX_TRACE_SPANS = 300;
-    private const MAX_TRACE_META_FIELD_BYTES = 2048;
-    /** 内联注入页面的 trace JSON 默认上限（字节），防止超大 JSON 撑爆 Worker 内存 */
-    private const DEFAULT_MAX_TRACE_JSON_BYTES = 524288;
     private const TRACE_TTL_SECONDS = 300;
-    private const PANEL_HTML_CACHE_TTL = 300.0;
-
-    /** @var array<string, array{expires_at: float, html: string}> */
-    private static array $panelHtmlCache = [];
 
     private Request $request;
     private DevToolPayloadStore $payloadStore;
@@ -68,7 +49,6 @@ class DevToolPanelObserver implements ObserverInterface
         $eventName = (string)$event->getName();
         if ($eventName === self::TRACE_FLUSH_EVENT) {
             $this->finalizeTracePayloadStore($event);
-
             return;
         }
 
@@ -81,124 +61,59 @@ class DevToolPanelObserver implements ObserverInterface
             return;
         }
 
-        $panelAccess = new PanelAccessService();
-        if (!$panelAccess->shouldInjectBootstrap()) {
-            return;
-        }
-
-        if (TraceGate::shouldSkipForCurrentRequest()) {
-            return;
-        }
-
-        // Non-document: no HTML inject. Shared-cache write waits for trace_flush
-        // (or run_after compat finalize below when telemetry did not run).
-        if ($this->request->isAjax() ||
-            $this->request->isApiFrontend() ||
-            $this->request->isApiBackend() ||
-            $this->request->isIframe()) {
-            if ($eventName === 'Weline_Framework::App::run_after') {
-                $this->finalizeTracePayloadStore($event);
-            }
-
-            return;
-        }
-
         try {
-            $result = $payload['result'] ?? '';
-            if (empty($result) || !is_string($result)) {
+            if ($this->request->isAjax()
+                || $this->request->isApiFrontend()
+                || $this->request->isApiBackend()
+                || $this->request->isIframe()) {
                 if ($eventName === 'Weline_Framework::App::run_after') {
                     $this->finalizeTracePayloadStore($event);
                 }
+                return;
+            }
 
+            $result = $payload['result'] ?? '';
+            if (!\is_string($result) || $result === '' || !$this->isHtmlResponse($result)) {
+                if ($eventName === 'Weline_Framework::App::run_after') {
+                    $this->finalizeTracePayloadStore($event);
+                }
                 return;
             }
 
             $requestId = TraceGate::ensureRequestId();
             $this->setRequestIdHeader($requestId);
 
-            if (!$this->isHtmlResponse($result)) {
-                if ($eventName === 'Weline_Framework::App::run_after') {
-                    $this->finalizeTracePayloadStore($event);
+            $panelAccess = new PanelAccessService();
+            if ($panelAccess->shouldInjectBootstrap() && !TraceGate::shouldSkipForCurrentRequest()) {
+                $panelAlreadyInjected = stripos($result, 'id="dev-tool-panel"') !== false
+                    || stripos($result, 'data-weline-panel-bootstrap') !== false;
+                if (!$panelAlreadyInjected) {
+                    $bootstrap = $this->renderLazyPanelLoader($requestId);
+                    $bodyClosePos = \stripos($result, '</body>');
+                    if ($bodyClosePos !== false) {
+                        $result = \substr($result, 0, $bodyClosePos) . $bootstrap . \substr($result, $bodyClosePos);
+                    } else {
+                        $result .= $bootstrap;
+                    }
+                    $payload['result'] = $result;
+                    $this->writeBackPayload($event, $payload);
                 }
-
-                return;
             }
 
-            // Oversized HTML still gets the tiny lazy bootstrap so keyboard "weline" works
-            // on heavy storefront pages (e.g. /categories ~1.4MB). Full panel HTML stays gated.
-            $skipFullPanelForSize = $this->shouldSkipForResponseSize($result);
-
-            $panelAlreadyInjected = stripos($result, 'id="dev-tool-panel"') !== false
-                || stripos($result, 'data-weline-panel-bootstrap') !== false;
-            if (!$panelAlreadyInjected) {
-                $panelTraceStart = TraceGate::isArmed() ? microtime(true) : 0.0;
-                if ($panelTraceStart > 0) {
-                    TraceGate::pushCurrentParent('dev_tool_panel');
-                }
-
+            if ($eventName === 'Weline_Framework::App::run_after') {
+                $this->finalizeTracePayloadStore($event);
+            }
+        } catch (\Throwable $e) {
+            \w_log_error('DevToolPanel inject failed: ' . $e->getMessage(), [], 'developer_workspace');
+            if ($eventName === 'Weline_Framework::App::run_after') {
                 try {
-                    if ($this->shouldUseLazyPanel()) {
-                        $loaderHtml = $this->measureTraceStage(
-                            'dev_tool_panel::render_lazy_loader',
-                            fn() => $this->renderLazyPanelLoader($requestId)
-                        );
-                        if ($loaderHtml !== '') {
-                            $result = $this->measureTraceStage(
-                                'dev_tool_panel::inject_lazy_loader',
-                                fn() => $this->appendPanelHtml($result, $loaderHtml)
-                            );
-                        }
-                    } elseif (!$skipFullPanelForSize) {
-                        $panelHtml = $this->measureTraceStage(
-                            'dev_tool_panel::render_panel',
-                            fn() => $this->renderPanel()
-                        );
-
-                        if ($panelHtml !== '') {
-                            $result = $this->measureTraceStage(
-                                'dev_tool_panel::inject_html',
-                                fn() => $this->appendPanelHtml($result, $panelHtml)
-                            );
-                        }
-                    }
-                } finally {
-                    if ($panelTraceStart > 0) {
-                        TraceGate::popCurrentParent();
-                        TraceGate::recordSpan(
-                            'dev_tool_panel',
-                            (microtime(true) - $panelTraceStart) * 1000,
-                            'developer'
-                        );
-                    }
+                    $this->finalizeTracePayloadStore($event);
+                } catch (\Throwable) {
                 }
-            }
-
-            if (!$this->shouldUseLazyPanel() || stripos($result, 'data-weline-panel-bootstrap') === false) {
-                $result = $this->injectRequestMetaScript($result, $requestId);
-            }
-
-            $payload['result'] = $result;
-            $this->writeBackPayload($event, $payload);
-            // Telemetry path: SharedCache write is deferred to telemetry::trace_flush
-            // (after this inject returns). run_after compat (no telemetry) flushes here.
-            if ($eventName === 'Weline_Framework::App::run_after') {
-                $this->finalizeTracePayloadStore($event);
-            }
-        } catch (\Exception $e) {
-            $this->logToConsole('error', 'DevToolPanel Error: ' . $e->getMessage(), [
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-            ]);
-            if ($eventName === 'Weline_Framework::App::run_after') {
-                $this->finalizeTracePayloadStore($event);
             }
         }
     }
 
-    /**
-     * Persist compact lifecycle once into SharedCache (cross-worker), keyed by
-     * this request_id only. Never remap onto ids found in HTML bags.
-     */
     private function finalizeTracePayloadStore(?Event $event = null): void
     {
         $requestId = '';
@@ -215,74 +130,15 @@ class DevToolPanelObserver implements ObserverInterface
                 return;
             }
         }
-        if ($requestId === '') {
-            return;
-        }
-        // End-of-cycle flush: write even when the TraceGate latch is briefly false,
-        // as long as this request already collected spans in the recorder.
-        $this->storeTracePayload($requestId, true);
-    }
-
-    /**
-     * Supports both:
-     * 1) Weline_Framework::telemetry::request_collected => ['data' => [...]]
-     * 2) Weline_Framework::App::run_after => ['result' => '...']
-     */
-    private function resolvePayload(Event $event): ?array
-    {
-        $telemetryData = $event->getData('data');
-        if (is_array($telemetryData)) {
-            return $telemetryData;
-        }
-
-        $legacyResult = $event->getData('result');
-        if (is_string($legacyResult)) {
-            return [
-                'result' => $legacyResult,
-                'trace' => ['spans' => []],
-            ];
-        }
-
-        return null;
-    }
-
-    private function writeBackPayload(Event $event, array $payload): void
-    {
-        if (is_array($event->getData('data'))) {
-            if (array_key_exists('result', $payload)) {
-                $event->setData('result', (string)($payload['result'] ?? ''));
-            }
-            if (array_key_exists('trace', $payload) && is_array($payload['trace'])) {
-                $event->setData('trace', $payload['trace']);
-            }
-            return;
-        }
-
-        $event->setData('result', (string)($payload['result'] ?? ''));
-    }
-
-    private function setRequestIdHeader(string $requestId): void
-    {
-        try {
-            $this->request->getResponse()->setHeader('X-Weline-Request-Id', $requestId);
-        } catch (\Throwable) {
+        if ($requestId !== '' && $this->shouldStoreTracePayload($requestId)) {
+            $this->storeTracePayload($requestId);
         }
     }
 
-    private function storeTracePayload(string $requestId, bool $endOfCycleFlush = false): void
+    private function storeTracePayload(string $requestId): void
     {
-        if ($requestId === '') {
-            return;
-        }
-        // Sampling / header gates apply to opportunistic stores only.
-        // End-of-cycle flush always persists whatever this request collected.
-        if (!$endOfCycleFlush && !$this->shouldStoreTracePayload($requestId)) {
-            return;
-        }
-
         try {
             $payload = TraceGate::exportCompactPayload();
-            // Bind identity explicitly so consumers never trust a stale summary.request_id.
             if (!isset($payload['summary']) || !\is_array($payload['summary'])) {
                 $payload['summary'] = [];
             }
@@ -291,32 +147,22 @@ class DevToolPanelObserver implements ObserverInterface
             if ((int)($payload['summary']['span_count'] ?? 0) <= 0) {
                 return;
             }
-            $stored = $this->payloadStore->set('trace', 'trace:' . $requestId, $payload, $this->traceTtl());
-            if (!$stored) {
-                $this->logToConsole('debug', 'DevToolPanel trace store skipped: unable to persist payload', [
-                    'request_id' => $requestId,
-                    'span_count' => (int)($payload['summary']['span_count'] ?? 0),
-                ]);
-            }
+            $this->payloadStore->set('trace', 'trace:' . $requestId, $payload, $this->traceTtl());
         } catch (\Throwable $e) {
-            $this->logToConsole('debug', 'DevToolPanel trace store skipped: ' . $e->getMessage());
+            \w_log_warning('Trace store skipped: ' . $e->getMessage(), [], 'developer_workspace');
         }
     }
 
     private function shouldStoreTracePayload(string $requestId): bool
     {
         if (\defined('ENV_TEST') && ENV_TEST) {
-            return true;
+            return TraceGate::isArmed();
         }
-        // Panel open (TraceGate armed): always persist this request's lifecycle so
-        // the framework tab can default to the current document without sampling.
         if (TraceGate::isArmed()) {
             return true;
         }
-        if (!Runtime::isPersistent()) {
-            return true;
-        }
 
+        // 显式追踪声明也必须通过面板穿章鉴权，防止访客自造 header 触发写盘。
         $header = $this->request->getHeader('X-Weline-Trace');
         if (\is_array($header)) {
             $header = $header[0] ?? '';
@@ -324,7 +170,7 @@ class DevToolPanelObserver implements ObserverInterface
         $query = $this->request->getGet('weline_trace', '');
         foreach ([$header, $query] as $candidate) {
             if (\in_array(\strtolower(\trim((string)$candidate)), ['1', 'true', 'yes', 'on'], true)) {
-                return true;
+                return (new PanelAccessService())->canAccessApi($this->request);
             }
         }
 
@@ -336,203 +182,43 @@ class DevToolPanelObserver implements ObserverInterface
         if ($rate >= 1.0) {
             return true;
         }
-
         $bucket = (int)(\hexdec(\substr(\hash('sha256', $requestId), 0, 8)) % 10000);
 
         return $bucket < (int)\round($rate * 10000);
     }
 
-    private function injectRequestMetaScript(string $result, string $requestId): string
-    {
-        $config = [
-            'requestId' => $requestId,
-            'traceTtl' => $this->traceTtl(),
-            'apiBase' => $this->resolveApiBase(),
-        ];
-        $json = \json_encode($config, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-        if (!\is_string($json)) {
-            $json = '{}';
-        }
-        $script = '<script>window.__WELINE_REQUEST_ID__='
-            . \json_encode($requestId, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)
-            . ';window.__WELINE_DEV_TOOL__=' . $json . ';</script>';
-
-        if (stripos($result, 'window.__WELINE_REQUEST_ID__=') !== false) {
-            $count = 0;
-            $updated = preg_replace(
-                '/<script>\s*window\.__WELINE_REQUEST_ID__=.*?<\/script>/is',
-                $script,
-                $result,
-                1,
-                $count
-            );
-            if ($count > 0 && is_string($updated)) {
-                return $updated;
-            }
-        }
-
-        $bodyClosePos = strripos($result, '</body>');
-        if ($bodyClosePos !== false) {
-            return substr($result, 0, $bodyClosePos) . $script . substr($result, $bodyClosePos);
-        }
-
-        return $result . $script;
-    }
-
-    private function resolveApiBase(): string
-    {
-        $restBackendPrefix = (string)\Weline\Framework\Env\WelineEnv::serverOrGlobal('WELINE_REST_BACKEND_PREFIX', '');
-        if ($restBackendPrefix === '') {
-            $restBackendPrefix = (string)(Env::getAreaRoutePrefix('rest_backend') ?? '');
-        }
-        if ($restBackendPrefix === '') {
-            $envConfig = \is_file(BP . 'app' . DS . 'etc' . DS . 'env.php')
-                ? (include BP . 'app' . DS . 'etc' . DS . 'env.php')
-                : [];
-            if (\is_array($envConfig)) {
-                $restBackendPrefix = (string)($envConfig['router']['area_routes']['rest_backend']['prefix'] ?? '');
-            }
-        }
-
-        return ($restBackendPrefix !== '' ? trim($restBackendPrefix, '/') . '/' : '') . 'dev/tool/rest/v1';
-    }
-
     private function traceTtl(): int
     {
-        // Request-lifecycle shared-cache TTL: 5 minutes (auto-delete if panel never fetches).
         $ttl = ObjectManager::getInstance(RuntimeCachePolicy::class)->ttl('dev.trace_ttl', self::TRACE_TTL_SECONDS);
 
         return \max(60, \min(self::TRACE_TTL_SECONDS, (int)$ttl));
     }
 
     /**
-     * @return string[]
+     * 极简内联引子：不预拉任何外链 JS，只在输入 weline 或收到 weline-panel:open 时拉 boot.js。
      */
-    private function extractRequestIdsFromResult(string $result): array
+    public function renderLazyPanelLoader(string $requestId): string
     {
-        $requestIds = [];
-        if (preg_match_all('/window\.__WELINE_REQUEST_ID__\s*=\s*["\']([^"\']+)["\']/', $result, $matches)) {
-            foreach ($matches[1] as $requestId) {
-                $requestIds[(string)$requestId] = true;
-            }
-        }
-
-        if (preg_match_all('/"requestId"\s*:\s*"([^"]+)"/', $result, $matches)) {
-            foreach ($matches[1] as $requestId) {
-                $requestIds[(string)$requestId] = true;
-            }
-        }
-
-        return array_values(array_filter(array_keys($requestIds), static function (string $requestId): bool {
-            return $requestId !== '' && preg_match('/^[a-zA-Z0-9_.:-]{8,128}$/', $requestId) === 1;
-        }));
-    }
-
-    private function injectTraceScript(string $result, array $traceSpans): string
-    {
-        $traceScript = '<script>window.__WELINE_REQUEST_TRACE__=' . $this->buildTraceInlineJson($traceSpans) . ';</script>';
-        if (stripos($result, 'window.__WELINE_REQUEST_TRACE__=') !== false) {
-            $count = 0;
-            $updated = preg_replace(
-                '/<script>\s*window\.__WELINE_REQUEST_TRACE__=.*?<\/script>/is',
-                $traceScript,
-                $result,
-                1,
-                $count
-            );
-            if ($count > 0 && is_string($updated)) {
-                return $updated;
-            }
-        }
-
-        $bodyClosePos = strripos($result, '</body>');
-        if ($bodyClosePos !== false) {
-            $before = substr($result, 0, $bodyClosePos);
-            $after = substr($result, $bodyClosePos);
-            return $before . $traceScript . $after;
-        }
-
-        return $result . $traceScript;
-    }
-
-    /**
-     * 将 trace 序列化为可嵌入 HTML 的 JSON；超长时降级为占位 span，避免 json_encode 与字符串拼接 OOM。
-     *
-     * @param array<int, array<string, mixed>> $traceSpans
-     */
-    private function buildTraceInlineJson(array $traceSpans): string
-    {
-        $flags = JSON_UNESCAPED_UNICODE;
-        if (\defined('JSON_INVALID_UTF8_SUBSTITUTE')) {
-            $flags |= \JSON_INVALID_UTF8_SUBSTITUTE;
-        }
-
-        $encoded = \json_encode($traceSpans, $flags);
-        if (!\is_string($encoded)) {
-            $encoded = '[]';
-        }
-
-        $maxBytes = (int)Env::get('dev_tool.max_trace_json_bytes', self::DEFAULT_MAX_TRACE_JSON_BYTES);
-        if ($maxBytes > 0 && \strlen($encoded) > $maxBytes) {
-            $stub = [
-                [
-                    'name' => 'dev_tool_trace_json_truncated',
-                    'duration_ms' => 0.0,
-                    'category' => 'framework',
-                    'meta' => [
-                        'bytes' => \strlen($encoded),
-                        'limit' => $maxBytes,
-                        'hint' => 'dev_tool.max_trace_json_bytes',
-                    ],
-                ],
-            ];
-            $encoded = \json_encode($stub, $flags);
-            if (!\is_string($encoded)) {
-                $encoded = '[]';
-            }
-        }
-
-        return $encoded;
-    }
-
-    private function appendPanelHtml(string $result, string $panelHtml): string
-    {
-        $bodyClosePos = strripos($result, '</body>');
-        if ($bodyClosePos !== false) {
-            $before = substr($result, 0, $bodyClosePos);
-            $after = substr($result, $bodyClosePos);
-            return $before . $panelHtml . $after;
-        }
-
-        return $result . $panelHtml;
-    }
-
-    private function shouldUseLazyPanel(): bool
-    {
-        return true;
-    }
-
-    private function renderLazyPanelLoader(string $requestId): string
-    {
-        $panelAccess = new PanelAccessService();
-        $apiBase = \htmlspecialchars($this->resolveApiBase(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $requestId = \htmlspecialchars($requestId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $tokenRequired = $panelAccess->requiresTokenForUi($this->request) ? '1' : '0';
-        $sessionUrl = \htmlspecialchars('/' . $this->resolveApiBase() . '/panel/session', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $loaderSrc = \Weline\Framework\View\PublicStaticUrl::fromDevWebPath('/Weline/DeveloperWorkspace/view/statics/js/dev-tool-panel-loader.js?v=20261101-no-auto-reload');
-        // HttpOnly cookie 武装徽标时前端读不到 cookie；把服务端真实状态注入 bootstrap，避免开关显示「开启」却仍渲染 timing。
-        $tplPerfArmed = TraceGate::isTemplatePerfOverlayRequested() ? '1' : '0';
+        $bootSrc = \htmlspecialchars(
+            PublicStaticUrl::fromModuleSource(
+                'Weline_DeveloperWorkspace::panel-shell/boot.js'
+            ) . '?v=' . self::BOOT_ASSET_VERSION,
+            ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5,
+            'UTF-8'
+        );
+        $shellCss = \htmlspecialchars(
+            PublicStaticUrl::fromModuleSource('Weline_DeveloperWorkspace::panel-shell/shell.css'),
+            ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5,
+            'UTF-8'
+        );
+        $devMode = (new PanelAccessService())->isDeveloperMode() ? '1' : '0';
         $templateInspector = $this->renderTemplateInspectorScript();
 
         return <<<HTML
-<script data-weline-panel-bootstrap="1" data-api-base="{$apiBase}" data-request-id="{$requestId}" data-token-required="{$tokenRequired}" data-session-url="{$sessionUrl}" data-tpl-perf-armed="{$tplPerfArmed}" data-src="{$loaderSrc}">(function(d,w){if(w.__WELINE_PANEL_BOOT__)return;w.__WELINE_PANEL_BOOT__=1;var s=d.currentScript;function l(){if(d.getElementById('weline-panel-loader-js'))return;var x=d.createElement('script');x.id='weline-panel-loader-js';x.src=s.getAttribute('data-src');x.async=false;x.setAttribute('data-api-base',s.getAttribute('data-api-base')||'');x.setAttribute('data-request-id',s.getAttribute('data-request-id')||'');x.setAttribute('data-token-required',s.getAttribute('data-token-required')||'0');x.setAttribute('data-session-url',s.getAttribute('data-session-url')||'');x.setAttribute('data-tpl-perf-armed',s.getAttribute('data-tpl-perf-armed')||'0');(d.body||d.documentElement).appendChild(x)}if(d.body||d.documentElement){l()}else{d.addEventListener('DOMContentLoaded',l,{once:true})}})(document,window);
-</script>{$templateInspector}
+<script data-weline-panel-bootstrap="1" data-dev-mode="{$devMode}" data-boot-src="{$bootSrc}" data-shell-css="{$shellCss}" data-no-extract="true">(function(d,w){if(w.__WELINE_PANEL_BOOT__)return;w.__WELINE_PANEL_BOOT__=1;var buf='',s=d.currentScript,bs=s?s.getAttribute('data-boot-src'):'';function loadBoot(mode){if(w.WelinePanelBoot&&typeof w.WelinePanelBoot.open==='function'){w.WelinePanelBoot.open({resumeCold:mode==='cold-resume'});return}w.__WELINE_PANEL_PENDING_OPEN__=mode||1;if(!bs||d.getElementById('weline-panel-boot-js'))return;var x=d.createElement('script');x.id='weline-panel-boot-js';x.src=bs;x.async=true;(d.body||d.documentElement).appendChild(x)}try{if(w.sessionStorage&&sessionStorage.getItem('weline_speed_cold_run')){var lcp=[],cls=[],lt=[],obs=[];function push(list,e){list.push(e)}['largest-contentful-paint','layout-shift','longtask'].forEach(function(t){try{var o=new PerformanceObserver(function(l){l.getEntries().forEach(function(e){push(t==='largest-contentful-paint'?lcp:(t==='layout-shift'?cls:lt),e)})});o.observe({type:t,buffered:true});obs.push(o)}catch(_){}});function sel(el){try{if(!el)return'';if(el.id)return'#'+el.id;var s=el.tagName.toLowerCase(),c=(el.className&&typeof el.className==='string')?el.className.trim().split(/\s+/).slice(0,2).join('.'):'';return s+(c?'.'+c:'')}catch(_){return''}}var done=false;function finish(){if(done)return;done=true;obs.forEach(function(o){try{o.disconnect()}catch(_){}});var lcpLast=lcp.length?lcp[lcp.length-1]:null,clsSum=0,srcMap=[];cls.forEach(function(c){if(c.hadRecentInput)return;clsSum+=c.value||0;(c.sources||[]).forEach(function(s){if(s.node)srcMap.push({selector:sel(s.node),value:c.value||0,currentRect:s.currentRect?{x:Math.round(s.currentRect.x),y:Math.round(s.currentRect.y),width:Math.round(s.currentRect.width),height:Math.round(s.currentRect.height)}:null})})});var nav=(performance.getEntriesByType('navigation')[0]||{}),fcp=0;performance.getEntriesByType('paint').forEach(function(p){if(p.name==='first-contentful-paint')fcp=p.startTime});var tbt=0;lt.forEach(function(e){if(e.duration>50)tbt+=e.duration-50});try{sessionStorage.setItem('weline_speed_cold_metrics',JSON.stringify({mode:'cold',frozenAt:Date.now(),lcp:{time:lcpLast?lcpLast.startTime:0,url:lcpLast&&lcpLast.url||'',size:lcpLast&&lcpLast.size||0,selector:lcpLast?sel(lcpLast.element):''},cls:{value:Math.round(clsSum*10000)/10000,sources:srcMap.slice(0,8)},longtasks:{count:lt.length,tbt:Math.round(tbt)},nav:{ttfb:nav.responseStart||0,fcp:fcp,domInteractive:nav.domInteractive||0,loadEnd:nav.loadEventEnd||nav.duration||0},resources:{count:performance.getEntriesByType('resource').length}}));sessionStorage.removeItem('weline_speed_cold_run')}catch(_){}loadBoot('cold-resume')}var t0=Date.now(),minWait=1700;function tick(){if(done)return;var nav2=(performance.getEntriesByType('navigation')[0]||{});var base=nav2.loadEventEnd||nav2.duration||0,elapsed=Date.now()-t0;if(elapsed>=minWait||elapsed>=6000)finish();else setTimeout(tick,200)}if(d.readyState==='complete')setTimeout(tick,200);else w.addEventListener('load',function(){setTimeout(tick,100)},{once:true});setTimeout(finish,8000);return}}catch(coldErr){if(w.console&&w.console.warn)w.console.warn('[WelineColdBoot] init fallback',coldErr);try{sessionStorage.removeItem('weline_speed_cold_run')}catch(_){}loadBoot('cold-resume');return}function go(){loadBoot('manual')}d.addEventListener('keydown',function(e){if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing||!e.key||e.key.length!==1)return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;buf=(buf+e.key.toLowerCase()).slice(-6);if(buf==='weline'){buf='';go()}},true);w.addEventListener('weline-panel:open',go)})(document,window);</script>{$templateInspector}
 HTML;
     }
 
-    /**
-     * 模板来源标记开启时，页面不必打开面板也要能悬停查看，因此随面板引导一起输出查看器。
-     */
     private function renderTemplateInspectorScript(): string
     {
         if (!TemplateSourceMarker::isActive()) {
@@ -560,464 +246,143 @@ HTML;
     }
 
     /**
-     * @param array<string, mixed> $payload
-     * @return array<int, array<string, mixed>>
+     * 按需渲染纯壳 HTML（不跨请求缓存、不执行扩展 Hook，文案按当前请求语言生成）。
      */
-    private function resolveCurrentTraceSpans(array $payload): array
+    public function renderPanelShell(): string
     {
-        $traceSpans = TraceGate::getSpansWithDbSummary();
-        if (!empty($traceSpans)) {
-            return $this->normalizeTraceSpansForPayload(
-                $this->filterTraceSpansForPayload($traceSpans)
-            );
+        $templatePath = \dirname(__DIR__) . '/view/hooks/dev-tool-panel.phtml';
+        if (!\is_file($templatePath)) {
+            return '';
         }
 
-        $payloadTraceSpans = $payload['trace']['spans'] ?? [];
-        if (!is_array($payloadTraceSpans)) {
-            return [];
-        }
+        $isBackend = $this->request->isBackend();
+        $versionMeta = $this->resolvePanelVersionMeta();
 
-        return $this->normalizeTraceSpansForPayload(
-            $this->filterTraceSpansForPayload($payloadTraceSpans)
-        );
-    }
-
-    private function measureTraceStage(string $spanName, callable $callback): mixed
-    {
-        $spanStart = TraceGate::isArmed() ? microtime(true) : 0.0;
-
-        try {
-            return $callback();
-        } finally {
-            if ($spanStart > 0) {
-                TraceGate::recordSpan(
-                    $spanName,
-                    (microtime(true) - $spanStart) * 1000,
-                    'developer'
-                );
-            }
-        }
-    }
-
-    /**
-     * Keep the panel summary spans but trim nested descendants generated while
-     * rendering the panel so the inline payload does not grow recursively.
-     *
-     * @param array<int, array<string, mixed>> $traceSpans
-     * @return array<int, array<string, mixed>>
-     */
-    private function filterTraceSpansForPayload(array $traceSpans): array
-    {
-        $filtered = [];
-        $excludedDescendants = [];
-
-        foreach ($traceSpans as $span) {
-            $name = (string)($span['name'] ?? '');
-            $parent = (string)($span['parent'] ?? '');
-
-            if ($name !== '' && str_starts_with($name, 'dev_tool_panel')) {
-                $filtered[] = $span;
-                continue;
-            }
-
-            if ($parent === 'dev_tool_panel' || isset($excludedDescendants[$parent])) {
-                if ($name !== '') {
-                    $excludedDescendants[$name] = true;
-                }
-                continue;
-            }
-
-            $filtered[] = $span;
-        }
-
-        return $filtered;
-    }
-
-    public function renderPanel(): string
-    {
-        try {
-            $templatePath = dirname(__DIR__) . '/view/hooks/dev-tool-panel.phtml';
-            if (!is_file($templatePath)) {
-                $this->logToConsole('error', 'DevToolPanel: Template file not found: ' . $templatePath);
-                return '';
-            }
-
-            $isBackend = $this->request->isBackend();
-            $panelAccess = new PanelAccessService();
-            $hasPanelSession = $panelAccess->canAccessPanel($this->request);
-            $runtimeMode = Runtime::getMode();
-            $isWlsRuntime = Runtime::isWls();
-            $versionMeta = $this->resolvePanelVersionMeta();
-            $systemVersion = (string)($versionMeta['systemVersion'] ?? '');
-            $deployVersion = (string)($versionMeta['deployVersion'] ?? '');
-            $themePublishedVersionId = (string)($versionMeta['themePublishedVersionId'] ?? '');
-            $themePublishedVersion = (string)($versionMeta['themePublishedVersion'] ?? '');
-            $deployStampFile = VAR_DIR . 'deploy' . DIRECTORY_SEPARATOR . 'current.json';
-            $deployFileMtime = \is_file($deployStampFile) ? (string)\filemtime($deployStampFile) : '0';
-            $cacheKey = sha1(json_encode([
-                'backend' => $isBackend,
-                'session' => $hasPanelSession,
-                'base_url' => (string)$this->request->getBaseUrl(),
-                'runtime' => $runtimeMode,
-                'is_wls' => $isWlsRuntime,
-                'system_version' => $systemVersion,
-                'deploy_version' => $deployVersion,
-                'deploy_file_mtime' => $deployFileMtime,
-                'theme_published_version_id' => $themePublishedVersionId,
-                'theme_published_version' => $themePublishedVersion,
-                'shell' => $this->panelShellCacheSignature($templatePath),
-            ], JSON_UNESCAPED_SLASHES) ?: 'dev-tool-panel');
-            $cached = self::$panelHtmlCache[$cacheKey] ?? null;
-            if (is_array($cached)
-                && isset($cached['expires_at'], $cached['html'])
-                && (float)$cached['expires_at'] >= microtime(true)
-                && is_string($cached['html'])) {
-                return $cached['html'];
-            }
-            try {
-                $sharedCached = $this->payloadStore->get('panel', 'html:' . $cacheKey);
-                if (is_string($sharedCached)) {
-                    self::$panelHtmlCache[$cacheKey] = [
-                        'expires_at' => microtime(true) + self::PANEL_HTML_CACHE_TTL,
-                        'html' => $sharedCached,
-                    ];
-                    return $sharedCached;
-                }
-            } catch (\Throwable) {
-                // Panel cache is an optimization only.
-            }
-
-            $extraTabsHtml = '';
-            $extraSearchAreasHtml = '';
-            try {
-                $template = Template::getInstance();
-                // 必须取字符串结果：外层已有输出捕获时，getHook() 会直接写入外层并返回空串，扩展标签随之丢失。
-                // 面板 HTML 跨会话缓存，不能带模板来源标记。
-                $renderHook = static fn(string $name): string => TemplateSourceMarker::suspended(
-                    static fn(): string => $template->getHookResult($name, false, true)->html
-                );
-                $extraTabsHtml = $renderHook(HookNames::DEVTOOL_PANEL_TABS_AFTER);
-                $extraSearchAreasHtml = $renderHook(HookNames::DEVTOOL_PANEL_SEARCH_AREAS_AFTER);
-            } catch (\Throwable $e) {
-                // 扩展标签出错不影响内置标签，但必须留下原因，否则只会看到标签整体消失。
-                \w_log_error('DevToolPanel extension hooks failed: ' . $e->getMessage(), [], 'developer_workspace');
-            }
-
+        return TemplateSourceMarker::suspended(function () use ($templatePath, $isBackend, $versionMeta): string {
             FiberOutputBuffer::beginCapture();
             try {
                 $panelType = $isBackend ? 'backend' : 'frontend';
                 $showCloseButton = true;
-                $devToolCookieNameJs = $panelAccess->cookieName();
+                $systemVersion = $versionMeta['systemVersion'];
+                $deployVersion = $versionMeta['deployVersion'];
+                $themePublishedVersionId = $versionMeta['themePublishedVersionId'];
+                $themePublishedVersion = $versionMeta['themePublishedVersion'];
+                $extraTabsHtml = '';
+                $extraSearchAreasHtml = '';
                 include $templatePath;
-                $html = FiberOutputBuffer::endCapture();
-            } catch (\Throwable $e) {
+                return FiberOutputBuffer::endCapture();
+            } catch (\Throwable) {
                 FiberOutputBuffer::discardCapture();
-                throw $e;
+                return '';
             }
-
-            $html = is_string($html) ? $html : '';
-            if ($html !== '') {
-                if (count(self::$panelHtmlCache) > 16) {
-                    self::$panelHtmlCache = [];
-                }
-                self::$panelHtmlCache[$cacheKey] = [
-                    'expires_at' => microtime(true) + self::PANEL_HTML_CACHE_TTL,
-                    'html' => $html,
-                ];
-                try {
-                    $this->payloadStore->set('panel', 'html:' . $cacheKey, $html, (int)self::PANEL_HTML_CACHE_TTL);
-                } catch (\Throwable) {
-                    // Panel cache is an optimization only.
-                }
-            }
-
-            return $html;
-        } catch (\Exception $e) {
-            $this->logToConsole('error', 'DevToolPanel Render Error: ' . $e->getMessage());
-            return '';
-        }
+        });
     }
 
     /**
-     * @return array{systemVersion:string,deployVersion:string,themePublishedVersionId:string,themePublishedVersion:string}
+     * 兼容旧入口名：同样不缓存、按需渲染。
      */
+    public function renderPanel(): string
+    {
+        return $this->renderPanelShell();
+    }
+
     private function resolvePanelVersionMeta(): array
     {
         $systemVersion = 'unknown';
         try {
-            $frameworkModule = BP . 'app/code/Weline/Framework/etc/module.php';
-            if (\is_file($frameworkModule)) {
-                /** @var mixed $meta */
-                $meta = include $frameworkModule;
-                if (\is_array($meta)) {
-                    $systemVersion = \trim((string)($meta['version'] ?? 'unknown')) ?: 'unknown';
-                }
+            $meta = include BP . 'app/code/Weline/Framework/etc/module.php';
+            if (\is_array($meta) && !empty($meta['version'])) {
+                $systemVersion = (string)$meta['version'];
             }
         } catch (\Throwable) {
-            $systemVersion = 'unknown';
         }
 
-        // Same source as Frontend runtime deployVersion / Weline.config.deployVersion.
         $deployVersion = '';
         try {
             if (\class_exists(\Weline\Deploy\Service\DeployReleaseRuntimeService::class)) {
-                /** @var \Weline\Deploy\Service\DeployReleaseRuntimeService $deployRuntime */
-                $deployRuntime = ObjectManager::getInstance(
-                    \Weline\Deploy\Service\DeployReleaseRuntimeService::class
-                );
-                $deployVersion = \trim($deployRuntime->getDeployVersion());
+                $deployRuntime = ObjectManager::getInstance(\Weline\Deploy\Service\DeployReleaseRuntimeService::class);
+                $deployVersion = (string)$deployRuntime->getDeployVersion();
             }
         } catch (\Throwable) {
-            $deployVersion = '';
-        }
-        if ($deployVersion === '') {
-            try {
-                $deployFile = VAR_DIR . 'deploy' . DIRECTORY_SEPARATOR . 'current.json';
-                if (\is_file($deployFile)) {
-                    $deployMeta = \json_decode((string)\file_get_contents($deployFile), true);
-                    if (\is_array($deployMeta)) {
-                        $deployVersion = \trim((string)($deployMeta['deploy_version'] ?? ''));
-                    }
-                }
-            } catch (\Throwable) {
-                $deployVersion = '';
-            }
-        }
-        if ($deployVersion === '') {
-            try {
-                $deployVersion = \trim((string)(Env::getInstance()->getConfig('deploy_version') ?? ''));
-            } catch (\Throwable) {
-                $deployVersion = '';
-            }
-        }
-        if ($deployVersion === '') {
-            $deployVersion = 'n/a';
         }
 
         $themePublishedVersionId = '';
         $themePublishedVersion = '';
         try {
             if (\class_exists(\Weline\Theme\Service\ThemePublishedVersionRuntimeResolver::class)) {
-                /** @var \Weline\Theme\Service\ThemePublishedVersionRuntimeResolver $resolver */
-                $resolver = ObjectManager::getInstance(
-                    \Weline\Theme\Service\ThemePublishedVersionRuntimeResolver::class
-                );
+                $resolver = ObjectManager::getInstance(\Weline\Theme\Service\ThemePublishedVersionRuntimeResolver::class);
                 $resolved = $resolver->resolve();
-                $themePublishedVersionId = \trim((string)($resolved['themePublishedVersionId'] ?? ''));
-                $themePublishedVersion = \trim((string)($resolved['themePublishedVersion'] ?? ''));
+                $themePublishedVersionId = (string)($resolved['themePublishedVersionId'] ?? '');
+                $themePublishedVersion = (string)($resolved['themePublishedVersion'] ?? '');
             }
         } catch (\Throwable) {
-            $themePublishedVersionId = '';
-            $themePublishedVersion = '';
         }
 
         return [
             'systemVersion' => $systemVersion,
-            'deployVersion' => $deployVersion,
+            'deployVersion' => $deployVersion !== '' ? $deployVersion : 'n/a',
             'themePublishedVersionId' => $themePublishedVersionId,
             'themePublishedVersion' => $themePublishedVersion,
         ];
     }
 
-    private function panelShellCacheSignature(string $templatePath): string
-    {
-        $parts = [
-            'version=20261224-weline-panel-hook-string-result-v1',
-            'template=' . $this->fileCacheSignature($templatePath),
-        ];
-
-        foreach ([
-            HookNames::DEVTOOL_PANEL_TABS_AFTER,
-            HookNames::DEVTOOL_PANEL_SEARCH_AREAS_AFTER,
-        ] as $hookName) {
-            $parts[] = 'hook=' . $hookName;
-            try {
-                $hookReader = ObjectManager::make(\Weline\Framework\Hook\Config\HookReader::class);
-                $hookReader->setPath($hookName);
-                $hookFilesWithMeta = $hookReader->getFileListWithMeta();
-                $parts[] = \json_encode($hookFilesWithMeta, JSON_UNESCAPED_SLASHES) ?: '[]';
-                foreach ($this->hookImplementationCacheSignatures($hookFilesWithMeta) as $signature) {
-                    $parts[] = $signature;
-                }
-            } catch (\Throwable $e) {
-                $parts[] = 'error=' . $e->getMessage();
-            }
-        }
-
-        return \sha1(\implode('|', $parts));
-    }
-
-    /**
-     * @param array<string, array{file?: string}> $hookFilesWithMeta
-     * @return string[]
-     */
-    private function hookImplementationCacheSignatures(array $hookFilesWithMeta): array
-    {
-        $signatures = [];
-        $env = Env::getInstance();
-        foreach ($hookFilesWithMeta as $moduleName => $meta) {
-            $relativeFile = (string)($meta['file'] ?? '');
-            if ($relativeFile === '') {
-                $signatures[] = (string)$moduleName . '=missing-relative';
-                continue;
-            }
-
-            $moduleInfo = $env->getModuleInfo((string)$moduleName);
-            $basePath = \is_array($moduleInfo) ? (string)($moduleInfo['base_path'] ?? '') : '';
-            if ($basePath === '') {
-                $signatures[] = (string)$moduleName . '=' . $relativeFile . ':missing-module';
-                continue;
-            }
-
-            $path = \rtrim($basePath, '/\\') . DS . 'view' . DS . 'hooks' . DS . \str_replace(['/', '\\'], DS, $relativeFile);
-            $signatures[] = (string)$moduleName . '=' . $relativeFile . ':' . $this->fileCacheSignature($path);
-        }
-
-        return $signatures;
-    }
-
-    private function fileCacheSignature(string $file): string
-    {
-        if (!\is_file($file)) {
-            return 'missing';
-        }
-        \clearstatcache(true, $file);
-
-        return (string)(@\filemtime($file) ?: 0) . ':' . (string)(@\filesize($file) ?: 0);
-    }
-
     private function isHtmlResponse(string $output): bool
     {
-        // WQB1 is the QueryBin wire packet: embedded preview HTML is payload,
-        // not a document to decorate (same guard as the Response decorators).
-        if (\strncmp($output, 'WQB1', 4) === 0) {
-            return false;
-        }
-        // Telemetry observers receive the wire body after compression. Binary
-        // bytes may coincidentally look like an HTML tag; appending a raw panel
-        // script then corrupts the encoded response.
-        if (\str_starts_with($output, "\x1f\x8b")) {
+        if (\strncmp($output, 'WQB1', 4) === 0 || \str_starts_with($output, "\x1f\x8b")) {
             return false;
         }
         try {
             $encoding = $this->request->getResponse()->getHeader('Content-Encoding');
-            $encoding = \strtolower(\trim(\is_array($encoding)
-                ? (string)($encoding[0] ?? '')
-                : (string)($encoding ?? '')
-            ));
+            $encoding = \strtolower(\trim(\is_array($encoding) ? (string)($encoding[0] ?? '') : (string)$encoding));
             if ($encoding !== '' && $encoding !== 'identity') {
                 return false;
             }
         } catch (\Throwable) {
         }
 
-        $trimmed = trim($output);
+        $trimmed = \trim($output);
         if ($trimmed === '') {
             return false;
         }
-
-        if (($trimmed[0] ?? '') === '{' || ($trimmed[0] ?? '') === '[') {
-            json_decode($trimmed);
-            if (json_last_error() === JSON_ERROR_NONE) {
-                return false;
-            }
-        }
-
-        if (stripos($trimmed, '<?xml') === 0) {
+        if (($trimmed[0] ?? '') === '{' || ($trimmed[0] ?? '') === '[' || \stripos($trimmed, '<?xml') === 0) {
             return false;
         }
 
-        return stripos($output, '<html') !== false ||
-            stripos($output, '<!doctype') !== false ||
-            stripos($output, '<body') !== false ||
-            preg_match('/<(?:div|span|p|a|img|table|form|ul|ol|li|section|article|main|header|footer|nav|h[1-6]|script|style)\b/i', $output) === 1;
+        return \stripos($output, '<html') !== false
+            || \stripos($output, '<!doctype') !== false
+            || \stripos($output, '<body') !== false;
     }
 
-    private function shouldSkipForResponseSize(string $result): bool
+    private function resolvePayload(Event $event): ?array
     {
-        $limit = (int)Env::get('dev_tool.max_response_bytes', self::DEFAULT_MAX_RESPONSE_BYTES);
-        if ($limit <= 0) {
-            return false;
+        $telemetryData = $event->getData('data');
+        if (\is_array($telemetryData)) {
+            return $telemetryData;
+        }
+        $legacyResult = $event->getData('result');
+        if (\is_string($legacyResult)) {
+            return ['result' => $legacyResult, 'trace' => ['spans' => []]];
         }
 
-        return \strlen($result) > $limit;
+        return null;
     }
 
-    /**
-     * @param array<int, array<string, mixed>> $traceSpans
-     * @return array<int, array<string, mixed>>
-     */
-    private function normalizeTraceSpansForPayload(array $traceSpans): array
+    private function writeBackPayload(Event $event, array $payload): void
     {
-        if ($traceSpans === []) {
-            return [];
-        }
-
-        $limit = $this->maxTraceSpansForPayload();
-        $limited = \array_slice($traceSpans, -$limit);
-        $maxMetaField = $this->maxTraceMetaFieldBytesForPayload();
-        foreach ($limited as &$span) {
-            if (!\is_array($span)) {
-                continue;
+        if (\is_array($event->getData('data'))) {
+            if (\array_key_exists('result', $payload)) {
+                $event->setData('result', (string)($payload['result'] ?? ''));
             }
-
-            if ($maxMetaField > 0 && isset($span['meta']) && \is_array($span['meta'])) {
-                foreach ($span['meta'] as $key => $value) {
-                    if (!\is_scalar($value) && $value !== null) {
-                        continue;
-                    }
-                    $stringValue = (string)$value;
-                    if (\strlen($stringValue) <= $maxMetaField) {
-                        continue;
-                    }
-                    $span['meta'][$key] = \substr($stringValue, 0, $maxMetaField) . '...(truncated)';
-                }
-            }
+            return;
         }
-        unset($span);
-
-        return $limited;
+        $event->setData('result', (string)($payload['result'] ?? ''));
     }
 
-    private function maxTraceSpansForPayload(): int
+    private function setRequestIdHeader(string $requestId): void
     {
-        $v = (int)Env::get('dev_tool.max_trace_spans', self::MAX_TRACE_SPANS);
-        if ($v <= 0) {
-            return self::MAX_TRACE_SPANS;
+        try {
+            $this->request->getResponse()->setHeader('X-Weline-Request-Id', $requestId);
+        } catch (\Throwable) {
         }
-
-        return \min($v, 5000);
-    }
-
-    /**
-     * 0 表示不截断 meta（便于复制完整 SQL）；>0 为单字段最大字节；<0 回退为 MAX_TRACE_META_FIELD_BYTES。
-     */
-    private function maxTraceMetaFieldBytesForPayload(): int
-    {
-        $v = (int)Env::get('dev_tool.max_trace_meta_field_bytes', 0);
-        if ($v < 0) {
-            return self::MAX_TRACE_META_FIELD_BYTES;
-        }
-
-        return $v;
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function logToConsole(string $level, string $message, array $data = []): void
-    {
-        $level = in_array($level, ['error', 'warn', 'info', 'log'], true) ? $level : 'log';
-
-        $output = '<script>';
-        $output .= "console.{$level}('[DevToolPanel] " . addslashes($message) . "');";
-
-        if (!empty($data)) {
-            $output .= "console.{$level}('[DevToolPanel] Details:', " . json_encode($data, JSON_UNESCAPED_UNICODE) . ");";
-        }
-
-        $output .= '</script>';
-
-        echo $output;
     }
 }

@@ -370,7 +370,7 @@ class HeadRendererSeoProfileTest extends TestCase
         self::assertStringContainsString('rel="sitemap"', $html);
     }
 
-    public function testFooterSlotIncludesDefaultInspectorBootstrapWithoutProviderPayload(): void
+    public function testFooterAndInspectorSlotsDoNotEmitPanelBootstrapWithoutProviderPayload(): void
     {
         if (!\defined('DEBUG')) {
             \define('DEBUG', true);
@@ -391,18 +391,14 @@ class HeadRendererSeoProfileTest extends TestCase
         ]);
         $template = new SeoProfileHeadTemplateStub();
 
-        $html = (new HeadRenderer(
+        $renderer = new HeadRenderer(
             $resolver,
             new EmptySeoStructureRegistry(),
             new SeoSlotProviderRegistryStub([])
-        ))->render($template, ['slot' => 'footer']);
+        );
 
-        self::assertStringContainsString('data-weline-panel-seo-bootstrap="true"', $html);
-        self::assertStringContainsString('data-weline-panel-seo-source="footer-slot"', $html);
-        self::assertStringContainsString('window.__WELINE_PANEL_REPORT_PROVIDERS__.seo', $html);
-        self::assertStringContainsString('/assets/seo-inspector/inspector.css', $html);
-        self::assertStringContainsString('/assets/seo-inspector/inspector.js', $html);
-        self::assertStringNotContainsString('@static(', $html);
+        self::assertSame('', $renderer->render($template, ['slot' => 'footer']));
+        self::assertSame('', $renderer->render($template, ['slot' => 'inspector']));
     }
 
     public function testCustomSlotWithoutProviderPayloadRendersEmptyString(): void

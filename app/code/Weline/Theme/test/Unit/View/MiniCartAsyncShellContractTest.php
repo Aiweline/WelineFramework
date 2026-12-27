@@ -100,6 +100,8 @@ final class MiniCartAsyncShellContractTest extends TestCase
         self::assertStringContainsString("var openRequestAttr = 'data-mini-cart-open';", $js);
         self::assertStringContainsString('function bindDeclarativeOpen()', $js);
         self::assertStringContainsString('bindDeclarativeOpen();', $js);
+        self::assertStringContainsString('flushQueuedDeclarativeOpen();', $js);
+        self::assertStringContainsString('function flushQueuedDeclarativeOpen()', $js);
     }
 
     public function testDefaultWidgetDeclaresDeclarativeOpen(): void
@@ -107,6 +109,13 @@ final class MiniCartAsyncShellContractTest extends TestCase
         $src = $this->templateSource();
         self::assertStringContainsString('data-mini-cart-open="toggle"', $src);
         self::assertStringNotContainsString('data-mini-cart-trigger', $src);
+        self::assertStringContainsString('mini-cart-open-bridge.phtml', $src);
+        $bridge = (string)\file_get_contents(
+            BP . 'app/code/Weline/Theme/view/theme/frontend/partials/mini-cart-open-bridge.phtml'
+        );
+        self::assertStringContainsString('data-weline-mini-cart-open-bridge="1"', $bridge);
+        self::assertStringContainsString('__welineMiniCartOpenQueue', $bridge);
+        self::assertStringContainsString("data-mini-cart-open-bound", $bridge);
     }
 
     public function testShellEndpointOnlyServesWhitelistedNeutralWidget(): void

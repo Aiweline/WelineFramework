@@ -38,6 +38,12 @@ final class FpcPierceStamp
     {
         $existing = self::readSecret();
         if ($existing !== '') {
+            // env 优先于文件；文件落后时验收文档仍会去读 generated 兜底章，
+            // 带上过期章就会「看着穿了、边缘仍 HIT」。ensure 路径把文件追平真源。
+            if (self::readSecretFile() !== $existing) {
+                self::persistSecret($existing);
+            }
+
             return $existing;
         }
         $generated = \bin2hex(\random_bytes(self::SECRET_BYTES));
@@ -99,9 +105,12 @@ final class FpcPierceStamp
         }
         @\chmod($path, 0600);
         try {
-            Env::set(self::ENV_KEY, $secret);
-        } catch (\Throwable) {
-            // File is authoritative for Workers; env mirror is best-effort.
+            $envWritten = Env::set(self::ENV_KEY, $secret);
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('Cannot persist FPC pierce secret into env.', 0, $e);
+        }
+        if ($envWritten !== true) {
+            throw new \RuntimeException('Cannot persist FPC pierce secret into env.');
         }
         self::$memoSecret = $secret;
     }

@@ -89,7 +89,7 @@ private function assert_SitemapCrawlerBatch_testPanelSurfaceUsesBatchedPollingCo
     $service = (string) file_get_contents($seoRoot . '/Service/Audit/SitemapCrawlerAuditService.php');
     $controller = (string) file_get_contents(dirname($seoRoot) . '/DeveloperWorkspace/Api/Rest/V1/Seo/Crawl.php');
     $inspector = (string) file_get_contents($seoRoot . '/view/statics/seo-inspector/inspector.js');
-    $loader = (string) file_get_contents(dirname($seoRoot) . '/DeveloperWorkspace/view/statics/js/dev-tool-panel-loader.js');
+    $loader = (string) file_get_contents(dirname($seoRoot) . '/DeveloperWorkspace/view/statics/panel-shell/boot.js');
     self::assertStringContainsString('function begin(', $service);
     self::assertStringContainsString('function advance(', $service);
     self::assertStringContainsString('function toReport(', $service);
@@ -100,7 +100,8 @@ private function assert_SitemapCrawlerBatch_testPanelSurfaceUsesBatchedPollingCo
     self::assertStringContainsString('buildDiscoveryGroups', $service);
     self::assertStringContainsString('BATCH_SIZE = 2', $controller);
     self::assertStringContainsString('pollSiteCrawlUntilDone', $inspector);
-    self::assertStringContainsString('requestTimeoutMs: 25000', $inspector);
+    self::assertStringContainsString('callSeoPanelProvider("crawlResult"', $inspector);
+    self::assertStringContainsString('WelinePanelProviderCall', $inspector);
     self::assertStringContainsString('crawl.sampling', $inspector);
     self::assertStringContainsString('renderAffectedGroups', $inspector);
     self::assertStringContainsString('按发现页面', $inspector);

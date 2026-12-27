@@ -172,7 +172,7 @@ final class FpcPolicyExecutionTest extends TestCase
         $this->invoke('applyFpcHitEdgeCacheHeaders', $response, false, $payload);
         self::assertMatchesRegularExpression('/^public, max-age=(?:10|11|12)$/', $response->getHeader('CDN-Cache-Control'));
         self::assertMatchesRegularExpression(
-            '/^public, max-age=(?:10|11|12), must-revalidate$/',
+            '/^public, max-age=(?:10|11|12), must-revalidate, no-transform$/',
             $response->getHeader('Cache-Control')
         );
         $this->invoke('applyFpcHitEdgeCacheHeaders', $response, true, $payload);
@@ -201,7 +201,7 @@ final class FpcPolicyExecutionTest extends TestCase
             self::assertSame('public, max-age=300', $response->getHeader('CDN-Cache-Control'));
             self::assertSame('public, max-age=300', $response->getHeader('Cloudflare-CDN-Cache-Control'));
             self::assertSame(
-                'public, max-age=60, must-revalidate',
+                'public, max-age=60, must-revalidate, no-transform',
                 $response->getHeader('Cache-Control'),
             );
         } finally {
@@ -228,7 +228,7 @@ final class FpcPolicyExecutionTest extends TestCase
 
             self::assertSame('public, max-age=86400', $response->getHeader('CDN-Cache-Control'));
             self::assertSame('public, max-age=86400', $response->getHeader('Cloudflare-CDN-Cache-Control'));
-            self::assertSame('public, max-age=60, must-revalidate', $response->getHeader('Cache-Control'));
+            self::assertSame('public, max-age=60, must-revalidate, no-transform', $response->getHeader('Cache-Control'));
         } finally {
             $env->setConfig('wls.performance.fpc_edge_max_age_seconds', $previous);
         }

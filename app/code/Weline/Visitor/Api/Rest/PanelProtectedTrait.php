@@ -16,7 +16,7 @@ trait PanelProtectedTrait
             return null;
         }
 
-        return $this->error('访问面板数据需要有效的开发面板 Token', [], 403);
+        return $this->error('访问面板数据需要有效的开发人员穿章', [], 403);
     }
 
     private function panelAccessService(): DeveloperAccessProviderInterface

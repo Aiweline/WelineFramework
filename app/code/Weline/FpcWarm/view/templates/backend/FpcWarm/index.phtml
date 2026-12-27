@@ -835,12 +835,16 @@ $bytes = static function (int $n): string {
   const getInventory = async (assistId, force) => {
     const key = String(assistId);
     const hit = invCache.get(key);
-    if (!force && hit && Date.now() - hit.ts < invCacheTtl) { return hit.data; }
+    if (!force && hit && Date.now() - hit.ts < invCacheTtl && !(hit.data && hit.data.pending)) { return hit.data; }
     try {
-      const res = await fetch(BASE + '/inventory?assist_id=' + encodeURIComponent(key), {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
-      });
-      const data = await res.json().catch(() => ({ ok: false, reason: 'bad_json' }));
+      let data = { ok: false, reason: 'pending' };
+      for (let i = 0; i < 40; i++) {
+        const q = BASE + '/inventory?assist_id=' + encodeURIComponent(key) + (force && i === 0 ? '&force=1' : '');
+        const res = await fetch(q, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        data = await res.json().catch(() => ({ ok: false, reason: 'bad_json' }));
+        if (!data || !data.pending) { break; }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       invCache.set(key, { ts: Date.now(), data: data });
       return data;
     } catch (e) {
@@ -885,8 +889,8 @@ $bytes = static function (int $n): string {
     rows.innerHTML = '';
     openDialog('fw-inventory-dialog');
     const data = await getInventory(assistId);
-    sum.textContent = summarize(data);
-    if (data && data.ok) {
+    sum.textContent = (data && data.pending) ? '盘点仍在后台进行，请稍后重试。' : summarize(data);
+    if (data && data.ok && !data.pending) {
       (data.categories || []).forEach((c) => {
         const tr = document.createElement('tr');
         [c.key, c.total, c.warmed, c.missing, c.expired, c.failed, c.permanent].forEach((v) => {
@@ -1135,10 +1139,17 @@ $bytes = static function (int $n): string {
     replicaAssistId = assistId;
     replicaDialog.querySelector('[data-fw-replica-summary]').textContent = '正在读取主从与 binlog…';
     try {
-      const res = await fetch(BASE + '/replication?assist_id=' + encodeURIComponent(assistId), {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
-      });
-      const data = await res.json().catch(() => ({ ok: false }));
+      let data = { ok: false };
+      for (let i = 0; i < 40; i++) {
+        const refresh = i === 0 ? '1' : '0';
+        const res = await fetch(BASE + '/replication?assist_id=' + encodeURIComponent(assistId) + '&refresh=' + refresh, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        data = await res.json().catch(() => ({ ok: false }));
+        if (!data || !data.pending) { break; }
+        replicaDialog.querySelector('[data-fw-replica-summary]').textContent = '正在后台刷新主从与 binlog…';
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       renderReplica(data);
     } catch (e) {
       replicaDialog.querySelector('[data-fw-replica-summary]').textContent = '读取失败：' + e;

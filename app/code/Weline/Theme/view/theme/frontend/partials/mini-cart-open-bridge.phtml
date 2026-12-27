@@ -1,0 +1,40 @@
+<?php
+/**
+ * 迷你车声明式打开桥：必须随页头 HTML 同步到达。
+ *
+ * mini-cart-icon.js 即使 eager，也要等模块脚本执行后才绑 data-mini-cart-open。
+ * 触发器是 <a href="cart">，绑定前的点击会走默认跳转。本桥在捕获阶段拦截，
+ * 排队到 mini-cart-icon.js boot 后再展开。无 JS 时不输出本节点以外的行为，href 仍回购物车页。
+ */
+?>
+<script data-weline-mini-cart-open-bridge="1">
+(function () {
+    if (window.__welineMiniCartOpenBridge) {
+        return;
+    }
+    window.__welineMiniCartOpenBridge = true;
+    window.__welineMiniCartOpenQueue = window.__welineMiniCartOpenQueue || [];
+    document.addEventListener('click', function (event) {
+        if (!event || event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+        }
+        var node = event.target;
+        var target = node && typeof node.closest === 'function' ? node.closest('[data-mini-cart-open]') : null;
+        if (!target) {
+            return;
+        }
+        if (document.documentElement.getAttribute('data-mini-cart-open-bound') === '1') {
+            return;
+        }
+        event.preventDefault();
+        window.__welineMiniCartOpenQueue.push(target);
+        try {
+            if (window.Weline && typeof window.Weline.load === 'function') {
+                window.Weline.load('miniCartIcon');
+            }
+        } catch (e) {
+            // 模块加载失败时保留排队，href 已被拦住，避免误进购物车页。
+        }
+    }, true);
+})();
+</script>

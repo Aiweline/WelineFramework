@@ -31,6 +31,8 @@ class SchedulerSystem
     private static int $backgroundMaxParkMs = 500;
     /** @var \WeakMap<\Fiber, true>|null */
     private static ?\WeakMap $backgroundFibers = null;
+    /** @var \WeakMap<\Fiber, true>|null */
+    private static ?\WeakMap $mustCompleteFibers = null;
     /**
      * 每个请求 Fiber 的下次「协作让出」时间（hrtime ns）。
      * 用于 cooperate()：同一 Fiber 每 slice 毫秒最多让出一次，其余调用只做一次时间比较。
@@ -299,6 +301,28 @@ class SchedulerSystem
         }
     }
 
+    /**
+     * Shared work (FPC single-flight build) must finish after the visitor
+     * disconnects; otherwise the lock holder dies and followers 503.
+     */
+    public static function markFiberMustComplete(\Fiber $fiber): void
+    {
+        self::$mustCompleteFibers ??= FiberTeardown::registerStore(new \WeakMap());
+        self::$mustCompleteFibers[$fiber] = true;
+    }
+
+    public static function unmarkFiberMustComplete(\Fiber $fiber): void
+    {
+        if (self::$mustCompleteFibers !== null) {
+            unset(self::$mustCompleteFibers[$fiber]);
+        }
+    }
+
+    public static function fiberMustComplete(\Fiber $fiber): bool
+    {
+        return self::$mustCompleteFibers !== null && isset(self::$mustCompleteFibers[$fiber]);
+    }
+
     public static function isFiberCancelling(\Fiber $fiber): bool
     {
         return self::$cancellingFibers !== null && isset(self::$cancellingFibers[$fiber]);
@@ -354,6 +378,9 @@ class SchedulerSystem
      */
     private static function consumeCancellationWait(\Fiber $fiber): string
     {
+        if (self::fiberMustComplete($fiber)) {
+            return 'none';
+        }
         if (self::$cancellingFibers === null || !isset(self::$cancellingFibers[$fiber])) {
             return 'none';
         }
@@ -608,11 +635,11 @@ class SchedulerSystem
         }
 
         if (!self::$schedulerActive || !\Fiber::getCurrent()) {
-            \sleep($seconds);
+            self::fallbackNativeWait('sleep', $seconds);
             return;
         }
         if (!self::prepareCurrentFiberForSuspend()) {
-            \sleep($seconds);
+            self::fallbackNativeWait('sleep', $seconds);
             return;
         }
 
@@ -632,11 +659,11 @@ class SchedulerSystem
         }
 
         if (!self::$schedulerActive || !\Fiber::getCurrent()) {
-            \usleep($microseconds);
+            self::fallbackNativeWait('usleep', $microseconds);
             return;
         }
         if (!self::prepareCurrentFiberForSuspend()) {
-            \usleep($microseconds);
+            self::fallbackNativeWait('usleep', $microseconds);
             return;
         }
 
@@ -831,11 +858,11 @@ class SchedulerSystem
         }
 
         if (!self::$schedulerActive || !\Fiber::getCurrent()) {
-            \usleep($milliseconds * 1000);
+            self::fallbackNativeWait('usleep', $milliseconds * 1000);
             return;
         }
         if (!self::prepareCurrentFiberForSuspend()) {
-            \usleep($milliseconds * 1000);
+            self::fallbackNativeWait('usleep', $milliseconds * 1000);
             return;
         }
 
@@ -850,6 +877,26 @@ class SchedulerSystem
         }
 
         return FiberOutputBuffer::flushBeforeYield();
+    }
+
+    /**
+     * CLI/FPM 可回落原生等待。WLS 请求 Fiber 禁止原生 sleep/usleep：
+     * 那会钉死 Worker 事件循环。调度器被 nested runner 藏起时先把 Fiber 交还 WLS。
+     */
+    private static function fallbackNativeWait(string $kind, int $amount): void
+    {
+        if (Runtime::isPersistent() && \Fiber::getCurrent() instanceof \Fiber) {
+            self::yieldToSuppressedScheduler();
+            throw new \RuntimeException(
+                'WLS request Fiber cannot fall back to native ' . $kind
+                . '; scheduler inactive or Fiber suspend prepare failed'
+            );
+        }
+        if ($kind === 'sleep') {
+            \sleep($amount);
+            return;
+        }
+        \usleep($amount);
     }
 
     private static ?\WeakMap $editorCanvasSuspendSites = null;

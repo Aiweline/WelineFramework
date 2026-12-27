@@ -87,7 +87,8 @@
         'region.format_suggestion': 4 * 60 * 60 * 1000,
         'region.has_streets': 4 * 60 * 60 * 1000,
         'region.streets': 4 * 60 * 60 * 1000,
-        'consent.status': 60 * 60 * 1000,
+        // 禁止缓存 consent.status：其值按 HttpOnly Cookie weline_consent_vid 隔离，而缓存 key 无访客维度；
+        // 慢 accept 超时（服务端已提交但客户端失败）不会触发失效，1h 旧 show_banner:true 会导致同意条反复弹出。
         'order.getCheckoutRemark': 30 * 60 * 1000,
         'compare.list': 15 * 60 * 1000,
         'compare.pageView': 15 * 60 * 1000,
@@ -757,6 +758,27 @@
         const clientOptions = message && message.options && typeof message.options === 'object'
             ? message.options
             : null;
+        // consent.status 只做「并发在途合并」，绝不做跨时间 TTL 缓存：
+        // 冷启动横幅与像素同时 status 时共享同一请求与同一个 Set-Cookie（防双 vid 互覆盖），
+        // 而任何后续 status 一律实时回源读库，不会跨刷新/跨标签回放旧的 show_banner:true。
+        if (capability === 'consent.status' && packetPayload && packetPayload.type === 'call') {
+            const inflightStatusKey = 'consent-live-status:' + buildResponseCacheKey(config, packetPayload, capability);
+            const inflightStatus = responseCacheInflight.get(inflightStatusKey);
+            if (inflightStatus) {
+                const sharedStatus = await inflightStatus;
+                return withCacheHeader(sharedStatus, 'inflight');
+            }
+            const liveStatusPromise = executeSignedRequest(config, packetPayload, capability, clientOptions);
+            responseCacheInflight.set(inflightStatusKey, liveStatusPromise);
+            try {
+                const liveStatusResult = await liveStatusPromise;
+                return withCacheHeader(liveStatusResult, 'live');
+            } finally {
+                if (responseCacheInflight.get(inflightStatusKey) === liveStatusPromise) {
+                    responseCacheInflight.delete(inflightStatusKey);
+                }
+            }
+        }
         const ttlMs = packetPayload && packetPayload.type === 'call' ? responseCacheTtlMs(capability) : 0;
         if (!(ttlMs > 0) || wantsBypassResponseCache(message)) {
             const result = await executeSignedRequest(config, packetPayload, capability, clientOptions);

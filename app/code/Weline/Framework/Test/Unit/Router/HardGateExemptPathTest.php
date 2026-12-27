@@ -42,6 +42,43 @@ final class HardGateExemptPathTest extends TestCase
                 'exemption must not widen to descendants'
             );
 
+            // 精确豁免：前台登录页 GET 匿名壳（含 locale 前缀与 referer 查询）
+            self::assertFalse(
+                $excluded->invoke($coordinator, 'https://example.test/customer/account/login'),
+                'login shell must be exempt for FPC'
+            );
+            self::assertFalse(
+                $excluded->invoke($coordinator, 'https://example.test/zh_Hans_CN/customer/account/login?referer=https%3A%2F%2Fexample.test%2F'),
+                'locale prefix and referer query must not defeat login exemption'
+            );
+            // 匿名页壳精确豁免：购物车、结算、账户中心（含 /index 别名与 locale 前缀）
+            foreach (['/cart', '/cart/index', '/checkout', '/checkout/index', '/customer/account', '/customer/account/index'] as $shellPath) {
+                self::assertFalse(
+                    $excluded->invoke($coordinator, 'https://example.test/zh_Hans_CN' . $shellPath . '?referer=%2F'),
+                    $shellPath . ' anonymous shell must be exempt for FPC'
+                );
+            }
+
+            // 精确匹配不泛化到退出、侧栏接口、支付结果、订单等副作用或私密面
+            foreach ([
+                '/customer/account/logout',
+                '/customer/account/index/sidebar-content',
+                '/customer/account/order/list',
+                '/customer/order/list',
+                '/checkout/success',
+                '/checkout/cart',
+                '/checkout/payment',
+            ] as $sensitivePath) {
+                self::assertTrue(
+                    $excluded->invoke($coordinator, 'https://example.test' . $sensitivePath),
+                    $sensitivePath . ' must stay hard excluded from FPC'
+                );
+            }
+            self::assertTrue(
+                $excluded->invoke($coordinator, 'https://example.test/customer/account/login/logout'),
+                'login path descendants stay excluded'
+            );
+
             // 段级黑名单本身未被削弱
             self::assertTrue(
                 $excluded->invoke($coordinator, 'https://example.test/customer/order/list'),

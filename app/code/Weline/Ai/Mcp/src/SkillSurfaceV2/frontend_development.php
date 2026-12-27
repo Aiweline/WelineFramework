@@ -35,6 +35,7 @@ return [
     'authoritative_docs' => [
         'app/code/Weline/Theme/doc/开发/Theme开发总指南.md',
         'app/code/Weline/Theme/doc/设计系统/基础视觉规范.md',
+        'app/code/Weline/Theme/doc/设计系统/前端资源与JS运行时规范.md',
         'app/code/Weline/Theme/doc/theme-css-variables-only.md',
         'app/code/Weline/Theme/doc/设计品味.md',
         'app/code/Weline/I18n/doc/模块翻译CSV规范.md',
@@ -96,7 +97,7 @@ return [
         ['id' => 'ui_skill_requires_theme_skill', 'summary' => '用 UI/原型技能写界面也先 get_skill(weline-theme-development)；即便未提 CSS。', 'authoritative_skill' => 'weline-theme-development'],
         ['id' => 'css_or_theme_requires_ui_prototype_theme_skills', 'summary' => '提 CSS/主题先加载 frontend-design+prototype+theme；禁自造色板。', 'required_companion_skills' => ['frontend-design', 'prototype', 'weline-theme-development']],
         ['id' => 'backend_admin_ui_requires_frontend_theme_skills', 'summary' => '后台页先 get_skill(weline-theme-development)；对齐 w-backend-page/w-card，搜索条紧凑。', 'authoritative_skill' => 'weline-theme-development'],
-        ['id' => 'theme_js_module_declare_only', 'summary' => '业务模块 JS 只 declare + data-weline-load；禁裸 <script> 直拉；改登记后必须 resource:compile welineModules。', 'verify' => 'php bin/w resource:compile welineModules'],
+        ['id' => 'theme_js_module_declare_only', 'summary' => '业务 JS 只 declare+data-weline-load，禁裸 <script>；DOM 组件用 Weline.ui.define/mount（幂等防死循环），CSS 水合用 Weline.ui.loadCss，变量位置见前端资源与JS运行时规范.md。', 'verify' => 'php bin/w resource:compile welineModules'],
         ['id' => 'required_default_always_present_without_user_deleted', 'summary' => '无 user_deleted@{versionId} 时 required 默认注入与布局内嵌必装永远存在；遗漏归因固化方案。'],
     ],
     'norm_ids' => [

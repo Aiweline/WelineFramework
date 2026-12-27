@@ -1811,6 +1811,18 @@
         openFirstRoot(opts);
     }
 
+    function flushQueuedDeclarativeOpen() {
+        var queue = window.__welineMiniCartOpenQueue;
+        if (!queue || !queue.length) {
+            return;
+        }
+        window.__welineMiniCartOpenQueue = [];
+        var trigger = queue[queue.length - 1];
+        if (trigger) {
+            requestOpenFromTrigger(trigger);
+        }
+    }
+
     function rootsForOpen() {
         var roots = [];
         document.querySelectorAll('[data-w-mini-cart="1"]').forEach(function (root) {
@@ -1856,6 +1868,19 @@
         }
         if (open) {
             ensureDrawerCss();
+            // 打开宽由 mini-cart-drawer.css 恢复；叶未进页或尚未 load 时先等，
+            // 否则皮肤只把遮罩打开、抽屉仍停在 inline-size:0。
+            if (!drawerCssLoaded()) {
+                if (root.getAttribute('data-mini-cart-css-pending') === '1') {
+                    return;
+                }
+                root.setAttribute('data-mini-cart-css-pending', '1');
+                waitForDrawerCss(function () {
+                    root.removeAttribute('data-mini-cart-css-pending');
+                    setDrawerOpen(root, true);
+                });
+                return;
+            }
             // 首次点击才水合：抽屉事件挂在壳内部节点上，打开前必须已绑定。
             bindDrawer(root);
         }
@@ -2829,18 +2854,49 @@
         appendStylesheet(href, 'data-weline-cart-mini-cart-qty-hit');
     }
 
+    function drawerCssLoaded() {
+        // 合包后 href 是 hash，只能认 merged 叶名；独立 link 还要等 sheet 真正可读。
+        if (document.querySelector(
+            'link[data-weline-merged-css~="mini-cart-drawer.css"],'
+            + 'link[data-weline-merged-css*="mini-cart-drawer.css"]'
+        )) {
+            return true;
+        }
+        var link = document.querySelector('link[rel="stylesheet"][href*="mini-cart-drawer.css"]');
+        if (!link) {
+            return false;
+        }
+        try {
+            return !!(link.sheet && link.sheet.cssRules && link.sheet.cssRules.length);
+        } catch (err) {
+            return !!link.sheet;
+        }
+    }
+
+    function waitForDrawerCss(done) {
+        var tries = 0;
+        var timer = window.setInterval(function () {
+            tries += 1;
+            if (drawerCssLoaded() || tries > 40) {
+                window.clearInterval(timer);
+                done();
+            }
+        }, 50);
+    }
+
     function ensureDrawerCss() {
         // Opening the drawer used to remove baked layout_source sheets and re-inject —
-        // that FOUC looked like the cart “刷了一下”. Ensure at most once per page.
-        if (drawerCssReady) {
+        // that FOUC looked like the cart “刷了一下”. Ensure at most once per page
+        // AFTER the drawer leaf is actually present. qty-hit 是 Cart 附加门禁，
+        // 不能当成抽屉几何 CSS 已就位（设计主题 partial 页头常只有 qty-hit）。
+        if (cssLeafInPage('mini-cart-drawer.css')) {
+            drawerCssReady = true;
+            return;
+        }
+        if (drawerCssReady && document.querySelector('link[data-weline-mini-cart-drawer-live="1"]')) {
             return;
         }
         drawerCssReady = true;
-        // One widget → one sheet: layout pack already has mini-cart-drawer.css
-        // (icon chrome + qty-hit gate folded in). Never open bare RTTs on storefront.
-        if (cssLeafInPage('mini-cart-drawer.css') || cssLeafInPage('mini-cart-drawer-qty-hit.css')) {
-            return;
-        }
         var cssStamp = '20261125-css-var-fallbacks';
         var assetVersion = '';
         try {
@@ -3166,6 +3222,7 @@
         clearAllCheckoutNavigationState();
         // 声明式展开必须先于任何取壳：data-mini-cart-open 是纯属性契约，不依赖抽屉 DOM。
         bindDeclarativeOpen();
+        flushQueuedDeclarativeOpen();
         bootMiniCartRoots({ paintCache: true });
         bindGlobalNavigationActions();
         observeMiniCartRoots();

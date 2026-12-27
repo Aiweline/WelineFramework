@@ -315,6 +315,28 @@ final class CheckoutStorefrontSsrService
     }
 
     /**
+     * FPC 匿名页壳专用载荷：不读取会话购物车、quote_token 或地址，SSR 只出中性壳。
+     * cart 故意不带 is_empty=true，使 checkout/index.phtml 启动逻辑落入
+     * loadCheckoutWithRetry 异步拉取当前访客/会员真实购物车与报价。
+     *
+     * @return array<string, mixed>
+     */
+    public function buildShellOnly(): array
+    {
+        $payload = $this->emptyPayload();
+        $payload['cart'] = [
+            'items' => [],
+            'currency' => 'USD',
+            'item_count' => 0,
+            'subtotal' => 0.0,
+            'grand_total' => 0.0,
+        ];
+        $payload['shell'] = true;
+
+        return $payload;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function emptyPayload(): array

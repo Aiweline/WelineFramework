@@ -34,6 +34,7 @@ return [
         'app/code/Weline/Theme/doc/theme-css-architecture-vs-style.md',
         'app/code/Weline/Theme/doc/theme-inheritance-and-file-conventions.md',
         'app/code/Weline/Theme/doc/前端JS模块加载规范.md',
+        'app/code/Weline/Theme/doc/设计系统/前端资源与JS运行时规范.md',
         'app/code/Weline/Theme/doc/部件开发指南.md',
         'app/code/Weline/Theme/doc/storefront-image-placeholder.md',
     ],
@@ -85,6 +86,7 @@ return [
     'norms' => [
         ['id' => 'custom_theme_acceptance_new_local_website', 'summary' => '自定义主题验收必须新开本地站选该主题；禁切默认/既有站；交付 ~site/{code}。'],
         ['id' => 'theme_design_must_inherit_not_mutate_source_widgets', 'summary' => '只 app/design 同 key 继承；禁改上游主题源。'],
+        ['id' => 'theme_edit_preserve_existing_functionality', 'summary' => '改主题须保留既有功能；改功能须用户明确要求；契约写入主题文档。'],
         ['id' => 'theme_design_must_not_override_core_runtime_assets', 'summary' => '禁同 key 覆盖 theme.css/theme.js；品牌化只走 colors/variables/独立 CSS。'],
         ['id' => 'theme_default_forbids_css_important', 'summary' => '默认层视觉 CSS 禁 !important。'],
         ['id' => 'theme_css_architecture_not_style_shell', 'summary' => 'theme.css 只写架构（骨架/表面机制）；品牌风格壳进独立 CSS。'],
@@ -100,6 +102,7 @@ return [
         'custom_theme_acceptance_new_local_website',
         'theme_engineer_for_theme_work',
         'theme_design_must_inherit_not_mutate_source_widgets',
+        'theme_edit_preserve_existing_functionality',
         'theme_design_must_not_override_core_runtime_assets',
         'theme_default_forbids_css_important',
         'theme_css_architecture_not_style_shell',
@@ -115,12 +118,14 @@ return [
     'template_surface_rules' => [
         'required' => [
             'Declare work_mode=design_theme and keep every edit under app/design/{Vendor}/{theme}',
+            'Preserve existing functional contracts unless the user explicitly asks to change that function',
             'Register brand palette/scale/skin in theme-head-css-overlay.php (PACK_OVERLAY)',
             'Layout skeleton (shell/band/grid) before skin; single responsive authority',
             'Verify on a NEW local website (~site/{code}) with pierce stamp and _wb_nc',
         ],
         'forbidden' => [
             'Switching the default/existing site theme for acceptance',
+            'Casually changing existing storefront functionality while editing a theme',
             'Same-key override of assets/css/theme.css or assets/js/theme.js',
             'Bare px spacing/radius/font-size or invented token names',
             'Screenshot acceptance with a URL that lacks _wb_nc after a CSS change',

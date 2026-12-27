@@ -1580,7 +1580,735 @@
     if (window.WelineApiModule && window.WelineApiModule.__full === true) {
         Weline.Api = window.WelineApiModule;
     }
+    // Preserve framework properties attached to the global object before weline.js runs
+    // (e.g. Weline.ui from ui-kernel.js inside weline-core bundle), so window.Weline keeps
+    // both the module runtime and framework UI microkernel on one object.
+    if (window.Weline && typeof window.Weline === 'object') {
+        Object.keys(window.Weline).forEach(function (key) {
+            if (Weline[key] === undefined && window.Weline[key] !== undefined) {
+                Weline[key] = window.Weline[key];
+            }
+        });
+    }
     window.Weline = Weline;
+
+    /**
+     * 开发者领域外观：Weline.customer 与 Weline.checkout。
+     * - 直接挂在 weline.js 导出的 window.Weline 上，任意页面无需额外 script 标签即可调用；
+     * - 纯数据/会话门面：加载时零网络请求、零 UI 副作用，首次调用时才懒加载 BinQuery / account 模块；
+     * - 自动对齐匿名购物车 guest_token、白名单过滤 QueryBin 参数（防多余字段触发严格校验报错）；
+     * - 登录走页面主线程 fetch POST（确保 Set-Cookie 落进页面 Cookie jar），读/改资料走 BinQuery。
+     */
+    (function installWelineDomainFacades() {
+        const SESSION_KEY = 'weline_frontend_session_user';
+        const GUEST_TOKEN_STORAGE_KEY = 'weline.cart.guest_token';
+        let guestTokenInflight = null;
+
+        function safeStorageGet(storage, key) {
+            try { return storage.getItem(key) || ''; } catch (_e) { return ''; }
+        }
+        function safeStorageSet(storage, key, value) {
+            try { storage.setItem(key, value); } catch (_e) {}
+        }
+        function safeStorageRemove(storage, key) {
+            try { storage.removeItem(key); } catch (_e) {}
+        }
+        function dispatchEvent(name, detail) {
+            try {
+                window.dispatchEvent(new CustomEvent(name, { detail: detail || {} }));
+            } catch (_e) {}
+        }
+        function isPlainObject(v) {
+            return !!v && typeof v === 'object' && !Array.isArray(v);
+        }
+        function flattenResult(res) {
+            if (isPlainObject(res) && isPlainObject(res.data)) {
+                return Object.assign({}, res.data, res);
+            }
+            return res;
+        }
+        function ensureSuccess(res, fallbackMessage) {
+            if (!res || typeof res !== 'object') {
+                throw new Error(fallbackMessage || 'Invalid response from server');
+            }
+            if (res.success === false) {
+                const err = new Error(String(res.message || res.msg || fallbackMessage || 'Request failed'));
+                err.code = res.code || 'business_error';
+                err.response = res;
+                throw err;
+            }
+            return flattenResult(res);
+        }
+        function pickParams(obj, allowedKeys) {
+            const out = {};
+            const src = isPlainObject(obj) ? obj : {};
+            for (let i = 0; i < allowedKeys.length; i += 1) {
+                const k = allowedKeys[i];
+                if (src[k] !== undefined) {
+                    out[k] = src[k];
+                }
+            }
+            return out;
+        }
+        function apiResource(name) {
+            if (window.Weline && window.Weline.Api && typeof window.Weline.Api.resource === 'function') {
+                return Promise.resolve(window.Weline.Api.resource(name));
+            }
+            if (Weline && typeof Weline.load === 'function') {
+                return Weline.load('api').then(function (apiModule) {
+                    const api = (window.Weline && window.Weline.Api) || apiModule;
+                    return Promise.resolve(api.resource(name));
+                });
+            }
+            return Promise.reject(new Error('Weline.Api is unavailable'));
+        }
+        function resourceCall(resourceName, method, params, options) {
+            return apiResource(resourceName).then(function (api) {
+                if (!api || typeof api[method] !== 'function') {
+                    throw new Error('API method unavailable: ' + resourceName + '.' + method);
+                }
+                return Promise.resolve(api[method](params || {}, Object.assign({ silent: true, requestTimeoutMs: 90000, timeoutMs: 90000 }, options || {})));
+            });
+        }
+
+        // ---- 会话快照辅助（与 account-session.js localStorage 结构一致）----
+        function readSessionCache() {
+            try {
+                const raw = safeStorageGet(window.localStorage, SESSION_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                return isPlainObject(parsed) ? parsed : null;
+            } catch (_e) {
+                return null;
+            }
+        }
+        function hasIdentity(user) {
+            return !!(isPlainObject(user) && (user.user_id || user.id || user.customer_id || user.email || user.username));
+        }
+        function writeSessionCache(isLogin, user) {
+            const now = Date.now();
+            const payload = {
+                v: 1,
+                isLogin: !!isLogin,
+                user: isLogin && isPlainObject(user) ? user : null,
+                verifiedAt: isLogin ? now : 0,
+                renewAt: isLogin ? now + 86400000 : 0,
+            };
+            safeStorageSet(window.localStorage, SESSION_KEY, JSON.stringify(payload));
+            try {
+                const mod = window.WelineAccountModule;
+                if (mod && typeof mod.applyFrontendSessionSnapshot === 'function') {
+                    mod.applyFrontendSessionSnapshot(payload);
+                }
+            } catch (_e) {}
+            return payload;
+        }
+        function applyCustomerProfileUpdate(user) {
+            if (!isPlainObject(user)) return;
+            try {
+                const mod = window.WelineAccountModule;
+                if (mod && typeof mod.applyFrontendProfileUpdate === 'function') {
+                    mod.applyFrontendProfileUpdate(user);
+                    return;
+                }
+            } catch (_e) {}
+            const prev = readSessionCache();
+            const base = (prev && prev.isLogin && isPlainObject(prev.user)) ? prev.user : {};
+            writeSessionCache(true, Object.assign({}, base, user));
+        }
+
+        function localeAwarePath(path) {
+            const fallback = String(path || '/');
+            try {
+                const segments = String(window.location.pathname || '').split('/').filter(Boolean);
+                const markerIndex = segments.findIndex(function (seg) {
+                    return seg.toLowerCase() === 'customer' || seg.toLowerCase() === 'cart' || seg.toLowerCase() === 'checkout';
+                });
+                const prefix = markerIndex > 0 ? '/' + segments.slice(0, markerIndex).join('/') : '';
+                if (!prefix) return fallback;
+                if (fallback === prefix || fallback.indexOf(prefix + '/') === 0 || fallback.indexOf(prefix + '?') === 0) {
+                    return fallback;
+                }
+                return prefix + fallback;
+            } catch (_e) {
+                return fallback;
+            }
+        }
+
+        // ---- guest_token / quote_token 辅助（与 cart.js、checkout 模板同一存储槽）----
+        function readLocalGuestToken() {
+            try {
+                const cart = window.WelineCart;
+                if (cart && typeof cart.getGuestSession === 'function') {
+                    const s = cart.getGuestSession();
+                    if (s && s.token) return String(s.token).trim();
+                }
+            } catch (_e) {}
+            return safeStorageGet(window.sessionStorage, GUEST_TOKEN_STORAGE_KEY).trim();
+        }
+        function rememberGuestToken(token, expiresAt) {
+            if (!token) return;
+            try {
+                if (window.WelineCart && typeof window.WelineCart.rememberGuestSession === 'function') {
+                    window.WelineCart.rememberGuestSession(token, expiresAt || undefined);
+                }
+            } catch (_e) {}
+            safeStorageSet(window.sessionStorage, GUEST_TOKEN_STORAGE_KEY, token);
+        }
+        function ensureGuestToken() {
+            if (guestTokenInflight) return guestTokenInflight;
+            const fallbackToken = readLocalGuestToken();
+            guestTokenInflight = apiResource('cart').then(function (cartApi) {
+                return Promise.resolve(cartApi.issueGuestToken({}, { silent: true, requestTimeoutMs: 60000, timeoutMs: 60000 }));
+            }).then(function (result) {
+                const payload = flattenResult(result) || {};
+                const issued = String(payload.guest_token || '').trim();
+                const expiresAt = Number(payload.expires_at_ms || 0) || undefined;
+                if (issued) {
+                    rememberGuestToken(issued, expiresAt);
+                    return issued;
+                }
+                if (fallbackToken) return fallbackToken;
+                throw new Error('guest_token_unavailable');
+            }).catch(function () {
+                return fallbackToken || '';
+            }).finally(function () {
+                guestTokenInflight = null;
+            });
+            return guestTokenInflight;
+        }
+        function quoteTokenStorageKey() {
+            const site = window.site || {};
+            const websiteId = String(site.website_id || site.websiteId || '0');
+            return 'weline_checkout_quote_token_w' + websiteId;
+        }
+        function readStoredQuoteToken() {
+            return safeStorageGet(window.sessionStorage, quoteTokenStorageKey()).trim();
+        }
+        function persistQuoteToken(token) {
+            if (token) safeStorageSet(window.sessionStorage, quoteTokenStorageKey(), String(token).trim());
+        }
+        function sellingModeDefaults() {
+            let mode = 'toc';
+            try {
+                if (window.WelineCart && typeof window.WelineCart.requestCartType === 'function') {
+                    const m = String(window.WelineCart.requestCartType() || '').toLowerCase();
+                    if (m === 'toc' || m === 'tob') mode = m;
+                } else {
+                    const m2 = String(safeStorageGet(window.localStorage, 'weline_selling_mode') || '').toLowerCase();
+                    if (m2 === 'toc' || m2 === 'tob') mode = m2;
+                }
+            } catch (_e) {}
+            return { cart_type: mode, selling_mode: mode };
+        }
+        function notifyCartChanged(detail) {
+            const d = Object.assign({ source: 'Weline.checkout' }, detail || {});
+            try {
+                const cart = window.WelineCart;
+                if (cart) {
+                    if (typeof cart.clearCachedSummary === 'function') cart.clearCachedSummary();
+                    if (typeof cart.markNeedsOriginRefresh === 'function') cart.markNeedsOriginRefresh();
+                }
+            } catch (_e) {}
+            dispatchEvent('weline:cart-updated', d);
+            dispatchEvent('weshop:cart:updated', d);
+            dispatchEvent('weline:checkout:change', Object.assign({ type: 'cart' }, d));
+        }
+
+        const CART_SCOPE_PARAMS = ['cart_type', 'selling_mode', 'scope', 'website_id', 'website_code', 'store_code', 'channel_code', 'store_mode'];
+        const CART_MUTATION_PARAMS = CART_SCOPE_PARAMS.concat(['item_id', 'coupon_code']);
+
+        // ==================== Weline.customer ====================
+        const customerFacade = {
+            version: '1.0.0',
+
+            /** 当前浏览器是否持有已登录会话快照（同步、零网络请求）。 */
+            isLoggedIn: function () {
+                const snap = readSessionCache();
+                return !!(snap && snap.isLogin && hasIdentity(snap.user));
+            },
+
+            /** 同步读取本地已登录用户快照（未登录返回 null）。 */
+            getUser: function () {
+                const snap = readSessionCache();
+                return (snap && snap.isLogin && hasIdentity(snap.user)) ? snap.user : null;
+            },
+
+            /**
+             * 获取当前登录态（默认优先返回新鲜本地快照；{ force: true } 强制走 account.current 核对服务端会话）。
+             * @returns Promise<{isLogin:boolean, logged_in:boolean, user:object|null}>
+             */
+            current: function (options) {
+                const opts = isPlainObject(options) ? options : {};
+                if (!opts.force) {
+                    const snap = readSessionCache();
+                    if (snap && snap.isLogin && hasIdentity(snap.user)) {
+                        return Promise.resolve({ isLogin: true, logged_in: true, user: snap.user, fromCache: true });
+                    }
+                }
+                return resourceCall('account', 'current', {}, { silent: true }).then(function (res) {
+                    const flat = ensureSuccess(res, 'account.current failed');
+                    const isLogin = !!(flat && (flat.isLogin || flat.logged_in)) && hasIdentity(flat && flat.user);
+                    const user = isLogin ? flat.user : null;
+                    if (isLogin) {
+                        applyCustomerProfileUpdate(user);
+                    } else {
+                        writeSessionCache(false, null);
+                    }
+                    const result = { isLogin: isLogin, logged_in: isLogin, user: user, fromCache: false };
+                    dispatchEvent('weline:customer:change', result);
+                    return result;
+                });
+            },
+
+            /**
+             * 主线程 fetch POST 登录（Cookie 直接落页面 Cookie jar，不走 Worker）。
+             * @param {{username?:string, email?:string, password:string, remember_duration?:number, redirect_url?:string, url?:string, redirect?:string|boolean}} credentials
+             */
+            login: function (credentials) {
+                const creds = isPlainObject(credentials) ? credentials : {};
+                const username = String(creds.username || creds.email || '').trim();
+                const password = String(creds.password || '');
+                if (!username || !password) {
+                    return Promise.reject(new Error('username_and_password_required'));
+                }
+
+                let action = String(creds.url || '').trim();
+                if (!action && typeof document !== 'undefined') {
+                    const loginForm = document.querySelector('[data-w-component="account-login"] [data-w-login-form]')
+                        || document.querySelector('form[action*="/customer/account/login"]');
+                    if (loginForm && loginForm.getAttribute('action')) {
+                        action = loginForm.getAttribute('action');
+                    }
+                    if (!action) {
+                        const headerRoot = document.querySelector('[data-w-header-account="1"]');
+                        const widgetLogin = headerRoot && headerRoot.getAttribute('data-login-url');
+                        if (widgetLogin) action = widgetLogin;
+                    }
+                }
+                if (!action) action = localeAwarePath('/customer/account/login');
+
+                const formData = new FormData();
+                formData.set('username', username);
+                formData.set('password', password);
+                if (creds.redirect_url || creds.redirect) {
+                    formData.set('redirect_url', String(creds.redirect_url || creds.redirect));
+                }
+                if (creds.remember_duration !== undefined) {
+                    formData.set('remember_duration', String(Number(creds.remember_duration) || 0));
+                }
+                if (creds.remember === true) {
+                    formData.set('remember', '1');
+                }
+                ['captcha_provider', 'captcha_token', 'captcha_response'].forEach(function (ck) {
+                    if (creds[ck] !== undefined && creds[ck] !== null && String(creds[ck]) !== '') {
+                        formData.set(ck, String(creds[ck]));
+                    }
+                });
+
+                return fetch(action, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: formData,
+                }).then(function (response) {
+                    return response.json().catch(function () { return null; }).then(function (raw) {
+                        return { status: response.status, raw: raw };
+                    });
+                }).then(function (r) {
+                    const raw = r.raw;
+                    const payload = isPlainObject(raw)
+                        ? (isPlainObject(raw.data) && raw.success === undefined ? raw.data : raw)
+                        : null;
+                    if (!payload) {
+                        throw new Error('login_http_' + String(r.status));
+                    }
+                    if (payload.success && payload.status === 'challenge_required') {
+                        return {
+                            success: true,
+                            status: 'challenge_required',
+                            challengeRequired: true,
+                            isLogin: false,
+                            redirect: payload.redirect || '',
+                            raw: raw,
+                        };
+                    }
+                    if (!payload.success || (payload.status && payload.status !== 'authenticated' && payload.status !== 'success')) {
+                        if (!payload.success) {
+                            const err = new Error(String(payload.message || payload.msg || 'login_failed'));
+                            err.response = payload;
+                            throw err;
+                        }
+                    }
+                    const user = isPlainObject(payload.user) ? payload.user : { username: username, email: creds.email || (username.indexOf('@') > 0 ? username : '') };
+                    writeSessionCache(true, user);
+                    applyCustomerProfileUpdate(user);
+                    const detail = { isLogin: true, user: user, redirect: payload.redirect || '' };
+                    dispatchEvent('weline:account:frontend:login', { user: user });
+                    dispatchEvent('weline:customer:change', detail);
+
+                    if (typeof creds.redirect === 'string' && creds.redirect !== '') {
+                        window.location.assign(creds.redirect);
+                    } else if (creds.redirect === true && payload.redirect) {
+                        window.location.assign(payload.redirect);
+                    }
+                    return {
+                        success: true,
+                        isLogin: true,
+                        user: user,
+                        redirect: payload.redirect || '',
+                        message: payload.message || '',
+                        raw: raw,
+                    };
+                });
+            },
+
+            /** 退出登录：BinQuery 清理服务端会话 + 清本地快照 + 广播顶栏切换。 */
+            logout: function (options) {
+                const opts = isPlainObject(options) ? options : {};
+                return resourceCall('account', 'logout', {}, { silent: true }).catch(function (err) {
+                    if (!opts.silentErrors) return { error: err };
+                    return {};
+                }).then(function (res) {
+                    writeSessionCache(false, null);
+                    try {
+                        const mod = window.WelineAccountModule;
+                        if (mod && typeof mod.beginAuthBoundary === 'function') mod.beginAuthBoundary('logout');
+                    } catch (_e) {}
+                    dispatchEvent('weline:account:frontend:logout', {});
+                    const redirect = (res && res.redirect) || (res && res.data && res.data.redirect) || '';
+                    const detail = { isLogin: false, user: null, redirect: redirect };
+                    dispatchEvent('weline:customer:change', detail);
+                    if (typeof opts.redirect === 'string' && opts.redirect !== '') {
+                        window.location.assign(opts.redirect);
+                    }
+                    return { success: true, isLogin: false, redirect: redirect, raw: res || null };
+                });
+            },
+
+            updateProfile: function (data, options) {
+                const params = pickParams(data, ['username', 'avatar']);
+                return resourceCall('account', 'updateProfile', params, options).then(function (res) {
+                    const flat = ensureSuccess(res, 'updateProfile failed');
+                    const user = isPlainObject(flat.user) ? flat.user : (isPlainObject(flat.data && flat.data.user) ? flat.data.user : params);
+                    applyCustomerProfileUpdate(user);
+                    dispatchEvent('weline:account:frontend:profile', { user: user });
+                    dispatchEvent('weline:customer:change', { isLogin: true, user: customerFacade.getUser() || user });
+                    return flat;
+                });
+            },
+
+            updatePassword: function (data, options) {
+                const params = pickParams(data, ['old_password', 'new_password', 'confirm_password']);
+                return resourceCall('account', 'updatePassword', params, options).then(function (res) {
+                    return ensureSuccess(res, 'updatePassword failed');
+                });
+            },
+
+            menuSignals: function () {
+                return resourceCall('account', 'menuSignals', {}, { silent: true }).then(function (res) {
+                    return ensureSuccess(res, 'menuSignals failed');
+                });
+            },
+
+            getSidebarSection: function (section, extraParams) {
+                const params = Object.assign({ section: String(section || '') }, isPlainObject(extraParams) ? extraParams : {});
+                return resourceCall('account', 'getSidebarSection', params, { silent: true }).then(function (res) {
+                    return ensureSuccess(res, 'getSidebarSection failed');
+                });
+            },
+
+            /** 逃生舱：直接调用任意 account BinQuery 操作（不抛业务错由调用方 self 处理）。 */
+            call: function (operation, params, options) {
+                return resourceCall('account', operation, params, options);
+            },
+
+            ready: function () {
+                if (window.WelineAccountModule && typeof window.Weline.load === 'function') {
+                    return window.Weline.load('account').then(function () { return customerFacade; }, function () { return customerFacade; });
+                }
+                return Promise.resolve(customerFacade);
+            },
+
+            onChange: function (listener) {
+                if (typeof listener !== 'function') return function () {};
+                const handler = function (event) { listener(event && event.detail ? event.detail : {}); };
+                window.addEventListener('weline:customer:change', handler);
+                return function () { window.removeEventListener('weline:customer:change', handler); };
+            },
+        };
+
+        // 现有 account-session.js 广播 → 统一 customer:change 事件（桥接旧代码触发的登录/登出）
+        ['weline:account:frontend:login', 'weline:account:frontend:logout', 'weline:account:frontend:profile'].forEach(function (name) {
+            window.addEventListener(name, function (ev) {
+                const user = ev && ev.detail && isPlainObject(ev.detail.user) ? ev.detail.user : customerFacade.getUser();
+                dispatchEvent('weline:customer:change', {
+                    isLogin: !!(user && name !== 'weline:account:frontend:logout'),
+                    user: name === 'weline:account:frontend:logout' ? null : user,
+                    sourceEvent: name,
+                });
+            });
+        });
+
+        // ==================== Weline.checkout ====================
+        const checkoutFacade = {
+            version: '1.0.0',
+
+            /** 获取或签发对齐后的匿名购物车 guest_token（并发去重）。 */
+            ensureGuestToken: ensureGuestToken,
+            getGuestToken: readLocalGuestToken,
+
+            /** 获取底层 BinQuery resource 代理（逃生舱）。 */
+            api: apiResource,
+
+            /**
+             * 读取结算数据（自动带 guest_token、cart_type、selling_mode、已存 quote_token 或指定 quote_token）。
+             * 返回合并展开后的数据对象（items / cart / shipping_methods / payment_methods / identity / quote_token ...）。
+             */
+            getData: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                return ensureGuestToken().then(function (guestToken) {
+                    const modeDefaults = sellingModeDefaults();
+                    const base = {
+                        shipping_address: isPlainObject(src.shipping_address) ? src.shipping_address : {},
+                        guest_token: guestToken,
+                        quote_token: src.quote_token !== undefined ? src.quote_token : readStoredQuoteToken(),
+                        cart_type: src.cart_type || src.selling_mode || modeDefaults.cart_type,
+                        selling_mode: src.selling_mode || src.cart_type || modeDefaults.selling_mode,
+                    };
+                    const clean = Object.assign(base, pickParams(src, ['coupon_code', 'payment_method', 'shipping_method', 'continue_pay', 'payment_mode']));
+                    if (!clean.guest_token) delete clean.guest_token;
+                    if (!clean.quote_token) delete clean.quote_token;
+                    if (clean.continue_pay !== undefined) {
+                        clean.continue_pay = clean.continue_pay === true || clean.continue_pay === 'true';
+                    }
+                    return resourceCall('checkout', 'getData', clean, Object.assign({ requestTimeoutMs: 90000, timeoutMs: 90000 }, isPlainObject(options) ? options : {}));
+                }).then(function (res) {
+                    return ensureSuccess(res, 'checkout.getData failed');
+                });
+            },
+
+            /** 读取当前购物车完整载荷（cart.getCart）。 */
+            getCart: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                return ensureGuestToken().then(function (guestToken) {
+                    const clean = Object.assign({}, sellingModeDefaults(), pickParams(src, CART_SCOPE_PARAMS.concat(['coupon_code'])));
+                    clean.guest_token = guestToken;
+                    return resourceCall('cart', 'getCart', clean, options);
+                }).then(function (res) {
+                    return ensureSuccess(res, 'cart.getCart failed');
+                });
+            },
+
+            /** 读取购物车摘要（cart.summary）。 */
+            summary: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                return ensureGuestToken().then(function (guestToken) {
+                    const clean = Object.assign({}, sellingModeDefaults(), pickParams(src, CART_SCOPE_PARAMS.concat(['coupon_code'])));
+                    clean.guest_token = guestToken;
+                    return resourceCall('cart', 'summary', clean, options);
+                }).then(function (res) {
+                    return ensureSuccess(res, 'cart.summary failed');
+                });
+            },
+
+            /** 读取购物车件数。 */
+            count: function (params) {
+                const src = isPlainObject(params) ? params : {};
+                return ensureGuestToken().then(function (guestToken) {
+                    const clean = Object.assign({}, sellingModeDefaults(), pickParams(src, CART_SCOPE_PARAMS));
+                    clean.guest_token = guestToken;
+                    return resourceCall('cart', 'count', clean, { silent: true });
+                }).then(function (res) {
+                    return ensureSuccess(res, 'cart.count failed');
+                });
+            },
+
+            /**
+             * 加购（cart.add）。支持：
+             *   { offerUuid | global_offer_uuid | globalOfferUuid, productId | legacy_product_id, qty, selection, provider_code, ... }
+             */
+            addItem: function (item, options) {
+                const src = isPlainObject(item) ? item : {};
+                const offerUuid = src.global_offer_uuid || src.offerUuid || src.offer_uuid || '';
+                const productId = Number(src.legacy_product_id || src.product_id || src.productId || 0) || 0;
+                return ensureGuestToken().then(function (guestToken) {
+                    const params = Object.assign({}, sellingModeDefaults(), pickParams(src, CART_SCOPE_PARAMS));
+                    params.qty = Math.max(1, Math.min(999, Math.floor(Number(src.qty || 1) || 1)));
+                    params.provider_code = src.provider_code || 'product';
+                    params.guest_token = guestToken;
+                    if (offerUuid) params.global_offer_uuid = String(offerUuid);
+                    if (productId > 0) params.legacy_product_id = productId;
+                    if (src.selection !== undefined) params.selection = src.selection;
+                    if (src.selection_hash !== undefined) params.selection_hash = src.selection_hash;
+                    return resourceCall('cart', 'add', params, options);
+                }).then(function (res) {
+                    const flat = ensureSuccess(res, 'cart.add failed');
+                    notifyCartChanged({ action: 'add', result: flat });
+                    return flat;
+                });
+            },
+            add: function (item, options) { return checkoutFacade.addItem(item, options); },
+
+            /** 修改购物车行数量（itemId 或含 item_id/id 的对象，qty 为正整数）。 */
+            updateItem: function (itemIdOrObj, qty, options) {
+                const src = isPlainObject(itemIdOrObj)
+                    ? Object.assign({}, itemIdOrObj)
+                    : { item_id: String(itemIdOrObj || '') };
+                if (qty !== undefined && qty !== null) src.qty = qty;
+                src.item_id = String(src.item_id || src.id || '');
+                return ensureGuestToken().then(function (guestToken) {
+                    const params = Object.assign({}, sellingModeDefaults(), pickParams(src, CART_MUTATION_PARAMS));
+                    params.item_id = src.item_id;
+                    params.qty = Math.max(1, Math.min(999, Math.floor(Number(src.qty || 1) || 1)));
+                    params.guest_token = guestToken;
+                    return resourceCall('cart', 'update', params, options);
+                }).then(function (res) {
+                    const flat = ensureSuccess(res, 'cart.update failed');
+                    notifyCartChanged({ action: 'update', item_id: paramsItemId(flat, src), result: flat });
+                    return flat;
+                });
+            },
+
+            /** 移除购物车行（itemId 或含 item_id/id 的对象）。 */
+            removeItem: function (itemIdOrObj, options) {
+                const src = isPlainObject(itemIdOrObj)
+                    ? Object.assign({}, itemIdOrObj)
+                    : { item_id: String(itemIdOrObj || '') };
+                src.item_id = String(src.item_id || src.id || '');
+                return ensureGuestToken().then(function (guestToken) {
+                    const params = Object.assign({}, sellingModeDefaults(), pickParams(src, CART_MUTATION_PARAMS));
+                    params.item_id = src.item_id;
+                    params.guest_token = guestToken;
+                    return resourceCall('cart', 'remove', params, options);
+                }).then(function (res) {
+                    const flat = ensureSuccess(res, 'cart.remove failed');
+                    notifyCartChanged({ action: 'remove', item_id: src.item_id, result: flat });
+                    return flat;
+                });
+            },
+
+            /** 清空当前购物车（cart.clear）。 */
+            clearCart: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                return resourceCall('cart', 'clear', pickParams(src, CART_SCOPE_PARAMS), options).then(function (res) {
+                    const flat = ensureSuccess(res, 'cart.clear failed');
+                    notifyCartChanged({ action: 'clear', result: flat });
+                    return flat;
+                });
+            },
+
+            /** 地址选择/保存（BinQuery checkout.selectDeliveryAddress / saveDeliveryAddress）。 */
+            selectDeliveryAddress: function (params, options) {
+                const clean = pickParams(params, ['id', 'address_purpose', 'purpose']);
+                return resourceCall('checkout', 'selectDeliveryAddress', clean, options).then(function (res) {
+                    return ensureSuccess(res, 'selectDeliveryAddress failed');
+                });
+            },
+            saveDeliveryAddress: function (params, options) {
+                const clean = pickParams(params, [
+                    'address', 'purpose_source', 'also_use_receiving', 'also_use_checkout',
+                    'captcha_provider', 'captcha_token', 'captcha_response', 'captcha_action',
+                ]);
+                return resourceCall('checkout', 'saveDeliveryAddress', clean, options).then(function (res) {
+                    return ensureSuccess(res, 'saveDeliveryAddress failed');
+                });
+            },
+
+            /**
+             * 冻结报价（Checkout V2 freezeQuote）：自动填 guest_token、已存 quote_token、cart_type，并持久化新 quote_token。
+             */
+            freezeQuote: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                return ensureGuestToken().then(function (guestToken) {
+                    const modeDefaults = sellingModeDefaults();
+                    const clean = pickParams(src, [
+                        'address', 'billing_address', 'billing_same_as_shipping', 'service_code',
+                        'payment_method', 'client_hints', 'checkout_entry', 'tax_identity', 'buyer_tax_identity',
+                    ]);
+                    clean.guest_token = guestToken;
+                    clean.quote_token = src.quote_token !== undefined ? src.quote_token : readStoredQuoteToken();
+                    if (!clean.quote_token) delete clean.quote_token;
+                    clean.cart_type = src.cart_type || src.selling_mode || modeDefaults.cart_type;
+                    clean.selling_mode = src.selling_mode || src.cart_type || modeDefaults.selling_mode;
+                    return resourceCall('checkout', 'freezeQuote', clean, Object.assign({ requestTimeoutMs: 90000, timeoutMs: 90000 }, isPlainObject(options) ? options : {}));
+                }).then(function (res) {
+                    const flat = ensureSuccess(res, 'checkout.freezeQuote failed');
+                    const qt = String(flat.quote_token || (flat.quote && flat.quote.quote_token) || '').trim();
+                    if (qt) persistQuoteToken(qt);
+                    dispatchEvent('weline:checkout:change', { type: 'quote', quote_token: qt, result: flat });
+                    return flat;
+                });
+            },
+
+            /** 提交已冻结报价（Checkout V2 submitV2）：自动补 quote_token、guest_token 与幂等键。 */
+            submitV2: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                const clean = pickParams(src, [
+                    'quote_token', 'payment_method', 'idempotency_key', 'country_code',
+                    'expected_config_version', 'expected_tax_rule_set_hash', 'client_hints',
+                    'express_checkout', 'client_action', 'locale', 'b2b_credit_apply_minor', 'points_discount_apply_minor',
+                ]);
+                clean.quote_token = clean.quote_token || readStoredQuoteToken();
+                if (!clean.idempotency_key) {
+                    try {
+                        clean.idempotency_key = window.crypto.randomUUID();
+                    } catch (_e) {
+                        clean.idempotency_key = 'ck_' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+                    }
+                }
+                return ensureGuestToken().then(function (guestToken) {
+                    clean.guest_token = guestToken;
+                    return resourceCall('checkout', 'submitV2', clean, Object.assign({ requestTimeoutMs: 90000, timeoutMs: 90000 }, isPlainObject(options) ? options : {}));
+                }).then(function (res) {
+                    const flat = ensureSuccess(res, 'checkout.submitV2 failed');
+                    dispatchEvent('weline:checkout:change', { type: 'order', result: flat });
+                    return flat;
+                });
+            },
+
+            /** 兼容经典下单接口（placeOrder / createOrder 别名）。 */
+            placeOrder: function (params, options) {
+                const src = isPlainObject(params) ? params : {};
+                const clean = pickParams(src, ['shipping_address', 'shipping_method', 'payment_method', 'guest_email', 'checkout_mode']);
+                if (!clean.guest_email && src.email) clean.guest_email = String(src.email);
+                return ensureGuestToken().then(function (guestToken) {
+                    clean.guest_token = guestToken;
+                    return resourceCall('checkout', 'placeOrder', clean, options);
+                }).then(function (res) {
+                    const flat = ensureSuccess(res, 'checkout.placeOrder failed');
+                    notifyCartChanged({ action: 'order', result: flat });
+                    return flat;
+                });
+            },
+            createOrder: function (params, options) { return checkoutFacade.placeOrder(params, options); },
+
+            /** 逃生舱：调用任意 checkout BinQuery 操作（不自动改参数）。 */
+            call: function (operation, params, options) {
+                return resourceCall('checkout', operation, params, options);
+            },
+
+            onChange: function (listener) {
+                if (typeof listener !== 'function') return function () {};
+                const handler = function (event) { listener(event && event.detail ? event.detail : {}); };
+                window.addEventListener('weline:checkout:change', handler);
+                return function () { window.removeEventListener('weline:checkout:change', handler); };
+            },
+        };
+
+        function paramsItemId(flat, src) {
+            return src.item_id || (flat && flat.item_id) || '';
+        }
+
+        Weline.customer = customerFacade;
+        Weline.checkout = checkoutFacade;
+        window.Weline.customer = customerFacade;
+        window.Weline.checkout = checkoutFacade;
+    })();
     Weline.__bootQueue = __bootQueue;
     Weline.whenDomReady = whenDomReady;
     Weline.whenHtmlDocumentLoaded = whenHtmlDocumentLoaded;
@@ -2245,7 +2973,21 @@
                 (node.parentNode || document.head).appendChild(script);
             });
         };
-        whenDomReady(run);
+        const schedule = () => {
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(run, { timeout: 2000 });
+            } else {
+                window.setTimeout(run, 400);
+            }
+        };
+        // Declared widget scripts (drawers, app download, marketing widgets) are not needed
+        // for first paint. Loading them after load + idle keeps their network fetches off
+        // LCP bandwidth contention and out of LCP critical-path dependency graphs.
+        if (document.readyState !== 'complete') {
+            globalThis.addEventListener('load', schedule, { once: true });
+        } else {
+            schedule();
+        }
     })();
 
     /**
@@ -2254,9 +2996,17 @@
      */
     (function preLoadApiModule() {
         const preload = () => {
-            Weline.preLoad('api').catch(() => {
-                /* lazy load on first QueryBin still works */
-            });
+            const warm = () => {
+                Weline.preLoad('api').catch(() => {
+                    /* lazy load on first QueryBin still works */
+                });
+            };
+            // Schedule on idle after DOMContentLoaded (never blocks FCP parse/main-thread work).
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(warm, { timeout: 2500 });
+            } else {
+                window.setTimeout(warm, 800);
+            }
         };
 
         whenDomReady(preload);

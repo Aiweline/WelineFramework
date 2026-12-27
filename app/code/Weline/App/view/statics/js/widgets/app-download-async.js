@@ -8,13 +8,29 @@
     })();
     function register() {
         window.WelineWidgetAssets.register('app-download-async', function (anchor) {
-            var root = (anchor.closest && anchor.closest('[data-app-download]')) || anchor.parentElement;
+            // 模板里 <span data-widget-script> 是 .weline-app-download 的兄弟锚点，不在其内部，
+            // 直接 anchor.parentElement 会落到外层占位 div 上；必须显式解析到 [data-app-download] 本体。
+            var root = (anchor.closest && anchor.closest('[data-app-download]')) || null;
+            if (!root && anchor.parentElement && anchor.parentElement.querySelector) {
+                root = anchor.parentElement.querySelector('[data-app-download]');
+            }
+            if (!root) { root = anchor.parentElement; }
             if (!root) { return; }
+            // Idempotent bind: 标记由 bind() 内部自设，禁止在这里提前置 '1'（否则 bind 守卫会空转返回）。
+            if (root.getAttribute('data-app-download-bound') === '1') { return; }
             bind(root);
             registerPwa(root);
-            var run = function () { fill(root); };
-            if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 2000 });
-            else setTimeout(run, 300);
+            // Fetch version metadata on first user intent on the widget (never on initial load),
+            // avoiding 3 concurrent REST calls per mount that contend on session locks and can time out.
+            var fetched = false;
+            var run = function () {
+                if (fetched) { return; }
+                fetched = true;
+                fill(root);
+            };
+            root.addEventListener('pointerenter', run, { once: true, passive: true });
+            root.addEventListener('focusin', run, { once: true });
+            root.addEventListener('click', run, { once: true, passive: true });
         });
     }
     function fill(root) {

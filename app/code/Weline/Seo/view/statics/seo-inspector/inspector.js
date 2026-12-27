@@ -8044,17 +8044,21 @@
     );
   }
 
+  function callSeoPanelProvider(operation, params) {
+    if (typeof window.WelinePanelProviderCall !== "function") {
+      return Promise.reject(new Error("WelinePanelProviderCall 不可用，请刷新页面后重新打开 weline 面板。"));
+    }
+    return Promise.resolve(window.WelinePanelProviderCall("seo_panel", operation, params || {}));
+  }
+
   function inspectUrlWithGsc(root, controlsRoot, pageUrl) {
-    if (!window.WelinePanel || typeof window.WelinePanel.apiFetch !== "function") {
-      setToolStatus(root, "WelinePanel.apiFetch 不可用，请重新打开 weline 面板。");
+    if (typeof window.WelinePanelProviderCall !== "function") {
+      setToolStatus(root, "WelinePanelProviderCall 不可用，请重新打开 weline 面板。");
       return;
     }
     var url = persistToolUrl(pageUrl || readToolUrlFromScope(root, "[data-weline-tool-url]"));
     setToolStatus(root, "正在查询 Google URL Inspection…");
-    window.WelinePanel.apiFetch("seo/gsc/inspect", {
-      method: "POST",
-      body: { url: url }
-    })
+    callSeoPanelProvider("gscInspect", { url: url })
       .then(function (payload) {
         var data = (payload && payload.data) || payload || {};
         window.__WELINE_SEO_GSC_RESULT__ = data.data || data;
@@ -8303,22 +8307,18 @@
           });
         })
         .catch(function (fetchError) {
-          if (!window.WelinePanel || typeof window.WelinePanel.apiFetch !== "function") {
+          if (typeof window.WelinePanelProviderCall !== "function") {
             throw fetchError;
           }
           localRichStatus = "浏览器抓取失败，改用服务端抓取…" + ((fetchError && fetchError.message) || "");
           refreshRichPanel(root, controlsRoot);
-          return window.WelinePanel.apiFetch("seo/crawl/start", {
-            method: "POST",
-            requestTimeoutMs: 25000,
-            body: {
-              mode: "page",
-              pageUrl: pageUrl,
-              startUrl: pageUrl,
-              limit: 1,
-              timeout: 8,
-              currentPage: { title: document.title || "", url: window.location.href }
-            }
+          return callSeoPanelProvider("crawlStart", {
+            mode: "page",
+            pageUrl: pageUrl,
+            startUrl: pageUrl,
+            limit: 1,
+            timeout: 8,
+            currentPage: { title: document.title || "", url: window.location.href }
           }).then(function (payload) {
             return pollSiteCrawlUntilDone(payload, root, controlsRoot, { pageMode: false, silent: true });
           }).then(function (report) {
@@ -8365,8 +8365,8 @@
     }
     pageUrl = persistToolUrl(pageUrl);
 
-    if (!window.WelinePanel || typeof window.WelinePanel.apiFetch !== "function") {
-      pageAuditError = "WelinePanel.apiFetch 不可用，请刷新页面后重新打开 weline 面板。";
+    if (typeof window.WelinePanelProviderCall !== "function") {
+      pageAuditError = "WelinePanelProviderCall 不可用，请刷新页面后重新打开 weline 面板。";
       refreshPageAuditPanel(root, controlsRoot);
       return;
     }
@@ -8380,19 +8380,15 @@
       input.value = pageUrl;
     });
 
-    window.WelinePanel.apiFetch("seo/crawl/start", {
-      method: "POST",
-      requestTimeoutMs: 25000,
-      body: {
-        mode: "page",
-        pageUrl: pageUrl,
-        startUrl: pageUrl,
-        limit: 1,
-        timeout: 8,
-        currentPage: {
-          title: document.title || "",
-          url: window.location.href
-        }
+    callSeoPanelProvider("crawlStart", {
+      mode: "page",
+      pageUrl: pageUrl,
+      startUrl: pageUrl,
+      limit: 1,
+      timeout: 8,
+      currentPage: {
+        title: document.title || "",
+        url: window.location.href
       }
     }).then(function (payload) {
       return pollSiteCrawlUntilDone(payload, root, controlsRoot, { pageMode: true });
@@ -8433,8 +8429,8 @@
     limit = Math.max(1, Math.min(500, Math.round(limit)));
     savePanelState({ activeTab: "crawl", crawlSitemapUrl: sitemapUrl, crawlLimit: limit });
 
-    if (!window.WelinePanel || typeof window.WelinePanel.apiFetch !== "function") {
-      siteCrawlError = "WelinePanel.apiFetch 不可用，请刷新页面后重新打开 weline 面板。";
+    if (typeof window.WelinePanelProviderCall !== "function") {
+      siteCrawlError = "WelinePanelProviderCall 不可用，请刷新页面后重新打开 weline 面板。";
       refreshCrawlPanel(root, controlsRoot);
       return;
     }
@@ -8444,18 +8440,14 @@
     siteCrawlError = "";
     refreshCrawlPanel(root, controlsRoot);
 
-    window.WelinePanel.apiFetch("seo/crawl/start", {
-      method: "POST",
-      requestTimeoutMs: 25000,
-      body: {
-        mode: "sitemap",
-        startUrl: window.location.href,
-        sitemapUrl: sitemapUrl,
-        limit: limit,
-        currentPage: {
-          title: document.title || "",
-          url: window.location.href
-        }
+    callSeoPanelProvider("crawlStart", {
+      mode: "sitemap",
+      startUrl: window.location.href,
+      sitemapUrl: sitemapUrl,
+      limit: limit,
+      currentPage: {
+        title: document.title || "",
+        url: window.location.href
       }
     }).then(function (payload) {
       return pollSiteCrawlUntilDone(payload, root, controlsRoot, { pageMode: false });
@@ -8513,11 +8505,7 @@
       }
       var crawlId = envelope.id || (report.crawl && report.crawl.id) || "";
       return delayMs(500).then(function () {
-        return window.WelinePanel.apiFetch("seo/crawl/result", {
-          method: "GET",
-          requestTimeoutMs: 25000,
-          params: crawlId ? { id: crawlId } : {}
-        });
+        return callSeoPanelProvider("crawlResult", crawlId ? { id: crawlId } : {});
       }).then(function (nextPayload) {
         return pollSiteCrawlUntilDone(nextPayload, root, controlsRoot, options);
       });

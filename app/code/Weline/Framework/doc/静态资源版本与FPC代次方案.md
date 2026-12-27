@@ -285,7 +285,7 @@ php bin/w theme:update --force -t hanfu
 rm -rf generated/html/generations && mkdir -p generated/html/generations
 php bin/w framework:compile
 php bin/w server:stop --all && sleep 10 && php bin/w server:start default   # restart 不换 worker
-S=$(cat generated/framework/fpc_pierce_secret)
+S=$(php -d opcache.enable_cli=0 -r 'require "app/bootstrap.php"; echo Weline\Framework\Http\Fpc\FpcPierceStamp::ensureSecret();')
 curl -sk -H 'Host: p05113ef3.test.weline.com' "https://127.0.0.1/?w_fpc_pierce=$S"
 ```
 

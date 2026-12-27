@@ -20,7 +20,10 @@
 - 调试客户端的功能基线包括 REST/Worker 请求编辑、示例导入、Token、沙盒/正式环境、语言货币、状态/耗时/大小/Header/Body 响应诊断、SDK 下载与指南；迁移 UI 时不得删减这些产品能力。
 - API 页面只使用原生 DOM 与 Weline UI 的 `w-*` 外壳；jQuery、jsTree、Bootstrap、Prism 和字体图标不属于运行时依赖。桌面分栏可调整，窄屏自动单列。
 - 通用 `adminRequest` 继续要求后台身份，禁止为了公开文档读取或任意 REST 代理而放宽鉴权。
-- 开发面板的 shell、session、document、routes、trace、DB explain 与 SEO crawl 必须经 `developer_workspace.panelRequest` 的固定路由/方法白名单；该 Query 操作仍由 `PanelAccessService` 执行 DEV 或生产 token-cookie 二次鉴权。前台禁止对上述路径使用 `adminRequest`（否则无后台 Session 会 toast「Operation authorization requirements are not satisfied.」）。
+- **Weline 面板 Provider 架构（2026-12-25 起）**：所有面板一级/二级 Tab 由归属模块 `PanelTabProvider`（Extends 扩展点 `extends/module/Weline_DeveloperWorkspace/PanelTabProvider/`，接口 `Weline\DeveloperWorkspace\Interface\PanelTabProviderInterface`）声明 JSON manifest；壳只从瘦引子 `data-weline-panel-bootstrap` 在敲 `weline` 后懒加载（`view/statics/panel-shell/boot.js`），Tab 的 JS/CSS 在首次激活时按各自容器 `<section data-weline-panel-tab="...">` 异步水合。
+- **面板鉴权（纯穿章）**：只认开发人员穿章（`w_fpc_pierce` 参数、URL query 或 HttpOnly `w_weline_fpc_pierce` Cookie）；DEV 免穿章直开，PROD 须 URL 自带穿章或敲 `weline` 弹窗手填穿章验证通过后才挂载面板 DOM。旧独立 token、`w_weline_panel` 会话 Cookie、`enable_in_prod` 开关与 `developer_workspace.panelRequest` URL 白名单桥均已删除。
+- **面板数据接口**：各 Tab 统一经 `ctx.query(op, params)` 走各模块自己的 BinQuery `QueryProvider`（继承 `Weline\Framework\Service\Query\Provider\AbstractPanelQueryProvider`，自动声明并校验 `params.w_fpc_pierce` 防 422）：壳核心 `panel_core`、速度体检 `speed_audit`、模板标记 `template_inspector`、`wls_panel`、`visitor_panel`、`seo_panel`、`i18n_panel`、`maintenance_panel`、`dev_relay_panel`。前台禁止对面板数据使用 `adminRequest` 或裸 `fetch`。
+- **速度体检**：`speed-audit` Tab 由 `DeveloperWorkspace` 提供壳、定位高亮与复制，各模块通过 `PageAuditRuleProvider`（`extends/module/Weline_DeveloperWorkspace/PageAuditRuleProvider/`）贡献规则包；支持即时体检与冷加载刷新复测（测前经 `speed_audit.prepareColdRun` 清 trace Cookie 并级联清理当前页 FPC 各编码缓存叶），测完自动收起面板并用右下角小浮卡逐条定位与复制。详细规格见 `doc/开发/spec/weline-panel-provider-and-speed-audit.md`。
 - 登录弹窗继承官方 `w-dialog` 与 `w-dialog__surface` 的统一尺寸和视口边界；页面不单独覆盖外框宽度。保留官方 toast 与浮层规则，避免外框小于表单导致登录按钮裁切。
 
 ## 统计信息

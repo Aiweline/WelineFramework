@@ -1,0 +1,24 @@
+.weline-seo-tab-toolbar.weline-seo-panel__toolbar-host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--weline-theme-border, rgba(15, 23, 42, 0.12));
+}
+
+.weline-seo-tab-container {
+  width: 100%;
+  min-height: 120px;
+}
+
+.weline-seo-tab-state {
+  padding: 24px 16px;
+  color: var(--weline-theme-text-muted, #64748b);
+  font-size: 13px;
+  text-align: center;
+}
+
+.weline-seo-tab-state--error {
+  color: var(--weline-theme-danger, #dc2626);
+}

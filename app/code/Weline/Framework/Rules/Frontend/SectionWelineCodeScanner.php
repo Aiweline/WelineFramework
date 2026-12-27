@@ -228,8 +228,10 @@ final class SectionWelineCodeScanner
      */
     private function matchOpenTags(string $content, string $tagName): array
     {
-        // Allow '>' inside quoted attribute values (PHP short-echo attributes).
-        $pattern = '/<' . preg_quote($tagName, '/') . '\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*)>/is';
+        // Allow '>' inside quoted attribute values, and skip PHP blocks whose
+        // closing PHP tag would otherwise truncate the open tag before later attrs
+        // such as weline-code.
+        $pattern = '/<' . preg_quote($tagName, '/') . '\b((?:<\?(?:[^?]|\?(?!>))*\?' . '>|[^>"\']|"[^"]*"|\'[^\']*\')*)>/is';
         if (!preg_match_all($pattern, $content, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
             return [];
         }

@@ -58,7 +58,8 @@ $ssrReady = $ssrHasLineItems && (
     || $ssrPaymentHtml !== ''
     || $ssrItems !== []
 );
-$ssrInitialView = $ssrHasLineItems ? 'ready' : 'empty';
+$checkoutShellMode = (bool)($this->getData('checkout_shell_mode') ?? false);
+$ssrInitialView = $checkoutShellMode ? 'loading' : ($ssrHasLineItems ? 'ready' : 'empty');
 // SSR 有车时首屏即露出快捷支付；勿等 getData.render 再 unhide（ssrReady 会跳过 hydrate）。
 $ssrExpressVisible = $ssrReady;
 $ssrCurrency = strtoupper(trim((string)($this->getData('checkout_currency') ?? ($ssrCart['currency'] ?? 'USD'))));
@@ -89,6 +90,7 @@ $ssrBootStateJson = json_encode(
         'currency' => $ssrCurrency,
         'cart' => $ssrCart,
         'ready' => $ssrReady,
+        'shell' => $checkoutShellMode,
         'tax_estimate' => $ssrTaxEstimate,
         // Unified channel: SSR + async paint the same money_summary DTO.
         'money_summary' => $ssrMoneySummary,
@@ -1976,25 +1978,23 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
 
         const cartApi = await window.Weline.Api.resource('cart');
         if (!cartApi || typeof cartApi.issueGuestToken !== 'function') {
-            if (token) {
-                guestTokenAligned = true;
-                return token;
-            }
-            throw new Error(copy.guest_session_failed);
+            guestTokenAligned = true;
+            return token || '';
         }
         // Cookie is the server-owned guest cart authority. Always adopt it via
         // issueGuestToken (server reuses the HttpOnly cookie when present).
-        // Trusting a stale sessionStorage token alone caused: header SSR shows
-        // items from cookie, while checkout.getData used an orphan empty token.
-        const result = await cartApi.issueGuestToken({}, { silent: true });
+        // Worker 繁忙/超时不应卡死结算首屏：降级用现有 token 或空 token 交给 getData 用会话 Cookie 对齐。
+        let result = null;
+        try {
+            result = await cartApi.issueGuestToken({}, { silent: true, requestTimeoutMs: 60000, timeoutMs: 60000 });
+        } catch (issueErr) {
+            result = null;
+        }
         const payload = result && result.data && typeof result.data === 'object' ? result.data : result;
         const adopted = text(payload && payload.guest_token).trim();
         if (!adopted) {
-            if (token) {
-                guestTokenAligned = true;
-                return token;
-            }
-            throw new Error(copy.guest_session_failed);
+            guestTokenAligned = true;
+            return token || '';
         }
 
         const expiresAt = Number(payload && payload.expires_at_ms || 0);
@@ -3715,6 +3715,19 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
         if (checkoutApi) {
             return checkoutApi;
         }
+        // Inline boot script runs during HTML parse before deferred weline.min.js;
+        // wait briefly for the ModuleLoader and explicitly load the api module.
+        if (!window.Weline || typeof window.Weline.load !== 'function') {
+            const bootDeadline = Date.now() + 8000;
+            while ((!window.Weline || typeof window.Weline.load !== 'function') && Date.now() < bootDeadline) {
+                await new Promise(function (resolve) { window.setTimeout(resolve, 50); });
+            }
+        }
+        if (window.Weline && typeof window.Weline.load === 'function') {
+            try {
+                await window.Weline.load('api');
+            } catch (apiLoadError) {}
+        }
         if (!window.Weline || !window.Weline.Api || typeof window.Weline.Api.resource !== 'function') {
             throw new Error(copy.api_missing);
         }
@@ -3773,8 +3786,9 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
             getDataParams.coupon_code = pendingCouponCode;
         }
         let data;
+        const getDataOpts = { silent: true, requestTimeoutMs: 90000, timeoutMs: 90000 };
         try {
-            data = await api.getData(getDataParams);
+            data = await api.getData(getDataParams, getDataOpts);
         } catch (error) {
             const msg = text(error && error.message).trim();
             // Stale worker / type mismatch: strip or coerce once (stops reload toast loops).
@@ -3803,7 +3817,7 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
                 stripped = true;
             }
             if (stripped) {
-                data = await api.getData(getDataParams);
+                data = await api.getData(getDataParams, getDataOpts);
             } else {
                 throw error;
             }
@@ -4728,7 +4742,9 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
         });
     } else {
         // 传统结账：有货首屏 ready；空车必须 empty（禁止 payment HTML alone 冒充 ready）。
+        const bootPayload = readSsrBootState() || {};
         hydrateCheckoutStateFromSsr();
+        const bootShellMode = !!bootPayload.shell;
         const bootCartEmpty = !!(checkoutState.cart && checkoutState.cart.is_empty);
         showCheckoutShell(bootCartEmpty ? 'empty' : 'ready');
         setMessage('', '');
@@ -4747,6 +4763,31 @@ if (!\is_string($ssrBootStateJson) || $ssrBootStateJson === '') {
         }
         // 本地清隔离；有续付痕迹时后台 release（不挡 SSR 首屏）。
         const releasePromise = releaseContinuePayIsolation();
+        if (bootShellMode) {
+            // FPC 匿名壳命中：立即用非 soft getData 拉取当前访客/会员真实商品、地址、配送、支付与金额。
+            // 非空购物车服务端报价首次可能较慢（实测 12-40s），客户端超时已提到 90s，并在超时后自动重试一次。
+            var runShellLoad = function (retried) {
+                showCheckoutShell('loading');
+                setMessage(copy.loading, '');
+                return loadCheckoutWithRetry({
+                    soft: false,
+                    panels: { items: true, shipping: true, payment: true, address: true },
+                }).then(function () {
+                    maybeAutoStartExpressPay();
+                    return releasePromise;
+                }).catch(function (error) {
+                    const msg = text(error && error.message).trim();
+                    if (!retried && /timed out|timeout|超时/i.test(msg)) {
+                        return new Promise(function (resolve) { window.setTimeout(resolve, 1500); })
+                            .then(function () { return runShellLoad(true); });
+                    }
+                    releasePromise.catch(function () {});
+                    setMessage(msg || copy.load_failed, 'error');
+                });
+            };
+            runShellLoad(false);
+            return;
+        }
         if (bootCartEmpty) {
             guestTokenAligned = true;
             syncExpressHostVisibility({ cartIsEmpty: true });

@@ -203,27 +203,57 @@ final class FpcWarmReceiverService
             return ['ok' => false, 'reason' => 'manifest_missing_or_invalid'];
         }
 
-        if ((string)($manifest['code_commit'] ?? '') !== (string)($expected['code_commit'] ?? '')) {
+        $force = !empty($expected['force']);
+        // 版本断言的基准必须是「本机（线上）当前真实版本」，不能只拿调用方传来的 expected
+        // 与包内 manifest 互比——CLI / SSH 通道把发送方自己的 commit/theme_build_id 传进
+        // expected 时，旧包与旧 expected 永远相等，过期包会被照样 promote 上线。
+        $serverCommit = $this->currentCommit();
+        if (!$force && $serverCommit !== '' && (string)($manifest['code_commit'] ?? '') !== ''
+            && (string)$manifest['code_commit'] !== $serverCommit
+        ) {
             return ['ok' => false, 'reason' => 'version_mismatch:code_commit'];
         }
-        if ((string)($manifest['theme_build_id'] ?? '') !== (string)($expected['theme_build_id'] ?? '')) {
+        $serverThemeBuild = $this->currentThemeBuildId();
+        if (!$force && $serverThemeBuild !== '' && (string)($manifest['theme_build_id'] ?? '') !== ''
+            && (string)$manifest['theme_build_id'] !== $serverThemeBuild
+        ) {
             return ['ok' => false, 'reason' => 'version_mismatch:theme_build_id'];
         }
-        if ((string)($manifest['website_code'] ?? '') !== (string)($expected['website_code'] ?? '')
-            || (string)($manifest['primary_origin'] ?? '') !== (string)($expected['origin'] ?? '')
-        ) {
+        if ((string)($expected['code_commit'] ?? '') !== ''
+            && (string)($manifest['code_commit'] ?? '') !== (string)$expected['code_commit']) {
+            return ['ok' => false, 'reason' => 'version_mismatch:code_commit'];
+        }
+        if ((string)($expected['theme_build_id'] ?? '') !== ''
+            && (string)($manifest['theme_build_id'] ?? '') !== (string)$expected['theme_build_id']) {
+            return ['ok' => false, 'reason' => 'version_mismatch:theme_build_id'];
+        }
+        if ((string)($expected['website_code'] ?? '') !== ''
+            && (string)($manifest['website_code'] ?? '') !== (string)$expected['website_code']) {
+            return ['ok' => false, 'reason' => 'identity_mismatch'];
+        }
+        if ((string)($expected['origin'] ?? '') !== ''
+            && (string)($manifest['primary_origin'] ?? '') !== (string)$expected['origin']) {
             return ['ok' => false, 'reason' => 'identity_mismatch'];
         }
 
         if (FpcHtmlDiskStore::stagingGenerationId() === null) {
             return ['ok' => false, 'reason' => 'no_staging_generation'];
         }
+        // 激活前复验主题代次：stage 到 activate 之间可能隔了多个分片/长时间，线上指针若已漂移，
+        // 必须重新对齐或拒绝激活，不能把旧 epoch 页面推进 live。
+        $websiteCode = (string)$manifest['website_code'];
+        $expectedBatches = (array)($manifest['theme_batches'] ?? []);
+        if ($expectedBatches !== []) {
+            $aligned = $this->adoptThemeBatches($websiteCode, $expectedBatches);
+            if (empty($aligned['ok'])) {
+                return ['ok' => false, 'reason' => (string)$aligned['reason']];
+            }
+        }
         if (!FpcHtmlDiskStore::promoteStagingGeneration()) {
             return ['ok' => false, 'reason' => 'promote_failed'];
         }
 
         // 已激活：回写预热事实 + 推进线上预热池账本（池子续跑不重复）
-        $websiteCode = (string)$manifest['website_code'];
         $this->writeWarmMetadata($packageDir, $manifest);
         $this->resumeWarmPool($websiteCode);
 
@@ -292,6 +322,15 @@ final class FpcWarmReceiverService
 
         if (FpcHtmlDiskStore::stagingGenerationId() === null) {
             return ['ok' => false, 'reason' => 'no_staging_generation'];
+        }
+        // 分片激活前同样复验主题代次（若调用方携带了主题批次身份）。
+        $deployBatches = (array)($expected['theme_batches'] ?? []);
+        if ($deployBatches !== []) {
+            $deployWebsite = (string)($expected['website_code'] ?? '');
+            $aligned = $this->adoptThemeBatches($deployWebsite, $deployBatches);
+            if (empty($aligned['ok'])) {
+                return ['ok' => false, 'reason' => (string)$aligned['reason']];
+            }
         }
         if (!FpcHtmlDiskStore::promoteStagingGeneration()) {
             return ['ok' => false, 'reason' => 'promote_failed'];

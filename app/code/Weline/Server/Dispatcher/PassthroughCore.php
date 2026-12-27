@@ -63,12 +63,36 @@ class PassthroughCore
     private const LOOPBACK_CONNECT_TIMEOUT_SECONDS = 0.020;
 
     /**
-     * WOULDBLOCK 错误码列表（跨平台）
-     * - 11: EAGAIN/EWOULDBLOCK (Linux/Unix)
+     * Historical WOULDBLOCK errno values kept as a fallback when ext-sockets
+     * constants are missing. Live classification uses isRetryableSocketError().
+     * - 11: EAGAIN/EWOULDBLOCK (Linux)
      * - 10035: WSAEWOULDBLOCK (Windows)
      * - 10060: WSAETIMEDOUT (Windows)
      */
     private const WOULDBLOCK_ERRORS = [11, 10035, 10060];
+
+    /**
+     * Non-blocking sockets report "try again" with platform errno values.
+     * Linux uses 11; Darwin uses 35. Treating only Linux EAGAIN as retryable
+     * drops unwritten response bytes on macOS when the client send buffer fills.
+     */
+    private function isRetryableSocketError(int $errCode): bool
+    {
+        if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+            return true;
+        }
+        if (\defined('SOCKET_EAGAIN') && $errCode === (int) \SOCKET_EAGAIN) {
+            return true;
+        }
+        if (\defined('SOCKET_EWOULDBLOCK') && $errCode === (int) \SOCKET_EWOULDBLOCK) {
+            return true;
+        }
+        if (\defined('SOCKET_EINTR') && $errCode === (int) \SOCKET_EINTR) {
+            return true;
+        }
+
+        return false;
+    }
     
     /**
      * Worker 连续失败多少次后加入黑名单
@@ -3635,7 +3659,7 @@ class PassthroughCore
             $errCode = \socket_last_error($clientSocket);
             
             // WOULDBLOCK 系列错误码表示暂无数据，但连接仍然有效
-            if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+            if ($this->isRetryableSocketError($errCode)) {
                 \socket_clear_error($clientSocket);
                 return 0; // 暂无数据，但连接正常
             }
@@ -3678,7 +3702,7 @@ class PassthroughCore
             if ($written === false) {
                 // Worker 写入失败（Worker 可能掉线），记录到健康状态
                 $errCode = \socket_last_error($workerSocket);
-                if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+                if ($this->isRetryableSocketError($errCode)) {
                     \socket_clear_error($workerSocket);
                     break;
                 }
@@ -3738,7 +3762,7 @@ class PassthroughCore
 
             if ($written === false) {
                 $errCode = \socket_last_error($workerSocket);
-                if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+                if ($this->isRetryableSocketError($errCode)) {
                     \socket_clear_error($workerSocket);
                     break;
                 }
@@ -3825,7 +3849,7 @@ class PassthroughCore
                 $errCode = \socket_last_error($workerSocket);
                 
                 // WOULDBLOCK 系列错误码表示暂无数据，但连接仍然有效
-                if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+                if ($this->isRetryableSocketError($errCode)) {
                     \socket_clear_error($workerSocket);
 
                     // 连接已建立但迟迟拿不到首字节：将该 Worker 视为假活跃（hung）
@@ -3871,7 +3895,7 @@ class PassthroughCore
                 
                 if ($written === false) {
                     $errCode = \socket_last_error($clientSocket);
-                    if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+                    if ($this->isRetryableSocketError($errCode)) {
                         \socket_clear_error($clientSocket);
                         break;
                     }
@@ -4283,7 +4307,7 @@ class PassthroughCore
             
             if ($written === false) {
                 $errCode = \socket_last_error($clientSocket);
-                if (\in_array($errCode, self::WOULDBLOCK_ERRORS, true)) {
+                if ($this->isRetryableSocketError($errCode)) {
                     \socket_clear_error($clientSocket);
                     break;
                 }
@@ -4852,9 +4876,7 @@ class PassthroughCore
         }
         if ($peek === false) {
             $err = \socket_last_error($socket);
-            $isWouldBlock = \in_array($err, self::WOULDBLOCK_ERRORS, true)
-                || (\defined('SOCKET_EAGAIN') && $err === (int)\SOCKET_EAGAIN)
-                || (\defined('SOCKET_EWOULDBLOCK') && $err === (int)\SOCKET_EWOULDBLOCK);
+            $isWouldBlock = $this->isRetryableSocketError($err);
             if ($isWouldBlock) {
                 \socket_clear_error($socket);
                 return true;

@@ -9,9 +9,6 @@ use Weline\Captcha\Model\CaptchaResult;
 use Weline\Captcha\Service\CaptchaConfig;
 use Weline\Captcha\Service\CaptchaOutboundProxy;
 use Weline\Captcha\Service\GoogleOAuthService;
-use Weline\Framework\DataObject\DataObject;
-use Weline\Framework\Event\EventsManager;
-use Weline\Framework\Manager\ObjectManager;
 
 final class GoogleRecaptchaEnterprise implements VerificationProviderInterface
 {
@@ -333,11 +330,38 @@ final class GoogleRecaptchaEnterprise implements VerificationProviderInterface
             ]),
         ]);
         // Auto punch: reuse captcha/social-login/env outbound proxy (PHP curl ignores env alone).
-        CaptchaOutboundProxy::apply($ch);
+        $useProxy = CaptchaOutboundProxy::resolve()['proxy'] !== '';
+        if ($useProxy) {
+            CaptchaOutboundProxy::apply($ch);
+        }
         $raw = \curl_exec($ch);
         $status = (int)\curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = \curl_error($ch);
         \curl_close($ch);
+        if ($useProxy && $status === 0) {
+            // Proxy transport failure (e.g. local 127.0.0.1 tunnel down on production): retry direct once.
+            $chDirect = \curl_init($url);
+            if ($chDirect !== false) {
+                \curl_setopt_array($chDirect, [
+                    CURLOPT_POST => true,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_CONNECTTIMEOUT => 4,
+                    CURLOPT_TIMEOUT => 8,
+                    CURLOPT_HTTPHEADER => $headers,
+                    CURLOPT_POSTFIELDS => $this->json([
+                        'event' => [
+                            'token' => $token,
+                            'siteKey' => $this->config->googleSiteKey(),
+                            'expectedAction' => $action,
+                        ],
+                    ]),
+                ]);
+                $raw = \curl_exec($chDirect);
+                $status = (int)\curl_getinfo($chDirect, CURLINFO_HTTP_CODE);
+                $error = \curl_error($chDirect);
+                \curl_close($chDirect);
+            }
+        }
         return [$raw, $status, $error];
     }
 
@@ -346,26 +370,7 @@ final class GoogleRecaptchaEnterprise implements VerificationProviderInterface
         if ($remoteHost !== $requestHost) {
             return false;
         }
-        $domains = $this->config->allowedDomains();
-        $data = new DataObject(['domains' => $domains]);
-        ObjectManager::getInstance(EventsManager::class)->dispatch('Weline_Captcha::domains::collect', $data);
-        $collected = $data->getData('domains');
-        if (\is_array($collected)) {
-            $domains = \array_merge($domains, $collected);
-        }
-        if ($domains === []) {
-            return false;
-        }
-        foreach ($domains as $domain) {
-            $domain = \strtolower(\trim((string)$domain));
-            if ($domain === $requestHost) {
-                return true;
-            }
-            if (\str_starts_with($domain, '*.') && \str_ends_with($requestHost, \substr($domain, 1))) {
-                return true;
-            }
-        }
-        return false;
+        return $this->config->isAllowedDomainHost($requestHost);
     }
 
     private function normalizeAction(string $action): string

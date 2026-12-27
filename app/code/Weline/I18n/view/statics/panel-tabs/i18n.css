@@ -1,0 +1,6 @@
+#dev-tool-panel .weline-panel-i18n { max-width: 640px; padding: 16px; }
+#dev-tool-panel .weline-panel-i18n__head { display: flex; align-items: center; gap: 8px; }
+#dev-tool-panel .weline-panel-i18n p { margin: 12px 0; line-height: 1.6; }
+#dev-tool-panel .weline-panel-i18n [hidden] { display: none !important; }
+#dev-tool-panel .weline-panel-i18n .w-button + .w-button { margin-left: 8px; }
+#dev-tool-panel .weline-panel-i18n__message { min-height: 1.6em; color: #475569; }

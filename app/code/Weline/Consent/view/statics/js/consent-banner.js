@@ -47,9 +47,74 @@
         } catch (ePing) {
         }
     }
-    function runWithApi(run, done) {
+    // 与 pixel.js 共用的串行协调器：所有 consent.status / accept 请求串行执行，并发 status 单飞去重。
+    // 这样同一时刻只有一个 consent 请求携带 Set-Cookie 落地，杜绝双冷启动 status 互抢 Cookie 或旧 status 晚于 accept 到达。
+    function sharedQueue() {
+        if (!window.__WelineConsentQueue) {
+            var tail = Promise.resolve();
+            var statusInflight = null;
+            window.__WelineConsentQueue = {
+                run: function (task) {
+                    var next = tail.then(task, task);
+                    tail = next.then(function () {}, function () {});
+                    return next;
+                },
+                status: function (task) {
+                    if (statusInflight) { return statusInflight; }
+                    var p = this.run(task);
+                    statusInflight = p;
+                    var clear = function () { if (statusInflight === p) { statusInflight = null; } };
+                    p.then(clear, clear);
+                    return p;
+                },
+                write: function (task) {
+                    statusInflight = null;
+                    return this.run(task);
+                }
+            };
+        }
+        return window.__WelineConsentQueue;
+    }
+
+    // 本地已确认镜像：仅记录服务端确认过的同意结果，用于 status 网络失败时不再对已同意访客误弹。
+    var MIRROR_KEY = 'weline:consent:confirmed:v1';
+    function writeMirror(granted) {
+        try {
+            window.localStorage.setItem(MIRROR_KEY, JSON.stringify({ ts: Date.now(), granted: granted || {} }));
+        } catch (eW) { /* ignore */ }
+    }
+    function clearMirror() {
+        try { window.localStorage.removeItem(MIRROR_KEY); } catch (eC) { /* ignore */ }
+    }
+    function hasMirror() {
+        try {
+            var raw = window.localStorage.getItem(MIRROR_KEY);
+            if (!raw) { return false; }
+            var parsed = JSON.parse(raw);
+            return !!(parsed && Number(parsed.ts) > 0);
+        } catch (eR) { return false; }
+    }
+
+    var API_OPTS = { requestTimeoutMs: 31000, timeoutMs: 31000, bypassCache: true, noCache: true };
+
+    /**
+     * @param {Function} run 接收 consent resource 的函数（必须带 options 发起请求）
+     * @param {Function} done 成功回调
+     * @param {Object} opts { mode: 'status'|'accept', onFailure: Function }
+     */
+    function runWithApi(run, done, opts) {
+        var options = opts || {};
         var failed = function () {
             root.setAttribute('data-consent-error', '1');
+            if (typeof options.onFailure === 'function') {
+                options.onFailure();
+                return;
+            }
+            if (options.mode === 'status' && (accepted || hasMirror())) {
+                // 已有确认记录但本次 status 网络失败：保持收起（像素门闩维持默认拒绝，不损隐私）。
+                hide();
+                return;
+            }
             show();
         };
         var resolveApi = function () {
@@ -61,11 +126,20 @@
             }
             return Promise.reject(new Error('Weline.Api unavailable'));
         };
-        resolveApi().then(function (api) {
-            return Promise.resolve(api.resource('consent')).then(run);
-        }).then(done).catch(failed);
+        var execute = function () {
+            return resolveApi().then(function (api) {
+                return Promise.resolve(api.resource('consent')).then(run);
+            });
+        };
+        var promise = options.mode === 'accept'
+            ? sharedQueue().write(execute)
+            : sharedQueue().status(execute);
+        promise.then(function (result) {
+            if (typeof done === 'function') { done(result); }
+        }).catch(failed);
     }
     var accepted = false;
+    var actionEpoch = 0;
     var knownCategories = [];
     var panel = root.querySelector('[data-consent-panel]');
     var customizeBtn = root.querySelector('[data-consent-customize]');
@@ -113,23 +187,50 @@
     function submitConsent(categories, savePreferences) {
         // 先收起：accept 是异步回源，等响应再隐藏会让用户以为没生效而去刷新页面。
         hide();
-        runWithApi(function (consent) {
-            var payload = { categories: categories };
-            if (savePreferences) {
-                payload.save_preferences = true;
-            }
-            return consent.accept(payload);
-        }, function (result) {
-            if (result && result.success === true) {
-                accepted = true;
-                writeback(result);
-            }
-            if (result && result.success === true && result.show_banner === false) {
-                hide();
-                return;
-            }
-            show();
-        });
+        root.removeAttribute('data-consent-error');
+        var myEpoch = ++actionEpoch;
+        var payload = { categories: categories };
+        if (savePreferences) {
+            payload.save_preferences = true;
+        }
+        var attempt = function (round) {
+            runWithApi(function (consent) {
+                return consent.accept(payload, API_OPTS);
+            }, function (result) {
+                if (myEpoch !== actionEpoch) { return; }
+                if (result && result.success === true) {
+                    writeback(result);
+                    if (result.show_banner === false) {
+                        accepted = true;
+                        writeMirror(result.granted);
+                        hide();
+                        return;
+                    }
+                    // 服务端明确返回仍需展示（存在未决策类别）才重新展示。
+                    show();
+                    return;
+                }
+                // result 非 success：服务端未确认，不盲目隐藏也不死循环重弹。
+                if (round < 1) {
+                    window.setTimeout(function () { if (myEpoch === actionEpoch && !accepted) { attempt(round + 1); } }, 1200);
+                    return;
+                }
+                root.setAttribute('data-consent-error', '1');
+            }, {
+                mode: 'accept',
+                onFailure: function () {
+                    if (myEpoch !== actionEpoch || accepted) { return; }
+                    if (round < 1) {
+                        // 超时/网关抖动可能服务端已提交：延迟 1.2s 自动重试一次（服务端幂等 upsert）。
+                        window.setTimeout(function () { if (myEpoch === actionEpoch && !accepted) { attempt(round + 1); } }, 1200);
+                        return;
+                    }
+                    // 重试仍失败：保持像素门闩 fail-closed（追踪不启用），不再把弹窗反复怼回用户脸上。
+                    root.setAttribute('data-consent-error', '1');
+                }
+            });
+        };
+        attempt(0);
     }
 
     function collectSelectedCategories() {
@@ -169,11 +270,12 @@
     root.querySelector('[data-consent-essential]')?.addEventListener('click', function () {
         submitConsent([], true);
     });
+    var statusEpoch = actionEpoch;
     runWithApi(function (consent) {
-        return consent.status({});
+        return consent.status({}, API_OPTS);
     }, function (result) {
-        if (accepted) {
-            // 迟到的 status 可能是在 accept 之前算出的旧值，不能把刚同意的横幅再弹回来。
+        if (accepted || statusEpoch !== actionEpoch) {
+            // 迟到的 status 或 accept 后的旧 status 不得把刚同意的横幅再弹回来。
             hide();
             return;
         }
@@ -183,10 +285,12 @@
             syncCategories(result);
         }
         if (result && result.recording_enabled !== false && result.show_banner === true) {
+            clearMirror();
             show();
             return;
         }
+        writeMirror(result && result.granted);
         hide();
-    });
+    }, { mode: 'status' });
     window.WelineConsentBanner = window.WelineConsentBanner || { ready: true };
 }());

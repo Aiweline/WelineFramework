@@ -30,8 +30,8 @@ final class VisitorApiContractsTest extends TestCase
     private function contractChecks(): array
     {
         return [
-            'VisitorPanelRestRoutes::testPanelJsUsesApiVisitorRestBase' => function () {
-            $this->assert_VisitorPanelRestRoutes_testPanelJsUsesApiVisitorRestBase();
+            'VisitorPanelRestRoutes::testPanelJsUsesVisitorPanelQueryProvider' => function () {
+            $this->assert_VisitorPanelRestRoutes_testPanelJsUsesVisitorPanelQueryProvider();
         },
             'VisitorPanelRestRoutes::testGeneratedFrontendRestContainsPanelAnalyticsRoutes' => function () {
             $this->assert_VisitorPanelRestRoutes_testGeneratedFrontendRestContainsPanelAnalyticsRoutes();
@@ -42,22 +42,24 @@ final class VisitorApiContractsTest extends TestCase
         ];
     }
 
-private function assert_VisitorPanelRestRoutes_testPanelJsUsesApiVisitorRestBase(): void
+private function assert_VisitorPanelRestRoutes_testPanelJsUsesVisitorPanelQueryProvider(): void
 {
-    $panel = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/statics/js/weline-panel-visitor.js');
-    self::assertStringContainsString("PANEL_REST_BASE = '/api/visitor/rest/v1'", $panel);
-    self::assertStringContainsString("path: 'analytics/dashboard'", $panel);
-    self::assertStringContainsString("path: 'analytics/report'", $panel);
-    self::assertStringContainsString("path: 'analytics/buffer-stats'", $panel);
-    self::assertStringContainsString("path: 'analytics/audit-report'", $panel);
-    self::assertStringContainsString("path: 'analytics/channel-status'", $panel);
+    $panel = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Visitor' . '/view/statics/panel-tabs/visitor.js');
+    self::assertStringContainsString('window.WelinePanelRegistry.define', $panel);
+    self::assertStringContainsString('ctx.query(operation', $panel);
+    self::assertStringNotContainsString('fetch(', $panel);
+    self::assertStringNotContainsString('PANEL_REST_BASE', $panel);
+    self::assertStringNotContainsString('/api/visitor/rest/v1', $panel);
+    self::assertStringNotContainsString('registerTab', $panel);
+    self::assertStringNotContainsString('__WELINE_PANEL_TAB_QUEUE__', $panel);
+    self::assertStringNotContainsString('dev-tool-content', $panel);
     // 概览/事件数据必须显式带当前站点 websiteId，禁止只传日期导致落到 website_id=0「像全站」。
     self::assertStringContainsString('websiteId: websiteId', $panel);
     self::assertStringContainsString('startDate: range.startDate', $panel);
     self::assertStringContainsString('endDate: range.endDate', $panel);
     self::assertStringContainsString('reportParams.pagePath = pagePath', $panel);
-    self::assertStringContainsString('requestVisitor(\'analyticsReport\', reportParams)', $panel);
-    self::assertStringContainsString('requestVisitor(\'analyticsDashboard\', dashboardParams)', $panel);
+    self::assertStringContainsString('requestVisitor(\'analyticsReport\', reportParams', $panel);
+    self::assertStringContainsString('requestVisitor(\'analyticsDashboard\', dashboardParams', $panel);
     self::assertStringContainsString('currentWebsiteScopeLabel', $panel);
     self::assertStringContainsString('data-wvp-action="scope-page"', $panel);
     self::assertStringContainsString('data-wvp-action="scope-website"', $panel);

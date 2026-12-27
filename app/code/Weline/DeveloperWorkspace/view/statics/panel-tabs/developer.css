@@ -1,0 +1,15 @@
+#dev-tool-panel .wpa-dev { padding: 16px; color: var(--dev-panel-ink, #1e293b); font-size: 13px; }
+#dev-tool-panel .wpa-dev p { margin: 12px 0; line-height: 1.6; }
+#dev-tool-panel .wpa-dev-head, #dev-tool-panel .wpa-dev-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#dev-tool-panel .wpa-dev-input { flex: 1 1 240px; max-width: 420px; min-height: 30px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 4px; }
+#dev-tool-panel .wpa-dev-btn { padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #1e293b; cursor: pointer; font-size: 12px; }
+#dev-tool-panel .wpa-dev-btn.is-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+#dev-tool-panel .wpa-dev-btn.is-danger { background: #fff; border-color: #ef4444; color: #dc2626; }
+#dev-tool-panel .wpa-dev-badge { display: inline-block; padding: 2px 6px; border-radius: 4px; background: #f1f5f9; font-size: 11px; color: #475569; }
+#dev-tool-panel .wpa-dev-badge.is-on { background: #dcfce7; color: #15803d; }
+#dev-tool-panel .wpa-dev-tree, #dev-tool-panel .wpa-dev-tree ul { padding: 0; list-style: none; }
+#dev-tool-panel .wpa-dev-tree ul { margin: 0 0 0 10px; padding-left: 10px; border-left: 1px solid var(--dev-panel-line, #e2e8f0); }
+#dev-tool-panel .wpa-dev-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+#dev-tool-panel .wpa-dev-locate { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+#dev-tool-panel .wpa-dev-locate:hover:not(:disabled) { background: rgba(37, 99, 235, .08); }
+#dev-tool-panel .wpa-dev-locate code { min-width: 0; overflow-wrap: anywhere; }

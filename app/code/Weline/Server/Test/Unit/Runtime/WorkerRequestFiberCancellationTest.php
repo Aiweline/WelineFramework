@@ -36,6 +36,25 @@ final class WorkerRequestFiberCancellationTest extends TestCase
         parent::tearDown();
     }
 
+    public function testMustCompleteBuilderIsNotRetiredOnVisitorDisconnect(): void
+    {
+        $fiber = new \Fiber(static function (): void {
+            \Fiber::suspend();
+        });
+        self::assertNull($fiber->start());
+        \Weline\Framework\Runtime\SchedulerSystem::markFiberMustComplete($fiber);
+        try {
+            self::assertFalse(
+                wlsRetireRequestFiber($fiber, null, 'connection_closed'),
+                'FPC lock holder must keep running after the visitor disconnects'
+            );
+            self::assertFalse($fiber->isTerminated());
+            self::assertTrue($fiber->isSuspended());
+        } finally {
+            \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberMustComplete($fiber);
+        }
+    }
+
     public function testCancellationUnwindsFiberFinallyBeforeScopeIsDiscarded(): void
     {
         Context::enter(new Context(['meta' => ['id' => 'main']]));

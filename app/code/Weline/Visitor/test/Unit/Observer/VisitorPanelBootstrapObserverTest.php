@@ -5,55 +5,37 @@ declare(strict_types=1);
 namespace Weline\Visitor\test\Unit\Observer;
 
 use PHPUnit\Framework\TestCase;
-use ReflectionMethod;
 use Weline\Framework\Event\Event;
-use Weline\Framework\Http\Request;
 use Weline\Visitor\Observer\VisitorPanelBootstrapObserver;
 
 final class VisitorPanelBootstrapObserverTest extends TestCase
 {
-    public function testAppendBeforeBodyCloseInsertsBeforeClosingBody(): void
+    public function testExecuteNeverInjectsPanelBootstrapIntoHtmlResponses(): void
     {
-        $observer = new VisitorPanelBootstrapObserver($this->createMock(Request::class));
-        $method = new ReflectionMethod(VisitorPanelBootstrapObserver::class, 'appendBeforeBodyClose');
-        $method->setAccessible(true);
+        $observer = new VisitorPanelBootstrapObserver();
+        $html = '<!DOCTYPE html><html><body><main>ok</main></body></html>';
 
-        $result = $method->invoke(
-            $observer,
-            '<html><body><main>ok</main></body></html>',
-            '<script data-weline-panel-visitor-bootstrap="true"></script>'
-        );
+        foreach (['Weline_Framework::telemetry::request_collected', 'Weline_Framework::App::run_after'] as $eventName) {
+            $event = new Event(['result' => $html, 'data' => ['result' => $html]]);
+            $event->setName($eventName);
+            $observer->execute($event);
 
-        self::assertSame(
-            '<html><body><main>ok</main><script data-weline-panel-visitor-bootstrap="true"></script></body></html>',
-            $result
-        );
+            self::assertSame($html, $event->getData('result'), $eventName);
+            $data = $event->getData('data');
+            self::assertIsArray($data);
+            self::assertSame($html, $data['result'] ?? null, $eventName);
+            self::assertStringNotContainsString('data-weline-panel-visitor-bootstrap', (string)$event->getData('result'));
+            self::assertStringNotContainsString('__WELINE_PANEL_TAB_QUEUE__', (string)$event->getData('result'));
+        }
     }
 
-    public function testIsHtmlResponseAcceptsDoctypeDocument(): void
+    public function testEventXmlNoLongerRegistersPanelBootstrapObserver(): void
     {
-        $observer = new VisitorPanelBootstrapObserver($this->createMock(Request::class));
-        $method = new ReflectionMethod(VisitorPanelBootstrapObserver::class, 'isHtmlResponse');
-        $method->setAccessible(true);
+        $eventXmlPath = \dirname(__DIR__, 3) . '/etc/event.xml';
+        self::assertFileExists($eventXmlPath);
+        $xml = (string)\file_get_contents($eventXmlPath);
 
-        self::assertTrue($method->invoke($observer, "<!DOCTYPE html><html><body></body></html>"));
-        self::assertFalse($method->invoke($observer, '{"ok":true}'));
-    }
-
-    public function testExecuteSkipsWhenMarkerAlreadyPresent(): void
-    {
-        $request = $this->createMock(Request::class);
-        $request->method('isAjax')->willReturn(false);
-        $request->method('isApiFrontend')->willReturn(false);
-        $request->method('isApiBackend')->willReturn(false);
-        $request->method('isIframe')->willReturn(false);
-
-        $observer = new VisitorPanelBootstrapObserver($request);
-        $html = '<html><body><script data-weline-panel-visitor-bootstrap="true"></script></body></html>';
-        $event = new Event(['result' => $html]);
-        $event->setName('Weline_Framework::App::run_after');
-        $observer->execute($event);
-
-        self::assertSame($html, $event->getData('result'));
+        self::assertStringNotContainsString('VisitorPanelBootstrapObserver', $xml);
+        self::assertStringNotContainsString('visitor_panel_bootstrap', $xml);
     }
 }

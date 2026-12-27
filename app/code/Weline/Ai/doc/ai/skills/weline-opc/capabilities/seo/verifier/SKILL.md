@@ -75,11 +75,11 @@ python3 $S/content_verify.py /tmp/published.md --json
 ## 1. 前台 Weline 面板（给人看的问题清单）
 
 1. **确认面板是否可开**
-   - 生产：`env: dev_tool.panel.enable_in_prod=true` 且配置了 `dev_tool.panel.token_hash`（SystemConfig，模块 `Weline_DeveloperWorkspace`，area `backend`）。
-   - 本地：`DEV`/`DEBUG`/`WLS_DEV_MODE` 为真即可，无需 token。
-2. **打开**：店面页空白处**不在输入框**输入 `weline` → 弹 token → 授权（写 `w_weline_panel` cookie，TTL 3600s）。
-3. **面板内看 SEO/性能**：SEO 页签（标题/描述/canonical/hreflang/JSON-LD/问题清单）；性能页签（TTFB、trace）。
-4. **关闭生产面板**（如临时开）：删/置 `false` `dev_tool.panel.enable_in_prod`，`cache:clear` + `server:reload`。
+   - 生产：站点存在穿章密钥（`FpcPierceStamp::readSecret() !== ''`）即注入瘦引子；无需 `enable_in_prod`、无需 `token_hash`（二者均已废弃删除）。
+   - 本地：`DEV`/`DEBUG`/`WLS_DEV_MODE` 为真即可免穿章直开。若页面为升级前旧 FPC 缓存叶不含引子，先刷新该页 FPC 缓存。
+2. **打开**：店面页空白处**不在输入框**敲 `weline`（依次输入 w-e-l-i-n-e）→ 生产 URL 自带 `w_fpc_pierce` 直接开，否则弹窗**填写穿章**（验证通过才挂载面板 DOM）；穿章只存当前标签页 `sessionStorage`，不写 Cookie。
+3. **面板内看 SEO/性能**：SEO 页签（标题/描述/canonical/hreflang/JSON-LD/问题清单）；速度体检页签（图片宽高/JS 阻塞/Web Vitals，测完收起用右下角小浮卡定位复制）；耗时统计页签（TTFB、trace）。
+4. **退出**：点面板右上「退出授权」即清掉 sessionStorage 穿章；关标签页也会自动失效。
 
 ## 2. JSON-LD 机器断言（结构化数据证据）
 
@@ -103,7 +103,7 @@ php tests/seo_audit_urls.php \
 
 **收尾**：GSC 报错项逐条对应「JSON-LD 字段 → 证据片段」；词库对齐结果逐篇对应「主词 → 失败项 → 证据」；GSC 的「验证修正」只能由用户点（API 无此动作）。
 
-- 面板 token 不写进任何文档/汇报；只写「取法/存放位置」。
+- 开发人员穿章密钥不写进任何公开文档/汇报；只写「取法/存放位置」（验收交付链接除外，按仓内交付地址规则处理）。
 - `app/code/Weline/**` 默认只读；改 Seo/Server 代码需用户原话授权。
 - **面板 200 ≠ SEO 正确**；**页面 200 ≠ 词落位**——只认 §0/§2 的机器断言。
 - 词库层回写只允许动 `coverage` / `performance` 两段；不许手改 `priority`/`cluster` 冒充结果。

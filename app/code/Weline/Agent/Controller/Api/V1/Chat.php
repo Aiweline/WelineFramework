@@ -427,47 +427,36 @@ class Chat extends FrontendController
         // 预解析会话回填，保证 runTurn 复用同一会话
         $turn['session_id'] = (int)$session->getId();
 
-        // 设置 SSE 头
-        header('Content-Type: text/event-stream');
-        header('Cache-Control: no-cache');
-        header('Connection: keep-alive');
-        header('X-Accel-Buffering: no');
+        $sse = (new SseWriter())->setCorsOrigin(null);
+        $sse->start();
+        $sse->sendData(['type' => 'session', 'session_id' => $session->getId()]);
 
-        // 输出会话 ID
-        echo "data: " . json_encode(['type' => 'session', 'session_id' => $session->getId()]) . "\n\n";
-        flush();
-
-        // 委托统一运行时：与 postSend/runtime_task 同链路（模式/档位/提及/图片/KB/沙盒/工时轨迹全生效）
-        $turn['on_event'] = static function (string $type, array $eventData = []): void {
-            echo "data: " . json_encode(['type' => 'event', 'event' => $type, 'data' => $eventData], JSON_UNESCAPED_UNICODE) . "\n\n";
-            flush();
+        $turn['on_event'] = static function (string $type, array $eventData = []) use ($sse): void {
+            $sse->sendData(['type' => 'event', 'event' => $type, 'data' => $eventData]);
         };
-        $turn['stream_callback'] = static function (string $content): void {
-            echo "data: " . json_encode(['type' => 'content', 'content' => $content], JSON_UNESCAPED_UNICODE) . "\n\n";
-            flush();
+        $turn['stream_callback'] = static function (string $content) use ($sse): void {
+            $sse->sendData(['type' => 'content', 'content' => $content]);
         };
 
+        $failureMsg = '';
         try {
             $result = $this->runtimeService->runTurn($turn);
         } catch (\Throwable $e) {
             $result = null;
-            // BUG-196：异常不再直通 content 流冒充正文——人化收口+留证
             $failureMsg = \Weline\Agent\Service\ExceptionHumanizer::humanize($e, (string)__('生成回复'));
         }
 
         if ($result === null || !$result->success) {
             $err = $result === null ? $failureMsg : ($result->error ?: (string)__('未知错误'));
-            // BUG-196：result->error 同样可能裸机器串——人话判定再走一道
             if ($result !== null && $result->error && preg_match('/[\x{4e00}-\x{9fff}]/u', (string)$result->error) !== 1) {
                 error_log('[weline-agent-api] stream turn error passthrough: ' . mb_substr((string)$result->error, 0, 300));
                 $err = (string)__('回复生成失败，请稍后重试');
             }
-            echo "data: " . json_encode(['type' => 'content', 'content' => '⚠ ' . $err], JSON_UNESCAPED_UNICODE) . "\n\n";
-            flush();
+            $sse->sendData(['type' => 'content', 'content' => '⚠ ' . $err]);
         }
 
-        echo "data: " . json_encode(['type' => 'done']) . "\n\n";
-        flush();
+        $sse->sendData(['type' => 'done']);
+        $sse->close();
 
         return '';
     }

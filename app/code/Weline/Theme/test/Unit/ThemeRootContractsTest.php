@@ -3829,6 +3829,11 @@ private function assert_MiniCartShopifyDrawer_testMiniCartFooterSheetCollapsesTo
     // Layout pack stamps data-weline-merged-css — skip re-inject when drawer already packed.
     self::assertStringContainsString('cssLeafInPage', $js);
     self::assertStringContainsString('data-weline-merged-css', $js);
+    self::assertStringContainsString('drawerCssLoaded', $js);
+    self::assertDoesNotMatchRegularExpression(
+        '/cssLeafInPage\(\s*[\'"]mini-cart-drawer\.css[\'"]\s*\)\s*\|\|\s*cssLeafInPage\(\s*[\'"]mini-cart-drawer-qty-hit\.css[\'"]\s*\)/',
+        $js
+    );
     self::assertMatchesRegularExpression('/\.header-cart \.mini-cart-drawer__body\s*\{[^}]*flex:\s*1\s+1\s+auto/s', $css);
     self::assertMatchesRegularExpression('/\.header-cart \.mini-cart-drawer__footer-details\s*\{[^}]*flex:\s*0\s+1\s+auto/s', $css);
     self::assertMatchesRegularExpression('/\.header-cart \.mini-cart-drawer__footer-details\s*\{[^}]*min-height:\s*min\(\s*var\(--token-size-12rem\)\s*,\s*28vh\s*\)/s', $css);
@@ -8206,7 +8211,7 @@ private function assert_WelineBootStub_testCoreHeadScriptsAreDeferred(): void
         self::assertStringContainsString($needle, $head);
     }
     // 裸 script 的 weline.js 也要 defer
-    self::assertMatchesRegularExpression('/<script defer src="<\?= htmlspecialchars\(\$welineJsSrc/', $head);
+    self::assertMatchesRegularExpression('/<script defer (?:src|data-weline-runtime-src)="<\?= htmlspecialchars\(\$welineJsSrc/', $head);
 }
 
 private function assert_WelineBootStub_testJsPackSupportsInlineAndDefer(): void

@@ -1443,6 +1443,13 @@ private function assert_MiniCartDealChrome_testMiniCartJsBuildsDealChrome(): voi
     self::assertStringContainsString('campaign_label', $src);
     self::assertStringContainsString('ensureDrawerCss', $src);
     self::assertStringContainsString('data-weline-mini-cart-drawer-live', $src);
+    self::assertStringContainsString('drawerCssLoaded', $src);
+    self::assertStringContainsString('waitForDrawerCss', $src);
+    // qty-hit 不能当成抽屉几何 CSS 已就位，否则设计主题 partial 页只会打开遮罩。
+    self::assertDoesNotMatchRegularExpression(
+        '/cssLeafInPage\(\s*[\'"]mini-cart-drawer\.css[\'"]\s*\)\s*\|\|\s*cssLeafInPage\(\s*[\'"]mini-cart-drawer-qty-hit\.css[\'"]\s*\)/',
+        $src
+    );
 }
 
 private function assert_NewArrivalsEmptyShell_testNewArrivalsEmitsHiddenEmptyShellInsteadOfBlankHtml(): void

@@ -68,7 +68,12 @@ private function assert_AccountIndexLoginReferer_testGuestRedirectPassesRefererV
     $controllerPath = '/Users/weline/Project/Official/框架/app/code/Weline/Customer' . '/Controller/Account/Index.php';
     self::assertFileExists($controllerPath);
     $source = (string) \file_get_contents($controllerPath);
-    self::assertStringContainsString("\$this->redirect('/customer/account/login', ['referer' => \$currentUrl])", $source);
+    // FPC 匿名页壳：游客不再 SSR 302，而是输出中性壳并由客户端 account.current 确认匿名后带 referer 跳登录。
+    self::assertStringNotContainsString("\$this->redirect('/customer/account/login', ['referer' => \$currentUrl])", $source);
+    self::assertStringContainsString("\$this->assign('account_shell_only', true);", $source);
+    self::assertStringContainsString("'X-Weline-Account-Shell', '1'", $source);
+    $js = (string) \file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Customer' . '/view/statics/js/account-index.js');
+    self::assertStringContainsString("'referer=' + encodeURIComponent(current)", $js);
     self::assertStringNotContainsString("login?referer=' . urlencode(", $source);
     self::assertStringNotContainsString('login?referer=" . urlencode(', $source);
 }

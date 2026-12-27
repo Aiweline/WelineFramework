@@ -11,6 +11,7 @@ use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Agent\Model\AgentTask;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Queue\Service\IdempotentQueueAdmission;
 
 /**
@@ -1056,7 +1057,7 @@ final class TeamDispatchService
                     if (!$busy) {
                         break;
                     }
-                    sleep(10);
+                    SchedulerSystem::sleep(10);
                 }
             }
             $act = $sm->sessionActivity($source);

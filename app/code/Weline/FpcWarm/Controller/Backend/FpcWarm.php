@@ -12,6 +12,7 @@ use Weline\Framework\Acl\Acl;
 use Weline\Framework\App\Controller\BackendController;
 use Weline\Framework\Manager\MessageManager;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\SchedulerSystem;
 
 /**
  * FPC 协助预热后台：两个 Tab。
@@ -179,7 +180,8 @@ class FpcWarm extends BackendController
                 ];
             }
             $sse->sendEvent('progress', ['assists' => $payload, 'ts' => \date('Y-m-d H:i:s')]);
-            \sleep(2);
+            // Yield the WLS request Fiber so the worker event loop can accept other requests.
+            SchedulerSystem::sleep(2);
         }
         $sse->close();
     }
@@ -317,7 +319,7 @@ class FpcWarm extends BackendController
     {
         $assistId = (int)($this->request->getParam('assist_id') ?? 0);
         $force = (string)($this->request->getParam('force', '') ?? '') !== '';
-        $res = $this->assistService->inventory($assistId, [], $force);
+        $res = $this->assistService->inventoryForHttp($assistId, $force);
 
         return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
     }
@@ -343,7 +345,7 @@ class FpcWarm extends BackendController
     {
         $assistId = (int)($this->request->getParam('assist_id') ?? 0);
         $refresh = (string)($this->request->getParam('refresh', '1') ?? '1') !== '0';
-        $res = $this->replicationService->panel($assistId, $refresh);
+        $res = $this->replicationService->panelForHttp($assistId, $refresh);
 
         return \json_encode($res, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: '{"ok":false}';
     }

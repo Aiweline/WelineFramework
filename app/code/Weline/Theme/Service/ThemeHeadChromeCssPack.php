@@ -958,7 +958,35 @@ final class ThemeHeadChromeCssPack
             }
         }
 
-        return ['common' => array_values(array_unique($common)), 'layouts' => $layouts];
+        $exclude = [];
+        foreach ((array)($list['exclude'] ?? []) as $type => $items) {
+            if (!is_string($type) || !is_array($items)) {
+                continue;
+            }
+            $type = trim($type);
+            if ($type === '') {
+                continue;
+            }
+            $bucket = [];
+            foreach ($items as $item) {
+                if (!is_string($item)) {
+                    continue;
+                }
+                $leaf = $normalizeLeaf($item);
+                if ($leaf !== '') {
+                    $bucket[] = $leaf;
+                }
+            }
+            if ($bucket !== []) {
+                $exclude[$type] = array_values(array_unique($bucket));
+            }
+        }
+
+        return [
+            'common' => array_values(array_unique($common)),
+            'layouts' => $layouts,
+            'exclude' => $exclude,
+        ];
     }
 
     /**
@@ -990,6 +1018,22 @@ final class ThemeHeadChromeCssPack
                     $out[] = $leaf;
                 }
             }
+        }
+
+        // Optional per-layout exclusions from common leaves (layout-scoped dead CSS).
+        $excluded = [];
+        $excludeMap = is_array($manifest['exclude'] ?? null) ? $manifest['exclude'] : [];
+        if ($excludeMap !== [] && $layoutType !== '') {
+            foreach (self::overlayLayoutLookupKeys($layoutType) as $key) {
+                foreach ((array)($excludeMap[$key] ?? []) as $leaf) {
+                    if (is_string($leaf) && $leaf !== '') {
+                        $excluded[$leaf] = true;
+                    }
+                }
+            }
+        }
+        if ($excluded !== []) {
+            $out = array_values(array_filter($out, static fn(string $leaf): bool => !isset($excluded[$leaf])));
         }
 
         return array_values(array_unique($out));

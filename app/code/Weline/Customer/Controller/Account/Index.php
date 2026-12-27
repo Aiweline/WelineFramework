@@ -30,156 +30,68 @@ class Index extends \Weline\Framework\App\Controller\FrontendController
     /**
      * 个人中心首页
      */
+    /**
+     * 个人中心首页（FPC 匿名页壳）。
+     *
+     * 无论请求者是否登录，SSR 永远只输出无个人数据的中性壳（HTTP 200，无 Set-Cookie 烘入）：
+     * - 游客命中后由 account-index.js 调用 account.current 确认匿名，再客户端跳登录页并带 referer；
+     * - 会员命中后由 account-index.js 用 account.current + 侧栏分区接口水合资料与业务分区。
+     * 这样即便缓存策略被改动或绕过，HTML 里也不存在任何用户隐私可泄露。
+     */
     public function getIndex()
     {
         $requestStartedAt = microtime(true);
-        $loginStartedAt = $requestStartedAt;
-        // 检查是否登录（含有效客户主键；拒绝半登录态）
-        if (!$this->isLoggedIn()) {
-            // 保存当前URL作为来源
-            $this->setAccountTimingHeaders([
-                'total' => $this->elapsedMs($requestStartedAt),
-                'login' => $this->elapsedMs($loginStartedAt),
-                'redirect' => 1,
-            ]);
-            $currentUrl = $this->request->getUrlBuilder()->getCurrentUrl();
-            // Pass referer via params — getFrontendUrl/http_build_query encodes once.
-            // Pre-urlencode in the path string causes %253A/%252F double encoding (QA-12).
-            $this->redirect('/customer/account/login', ['referer' => $currentUrl]);
-            return;
-        }
-        $loginMs = $this->elapsedMs($loginStartedAt);
         $this->prepareAccountI18nModules();
         $this->request->setGet('theme_page_title', (string)__('个人中心'));
         $this->assign('page_title', __('个人中心'));
 
-        // 获取登录用户
-        $userStartedAt = microtime(true);
-        /** @var Customer $user */
-        $user = $this->getLoginUser();
-        $userMs = $this->elapsedMs($userStartedAt);
-        if (!$user instanceof Customer || (int)$user->getId() <= 0) {
-            try {
-                $this->session->logout();
-            } catch (\Throwable) {
-            }
-            $this->setAccountTimingHeaders([
-                'total' => $this->elapsedMs($requestStartedAt),
-                'login' => $loginMs,
-                'user' => $userMs,
-                'redirect' => 1,
-            ]);
-            $currentUrl = $this->request->getUrlBuilder()->getCurrentUrl();
-            $this->redirect('/customer/account/login', ['referer' => $currentUrl]);
-            return;
-        }
-        // 设置用户数据
-        $assignStartedAt = microtime(true);
-        $this->assign('user', $user);
-        $this->assign('username', (string)($user->getUsername() ?: $user->getEmail()));
-        $this->assign('email', (string)$user->getEmail());
-        $this->assign('avatarInitial', strtoupper(mb_substr((string)($user->getUsername() ?: $user->getEmail() ?: '?'), 0, 1)));
-        $assignMs = $this->elapsedMs($assignStartedAt);
+        RequestContext::set('customer.account_shell_only', true);
+        $this->assign('account_shell_only', true);
+        $this->assign('username', '');
+        $this->assign('email', '');
+        $this->assign('avatarInitial', '?');
+        // 未落库的 Customer 空模型仅作为侧栏菜单组 hook 的 $user 非空载体（id=0、字段全空），
+        // 模板内部在 shell 模式下显式禁止回读 session 用户。
+        $shellNavUser = \Weline\Framework\Manager\ObjectManager::getInstance(Customer::class);
+        $this->assign('user', $shellNavUser);
 
         $sidebarStartedAt = microtime(true);
-        $sidebar = $this->template('Weline_Customer::templates/frontend/account/sidebar/side.phtml');
+        $sidebar = $this->template(
+            'Weline_Customer::templates/frontend/account/sidebar/side.phtml',
+            ['account_shell_only' => true]
+        );
         $sidebarMs = $this->elapsedMs($sidebarStartedAt);
         $this->assign('sidebar', $sidebar);
-        $sidebarLength = strlen(trim((string)$sidebar));
         try {
-            $this->request->getResponse()->setHeader('X-Weline-Account-Sidebar-Len', (string)$sidebarLength);
-            $this->request->getResponse()->setHeader('X-Weline-Account-Sidebar-Ms', $this->formatMs($sidebarMs));
+            $this->request->getResponse()->setHeader('X-Weline-Account-Shell', '1');
         } catch (\Throwable) {
         }
-        if ((string)$this->request->getGet('debug_sidebar', '') === '1') {
-            \error_log('[AccountSidebarTrace] controller_sidebar_prepared ' . \json_encode([
-                'request_id' => \Weline\Framework\Runtime\RequestContext::getId(),
-                'uri' => (string)($this->request->getServer('REQUEST_URI') ?? $this->request->getUri() ?? ''),
-                'lang' => \Weline\Framework\Env\WelineEnv::getLang(),
-                'lang_local' => \Weline\Framework\Env\WelineEnv::getLangLocal(),
-                'sidebar_len' => $sidebarLength,
-                'sidebar_ms' => round($sidebarMs, 3),
-                'template_id' => \spl_object_id(Template::getInstance()),
-            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-        }
-        if ($sidebarLength === 0 && function_exists('w_log_warning')) {
-            w_log_warning('[AccountSidebar] controller generated empty sidebar', [
-                'uri' => (string)($this->request->getServer('REQUEST_URI') ?? $this->request->getUri() ?? ''),
-                'lang' => \Weline\Framework\Env\WelineEnv::getLang(),
-            ], 'account_sidebar');
-        }
-        TraceGate::recordSpan('customer::account::sidebarPrepared', $sidebarMs, 'controller', null, [
-            'sidebar_len' => $sidebarLength,
-            'template_id' => \spl_object_id(Template::getInstance()),
-        ]);
 
-        $metaStartedAt = microtime(true);
         $existingMeta = $this->getData('meta');
         if (!is_array($existingMeta)) {
             $existingMeta = [];
         }
         $this->assign('meta', array_merge($existingMeta, [
-            'user' => $user,
+            'user' => null,
             'sidebar' => $sidebar,
             'showHeader' => true,
             'showFooter' => true,
         ]));
-        $metaMs = $this->elapsedMs($metaStartedAt);
 
-        $fetchStartedAt = microtime(true);
         $html = $this->fetch('Weline_Customer::templates/frontend/account/index.phtml');
-        $fetchMs = $this->elapsedMs($fetchStartedAt);
         $totalMs = $this->elapsedMs($requestStartedAt);
-        $htmlBytes = \strlen((string)$html);
-
         $this->setAccountTimingHeaders([
             'total' => $totalMs,
-            'login' => $loginMs,
-            'user' => $userMs,
-            'assign' => $assignMs,
+            'shell' => 1,
             'sidebar' => $sidebarMs,
-            'meta' => $metaMs,
-            'fetch' => $fetchMs,
-            'bytes' => $htmlBytes,
-        ]);
-
-        TraceGate::recordSpan('customer::account::controllerTotal', $totalMs, 'controller', null, [
-            'login_ms' => round($loginMs, 3),
-            'user_ms' => round($userMs, 3),
-            'assign_ms' => round($assignMs, 3),
-            'sidebar_ms' => round($sidebarMs, 3),
-            'meta_ms' => round($metaMs, 3),
-            'fetch_ms' => round($fetchMs, 3),
-            'html_bytes' => $htmlBytes,
+            'bytes' => \strlen((string)$html),
         ]);
         \Weline\Framework\Runtime\RequestContext::set('account.index.timing', [
-            'login_ms' => round($loginMs, 3),
-            'user_ms' => round($userMs, 3),
-            'assign_ms' => round($assignMs, 3),
-            'sidebar_ms' => round($sidebarMs, 3),
-            'meta_ms' => round($metaMs, 3),
-            'fetch_ms' => round($fetchMs, 3),
+            'shell' => true,
             'total_ms' => round($totalMs, 3),
-            'html_bytes' => $htmlBytes,
-            'sidebar_bytes' => $sidebarLength,
+            'html_bytes' => \strlen((string)$html),
+            'sidebar_bytes' => \strlen(trim((string)$sidebar)),
         ]);
-        \error_log('[AccountPerf] index ' . \json_encode(\Weline\Framework\Runtime\RequestContext::get('account.index.timing'), \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
-
-        if ($totalMs > 150.0 && function_exists('w_log_warning')) {
-            w_log_warning('[AccountPerf] slow account index render', [
-                'request_id' => \Weline\Framework\Runtime\RequestContext::getId(),
-                'uri' => (string)($this->request->getServer('REQUEST_URI') ?? $this->request->getUri() ?? ''),
-                'lang' => \Weline\Framework\Env\WelineEnv::getLang(),
-                'login_ms' => round($loginMs, 3),
-                'user_ms' => round($userMs, 3),
-                'assign_ms' => round($assignMs, 3),
-                'sidebar_ms' => round($sidebarMs, 3),
-                'meta_ms' => round($metaMs, 3),
-                'fetch_ms' => round($fetchMs, 3),
-                'total_ms' => round($totalMs, 3),
-                'html_bytes' => $htmlBytes,
-            ], 'account_perf');
-        }
 
         return $html;
     }

@@ -19,7 +19,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     customerAccount: {
         paths: [
-            "Weline_Customer::js/account-index.js?v=20261009-scope-css-hoist-retry"
+            "Weline_Customer::js/account-index.js?v=20261226-fpc-account-shell-2"
         ],
         globalVar: "WelineCustomerAccount",
         load: "eager",

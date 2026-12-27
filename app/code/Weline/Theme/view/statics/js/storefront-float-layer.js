@@ -646,6 +646,8 @@
     );
   }
 
+  var lastHeaderOffsetPx = 0;
+
   function measureHeaderOffset() {
     var header = document.querySelector('[data-testid="ca-header"], .ca-header, header');
     if (!header) {
@@ -660,10 +662,12 @@
     // above it made the slot overlap the header.
     // Marker: storefront-float-header-offset-v1
     var bottom = rect.bottom + (global.scrollY || global.pageYOffset || 0);
-    if (bottom > 0) {
+    var nextPx = Math.round(bottom);
+    if (nextPx > 0 && nextPx !== lastHeaderOffsetPx) {
+      lastHeaderOffsetPx = nextPx;
       document.documentElement.style.setProperty(
         '--weline-header-height',
-        Math.round(bottom) + 'px'
+        nextPx + 'px'
       );
     }
   }
@@ -673,6 +677,9 @@
   // footer's viewport top, so bottom-anchored slots stop above the footer.
   // Marker: storefront-float-footer-clearance-v1
   var footerLiftScheduled = false;
+
+  var lastAppliedFooterLift = -1;
+  var cachedFooterClearance = 0;
 
   function measureFooterLift() {
     var layerEl = layer();
@@ -686,27 +693,34 @@
     var footers = document.querySelectorAll(
       'footer, [data-testid="ca-footer"], [data-testid="footer-container"]'
     );
-    var footer = null;
+    var footerRect = null;
     for (var fi = 0; fi < footers.length; fi++) {
-      if (footers[fi].getBoundingClientRect().height >= 1) {
-        footer = footers[fi];
+      var r = footers[fi].getBoundingClientRect();
+      if (r.height >= 1) {
+        footerRect = r;
         break;
       }
     }
+    // Phase 1: finish ALL layout reads before any style write below.
     var lift = 0;
-    if (footer) {
+    if (footerRect) {
       var viewport = global.innerHeight || document.documentElement.clientHeight || 0;
-      var clearance =
+      cachedFooterClearance =
         parseFloat(
           global.getComputedStyle(layerEl).getPropertyValue('--weline-product-sticky-purchase-clearance')
         ) || 0;
-      lift = Math.round(viewport - clearance - footer.getBoundingClientRect().top);
+      lift = Math.round(viewport - cachedFooterClearance - footerRect.top);
       if (lift < 0) {
         lift = 0;
       } else if (lift > viewport) {
         lift = viewport;
       }
     }
+    // Phase 2: write only when the computed lift actually changed (avoids style/layout invalidation loops).
+    if (lift === lastAppliedFooterLift) {
+      return;
+    }
+    lastAppliedFooterLift = lift;
     if (lift > 0) {
       layerEl.style.transition = 'none';
       layerEl.style.bottom =

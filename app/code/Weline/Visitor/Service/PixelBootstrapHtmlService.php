@@ -270,9 +270,36 @@ class PixelBootstrapHtmlService
     }
 
     function scheduleWelinePixel() {
-        // Header 部件 / eager：立刻拉 pixel.js，不等人 load / idle。
+        // Header 部件 / eager：bootstrap 仍在解析期就绪（track 队列 + 捕获点击不丢事件），
+        // 但 329KB 的 pixel.js 拉取推迟到 load 后空闲或首次真实交互，避免抢占 LCP 带宽与首屏长任务。
         if (eagerLoad) {
-            loadWelinePixel('header-widget-eager');
+            var eagerKicked = false;
+            var kickEager = function () {
+                if (eagerKicked) {
+                    return;
+                }
+                eagerKicked = true;
+                loadWelinePixel('header-widget-eager');
+            };
+            var armEager = function () {
+                if ('requestIdleCallback' in window) {
+                    window.requestIdleCallback(kickEager, { timeout: 2500 });
+                } else {
+                    kickEager();
+                }
+            };
+            if (document.readyState === 'complete') {
+                armEager();
+            } else {
+                window.addEventListener('load', armEager, { once: true });
+            }
+            var onEagerIntent = function () {
+                window.removeEventListener('pointerdown', onEagerIntent, true);
+                window.removeEventListener('keydown', onEagerIntent, true);
+                kickEager();
+            };
+            window.addEventListener('pointerdown', onEagerIntent, { capture: true, passive: true });
+            window.addEventListener('keydown', onEagerIntent, true);
             return;
         }
         // Local/dev: load immediately so CTA clicks are measurable while debugging.
@@ -475,15 +502,12 @@ HTML;
      */
     private function moduleStaticUrl(string $modulePath, string $file): string
     {
-        $url = '/' . \trim($modulePath, '/') . '/view/statics/' . \ltrim($file, '/');
         if (\defined('PROD') && PROD) {
-            // Env theme.path may be an absolute app/code disk path; never splice that into /static/.
-            $themePath = PublicThemeNamespace::resolve(
-                (string)(Env::getInstance()->getTheme()['path'] ?? 'Weline/Theme/view/theme')
-            );
-            $url = '/static/' . \trim($themePath, '/') . $url;
+            // Canonical published path: deploy transform writes minified JS + .br sidecar here.
+            // Old /static/{theme}/Module/view/statics/... path served raw unminified source (329KB pixel.js).
+            return '/static/' . \trim($modulePath, '/') . '/' . \ltrim($file, '/');
         }
 
-        return $url;
+        return '/' . \trim($modulePath, '/') . '/view/statics/' . \ltrim($file, '/');
     }
 }

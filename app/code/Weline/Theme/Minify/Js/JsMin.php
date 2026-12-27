@@ -70,6 +70,9 @@ class JsMin {
     protected $output      = '';
     protected $lastByteOut  = '';
     protected $keptComment = '';
+    /** @var list<string> */
+    private array $templateLiterals = [];
+    private string $templateSalt = '';
 
     /**
      * Minify Javascript.
@@ -99,13 +102,10 @@ class JsMin {
      */
     public function min()
     {
-        // This legacy scanner does not parse template interpolation or nested/tagged templates.
-        // Preserve any input containing a backtick rather than silently changing cooked/raw text.
-        // This deliberately also skips files with backticks only in comments or quoted strings.
-        if (str_contains($this->input, '`')) {
-            return $this->input;
-        }
-
+        // Template literals (including nested `${ `...` }` and tagged templates) are masked as
+        // flat placeholder templates before Crockford token compression, then restored verbatim.
+        // This keeps tagged-template adjacency and exact raw/cooked text while allowing the rest
+        // of the file to be minified normally. Unbalanced input fails closed to the raw source.
         if ($this->output !== '') { // min already run
             return $this->output;
         }
@@ -121,6 +121,11 @@ class JsMin {
         }
 
         $this->input = str_replace("\r\n", "\n", $this->input);
+        $maskedInput = $this->maskTemplateLiterals($this->input);
+        if ($maskedInput === null) {
+            return $this->input;
+        }
+        $this->input = $maskedInput;
         $this->inputLength = strlen($this->input);
 
         $this->action(self::ACTION_DELETE_A_B);
@@ -161,7 +166,278 @@ class JsMin {
         if ($mbIntEnc !== null) {
             mb_internal_encoding($mbIntEnc);
         }
-        return $this->output;
+        return $this->restoreTemplateLiterals($this->output);
+    }
+
+    /**
+     * Replace complete template literals with opaque single-token template literals so the
+     * legacy character scanner never sees nested backticks, `${}` braces or embedded newlines.
+     */
+    private function maskTemplateLiterals(string $source): ?string
+    {
+        $this->templateLiterals = [];
+        $this->templateSalt = substr(md5($source), 0, 10);
+        $len = strlen($source);
+        $i = 0;
+        $out = '';
+        $lastChar = '';
+
+        while ($i < $len) {
+            $c = $source[$i];
+            if ($c === "'" || $c === '"') {
+                $end = $this->skipQuotedLiteral($source, $i, $c);
+                if ($end === null) {
+                    return null;
+                }
+                $out .= substr($source, $i, $end - $i);
+                $i = $end;
+                $lastChar = $c;
+                continue;
+            }
+            if ($c === '`') {
+                $start = $i;
+                if (!$this->consumeTemplateLiteral($source, $i)) {
+                    return null;
+                }
+                $raw = substr($source, $start, $i - $start);
+                $idx = count($this->templateLiterals);
+                $this->templateLiterals[] = $raw;
+                $out .= '`__WL_TMPL_' . $idx . '_' . $this->templateSalt . '__`';
+                $lastChar = '`';
+                continue;
+            }
+            if ($c === '/') {
+                $next = $source[$i + 1] ?? '';
+                if ($next === '/') {
+                    $start = $i;
+                    while ($i < $len && $source[$i] !== "\n") {
+                        $i++;
+                    }
+                    $out .= substr($source, $start, $i - $start);
+                    $lastChar = "\n";
+                    continue;
+                }
+                if ($next === '*') {
+                    $end = strpos($source, '*/', $i + 2);
+                    if ($end === false) {
+                        return null;
+                    }
+                    $out .= substr($source, $i, $end + 2 - $i);
+                    $i = $end + 2;
+                    $lastChar = ' ';
+                    continue;
+                }
+                if ($this->canStartRegexAfter($lastChar, $out)) {
+                    $end = $this->skipRegexLiteral($source, $i);
+                    if ($end === null) {
+                        return null;
+                    }
+                    $out .= substr($source, $i, $end - $i);
+                    $i = $end;
+                    $lastChar = '/';
+                    continue;
+                }
+            }
+            $out .= $c;
+            if (!($c === ' ' || $c === "\t" || $c === "\r" || $c === "\n")) {
+                $lastChar = $c;
+            }
+            $i++;
+        }
+
+        return $out;
+    }
+
+    private function restoreTemplateLiterals(string $minified): string
+    {
+        if ($this->templateLiterals === []) {
+            return $minified;
+        }
+        $salt = $this->templateSalt;
+        $literals = $this->templateLiterals;
+        $pattern = '/`__WL_TMPL_(\d+)_' . preg_quote($salt, '/') . '__`/';
+        $restored = preg_replace_callback(
+            $pattern,
+            static fn(array $m): string => $literals[(int)$m[1]] ?? $m[0],
+            $minified
+        );
+
+        return is_string($restored) ? $restored : $minified;
+    }
+
+    /**
+     * Advance cursor past a complete template literal (including nested `${ ... }` expressions).
+     * Cursor starts at the opening backtick and ends one byte after the closing backtick.
+     */
+    private function consumeTemplateLiteral(string $source, int &$i): bool
+    {
+        $len = strlen($source);
+        if (($source[$i] ?? '') !== '`') {
+            return false;
+        }
+        $i++;
+        while ($i < $len) {
+            $c = $source[$i];
+            if ($c === '\\') {
+                $i += 2;
+                continue;
+            }
+            if ($c === '`') {
+                $i++;
+                return true;
+            }
+            if ($c === '$' && ($source[$i + 1] ?? '') === '{') {
+                $i += 2;
+                if (!$this->consumeInterpolation($source, $i)) {
+                    return false;
+                }
+                continue;
+            }
+            $i++;
+        }
+
+        return false;
+    }
+
+    /**
+     * Cursor starts just after `${` and ends one byte after the matching `}`.
+     */
+    private function consumeInterpolation(string $source, int &$i): bool
+    {
+        $len = strlen($source);
+        $depth = 1;
+        $lastChar = '{';
+        $recent = '{';
+        while ($i < $len) {
+            $c = $source[$i];
+            if ($c === "'" || $c === '"') {
+                $end = $this->skipQuotedLiteral($source, $i, $c);
+                if ($end === null) {
+                    return false;
+                }
+                $recent = $c;
+                $i = $end;
+                $lastChar = $c;
+                continue;
+            }
+            if ($c === '`') {
+                if (!$this->consumeTemplateLiteral($source, $i)) {
+                    return false;
+                }
+                $recent .= '`';
+                $lastChar = '`';
+                continue;
+            }
+            if ($c === '/') {
+                $next = $source[$i + 1] ?? '';
+                if ($next === '/') {
+                    $i += 2;
+                    while ($i < $len && $source[$i] !== "\n") {
+                        $i++;
+                    }
+                    $lastChar = "\n";
+                    continue;
+                }
+                if ($next === '*') {
+                    $end = strpos($source, '*/', $i + 2);
+                    if ($end === false) {
+                        return false;
+                    }
+                    $i = $end + 2;
+                    $lastChar = ' ';
+                    continue;
+                }
+                if ($this->canStartRegexAfter($lastChar, $recent)) {
+                    $end = $this->skipRegexLiteral($source, $i);
+                    if ($end === null) {
+                        return false;
+                    }
+                    $recent .= substr($source, $i, min(32, $end - $i));
+                    $i = $end;
+                    $lastChar = '/';
+                    continue;
+                }
+            }
+            if ($c === '{') {
+                $depth++;
+            } elseif ($c === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    $i++;
+                    return true;
+                }
+            }
+            if (!($c === ' ' || $c === "\t" || $c === "\r" || $c === "\n")) {
+                $lastChar = $c;
+            }
+            $recent = substr($recent . $c, -64);
+            $i++;
+        }
+
+        return false;
+    }
+
+    private function skipQuotedLiteral(string $source, int $start, string $quote): ?int
+    {
+        $len = strlen($source);
+        $i = $start + 1;
+        while ($i < $len) {
+            $c = $source[$i];
+            if ($c === '\\') {
+                $i += 2;
+                continue;
+            }
+            if ($c === $quote) {
+                return $i + 1;
+            }
+            $i++;
+        }
+
+        return null;
+    }
+
+    private function skipRegexLiteral(string $source, int $start): ?int
+    {
+        $len = strlen($source);
+        $i = $start + 1;
+        $inClass = false;
+        while ($i < $len) {
+            $c = $source[$i];
+            if ($c === '\\') {
+                $i += 2;
+                continue;
+            }
+            if ($c === "\n") {
+                return null;
+            }
+            if ($c === '[') {
+                $inClass = true;
+            } elseif ($c === ']') {
+                $inClass = false;
+            } elseif ($c === '/' && !$inClass) {
+                $i++;
+                while ($i < $len && ctype_alpha($source[$i])) {
+                    $i++;
+                }
+
+                return $i;
+            }
+            $i++;
+        }
+
+        return null;
+    }
+
+    private function canStartRegexAfter(string $lastChar, string $prefixOutput): bool
+    {
+        if ($lastChar === '' || str_contains('(,=:[!&|?+-~*{;', $lastChar) || $lastChar === "\n") {
+            return true;
+        }
+        if (preg_match('/([A-Za-z_]+)$/', rtrim($prefixOutput), $m)) {
+            return in_array($m[1], ['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'yield', 'await', 'else', 'do'], true);
+        }
+
+        return false;
     }
 
     /**

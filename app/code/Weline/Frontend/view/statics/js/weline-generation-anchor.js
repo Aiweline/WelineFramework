@@ -134,13 +134,22 @@
         let payload = null;
         try {
             // 自动检查必须取源站最新世代：POST 本不进 CDN 缓存，再显式 no-store 防边缘/浏览器旧副本。
-            const resp = await global.fetch('/api/frontend/scope-bootstrap', {
-                method: 'POST',
-                credentials: 'same-origin',
-                cache: 'no-store',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({}),
-            });
+            // 8s JS 主动超时（AbortController abort 不触发浏览器 net::ERR_TIMED_OUT 控制台错误），由下方 catch 静默兜底。
+            const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = ctrl ? global.setTimeout(() => ctrl.abort(), 8000) : null;
+            let resp;
+            try {
+                resp = await global.fetch('/api/frontend/scope-bootstrap', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({}),
+                    ...(ctrl ? { signal: ctrl.signal } : {}),
+                });
+            } finally {
+                if (timer !== null) global.clearTimeout(timer);
+            }
             if (resp.status === 204) {
                 // rollout-off 无签证模式：没有世代回包可学，交给 QueryBin 409 车道纠正。
                 return { aligned: true, reason: 'rollout_off' };

@@ -137,7 +137,8 @@ final class RebaseOverlayPackLink implements ObserverInterface
             return;
         }
 
-        $fresh = $this->resolveFreshOverlayLink();
+        $preferPreload = $this->headUsesPreloadOverlay($head);
+        $fresh = $this->resolveFreshOverlayLink($preferPreload);
         if ($fresh === null) {
             $probe('exit_null_fresh');
             return;
@@ -159,10 +160,39 @@ final class RebaseOverlayPackLink implements ObserverInterface
     /**
      * 当前请求的 overlay 链接；null = 不触碰烘焙态（publish 失败/合并关闭/无叶）。
      */
-    private function resolveFreshOverlayLink(): ?string
+    private function headUsesPreloadOverlay(string $head): bool
+    {
+        if (\preg_match_all('/<link\b[^>]*data-weline-theme-overlay=["\']1["\'][^>]*>/i', $head, $m) < 1) {
+            return false;
+        }
+        foreach ($m[0] as $tag) {
+            if (\preg_match('/\brel=["\']preload["\']/i', $tag) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function resolveFreshOverlayLink(bool $preferPreload = false): ?string
     {
         if ($this->testFreshLink !== false) {
             return $this->testFreshLink;
+        }
+        if ($preferPreload
+            && \class_exists(ThemeHeadChromeCssPack::class)
+            && \method_exists(ThemeHeadChromeCssPack::class, 'tryPreloadLinkHtml')
+            && \defined(ThemeHeadChromeCssPack::class . '::PACK_OVERLAY')) {
+            try {
+                /** @var ThemeHeadChromeCssPack $pack */
+                $pack = ObjectManager::getInstance(ThemeHeadChromeCssPack::class);
+                return $pack->tryPreloadLinkHtml('frontend', ThemeHeadChromeCssPack::PACK_OVERLAY, [
+                    'include_disk' => false,
+                    'include_theme_overlay' => true,
+                ]);
+            } catch (\Throwable) {
+                return null;
+            }
         }
         try {
             // 部署快照漂移守卫：pack 类/方法/常量在快照上缺失或不同形态时

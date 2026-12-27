@@ -44,6 +44,16 @@ final class CaptchaProviderRouter
             && !$this->googleHostAllowed($server)
             ? [self::LOCAL]
             : [$candidate, ...$this->config->fallbackChain(), self::LOCAL];
+        if (\in_array(self::GOOGLE, $fallbackChain, true)) {
+            $googleDomainOk = $this->config->isGoogleReady()
+                && $this->config->isGoogleDomainValidForHost($server);
+            if (!$googleDomainOk) {
+                $fallbackChain = \array_values(\array_filter(
+                    $fallbackChain,
+                    static fn(string $code): bool => $code !== self::GOOGLE
+                ));
+            }
+        }
         return $this->firstReady($fallbackChain);
     }
 
@@ -74,28 +84,11 @@ final class CaptchaProviderRouter
 
     private function googleHostAllowed(array $server): bool
     {
-        $allowed = $this->config->allowedDomains();
-        if ($allowed === []) {
-            return false;
-        }
         $host = \strtolower(\trim((string)($server['HTTP_HOST'] ?? $server['SERVER_NAME'] ?? '')));
         if ($host === '') {
             return false;
         }
-        $host = \trim((string)parse_url('http://' . \ltrim($host, '/'), PHP_URL_HOST), '.');
-        $host = \str_starts_with($host, 'www.') ? \substr($host, 4) : $host;
-        foreach ($allowed as $rule) {
-            $rule = \str_starts_with($rule, 'www.') ? \substr($rule, 4) : $rule;
-            $rule = \str_starts_with($rule, '*.') ? \substr($rule, 2) : $rule;
-            if ($rule === '' || $rule === '*') {
-                continue;
-            }
-            if ($host === $rule || \str_ends_with($host, '.' . $rule)) {
-                return true;
-            }
-        }
-
-        return false;
+        return $this->config->isAllowedDomainHost($host);
     }
 
     private function candidateForCountry(string $country): string

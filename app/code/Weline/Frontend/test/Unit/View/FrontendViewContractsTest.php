@@ -666,7 +666,11 @@ private function assert_WelineApiWorkerResponseCache_testWorkerDeclaresTtlCacheA
     self::assertStringContainsString('RESPONSE_CACHE_TTL_MS', $script);
     self::assertStringContainsString("'region.list': 4 * 60 * 60 * 1000", $script);
     self::assertStringContainsString("'region.country_profile': 12 * 60 * 60 * 1000", $script);
-    self::assertStringContainsString("'consent.status': 60 * 60 * 1000", $script);
+    // consent.status 按 HttpOnly 访客 Cookie 隔离，而缓存 key 无访客维度；禁止 L1/Worker 缓存，
+    // 防止慢 accept 超时（服务端已提交、客户端失败）后未清缓存而跨页回放旧 show_banner:true 造成反复弹窗。
+    self::assertStringNotContainsString("'consent.status': 60 * 60 * 1000", $script);
+    $apiScript = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Frontend' . '/view/statics/js/weline-api.js');
+    self::assertStringNotContainsString("'consent.status': 60 * 60 * 1000", $apiScript);
     self::assertStringContainsString('responseCacheInflight', $script);
     self::assertStringContainsString('dispatchCachedOrNetwork', $script);
     self::assertStringContainsString('canonicalizeResponseCacheParams', $script);

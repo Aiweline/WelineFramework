@@ -82,6 +82,8 @@ US=local_image
 1. [reCAPTCHA Enterprise 控制台](https://console.cloud.google.com/security/recaptcha) 创建 Website Key。
 2. [API 凭据](https://console.cloud.google.com/apis/credentials) 创建 API Key。
 3. 填入 Project ID / Site Key / API Key。
+4. 「允许域名」（`captcha/google/allowed_domains`）可留空：留空时自动合并 `Weline_Captcha::domains::collect` 收集到的站点域名（Websites 注册的 URL / WebsiteDomain），若仍为空则按当前请求 `Host` 放行并仅校验该 `Host`（路由 `CaptchaProviderRouter::googleHostAllowed` 与校验端 `GoogleRecaptchaEnterprise::hostnameAllowed` 共用 `CaptchaConfig::isAllowedDomainHost` 同一匹配口径）。
+5. Google 侧密钥域名预检：即使 Weline 白名单放行，`grecaptcha.enterprise.ready()` 在 Google Cloud 密钥未绑定当前域名时也会触发（错误延迟到 `execute()` 才以空消息 `Error` 出现）。`CaptchaProviderRouter::resolve()` 因此先调 `CaptchaConfig::isGoogleDomainValidForHost()` 请求 Google `anchor` HTML 检查是否含 `Invalid domain for site key` / `Invalid site key` / `Invalid key type`：未绑定域名时服务端直接跳过 Google、按 `fallback_chain` 落到本地图码（不闪现 Google 卡、不让首次提交失败），结果缓存在 `w_cache('captcha_domain_probe')`（正向 3600s、负向 120s），Google 控制台加好域名后 ≤2 分钟自动恢复 Google；网络/代理异常 fail-open 返回 `true`（若配置了 `CaptchaOutboundProxy` 但连接失败，会先直连重试一次；`GoogleRecaptchaEnterprise::requestAssessment` 同样在代理传输失败 `status=0` 时直连重试一次）。
 
 运行时仍可用既有 OAuth Access/Refresh Token 键（若历史数据里已有）。
 

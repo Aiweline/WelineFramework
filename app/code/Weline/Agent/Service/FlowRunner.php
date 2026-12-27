@@ -10,6 +10,7 @@ use Weline\Agent\Model\AgentFlowRun;
 use Weline\Agent\Model\AgentProject;
 use Weline\Agent\Model\AgentRole;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\SchedulerSystem;
 
 /**
  * 可视化角色流程执行器（v1：拓扑序串行）
@@ -762,7 +763,7 @@ final class FlowRunner
                     } catch (\Throwable) {
                     }
                 }
-                usleep((int)round($sleepSec * 1_000_000));
+                SchedulerSystem::usleep((int)round($sleepSec * 1_000_000));
             }
             $durationMs = (int)round((microtime(true) - $startedAt) * 1000);
 

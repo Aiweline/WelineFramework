@@ -182,7 +182,7 @@ class TurnResilienceService
     public function execute(callable $fn, ?callable $onRetry = null, int $maxAttempts = 4, ?callable $sleeper = null): mixed
     {
         $sleeper ??= static function (float $sec): void {
-            usleep((int)round($sec * 1_000_000));
+            \Weline\Framework\Runtime\SchedulerSystem::usleep((int)round($sec * 1_000_000));
         };
         $maxAttempts = max(1, min(8, $maxAttempts));
         $last = null;

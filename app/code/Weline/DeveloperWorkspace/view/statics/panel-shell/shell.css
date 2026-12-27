@@ -1,0 +1,116 @@
+#dev-tool-panel .weline-panel-subtabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 12px 0;
+    background: var(--dev-panel-bg, #fff);
+    border-bottom: 1px solid var(--dev-panel-line, #e2e8f0);
+}
+#dev-tool-panel .weline-panel-subtabs[hidden] { display: none; }
+#dev-tool-panel .weline-panel-subtab-btn {
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: 6px 6px 0 0;
+    background: transparent;
+    color: var(--dev-panel-muted, #64748b);
+    font-size: 12px;
+    cursor: pointer;
+}
+#dev-tool-panel .weline-panel-subtab-btn.is-active {
+    background: #fff;
+    border-color: var(--dev-panel-line, #e2e8f0);
+    border-bottom-color: #fff;
+    color: var(--dev-panel-accent, #2563eb);
+    font-weight: 600;
+}
+#dev-tool-panel #weline-panel-tab-panes {
+    position: relative;
+}
+#dev-tool-panel #weline-panel-tab-panes > [data-weline-panel-tab] {
+    min-height: 120px;
+    color: var(--dev-panel-ink, #1e293b);
+}
+#dev-tool-panel .weline-panel-tab-error {
+    margin: 16px;
+    padding: 12px;
+    border-radius: 6px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 13px;
+}
+#dev-tool-panel .weline-auth-logout {
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid rgba(148, 163, 184, .5);
+    border-radius: 5px;
+    background: rgba(255, 255, 255, .92);
+    color: #475569;
+    font-size: 11px;
+    cursor: pointer;
+    margin-right: 6px;
+}
+#dev-tool-panel .weline-panel-toast-wrap {
+    position: absolute;
+    right: 16px;
+    top: 76px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+}
+#dev-tool-panel .weline-panel-toast {
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #fff;
+    font-size: 12px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, .2);
+    max-width: 360px;
+}
+#dev-tool-panel .weline-panel-toast.is-error { background: #b91c1c; }
+#dev-tool-panel .weline-panel-toast.is-warn { background: #b45309; }
+#dev-tool-panel .weline-panel-toast.is-success { background: #15803d; }
+
+.weline-pierce-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483640;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, .36);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.weline-pierce-modal[hidden] { display: none; }
+.weline-pierce-dialog {
+    width: min(420px, calc(100vw - 32px));
+    padding: 20px;
+    border-radius: 12px;
+    background: #fff;
+    color: #0f172a;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, .28);
+}
+.weline-pierce-dialog h3 { margin: 0 0 8px; font-size: 16px; }
+.weline-pierce-dialog p { margin: 0 0 12px; font-size: 12px; color: #475569; line-height: 1.6; }
+.weline-pierce-dialog input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13px;
+}
+.weline-pierce-error { min-height: 18px; margin: 8px 0; color: #b91c1c; font-size: 12px; }
+.weline-pierce-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.weline-pierce-actions button {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+    cursor: pointer;
+}
+.weline-pierce-actions button[data-role="submit"] { background: #0f172a; border-color: #0f172a; color: #fff; }

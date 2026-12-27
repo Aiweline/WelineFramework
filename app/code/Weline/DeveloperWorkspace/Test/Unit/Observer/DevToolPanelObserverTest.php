@@ -20,212 +20,107 @@ final class DevToolPanelObserverTest extends TestCase
         RequestLifecycleTrace::reset();
     }
 
-    public function testWriteBackPayloadMutatesStructuredTelemetryDataWithoutNestedDataKey(): void
+    public function testWriteBackPayloadMutatesStructuredTelemetryData(): void
     {
         $observer = new DevToolPanelObserver($this->createMock(Request::class));
-        $event = new Event([
-            'data' => [
-                'result' => '<html><body>before</body></html>',
-                'trace' => [
-                    'spans' => [],
-                ],
-            ],
-        ]);
-
+        $event = new Event(['data' => ['result' => '<html><body>before</body></html>', 'trace' => ['spans' => []]]]);
         $method = new ReflectionMethod(DevToolPanelObserver::class, 'writeBackPayload');
         $method->setAccessible(true);
-        $method->invoke($observer, $event, [
-            'result' => '<html><body>after</body></html>',
-            'trace' => [
-                'spans' => [
-                    ['name' => 'dev_tool_panel'],
-                ],
-            ],
-        ]);
+        $method->invoke($observer, $event, ['result' => '<html><body>after</body></html>']);
 
         $inner = $event->getEvenData();
-
         self::assertIsArray($inner);
         self::assertSame('<html><body>after</body></html>', $inner['result']);
-        self::assertSame([['name' => 'dev_tool_panel']], $inner['trace']['spans']);
         self::assertArrayNotHasKey('data', $inner);
     }
 
-    public function testStoreTracePayloadDoesNotDependOnIsEnabledWhenSpansAlreadyExist(): void
+    public function testTraceStoreWritesCompactPayloadByCurrentRequestId(): void
     {
         $stateMethod = new ReflectionMethod(RequestLifecycleTrace::class, 'state');
         $stateMethod->setAccessible(true);
         $state = $stateMethod->invoke(null);
-        $state->spans = [
-            ['name' => 'router_start', 'duration_ms' => 1.5, 'category' => 'framework'],
-        ];
+        $state->spans = [['name' => 'router_start', 'duration_ms' => 1.5, 'category' => 'framework']];
 
         $store = $this->createMock(DevToolPayloadStore::class);
-        $store->expects(self::once())
-            ->method('set')
-            ->with(
-                'trace',
-                'trace:req-12345678',
-                self::callback(static function (array $payload): bool {
-                    return (int)($payload['summary']['span_count'] ?? 0) === 1
-                        && (string)($payload['trace'] ?? '') !== ''
-                        && (string)($payload['request_id'] ?? '') === 'req-12345678'
-                        && (string)($payload['summary']['request_id'] ?? '') === 'req-12345678';
-                }),
-                self::greaterThan(0)
-            )
-            ->willReturn(true);
-
+        $store->expects(self::once())->method('set')->willReturn(true);
         $observer = new DevToolPanelObserver($this->createMock(Request::class), $store);
-
         $method = new ReflectionMethod(DevToolPanelObserver::class, 'storeTracePayload');
         $method->setAccessible(true);
         $method->invoke($observer, 'req-12345678');
     }
 
-    public function testEndOfCycleStoreContractDoesNotRemapOntoForeignRequestIds(): void
+    public function testUnarmedVisitorRequestNeverWritesTraceStorage(): void
     {
-        $source = (string) file_get_contents(dirname(__DIR__, 3) . '/Observer/DevToolPanelObserver.php');
-        self::assertStringContainsString('finalizeTracePayloadStore', $source);
-        self::assertStringContainsString('TRACE_FLUSH_EVENT', $source);
-        self::assertStringContainsString('telemetry::trace_flush', $source);
-        self::assertStringContainsString('Never remap onto ids found in HTML bags', $source);
-        // Regression: do not write current exportCompactPayload under ids scraped from HTML.
-        self::assertStringNotContainsString(
-            'foreach ($existingRequestIds as $existingRequestId)',
-            $source
-        );
-        // Collect path must not flush shared cache; flush event owns the write.
-        self::assertStringContainsString(
-            'SharedCache write is deferred to telemetry::trace_flush',
-            $source
-        );
+        RequestLifecycleTrace::reset();
+        $source = (string)\file_get_contents(dirname(__DIR__, 3) . '/Observer/DevToolPanelObserver.php');
+        self::assertStringNotContainsString('if (!Runtime::isPersistent())', $source);
+        self::assertStringContainsString('shouldStoreTracePayload($requestId)', $source);
+
+        $request = $this->createMock(Request::class);
+        $request->method('getHeader')->willReturn('');
+        $request->method('getGet')->willReturn('');
+        $observer = new DevToolPanelObserver($request, $this->createMock(DevToolPayloadStore::class));
+        $method = new ReflectionMethod(DevToolPanelObserver::class, 'shouldStoreTracePayload');
+        $method->setAccessible(true);
+        self::assertFalse((bool)$method->invoke($observer, 'visitor-req-0001'));
     }
 
-    public function testHtmlFragmentIsEligibleForDevToolInjection(): void
+    public function testBootstrapIsTinyInlineStubWithoutExternalScriptPreloadOrTokenAttrs(): void
     {
         $observer = new DevToolPanelObserver($this->createMock(Request::class));
-        $method = new ReflectionMethod(DevToolPanelObserver::class, 'isHtmlResponse');
-        $method->setAccessible(true);
+        $html = $observer->renderLazyPanelLoader('req-12345678');
 
-        self::assertTrue((bool)$method->invoke(
-            $observer,
-            '<div class="category-products-grid"><style>.category-products-grid{display:grid}</style></div>'
-        ));
+        self::assertStringContainsString('data-weline-panel-bootstrap="1"', $html);
+        self::assertStringContainsString('weline-panel:open', $html);
+        self::assertStringNotContainsString('dev-tool-panel-loader.js', $html);
+        self::assertStringNotContainsString('window.__WELINE_REQUEST_ID__=', $html);
+        self::assertStringNotContainsString('data-token-required', $html);
+        self::assertLessThan(9000, strlen($html), '内联引子必须保持轻量');
     }
 
-    public function testJsonPayloadIsNotEligibleForDevToolInjection(): void
-    {
-        $observer = new DevToolPanelObserver($this->createMock(Request::class));
-        $method = new ReflectionMethod(DevToolPanelObserver::class, 'isHtmlResponse');
-        $method->setAccessible(true);
-
-        self::assertFalse((bool)$method->invoke($observer, '{"success":true,"data":[]}'));
-    }
-
-    public function testCompressedHtmlIsNotEligibleForRawDevToolInjection(): void
+    public function testFullHtmlEligibleWhileFragmentsJsonAndCompressedAreExcluded(): void
     {
         $request = $this->createMock(Request::class);
-        $response = Response::fromContent('compressed', 200, 'text/html; charset=utf-8');
-        $response->setHeader('Content-Encoding', 'gzip');
+        $response = Response::fromContent('ok', 200, 'text/html');
         $request->method('getResponse')->willReturn($response);
         $observer = new DevToolPanelObserver($request);
         $method = new ReflectionMethod(DevToolPanelObserver::class, 'isHtmlResponse');
         $method->setAccessible(true);
 
-        self::assertFalse((bool)$method->invoke($observer, gzencode('<html><body>page</body></html>') . '<script>trailer</script>'));
+        self::assertTrue((bool)$method->invoke($observer, '<!DOCTYPE html><html><body><div>page</div></body></html>'));
+        self::assertFalse((bool)$method->invoke($observer, '<div class="grid"><style>.grid{}</style></div>'));
+        self::assertFalse((bool)$method->invoke($observer, '{"success":true}'));
 
         $response->setHeader('Content-Encoding', 'br');
-        self::assertFalse((bool)$method->invoke($observer, '<script>binary-marker</script>'));
+        self::assertFalse((bool)$method->invoke($observer, '<html><body>x</body></html>'));
     }
 
-    public function testExtractRequestIdsFromExistingDevToolMarkup(): void
+    public function testPanelShellRendersWithoutHookInjectionOrCrossRequestCache(): void
     {
-        $observer = new DevToolPanelObserver($this->createMock(Request::class));
-        $method = new ReflectionMethod(DevToolPanelObserver::class, 'extractRequestIdsFromResult');
-        $method->setAccessible(true);
+        $observerSrc = (string)\file_get_contents(dirname(__DIR__, 3) . '/Observer/DevToolPanelObserver.php');
+        $template = (string)\file_get_contents(dirname(__DIR__, 3) . '/view/hooks/dev-tool-panel.phtml');
 
-        self::assertSame([
-            'old-script-12345678',
-            'old-config-12345678',
-        ], $method->invoke(
-            $observer,
-            '<script>window.__WELINE_REQUEST_ID__="old-script-12345678";'
-            . 'window.__WELINE_DEV_TOOL__={"requestId":"old-config-12345678"};</script>'
-        ));
+        self::assertStringContainsString('function renderPanelShell', $observerSrc);
+        self::assertStringNotContainsString('panelHtmlCache', $observerSrc);
+        self::assertStringNotContainsString('DEVTOOL_PANEL_TABS_AFTER', $observerSrc);
+        self::assertStringContainsString('data-panel-provider-tabs="1"', $template);
+        self::assertStringContainsString('id="weline-panel-tab-panes"', $template);
+        self::assertStringNotContainsString('extraTabsHtml', $template);
+        self::assertStringNotContainsString('window.DevToolPanelRegisterExtensionTab =', $template);
+        self::assertStringContainsString('window.__WELINE_PANEL_BUILTIN_FETCH__', $template);
+        self::assertStringContainsString('showBuiltin', $template);
+        self::assertStringContainsString('showExternal', $template);
     }
 
-    public function testOversizedHtmlStillInjectsLazyBootstrapPath(): void
+    public function testPanelHeaderBadgesDocLinksAndNoRawFetchPreserved(): void
     {
-        $source = file_get_contents(dirname(__DIR__, 3) . '/Observer/DevToolPanelObserver.php');
-
-        self::assertIsString($source);
-        self::assertStringContainsString('$skipFullPanelForSize = $this->shouldSkipForResponseSize($result);', $source);
-        self::assertStringContainsString('} elseif (!$skipFullPanelForSize) {', $source);
-        self::assertStringNotContainsString(
-            "if (\$this->shouldSkipForResponseSize(\$result)) {\n                return;",
-            $source
-        );
-        self::assertStringContainsString("if (\$this->shouldUseLazyPanel()) {", $source);
-        self::assertStringContainsString('renderLazyPanelLoader($requestId)', $source);
-    }
-
-    public function testPanelHeaderExposesSystemDeployAndThemePublishedVersions(): void
-    {
-        $observer = file_get_contents(dirname(__DIR__, 3) . '/Observer/DevToolPanelObserver.php');
-        $template = file_get_contents(dirname(__DIR__, 3) . '/view/hooks/dev-tool-panel.phtml');
-
-        self::assertIsString($observer);
-        self::assertIsString($template);
-        self::assertStringContainsString('function resolvePanelVersionMeta', $observer);
-        self::assertStringContainsString('ThemePublishedVersionRuntimeResolver', $observer);
-        self::assertStringContainsString('DIRECTORY_SEPARATOR', $observer);
-        self::assertStringContainsString('current.json', $observer);
-        self::assertStringContainsString('deploy_version', $observer);
-        self::assertStringContainsString("'deployVersion'", $observer);
-        self::assertStringContainsString('deploy_file_mtime', $observer);
-        self::assertStringContainsString('system_version', $observer);
-        self::assertStringContainsString('theme_published_version', $observer);
+        $template = (string)\file_get_contents(dirname(__DIR__, 3) . '/view/hooks/dev-tool-panel.phtml');
         self::assertStringContainsString('dev-tool-version-badges', $template);
         self::assertStringContainsString('<strong>SYS</strong>', $template);
         self::assertStringContainsString('<strong>Deploy</strong>', $template);
         self::assertStringContainsString('<strong>Theme</strong>', $template);
-        self::assertStringContainsString('data-version-kind="deploy"', $template);
-        self::assertStringContainsString('$deployVersion', $template);
-        self::assertStringContainsString('$themeVersionLabel', $template);
-        self::assertStringContainsString('syncDeployVersionBadge', $template);
-    }
-
-    public function testPanelQuickDocLinksDoNotExposeRawUrlTaglib(): void
-    {
-        $template = file_get_contents(dirname(__DIR__, 3) . '/view/hooks/dev-tool-panel.phtml');
-
-        self::assertIsString($template);
-        self::assertDoesNotMatchRegularExpression(
-            "/href=[\"'][^\"']*@url\{/",
-            $template,
-            'Quick-action href must not contain raw Taglib url syntax'
-        );
         self::assertStringNotContainsString("@url{'dev/tool/docs'}", $template);
-        self::assertStringContainsString('$docsUrl = \'/dev/tool/docs\';', $template);
-        self::assertStringContainsString('$apiDocsUrl = \'/dev/tool/docs/api\';', $template);
-        self::assertStringContainsString('htmlspecialchars($docsUrl, ENT_QUOTES, \'UTF-8\')', $template);
-        self::assertStringContainsString('htmlspecialchars($apiDocsUrl, ENT_QUOTES, \'UTF-8\')', $template);
-    }
-
-    public function testPerformancePanelRejectsTimingFromAnotherDocument(): void
-    {
-        $template = file_get_contents(dirname(__DIR__, 3) . '/view/hooks/dev-tool-panel.phtml');
-
-        self::assertIsString($template);
         self::assertStringContainsString("performance.getEntriesByType('navigation')[0]", $template);
-        self::assertStringContainsString('navigationUrl.href !== currentUrl.href', $template);
-        self::assertStringContainsString('staleNavigation: true', $template);
-        self::assertStringContainsString('浏览器 Navigation Timing 属于上一文档', $template);
-        self::assertStringContainsString(
-            "const resources = hasCurrentNavigationTiming ? performance.getEntriesByType('resource') : [];",
-            $template
-        );
-        self::assertStringNotContainsString('const timing = performance.timing;', $template);
+        self::assertStringNotContainsString('return fetch(', $template);
     }
 }

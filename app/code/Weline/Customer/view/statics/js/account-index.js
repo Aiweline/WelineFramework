@@ -72,7 +72,7 @@
          */
         (function syncPersonalCenterBrowserSession() {
             function runSync(mod) {
-                if (!mod) {
+                if (!mod || accountConfig.shellOnly) {
                     return;
                 }
                 var pageUser = accountConfig.sessionUser;
@@ -1073,8 +1073,17 @@
             }
         }, true);
 
-        syncFromHash();
-        window.addEventListener('hashchange', syncFromHash);
+        var shellOnlyMode = accountConfig.shellOnly === true
+            || !!document.querySelector('.account-index[data-account-shell="1"]');
+        if (!shellOnlyMode) {
+            syncFromHash();
+        }
+        window.addEventListener('hashchange', function() {
+            if (shellOnlyMode && document.documentElement.getAttribute('data-account-shell-state') !== 'ready') {
+                return;
+            }
+            syncFromHash();
+        });
 
         var avatarInput = document.getElementById('avatar');
         var avatarTargets = [
@@ -1287,6 +1296,181 @@
                         btn.disabled = false;
                         btn.innerHTML = originalText;
                     });
+            });
+        }
+
+        if (shellOnlyMode) {
+            runAccountShellHydration();
+        }
+
+        function runAccountShellHydration() {
+            var rootSection = document.querySelector('.account-index[data-account-shell="1"]')
+                || document.querySelector('.account-index');
+            var loginUrl = (rootSection && rootSection.getAttribute('data-account-login-url'))
+                || '/customer/account/login';
+            document.documentElement.setAttribute('data-account-shell-state', 'checking');
+            if (rootSection) {
+                rootSection.setAttribute('aria-busy', 'true');
+            }
+
+            function goLogin() {
+                var current = String(window.location.pathname || '/customer/account')
+                    + String(window.location.search || '')
+                    + String(window.location.hash || '');
+                var target = String(loginUrl || '/customer/account/login');
+                if (target.indexOf('referer=') === -1) {
+                    target += (target.indexOf('?') === -1 ? '?' : '&')
+                        + 'referer=' + encodeURIComponent(current);
+                }
+                window.location.replace(target);
+            }
+
+            function setTextIfFound(selector, value) {
+                document.querySelectorAll(selector).forEach(function(node) {
+                    node.textContent = value;
+                });
+            }
+
+            function applyUser(user) {
+                var username = String(user.username || user.email || '');
+                var email = String(user.email || '');
+                var displayName = String(user.display_name || '') || (username ? username.charAt(0).toUpperCase() + username.slice(1) : email);
+                var labelName = username || email || displayName;
+                var userId = user.user_id || user.id || '';
+                var avatar = String(user.avatar || '');
+                var initial = String(labelName || '?').charAt(0).toUpperCase() || '?';
+
+                setTextIfFound('[data-account-username], h1.account-index__username', labelName);
+                document.querySelectorAll('[data-account-email-line]').forEach(function(line) {
+                    line.hidden = false;
+                    line.removeAttribute('hidden');
+                });
+                setTextIfFound('[data-account-email-text]', email);
+                setTextIfFound('#email', email);
+                setTextIfFound('#accountIdentity .account-identity__badge', userId !== '' ? '#' + String(userId) : '#');
+                setTextIfFound('#accountIdentity .account-identity__name', displayName || labelName);
+                setTextIfFound('.account-sidebar__username', labelName);
+
+                var sidebarUser = document.querySelector('.account-sidebar__user-info');
+                var sidebarEmail = document.querySelector('.account-sidebar__email');
+                if (sidebarUser && !sidebarEmail) {
+                    sidebarEmail = document.createElement('p');
+                    sidebarEmail.className = 'account-sidebar__email';
+                    if (sidebarUser.querySelector('.account-sidebar__username')) {
+                        sidebarUser.querySelector('.account-sidebar__username').insertAdjacentElement('afterend', sidebarEmail);
+                    } else {
+                        sidebarUser.appendChild(sidebarEmail);
+                    }
+                }
+                if (sidebarEmail) {
+                    sidebarEmail.textContent = email;
+                }
+                document.querySelectorAll('[data-account-login-status]').forEach(function(node) {
+                    node.hidden = false;
+                    node.removeAttribute('hidden');
+                });
+                setTextIfFound('#avatarFallback, #sidebarAvatarFallback', initial);
+                ['avatarPreview', 'sidebarAvatarPreview'].forEach(function(imgId) {
+                    var img = document.getElementById(imgId);
+                    if (img) {
+                        img.setAttribute('alt', labelName);
+                    }
+                });
+
+                var avatarInput = document.getElementById('avatar');
+                if (avatarInput) {
+                    avatarInput.value = avatar;
+                    try {
+                        avatarInput.dispatchEvent(new Event('change'));
+                    } catch (_evErr) {}
+                }
+
+                var mod = window.WelineAccountModule;
+                if (mod && typeof mod.applyFrontendProfileUpdate === 'function') {
+                    try {
+                        mod.applyFrontendProfileUpdate(user);
+                    } catch (_modErr) {}
+                }
+            }
+
+            function fetchCurrentUser() {
+                if (window.Weline && window.Weline.customer && typeof window.Weline.customer.current === 'function') {
+                    return window.Weline.customer.current({ force: true });
+                }
+                return getAccountApi().then(function(AccountApi) {
+                    if (!AccountApi || typeof AccountApi.current !== 'function') {
+                        throw new Error(i18nAccount.invalidServerResponse);
+                    }
+                    return AccountApi.current({}, { silent: true, requestTimeoutMs: 90000, timeoutMs: 90000 });
+                });
+            }
+
+            function requestCurrent(attempt) {
+                return fetchCurrentUser().then(function(res) {
+                    var data = (res && res.data && typeof res.data === 'object') ? res.data : (res || {});
+                    var isLogin = !!(data.isLogin || data.logged_in || (res && (res.isLogin || res.logged_in)));
+                    var user = (data && data.user) || (res && res.user) || null;
+                    if (isLogin && user && typeof user === 'object'
+                        && (user.user_id || user.id || user.email || user.username)) {
+                        applyUser(user);
+                        document.documentElement.setAttribute('data-account-shell-state', 'ready');
+                        window.__welineAccountShellHydrated = true;
+                        if (rootSection) {
+                            rootSection.removeAttribute('aria-busy');
+                            rootSection.setAttribute('data-account-shell-state', 'ready');
+                        }
+                        try {
+                            syncFromHash();
+                        } catch (_hashErr) {}
+                        try {
+                            window.dispatchEvent(new CustomEvent('weline:account-shell:hydrated', {
+                                detail: { user: user }
+                            }));
+                        } catch (_evtErr) {}
+                        return true;
+                    }
+                    // 明确匿名：跳登录页并携带 referer。
+                    document.documentElement.setAttribute('data-account-shell-state', 'guest');
+                    goLogin();
+                    return false;
+                }).catch(function(err) {
+                    if (attempt < 2) {
+                        return new Promise(function(resolve) {
+                            window.setTimeout(function() { resolve(null); }, 300 * (attempt + 1));
+                        }).then(function() {
+                            return requestCurrent(attempt + 1);
+                        });
+                    }
+                    document.documentElement.setAttribute('data-account-shell-state', 'error');
+                    if (rootSection) {
+                        rootSection.removeAttribute('aria-busy');
+                    }
+                    return false;
+                });
+            }
+
+            var localSnapIsLogin = false;
+            try {
+                var rawSnap = window.localStorage.getItem('weline_frontend_session_user');
+                if (rawSnap) {
+                    var snapObj = JSON.parse(rawSnap);
+                    var snapU = snapObj && snapObj.user;
+                    localSnapIsLogin = !!(snapObj && snapObj.isLogin && snapU && (snapU.user_id || snapU.id || snapU.email || snapU.username));
+                }
+            } catch (_snapErr) {}
+            // 无本地登录快照且 account.current 因 Worker 繁忙超过 15s 未返回时，游客立即跳登录，不空等 90s。
+            var guestGuardTimer = window.setTimeout(function () {
+                if (document.documentElement.getAttribute('data-account-shell-state') === 'checking' && !localSnapIsLogin) {
+                    document.documentElement.setAttribute('data-account-shell-state', 'guest');
+                    goLogin();
+                }
+            }, 15000);
+            return requestCurrent(0).then(function (r) {
+                window.clearTimeout(guestGuardTimer);
+                return r;
+            }, function (e) {
+                window.clearTimeout(guestGuardTimer);
+                throw e;
             });
         }
     }

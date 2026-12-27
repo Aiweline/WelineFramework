@@ -111,6 +111,12 @@ final class FpcOfflineBakeImporter
                     $decoded = @\brotli_uncompress($raw);
                     $plain = \is_string($decoded) ? $decoded : '';
                 }
+                if ($plain !== '') {
+                    $generationReject = self::generationRejectionReason($plain, $indexKey);
+                    if ($generationReject !== null) {
+                        return ['ok' => false, 'reason' => $generationReject];
+                    }
+                }
                 if (!FpcHtmlDiskStore::publish($pageUrl, $plain, $raw)) {
                     return ['ok' => false, 'reason' => 'html_disk_publish_failed:' . $indexKey];
                 }
@@ -137,6 +143,10 @@ final class FpcOfflineBakeImporter
                     continue;
                 }
             } else {
+                $generationReject = self::generationRejectionReason($raw, $indexKey);
+                if ($generationReject !== null) {
+                    return ['ok' => false, 'reason' => $generationReject];
+                }
                 if (!FpcHtmlDiskStore::publish($pageUrl, $raw, '')) {
                     return ['ok' => false, 'reason' => 'html_disk_publish_failed:' . $indexKey];
                 }
@@ -209,6 +219,48 @@ final class FpcOfflineBakeImporter
             'skipped_missing' => $skippedMissing,
             'failed' => $failed,
         ];
+    }
+
+    /**
+     * 导入 HTML 的主题世代门禁（与 QueryBin::assertClientThemeGenerationCurrent 同一判据）：
+     * HTML 内烘焙了非空 themePublishedVersionId 时，必须属于目标机当前可接受的世代集合
+     * （当前值 + 允许窗口内/同 Scope 已发布值）。否则把它原样写进本地当前页桶（w_pg）后，
+     * 前端拿旧 epoch 握手必回 409「主题已发布新版本」，而点「更新到最新版本」导航回的
+     * page_generation_token 又指向这同一个桶 → 永久提示更新。
+     *
+     * 无世代戳的文档（legacy / 无 stamp 壳）放行，与 QueryBin 对空 clientId 的跳过一致。
+     */
+    public static function generationRejectionReason(string $html, string $label = ''): ?string
+    {
+        $bakedId = '';
+        foreach (['themePublishedVersionId', 'theme_published_version_id'] as $field) {
+            if (\preg_match('/"' . $field . '"\s*:\s*"([^"]*)"/', $html, $m) === 1) {
+                $candidate = \trim((string)$m[1]);
+                if ($candidate !== '') {
+                    $bakedId = $candidate;
+                    break;
+                }
+            }
+        }
+        if ($bakedId === '') {
+            return null;
+        }
+        if (!\class_exists(\Weline\Theme\Service\ThemePublishedVersionRuntimeResolver::class)) {
+            return null;
+        }
+        try {
+            /** @var \Weline\Theme\Service\ThemePublishedVersionRuntimeResolver $resolver */
+            $resolver = ObjectManager::getInstance(
+                \Weline\Theme\Service\ThemePublishedVersionRuntimeResolver::class
+            );
+            if ($resolver->isAcceptableStorefrontGenerationId($bakedId)) {
+                return null;
+            }
+        } catch (\Throwable) {
+            return 'generation_check_unavailable:' . $label;
+        }
+
+        return 'generation_mismatch:' . $label . ':baked=' . $bakedId;
     }
 
     /**

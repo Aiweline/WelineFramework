@@ -511,12 +511,16 @@ private function assert_SeoInspectorPanelGate_testInspectorLoadsOnlyAfterPanelSe
 {
     $renderer = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Seo' . '/Service/Head/HeadRenderer.php');
     $inspector = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Seo' . '/view/statics/seo-inspector/inspector.js');
-    $provider = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline' . '/DeveloperWorkspace/extends/module/Weline_Framework/Query/DeveloperWorkspaceAdminQueryProvider.php');
-    self::assertStringContainsString('ensureInspectorScript', $renderer);
-    self::assertStringContainsString('data-weline-panel-seo-bootstrap', $renderer);
+    $provider = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Seo' . '/extends/module/Weline_Framework/Query/SeoPanelQueryProvider.php');
+    $tabBundle = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Seo' . '/view/statics/panel-tabs/seo.js');
+    self::assertStringNotContainsString('renderSeoPanelTabBootstrap', $renderer);
+    self::assertStringNotContainsString('data-weline-panel-seo-bootstrap', $renderer);
+    self::assertStringContainsString('loadAsset', $tabBundle);
+    self::assertStringContainsString('window.WelinePanelRegistry.define(TAB_ID', $tabBundle);
     self::assertStringContainsString('startLiveCwvObservers', $inspector);
     self::assertStringContainsString('data-weline-seo-copy-html', $inspector);
-    self::assertStringContainsString('seo/gsc/inspect', $inspector);
+    self::assertStringContainsString('callSeoPanelProvider("gscInspect"', $inspector);
+    self::assertStringNotContainsString('WelinePanel.apiFetch', $inspector);
     self::assertStringContainsString("requiredTypes: [\"BreadcrumbList\", \"Organization\", \"WebSite\"]", $inspector);
     self::assertStringContainsString("requiredTypes: [\"AboutPage\", \"BreadcrumbList\"]", $inspector);
     self::assertStringContainsString('if (/\/about(?:\/|$)/.test(path)) return "about";', $inspector);
@@ -591,7 +595,9 @@ private function assert_SeoInspectorPanelGate_testInspectorLoadsOnlyAfterPanelSe
     self::assertStringNotContainsString('EQ_004_PRIVACY_PAGE_MISSING', $inspector);
     self::assertStringNotContainsString('YANDEX_004_BREADCRUMB_JSONLD_INVALID', $inspector);
     self::assertStringNotContainsString("'@id' => \$url . '#breadcrumb'", $renderer);
-    self::assertStringContainsString("'seo/gsc/inspect'", $provider);
+    self::assertStringContainsString("'gscInspect'", $provider);
+    self::assertStringContainsString("'crawlStart'", $provider);
+    self::assertStringContainsString("'crawlResult'", $provider);
     self::assertFileExists('/Users/weline/Project/Official/框架/app/code/Weline' . '/DeveloperWorkspace/Api/Rest/V1/Seo/Gsc.php');
     self::assertFileExists('/Users/weline/Project/Official/框架/app/code/Weline/Seo' . '/Service/PanelGoogleUrlInspectionService.php');
     self::assertStringContainsString('function inspectUrl', (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Seo' . '/Adapter/GoogleSitemapAdapter.php'));

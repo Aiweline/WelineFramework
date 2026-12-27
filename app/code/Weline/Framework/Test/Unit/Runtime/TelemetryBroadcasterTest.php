@@ -41,6 +41,7 @@ final class TelemetryBroadcasterTest extends TestCase
 
         self::assertTrue((bool)$method->invoke(null, '<div id="dev-tool-panel"></div>'));
         self::assertTrue((bool)$method->invoke(null, '<script>window.__WELINE_REQUEST_ID__="req-12345678";</script>'));
+        self::assertTrue((bool)$method->invoke(null, '<script data-weline-panel-bootstrap="1"></script>'));
         self::assertFalse((bool)$method->invoke(null, '<div class="product-card"></div>'));
     }
 

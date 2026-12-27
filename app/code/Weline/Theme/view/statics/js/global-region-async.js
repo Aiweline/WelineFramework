@@ -12,7 +12,7 @@
     'use strict';
 
     var SELECTOR = '[data-global-region-async]';
-    var state = { started: false, queue: [], running: 0, limit: 2 };
+    var state = { started: false, queue: [], running: 0, limit: 4, maxAttempts: 3, fetchTimeoutMs: 10000 };
 
     var CACHE_PREFIX = 'weline.region.cache.';
 
@@ -80,6 +80,8 @@
         }
         node.innerHTML = html;
         node.hidden = false;
+        node.removeAttribute('data-global-region-error');
+        adoptFloats();
         // 片段的 CSS/JS 必须搬到 head：主题的浮动层脚本会把槽位内容重新包一层
         // （w-storefront-float-edge__chrome），留在槽里的 <link>/<script> 会被丢掉，
         // 表现就是组件出来了但没有样式。
@@ -88,6 +90,11 @@
         // weline.js 的 data-weline-load 扫描只在 DOMContentLoaded 跑一次，
         // 异步注入的部件永远赶不上那一轮（进店音乐 / 悬浮客服点不动就是这个原因）。
         activateDeclaredModules(node);
+        try {
+            node.dispatchEvent(new CustomEvent('weline:global-region-hydrated', { bubbles: true }));
+        } catch (eEvt) {
+            /* ignore */
+        }
         // 槽位收起状态由主题浮动层脚本按 localStorage 恢复：这里只通报「已填充」，
         // 不强行展开（收起后必须等用户点唤出才出现）。
         var slot = node.closest('[data-global-region-float]');
@@ -99,6 +106,9 @@
     }
 
     function hydrate(node) {
+        if (!node || node.__grHydrating || !node.hasAttribute('data-global-region-async')) {
+            return;
+        }
         var url = node.getAttribute('data-global-region-endpoint') || '';
         if (!url) {
             node.removeAttribute('data-global-region-async');
@@ -117,12 +127,28 @@
             node.removeAttribute('data-global-region-async');
             return;
         }
+        node.__grHydrating = true;
+        node.__grAttempts = (node.__grAttempts || 0) + 1;
         state.running++;
-        fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = controller ? window.setTimeout(function () {
+            try { controller.abort(); } catch (eAbort) { /* ignore */ }
+        }, state.fetchTimeoutMs) : null;
+
+        fetch(url, {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            signal: controller ? controller.signal : undefined
+        })
             .then(function (response) {
-                return response.ok ? response.text() : '';
+                // HTTP 非 2xx（503/502/超时网关页）绝不能当空内容吞掉占位，必须走重试分支。
+                if (!response || !response.ok) {
+                    throw new Error('global-region shell http ' + (response ? response.status : 0));
+                }
+                return response.text();
             })
             .then(function (payload) {
+                if (timer) window.clearTimeout(timer);
                 var html = payload;
                 // The endpoint answers with the framework's JSON envelope ({html: "…"}).
                 try {
@@ -133,14 +159,28 @@
                 } catch (e) {
                     // Plain HTML response: keep it as-is.
                 }
+                // 仅当服务端 200 明确返回空 html 才视为「该部件本页无内容」收尾；
+                // 网络错误/HTTP 5xx 一律进 catch 重试并保留占位属性。
+                node.removeAttribute('data-global-region-async');
                 if (html) {
                     writeCache(cacheKey, html, ttl);
                     paint(node, html);
                 }
-                node.removeAttribute('data-global-region-async');
             })
             .catch(function () {
-                node.removeAttribute('data-global-region-async');
+                if (timer) window.clearTimeout(timer);
+                if (node.__grAttempts < state.maxAttempts) {
+                    var delay = 1000 * node.__grAttempts;
+                    window.setTimeout(function () {
+                        node.__grHydrating = false;
+                        state.queue.push(node);
+                        pump();
+                    }, delay);
+                } else {
+                    // 多次重试仍失败：保留 data-global-region-async 供后续手动重水合恢复，不永久丢部件。
+                    node.setAttribute('data-global-region-error', '1');
+                    node.__grHydrating = false;
+                }
             })
             .then(function () {
                 state.running--;
@@ -168,16 +208,28 @@
             return;
         }
         var names = [];
+        var declaredNames = [];
+        var mountNames = [];
         var collect = function (attr) {
+            var target = attr === 'data-weline-declare'
+                ? declaredNames
+                : (attr === 'data-weline-mount-load' ? mountNames : names);
+            var found = [];
+            if (root.nodeType === 1 && root.matches && root.matches('[' + attr + ']')) {
+                found.push(root);
+            }
             var nodes = root.querySelectorAll('[' + attr + ']');
             for (var i = 0; i < nodes.length; i++) {
-                var raw = String(nodes[i].getAttribute(attr) || '');
+                found.push(nodes[i]);
+            }
+            for (var n = 0; n < found.length; n++) {
+                var raw = String(found[n].getAttribute(attr) || '');
                 var parts = raw.split(',');
                 for (var j = 0; j < parts.length; j++) {
                     var name = parts[j].trim();
                     // 'dom' 是探测标记，不是模块。
-                    if (name && name !== 'dom' && names.indexOf(name) === -1) {
-                        names.push(name);
+                    if (name && name !== 'dom' && target.indexOf(name) === -1) {
+                        target.push(name);
                     }
                 }
             }
@@ -185,7 +237,7 @@
         collect('data-weline-load');
         collect('data-weline-declare');
         // 声明式挂载宿主（data-weline-mount）的模块清单是第三套属性：
-        // 它不参与顶上那轮 load 扫描，由 Weline.mount 自己消费。
+        // 它不参与顶上那轮 load 扫描，由 Weline.mount 自己消费（mount.scan 内部自行 loadHostModules）。
         collect('data-weline-mount-load');
         var pending = [];
         for (var k = 0; k < names.length; k++) {
@@ -197,8 +249,15 @@
                 // 同步异常同样不阻断水合流程。
             }
         }
+        if (typeof loader.declare === 'function') {
+            for (var d = 0; d < declaredNames.length; d++) {
+                try { loader.declare(declaredNames[d], false); } catch (eDeclare) {}
+            }
+        }
         // 声明式挂载宿主：weline.js 的 mount 扫描同样只在 DOMContentLoaded 跑一次。
         // 这里只扫本节点、不 force —— 已 ready 的宿主必须跳过，否则二次挂载。
+        // 关键：绝不用 Promise.all(pending) 卡住挂载扫描——pending 里其它悬浮模块或
+        // 上游慢资源一旦拖住，快捷登录等 data-weline-mount 宿主就会一直停在 pending。
         function scanMounts() {
             var mount = window.Weline && window.Weline.mount;
             if (!mount || typeof mount.scan !== 'function') {
@@ -208,12 +267,8 @@
                 mount.scan({ root: root });
             } catch (e2) {}
         }
-        if (root.querySelector('[data-weline-mount]')) {
-            if (pending.length) {
-                Promise.all(pending).then(scanMounts);
-            } else {
-                scanMounts();
-            }
+        if (root.querySelector('[data-weline-mount]') || (root.matches && root.matches('[data-weline-mount]'))) {
+            scanMounts();
         }
     }
 
@@ -251,7 +306,11 @@
 
     function pump() {
         while (state.running < state.limit && state.queue.length) {
-            hydrate(state.queue.shift());
+            var next = state.queue.shift();
+            if (!next || !next.hasAttribute('data-global-region-async') || next.__grHydrating) {
+                continue;
+            }
+            hydrate(next);
         }
     }
 
@@ -367,7 +426,19 @@
         adoptFloats();
         var nodes = document.querySelectorAll(SELECTOR);
         for (var i = 0; i < nodes.length; i++) {
-            state.queue.push(nodes[i]);
+            var node = nodes[i];
+            if (node.__grHydrating) {
+                continue;
+            }
+            // 手动调用公共 hydrate 接口重扫时，允许此前耗尽自动重试的节点重新计次恢复。
+            if (node.getAttribute('data-global-region-error') === '1') {
+                node.__grAttempts = 0;
+                node.removeAttribute('data-global-region-error');
+            }
+            if (state.queue.indexOf(node) !== -1) {
+                continue;
+            }
+            state.queue.push(node);
         }
         pump();
     }
@@ -377,19 +448,17 @@
             return;
         }
         state.started = true;
-        // Yield to the browser: hydration must never compete with first paint.
-        if ('requestIdleCallback' in window) {
-            window.requestIdleCallback(scan, { timeout: 1500 });
-        } else {
-            setTimeout(scan, 200);
-        }
+        // 关键：全局区片段（客服/社媒/App下载/快捷登录/音乐）不依赖 window.load——
+        // 慢字体/大图/第三方资源会把 load 拖到十几秒之后，导致浮层长期空白。
+        // DOM 解析完成后让出一拍宏任务即开始拉取片段，天然排在首屏 HTML 解析之后。
+        window.setTimeout(scan, 0);
     }
 
-    if (document.readyState === 'complete') {
-        start();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start, { once: true });
     } else {
-        window.addEventListener('load', start, { once: true });
+        start();
     }
 
-    window.WelineGlobalRegion = { hydrate: scan };
+    window.WelineGlobalRegion = { hydrate: scan, start: start };
 })();

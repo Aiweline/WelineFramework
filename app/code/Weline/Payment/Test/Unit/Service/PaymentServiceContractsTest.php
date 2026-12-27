@@ -87,8 +87,8 @@ final class PaymentServiceContractsTest extends TestCase
             'DevRelaySilentPair::testFrontendDevRelayExposesSilentEndpoints' => function () {
             $this->assert_DevRelaySilentPair_testFrontendDevRelayExposesSilentEndpoints();
         },
-            'DevRelaySilentPair::testPanelHookExposesSendProbeControlsAsAdvancedMaintenanceChild' => function () {
-            $this->assert_DevRelaySilentPair_testPanelHookExposesSendProbeControlsAsAdvancedMaintenanceChild();
+            'DevRelaySilentPair::testPanelProviderExposesSendProbeControlsAsAdvancedMaintenanceChild' => function () {
+            $this->assert_DevRelaySilentPair_testPanelProviderExposesSendProbeControlsAsAdvancedMaintenanceChild();
         },
             'DevRelaySilentPair::testDemoTemplateExists' => function () {
             $this->assert_DevRelaySilentPair_testDemoTemplateExists();
@@ -450,27 +450,69 @@ private function assert_DevRelaySilentPair_testFrontendDevRelayExposesSilentEndp
     self::assertStringContainsString('function demo(', $src);
 }
 
-private function assert_DevRelaySilentPair_testPanelHookExposesSendProbeControlsAsAdvancedMaintenanceChild(): void
+private function assert_DevRelaySilentPair_testPanelProviderExposesSendProbeControlsAsAdvancedMaintenanceChild(): void
 {
-    $src = file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Payment' . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel/search-areas-after.phtml');
-    self::assertIsString($src);
-    self::assertStringContainsString('weline-devrelay-send', $src);
-    self::assertStringContainsString('/payment/dev-relay/panel-probe', $src);
-    self::assertStringContainsString('发送探测', $src);
-    self::assertStringContainsString('payment-dev-relay-panel__split', $src);
-    self::assertStringContainsString('WelineAdvancedMaintenance', $src);
-    self::assertStringContainsString('registerChild', $src);
-    self::assertStringContainsString("CHILD_ID = 'payment-dev-relay'", $src);
-    self::assertStringContainsString('weline-devrelay-webhook-search', $src);
-    self::assertStringContainsString('weline-devrelay-webhook-select', $src);
-    self::assertStringContainsString('provider_webhooks', file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Payment' . '/Controller/Frontend/DevRelay.php'));
-    self::assertStringContainsString('defaultProviderWebhookEndpoints', file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Payment' . '/Controller/Frontend/DevRelay.php'));
-    self::assertStringContainsString('PaymentMethodManager', file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Payment' . '/Controller/Frontend/DevRelay.php'));
-    self::assertStringContainsString('Provider Webhook（复制到支付后台）', $src);
-    self::assertStringNotContainsString('复制到 PayPal', $src);
-    self::assertStringNotContainsString('<details>', $src);
-    self::assertStringNotContainsString('WelinePanel.registerTab', $src);
-    self::assertStringNotContainsString('weline-devrelay-token', $src);
+    $base = '/Users/weline/Project/Official/框架/app/code/Weline/Payment';
+    self::assertFileDoesNotExist($base . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel/search-areas-after.phtml');
+
+    $tabPath = $base . '/extends/module/Weline_DeveloperWorkspace/PanelTabProvider/DevRelayTabProvider.php';
+    $queryPath = $base . '/extends/module/Weline_Framework/Query/DevRelayPanelQueryProvider.php';
+    $jsPath = $base . '/view/statics/panel-tabs/dev-relay.js';
+    $cssPath = $base . '/view/statics/panel-tabs/dev-relay.css';
+    self::assertFileExists($tabPath);
+    self::assertFileExists($queryPath);
+    self::assertFileExists($jsPath);
+    self::assertFileExists($cssPath);
+
+    $tabSrc = (string) file_get_contents($tabPath);
+    self::assertStringContainsString("PanelTabProviderInterface", $tabSrc);
+    self::assertStringContainsString("'id' => 'payment-dev-relay'", $tabSrc);
+    self::assertStringContainsString("'parent' => 'maintenance-advanced'", $tabSrc);
+    self::assertStringContainsString("'order' => 20", $tabSrc);
+    self::assertStringContainsString('Weline_Payment::panel-tabs/dev-relay.js', $tabSrc);
+    self::assertStringContainsString('Weline_Payment::panel-tabs/dev-relay.css', $tabSrc);
+    self::assertStringContainsString("'query_provider' => 'dev_relay_panel'", $tabSrc);
+    self::assertStringContainsString("['status', 'probe', 'stop', 'logs']", $tabSrc);
+
+    $querySrc = (string) file_get_contents($queryPath);
+    self::assertStringContainsString('extends AbstractPanelQueryProvider', $querySrc);
+    self::assertStringContainsString("return 'dev_relay_panel';", $querySrc);
+    self::assertStringContainsString('function panelOperations(', $querySrc);
+    self::assertStringContainsString('function handlePanelOperation(', $querySrc);
+    self::assertStringContainsString("'probe'", $querySrc);
+    self::assertStringContainsString("'stop'", $querySrc);
+    self::assertStringContainsString("'logs'", $querySrc);
+    self::assertStringContainsString('DevRelayLocalConnectService', $querySrc);
+
+    $jsSrc = (string) file_get_contents($jsPath);
+    self::assertStringContainsString('WelinePanelRegistry.define(TAB_ID', $jsSrc);
+    self::assertStringContainsString("TAB_ID = 'payment-dev-relay'", $jsSrc);
+    self::assertStringContainsString('weline-devrelay-send', $jsSrc);
+    self::assertStringContainsString('发送探测', $jsSrc);
+    self::assertStringContainsString('payment-dev-relay-panel__split', $jsSrc);
+    self::assertStringContainsString('weline-devrelay-webhook-search', $jsSrc);
+    self::assertStringContainsString('weline-devrelay-webhook-select', $jsSrc);
+    self::assertStringContainsString('ctx.query', $jsSrc);
+    self::assertStringContainsString('report', $jsSrc);
+    self::assertStringContainsString('Provider Webhook（复制到支付后台）', $jsSrc);
+    self::assertStringNotContainsString('复制到 PayPal', $jsSrc);
+    self::assertStringNotContainsString('<details>', $jsSrc);
+    self::assertStringNotContainsString('WelinePanel.registerTab', $jsSrc);
+    self::assertStringNotContainsString('WelineAdvancedMaintenance', $jsSrc);
+    self::assertStringNotContainsString('registerChild', $jsSrc);
+    self::assertStringNotContainsString('weline-devrelay-token', $jsSrc);
+    self::assertStringNotContainsString('fetch(', $jsSrc);
+    self::assertStringNotContainsString('XMLHttpRequest', $jsSrc);
+    self::assertStringNotContainsString('EventSource', $jsSrc);
+
+    $cssSrc = (string) file_get_contents($cssPath);
+    self::assertStringContainsString('#dev-tool-panel .payment-dev-relay-panel', $cssSrc);
+    self::assertStringContainsString('payment-dev-relay-panel__split', $cssSrc);
+
+    $controllerSrc = (string) file_get_contents($base . '/Controller/Frontend/DevRelay.php');
+    self::assertStringContainsString('provider_webhooks', $controllerSrc);
+    self::assertStringContainsString('defaultProviderWebhookEndpoints', $controllerSrc);
+    self::assertStringContainsString('PaymentMethodManager', $controllerSrc);
 }
 
 private function assert_DevRelaySilentPair_testDemoTemplateExists(): void

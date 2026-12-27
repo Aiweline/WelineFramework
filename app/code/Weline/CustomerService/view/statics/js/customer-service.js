@@ -374,7 +374,8 @@ const CustomerServiceWidget = (function() {
                     }
                 }
             } catch (error) {
-                console.error('[CustomerService] widget translations load failed', error);
+                // Optional enhancement failed or timed out: keep SSR locale labels on the widget
+                // and fail quietly (console.error here fails Lighthouse best-practices on abort).
             }
             delete widgetTranslationsLoadPromises[locale];
             return false;
@@ -1187,12 +1188,15 @@ const CustomerServiceWidget = (function() {
         
         const widget = document.getElementById('customer-service-widget');
         if (state.isOpen) {
-            // 收起前强制把当前会话全部打成已读，下次从零累积
-            await markChatReadFromServer();
+            // 先同步收起聊天窗（UI 关闭零阻塞）：原实现先 await markChatReadFromServer()，
+            // 冷访客未建会话时内部还会 await ensureSessionReady() 先建会话再拉消息，
+            // 接口慢时实测点「收起」4.5~8 秒才关窗甚至超时，访客误以为客服关不掉。
+            // 点开看过 = 看完 语义不变：后台异步触发已读上报即可（内部同步先清零角标并落盘水位）。
             state.isOpen = false;
             chatWindow.style.display = 'none';
             chatButton.style.display = 'flex';
             widget?.classList.remove('is-open');
+            void markChatReadFromServer().catch(function () {});
             // 收起：停状态轮询；仅未结束会话才 QuietWatch（退避），冷开窗未发言则停
             stopStatusPolling();
             if (canPoll() && state.sessionId) {

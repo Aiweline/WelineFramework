@@ -36,6 +36,15 @@ final class Compile extends CommandAbstract
                 $this->printing->success(__('编译产物已失效，已重建并通过校验。'));
                 return;
             }
+            // 单飞合并/冷却跳过是健康收敛态（非错误）：exit 0，调用方不得因此重试加力。
+            if ($reason === 'in_progress') {
+                $this->printing->note(__('已有框架编译正在执行，本次 --ensure 已按单飞合并跳过。'));
+                return;
+            }
+            if ($reason === 'cooldown') {
+                $this->printing->note(__('框架编译处于冷却/退避窗口内，本次 --ensure 已跳过。'));
+                return;
+            }
             $this->printing->error(__('编译产物自愈失败：') . (string)($result['error'] ?? $reason));
             exit(1);
         }

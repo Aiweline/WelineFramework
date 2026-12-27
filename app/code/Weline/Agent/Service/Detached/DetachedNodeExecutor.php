@@ -94,7 +94,7 @@ final class DetachedNodeExecutor
                 } catch (\Throwable) {
                 }
             }
-            sleep(self::POLL_INTERVAL);
+            \Weline\Framework\Runtime\SchedulerSystem::sleep(self::POLL_INTERVAL);
         }
         if ($noWorker) {
             return ['status' => 'no_worker', 'turn_id' => $turnId, 'output' => '', 'error' => ''];

@@ -19,7 +19,9 @@ use Weline\Framework\View\Template;
 
 /**
  * Public storefront sign-in for core customer accounts.
- * @Extra type=fpc enabled=false
+ * 登录页游客匿名壳允许共享 FPC（类级统一 enabled=true 避免同 path 多声明无 method 查询并列时选到 false）；
+ * POST 由 ResponseShareabilityDecider method 门与 canBuild 拒绝缓存，已登录跳转与回跳由客户端水合处理。
+ * @Extra type=fpc enabled=true ttl=3600 namespaces=website/default/theme public_path_patterns=/customer/account/login
  */
 class Login extends \Weline\Framework\App\Controller\FrontendController
 {

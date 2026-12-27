@@ -1066,6 +1066,7 @@
             this.scheduleStart();
         }
         this.startGhostWatch();
+        this.bindPanelPositioning();
     }
 
     StoreMusic.prototype.playIntent = function () {
@@ -4016,6 +4017,96 @@
         }
     };
 
+    StoreMusic.prototype.bindPanelPositioning = function () {
+        var self = this;
+        var schedule = function () {
+            if (!self.panelOpen || self._panelPosRaf) { return; }
+            var raf = global.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+            self._panelPosRaf = raf(function () {
+                self._panelPosRaf = 0;
+                self.positionPanel();
+            });
+        };
+        if (typeof global.ResizeObserver === 'function' && this.panel) {
+            this._panelResizeObserver = new global.ResizeObserver(schedule);
+            this._panelResizeObserver.observe(this.panel);
+        }
+        global.addEventListener('resize', schedule, { passive: true });
+        if (global.visualViewport) {
+            global.visualViewport.addEventListener('resize', schedule, { passive: true });
+            global.visualViewport.addEventListener('scroll', schedule, { passive: true });
+        }
+        this._schedulePanelPosition = schedule;
+    };
+
+    /**
+     * 选曲面板视口定位：面板绝对定位脱离槽位 flex 流（不再把浮层槽位往下撑到视口外）。
+     * 优先在头像球上方展开；上方空间不足且下方够放才翻到下方；两侧都不够时按较大一侧限高并内部滚动，
+     * 同时四边钳制在视口内（含移动端 visualViewport 与缩放）。
+     */
+    StoreMusic.prototype.positionPanel = function () {
+        var panel = this.panel;
+        if (!panel || this.panelOpen !== true || panel.hidden) { return; }
+        var offsetParent = panel.offsetParent || panel.parentElement || this.root;
+        if (!offsetParent) { return; }
+        panel.style.position = 'absolute';
+        panel.style.zIndex = '5';
+        // 必须清掉 CSS 兜底 bottom（calc(100% + 0.5rem)）：top/bottom 同时生效会把绝对定位面板压扁。
+        panel.style.bottom = 'auto';
+        // Phase 1: reset max-height for natural size measurement.
+        panel.style.maxHeight = 'none';
+        panel.style.left = '0px';
+        panel.style.top = '0px';
+
+        // Phase 2: batched layout reads.
+        var doc = document.documentElement;
+        var vw = doc.clientWidth || global.innerWidth || 0;
+        var vh = (global.visualViewport && global.visualViewport.height) ? Math.round(global.visualViewport.height) : (global.innerHeight || doc.clientHeight || 0);
+        var pad = 10;
+        var gap = 10;
+        var parentRect = offsetParent.getBoundingClientRect();
+        var ball = this.mascot || this.root.querySelector('.w-store-music__avatar') || this.root;
+        var anchorRect = ball.getBoundingClientRect();
+        if (!anchorRect.width && anchorRect.height === 0) { anchorRect = this.root.getBoundingClientRect(); }
+        var panelW = panel.offsetWidth || 280;
+        var panelH = panel.offsetHeight || 300;
+
+        var spaceAbove = Math.max(0, anchorRect.top - gap - pad);
+        var spaceBelow = Math.max(0, vh - pad - (anchorRect.bottom + gap));
+        var maxH = panelH;
+        var topVp = pad;
+        if (panelH <= spaceAbove) {
+            maxH = spaceAbove;
+            topVp = anchorRect.top - gap - panelH;
+        } else if (panelH <= spaceBelow) {
+            maxH = spaceBelow;
+            topVp = anchorRect.bottom + gap;
+        } else if (spaceAbove >= spaceBelow) {
+            maxH = Math.max(120, Math.min(spaceAbove, vh - 2 * pad));
+            topVp = anchorRect.top - gap - Math.min(panelH, maxH);
+        } else {
+            maxH = Math.max(120, Math.min(spaceBelow, vh - 2 * pad));
+            topVp = anchorRect.bottom + gap;
+        }
+        maxH = Math.max(100, Math.min(maxH, vh - 2 * pad));
+        var effH = Math.min(panelH, maxH);
+        // 最终视口四边钳制（处理限高/极小视口边界），保证 top>=pad 且 bottom<=vh-pad。
+        topVp = Math.max(pad, Math.min(topVp, vh - pad - effH));
+
+        var leftVp = anchorRect.left;
+        if (panelW + 2 * pad > vw) { leftVp = pad; }
+        else { leftVp = Math.max(pad, Math.min(leftVp, vw - pad - panelW)); }
+
+        var leftCss = (leftVp - parentRect.left - (offsetParent.clientLeft || 0)).toFixed(1) + 'px';
+        var topCss = (topVp - parentRect.top - (offsetParent.clientTop || 0)).toFixed(1) + 'px';
+        var maxCss = Math.round(maxH) + 'px';
+        // Phase 3: write only when values changed（防 ResizeObserver 写入→回流→再回调自激循环）。
+        if (panel.style.left !== leftCss) { panel.style.left = leftCss; }
+        if (panel.style.top !== topCss) { panel.style.top = topCss; }
+        if (panel.style.maxHeight !== maxCss) { panel.style.maxHeight = maxCss; }
+        if (panel.style.overflowY !== 'auto') { panel.style.overflowY = 'auto'; }
+    };
+
     StoreMusic.prototype.togglePanel = function () {
         this.panelOpen = !this.panelOpen;
         if (this.panelOpen) {
@@ -4035,6 +4126,12 @@
                 this.panel.removeAttribute('aria-hidden');
                 this.refreshIntroExpandState();
                 this.refreshPlaylistIntroToggles();
+            }
+        }
+        if (this.panelOpen) {
+            this.positionPanel();
+            if (typeof this._schedulePanelPosition === 'function') {
+                this._schedulePanelPosition();
             }
         }
         if (this.root) {
@@ -5261,9 +5358,16 @@
         }
         var face = this.root ? this.root.querySelector('.w-store-music__face') : null;
         var box = (face || host).getBoundingClientRect();
+        if (!box.width && !box.height) {
+            return;
+        }
         var radius = Math.max(8, Math.min(box.width, box.height) / 2);
         // Start just outside the visible circular face (border sits on the img edge).
-        host.style.setProperty('--w-spectrum-r', (radius + 1).toFixed(1) + 'px');
+        var value = (radius + 1).toFixed(1) + 'px';
+        if (this._lastSpectrumRadius !== value) {
+            this._lastSpectrumRadius = value;
+            host.style.setProperty('--w-spectrum-r', value);
+        }
     };
 
     StoreMusic.prototype.ensureSpectrumBars = function () {
@@ -5277,15 +5381,19 @@
         this.spectrumEl.textContent = '';
         this._spectrumBars = [];
         this._spectrumSmooth = [];
+        // Detached fragment: build all bar styles off-DOM and commit in a single insertion
+        // (prevents 240 separate style/DOM invalidations during mount).
+        var frag = document.createDocumentFragment();
         for (var i = 0; i < SPECTRUM_BAR_COUNT; i++) {
             var bar = document.createElement('span');
             bar.className = 'w-store-music__spectrum-bar';
             bar.style.setProperty('--w-ang', ((360 / SPECTRUM_BAR_COUNT) * i) + 'deg');
             bar.style.setProperty('--w-bar', '0');
-            this.spectrumEl.appendChild(bar);
+            frag.appendChild(bar);
             this._spectrumBars.push(bar);
             this._spectrumSmooth.push(0);
         }
+        this.spectrumEl.appendChild(frag);
     };
 
     /**
@@ -5561,7 +5669,7 @@
         }
     };
 
-    var SCRIPT_GEN = '20261014-pause-closes-autoplay';
+    var SCRIPT_GEN = '20261014-pause-closes-autoplay-panelpos1';
 
     function boot(root) {
         if (!root) {

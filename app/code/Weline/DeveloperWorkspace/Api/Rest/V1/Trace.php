@@ -140,15 +140,8 @@ class Trace extends DevToolRestController
         $payload['summary']['request_id'] = $requestId;
         $payload['summary']['ttl_seconds'] = $this->traceTtl();
 
-        // Consume-on-read: panel keeps a client-side copy; shared cache entry is removed
-        // so other workers / repeat polls do not keep retaining the blob. TTL (5 min)
-        // remains the auto-expiry backstop if never fetched.
-        if ($fromSharedStore) {
-            try {
-                $this->payloadStore->delete('trace', $storeKey);
-            } catch (\Throwable) {
-            }
-        }
+        // Non-destructive read: TTL (5 min) is the expiry backstop. Multiple panels/tabs
+        // viewing the same FPC document must all be able to read this trace.
 
         return $this->success('success', $payload);
     }

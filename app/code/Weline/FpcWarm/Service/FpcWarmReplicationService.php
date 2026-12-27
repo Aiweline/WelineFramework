@@ -1675,6 +1675,124 @@ final class FpcWarmReplicationService
         ];
     }
 
+    /**
+     * 后台 AJAX：读上次 CLI 写出的面板缓存；刷新走 detached CLI，禁止请求 Fiber 上 ssh/binlog。
+     *
+     * @return array<string,mixed>
+     */
+    public function panelForHttp(int $assistId, bool $refresh = true): array
+    {
+        $assist = $this->loadAssist($assistId);
+        if ($assist === null) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $cacheFile = $this->panelCachePath($assistId);
+        $cached = $this->readPanelCache($cacheFile);
+        $pendingFile = $this->panelPendingPath($assistId);
+        $inflight = \is_file($pendingFile) && (\time() - (int)@\filemtime($pendingFile)) < 90;
+        if (!$refresh && !$inflight && $cached !== null) {
+            return $cached;
+        }
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        if ($refresh) {
+            if (!$inflight) {
+                $dir = \dirname($pendingFile);
+                if (!\is_dir($dir)) {
+                    @\mkdir($dir, 0775, true);
+                }
+                @\file_put_contents($pendingFile, (string)\time(), \LOCK_EX);
+                $assistSvc = new FpcWarmAssistService($this->bp);
+                $spawn = $assistSvc->spawnBackground($assistId, 'replication');
+                if (empty($spawn['ok'])) {
+                    @\unlink($pendingFile);
+                    if ($cached !== null) {
+                        $cached['pending'] = false;
+                        $cached['refresh_error'] = (string)($spawn['reason'] ?? 'spawn_failed');
+
+                        return $cached;
+                    }
+
+                    return ['ok' => false, 'reason' => 'replication_spawn_failed:' . (string)($spawn['reason'] ?? '')];
+                }
+            }
+        } elseif ($cached === null) {
+            return [
+                'ok' => true,
+                'pending' => true,
+                'assist_id' => $assistId,
+                'site' => $site,
+                'ssh_target' => \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET)),
+                'managed' => false,
+                'probe' => ['managed' => false, 'healthy' => false, 'state' => 'pending', 'reason' => 'cli_refresh', 'lag' => -1, 'fingerprint' => ''],
+                'state' => ['status' => '', 'last_probe' => '', 'last_reason' => '', 'lag' => -1, 'advanced' => false],
+                'policy' => $this->readBinlogPolicy($site),
+                'binlog' => ['ok' => false, 'reason' => 'pending'],
+            ];
+        }
+        $out = $cached ?? [
+            'ok' => true,
+            'assist_id' => $assistId,
+            'site' => $site,
+            'ssh_target' => \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET)),
+            'managed' => false,
+            'probe' => ['managed' => false, 'healthy' => false, 'state' => 'pending', 'reason' => 'cli_refresh', 'lag' => -1, 'fingerprint' => ''],
+            'state' => ['status' => '', 'last_probe' => '', 'last_reason' => '', 'lag' => -1, 'advanced' => false],
+            'policy' => $this->readBinlogPolicy($site),
+            'binlog' => ['ok' => false, 'reason' => 'pending'],
+        ];
+        $out['pending'] = true;
+        $out['ok'] = true;
+
+        return $out;
+    }
+
+    /** CLI 刷新面板并落盘，供后台 AJAX 读取。 */
+    public function refreshPanelCache(int $assistId): array
+    {
+        $panel = $this->panel($assistId, true);
+        if (empty($panel['ok'])) {
+            @\unlink($this->panelPendingPath($assistId));
+
+            return $panel;
+        }
+        $cacheFile = $this->panelCachePath($assistId);
+        $dir = \dirname($cacheFile);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        @\file_put_contents(
+            $cacheFile,
+            \json_encode($panel, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES),
+            \LOCK_EX
+        );
+        @\unlink($this->panelPendingPath($assistId));
+
+        return $panel;
+    }
+
+    private function panelCachePath(int $assistId): string
+    {
+        return \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'cache'
+            . \DIRECTORY_SEPARATOR . 'fpcwarm' . \DIRECTORY_SEPARATOR . 'replication-panel-' . $assistId . '.json';
+    }
+
+    private function panelPendingPath(int $assistId): string
+    {
+        return \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'cache'
+            . \DIRECTORY_SEPARATOR . 'fpcwarm' . \DIRECTORY_SEPARATOR . 'replication-panel-' . $assistId . '.pending';
+    }
+
+    /** @return array<string,mixed>|null */
+    private function readPanelCache(string $cacheFile): ?array
+    {
+        if (!\is_file($cacheFile)) {
+            return null;
+        }
+        $cached = \json_decode((string)@\file_get_contents($cacheFile), true);
+
+        return \is_array($cached) && !empty($cached['ok']) ? $cached : null;
+    }
+
     /** CLI 状态输出用。 */
     public function status(int $assistId): array
     {

@@ -2293,20 +2293,8 @@ final class FpcWarmSenderService
                 $query .= '&' . \rawurlencode((string)$k) . '=' . \rawurlencode((string)$v);
             }
         }
-        $ch = \curl_init(\rtrim($syncUrl, '/') . $query);
-        if ($ch === false) {
-            return null;
-        }
-        \curl_setopt_array($ch, [
-            \CURLOPT_RETURNTRANSFER => true,
-            \CURLOPT_HTTPHEADER => $headers,
-            \CURLOPT_TIMEOUT => 120,
-            \CURLOPT_CONNECTTIMEOUT => 10,
-            \CURLOPT_SSL_VERIFYPEER => false,
-            \CURLOPT_SSL_VERIFYHOST => 0,
-        ]);
-        $resp = (string)\curl_exec($ch);
-        \curl_close($ch);
+        $http = FpcWarmCooperativeHttp::get(\rtrim($syncUrl, '/') . $query, $headers, 120, 10);
+        $resp = $http['body'];
         $json = \json_decode($resp, true);
 
         return \is_array($json) && !empty($json['ok']) ? $json : null;

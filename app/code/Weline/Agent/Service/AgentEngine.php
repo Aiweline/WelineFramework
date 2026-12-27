@@ -16,6 +16,7 @@ use Weline\Agent\Model\AgentToolApproval;
 use Weline\Agent\Model\AgentToolCall;
 use Weline\Agent\Model\AgentUsageRecord;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\SchedulerSystem;
 
 class AgentEngine
 {
@@ -2439,7 +2440,7 @@ class AgentEngine
         $heartbeat = $turnOpts['heartbeat'] ?? null;
         $lastHeartbeat = microtime(true);
         while (microtime(true) < $deadline) {
-            usleep(400_000);
+            SchedulerSystem::usleep(400_000);
             // 审批等待最长 120s，远超 runner 租约 15s：周期性续约并响应停止请求
             if (is_callable($heartbeat) && microtime(true) - $lastHeartbeat >= 5.0) {
                 $lastHeartbeat = microtime(true);

@@ -29,6 +29,7 @@ return [
         'app/code/Weline/Theme/doc/theme-unified-spec.md',
         'dev/ai-command/ai/主题开发.md',
         'app/code/Weline/Theme/doc/设计系统/基础视觉规范.md',
+        'app/code/Weline/Theme/doc/设计系统/前端资源与JS运行时规范.md',
         'app/code/Weline/Theme/doc/开发/Theme开发总指南.md',
         'app/code/Weline/Theme/doc/theme-css-variables-only.md',
         'app/code/Weline/Theme/doc/theme-storefront-token-consumption.md',

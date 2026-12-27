@@ -219,6 +219,12 @@ body .weline-captcha-local .weline-captcha-row > button.weline-captcha-refresh.w
     }
 }
 
+/* When the inline branded trust card is visible, Google permits hiding the redundant
+ * floating bottom-right badge — avoids rendering two badges on the same page. */
+body:has(.weline-captcha-google-trust[data-sdk-ready="1"]:not([hidden])) .grecaptcha-badge {
+    visibility: hidden !important;
+}
+
 /* Google Enterprise invisible attribution / trust chip */
 .weline-captcha-google {
     margin-block: var(--weline-space-3);

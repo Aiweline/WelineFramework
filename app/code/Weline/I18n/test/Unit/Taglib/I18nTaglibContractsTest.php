@@ -425,7 +425,7 @@ private function assert_LanguageSwitcherClickRace_testTaglibUsesTheLazyUiCompone
     $runtime = $this->read_LanguageSwitcherClickRace('view/statics/js/language-switcher.js');
     self::assertStringContainsString('weline-ui-2-language-switcher-', $taglib);
     self::assertStringContainsString('SWITCHER_MARKUP_VERSION', $taglib);
-    self::assertSame('component-28-trigger-label-compact', \Weline\I18n\Taglib\LanguageSwitcher::SWITCHER_MARKUP_VERSION);
+    self::assertSame('component-29-meta-panel-flags', \Weline\I18n\Taglib\LanguageSwitcher::SWITCHER_MARKUP_VERSION);
     self::assertStringContainsString('data-i18n-panel-lazy', $taglib);
     self::assertStringContainsString('renderLazyPanelCatalog', $taglib);
     self::assertStringContainsString('getLanguageSwitcherCatalog', $runtime);
@@ -473,6 +473,28 @@ private function assert_LanguageSwitcherClickRace_testTaglibUsesTheLazyUiCompone
     self::assertStringContainsString('focusSearch', $runtime);
     self::assertStringContainsString('window.setTimeout', $runtime);
     self::assertStringContainsString("navigation === 'emit'", $runtime);
+    // Meta-first panel: language codes + exact localized URLs come from <head> hreflang alternates;
+    // API catalog stays fallback only. Flag hydration is opt-out via show-flag and cache-first.
+    self::assertStringContainsString("'show-flag' => false", $taglib);
+    $compiledSwitcher = (LanguageSwitcher::callback())('w:i18n:switcher', [], [], ['show-flag' => 'false']);
+    self::assertStringContainsString("'show_flag' => \$Taglib__show_flag ?? null", $compiledSwitcher);
+    self::assertStringContainsString('data-i18n-show-flag=', $taglib);
+    self::assertStringContainsString('function readMetaAlternateLanguages', $runtime);
+    self::assertStringContainsString('link[rel~="alternate"][hreflang]', $runtime);
+    self::assertStringContainsString('function renderMetaLanguageOptions', $runtime);
+    self::assertStringContainsString('data-i18n-meta-href', $runtime);
+    self::assertStringContainsString('function shouldShowFlags', $runtime);
+    self::assertStringContainsString('FLAG_GROUP_SIZE = 16', $runtime);
+    self::assertStringContainsString('function readFlagIdbEntry', $runtime);
+    self::assertStringContainsString('function markFlagsMissing', $runtime);
+    $loadStart = strpos($runtime, 'const loadPanelCatalog = async');
+    self::assertNotFalse($loadStart);
+    $loadSlice = substr($runtime, $loadStart, 1600);
+    $metaPos = strpos($loadSlice, 'if (renderMetaPanel()) return;');
+    $apiPos = strpos($loadSlice, 'await fetchLanguageSwitcherCatalogHtml(root)');
+    self::assertNotFalse($metaPos);
+    self::assertNotFalse($apiPos);
+    self::assertLessThan($apiPos, $metaPos, 'loadPanelCatalog must render meta alternates before calling catalog API');
     self::assertStringContainsString('writeLanguagePreference(locale', $runtime);
     self::assertStringContainsString('resolveLanguageNavigationHref', $runtime);
     self::assertStringContainsString('rebuildPathWithLocale', $runtime);
@@ -547,7 +569,7 @@ private function assert_LanguageSwitcherPanelLazy_testStorefrontLazyPanelSkipsFu
     $taglib = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/Taglib/LanguageSwitcher.php');
     $runtime = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/view/statics/js/language-switcher.js');
     $query = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/I18n' . '/extends/module/Weline_Framework/Query/I18nQueryProvider.php');
-    self::assertSame('component-28-trigger-label-compact', LanguageSwitcher::SWITCHER_MARKUP_VERSION);
+    self::assertSame('component-29-meta-panel-flags', LanguageSwitcher::SWITCHER_MARKUP_VERSION);
     self::assertStringContainsString('$lazyPanel = !$isBackendArea', $taglib);
     self::assertStringContainsString('data-i18n-panel-lazy="1"', $taglib);
     self::assertStringContainsString('data-i18n-panel-pending="1"', $taglib);

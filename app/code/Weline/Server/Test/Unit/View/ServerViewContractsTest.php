@@ -45,26 +45,23 @@ final class ServerViewContractsTest extends TestCase
             'ServerManagerMenu::testControllerDeclaresServerManagerAcl' => function () {
             $this->assert_ServerManagerMenu_testControllerDeclaresServerManagerAcl();
         },
-            'WelinePanelSecurityProbesTab::testTabsAfterRegistersSecurityProbesTab' => function () {
-            $this->assert_WelinePanelSecurityProbesTab_testTabsAfterRegistersSecurityProbesTab();
+            'WelinePanelWlsTabs::testPanelTabProvidersDeclareManifests' => function () {
+            $this->assert_WelinePanelWlsTabs_testPanelTabProvidersDeclareManifests();
         },
-            'WelinePanelSecurityProbesTab::testSearchAreasRegistersMountAndEndpoint' => function () {
-            $this->assert_WelinePanelSecurityProbesTab_testSearchAreasRegistersMountAndEndpoint();
+            'WelinePanelWlsTabs::testLegacyDevToolHooksRemoved' => function () {
+            $this->assert_WelinePanelWlsTabs_testLegacyDevToolHooksRemoved();
         },
             'WelinePanelSecurityProbesTab::testPanelJsExposesMountApi' => function () {
             $this->assert_WelinePanelSecurityProbesTab_testPanelJsExposesMountApi();
         },
-            'WlsDevPanelAttackStatsHttp::testRuntimeConfigExposesWlsProvidedLocation' => function () {
-            $this->assert_WlsDevPanelAttackStatsHttp_testRuntimeConfigExposesWlsProvidedLocation();
+            'WlsDevPanelAttackStatsHttp::testBundleRegistersBothTabsViaRegistry' => function () {
+            $this->assert_WlsDevPanelAttackStatsHttp_testBundleRegistersBothTabsViaRegistry();
         },
-            'WlsDevPanelAttackStatsHttp::testFetchWlsPanelJsonUsesLocationAwareTransport' => function () {
-            $this->assert_WlsDevPanelAttackStatsHttp_testFetchWlsPanelJsonUsesLocationAwareTransport();
+            'WlsDevPanelAttackStatsHttp::testBundleUsesCtxQueryAndLoadAssetWithoutRawFetch' => function () {
+            $this->assert_WlsDevPanelAttackStatsHttp_testBundleUsesCtxQueryAndLoadAssetWithoutRawFetch();
         },
-            'WlsDevPanelAttackStatsHttp::testHealthProbeUsesLocationAwareNativeTransport' => function () {
-            $this->assert_WlsDevPanelAttackStatsHttp_testHealthProbeUsesLocationAwareNativeTransport();
-        },
-            'WlsDevPanelAttackStatsHttp::testTransportKeepsTestAndHealthNativeOnBothLocations' => function () {
-            $this->assert_WlsDevPanelAttackStatsHttp_testTransportKeepsTestAndHealthNativeOnBothLocations();
+            'WlsDevPanelAttackStatsHttp::testQueryProviderReusesServerServices' => function () {
+            $this->assert_WlsDevPanelAttackStatsHttp_testQueryProviderReusesServerServices();
         },
             'WlsDevPanelAttackStatsHttp::testPanelJsBridgesTestAndHealthPathsToNativeFetch' => function () {
             $this->assert_WlsDevPanelAttackStatsHttp_testPanelJsBridgesTestAndHealthPathsToNativeFetch();
@@ -74,6 +71,9 @@ final class ServerViewContractsTest extends TestCase
         },
             'WlsDevPanelAttackStatsHttp::testAttackStatsUiRendersScanWarnings' => function () {
             $this->assert_WlsDevPanelAttackStatsHttp_testAttackStatsUiRendersScanWarnings();
+        },
+            'WlsDevPanelAttackStatsHttp::testStylesScopedToPanelRoot' => function () {
+            $this->assert_WlsDevPanelAttackStatsHttp_testStylesScopedToPanelRoot();
         },
             'WlsPanelHostEmbed::testMenuPointsToHostAction' => function () {
             $this->assert_WlsPanelHostEmbed_testMenuPointsToHostAction();
@@ -145,25 +145,48 @@ private function assert_ServerManagerMenu_testControllerDeclaresServerManagerAcl
     self::assertStringContainsString('Weline_Backend::system_service_group', $src);
 }
 
-private function assert_WelinePanelSecurityProbesTab_testTabsAfterRegistersSecurityProbesTab(): void
+private function wlsTabProviderDir(): string
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Server' . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel/tabs-after.phtml';
-    self::assertFileExists($path);
-    $src = (string) \file_get_contents($path);
-    self::assertStringContainsString('data-tab="wls-probes"', $src);
-    self::assertStringContainsString('安全探针', $src);
+    return '/Users/weline/Project/Official/框架/app/code/Weline/Server/extends/module/Weline_DeveloperWorkspace/PanelTabProvider';
 }
 
-private function assert_WelinePanelSecurityProbesTab_testSearchAreasRegistersMountAndEndpoint(): void
+private function wlsBundleSource(): string
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Server' . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel/search-areas-after.phtml';
+    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Server/view/statics/panel-tabs/wls.js';
     self::assertFileExists($path);
-    $src = (string) \file_get_contents($path);
-    self::assertStringContainsString('wls-security-probes/panel.js', $src);
-    self::assertStringContainsString("/server/test/wls-security-probes", $src);
-    self::assertStringContainsString('WelineSecurityProbesPanel.mount', $src);
-    self::assertStringContainsString("id: TAB_ID", $src);
-    self::assertStringContainsString("wls-probes", $src);
+    return (string) \file_get_contents($path);
+}
+
+private function assert_WelinePanelWlsTabs_testPanelTabProvidersDeclareManifests(): void
+{
+    $dir = $this->wlsTabProviderDir();
+    $wlsProvider = $dir . '/WlsTabProvider.php';
+    $probesProvider = $dir . '/WlsProbesTabProvider.php';
+    self::assertFileExists($wlsProvider);
+    self::assertFileExists($probesProvider);
+
+    $wlsSrc = (string) \file_get_contents($wlsProvider);
+    $probesSrc = (string) \file_get_contents($probesProvider);
+    foreach ([$wlsSrc, $probesSrc] as $src) {
+        self::assertStringContainsString('implements PanelTabProviderInterface', $src);
+        self::assertStringContainsString("'module' => 'Weline_Server'", $src);
+        self::assertStringContainsString("'parent' => null", $src);
+        self::assertStringContainsString("'query_provider' => 'wls_panel'", $src);
+        self::assertStringContainsString("'contract_version' => 'weline-panel-wls/v1'", $src);
+        self::assertStringContainsString('Weline_Server::panel-tabs/wls.js', $src);
+        self::assertStringContainsString('Weline_Server::panel-tabs/wls.css', $src);
+    }
+    self::assertStringContainsString("'id' => 'wls'", $wlsSrc);
+    self::assertStringContainsString("'order' => 40", $wlsSrc);
+    self::assertStringContainsString("'id' => 'wls-probes'", $probesSrc);
+    self::assertStringContainsString("'order' => 45", $probesSrc);
+}
+
+private function assert_WelinePanelWlsTabs_testLegacyDevToolHooksRemoved(): void
+{
+    $hookDir = '/Users/weline/Project/Official/框架/app/code/Weline/Server/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel';
+    self::assertFileDoesNotExist($hookDir . '/tabs-after.phtml');
+    self::assertFileDoesNotExist($hookDir . '/search-areas-after.phtml');
 }
 
 private function assert_WelinePanelSecurityProbesTab_testPanelJsExposesMountApi(): void
@@ -177,57 +200,57 @@ private function assert_WelinePanelSecurityProbesTab_testPanelJsExposesMountApi(
     self::assertStringContainsString('credentials: "omit"', $src);
 }
 
-private function hookSource_WlsDevPanelAttackStatsHttp(): string
+private function assert_WlsDevPanelAttackStatsHttp_testBundleRegistersBothTabsViaRegistry(): void
 {
-    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Server' . '/view/hooks/Weline_DeveloperWorkspace/backend/partials/dev-tool-panel/search-areas-after.phtml';
+    $src = $this->wlsBundleSource();
+    self::assertStringContainsString('window.WelinePanelRegistry', $src);
+    self::assertStringContainsString("defineTab('wls', {", $src);
+    self::assertStringContainsString("defineTab('wls-probes', {", $src);
+    self::assertStringNotContainsString('__WELINE_PANEL_TABS__', $src);
+    self::assertStringNotContainsString('__WELINE_PANEL_TAB_QUEUE__', $src);
+    self::assertStringNotContainsString('DevToolPanelRegisterExtensionTab', $src);
+}
+
+private function assert_WlsDevPanelAttackStatsHttp_testBundleUsesCtxQueryAndLoadAssetWithoutRawFetch(): void
+{
+    $src = $this->wlsBundleSource();
+    self::assertStringContainsString("ctx.query('runtime'", $src);
+    self::assertStringContainsString("ctx.query('attackStats'", $src);
+    self::assertStringContainsString("ctx.query('probeSession'", $src);
+    self::assertStringContainsString("ctx.query('probeUnlock'", $src);
+    self::assertStringContainsString('ctx.loadAsset({ js: jsUrl, css: cssUrl })', $src);
+    self::assertStringContainsString('ctx.signal', $src);
+    foreach (['fetch(', 'XMLHttpRequest', '$.ajax', 'axios(', 'navigator.sendBeacon', 'dev-tool-content'] as $needle) {
+        self::assertStringNotContainsString($needle, $src);
+    }
+}
+
+private function assert_WlsDevPanelAttackStatsHttp_testQueryProviderReusesServerServices(): void
+{
+    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Server/extends/module/Weline_Framework/Query/WlsPanelQueryProvider.php';
     self::assertFileExists($path);
-    return (string) file_get_contents($path);
+    $src = (string) \file_get_contents($path);
+    self::assertStringContainsString('extends AbstractPanelQueryProvider', $src);
+    self::assertStringContainsString("return 'wls_panel';", $src);
+    self::assertStringContainsString("return 'Weline_Server';", $src);
+    self::assertStringContainsString('WlsPerformanceTraceStore::class', $src);
+    self::assertStringContainsString('AttackLog::class', $src);
+    self::assertStringContainsString('AttackScanWarningAnalyzer::class', $src);
+    self::assertStringContainsString('HealthAllowCookieService::class', $src);
+    self::assertStringContainsString('SecurityProbeTokenService::class', $src);
+    self::assertStringContainsString('SecurityProbeCatalog::cases()', $src);
 }
 
-private function assert_WlsDevPanelAttackStatsHttp_testRuntimeConfigExposesWlsProvidedLocation(): void
+private function assert_WlsDevPanelAttackStatsHttp_testStylesScopedToPanelRoot(): void
 {
-    $src = $this->hookSource_WlsDevPanelAttackStatsHttp();
-    self::assertStringContainsString("RequestContext::getWelineArea()", $src);
-    self::assertStringContainsString("'location' => \$wlsPanelLocation", $src);
-    self::assertStringContainsString("'isBackend' => \$wlsPanelIsBackend", $src);
-    self::assertStringContainsString("'area' => \$wlsPanelArea", $src);
-    self::assertStringContainsString('function resolveWlsPanelLocation', $src);
-    self::assertStringContainsString('function resolveWlsPanelTransport', $src);
-    self::assertStringContainsString('isWlsPanelBackendLocation()', $src);
-}
-
-private function assert_WlsDevPanelAttackStatsHttp_testFetchWlsPanelJsonUsesLocationAwareTransport(): void
-{
-    $src = $this->hookSource_WlsDevPanelAttackStatsHttp();
-    self::assertStringContainsString('function fetchWlsPanelJson', $src);
-    self::assertStringContainsString("operation: 'attack-stats'", $src);
-    $fetchPos = strpos($src, 'function fetchWlsPanelJson');
-    self::assertNotFalse($fetchPos);
-    $fetchSlice = substr($src, (int) $fetchPos, 1600);
-    self::assertStringContainsString('resolveWlsPanelTransport(url)', $fetchSlice);
-    self::assertStringNotContainsString('return Weline.adminRequest', $fetchSlice);
-}
-
-private function assert_WlsDevPanelAttackStatsHttp_testHealthProbeUsesLocationAwareNativeTransport(): void
-{
-    $src = $this->hookSource_WlsDevPanelAttackStatsHttp();
-    $healthPos = strpos($src, 'function requestWlsHealth');
-    self::assertNotFalse($healthPos);
-    $healthSlice = substr($src, (int) $healthPos, 900);
-    self::assertStringContainsString('resolveWlsPanelTransport(healthUrl)', $healthSlice);
-    self::assertStringNotContainsString('return Weline.adminRequest', $healthSlice);
-}
-
-private function assert_WlsDevPanelAttackStatsHttp_testTransportKeepsTestAndHealthNativeOnBothLocations(): void
-{
-    $src = $this->hookSource_WlsDevPanelAttackStatsHttp();
-    $transportPos = strpos($src, 'function resolveWlsPanelTransport');
-    self::assertNotFalse($transportPos);
-    $transportSlice = substr($src, (int) $transportPos, 1400);
-    self::assertStringContainsString('isWlsNativePanelUrl(url)', $transportSlice);
-    self::assertStringContainsString('isWlsPanelBackendLocation()', $transportSlice);
-    self::assertStringContainsString("adminRequest('server'", $transportSlice);
-    self::assertStringContainsString('serverAdminRequest', $transportSlice);
+    $path = '/Users/weline/Project/Official/框架/app/code/Weline/Server/view/statics/panel-tabs/wls.css';
+    self::assertFileExists($path);
+    $css = (string) \file_get_contents($path);
+    self::assertStringContainsString('#dev-tool-panel .wls-stats', $css);
+    self::assertStringContainsString('#dev-tool-panel .wls-section-refresh', $css);
+    self::assertStringContainsString('#dev-tool-panel .wsp-root', $css);
+    self::assertDoesNotMatchRegularExpression('/(^|\n)\s*\.wls-/', $css);
+    self::assertDoesNotMatchRegularExpression('/(^|\n)\s*\.wsp-/', $css);
 }
 
 private function assert_WlsDevPanelAttackStatsHttp_testPanelJsBridgesTestAndHealthPathsToNativeFetch(): void
@@ -243,24 +266,24 @@ private function assert_WlsDevPanelAttackStatsHttp_testPanelJsBridgesTestAndHeal
 
 private function assert_WlsDevPanelAttackStatsHttp_testSecurityTabAutoloadsAndRefreshIsOnTitleRight(): void
 {
-    $src = $this->hookSource_WlsDevPanelAttackStatsHttp();
+    $src = $this->wlsBundleSource();
     self::assertStringNotContainsString('加载攻击统计', $src);
     self::assertStringContainsString('data-wls-action="refresh-attack-stats"', $src);
     self::assertStringContainsString('wls-section-title__actions', $src);
     self::assertStringContainsString('wls-section-refresh', $src);
-    $activatePos = strpos($src, 'function activateWlsSectionTab');
+    $activatePos = strpos($src, 'function activateSectionTab');
     self::assertNotFalse($activatePos);
-    $activateSlice = substr($src, (int) $activatePos, 900);
+    $activateSlice = substr($src, (int) $activatePos, 1400);
     self::assertStringContainsString("active === 'security'", $activateSlice);
-    self::assertStringContainsString('loadWlsAttackStats()', $activateSlice);
+    self::assertStringContainsString('loadAttackStats(state)', $activateSlice);
 }
 
 private function assert_WlsDevPanelAttackStatsHttp_testAttackStatsUiRendersScanWarnings(): void
 {
-    $src = $this->hookSource_WlsDevPanelAttackStatsHttp();
-    $pos = strpos($src, 'window.loadWlsAttackStats = function');
+    $src = $this->wlsBundleSource();
+    $pos = strpos($src, 'function loadAttackStats');
     self::assertNotFalse($pos);
-    $slice = substr($src, (int) $pos, 2800);
+    $slice = substr($src, (int) $pos, 4200);
     self::assertStringContainsString('scan_warnings', $slice);
     self::assertStringContainsString('wls-scan-warnings', $slice);
     self::assertStringContainsString('扫描特征警告', $slice);

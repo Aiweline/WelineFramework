@@ -83,6 +83,12 @@ final class StorefrontLayoutHtmlFinalizer
         } catch (\Throwable) {
         }
 
+        try {
+            $html = StorefrontHtmlFootprintOptimizer::apply($html);
+        } catch (\Throwable) {
+            // HTML footprint optimization is best-effort; never block rendering.
+        }
+
         return $html;
     }
 

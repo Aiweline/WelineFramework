@@ -445,7 +445,7 @@ final class FullPageCacheCoordinatorTest extends TestCase
         // 60s and is capped by the payload's remaining/policy TTL; the stored
         // origin header is not replayed (cf. FpcPolicyExecutionTest edge tests).
         self::assertMatchesRegularExpression(
-            '/^public, max-age=(?:[1-9]|[1-5][0-9]|60), must-revalidate$/',
+            '/^public, max-age=(?:[1-9]|[1-5][0-9]|60), must-revalidate, no-transform$/',
             (string)$published->getHeader('Cache-Control'),
         );
         self::assertSame('HIT', $published->getHeader('X-Weline-FPC'));

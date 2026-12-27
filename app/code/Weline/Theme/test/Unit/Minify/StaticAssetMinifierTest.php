@@ -51,18 +51,28 @@ final class StaticAssetMinifierTest extends TestCase
 
     public function testTemplateLiteralsRetainTheirExactCookedAndRawText(): void
     {
-        // The legacy scanner cannot distinguish a nested template from the end of its parent.
+        // Outer JS must minify while every template literal (incl. nested/tagged) stays verbatim.
         $sources = [
-            'const x = `outer ${`inner  text`} tail`;',
-            'const x = String.raw`outer ${String.raw`a  b\\n`} tail`;',
-            "const x = `first\n  second`;\n",
+            "const  x = `outer  \${`inner  text`} tail`;\n",
+            "const  x = String.raw`outer  \${String.raw`a  b\\n`} tail`;\n",
+            "const  x = `first\n  second`;\n",
+        ];
+        $expected = [
+            'const x=`outer  ${`inner  text`} tail`;',
+            'const x=String.raw`outer  ${String.raw`a  b\\n`} tail`;',
+            "const x=`first\n  second`;",
         ];
         $minifier = new StaticAssetMinifier();
-        foreach ($sources as $source) {
-            self::assertSame($source, JsMin::minify($source));
-            self::assertSame($source, $minifier->minifyFileContent($source, 'widget.js'));
-            self::assertSame($source, $minifier->minifyFileContent($source, 'widget.mjs'));
+        foreach ($sources as $index => $source) {
+            foreach ([
+                $minifier->minifyFileContent($source, 'widget.js'),
+                $minifier->minifyFileContent($source, 'widget.mjs'),
+                JsMin::minify($source),
+            ] as $min) {
+                self::assertSame($expected[$index], $min);
+            }
         }
+        self::assertSame("const  x = `unclosed", JsMin::minify("const  x = `unclosed"));
     }
 
     public function testCssMinKeepsWhitespaceBetweenAdjacentFunctionsInValueList(): void

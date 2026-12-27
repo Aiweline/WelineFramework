@@ -27,41 +27,43 @@
 - `app/code/Weline/DeveloperWorkspace/composer.json`
 - `app/code/Weline/DeveloperWorkspace/etc/backend/menu.xml`
 
-- `Api`：公开接口契约。跨模块调用优先找已发布 Interface 或 QueryProvider，不要直接依赖对方内部 Service/Model。 文件数：10
+- `Api`：公开接口契约。跨模块调用优先找已发布 Interface 或 QueryProvider，不要直接依赖对方内部 Service/Model。 文件数：9
 - `Block`：视图数据块。配合模板输出页面数据，变更前要读对应模板和 layout。 文件数：1
-- `Console`：php bin/w 命令入口。新增/变更命令后用真实 CLI 验证。 文件数：2
+- `Console`：php bin/w 命令入口。新增/变更命令后用真实 CLI 验证。 文件数：5
 - `Controller`：HTTP/后台/前台控制器入口。新增控制器后优先跑完整 `setup:upgrade`；仅需重建路由图时可用 `setup:upgrade --route`（选填）。 文件数：12
 - `Helper`：模块内辅助能力。跨模块不要直接调用未发布 Helper。 文件数：1
+- `Interface`：模块发布的接口契约。跨模块依赖优先使用这里的稳定契约。 文件数：2
 - `Model`：ORM 数据模型与字段 schema。字段结构用 #[Col]/#[Index] 后执行 setup:upgrade。 文件数：6
 - `Observer`：事件观察者。改事件数据前要检查 doc/event 和触发方。 文件数：4
 - `Plugin`：插件扩展点。变更前确认被拦截对象和执行顺序。 文件数：1
-- `Service`：模块内业务编排层。跨模块读取数据优先发布/使用 w_query。 文件数：13
+- `Service`：模块内业务编排层。跨模块读取数据优先发布/使用 w_query。 文件数：20
 - `Setup`：安装/升级装配。不要手改 generated，也不要在 Setup/Upgrade.php 做字段 CRUD。 文件数：5
 - `etc`：模块配置。禁止 routes.xml；路由由控制器发现，完整 `setup:upgrade` 会同步；仅路由图变更时可用 `--route`（选填）。 文件数：5
-- `extends`：模块扩展声明。优先使用 extends/module/{Module}/... 的当前约定。 文件数：4
+- `extends`：模块扩展声明。优先使用 extends/module/{Module}/... 的当前约定。 文件数：12
 - `i18n`：国际化资源。用户可见文案使用中文 source/key，en_US/zh_Hans_CN 对齐。 文件数：2
-- `view/statics`：静态资源源文件。浏览器业务请求必须走 Weline.Api.*。 文件数：64
-- `view/templates`：模块模板源文件。可编辑源模板；不要改 view/tpl 编译产物。 文件数：18
+- `view/statics`：静态资源源文件。浏览器业务请求必须走 Weline.Api.*。 文件数：75
+- `view/templates`：模块模板源文件。可编辑源模板；不要改 view/tpl 编译产物。 文件数：17
 
 ## 从源码识别到的开发提示
 
 - 存在 `view/templates`，说明有模块模板源文件；主题覆盖要走 Theme 路径解析规则。
+- 存在 `view/tpl`，这是编译/生成产物面，禁止直接修改。
 - 存在 `extends/module`，优先使用当前扩展约定，不要回退到旧式随意扩展路径。
 - 存在 `i18n`，新增用户可见文案时同步 `zh_Hans_CN.csv` 与 `en_US.csv`。
-- 识别到 QueryProvider 入口：`extends/module/Weline_Framework/Query/AsyncEventProbeQueryProvider.php`、`extends/module/Weline_Framework/Query/DeveloperWorkspaceAdminQueryProvider.php`；前端/跨模块读数据先查 `php bin/w query:help`。
+- 识别到 QueryProvider 入口：`extends/module/Weline_Framework/Query/AsyncEventProbeQueryProvider.php`、`extends/module/Weline_Framework/Query/DeveloperWorkspaceAdminQueryProvider.php`、`extends/module/Weline_Framework/Query/PanelCoreQueryProvider.php`、`extends/module/Weline_Framework/Query/SpeedAuditQueryProvider.php`、`extends/module/Weline_Framework/Query/TemplateInspectorQueryProvider.php`；前端/跨模块读数据先查 `php bin/w query:help`。
 
 ## doc 目录
 
 - `app/code/Weline/DeveloperWorkspace/doc/CHANGELOG.md`
 - `app/code/Weline/DeveloperWorkspace/doc/README.md`
 - `app/code/Weline/DeveloperWorkspace/doc/api-demo-apps.md`
+- `app/code/Weline/DeveloperWorkspace/doc/code3d.md`
 - `app/code/Weline/DeveloperWorkspace/doc/event/hook/api-doc-collect-after.md`
 - `app/code/Weline/DeveloperWorkspace/doc/hook/api-doc-collect-after.md`
-- `app/code/Weline/DeveloperWorkspace/doc/hook/backend/partials/dev-tool-panel/search-areas-after.md`
-- `app/code/Weline/DeveloperWorkspace/doc/hook/backend/partials/dev-tool-panel/tabs-after.md`
 - `app/code/Weline/DeveloperWorkspace/doc/hook/dev-tool-panel.md`
 - `app/code/Weline/DeveloperWorkspace/doc/hook/title.md`
 - `app/code/Weline/DeveloperWorkspace/doc/功能现状.md`
+- `app/code/Weline/DeveloperWorkspace/doc/开发/spec/weline-panel-provider-and-speed-audit.md`
 - `app/code/Weline/DeveloperWorkspace/doc/开发工具面板使用指南.md`
 - `app/code/Weline/DeveloperWorkspace/doc/开发日志.md`
 - `app/code/Weline/DeveloperWorkspace/doc/开发需求.md`

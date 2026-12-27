@@ -305,6 +305,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
      */
     private static ?\WeakMap $activeBuildLocks = null;
 
+    private static bool $buildLockFiberHooksRegistered = false;
+
     /** 无原子适配器时的进程内渲染许可计数（弱化形态：仅本 worker 生效）。 @var array<string,int> */
     private static array $processRenderPermits = [];
 
@@ -838,23 +840,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
 
         $this->forgetActiveBuildLock($lock);
-
-        if (($lock['driver'] ?? '') === 'shared') {
-            $adapter = $this->resolveAtomicCacheAdapter('single_flight');
-            $token = (string)($lock['token'] ?? '');
-            $key = (string)($lock['key'] ?? '');
-            if ($adapter !== null && $token !== '' && $key !== '') {
-                $adapter->compareAndSet($key, $token, null, 1);
-            }
-
-            return;
-        }
-
-        $handle = $lock['handle'] ?? null;
-        if (\is_resource($handle)) {
-            @\flock($handle, \LOCK_UN);
-            @\fclose($handle);
-        }
+        $this->releaseSharedBuildLock($lock);
     }
 
     /**
@@ -883,14 +869,40 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         }
     }
 
+    public static function fiberHoldsActiveBuildLock(\Fiber $fiber): bool
+    {
+        return self::$activeBuildLocks !== null && isset(self::$activeBuildLocks[$fiber]);
+    }
+
+    /**
+     * Tear down leftover build leases for a terminated Fiber.
+     * WeakMap drop alone would forget the token and leave the shared lock busy until TTL.
+     */
+    public static function releaseActiveBuildLockForFiber(\Fiber $fiber): void
+    {
+        if (self::$activeBuildLocks === null || !isset(self::$activeBuildLocks[$fiber])) {
+            return;
+        }
+        $entry = self::$activeBuildLocks[$fiber];
+        unset(self::$activeBuildLocks[$fiber]);
+        \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberMustComplete($fiber);
+        $owner = \is_array($entry) ? ($entry['owner'] ?? null) : null;
+        $lock = \is_array($entry) ? ($entry['lock'] ?? null) : null;
+        if ($owner instanceof self && \is_array($lock)) {
+            $owner->releaseSharedBuildLock($lock);
+        }
+    }
+
     private function rememberActiveBuildLock(array $lock): void
     {
         $fiber = \Fiber::getCurrent();
         if (!$fiber instanceof \Fiber) {
             return;
         }
+        self::registerBuildLockFiberHooks();
         self::$activeBuildLocks ??= FiberTeardown::registerStore(new \WeakMap());
         self::$activeBuildLocks[$fiber] = ['owner' => $this, 'lock' => $lock, 'at' => \microtime(true)];
+        \Weline\Framework\Runtime\SchedulerSystem::markFiberMustComplete($fiber);
     }
 
     private function forgetActiveBuildLock(array $lock): void
@@ -901,6 +913,41 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return;
         }
         unset(self::$activeBuildLocks[$fiber]);
+        \Weline\Framework\Runtime\SchedulerSystem::unmarkFiberMustComplete($fiber);
+    }
+
+    private static function registerBuildLockFiberHooks(): void
+    {
+        if (self::$buildLockFiberHooksRegistered) {
+            return;
+        }
+        self::$buildLockFiberHooksRegistered = true;
+        FiberTeardown::registerReleaser(static function (\Fiber $fiber): void {
+            self::releaseActiveBuildLockForFiber($fiber);
+        });
+    }
+
+    /**
+     * @param array{driver:string,key:string,token?:string,handle?:resource} $lock
+     */
+    private function releaseSharedBuildLock(array $lock): void
+    {
+        if (($lock['driver'] ?? '') === 'shared') {
+            $adapter = $this->resolveAtomicCacheAdapter('single_flight');
+            $token = (string)($lock['token'] ?? '');
+            $key = (string)($lock['key'] ?? '');
+            if ($adapter !== null && $token !== '' && $key !== '') {
+                $adapter->compareAndSet($key, $token, null, 1);
+            }
+
+            return;
+        }
+
+        $handle = $lock['handle'] ?? null;
+        if (\is_resource($handle)) {
+            @\flock($handle, \LOCK_UN);
+            @\fclose($handle);
+        }
     }
 
     private static function heartbeatActiveBuildLock(): void
@@ -1331,9 +1378,23 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return false;
         }
 
-        return $this->normalizeHttpMethod($method) === 'GET'
+        $baseAllowed = $this->normalizeHttpMethod($method) === 'GET'
             && $this->isFrontendResponseCacheAllowed($method)
             && $this->hasCompleteFrozenStorefrontScope();
+        if (!$baseAllowed) {
+            return false;
+        }
+
+        if (!$this->canBuildSharedShellForCurrentRequest()) {
+            FpcDiag::event('can_build', [
+                'allowed' => false,
+                'gate' => 'shell_session_cookie_present',
+            ]);
+
+            return false;
+        }
+
+        return true;
     }
 
     public function canPublishResponse(Response $response, string $method = 'GET'): bool
@@ -1788,6 +1849,11 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if ($requestedGen['present'] && $requestedGen['token'] === null) {
             return null;
         }
+        if (($requestedGen['source'] ?? 'none') === 'query') {
+            // pre-router 冷盘 HIT 快路径里 $_SERVER/$_GET 尚未填充，显式 w_pg 必须在此落 Context 标记，
+            // 供 markCacheHit 末尾的 no-store 最终闸识别（2026-12-27 插针实测 $_SERVER 全空）。
+            RequestContext::set('wls.fpc.page_gen_query', true);
+        }
         if (($requestedGen['source'] ?? 'none') === 'cookie_invalid') {
             // 畸形携带 Cookie：miss 到源站渲染，由出口刷新为当前 token。
             return null;
@@ -1870,7 +1936,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                     $response->setHeader('X-Weline-FPC-Source', 'html-disk');
                     $response->setHeader(
                         'Cache-Control',
-                        'public, max-age=60, must-revalidate, stale-while-revalidate=300'
+                        'public, max-age=60, must-revalidate, stale-while-revalidate=300, no-transform'
                     );
                     $this->applyDeployGenerationResponseHeaders($response);
                 } else {
@@ -2175,6 +2241,13 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
 
     public function getStaleCachedResponseForRebuild(string $method = 'GET'): ?Response
     {
+        // 页壳白名单不短路重建：stale_before_build 对非 previous-generation 叶会直接返回
+        // STALE 且不再重建（实测 /login TTL 过期后永久 STALE + no-store），导致壳永远刷不新。
+        // 返回 null 让 Core 走标准 acquireBuildLock 单飞重建并发布新叶；其它公开页保持原语义。
+        if ($this->isShellPageCachePath($this->getRawFullUri())) {
+            return null;
+        }
+
         return $this->getStaleCachedResponse($this->normalizeCacheMethod($method));
     }
 
@@ -3842,7 +3915,113 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
     private const HARD_GATE_EXEMPT_PATHS = [
         // i18n 前台语言切换目录：无会话态、无写操作，按 locale/country 维度纯只读。
         '/i18n/frontend/switcher/catalog',
+        // 前台登录页游客匿名壳：csrf=off 且登录 POST 不校验会话 form_key，验证码走异步 challenge 接口，
+        // 已登录跳转与 return_url 由客户端按 localStorage 会话快照与当前 URL 参数回填；
+        // 精确整路径豁免（POST 由 ResponseShareabilityDecider method 门拒绝），customer 其余私密页仍硬排除。
+        '/customer/account/login',
+        // 匿名页壳缓存精确豁免（SSR 只输出匿名中性壳，个人数据由浏览器 BinQuery/API 水合）：
+        // 购物车、结算与账户中心整路径精确匹配；退出、订单、支付回调、侧栏接口不在豁免内。
+        '/cart',
+        '/cart/index',
+        '/checkout',
+        '/checkout/index',
+        '/customer/account',
+        '/customer/account/index',
     ];
+
+    /**
+     * 框架级匿名页壳白名单（精确整路径，无通配）→ FPC TTL（秒）。
+     * 控制器 SSR 对任意访问者都只输出匿名壳（不烘入用户资料、quote_token、购物车行），
+     * 因此无论浏览器后续由谁命中，拿到的都是同一份零隐私壳。
+     */
+    private const SHELL_PAGE_CACHE_TTLS = [
+        '/cart' => 3600,
+        '/cart/index' => 3600,
+        '/checkout' => 3600,
+        '/checkout/index' => 3600,
+        '/customer/account' => 3600,
+        '/customer/account/index' => 3600,
+        '/customer/account/login' => 3600,
+    ];
+
+    private function isShellPageCachePath(string $path): bool
+    {
+        $key = $this->shellPageCachePathKey($path);
+        return $key !== '' && isset(self::SHELL_PAGE_CACHE_TTLS[$key]);
+    }
+
+    private function shellPageCachePathKey(string $path): string
+    {
+        $path = \trim($path);
+        if ($path === '') {
+            return '';
+        }
+        $parsedPath = (string)(\parse_url($path, \PHP_URL_PATH) ?: '');
+        if ($parsedPath === '') {
+            $parsedPath = $path;
+        }
+        try {
+            $parsedPath = (string)State::stripWebsitePathPrefix(
+                $parsedPath,
+                $this->currentWebsiteUrlForPathVariant(),
+            );
+        } catch (\Throwable) {
+            // best-effort: fall back to locale/currency-stripped path
+        }
+        try {
+            $parsedPath = $this->stripLocaleAndCurrencyPrefixes('/' . \trim($parsedPath, '/'));
+        } catch (\Throwable) {
+            $parsedPath = '/' . \trim($parsedPath, '/');
+        }
+
+        return \strtolower($parsedPath);
+    }
+
+    /**
+     * 匿名页壳只允许「无前台 session Cookie 的请求」构建并发布共享 FPC。
+     * 带购物车/登录 session Cookie 的 MISS 正常动态渲染（壳本身也是中性的），
+     * 但绝不写入共享缓存，杜绝会话级 Set-Cookie 或动态片段污染共享叶。
+     * 普通公开页（PLP/PDP/CMS）不受此门影响，内部预热 prime 也不受影响。
+     */
+    private function canBuildSharedShellForCurrentRequest(): bool
+    {
+        if ($this->internalFpcWarmupMode() !== '') {
+            return true;
+        }
+        $uri = $this->getRawFullUri();
+        if (!$this->isShellPageCachePath($uri)) {
+            return true;
+        }
+
+        return !$this->requestCarriesFrontendSessionCookie($uri);
+    }
+
+    private function requestCarriesFrontendSessionCookie(string $fullUri = ''): bool
+    {
+        $cookieHeader = (string)(
+            Context::getCurrent()?->server('HTTP_COOKIE', '')
+            ?: WelineEnv::server('HTTP_COOKIE', '')
+            ?: WelineEnv::get('server.http_cookie', '')
+        );
+        $cookies = $this->parseCookieHeader($cookieHeader);
+        if (!Runtime::isPersistent() && !empty($_COOKIE) && \is_array($_COOKIE)) {
+            foreach ($_COOKIE as $name => $value) {
+                if (!\is_string($name) || $name === '' || \array_key_exists($name, $cookies)) {
+                    continue;
+                }
+                if (\is_scalar($value) && (string)$value !== '') {
+                    $cookies[$name] = (string)$value;
+                }
+            }
+        }
+        foreach ($this->frontendSessionCookieNamesFromHeader($cookies, $fullUri) as $cookieName) {
+            if (\trim((string)($cookies[$cookieName] ?? '')) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private function isHardGateExemptPath(string $path): bool
     {
@@ -5334,6 +5513,19 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         $policyTtl = (int)($payload['policy_ttl'] ?? 3600);
         $edgeMaxAge = $this->resolveEdgeMaxAgeSeconds($policyTtl);
         $maxAge = max(0, min($policyTtl, $remaining, $edgeMaxAge));
+        if ($this->hasExplicitPageGenerationQuery()) {
+            // w_pg 世代恢复车道：URL 显式钉住某一页代，只用于把客户端拉回当前代；
+            // 边缘一旦缓存该 URL，后续刷新/更新就会一直拿到旧 HTML（2026-12-27
+            // specpartssupply 实测 CF 按 cloudflare-cdn-cache-control: public 缓存了 ?w_pg=）。
+            $response->setHeader('X-WLS-FPC-Status', $stale ? 'STALE' : 'HIT');
+            $response->setHeader('CDN-Cache-Control', 'no-store');
+            $response->setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+            $response->setHeader('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
+            $this->applyDeployGenerationResponseHeaders($response);
+            GuardHeaders::writeCacheStatus($response, GuardHeaders::STATUS_HIT);
+
+            return;
+        }
         $directive = $stale || $maxAge <= 0 ? 'no-store' : 'public, max-age=' . $maxAge;
         // Transport fast path serializes this Response directly and never
         // reaches WlsRuntime::currentFpcStatus. Stamp the WLS status here so
@@ -5355,8 +5547,8 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             $response->setHeader(
                 'Cache-Control',
                 $browserTtl > 0
-                    ? 'public, max-age=' . $browserTtl . ', must-revalidate'
-                    : 'public, max-age=0, must-revalidate'
+                    ? 'public, max-age=' . $browserTtl . ', must-revalidate, no-transform'
+                    : 'public, max-age=0, must-revalidate, no-transform'
             );
         }
         $this->applyDeployGenerationResponseHeaders($response);
@@ -5817,7 +6009,56 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             }
         }
 
+        $this->enforcePageGenerationQueryNoStore($response);
+
         return $response;
+    }
+
+    /**
+     * w_pg 恢复 URL 禁缓存最终闸：放在 cache_hit_response 装饰器之后，防止任何装饰器
+     * 把 Cache-Control 重写回 public（2026-12-27 实测装饰器出站 public, max-age=60, must-revalidate）。
+     */
+    private function enforcePageGenerationQueryNoStore(Response $response): void
+    {
+        if (!$this->hasExplicitPageGenerationQuery()) {
+            return;
+        }
+        $response->setHeader('CDN-Cache-Control', 'no-store');
+        $response->setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+        $response->setHeader('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
+    }
+
+    private function hasExplicitPageGenerationQuery(): bool
+    {
+        try {
+            if (RequestContext::get('wls.fpc.page_gen_query') === true) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // RequestContext 不可用时继续下方兜底。
+        }
+        try {
+            if (WelineEnv::getGet('w_pg', null) !== null) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // Context 未就绪：继续查 $_GET / $_SERVER 原始 query 兜底。
+        }
+        if (\is_array($_GET ?? null) && \array_key_exists('w_pg', $_GET)) {
+            return true;
+        }
+        foreach (['QUERY_STRING', 'REQUEST_URI', 'WELINE_ORIGIN_REQUEST_URI', 'ORIGIN_REQUEST_URI'] as $key) {
+            $raw = (string)($_SERVER[$key] ?? '');
+            if ($raw === '') {
+                continue;
+            }
+            $query = $key === 'QUERY_STRING' ? $raw : (string)(\parse_url($raw, \PHP_URL_QUERY) ?: '');
+            if ($query !== '' && \preg_match('/(?:^|&)w_pg=/', $query) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** 普通请求与回执使用相同规范路径；回执提供已经冻结的显式 Scope。 */
@@ -5894,6 +6135,15 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                     $entries[$entryKey] = ['sig' => $entrySignature, 'path' => $path, 'policy' => $resolved];
                     RequestContext::set(self::MEMO_EFFECTIVE_FPC_POLICY, ['snap' => $snapshot, 'entries' => $entries]);
                 }
+            }
+            // 匿名页壳精确白名单覆盖：在 memo 命中与新鲜解析两条分支之后统一生效，
+            // 避免控制器 @Extra enabled=false 或同路径方法级声明把壳缓存关掉。
+            $shellSource = (isset($path) && \is_string($path) && $path !== '') ? $path : $fullUri;
+            $shellKey = $this->shellPageCachePathKey($shellSource);
+            if ($shellKey !== '' && isset(self::SHELL_PAGE_CACHE_TTLS[$shellKey])) {
+                $resolved['enabled'] = true;
+                $resolved['ttl'] = self::SHELL_PAGE_CACHE_TTLS[$shellKey];
+                $resolved['policy_fingerprint'] = (string)($resolved['policy_fingerprint'] ?? 'policy') . '+shell-page-cache';
             }
             FpcDiag::event('fpc_policy', [
                 'fingerprint' => $resolved['policy_fingerprint'] ?? 'unknown',

@@ -477,4 +477,10 @@ if ($shellMode) {
          data-mini-cart-shell-scope="<?= $esc((string)w_env('website_id', '') . ':' . (string)w_env('user.lang', '')) ?>"
          hidden></div>
 </section>
+<?php
+$__miniCartOpenBridge = rtrim((string)BP, '/\\') . '/app/code/Weline/Theme/view/theme/frontend/partials/mini-cart-open-bridge.phtml';
+if (is_file($__miniCartOpenBridge)) {
+    require $__miniCartOpenBridge;
+}
+?>
 

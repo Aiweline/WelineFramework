@@ -174,7 +174,7 @@ mysql -e "SELECT a.object_key,l.locale_code,l.translation_state FROM ...w_weline
 | 按 R2 文档直接跑 `remediate-hanfu-content-r2.php` | 先 `ls app/code/Weline/Blog/data/` 核实存在性 | 脚本当前不存在（仓内只有 export/upsert 两个），会空跑 |
 | 登记资产时 purpose 填 `public_publish` | 用 `metadata_edit`（或 `media_manager`） | 抛 `FileAccessDeniedException：当前访问上下文不允许管理私有文件资源`，10 次调用全废 |
 | localeMetadata 只给 `display_name` | 至少 `display_name + default_alt + description` | `hasRequiredMetadata()` 为假时服务**静默只 describe、不写库**，看起来“成功”其实没登记 |
-| 生产上渲染页面，`i18n/*.csv` 自己变了（行序/引号/BOM） | 查 §9：`TemplateCompile` 门禁 + `dev_tool.panel.enable_in_prod` | 线上在改自己的源码，且会把 CSV 重排 |
+| 生产上渲染页面，`i18n/*.csv` 自己变了（行序/引号/BOM） | 查 §9：`TemplateCompile` 的 `deploy === 'prod'` 早退门禁 | 线上在改自己的源码，且会把 CSV 重排 |
 
 ## 8. 回滚与留痕
 
@@ -198,7 +198,7 @@ I18n\Observer\TemplateCompile::execute() → mergeJsWordsToI18n()
 1. **生产/预发必须早退**：`mergeJsWordsToI18n()` 开头必须有
    `if (\Weline\Framework\App\Env::system('deploy') === 'prod') { return; }`
    （实测 `Env::system('deploy')` 在生产返回 `'prod'`；无门禁时线上模板一编译就改自己的源码）。
-2. 生产 `app/etc/env.php` 的 `dev_tool.panel.enable_in_prod` 必须为 **false**（开发工具面板默认不进生产）。
+2. 生产 `TemplateCompile` 的 `Env::system('deploy') === 'prod'` 早退门禁必须存在（防线上编译改写源码/i18n CSV；注意该门禁与前台 Weline 面板引子无关，旧 `dev_tool.panel.enable_in_prod` 开关已废弃删除，不再用它当防改源码门禁）。
 3. 自检（改完或例行巡检）：
    ```bash
    sha256sum /www/wwwroot/<site>/app/code/Weline/Blog/i18n/zh_Hans_CN.csv   # 记录

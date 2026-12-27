@@ -24,7 +24,9 @@ final class FpcMountedAuthExclusionTest extends TestCase
                 '/store/customer/account/forgot-password',
                 '/store/zh_Hans_CN/customer/account/register',
                 '/store/en_US/USD/customer/account/forgot-password',
-                '/store/checkout',
+                '/store/checkout/success',
+                '/store/checkout/cart',
+                '/store/customer/account/logout',
                 '/store/api/framework/query-bin',
                 '/compare',
                 '/store/compare',
@@ -48,6 +50,9 @@ final class FpcMountedAuthExclusionTest extends TestCase
                 '/search',
                 '/store/search',
                 '/store/en_US/search?q=hanfu',
+                // Mounted anonymous checkout / cart shells are exact FPC page shells now.
+                '/store/checkout',
+                '/store/cart',
             ] as $path) {
                 self::assertFalse($excluded->invoke($coordinator, 'https://example.test' . $path), $path);
             }

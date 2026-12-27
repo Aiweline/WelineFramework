@@ -140,6 +140,11 @@
             PlaceWidgetAssets 的 insertAfterThemeChrome 以 data-weline-theme-overlay
             烘焙链接为锚——重钉先行保证锚点位置/内容都是当前请求的 layoutType。
         -->
+        <observer name="Weline_Theme::inject_lcp_image_preload"
+                  instance="Weline\Theme\Observer\InjectLcpImagePreload"
+                  disabled="false"
+                  shared="true"
+                  sort="112"/>
         <observer name="Weline_Theme::rebase_overlay_pack_link"
                   instance="Weline\Theme\Observer\RebaseOverlayPackLink"
                   disabled="false"

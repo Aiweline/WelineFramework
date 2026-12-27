@@ -516,6 +516,60 @@ class ThemePublishedVersionRuntimeResolver implements ProcessSharedInterface
             return true;
         }
 
+        // TU 批次 epoch 容忍：页面烘焙的是「当前已发布的同一 Scope 版本行」（base code 完全一致），
+        // 仅尾部 `.e{epoch}` 编译批次后缀与线上当前指针不同（例如 CF 边缘/旧 FPC 叶在 epoch 换代后
+        // 仍发 `.e86` HTML，而线上已回到/切到 `.e33`）。该页面的静态包为 hash/平铺路径且会话握手后
+        // 绑定客户端自带戳，强行 409 只会让浏览器按当前 page_token 刷新后仍拿到同一旧缓存而陷入死循环。
+        // 注意：不同版本号（如 v0 vs v1）、不同主题/Scope 依然拒绝（绝不查 recent 旧密封版本）。
+        if ($this->isSameCurrentPublishedBaseCode($clientVersionId)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * 去掉尾部 `.e{epoch}` 后的 base 世代编码是否等于该主题某 Scope「当前已发布」行的编码。
+     * 无 `.e` 后缀的 id 不属于本容忍分支（交由原有严格/版本窗口逻辑处理）。
+     */
+    private function isSameCurrentPublishedBaseCode(string $clientVersionId): bool
+    {
+        $clientBase = (string)\preg_replace('/\.e\d+$/', '', $clientVersionId);
+        if ($clientBase === '' || $clientBase === $clientVersionId) {
+            return false;
+        }
+        if (\preg_match('/^t(\d+)\./', $clientVersionId, $matched) !== 1) {
+            return false;
+        }
+        $themeId = (int)$matched[1];
+        if ($themeId < 1) {
+            return false;
+        }
+
+        $currentId = (string)($this->resolveGenerationIdentity()['themePublishedVersionId'] ?? '');
+        if ($currentId !== '' && \strcasecmp((string)\preg_replace('/\.e\d+$/', '', $currentId), $clientBase) === 0) {
+            return true;
+        }
+
+        /** @var ThemeScopeVersionService $versions */
+        $versions = ObjectManager::getInstance(ThemeScopeVersionService::class);
+        foreach ($this->themeIdChain($themeId) as $candidateThemeId) {
+            foreach ($this->storefrontScopeProbeList($candidateThemeId) as $scope) {
+                try {
+                    $published = $versions->getPublished($candidateThemeId, $scope);
+                } catch (\Throwable) {
+                    continue;
+                }
+                if (!$published instanceof ThemeScopeVersion || $published->getVersionId() <= 0) {
+                    continue;
+                }
+                $baseCode = ThemeScopeGenerationCode::fromVersion($published);
+                if ($baseCode !== '' && \strcasecmp($baseCode, $clientBase) === 0) {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 

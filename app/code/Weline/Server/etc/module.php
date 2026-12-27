@@ -2,7 +2,7 @@
 
 return [
     "name" => 'Weline_Server',
-    "version" => '2.0.242',
+    "version" => '2.0.244',
     "requires" => [
         'Weline_Acl' => '*',
         'Weline_Database' => '*',

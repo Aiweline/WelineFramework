@@ -10,7 +10,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     appDownloadFloat: {
         paths: [
             "Weline_Theme::js/widgets/widget-assets-runtime.js",
-            "Weline_App::js/widgets/app-download-async.js"
+            "Weline_App::js/widgets/app-download-async.js?v=20261225-app-download-bind1"
         ],
         globalVar: null,
         load: "defer",

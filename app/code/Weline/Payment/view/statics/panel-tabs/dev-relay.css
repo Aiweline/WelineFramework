@@ -1,0 +1,157 @@
+#dev-tool-panel .payment-dev-relay-panel { color:#0f172a; font-size:13px; line-height:1.45; }
+#dev-tool-panel .payment-dev-relay-panel__status {
+    margin-bottom:10px; padding:8px 12px; border-radius:8px;
+    background:#f1f5f9; border:1px solid #cbd5e1; font-weight:700; color:#0f172a;
+}
+#dev-tool-panel .payment-dev-relay-panel__status.is-running {
+    background:#ecfdf5; border-color:#6ee7b7; color:#065f46;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhooks {
+    margin:0 0 10px; padding:10px 12px; border-radius:8px;
+    border:1px solid #93c5fd; background:#eff6ff;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhooks-title {
+    margin:0 0 4px; font-weight:800; color:#1e3a8a; font-size:13px;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhooks-hint {
+    margin:0 0 8px; color:#1e40af; font-size:11px; line-height:1.4;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-picker {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto; gap:8px;
+    align-items:center; margin-bottom:8px;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-search,
+#dev-tool-panel .payment-dev-relay-panel__webhook-select {
+    width:100%; min-height:32px; padding:6px 8px; border-radius:6px;
+    border:1px solid #64748b; background:#fff; color:#0f172a; font-size:12px;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-meta {
+    grid-column:1 / -1; font-size:11px; font-weight:700; color:#334155;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-row {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px;
+    align-items:center; margin-bottom:0;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-input {
+    width:100%; min-height:32px; padding:6px 8px; border-radius:6px;
+    border:1px solid #64748b; background:#fff; color:#0f172a; font-size:12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-copy {
+    min-height:32px; padding:6px 10px; border-radius:6px; border:1px solid #1d4ed8;
+    background:#2563eb; color:#fff; font-weight:800; cursor:pointer; font-size:12px;
+    white-space:nowrap;
+}
+#dev-tool-panel .payment-dev-relay-panel__webhook-copy:hover { background:#1d4ed8; }
+@media (max-width: 900px) {
+    #dev-tool-panel .payment-dev-relay-panel__webhook-picker {
+        grid-template-columns:1fr;
+    }
+}
+#dev-tool-panel .payment-dev-relay-panel__split {
+    display:grid;
+    grid-template-columns: minmax(0, 1fr) 156px;
+    gap:10px;
+    align-items:stretch;
+    min-width:0;
+}
+#dev-tool-panel .payment-dev-relay-panel__left,
+#dev-tool-panel .payment-dev-relay-panel__right {
+    min-width:0;
+}
+#dev-tool-panel .payment-dev-relay-panel__right {
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+}
+#dev-tool-panel .payment-dev-relay-panel__hint {
+    margin:0;
+    color:#64748b;
+    font-size:11px;
+    line-height:1.35;
+}
+#dev-tool-panel .payment-dev-relay-panel__probe {
+    width:100%;
+    min-height:36px;
+    margin:0;
+    border:0;
+    border-radius:8px;
+    background:#059669;
+    color:#fff;
+    font-size:13px;
+    font-weight:800;
+    cursor:pointer;
+    padding:8px 10px;
+}
+#dev-tool-panel .payment-dev-relay-panel__probe:disabled { opacity:.65; cursor:wait; }
+#dev-tool-panel .payment-dev-relay-panel__probe:hover:not(:disabled) { background:#047857; }
+#dev-tool-panel .payment-dev-relay-panel__msg {
+    min-height:32px;
+    max-height:72px;
+    overflow:auto;
+    margin:0;
+    font-weight:700;
+    color:#475569;
+    font-size:12px;
+    line-height:1.35;
+    word-break:break-word;
+}
+#dev-tool-panel .payment-dev-relay-panel__section {
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    margin:0 0 6px; font-weight:800; color:#0f172a;
+}
+#dev-tool-panel .payment-dev-relay-panel__toggle {
+    display:inline-flex; align-items:center; gap:4px;
+    font-size:11px; font-weight:700; color:#334155; cursor:pointer; user-select:none;
+}
+#dev-tool-panel .payment-dev-relay-panel__toggle input { margin:0; cursor:pointer; }
+#dev-tool-panel .payment-dev-relay-panel__live {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800;
+    background:#ecfdf5; color:#047857; border:1px solid #6ee7b7;
+}
+#dev-tool-panel .payment-dev-relay-panel__live.is-paused {
+    background:#f1f5f9; color:#64748b; border-color:#cbd5e1;
+}
+#dev-tool-panel .payment-dev-relay-panel__live-dot {
+    width:7px; height:7px; border-radius:50%; background:#10b981;
+    box-shadow:0 0 0 0 rgba(16,185,129,.7);
+    animation: weline-devrelay-pulse 1.4s infinite;
+}
+#dev-tool-panel .payment-dev-relay-panel__live.is-paused .payment-dev-relay-panel__live-dot {
+    background:#94a3b8; animation:none; box-shadow:none;
+}
+@keyframes weline-devrelay-pulse {
+    0% { box-shadow:0 0 0 0 rgba(16,185,129,.55); }
+    70% { box-shadow:0 0 0 8px rgba(16,185,129,0); }
+    100% { box-shadow:0 0 0 0 rgba(16,185,129,0); }
+}
+#dev-tool-panel .payment-dev-relay-panel__meta {
+    margin-left:auto; font-size:11px; font-weight:600; color:#64748b;
+}
+#dev-tool-panel .payment-dev-relay-panel__events {
+    max-height:140px; overflow:auto; border:1px solid #94a3b8; border-radius:8px;
+    padding:8px; background:#fff; color:#0f172a; margin-bottom:8px;
+}
+#dev-tool-panel .payment-dev-relay-panel__row {
+    display:flex; gap:8px; flex-wrap:wrap; margin:0;
+}
+#dev-tool-panel .payment-dev-relay-panel__btn {
+    min-height:32px; padding:6px 10px; border-radius:8px; border:1px solid #475569;
+    background:#fff; color:#0f172a; font-weight:700; cursor:pointer; font-size:12px;
+}
+#dev-tool-panel .payment-dev-relay-panel__btn:disabled { opacity:.65; cursor:wait; }
+#dev-tool-panel .payment-dev-relay-panel__btn--danger { border-color:#b91c1c; color:#b91c1c; }
+#dev-tool-panel .payment-dev-relay-panel__stream {
+    margin:0; border:1px solid #334155; border-radius:8px; overflow:hidden;
+    background:#0f172a;
+}
+#dev-tool-panel .payment-dev-relay-panel__stream-head {
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:6px 10px; background:#1e293b; color:#e2e8f0; font-weight:800; font-size:12px;
+}
+#dev-tool-panel .payment-dev-relay-panel__stream pre {
+    margin:0; max-height:280px; overflow:auto; font-size:11px; line-height:1.45;
+    background:#0f172a; color:#e2e8f0; padding:10px 12px; white-space:pre-wrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

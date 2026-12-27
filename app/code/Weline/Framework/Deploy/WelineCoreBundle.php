@@ -24,6 +24,7 @@ final class WelineCoreBundle
         'Weline/Framework/js/dom-observer.js',
         'Weline/Frontend/js/weline-api-business.js',
         'Weline/Framework/js/url-frontend.js',
+        'Weline/Frontend/js/ui-kernel.js',
     ];
 
     /**

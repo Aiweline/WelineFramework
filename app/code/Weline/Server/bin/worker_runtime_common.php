@@ -1285,10 +1285,6 @@ function wlsRetireRequestFiber(
     string $reason = 'request_cancelled',
     ?\Weline\Server\Scheduler\FiberScheduler $fiberScheduler = null,
 ): bool {
-    if ($fiberScheduler instanceof \Weline\Server\Scheduler\FiberScheduler) {
-        $fiberScheduler->cancelTimersForFiber($fiber);
-    }
-
     $pending = &wlsPendingFiberRetirements();
     $key = \spl_object_id($fiber);
 
@@ -1296,6 +1292,27 @@ function wlsRetireRequestFiber(
         unset($pending[$key]);
 
         return true;
+    }
+    // FPC single-flight builders are shared work: a visitor abort must not
+    // cancel timers or throw into the lock holder. Drain/shutdown still retire.
+    if (
+        \Weline\Framework\Runtime\SchedulerSystem::fiberMustComplete($fiber)
+        && \in_array($reason, [
+            'connection_closed',
+            'tls_connection_closed',
+            'idle_or_heartbeat_timeout',
+            'tls_idle_or_heartbeat_timeout',
+            'http3_idle_or_heartbeat_timeout',
+            'http2_stream_reset',
+            'http2_connection_error',
+            'request_cancelled',
+        ], true)
+    ) {
+        return false;
+    }
+
+    if ($fiberScheduler instanceof \Weline\Server\Scheduler\FiberScheduler) {
+        $fiberScheduler->cancelTimersForFiber($fiber);
     }
     if (\Weline\Framework\Runtime\SchedulerSystem::isFiberCancellationHardStopped($fiber)) {
         // Hard-stopped Fibers are idempotently left for the Worker drain;

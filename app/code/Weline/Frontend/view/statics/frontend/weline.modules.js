@@ -18,7 +18,7 @@ Object.assign(window.WelineModulesConfig.modules, {
     },
     welineApi: {
         paths: [
-            "Weline_Frontend::js/weline-api.js"
+            "Weline_Frontend::js/weline-api.js?v=20261225-consent-cachefix-1"
         ],
         globalVar: "WelineApiModule",
         description: "Weline API模块"

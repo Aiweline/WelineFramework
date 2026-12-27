@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Weline\Captcha\Service;
 
+use Weline\Framework\DataObject\DataObject;
+use Weline\Framework\Event\EventsManager;
+use Weline\Framework\Manager\ObjectManager;
 use Weline\SystemConfig\Api\ConfigReader;
 
 final class CaptchaConfig
@@ -114,17 +117,195 @@ final class CaptchaConfig
         return \array_keys($domains);
     }
 
+    /**
+     * Verify Google key domain binding from server side (cached). grecaptcha.enterprise.ready()
+     * fires even when the key rejects the domain; the failure only surfaces as an opaque empty
+     * Error on execute(). Probing Google's anchor HTML avoids a broken Google flash followed by
+     * a degraded first form submit. Positive TTL 1h, negative TTL 120s; network errors fail open.
+     */
+    public function isGoogleDomainValidForHost(array $server): bool
+    {
+        $siteKey = $this->googleSiteKey();
+        if ($siteKey === '') {
+            return false;
+        }
+        $rawHost = \strtolower(\trim((string)($server['HTTP_HOST'] ?? $server['SERVER_NAME'] ?? '')));
+        if ($rawHost === '') {
+            return false;
+        }
+        $parsed = \parse_url('http://' . \ltrim($rawHost, '/'));
+        $host = \strtolower((string)($parsed['host'] ?? ''));
+        if ($host === '') {
+            return false;
+        }
+        $forwarded = \explode(',', \strtolower(\trim((string)($server['HTTP_X_FORWARDED_PROTO'] ?? ''))));
+        $forwardedProto = \trim((string)($forwarded[0] ?? ''));
+        $isHttps = $forwardedProto !== ''
+            ? $forwardedProto === 'https'
+            : ((!empty($server['HTTPS']) && $server['HTTPS'] !== 'off') || (int)($server['SERVER_PORT'] ?? 80) === 443);
+        $scheme = $isHttps ? 'https' : 'http';
+        $defaultPort = $isHttps ? 443 : 80;
+        $port = isset($parsed['port']) ? (int)$parsed['port'] : $defaultPort;
+        if ($port <= 0) {
+            $port = $defaultPort;
+        }
+        $origin = $scheme . '://' . $host . ':' . $port;
+        // reCAPTCHA's co parameter uses '.' in place of base64 '=' padding.
+        $co = \strtr(\base64_encode($origin), '=', '.');
+
+        $cacheKey = 'google_domain_ok:' . \md5($siteKey . '|' . $origin);
+        try {
+            $cached = \w_cache('captcha_domain_probe')->getCustom($cacheKey);
+            if (\is_bool($cached)) {
+                return $cached;
+            }
+            if ($cached === '1' || $cached === '0') {
+                return $cached === '1';
+            }
+        } catch (\Throwable $e) {
+            // Cache miss/unavailable: probe directly.
+        }
+
+        $url = 'https://www.google.com/recaptcha/enterprise/anchor?ar=1&k=' . \rawurlencode($siteKey)
+            . '&co=' . \rawurlencode($co) . '&hl=en&size=invisible';
+        $referer = $scheme . '://' . $host . '/';
+        try {
+            [$html, $status] = $this->fetchAnchorOnce($url, $referer, true);
+            if ($status !== 200 || !\is_string($html) || $html === '') {
+                // Configured proxy (often a local 127.0.0.1 tunnel) may be down; retry direct.
+                [$html, $status] = $this->fetchAnchorOnce($url, $referer, false);
+            }
+        } catch (\Throwable $e) {
+            return true;
+        }
+
+        if (!\is_string($html) || $status !== 200 || $html === '') {
+            return true;
+        }
+
+        $invalid = \str_contains($html, 'Invalid domain for site key')
+            || \str_contains($html, 'Invalid site key')
+            || \str_contains($html, 'Invalid key type');
+        try {
+            \w_cache('captcha_domain_probe')->setCustom($cacheKey, !$invalid ? '1' : '0', $invalid ? 120 : 3600);
+        } catch (\Throwable $e) {
+            // Non-fatal cache write failure.
+        }
+        if ($invalid) {
+            \w_log_warning(
+                'Google reCAPTCHA Enterprise key does not allow this host; using fallback until domain added in Google Cloud',
+                ['host' => $host, 'origin' => $origin, 'site_key_prefix' => \substr($siteKey, 0, 8)],
+                'captcha'
+            );
+        }
+        return !$invalid;
+    }
+
+    /** @return array{0:string|false,1:int} */
+    private function fetchAnchorOnce(string $url, string $referer, bool $useProxy): array
+    {
+        $ch = \curl_init($url);
+        if ($ch === false) {
+            return [false, 0];
+        }
+        \curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_HTTPHEADER => [
+                'Referer: ' . $referer,
+                'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            ],
+        ]);
+        if ($useProxy) {
+            \Weline\Captcha\Service\CaptchaOutboundProxy::apply($ch);
+        }
+        $html = \curl_exec($ch);
+        $status = (int)\curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        \curl_close($ch);
+        return [$html, $status];
+    }
+
+    /**
+     * Manual allowlist + host domains contributed by Websites via Weline_Captcha::domains::collect.
+     *
+     * @return list<string>
+     */
+    public function resolvedAllowedDomains(): array
+    {
+        $domains = $this->allowedDomains();
+        try {
+            $data = new DataObject(['domains' => $domains]);
+            ObjectManager::getInstance(EventsManager::class)->dispatch('Weline_Captcha::domains::collect', $data);
+            $collected = $data->getData('domains');
+            if (\is_array($collected)) {
+                $domains = \array_merge($domains, $collected);
+            }
+        } catch (\Throwable $e) {
+            // Event subsystem unavailable (early bootstrap/CLI edge): keep manual allowlist.
+        }
+        $out = [];
+        foreach ($domains as $domain) {
+            $domain = \strtolower(\trim((string)$domain, ". \t\n\r\0\x0B"));
+            if ($domain !== '' && \preg_match('/\A(?:\*\.)?[a-z0-9.-]+\z/D', $domain) === 1) {
+                $out[$domain] = true;
+            }
+        }
+        return \array_keys($out);
+    }
+
+    /**
+     * Shared host matcher for both routing and post-assessment verification.
+     * Empty effective allowlist → current request host only; non-wildcard rules cover
+     * their subdomains (Google key domain semantics); `*.example.com` matches subdomains.
+     */
+    public function isAllowedDomainHost(string $host): bool
+    {
+        $host = \strtolower(\trim($host));
+        if ($host === '') {
+            return false;
+        }
+        $host = \trim((string)\parse_url('http://' . \ltrim($host, '/'), PHP_URL_HOST), '.');
+        if ($host === '') {
+            return false;
+        }
+        $bare = \str_starts_with($host, 'www.') ? \substr($host, 4) : $host;
+        $allowed = $this->resolvedAllowedDomains();
+        if ($allowed === []) {
+            return true;
+        }
+        foreach ($allowed as $rule) {
+            $rule = \strtolower(\trim($rule));
+            if ($rule === '' || $rule === '*') {
+                continue;
+            }
+            if (\str_starts_with($rule, '*.')) {
+                if (\str_ends_with($host, \substr($rule, 1))) {
+                    return true;
+                }
+                continue;
+            }
+            $ruleBare = \str_starts_with($rule, 'www.') ? \substr($rule, 4) : $rule;
+            if ($bare === $ruleBare || \str_ends_with($bare, '.' . $ruleBare)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function isGoogleReady(): bool
     {
         if ($this->googleProjectId() === '' || $this->googleSiteKey() === '') {
             return false;
         }
-        // This key is host-bound. Rendering Google on a host absent from the
-        // configured allowlist produces a visible "invalid domain" iframe and
-        // guarantees no valid token. A bad key is never considered ready merely
-        // because project/site/api fields are non-empty.
-        if ($this->allowedDomains() === []) {
-            return false;
+        // This key is host-bound. Blank manual allowlist (allowedDomains() === []) uses
+        // Websites-collected domains; when both are empty, allow current request host
+        // only (isAllowedDomainHost enforces the host binding at route & verify time).
+        if ($this->allowedDomains() === [] && $this->resolvedAllowedDomains() === []) {
+            $reqHost = \strtolower(\trim((string)($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
+            if ($reqHost === '') {
+                return false;
+            }
         }
         // OAuth bearer/refresh can authenticate assessments without an API key.
         if ($this->googleAccessToken() !== '' || $this->googleRefreshToken() !== '') {

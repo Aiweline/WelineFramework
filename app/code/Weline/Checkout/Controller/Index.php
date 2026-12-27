@@ -34,9 +34,12 @@ class Index extends FrontendController
         $this->request->setGet('layout_type', 'checkout');
         $this->request->setGet('layout_option', 'default');
 
+        // 页壳走 FPC：SSR 永远只渲染匿名中性载荷（不含用户商品行、quote_token 或地址），
+        // 浏览器端 checkout 脚本启动后用 getData BinQuery 水合真实购物车与结算报价。
         /** @var CheckoutStorefrontSsrService $ssr */
         $ssr = ObjectManager::getInstance(CheckoutStorefrontSsrService::class);
-        $payload = $ssr->build();
+        $payload = $ssr->buildShellOnly();
+        $this->assign('checkout_shell_mode', true);
         $this->assignCheckoutSsr($payload, (string)__($emptyCartMessage));
         $this->assign(
             'checkout_page_subtitle',

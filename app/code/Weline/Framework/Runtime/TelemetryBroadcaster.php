@@ -44,7 +44,9 @@ class TelemetryBroadcaster
     public static function broadcast(string $result, ?Request $request = null, bool $forceResultMutation = false): string
     {
         $request ??= self::resolveRequest();
-        $hasDevToolContext = self::hasDevToolActivation($request) || self::containsDevToolMarkup($result);
+        $hasDevToolContext = self::hasDevToolActivation($request)
+            || self::shouldInjectPanelBootstrapPolicy()
+            || self::containsDevToolMarkup($result);
         $allowResultMutation = $forceResultMutation
             || !(bool)\w_env('response.from_cache', false)
             || self::allowsDebugResponseDecoration()
@@ -152,9 +154,23 @@ class TelemetryBroadcaster
         }
     }
 
+    /**
+     * 生产取消 enable_in_prod 后，带瘦引子策略为真时引子必须确定性注入（不能靠抽样广播漏掉手填穿章入口）。
+     * FPC 缓存命中响应仍受 w_env('response.from_cache') 约束不被二次改写。
+     */
+    private static function shouldInjectPanelBootstrapPolicy(): bool
+    {
+        try {
+            return ObjectManager::getInstance(DeveloperAccessPolicy::class)->shouldInjectBootstrap();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     private static function containsDevToolMarkup(string $result): bool
     {
         return \stripos($result, 'id="dev-tool-panel"') !== false
+            || \stripos($result, 'data-weline-panel-bootstrap') !== false
             || \stripos($result, 'window.__WELINE_REQUEST_ID__=') !== false;
     }
 

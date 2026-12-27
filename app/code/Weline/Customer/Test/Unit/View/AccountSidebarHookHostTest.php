@@ -30,7 +30,7 @@ final class AccountSidebarHookHostTest extends TestCase
         $modulesFile = $moduleRoot . '/view/statics/frontend/weline.modules.js';
         $this->assertFileExists($modulesFile);
         $modules = (string) file_get_contents($modulesFile);
-        $this->assertStringContainsString('account-index.js?v=20261009-scope-css-hoist-retry', $modules);
+        $this->assertStringContainsString('account-index.js?v=20261226-fpc-account-shell-2', $modules);
         $this->assertStringContainsString('data-account-pending-section', $content);
         $this->assertStringContainsString('sectionLoading', $content);
         $this->assertStringContainsString('hideBuiltinSections', $content);
@@ -154,7 +154,7 @@ final class AccountSidebarHookHostTest extends TestCase
         $modulesFile = dirname(__DIR__, 3) . '/view/statics/frontend/weline.modules.js';
         $this->assertFileExists($modulesFile);
         $this->assertStringContainsString(
-            'account-index.js?v=20261009-scope-css-hoist-retry',
+            'account-index.js?v=20261226-fpc-account-shell-2',
             (string) file_get_contents($modulesFile)
         );
         $this->assertStringContainsString('.account-index__user-info', $css);

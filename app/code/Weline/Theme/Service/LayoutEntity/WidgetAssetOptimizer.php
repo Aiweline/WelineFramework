@@ -383,13 +383,30 @@ final class WidgetAssetOptimizer
         }
         $raw = @\file_get_contents($file);
         if (!\is_string($raw) || $raw === '' || \strlen($raw) > 131072) {
-            return $tag;
+            return $this->applyDeferredCss($tag, $url);
         }
         if (\stripos($raw, '<html') !== false || \stripos($raw, '<!doctype') !== false) {
             return $tag;
         }
 
-        return '<style data-weline-first-screen-css="1" data-weline-widget-asset="source">' . $raw . '</style>';
+        $minified = \Weline\Theme\Minify\Css\CssMin::minify($raw);
+        $minified = (string)\preg_replace('/^\s*@charset\s+[^;]+;/i', '', (string)$minified);
+        $maxBytes = 32768;
+        try {
+            $configured = (int)\Weline\Framework\App\Env::get('wls.performance.inline_first_screen_max_bytes', 32768);
+            if ($configured >= 4096) {
+                $maxBytes = $configured;
+            }
+        } catch (\Throwable) {
+        }
+        // Oversized packs (e.g. non-critical float/music widget CSS, ~50KB+ minified) must NOT
+        // be inlined into <head>: load via non-blocking media=print hydration with noscript fallback.
+        if (\strlen($minified) > $maxBytes) {
+            return $this->applyDeferredCss($tag, $url);
+        }
+
+        return '<style data-weline-first-screen-css="1" data-weline-widget-asset="source">'
+            . \str_replace('</style', '<\\/style', $minified) . '</style>';
     }
 
     /**

@@ -6,8 +6,6 @@ namespace Weline\I18n\Test\Unit\Service\InlineEdit;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Weline\Framework\Compilation\ServiceProviderRegistry;
-use Weline\Framework\Runtime\DeveloperAccessPolicy;
 use Weline\I18n\Extends\Module\Weline_Framework\Query\I18nPanelQueryProvider;
 use Weline\I18n\Service\InlineEdit\InlineEditLaunchService;
 use Weline\I18n\Service\InlineEdit\InlineEditSession;
@@ -44,27 +42,41 @@ final class InlineEditLaunchServiceTest extends TestCase
         self::assertSame('', $result['jump_url']);
     }
 
-    public function testPanelOperationIsDeniedWithoutPanelAccess(): void
+    public function testPanelStartRejectsInvalidPagePath(): void
     {
-        $registry = \tempnam(\sys_get_temp_dir(), 'weline-i18n-panel-');
-        \file_put_contents($registry, '<?php return ' . \var_export([
-            'format' => 1,
-            'order' => [],
-            'modules' => [],
-        ], true) . ';');
-
-        try {
-            $provider = new I18nPanelQueryProvider(
-                new DeveloperAccessPolicy(new ServiceProviderRegistry($registry)),
-                $this->launcher()
-            );
-            $result = $provider->execute('startInlineEdit', ['page_path' => '/']);
-        } finally {
-            \unlink($registry);
-        }
+        $provider = new I18nPanelQueryProvider();
+        $result = $provider->execute('start', ['page_path' => '//evil.example/']);
 
         self::assertFalse($result['success']);
-        self::assertArrayNotHasKey('jump_url', $result);
+        self::assertSame('', $result['jump_url']);
+    }
+
+    public function testPanelDescriptorExposesStartAndStopProtectedByPierce(): void
+    {
+        $provider = new I18nPanelQueryProvider();
+        $descriptor = $provider->getDescriptor();
+
+        self::assertSame('i18n_panel', $descriptor['provider']);
+        self::assertSame('Weline_I18n', $descriptor['module']);
+        $operations = [];
+        foreach ($descriptor['operations'] as $op) {
+            $operations[$op['name']] = $op;
+        }
+        self::assertArrayHasKey('start', $operations);
+        self::assertArrayHasKey('stop', $operations);
+        foreach (['start', 'stop'] as $name) {
+            self::assertTrue($operations[$name]['frontend']);
+            self::assertFalse($operations[$name]['external']);
+            self::assertSame('write', $operations[$name]['mode']);
+            $paramNames = array_column($operations[$name]['params'], 'name');
+            self::assertContains('w_fpc_pierce', $paramNames);
+        }
+    }
+
+    public function testPanelRejectsUnknownOperation(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new I18nPanelQueryProvider())->execute('unknown-op', []);
     }
 
     private function launcher(): InlineEditLaunchService

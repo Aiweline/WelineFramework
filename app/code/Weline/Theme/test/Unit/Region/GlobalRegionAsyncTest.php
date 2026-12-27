@@ -216,6 +216,23 @@ class GlobalRegionAsyncTest extends TestCase
         );
     }
 
+    /**
+     * 水合启动不得等 window.load（慢图/字体把 load 拖到十几秒会让浮层长期空白）；
+     * 模块激活不得按 interaction 30s 计时器二次延后，也不得用 Promise.all 阻塞 mount.scan。
+     */
+    public function testHydratorStartsWithoutWindowLoadAndMountsImmediately(): void
+    {
+        $js = (string)\file_get_contents(
+            \dirname(__DIR__, 3) . '/view/statics/js/global-region-async.js'
+        );
+        self::assertStringContainsString("document.addEventListener('DOMContentLoaded', start", $js);
+        self::assertStringNotContainsString("window.addEventListener('load', start", $js);
+        self::assertStringNotContainsString('Promise.all(pending).then(scanMounts)', $js);
+        self::assertStringContainsString('scanMounts();', $js);
+        // 失败重试不得静默丢弃占位属性：仅在成功分支 removeAttribute，catch 里不删。
+        self::assertStringContainsString("node.setAttribute('data-global-region-error', '1')", $js);
+    }
+
     private function put(string $relative, string $contents): void
     {
         $path = $this->root . '/' . $relative;

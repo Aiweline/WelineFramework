@@ -10,6 +10,7 @@ use Weline\Agent\Model\AgentFileLockEvent;
 use Weline\Agent\Model\AgentFlowRun;
 use Weline\Agent\Model\AgentNodeAnomaly;
 use Weline\Framework\Manager\ObjectManager;
+use Weline\Framework\Runtime\SchedulerSystem;
 use Weline\Framework\Model\Runtime\ResumableTask;
 
 /**
@@ -151,7 +152,7 @@ class FileLockService
                 self::markNodesAbnormal($hash, $full, $token, $sessionId, $row, $nodeRef, (int)$waited);
             }
 
-            usleep(self::POLL_USEC);
+            SchedulerSystem::usleep(self::POLL_USEC);
         }
     }
 

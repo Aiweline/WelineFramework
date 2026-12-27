@@ -207,6 +207,10 @@ final class HardConstraintsSymbolDsl
             'Ego' => ['gloss_zh' => 'ego浏览器操作页面', 'rule_ids' => ['ego_browser_tab_closeout_after_use', 'browser_automation_uses_ego']],
             'CloseTab' => ['gloss_zh' => '用毕关当前ego标签页', 'rule_ids' => ['ego_browser_tab_closeout_after_use']],
             'KeepTab' => ['gloss_zh' => '用户点名才留页', 'rule_ids' => ['ego_browser_tab_closeout_after_use']],
+            'ThemeEdit' => ['gloss_zh' => '修改默认主题或设计主题', 'rule_ids' => ['theme_edit_preserve_existing_functionality']],
+            'KeepFunc' => ['gloss_zh' => '保留既有交互与功能契约', 'rule_ids' => ['theme_edit_preserve_existing_functionality']],
+            'FuncChg' => ['gloss_zh' => '改变既有功能或交互结果', 'rule_ids' => ['theme_edit_preserve_existing_functionality']],
+            'UserAsk' => ['gloss_zh' => '用户本回合明确要求该功能变更', 'rule_ids' => ['theme_edit_preserve_existing_functionality']],
             'HostsWrite' => ['gloss_zh' => '本机 /etc/hosts 写入', 'rule_ids' => ['hosts_write_precheck_no_repeat_prompt']],
             'HostsPrecheck' => ['gloss_zh' => '写前只读查域名+addr已存在', 'rule_ids' => ['hosts_write_precheck_no_repeat_prompt']],
             'RepeatPrompt' => ['gloss_zh' => '重复弹管理员授权/已存在仍写', 'rule_ids' => ['hosts_write_precheck_no_repeat_prompt']],
@@ -731,6 +735,11 @@ final class HardConstraintsSymbolDsl
             'theme_design_must_inherit_not_mutate_source_widgets' => [
                 'formula' => 'DesignTheme→□Inherit∧¬MutateUpstream',
                 'gloss_zh' => 'design只继承；禁改app/code上游主题',
+                'cluster' => '§Θ',
+            ],
+            'theme_edit_preserve_existing_functionality' => [
+                'formula' => 'ThemeEdit→□KeepFunc∧((FuncChg∧¬UserAsk)→⊥)',
+                'gloss_zh' => '改主题须保留既有功能；改功能须用户明确要求',
                 'cluster' => '§Θ',
             ],
             'theme_inverse_raised_paper_ink_pin' => [

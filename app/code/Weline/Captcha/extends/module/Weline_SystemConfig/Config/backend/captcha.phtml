@@ -159,7 +159,7 @@
 2. 创建 Website 类型的 Enterprise Key；Allowed domains 填站点域名。
 3. 打开密钥 → 复制「ID」（即 Site Key）与 Project ID。看到 Secret key 请忽略，不要复制到本模块。
 4. 打开「凭据页」创建 API 密钥，限制到 reCAPTCHA Enterprise API；复制该密钥（AIza…）。
-5. 下方「Google reCAPTCHA Enterprise」：开启开关，填 Project ID / Site Key（ID）/ API Key（AIza…），保存。
+5. 下方「Google reCAPTCHA Enterprise」：开启开关，填 Project ID / Site Key（ID）/ API Key（AIza…），保存。「Google 风控参数 → 允许域名」留空时会自动使用「网站管理」已登记的域名（含当前站点域名匹配）；如 Google 控制台只绑定了特定域名，建议在此显式填入相同域名。
 6. 凭据不完整时不会走 Google；远端失败可按配置降级本地图码。DEV 下若误填 6L 到 API Key 会提示配置错误。
     </w:config:hint>
 </w:config:group>
@@ -190,7 +190,7 @@
 </w:config:group>
 
 <w:config:group code="captcha_google_runtime" label="Google 风控参数" description="域名白名单与分数阈值可按站点微调。" sort="40">
-    <w:config:field key="captcha/google/allowed_domains" label="允许域名" description="逗号或换行分隔；留空时仅接受当前请求域名，支持 *.example.com。" type="textarea" value-type="string" default="" scope="global,website" validation="max:4000"
+    <w:config:field key="captcha/google/allowed_domains" label="允许域名" description="逗号或换行分隔，支持 *.example.com。留空时自动使用「网站管理」已登记的域名；若两者皆空则仅接受当前请求域名。" type="textarea" value-type="string" default="" scope="global,website" validation="max:4000"
         cache-namespaces="storefront/captcha" />
     <w:config:field key="captcha/google/score_threshold" label="最低风险分数" type="number" value-type="float" default="0.5" scope="global,website" validation="min:0|max:1"
         cache-namespaces="storefront/captcha" />

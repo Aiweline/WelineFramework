@@ -32,6 +32,9 @@ final class FiberTeardown
     /** @var array<int, \WeakReference<\WeakMap>> */
     private static array $stores = [];
 
+    /** @var list<callable(\Fiber): void> */
+    private static array $releasers = [];
+
     /**
      * Register a Fiber-keyed WeakMap for generic teardown.
      *
@@ -43,6 +46,17 @@ final class FiberTeardown
         self::$stores[\spl_object_id($store)] = \WeakReference::create($store);
 
         return $store;
+    }
+
+    /**
+     * Run before Fiber-keyed stores are dropped, so owners can release
+     * process-external leases (FPC build locks) that WeakMap forget would leak.
+     *
+     * @param callable(\Fiber): void $releaser
+     */
+    public static function registerReleaser(callable $releaser): void
+    {
+        self::$releasers[] = $releaser;
     }
 
     /**
@@ -108,6 +122,15 @@ final class FiberTeardown
             try {
                 Url::clearForFiber($fiber);
             } catch (\Throwable) {
+            }
+        }
+
+        // 2b. External leases keyed by this Fiber (FPC build lock, ...).
+        foreach (self::$releasers as $releaser) {
+            try {
+                $releaser($fiber);
+            } catch (\Throwable $throwable) {
+                \error_log('[FiberTeardown] releaser failed: ' . $throwable->getMessage());
             }
         }
 
