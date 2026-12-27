@@ -152,6 +152,24 @@ final class SetupDatabaseAccessLock
     }
 
     /**
+     * Non-blocking probe of a child's published handoff readiness marker.
+     * Returns child pid when marker is written, or 0 when not ready yet.
+     */
+    public static function readSharedHandoffPid(string $token): int
+    {
+        $token = self::normalizeHandoffToken($token);
+        $path = self::handoffPath($token);
+        $contents = @file_get_contents($path);
+        if (is_string($contents)
+            && preg_match('/^pid=([1-9][0-9]*)\R?$/D', $contents, $matches) === 1
+        ) {
+            return (int)$matches[1];
+        }
+
+        return 0;
+    }
+
+    /**
      * Publish the parent's one-shot decision after READY and fenced PID CAS.
      */
     public static function publishSharedHandoffDecision(string $token, bool $allowExecution): bool

@@ -315,12 +315,18 @@ class Run implements CommandInterface
         $taskRunTickAt = $requestTime > 0 ? $requestTime : \time();
         $isAutoScheduleTick = !$process && !$force && $task_names === [] && !$manualSse;
         $misfireWindowSeconds = $isAutoScheduleTick ? $this->resolveMisfireWindowSeconds() : 0;
+        /** @var list<array{task_id:int,execute_name:string,run_start:string,handoff_token:string,pid:int,spawned_mono:float}> $pendingLaunches */
+        $pendingLaunches = [];
         /**@var CronTask $taskModel */
         foreach ($tasks as $key => $taskModel) {
                 // 回收上一轮已退出的子进程：父进程运行期间不回收会让 [php] <defunct>
                 // 一直堆到父进程退出（线上实测峰值 19~25 个）。
                 if (!$manualSse) {
                     $this->reapExitedChildren();
+                }
+                // 推进已 spawn 但尚在冷启动的待握手子任务（非阻塞扫描），让已完成引导的立即拿 GO 开跑。
+                if ($pendingLaunches !== [] && !$serializeManagedChildren && !$manualSse) {
+                    $this->advancePendingManagedLaunches($pendingLaunches, false);
                 }
                 $forceTask = (bool)$force;
                 $currentTotal = $key + 1;
@@ -579,6 +585,23 @@ class Run implements CommandInterface
                             continue;
                         }
 
+                        if (!$serializeManagedChildren && !$manualSse) {
+                            // 非阻塞流水线握手：不再为每个子进程原地干等最多 30s（高负载下几十个任务
+                            // 会串行拖成 4-7 分钟一轮、占住 cron-main.lock 把后续整分钟 flock -n 丢掉）。
+                            // 入队后立即继续 spawn 下一个任务，握手就绪/CAS/发 GO 由 advancePendingManagedLaunches
+                            // 并发推进，单个慢引导子进程绝不卡住整轮循环；PID 先入库再发 GO 的安全围栏不变。
+                            $pendingLaunches[] = [
+                                'task_id' => (int)$taskModel->getId(),
+                                'execute_name' => $execute_name,
+                                'run_start' => $runStart,
+                                'handoff_token' => $handoffToken,
+                                'pid' => $pid,
+                                'spawned_mono' => microtime(true),
+                            ];
+                            $this->advancePendingManagedLaunches($pendingLaunches, false);
+                            continue;
+                        }
+
                         $readyPid = SetupDatabaseAccessLock::waitForSharedHandoff(
                             $handoffToken,
                             self::CHILD_GATE_HANDOFF_TIMEOUT_MS,
@@ -733,6 +756,12 @@ class Run implements CommandInterface
                         CronTask::schema_fields_PRE_RUN_DATE => $taskModel->getData(CronTask::schema_fields_PRE_RUN_DATE),
                     ]);
                 }
+        }
+
+        // 循环结束后收尾推进剩余待握手子任务：就绪即发 GO，超 30s 未就绪按原超时规则终止，
+        // 确保父调度器正常退出前不放任任何已 spawn 子进程悬挂等待决策。
+        if ($pendingLaunches !== []) {
+            $this->advancePendingManagedLaunches($pendingLaunches, true);
         }
 
         if (!$manualSse) {
@@ -1455,6 +1484,144 @@ class Run implements CommandInterface
             return false;
         }
         return $nextTs <= $tickAt && $nextTs >= ($tickAt - $windowSeconds);
+    }
+
+    /**
+     * 流水线推进待握手子任务队列（按引用原地移除已处理项）。
+     *
+     * - finalSweep=false：只做一趟非阻塞扫描，不等待任何未就绪子进程。
+     * - finalSweep=true：循环扫描直至队列清空（每项最长等待 self::CHILD_GATE_HANDOFF_TIMEOUT_MS）。
+     * 安全语义与原串行实现完全一致：readyPid 与 spawn 返回 pid 一致 + 数据库 CAS（BLOCK→RUNNING 写 pid）
+     * 成功后才 publishSharedHandoffDecision(true) 放行子进程；失败走 abortManagedLaunch + markLaunchFailure。
+     *
+     * @param list<array{task_id:int,execute_name:string,run_start:string,handoff_token:string,pid:int,spawned_mono:float}> $pendingLaunches
+     */
+    private function advancePendingManagedLaunches(array &$pendingLaunches, bool $finalSweep): void
+    {
+        if ($pendingLaunches === []) {
+            return;
+        }
+        $timeoutSeconds = self::CHILD_GATE_HANDOFF_TIMEOUT_MS / 1000;
+        do {
+            $progress = false;
+            $nowMono = microtime(true);
+            foreach ($pendingLaunches as $idx => $item) {
+                $token = (string)$item['handoff_token'];
+                $taskId = (int)$item['task_id'];
+                $runStart = (string)$item['run_start'];
+                $spawnPid = (int)$item['pid'];
+                $executeName = (string)$item['execute_name'];
+
+                $readyPid = SetupDatabaseAccessLock::readSharedHandoffPid($token);
+                if ($readyPid < 1) {
+                    if (($nowMono - (float)$item['spawned_mono']) < $timeoutSeconds) {
+                        continue;
+                    }
+                    // 超过 30s 未发布握手：按原超时规则终止并记失败。
+                    $termination = $this->abortManagedLaunch(
+                        $token,
+                        $executeName,
+                        $runStart,
+                        [$spawnPid, 0],
+                    );
+                    $message = (string)__('计划任务子进程未在 %{1} 毫秒内接管数据库共享锁。', [self::CHILD_GATE_HANDOFF_TIMEOUT_MS])
+                        . ' ' . (string)$termination['reason'];
+                    $this->markLaunchFailure(
+                        $taskId,
+                        $runStart,
+                        $token,
+                        0,
+                        $termination['released'] ? 0 : (int)$termination['pid'],
+                        $message,
+                    );
+                    unset($pendingLaunches[$idx]);
+                    $progress = true;
+                    continue;
+                }
+
+                if ($readyPid !== $spawnPid) {
+                    $termination = $this->abortManagedLaunch(
+                        $token,
+                        $executeName,
+                        $runStart,
+                        [$spawnPid, $readyPid],
+                    );
+                    $message = (string)__('计划任务子进程 PID 与启动器返回值不一致：%{1}/%{2}。', [$readyPid, $spawnPid])
+                        . ' ' . (string)$termination['reason'];
+                    $this->markLaunchFailure(
+                        $taskId,
+                        $runStart,
+                        $token,
+                        0,
+                        $termination['released'] ? 0 : (int)$termination['pid'],
+                        $message,
+                    );
+                    unset($pendingLaunches[$idx]);
+                    $progress = true;
+                    continue;
+                }
+
+                $pidStored = $this->updateTaskIf([
+                    CronTask::schema_fields_ID => $taskId,
+                    CronTask::schema_fields_RUN_TIME => $runStart,
+                    CronTask::schema_fields_LAUNCH_ID => $token,
+                    CronTask::schema_fields_STATUS => CronStatus::BLOCK->value,
+                    CronTask::schema_fields_PID => 0,
+                ], [
+                    CronTask::schema_fields_STATUS => CronStatus::RUNNING->value,
+                    CronTask::schema_fields_PID => $readyPid,
+                ]);
+                if (!$pidStored) {
+                    $termination = $this->abortManagedLaunch(
+                        $token,
+                        $executeName,
+                        $runStart,
+                        [$readyPid],
+                    );
+                    $this->markLaunchFailure(
+                        $taskId,
+                        $runStart,
+                        $token,
+                        0,
+                        $termination['released'] ? 0 : (int)$termination['pid'],
+                        (string)__('计划任务父进程丢失 PID 写入围栏，已取消本次启动。') . ' '
+                        . (string)$termination['reason'],
+                    );
+                    unset($pendingLaunches[$idx]);
+                    $progress = true;
+                    continue;
+                }
+
+                if (!SetupDatabaseAccessLock::publishSharedHandoffDecision($token, true)) {
+                    $termination = $this->abortManagedLaunch(
+                        $token,
+                        $executeName,
+                        $runStart,
+                        [$readyPid],
+                    );
+                    $this->markLaunchFailure(
+                        $taskId,
+                        $runStart,
+                        $token,
+                        $readyPid,
+                        $termination['released'] ? 0 : (int)$termination['pid'],
+                        (string)__('计划任务父进程无法发布执行决定。') . ' ' . (string)$termination['reason'],
+                    );
+                }
+                unset($pendingLaunches[$idx]);
+                $progress = true;
+            }
+            if ($pendingLaunches !== []) {
+                $pendingLaunches = \array_values($pendingLaunches);
+            }
+
+            if (!$finalSweep || $pendingLaunches === []) {
+                break;
+            }
+            if (!$progress) {
+                \usleep(50_000);
+            }
+        } while (true);
     }
 
     /**
