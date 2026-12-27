@@ -351,8 +351,10 @@ probe_edge() {
   local code
   code="\$(curl -sk -o /dev/null --max-time 6 -A "\$UA" \\
     -H "Host: \${EDGE_HOST}" \\
+    -H "Cache-Control: no-cache" \\
+    -H "X-Weline-Internal-Health: 1" \\
     -w "%{http_code}" \\
-    "https://127.0.0.1:\${EDGE_HTTPS_PORT}/" 2>/dev/null || echo 000)"
+    "https://127.0.0.1:\${EDGE_HTTPS_PORT}/robots.txt" 2>/dev/null || echo 000)"
   case "\$code" in
     000|"") return 1 ;;
     *) return 0 ;;
@@ -462,6 +464,8 @@ probe_worker_once() {
   # `|| true` 防止 curl 失败已输出 000 后再 echo 000 拼出 000000。
   code="\$(curl -sk -D "\$HDR" -o /dev/null --connect-timeout 3 --max-time 20 -A "\$UA" \\
     -H "Host: \${PROBE_HOST}" \\
+    -H "Cache-Control: no-cache" \\
+    -H "X-Weline-Internal-Health: 1" \\
     -H "X-Forwarded-Proto: https" \\
     -H "X-Forwarded-Port: 443" \\
     -w "%{http_code}" \\
