@@ -282,14 +282,13 @@ case "\${1:-}" in
       # Worker 已 READY（degraded 退出码 2）但收尾验收/托管 nginx 检查返回非零时，
       # 若实例实际已有 Worker 运行中，不能把健康 serving 实例判成 systemd failed 诱发后续反复互撞。
       status_out="\$(runuser -u "\$RUN_USER" -- /bin/bash -c 'cd "\$0" || exit 1; exec "\$@"' "\$PROJECT" "\$PHP" -d "memory_limit=\$PHP_MEM" bin/w server:status "\$INSTANCE" 2>&1 || true)"
-      case "\$status_out" in
-        *运行中*|*Running*)
-          log "server:start rc=\$rc but server:status reports running workers; mark unit start healthy"
-          ;;
-        *)
-          exit "\$rc"
-          ;;
-      esac
+      # 必须按行匹配 HTTP Worker 运行中：Session/Memory sidecar 常驻「运行中」，不能用 *运行中* 匹配全文，
+      # 否则编译预检失败、0 个 HTTP Worker 时也会把 unit 误判为 healthy，诱发健康守护无限 restart。
+      if printf '%s\n' "\$status_out" | grep -E 'HTTP Worker' | grep -qE '运行中|Running'; then
+        log "server:start rc=\$rc but server:status reports running HTTP workers; mark unit start healthy"
+      else
+        exit "\$rc"
+      fi
     fi
     log "autostart finished instance=\$INSTANCE"
     ;;

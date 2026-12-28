@@ -187,4 +187,52 @@ final class LinuxSystemdAutostartPlannerTest extends TestCase
         // 边缘参数必须影响指纹，否则同一台机切换 edge_adapter 不会触发重装
         self::assertNotSame($noEdge['fingerprint'], $withEdge['fingerprint']);
     }
+
+    public function testStartFallbackOnlyMatchesHttpWorkerLinesAndScriptPassesBashSyntaxCheck(): void
+    {
+        $planner = new LinuxSystemdAutostartPlanner();
+        $plan = $planner->plan([
+            'project_root' => '/www/wwwroot/demo',
+            'php_binary' => '/usr/local/bin/php',
+            'run_user' => 'weline',
+            'instance' => 'default',
+            'project_hash' => 'abcdef0123456789',
+            'worker_count' => 2,
+            'worker_memory_limit' => '512M',
+            'php_memory_limit' => '1024M',
+            'use_dispatcher' => true,
+            'cli_memory_flag' => '1024M',
+            'health_port' => 21946,
+        ]);
+
+        $script = $plan['script_body'];
+        self::assertStringContainsString("grep -E 'HTTP Worker' | grep -qE '运行中|Running'", $script);
+        self::assertStringNotContainsString('*运行中*|*Running*', $script);
+
+        // 生成脚本本身必须通过 bash -n 语法检查
+        $tmp = tempnam(sys_get_temp_dir(), 'wls-autostart-sh-');
+        self::assertIsString($tmp);
+        try {
+            file_put_contents($tmp, $script);
+            exec('bash -n ' . escapeshellarg($tmp) . ' 2>&1', $out, $rc);
+            self::assertSame(0, $rc, '生成的自启脚本 bash -n 失败：' . implode("\n", $out));
+        } finally {
+            @unlink($tmp);
+        }
+
+        // 模拟 server:status 只有 sidecar 运行、HTTP Worker 全停：grep 行级过滤后不应命中
+        $fakeStatus = "  ○ Master (PID: -) 已停止\n"
+            . "  ├─ Session Server #1 (PID: 10) ● 运行中\n"
+            . "  ├─ Memory Service #1 (PID: 11) ● 运行中\n"
+            . "  ├─ HTTP Worker #1 (PID: 12) ○ 已停止\n"
+            . "  状态：全部停止 (0/2)\n";
+        exec("printf '%s' " . escapeshellarg($fakeStatus) . " | grep -E 'HTTP Worker' | grep -qE '运行中|Running'", $o1, $rc1);
+        self::assertNotSame(0, $rc1, '只有 sidecar 运行中、HTTP Worker 全停时绝不能误判为运行');
+
+        $runningStatus = "  ● Master (PID: 9) 运行中\n"
+            . "  ├─ Session Server #1 (PID: 10) ● 运行中\n"
+            . "  └─ HTTP Worker #1 (PID: 12) ● 运行中\n";
+        exec("printf '%s' " . escapeshellarg($runningStatus) . " | grep -E 'HTTP Worker' | grep -qE '运行中|Running'", $o2, $rc2);
+        self::assertSame(0, $rc2, 'HTTP Worker 确实运行中时必须命中');
+    }
 }
