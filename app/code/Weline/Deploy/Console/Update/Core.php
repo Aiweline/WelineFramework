@@ -1477,18 +1477,31 @@ class Core extends CommandAbstract
                     break;
                     
                 case 'D': // 删除
-                    // 注意：通常不删除目标目录中的文件，因为用户可能有自定义修改
-                    // 如果需要删除，取消下面的注释
-                    // if (file_exists($targetPath)) {
-                    //     unlink($targetPath);
-                    //     $this->deletedFiles++;
-                    //     $processedCount++;
-                    // }
+                    // 非 -f 保持保守（不删除本地可能私改的文件）；
+                    // -f 语义为「本地核心同步为仓库版本」，上游已删除的核心文件若在本地残留（如已废弃
+                    // view/hooks/*.phtml），会让 Hook 规约强制校验误判存在无规约 Hook 实现导致 setup:upgrade
+                    // 失败。仅删除普通非软链文件（上方已过滤受保护与排除路径），删除失败计入 failedFiles。
+                    if ($this->forceUpdate && $this->removeDeletedCoreTarget($targetPath)) {
+                        $this->deletedFiles++;
+                        $processedCount++;
+                    }
                     break;
             }
         }
         
         $this->printer->success(__('✓ 处理了 %{1} 个变化的文件', [$processedCount]));
+    }
+
+    /**
+     * 删除上游已删除的普通核心文件目标（拒绝软链与目录，防止越界删除）。
+     */
+    private function removeDeletedCoreTarget(string $targetPath): bool
+    {
+        if (!\is_file($targetPath) || \is_link($targetPath)) {
+            return false;
+        }
+
+        return @\unlink($targetPath);
     }
 
     /**
