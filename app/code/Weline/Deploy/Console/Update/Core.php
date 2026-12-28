@@ -1406,10 +1406,10 @@ class Core extends CommandAbstract
         $this->printer->setup(__('刷新反射元数据与编译工厂...'));
 
         $binW = BP . 'bin' . DIRECTORY_SEPARATOR . 'w';
-        // 生产宿主高负载下 reflection:compile 全量验证常需 5–10 分钟；旧 120s 硬超时必败，
-        // 失败后残留旧 compiled_factories.php，后续 framework:compile 还会给旧工厂写入新 ReleaseStamp 摘要，
-        // 导致 PROD ObjectManager 盲信旧构造参数闭包而线上 500。
-        $exitCode = $this->runPhpCommand([$binW, 'reflection:compile'], 900, $output);
+        // 生产宿主高负载或 CPU 限流（steal 70%）下 reflection:compile 全量验证实测可达 20 分钟（1,140s+）；
+        // 旧 120s/900s 硬超时必败，失败后残留旧 compiled_factories.php，后续 framework:compile 还会给旧工厂写入
+        // 新 ReleaseStamp 摘要，导致 PROD ObjectManager 盲信旧构造参数闭包而线上 500。放宽到 2,700s（45 分钟）确保跑完。
+        $exitCode = $this->runPhpCommand([$binW, 'reflection:compile'], 2700, $output);
 
         if ($exitCode === 0) {
             $this->printer->success(__('反射工厂刷新完成'));
