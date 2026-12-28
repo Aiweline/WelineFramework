@@ -137,7 +137,23 @@ class ChildMasterGuard
             }
         }
 
-        return \str_contains($reason, 'must be private, regular and unlinked');
+        // 对齐 MasterLeaseManager / GatewayProjectStateFilesystem 当前真实文案（旧版只匹配了
+        // 'must be private, regular and unlinked'，漏掉 readLeaseSnapshot 抛出的
+        // 'must be one regular non-linked file' 及快照读取竞争文案，导致一次 rename 碰撞就秒杀 Worker，
+        // 生产 2026-12-28 07:17 / 13:09 均有 Worker 单次读取失败自治退出记录）。
+        foreach ([
+            'must be private, regular and unlinked',
+            'must be one regular non-linked file',
+            'changed before reading.',
+            'changed while being read.',
+            'lease directory ownership is unsafe',
+        ] as $transientRaceSignal) {
+            if (\str_contains($reason, $transientRaceSignal)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function evaluateExitReason(): string

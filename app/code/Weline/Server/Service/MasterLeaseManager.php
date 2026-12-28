@@ -812,13 +812,18 @@ class MasterLeaseManager
                 $raw = $this->readRawLease($path, false);
                 break;
             } catch (\RuntimeException $exception) {
-                // heartbeat 原子换代不撤销 owner；只对明确快照碰撞重读，安全错误照旧拒绝。
+                // heartbeat 原子换代不撤销 owner；只对明确快照碰撞/原子替换元数据竞争重读，安全错误照旧拒绝。
+                // 生产实证 2026-12-28：GatewayProjectStateFilesystem::read 在 lstat 撞上 rename 换代时会抛
+                // 「WLS Master lease must be one regular non-linked file.」，未纳入重试导致 Worker 单次读取即退出；
+                // 且原重试无休眠，3 次尝试在 <1ms 内全部落在同一 rename 窗口内。加 20ms 间隔使其真正跨过发布窗口。
                 if ($attempt >= 2 || !\in_array($exception->getMessage(), [
                     'WLS Master lease changed before reading.',
                     'WLS Master lease changed while being read.',
+                    'WLS Master lease must be one regular non-linked file.',
                 ], true)) {
                     throw $exception;
                 }
+                \Weline\Framework\Runtime\SchedulerSystem::usleep(20_000);
             }
         }
         if ($raw === null || !\array_key_exists('schema', $raw)) {
