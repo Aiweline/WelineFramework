@@ -230,8 +230,7 @@ abstract class Query extends \Weline\Framework\Database\Connection\Api\Sql\Query
                   AND table_name = :table
                   AND column_name = :column";
 
-        $pdo = $this->getLink();
-        $stmt = $pdo->prepare($sql);
+        $stmt = $this->prepareStatementWithDisconnectRecovery($sql);
         $stmt->execute([
             ':schema' => $schema,
             ':table' => $tableName,
@@ -285,7 +284,7 @@ abstract class Query extends \Weline\Framework\Database\Connection\Api\Sql\Query
         $this->bound_values = $compiled->bindings;
 
         if (!empty($this->sql)) {
-            $this->PDOStatement = $this->getLink()->prepare($this->sql);
+            $this->PDOStatement = $this->prepareStatementWithDisconnectRecovery($this->sql);
             $this->preparedSqlText = $this->sql;
         } else {
             $this->PDOStatement = null;
