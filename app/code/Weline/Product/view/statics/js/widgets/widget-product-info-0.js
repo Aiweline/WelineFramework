@@ -1740,31 +1740,62 @@ window.WelineWidgetAssets.register('product-product-info-0', function (widgetScr
 
     // PDP 流式布局：右栏还在旁边时后续块收窄，右栏结束后自动全宽。
     function initPdpFlow() {
-        const grid = document.querySelector('.product-native-detail__hero-grid');
-        if (!grid) return;
-        const buy = grid.querySelector('.product-native-detail__buy-column');
-        if (!buy) return;
-        const blocks = Array.from(grid.querySelectorAll(
-            '.mro-flow-box, .product-native-detail__detail-sections, .product-native-detail__reviews-anchor, .product-native-detail__faq-slot, .mro-zone-section'
-        )).filter(function (el) { return !el.closest('.product-native-detail__buy-column'); });
-        if (!blocks.length) return;
-        const apply = function () {
-            const stacked = window.matchMedia('(max-width: 992px)').matches;
-            // 用 offset 计算文档流位置，避免 sticky 影响
-            const buyBottom = buy.offsetTop + buy.offsetHeight;
+        const roots = Array.from(document.querySelectorAll('.product-native-detail'));
+        if (!roots.length) return;
+        const mq = window.matchMedia('(max-width: 992px)');
+        let scheduled = false;
+
+        const applyToRoot = function (root) {
+            const buy = root.querySelector('.product-native-detail__buy-column');
+            if (!buy) return;
+            // 流块分布在整个主信息根容器内（hero-grid 外的 underflow / faq 槽等），不能只在 hero-grid 里找
+            const candidates = root.querySelectorAll(
+                '.mro-flow-box, .product-native-detail__detail-sections, .product-native-detail__reviews-anchor, .product-native-detail__faq-slot, .mro-zone-section'
+            );
+            const blocks = Array.from(candidates).filter(function (el) {
+                if (el.closest('.product-native-detail__buy-column')) return false;
+                if (el.closest('.product-native-detail__description')) return false;
+                return true;
+            });
+            if (!blocks.length) return;
+            const stacked = mq.matches;
+            // 以主信息根容器左上角为共同原点做相对测量，避免 offsetParent 差异或页面滚动造成偏差
+            const rootTop = root.getBoundingClientRect().top;
+            const buyBottom = buy.getBoundingClientRect().bottom - rootTop;
             blocks.forEach(function (el) {
-                if (stacked) { el.classList.remove('is-full-width'); return; }
-                const top = el.offsetTop;
-                if (top >= buyBottom - 8) el.classList.add('is-full-width');
-                else el.classList.remove('is-full-width');
+                if (stacked) {
+                    if (el.classList.contains('is-full-width')) el.classList.remove('is-full-width');
+                    return;
+                }
+                // 按 DOM 顺序逐个实时测量：前面兄弟块状态变更已生效，单趟收敛不抖动
+                const rect = el.getBoundingClientRect();
+                const hidden = rect.height === 0 || window.getComputedStyle(el).display === 'none';
+                const full = !hidden && (rect.top - rootTop >= buyBottom - 8);
+                if (full && !el.classList.contains('is-full-width')) el.classList.add('is-full-width');
+                else if (!full && el.classList.contains('is-full-width')) el.classList.remove('is-full-width');
             });
         };
-        apply();
-        window.addEventListener('resize', apply, { passive: true });
-        window.addEventListener('load', apply, { passive: true });
+        const applyAll = function () {
+            scheduled = false;
+            roots.forEach(applyToRoot);
+        };
+        const schedule = function () {
+            if (scheduled) return;
+            scheduled = true;
+            if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(applyAll);
+            else setTimeout(applyAll, 16);
+        };
+        applyAll();
+        window.addEventListener('resize', schedule, { passive: true });
+        window.addEventListener('load', schedule, { passive: true });
+        if (mq.addEventListener) mq.addEventListener('change', schedule);
         if ('ResizeObserver' in window) {
-            new ResizeObserver(apply).observe(buy);
-            blocks.forEach(function (el) { new ResizeObserver(apply).observe(el); });
+            const ro = new ResizeObserver(schedule);
+            roots.forEach(function (root) {
+                const buy = root.querySelector('.product-native-detail__buy-column');
+                if (buy) ro.observe(buy);
+                root.querySelectorAll('.product-native-detail__detail-sections, .product-native-detail__reviews-anchor, .product-native-detail__faq-slot').forEach(function (b) { ro.observe(b); });
+            });
         }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPdpFlow);
