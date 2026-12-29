@@ -1218,7 +1218,8 @@ class DeployOrchestratorService
     private function execCommand(string $command, string $deployRoot): void
     {
         $system = ObjectManager::getInstance(System::class);
-        $result = $system->exec('cd ' . escapeshellarg($deployRoot) . ' && ' . $command);
+        $resolvedCommand = DeployPhpBinaryResolver::rewriteCommand($command, $deployRoot);
+        $result = $system->exec('cd ' . escapeshellarg($deployRoot) . ' && ' . $resolvedCommand);
         $code = (int)($result['return_vars'] ?? 1);
         if ($code !== 0) {
             $output = '';
@@ -1304,7 +1305,8 @@ class DeployOrchestratorService
 
     private function reloadServer(string $deployRoot): void
     {
-        exec('cd ' . escapeshellarg($deployRoot) . ' && php bin/w server:reload -r 2>&1', $output, $exitCode);
+        $command = DeployPhpBinaryResolver::rewriteCommand('php bin/w server:reload -r 2>&1', $deployRoot);
+        exec('cd ' . escapeshellarg($deployRoot) . ' && ' . $command, $output, $exitCode);
         if ($exitCode !== 0) {
             w_log_warning('Deploy: server:reload 失败（exit ' . $exitCode . '）：' . implode("\n", $output));
         }
