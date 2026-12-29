@@ -7,7 +7,7 @@
 ## 入口
 
 - 后台表单：`Weline\Inquiry\Controller\Backend\Inquiry`
-- 后台提交记录：`Weline\Inquiry\Controller\Backend\Submission`（站点范围列表、打开时标菜单已读、`postReply` 站内回复、`getThread` 线程）
+- 后台提交记录：`Weline\Inquiry\Controller\Backend\Submission`（站点范围列表、搜索/表单/状态筛选、分页、行点击展开详情、打开时标菜单已读、`postReply` 站内回复、`getThread` 线程）
 - 前台 API：`inquiry` QueryProvider
 - 模板标签：`<w:inquiry code="..." />`
 - Widget：`Weline_Inquiry/inquiry_form`
