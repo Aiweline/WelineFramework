@@ -408,8 +408,8 @@ final class HardConstraintsSymbolDsl
                 'gloss_zh' => '默认当前分支；指定则用该分支',
                 'rule_ids' => ['user_utterance_publish_branch_to_sites'],
             ],
-            'PushTip' => [
-                'gloss_zh' => '将该分支最新提交推两远程',
+            'PushTag' => [
+                'gloss_zh' => '推分支与release tag到两远程',
                 'rule_ids' => ['user_utterance_publish_branch_to_sites'],
             ],
             'E2ePass' => [
@@ -419,8 +419,8 @@ final class HardConstraintsSymbolDsl
                     'full_release_requires_commerce_pathway_e2e',
                 ],
             ],
-            'SitePipe' => [
-                'gloss_zh' => '有服务器的站做核心更新后系统更新再主题更新',
+            'CronRel' => [
+                'gloss_zh' => '各站Cron自动发现tag并发布deploy:release',
                 'rule_ids' => ['user_utterance_publish_branch_to_sites'],
             ],
             'CommitAll' => [
@@ -438,9 +438,12 @@ final class HardConstraintsSymbolDsl
                 'gloss_zh' => '将dev推到Gitee与GitHub两远程',
                 'rule_ids' => ['user_utterance_commit_ships_dev_and_sites'],
             ],
-            'ProdPipe' => [
-                'gloss_zh' => '各生产站核心更新后系统更新再主题更新',
-                'rule_ids' => ['user_utterance_commit_ships_dev_and_sites'],
+            'SshDeploy' => [
+                'gloss_zh' => 'SSH到线上执行发布/部署命令',
+                'rule_ids' => [
+                    'user_utterance_publish_branch_to_sites',
+                    'user_utterance_commit_ships_dev_and_sites',
+                ],
             ],
             'ThemeUpd' => [
                 'gloss_zh' => '用户口令主题更新/更新某主题/发布主题/发布某主题',
@@ -452,10 +455,7 @@ final class HardConstraintsSymbolDsl
             ],
             'ThemeCopy' => [
                 'gloss_zh' => '无--delete地把该主题目录拷到匹配应用根',
-                'rule_ids' => [
-                    'theme_update_matches_site_cabinet',
-                    'user_utterance_publish_branch_to_sites',
-                ],
+                'rule_ids' => ['theme_update_matches_site_cabinet'],
             ],
             'ThemeUpg' => [
                 'gloss_zh' => '目标机系统更新后theme:upgrade该主题',
@@ -848,13 +848,13 @@ final class HardConstraintsSymbolDsl
                 'cluster' => '§P',
             ],
             'user_utterance_commit_ships_dev_and_sites' => [
-                'formula' => 'SayCommit∧¬Negate→□(CommitAll∧PushDevBoth∧ProdPipe)',
-                'gloss_zh' => '口令「提交」：全量提交、推dev两仓、各生产站核心/系统/主题更新',
+                'formula' => 'SayCommit∧¬Negate→□(CommitAll∧PushDevBoth∧¬SshDeploy)',
+                'gloss_zh' => '口令「提交」：全量提交、推dev两仓；不SSH更新站（站点只经tag发布）',
                 'cluster' => '§P',
             ],
             'user_utterance_publish_branch_to_sites' => [
-                'formula' => 'SayPublish∧¬Negate∧¬ThemeUpd→□(CommitByFn∧PushTip∧E2ePass∧SitePipe∧ThemeCopy)',
-                'gloss_zh' => '口令「发布」：按功能提交、推两仓，有服务器的站核心/系统/主题更新并发布主题',
+                'formula' => 'SayPublish∧¬Negate∧¬ThemeUpd→□(CommitByFn∧PushTag∧E2ePass∧CronRel∧¬SshDeploy)',
+                'gloss_zh' => '口令「发布」：用例全过→按功能提交→推分支与tag两仓→各站Cron自动发布；禁SSH部署',
                 'cluster' => '§P',
             ],
             'concurrent_session_commit_hygiene' => [
