@@ -521,21 +521,16 @@ MCP 子进程只允许只读 Git 检查，禁止上述全部 Git 写操作，禁
 
 **口令豁免**：用户把「提交」当作发船口令时，本节选择性暂存让位，改为一次提交全部非忽略工作区变更。用户把「发布」当作发船口令时，同样提交全部非忽略变更，但按功能分成多次 commit，禁止揉成一次。否定（先别提交 / 不要提交 / 先别发布 / 不要发布）与正在定义该词时不豁免。单独「发布主题」不豁免。豁免仍禁止 `stash` / `checkout --` / `clean` / `reset`。
 
-## 7c. 口令「提交」= 全量提交并更新各生产站（`user_utterance_commit_ships_dev_and_sites`，强制）
+## 7c. 口令「提交」= 全量提交并推两仓（仅提交+推送 · 不更新生产站）（`user_utterance_commit_ships_dev_and_sites`，强制）
 
-用户消息把「提交」当作发船口令（含「确认提交」「提交吧」）时，按顺序做完，不得停在本地 commit：
+用户消息把「提交」当作发船口令（含「确认提交」「提交吧」）时，按顺序做完。**2026-12-29 起「提交」＝仅提交 + 推送，不更新生产站**：SSH 部署被禁止，生产站只在用户说「发布」时经 Git tag 由各站 Cron 自动发布（见 §7d）。
 
 | 步 | 动作 |
 |----|------|
 | 1 | 一次提交工作区全部非忽略变更。无变更不空提交。密钥/凭证文件停手报告，不提交该路径。 |
 | 2 | 该提交落在分支 `dev`。当前已在 `dev` 则留在 `dev`；否则合并进本地 `dev`，禁止 force，禁止丢掉另一分支。 |
 | 3 | 把 `dev` 推到本仓声明的 **Gitee 与 GitHub 两个远程**（`git remote -v` 核对；站柜惯例是 `origin` + `github`）。禁止写死 URL，禁止 `--force`，禁止跳过 hooks。 |
-| 4 | 任一生产 SSH 写入之前：`php bin/w e2e:run --suite=commerce-release` 必须全 PASS。失败则停在推送之后，不上机。 |
-| 5 | 当回合读 `websites/README.md`、各站柜 `README.md` 与 **`关系.md`**。只更新**写明了生产主用 SSH Host 且写明了应用根**的站柜。无生产 Host 或应用根未核验的站柜跳过。软链/别名站柜只算一次。同一 Host、不同应用根分开更新，禁止按 IP 合并。禁止把主机、IP、目录、主题名写进本规则。 |
-| 6 | 对每个这样的站柜：SSH 到其主用 Host，进入其应用根，然后 `maintenance:enable` → `php bin/w core:update -b dev` → `php bin/w setup:upgrade`（系统更新）→ `server:reload -r` → `maintenance:disable`（中途失败也要关维护）→ `php bin/w theme:update`（主题更新；主题名以该站柜绑定为准，未写则跑已绑定范围）。`-b` 必须是字面 `dev`。**主题更新是世代切换（构建新代次→校验→翻指针），不得放进维护窗，也不得为它单独开关维护模式。** |
-| 7 | 设计主题不进 Git。本步的 `theme:update` 只重新发布**该应用根上已有**的主题。用户没有另外要求上传主题文件时，禁止顺手把本机 `app/design` 传上去。另说「主题更新 / 更新某主题 / 发布主题 / 发布某主题」时走 `theme_update_matches_site_cabinet`（先按 `关系.md` 拷贝再更新），不要用本步代替那次上传。 |
-| 8 | 仅当该站柜写明这次升级会动数据库时才备份库。禁止做站柜明确禁止的整站/代码/主题备份。 |
-| 9 | 更新后探活走 SSH 上的 `127.0.0.1` + `Host` 头。禁止从 Agent 本机 curl 公网域名。 |
+| 4 | **结束。不 SSH 上线、不跑 `core:update`/`setup:upgrade`/`deploy:release`/`server:*`/`maintenance:*` 更新站。** 用户若要同时更新生产站，提示其改说「发布」（§7d 会打 tag 触发各站 Cron 自动发布）。 |
 
 **不触发**：先别提交、不要提交、别提交、不用提交、先不提交、不要 commit；只是在讨论或定义「提交」这个词；Agent 自己写的「待提交」提醒。
 
@@ -543,21 +538,22 @@ MCP 子进程只允许只读 Git 检查，禁止上述全部 Git 写操作，禁
 
 宿主常带：`~/.cursor/rules/user-utterance-commit-ships-dev-and-sites.mdc`。
 
-## 7d. 口令「发布」= 按功能提交、推两仓，并在有服务器的站做核心/系统/主题更新（含发布主题）（`user_utterance_publish_branch_to_sites`，强制）
+## 7d. 口令「发布」= 仅 tag 发布（本机用例全过 → 提交 → 推两仓 → 打 tag → 各站 Cron 自动发布 → 只读验收）（`user_utterance_publish_branch_to_sites`，强制）
 
-用户消息把「发布」当作独立口令（含「确认发布」「发布吧」）时，按顺序做完。这不是口令「提交」（那条是一次提交并固定 `-b dev`）。单独说「发布主题」时**不要**走本条。
+用户消息把「发布」当作独立口令（含「确认发布」「发布吧」）时，按顺序做完。**2026-12-29 起代码发布只走 Git tag**：禁止 SSH/scp 上线，禁止 SSH 到线上执行任何发布/部署命令。这不是口令「提交」（那条仅提交+推送、不打 tag、不发布）。单独说「发布主题」时**不要**走本条（主题不进 Git，是独立通道）。
 
 | 步 | 动作 |
 |----|------|
-| 1 | 分支默认是**当前检出分支**。同一句里写了分支名则用那个分支。禁止把站名、主题名或截断的 `-b de` 当分支。 |
+| 1 | **本机先验证全部功能用例**：本次改动相关用例必须全 PASS；触及店面/交易面时 `php bin/w e2e:run --suite=commerce-release` 必须全 PASS。任何 FAIL 停在本机修复，**不**提交、**不**打 tag。 |
 | 2 | **按功能提交**全部非忽略本地变更：一个功能一次 commit，禁止揉成一次大提交。没有变更不空提交。密钥/凭证文件停手报告，不提交该路径。 |
-| 3 | 把该分支推到本仓声明的 **Gitee 与 GitHub** 两个远程（`git remote -v` 核对）。禁止 `--force`，禁止跳过 hooks。推送被拒则停在上机之前。 |
-| 4 | 任一生产 SSH 写入之前：`php bin/w e2e:run --suite=commerce-release` 必须全 PASS。失败则不上机。 |
-| 5 | 当回合读 `websites/README.md`、各站柜 `README.md` 与 `关系.md`。只更新写明了生产主用 SSH Host **且**写明了应用根的站柜。没有服务器或应用根未核验的跳过。软链/别名只算一次。同一 Host、不同应用根分开更新。禁止把主机、IP、目录、主题名写进本规则。 |
-| 6 | 对每个这样的站柜：SSH 到其主用 Host，进入其应用根，然后 `maintenance:enable` → `php bin/w core:update -b <所选分支>` → `php bin/w setup:upgrade`（系统更新）→ `server:reload -r` → `maintenance:disable`（中途失败也要关维护）→ **发布主题**（关系卡写明了主题才拷贝该主题目录，无 `--delete`）→ `php bin/w theme:update`（站柜写了主题名就 `-t`，没写主题名则只跑已绑定范围、不猜拷）。**主题更新不得放进维护窗；它是世代切换，不需要维护模式。** |
-| 7 | 仅当该站柜写明这次升级会动数据库时才备份库。探活用 SSH 上的 `127.0.0.1` + `Host` 头。禁止从 Agent 本机 curl 公网域名。 |
+| 3 | 把分支推到本仓声明的 **Gitee 与 GitHub** 两个远程（`git remote -v` 核对）。禁止 `--force`，禁止跳过 hooks。 |
+| 4 | **打 tag 并推两仓**：`release-<短SHA>`（或对齐站点 `webhook_tag_prefix`，如 `vX.Y.Z`）。tag 必须出现在每个站点轮询的 remote（`project_remote`）上；只推一个仓＝该站 Cron 永远看不见＝未完成。 |
+| 5 | **发布是自动的**：各站 Cron `DeployWebhookExpect`（每分钟；须 `deploy_trigger_mode=tag` + `cron_update_enabled=1`）发现新 tag → 入队 → `DeployWebhookDrain` 跑 `deploy:release`（维护窗 → Git 对齐 tag → `setup:upgrade -f --keep-maintenance` → 写 `var/deploy/current.json` → `server:reload` → 关维护）。打 tag 前逐站核对这些配置就绪、Cron 任务非 `fail`。 |
+| 6 | **禁止**：SSH/scp 推代码上线；SSH 到线上跑 `core:update`/`setup:upgrade`/`s:up`/`deploy:release`/`deploy:build`/`server:*`/`maintenance:*`/`theme:update`/`cache:clear`。唯一例外＝用户**当次明确**放行的「开发功能临时更新」（先备份、只动白名单文件、声明例外、随后补正式 tag 发布）。 |
+| 7 | **主题/媒体不随 tag**（`app/design` 被 gitignore）：主题发布是独立、需用户点名的通道（`theme_update_matches_site_cabinet`）；「发布」不上传 `app/design`。 |
+| 8 | **只读验收**（不 SSH 发布）：逐站 `cat var/deploy/current.json` 的 `deploy_version`/`git_tag` == 刚推的 tag；`deploy:release:status` success；loopback 探活 `ssh <Host> curl -sk -H "Host: <域名>" https://127.0.0.1/` == 200（`production_http_probe_forbids_agent_local_curl`，禁止从 Agent 本机 curl 公网域名）；`maintenance=false`；`root_owned=0`。 |
 
-**只说「发布主题 / 发布某主题 / 更新主题 / 主题更新」**：只做那一张关系卡的主题拷贝和 `theme:update`（不开关维护模式），不提交、不推两仓、不做核心更新。
+**只说「发布主题 / 发布某主题 / 更新主题 / 主题更新」**：只做那一张关系卡的主题拷贝和 `theme:update`（不开关维护模式），不提交、不推两仓、不打 tag、不做核心更新。
 
 **不触发**：先别发布、不要发布、别发布、不用发布、先不发布；只是在讨论或定义「发布」这个词；口令「提交」。
 
