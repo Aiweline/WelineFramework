@@ -79,6 +79,12 @@ final class InquirySiteScopeReplyContractsTest extends TestCase
         self::assertStringContainsString('mailto_url', $template);
         self::assertStringContainsString('data-send-url', $template);
         self::assertStringContainsString('data-thread-url', $template);
+        self::assertStringContainsString('name="search"', $template);
+        self::assertStringContainsString('{{pagination}}', $template);
+        self::assertStringContainsString('js/backend/inquiry-submissions.js', $template);
+        $js = $this->source('/view/statics/js/backend/inquiry-submissions.js');
+        self::assertStringContainsString("closest('tr.inquiry-submission-row')", $js);
+        self::assertStringContainsString('DOMContentLoaded', $js);
     }
 
     public function testReplySlotPublicContract(): void

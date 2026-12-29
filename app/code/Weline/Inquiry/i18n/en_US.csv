@@ -21,12 +21,49 @@ code,code
 该询盘无有效邮箱，无法站内回复,"This inquiry has no valid email for an in-site reply"
 主题和正文不能为空,"Subject and body are required"
 请选择可用的站内发件邮箱,"Select an available sender mailbox"
+状态保存失败,"Failed to save status"
 查看询盘提交记录,"View inquiry submission records"
 回复询盘,"Reply to Inquiry"
 reply,reply
 发送站内回复,"Send internal reply"
+标记询盘联系状态,"Mark inquiry contact status"
 查看询盘沟通线程,"View inquiry conversation threads"
 供应商申请,"Supplier application"
+是,Yes
+否,No
+已复制,Copied
+已联系,Contacted
+新询盘,"New inquiry"
+标记已联系,"Mark as contacted"
+取消已联系,"Unmark contacted"
+"共 %{1} 条。","%{1} records."
+搜索,Search
+搜索姓名、邮箱、电话、内容或编号,"Search name, email, phone, content or ID"
+范围筛选,Scope
+全部站点,"All websites"
+未归属,Unassigned
+当前站点：,"Current website:"
+表单,Form
+全部表单,"All forms"
+状态,Status
+全部状态,"All statuses"
+筛选,Filter
+清空,Clear
+联系方式,Contact
+站点,Website
+时间,Time
+操作,Actions
+查看详情,"View details"
+收起详情,"Hide details"
+复制邮箱,"Copy email"
+站内回复,"Reply in site"
+站外回复,"Reply via mail app"
+暂无填写内容,"No submitted content"
+沟通记录,"Conversation history"
+没有符合筛选条件的提交记录,"No submissions match the current filters"
+暂无提交记录,"No submission records"
+请调整搜索或筛选后再试,"Adjust the search or filters and try again"
+前台表单提交后会出现在这里,"Submissions from the storefront form will appear here"
 合作说明,"Partnership guide"
 "长安 · 供应合作","Chang'an · Supplier partnerships"
 把好工艺带进更多衣橱,"Bring craft into more wardrobes"
@@ -58,9 +95,7 @@ reply,reply
 提交后我们将尽快回复；若资料不完整，采购可能先补齐信息再进入样品或报价环节。,"We reply as soon as we can. Incomplete files may need follow-up before sampling or quoting."
 新建表单,"New form"
 名称,Name
-状态,Status
 默认语言,"Default language"
-操作,Actions
 编辑,Edit
 未命名表单,"Untitled form"
 返回列表,"Back to list"
@@ -136,28 +171,6 @@ reply,reply
 已发布,Published
 草稿已保存,"Draft saved"
 保存失败,"Save failed"
-是,Yes
-否,No
-范围筛选,Scope
-全部站点,"All websites"
-未归属,Unassigned
-筛选,Filter
-当前站点：,"Current website:"
-站点,Website
-表单,Form
-语言,Language
-内容摘要,"Content summary"
-提交时间,"Submission Time"
-回复,Reply
-详情,Details
-查看详情,"View details"
-收起详情,"Hide details"
-站内回复,"Reply in site"
-站外回复,"Reply via mail app"
-暂无填写内容,"No submitted content"
-沟通记录,"Conversation history"
-暂无提交记录,"No submission records"
-前台表单提交后会出现在这里,"Submissions from the storefront form will appear here"
 人机验证失败或已过期，请重试,"Human verification failed or expired. Please try again."
 无效的幂等提交键,"Invalid idempotency key"
 提交成功，我们会尽快联系您。,"Submitted. We will contact you soon."
@@ -193,7 +206,6 @@ reply,reply
 "表单首次发布后 code 不可修改","Form code cannot change after first publish"
 没有可发布的草稿,"No draft available to publish"
 默认语言必须填写表单标题和提交按钮文案,"Default language must include title and submit label"
-新询盘,"New inquiry"
 默认语言不能为空,"Default language required"
 默认语言翻译为空，请先填写母本文案,"Default-language translation empty; fill source copy first"
 默认语言没有可翻译的文案叶子,"Default language has no translatable copy leaves"
@@ -202,6 +214,11 @@ reply,reply
 "AI 翻译调用失败","AI translation call failed"
 "AI 翻译未返回可用结果","AI translation returned no usable result"
 "已填充 %{1} 条文案到 %{2} 个语言","Filled %{1} copy items into %{2} languages"
+语言,Language
+内容摘要,"Content summary"
+提交时间,"Submission Time"
+回复,Reply
+详情,Details
 展开,Expand
 该询盘无有效邮箱，无法邮件回复,"This inquiry has no valid email for a reply"
 尚未开通本机企业邮箱，请使用站外回复,"No local mailbox is available; use external reply"

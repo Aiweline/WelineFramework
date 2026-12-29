@@ -106,10 +106,13 @@ private function assert_InquiryContactForm_testBackendSubmissionControllerKeepsI
     self::assertStringContainsString('class Submission extends BackendController', $src);
     self::assertStringContainsString("Acl('Weline_Inquiry::submissions'", $src);
     self::assertStringContainsString('SubmissionModel::schema_fields_CREATED_AT', $src);
-    self::assertStringContainsString('getItems()', $src);
-    // 询盘数据只读：除 postReply 外不得出现其它 post 写动作。
-    self::assertDoesNotMatchRegularExpression('/function post(?!Reply\b)/', $src);
+    self::assertStringContainsString('pagination()', $src);
+    self::assertStringContainsString('applyListFilters', $src);
+    self::assertStringContainsString("getParam('search'", $src);
+    // 询盘数据只读：允许 postReply 与列表快捷标记联系状态。
+    self::assertDoesNotMatchRegularExpression('/function post(?!Reply\b|MarkContacted\b)/', $src);
     self::assertStringContainsString('function postReply', $src);
+    self::assertStringContainsString('function postMarkContacted', $src);
 }
 
 private function assert_InquiryContactForm_testBackendMenuExposesSubmissionsEntry(): void
@@ -128,6 +131,16 @@ private function assert_InquiryContactForm_testBackendSubmissionTemplateRendersP
     self::assertStringContainsString('data-testid="inquiry-submissions"', $src);
     self::assertStringContainsString('payload_json', $src);
     self::assertStringContainsString('w-table', $src);
+    self::assertStringContainsString('{{pagination}}', $src);
+    self::assertStringContainsString('data-testid="inquiry-submission-search"', $src);
+    self::assertStringContainsString('inquiry-submission-row', $src);
+    self::assertStringContainsString('$scopeInCatalog', $src);
+    self::assertStringContainsString('js/backend/inquiry-submissions.js', $src);
+    self::assertStringNotContainsString("getChildHtml('pagination')", $src);
+    $js = (string) file_get_contents('/Users/weline/Project/Official/框架/app/code/Weline/Inquiry/view/statics/js/backend/inquiry-submissions.js');
+    self::assertStringContainsString("closest('tr.inquiry-submission-row')", $js);
+    self::assertStringContainsString('DOMContentLoaded', $js);
+    self::assertStringContainsString("document.readyState === 'loading'", $js);
 }
 
 private function assert_InquiryRenderer_testRenderedFormIsAttachedToTheInquiryBody(): void

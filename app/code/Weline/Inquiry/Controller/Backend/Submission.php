@@ -47,15 +47,25 @@ final class Submission extends BackendController
         }
 
         $focusId = max(0, (int)$this->request->getParam('focus', 0));
+        $search = trim((string)$this->request->getParam('search', ''));
+        $formIdFilter = max(0, (int)$this->request->getParam('form_id', 0));
+        $statusFilter = strtolower(trim((string)$this->request->getParam('status', '')));
+        if (!in_array($statusFilter, ['new', 'contacted'], true)) {
+            $statusFilter = '';
+        }
         $this->assign('focus_submission_id', $focusId);
         $this->assign('scope_website_id', $scope);
         $this->assign('can_switch_scope', $canSwitchScope);
         $this->assign('current_website_id', $currentWebsiteId);
         $this->assign('websites', $websites);
         $this->assign('website_names', $websiteNames);
+        $this->assign('filter_search', $search);
+        $this->assign('filter_form_id', $formIdFilter);
+        $this->assign('filter_status', $statusFilter);
 
         $this->submission->reset();
         $this->applyScopeFilter($scope);
+        $this->applyListFilters($search, $formIdFilter, $statusFilter);
         $rows = $this->submission
             ->order(SubmissionModel::schema_fields_CREATED_AT, 'DESC')
             ->order(SubmissionModel::schema_fields_ID, 'DESC')
@@ -65,10 +75,22 @@ final class Submission extends BackendController
 
         $formNames = [];
         $formCodes = [];
+        $formOptions = [];
         foreach ($this->form->reset()->select()->fetchArray() as $form) {
-            $formNames[(int)($form[Form::schema_fields_ID] ?? 0)] = (string)($form[Form::schema_fields_NAME] ?? '');
-            $formCodes[(int)($form[Form::schema_fields_ID] ?? 0)] = (string)($form[Form::schema_fields_CODE] ?? '');
+            $id = (int)($form[Form::schema_fields_ID] ?? 0);
+            $name = (string)($form[Form::schema_fields_NAME] ?? '');
+            $code = (string)($form[Form::schema_fields_CODE] ?? '');
+            $formNames[$id] = $name;
+            $formCodes[$id] = $code;
+            if ($id > 0) {
+                $formOptions[] = [
+                    'form_id' => $id,
+                    'name' => $name,
+                    'code' => $code,
+                ];
+            }
         }
+        $this->assign('form_options', $formOptions);
 
         $items = [];
         foreach ($rows as $row) {
@@ -87,7 +109,9 @@ final class Submission extends BackendController
         $this->markMenuSignalRead($focusId, $rows);
         $this->assign('form_names', $formNames);
         $this->assign('form_codes', $formCodes);
+        $paginationState = $this->submission->getPaginationState();
         $this->assign('pagination', $this->submission->getPagination());
+        $this->assign('submission_total', (int)($paginationState['totalSize'] ?? count($items)));
 
         return $this->fetch();
     }
@@ -291,6 +315,45 @@ final class Submission extends BackendController
             return;
         }
         $this->submission->where(SubmissionModel::schema_fields_WEBSITE_ID, (int)$scope);
+    }
+
+    private function applyListFilters(string $search, int $formId, string $status): void
+    {
+        if ($formId > 0) {
+            $this->submission->where(SubmissionModel::schema_fields_FORM_ID, $formId);
+        }
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            if (preg_match('/^\d+$/', $search) === 1) {
+                $this->submission->where([
+                    [SubmissionModel::schema_fields_ID, '=', (int)$search, 'OR'],
+                    [SubmissionModel::schema_fields_PAYLOAD_JSON, 'LIKE', $like, 'OR'],
+                    [SubmissionModel::schema_fields_LOCALE, 'LIKE', $like],
+                ]);
+            } else {
+                $this->submission->where([
+                    [SubmissionModel::schema_fields_PAYLOAD_JSON, 'LIKE', $like, 'OR'],
+                    [SubmissionModel::schema_fields_LOCALE, 'LIKE', $like],
+                ]);
+            }
+        }
+        if ($status === 'contacted') {
+            $this->submission->where([
+                [SubmissionModel::schema_fields_PAYLOAD_JSON, 'LIKE', '%"inquiry_status":"contacted"%', 'OR'],
+                [SubmissionModel::schema_fields_PAYLOAD_JSON, 'LIKE', '%"_inquiry_state":"contacted"%'],
+            ]);
+        } elseif ($status === 'new') {
+            $this->submission->where(
+                SubmissionModel::schema_fields_PAYLOAD_JSON,
+                '%"inquiry_status":"contacted"%',
+                'not like'
+            );
+            $this->submission->where(
+                SubmissionModel::schema_fields_PAYLOAD_JSON,
+                '%"_inquiry_state":"contacted"%',
+                'not like'
+            );
+        }
     }
 
     /**

@@ -56,14 +56,14 @@ final class InquiryMenuSignalContractsTest extends TestCase
         $controller = $this->source('/Controller/Backend/Submission.php');
 
         self::assertStringContainsString('focus_submission_id', $controller);
-        self::assertStringContainsString('markMenuSignalRead($focusId)', $controller);
+        self::assertStringContainsString('markMenuSignalRead($focusId, $rows)', $controller);
         self::assertStringContainsString('menuSignalActorId', $controller);
         self::assertStringContainsString('BackendUserContextProviderInterface', $controller);
-        self::assertDoesNotMatchRegularExpression('/function post(?!Reply\b)/', $controller);
+        self::assertDoesNotMatchRegularExpression('/function post(?!Reply\b|MarkContacted\b)/', $controller);
         self::assertStringContainsString('function postReply', $controller);
 
         $assignPos = strpos($controller, "assign('submissions'");
-        $markPos = strpos($controller, 'markMenuSignalRead($focusId)');
+        $markPos = strpos($controller, 'markMenuSignalRead($focusId, $rows)');
         self::assertNotFalse($assignPos);
         self::assertNotFalse($markPos);
         self::assertGreaterThan($assignPos, $markPos, 'markMenuSignalRead 必须在列表 fetch 之后');
