@@ -133,8 +133,22 @@ final class DeployServiceContractsTest extends TestCase
             'DeployWebhookQueue::testQueueAndDrainAndTriggerPath' => function () {
             $this->assert_DeployWebhookQueue_testQueueAndDrainAndTriggerPath();
         },
+            'DeployPhpBinaryResolver::testOrchestratorAndCoreUpdateAnchorResolvedPhpBinary' => function () {
+            $this->assert_DeployPhpBinaryResolver_testOrchestratorAndCoreUpdateAnchorResolvedPhpBinary();
+        },
         ];
     }
+
+private function assert_DeployPhpBinaryResolver_testOrchestratorAndCoreUpdateAnchorResolvedPhpBinary(): void
+{
+    $base = '/Users/weline/Project/Official/框架/app/code/Weline/Deploy/Service';
+    $orch = (string) file_get_contents($base . '/DeployOrchestratorService.php');
+    self::assertStringContainsString('DeployPhpBinaryResolver::rewriteCommand($command, $deployRoot)', $orch);
+    self::assertStringContainsString("DeployPhpBinaryResolver::rewriteCommand('php bin/w server:reload -r 2>&1', \$deployRoot)", $orch);
+    self::assertStringNotContainsString('&& php bin/w server:reload', $orch);
+    $core = (string) file_get_contents($base . '/DeployCoreUpdateService.php');
+    self::assertStringContainsString('DeployPhpBinaryResolver::resolve($deployRoot)', $core);
+}
 
 private function assert_DeployGitVersionNoForcedBackup_testOrchestratorDoesNotForceProdSiteTar(): void
 {
