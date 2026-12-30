@@ -193,14 +193,15 @@ description: >-
 
 本技能（含 `获客巡检.md` 指令与 `push_leads_pg.py` 录入脚本）写入
 `w_ai_acquisition_lead.entry_channel` 时**必须**取 `skill`（获客技能录入）。
-该列由后台 `Weline_AiAcquisition` 维护，四个合法值：
+该列由后台 `Weline_AiAcquisition` 维护，合法值：
 
 | 值 | 含义 | 谁负责写 |
 |---|---|---|
 | `default` | 后台手工录入 / 旧数据兜底 | 后台表单（不显示徽章） |
 | `browser_model` | 浏览器端侧/本地模型录入 | 浏览器桥 `POST /ai_acquisition/frontend/bridge/lead` 自动判定 |
-| `ai_select` | AI 模块模型经智能体 `save_lead` 录入 | `SaveLeadTool` 自动写入 |
-| `skill` | 获客技能录入 | **本技能，写库时必须显式带上** |
+| `ai_select` | AI 模块模型经智能体 `save_lead` 录入 | `SaveLeadTool` 默认写入 |
+| `skill` | 获客技能录入 | **本技能 / push_leads，写库时必须显式带上** |
+| `agent_flow` | 来自agent流程 | Agent 流程节点内 `acq.save_lead` 自动写入 |
 
 - `push_leads_pg.py` 的 INSERT 列清单必须含 `entry_channel`，值固定 `'skill'`；
   upsert 的 `DO UPDATE` 子句**不得**把 `entry_channel` 改回 `default`（避免覆盖已有标记）。

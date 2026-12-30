@@ -2,7 +2,7 @@
   "categories": [
     {
       "name": "operations",
-      "uses": 190,
+      "uses": 191,
       "frameworks": {
         "RTF": 42,
         "CO-STAR": 43,
@@ -18,7 +18,7 @@
         "生产站点负载与超时分层归因",
         "Weline 主题部署与真机验收"
       ],
-      "lastAt": "2026-12-21T15:14:44.678Z"
+      "lastAt": "2026-12-27T20:03:25.194Z"
     },
     {
       "name": "data",
@@ -83,6 +83,41 @@
       "lastAt": "2026-12-20T10:50:26.517Z"
     },
     {
+      "name": "research",
+      "uses": 15,
+      "frameworks": {
+        "RTF": 4,
+        "CO-STAR": 8,
+        "CRISPE": 1,
+        "ICIO": 1
+      },
+      "thinking": {
+        "CoT": 14
+      },
+      "experts": [
+        "站点可持续性抓取与 sitemap/robots 取证",
+        "生产站点负载与超时分层归因"
+      ],
+      "lastAt": "2026-12-19T20:01:26.092Z"
+    },
+    {
+      "name": "evidence-audit",
+      "uses": 7,
+      "frameworks": {
+        "CO-STAR": 1,
+        "ICIO": 4,
+        "RTF": 1
+      },
+      "thinking": {
+        "CoT": 6
+      },
+      "experts": [
+        "多智能体运营编排与可溯源汇报",
+        "生产站点负载与超时分层归因"
+      ],
+      "lastAt": "2026-12-19T20:01:26.092Z"
+    },
+    {
       "name": "seo",
       "uses": 27,
       "frameworks": {
@@ -105,41 +140,6 @@
       "lastAt": "2026-12-19T20:01:26.092Z"
     },
     {
-      "name": "evidence-audit",
-      "uses": 7,
-      "frameworks": {
-        "CO-STAR": 1,
-        "ICIO": 4,
-        "RTF": 1
-      },
-      "thinking": {
-        "CoT": 6
-      },
-      "experts": [
-        "多智能体运营编排与可溯源汇报",
-        "生产站点负载与超时分层归因"
-      ],
-      "lastAt": "2026-12-19T20:01:26.092Z"
-    },
-    {
-      "name": "research",
-      "uses": 15,
-      "frameworks": {
-        "RTF": 4,
-        "CO-STAR": 8,
-        "CRISPE": 1,
-        "ICIO": 1
-      },
-      "thinking": {
-        "CoT": 14
-      },
-      "experts": [
-        "站点可持续性抓取与 sitemap/robots 取证",
-        "生产站点负载与超时分层归因"
-      ],
-      "lastAt": "2026-12-19T20:01:26.092Z"
-    },
-    {
       "name": "social-media",
       "uses": 1,
       "frameworks": {},
@@ -148,22 +148,6 @@
         "生产站点负载与超时分层归因"
       ],
       "lastAt": "2026-12-19T07:52:35.648Z"
-    },
-    {
-      "name": "site-operations",
-      "uses": 7,
-      "frameworks": {
-        "CO-STAR": 5,
-        "ICIO": 2
-      },
-      "thinking": {
-        "CoT": 7
-      },
-      "experts": [
-        "生产站点负载与超时分层归因",
-        "多智能体运营编排与可溯源汇报"
-      ],
-      "lastAt": "2026-12-18T03:20:08.267Z"
     },
     {
       "name": "content-ops",
@@ -186,19 +170,34 @@
       "lastAt": "2026-12-18T03:20:08.267Z"
     },
     {
-      "name": "readonly-http-probing",
-      "uses": 5,
+      "name": "site-operations",
+      "uses": 7,
       "frameworks": {
-        "CO-STAR": 1,
-        "ICIO": 3,
-        "RTF": 1
+        "CO-STAR": 5,
+        "ICIO": 2
       },
       "thinking": {
-        "CoT": 5
+        "CoT": 7
       },
       "experts": [
-        "多智能体运营编排与可溯源汇报",
-        "生产站点负载与超时分层归因"
+        "生产站点负载与超时分层归因",
+        "多智能体运营编排与可溯源汇报"
+      ],
+      "lastAt": "2026-12-18T03:20:08.267Z"
+    },
+    {
+      "name": "reporting",
+      "uses": 6,
+      "frameworks": {
+        "CO-STAR": 3,
+        "ICIO": 3
+      },
+      "thinking": {
+        "CoT": 6
+      },
+      "experts": [
+        "生产站点负载与超时分层归因",
+        "多智能体运营编排与可溯源汇报"
       ],
       "lastAt": "2026-12-18T03:05:02.217Z"
     },
@@ -221,38 +220,21 @@
       "lastAt": "2026-12-18T03:05:02.217Z"
     },
     {
-      "name": "reporting",
-      "uses": 6,
+      "name": "readonly-http-probing",
+      "uses": 5,
       "frameworks": {
-        "CO-STAR": 3,
-        "ICIO": 3
+        "CO-STAR": 1,
+        "ICIO": 3,
+        "RTF": 1
       },
       "thinking": {
-        "CoT": 6
+        "CoT": 5
       },
       "experts": [
-        "生产站点负载与超时分层归因",
-        "多智能体运营编排与可溯源汇报"
+        "多智能体运营编排与可溯源汇报",
+        "生产站点负载与超时分层归因"
       ],
       "lastAt": "2026-12-18T03:05:02.217Z"
-    },
-    {
-      "name": "design",
-      "uses": 14,
-      "frameworks": {
-        "RTF": 2,
-        "CO-STAR": 2,
-        "ICIO": 10
-      },
-      "thinking": {
-        "CoT": 14
-      },
-      "experts": [
-        "前端 i18n 客户端译文下发与回退排查",
-        "移动端响应式版心与容器宽度",
-        "小步改动与自测验收"
-      ],
-      "lastAt": "2026-12-17T09:00:05.428Z"
     },
     {
       "name": "frontend",
@@ -269,6 +251,24 @@
       "experts": [
         "小步改动与自测验收",
         "移动端响应式版心与容器宽度"
+      ],
+      "lastAt": "2026-12-17T09:00:05.428Z"
+    },
+    {
+      "name": "design",
+      "uses": 14,
+      "frameworks": {
+        "RTF": 2,
+        "CO-STAR": 2,
+        "ICIO": 10
+      },
+      "thinking": {
+        "CoT": 14
+      },
+      "experts": [
+        "前端 i18n 客户端译文下发与回退排查",
+        "移动端响应式版心与容器宽度",
+        "小步改动与自测验收"
       ],
       "lastAt": "2026-12-17T09:00:05.428Z"
     },
@@ -327,16 +327,19 @@
       "lastAt": "2026-12-16T09:09:42.114Z"
     },
     {
-      "name": "http",
-      "uses": 1,
+      "name": "verification",
+      "uses": 7,
       "frameworks": {
-        "CO-STAR": 1
+        "CO-STAR": 5,
+        "CRISPE": 2
       },
       "thinking": {
-        "CoT": 1
+        "CoT": 7
       },
       "experts": [
-        "生产站点负载与超时分层归因"
+        "生产站点负载与超时分层归因",
+        "站点内容盘点与覆盖缺口取证分析",
+        "OPC 多角色运营轮次：取证、证据门禁与溯源汇报"
       ],
       "lastAt": "2026-11-25T08:37:47.001Z"
     },
@@ -356,27 +359,10 @@
       "lastAt": "2026-11-25T08:37:47.001Z"
     },
     {
-      "name": "verification",
-      "uses": 7,
-      "frameworks": {
-        "CO-STAR": 5,
-        "CRISPE": 2
-      },
-      "thinking": {
-        "CoT": 7
-      },
-      "experts": [
-        "生产站点负载与超时分层归因",
-        "站点内容盘点与覆盖缺口取证分析",
-        "OPC 多角色运营轮次：取证、证据门禁与溯源汇报"
-      ],
-      "lastAt": "2026-11-25T08:37:47.001Z"
-    },
-    {
-      "name": "observability",
+      "name": "http",
       "uses": 1,
       "frameworks": {
-        "RTF": 1
+        "CO-STAR": 1
       },
       "thinking": {
         "CoT": 1
@@ -384,7 +370,7 @@
       "experts": [
         "生产站点负载与超时分层归因"
       ],
-      "lastAt": "2026-11-25T08:07:50.281Z"
+      "lastAt": "2026-11-25T08:37:47.001Z"
     },
     {
       "name": "data-analysis",
@@ -403,18 +389,18 @@
       "lastAt": "2026-11-25T08:07:50.281Z"
     },
     {
-      "name": "evidence-verification",
-      "uses": 2,
+      "name": "observability",
+      "uses": 1,
       "frameworks": {
-        "CRISPE": 2
+        "RTF": 1
       },
       "thinking": {
-        "CoT": 2
+        "CoT": 1
       },
       "experts": [
-        "站点可持续性抓取与 sitemap/robots 取证"
+        "生产站点负载与超时分层归因"
       ],
-      "lastAt": "2026-11-25T08:03:34.948Z"
+      "lastAt": "2026-11-25T08:07:50.281Z"
     },
     {
       "name": "web-http",
@@ -431,7 +417,21 @@
       "lastAt": "2026-11-25T08:03:34.948Z"
     },
     {
-      "name": "web-frontend-css",
+      "name": "evidence-verification",
+      "uses": 2,
+      "frameworks": {
+        "CRISPE": 2
+      },
+      "thinking": {
+        "CoT": 2
+      },
+      "experts": [
+        "站点可持续性抓取与 sitemap/robots 取证"
+      ],
+      "lastAt": "2026-11-25T08:03:34.948Z"
+    },
+    {
+      "name": "browser-automation",
       "uses": 2,
       "frameworks": {
         "CRISPE": 2
@@ -459,7 +459,7 @@
       "lastAt": "2026-11-25T06:24:47.571Z"
     },
     {
-      "name": "browser-automation",
+      "name": "web-frontend-css",
       "uses": 2,
       "frameworks": {
         "CRISPE": 2
@@ -473,7 +473,7 @@
       "lastAt": "2026-11-25T06:24:47.571Z"
     },
     {
-      "name": "weline-framework",
+      "name": "deployment",
       "uses": 1,
       "frameworks": {
         "CRISPE": 1
@@ -485,7 +485,7 @@
       "lastAt": "2026-11-25T06:23:04.780Z"
     },
     {
-      "name": "deployment",
+      "name": "weline-framework",
       "uses": 1,
       "frameworks": {
         "CRISPE": 1
@@ -513,21 +513,6 @@
       "lastAt": "2026-11-23T07:57:50.376Z"
     },
     {
-      "name": "http-probing",
-      "uses": 2,
-      "frameworks": {
-        "CO-STAR": 2
-      },
-      "thinking": {
-        "CoT": 2
-      },
-      "experts": [
-        "站点可持续性抓取与 sitemap/robots 取证",
-        "前端 i18n 客户端译文下发与回退排查"
-      ],
-      "lastAt": "2026-11-23T05:50:02.467Z"
-    },
-    {
       "name": "log-analysis",
       "uses": 2,
       "frameworks": {
@@ -543,18 +528,19 @@
       "lastAt": "2026-11-23T05:50:02.467Z"
     },
     {
-      "name": "theme",
-      "uses": 7,
+      "name": "http-probing",
+      "uses": 2,
       "frameworks": {
-        "CO-STAR": 7
+        "CO-STAR": 2
       },
       "thinking": {
-        "CoT": 7
+        "CoT": 2
       },
       "experts": [
-        "Weline 主题部署与真机验收"
+        "站点可持续性抓取与 sitemap/robots 取证",
+        "前端 i18n 客户端译文下发与回退排查"
       ],
-      "lastAt": "2026-11-23T04:31:29.812Z"
+      "lastAt": "2026-11-23T05:50:02.467Z"
     },
     {
       "name": "performance",
@@ -574,14 +560,27 @@
       "lastAt": "2026-11-23T04:31:29.812Z"
     },
     {
-      "name": "站点内容盘点与覆盖缺口取证分析",
-      "uses": 2,
+      "name": "theme",
+      "uses": 7,
       "frameworks": {
-        "CRISPE": 1,
+        "CO-STAR": 7
+      },
+      "thinking": {
+        "CoT": 7
+      },
+      "experts": [
+        "Weline 主题部署与真机验收"
+      ],
+      "lastAt": "2026-11-23T04:31:29.812Z"
+    },
+    {
+      "name": "多智能体运营编排与可溯源汇报",
+      "uses": 1,
+      "frameworks": {
         "CO-STAR": 1
       },
       "thinking": {
-        "CoT": 2
+        "CoT": 1
       },
       "experts": [],
       "lastAt": "2026-11-23T03:54:06.170Z"
@@ -600,19 +599,20 @@
       "lastAt": "2026-11-23T03:54:06.170Z"
     },
     {
-      "name": "多智能体运营编排与可溯源汇报",
-      "uses": 1,
+      "name": "站点内容盘点与覆盖缺口取证分析",
+      "uses": 2,
       "frameworks": {
+        "CRISPE": 1,
         "CO-STAR": 1
       },
       "thinking": {
-        "CoT": 1
+        "CoT": 2
       },
       "experts": [],
       "lastAt": "2026-11-23T03:54:06.170Z"
     },
     {
-      "name": "browser",
+      "name": "web-policy",
       "uses": 1,
       "frameworks": {
         "CO-STAR": 1
@@ -626,7 +626,7 @@
       "lastAt": "2026-11-23T03:48:05.749Z"
     },
     {
-      "name": "web-policy",
+      "name": "browser",
       "uses": 1,
       "frameworks": {
         "CO-STAR": 1
@@ -654,18 +654,15 @@
       "lastAt": "2026-11-23T03:00:43.666Z"
     },
     {
-      "name": "ops",
-      "uses": 3,
+      "name": "forensics",
+      "uses": 1,
       "frameworks": {
-        "CO-STAR": 2,
         "CRISPE": 1
       },
       "thinking": {
-        "CoT": 3
+        "CoT": 1
       },
       "experts": [
-        "站点内容盘点与覆盖缺口取证分析",
-        "站点可持续性抓取与 sitemap/robots 取证",
         "OPC 多角色运营轮次：取证、证据门禁与溯源汇报"
       ],
       "lastAt": "2026-11-23T02:31:35.771Z"
@@ -685,32 +682,21 @@
       "lastAt": "2026-11-23T02:31:35.771Z"
     },
     {
-      "name": "forensics",
-      "uses": 1,
+      "name": "ops",
+      "uses": 3,
       "frameworks": {
+        "CO-STAR": 2,
         "CRISPE": 1
       },
       "thinking": {
-        "CoT": 1
+        "CoT": 3
       },
       "experts": [
+        "站点内容盘点与覆盖缺口取证分析",
+        "站点可持续性抓取与 sitemap/robots 取证",
         "OPC 多角色运营轮次：取证、证据门禁与溯源汇报"
       ],
       "lastAt": "2026-11-23T02:31:35.771Z"
-    },
-    {
-      "name": "readonly-audit",
-      "uses": 1,
-      "frameworks": {
-        "CO-STAR": 1
-      },
-      "thinking": {
-        "CoT": 1
-      },
-      "experts": [
-        "Weline 主题部署与真机验收"
-      ],
-      "lastAt": "2026-11-23T02:05:33.482Z"
     },
     {
       "name": "weline",
@@ -727,7 +713,21 @@
       "lastAt": "2026-11-23T02:05:33.482Z"
     },
     {
-      "name": "evidence-writing",
+      "name": "readonly-audit",
+      "uses": 1,
+      "frameworks": {
+        "CO-STAR": 1
+      },
+      "thinking": {
+        "CoT": 1
+      },
+      "experts": [
+        "Weline 主题部署与真机验收"
+      ],
+      "lastAt": "2026-11-23T02:05:33.482Z"
+    },
+    {
+      "name": "technical-audit",
       "uses": 1,
       "frameworks": {
         "CO-STAR": 1
@@ -755,7 +755,7 @@
       "lastAt": "2026-11-23T02:05:31.503Z"
     },
     {
-      "name": "technical-audit",
+      "name": "evidence-writing",
       "uses": 1,
       "frameworks": {
         "CO-STAR": 1
@@ -842,20 +842,6 @@
       "lastAt": "2026-11-22T14:00:10.149Z"
     },
     {
-      "name": "technical-seo",
-      "uses": 2,
-      "frameworks": {
-        "CO-STAR": 2
-      },
-      "thinking": {
-        "CoT": 2
-      },
-      "experts": [
-        "生产站点负载与超时分层归因"
-      ],
-      "lastAt": "2026-11-21T14:05:58.784Z"
-    },
-    {
       "name": "evidence-forensics",
       "uses": 1,
       "frameworks": {
@@ -868,18 +854,18 @@
       "lastAt": "2026-11-21T14:05:58.784Z"
     },
     {
-      "name": "content-operations",
-      "uses": 1,
+      "name": "technical-seo",
+      "uses": 2,
       "frameworks": {
-        "CO-STAR": 1
+        "CO-STAR": 2
       },
       "thinking": {
-        "CoT": 1
+        "CoT": 2
       },
       "experts": [
-        "站点可持续性抓取与 sitemap/robots 取证"
+        "生产站点负载与超时分层归因"
       ],
-      "lastAt": "2026-11-21T14:05:11.650Z"
+      "lastAt": "2026-11-21T14:05:58.784Z"
     },
     {
       "name": "web-scraping",
@@ -897,10 +883,10 @@
       "lastAt": "2026-11-21T14:05:11.650Z"
     },
     {
-      "name": "demand-research",
+      "name": "content-operations",
       "uses": 1,
       "frameworks": {
-        "CRISPE": 1
+        "CO-STAR": 1
       },
       "thinking": {
         "CoT": 1
@@ -908,7 +894,7 @@
       "experts": [
         "站点可持续性抓取与 sitemap/robots 取证"
       ],
-      "lastAt": "2026-11-21T14:05:11.576Z"
+      "lastAt": "2026-11-21T14:05:11.650Z"
     },
     {
       "name": "content-strategy",
@@ -925,7 +911,21 @@
       "lastAt": "2026-11-21T14:05:11.576Z"
     },
     {
-      "name": "web-crawl",
+      "name": "demand-research",
+      "uses": 1,
+      "frameworks": {
+        "CRISPE": 1
+      },
+      "thinking": {
+        "CoT": 1
+      },
+      "experts": [
+        "站点可持续性抓取与 sitemap/robots 取证"
+      ],
+      "lastAt": "2026-11-21T14:05:11.576Z"
+    },
+    {
+      "name": "ecommerce",
       "uses": 1,
       "frameworks": {
         "RTF": 1
@@ -939,7 +939,7 @@
       "lastAt": "2026-11-21T14:05:10.366Z"
     },
     {
-      "name": "ecommerce",
+      "name": "web-crawl",
       "uses": 1,
       "frameworks": {
         "RTF": 1
@@ -965,15 +965,17 @@
       "lastAt": "2026-11-21T08:06:47.985Z"
     },
     {
-      "name": "html-parsing",
-      "uses": 1,
+      "name": "shell",
+      "uses": 2,
       "frameworks": {
+        "RTF": 1,
         "CO-STAR": 1
       },
       "thinking": {
-        "CoT": 1
+        "CoT": 2
       },
       "experts": [
+        "生产站点负载与超时分层归因",
         "macOS launchd 定时任务改频与安全重载专家"
       ],
       "lastAt": "2026-11-21T08:06:46.251Z"
@@ -993,23 +995,21 @@
       "lastAt": "2026-11-21T08:06:46.251Z"
     },
     {
-      "name": "shell",
-      "uses": 2,
+      "name": "html-parsing",
+      "uses": 1,
       "frameworks": {
-        "RTF": 1,
         "CO-STAR": 1
       },
       "thinking": {
-        "CoT": 2
+        "CoT": 1
       },
       "experts": [
-        "生产站点负载与超时分层归因",
         "macOS launchd 定时任务改频与安全重载专家"
       ],
       "lastAt": "2026-11-21T08:06:46.251Z"
     },
     {
-      "name": "launchd scheduling",
+      "name": "opc automation",
       "uses": 1,
       "frameworks": {
         "RTF": 1
@@ -1023,7 +1023,7 @@
       "lastAt": "2026-11-21T05:54:26.297Z"
     },
     {
-      "name": "opc automation",
+      "name": "launchd scheduling",
       "uses": 1,
       "frameworks": {
         "RTF": 1
