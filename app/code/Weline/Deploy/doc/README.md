@@ -29,6 +29,7 @@
 - **生成或刷新 Webhook 访问密码** → `php bin/w deploy:webhook:setup`（见 [webhook-secret.md](webhook-secret.md)）
 - **配置 Gitee / GitHub Webhook** → [backend-config.md](backend-config.md) 第 5 节
 - **配置 Tag 发布** → [backend-config.md](backend-config.md) 第 7 节
+- **核心自动更新（默认关闭）** → 后台「部署配置 → 核心仓库 → 启用核心自动更新」，见 [backend-config.md](backend-config.md) 第 4.1 节；核心/业务双通道与反向保护见第 4 节
 - **WLS Panel 项目发布预检** → WLS Panel 进入 Deploy 插件页后查看「发布预检」，它只检查项目 Profile、仓库、触发模式、Webhook 和命令白名单，不执行真实发布
 - **WLS Panel Webhook 回放预检** → 同一 Deploy 插件页输入 `refs/tags/...` 或 `refs/heads/...`，只判断策略会 `ready` 还是 `skipped`，不触发真实发布
 - **WLS Panel 手动发布** → 同一 Deploy 插件页先 `Build Plan` 预览，再勾选确认后通过已注册的 `manual-plan-run` POST 入口执行 `Run Release`；服务端会重新检查 Profile、preflight 与 tag/branch 策略

@@ -2,7 +2,7 @@
 
 return [
     "name" => 'Weline_Deploy',
-    "version" => '1.1.29',
+    "version" => '1.1.30',
     "requires" => [
         'Weline_Backend' => '*',
         'Weline_Framework' => '*',

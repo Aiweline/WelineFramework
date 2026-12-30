@@ -13,6 +13,7 @@ class DeployCoreUpdateService
         private readonly DeploySiteBackupService $backupService,
         private readonly DeployReleaseControlService $releaseControlService,
         private readonly DeployReleaseRuntimeService $runtimeService,
+        private readonly DeployReleaseFlightGate $flightGate,
     ) {
     }
 
@@ -38,22 +39,49 @@ class DeployCoreUpdateService
             'default_branch' => $defaultBranch,
             'is_production' => $this->releaseControlService->isProductionSite(),
             'deploy_root' => $deployRoot,
+            'core_auto_update_enabled' => $this->configService->isCoreAutoUpdateEnabled(),
             'protected_paths' => [
                 'app/etc/env.php',
                 '.env',
                 'dev/deploy/.config',
                 'app/code/Aiweline',
+                'app/code/Amayum',
+                'app/code/GuoLaiRen',
                 'app/code/WeShop',
+                'app/design',
             ],
         ];
     }
 
-    private static function buildCommandChain(string $deployRoot, string $branch): array
+    /**
+     * 校验核心更新 Tag 名称（防命令参数注入 / 非法 Git ref）。
+     */
+    public static function isValidTagName(string $tag): bool
+    {
+        $tag = trim($tag);
+        if ($tag === '' || strlen($tag) > 200 || $tag[0] === '-') {
+            return false;
+        }
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._\/+-]*$/', $tag) !== 1) {
+            return false;
+        }
+        if (str_contains($tag, '..') || str_contains($tag, '//')
+            || str_ends_with($tag, '/') || str_ends_with($tag, '.') || str_ends_with($tag, '.lock')
+        ) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static function buildCommandChain(string $deployRoot, string $branch, ?string $tag = null): array
     {
         $cd = 'cd ' . escapeshellarg($deployRoot) . ' && ';
         $php = escapeshellarg(DeployPhpBinaryResolver::resolve($deployRoot));
+        $tag = $tag !== null ? trim($tag) : '';
+        $tagArg = $tag !== '' ? ' -t ' . escapeshellarg($tag) : '';
         return [
-            'update' => $cd . $php . ' bin/w update:core -b ' . escapeshellarg($branch) . ' 2>&1',
+            'update' => $cd . $php . ' bin/w update:core -b ' . escapeshellarg($branch) . $tagArg . ' 2>&1',
             // 核心更新拉入的新文件会自然改变源指纹，setup:upgrade 按指纹只重做受影响部分；
             // -f 不再捆绑菜单全量（2026-10-28），此处保留 -f 仅用于跳过环境检测。
             'setup' => $cd . $php . ' bin/w setup:upgrade -f --from-core-update 2>&1',
@@ -62,9 +90,9 @@ class DeployCoreUpdateService
     }
 
     /**
-     * @return array{success:bool,message:string,output:string,backup_id:string}
+     * @return array{success:bool,message:string,output:string,backup_id:string,busy?:bool}
      */
-    public function run(string $branch): array
+    public function run(string $branch, ?string $tag = null): array
     {
         $branch = trim($branch);
         if ($branch === '' || preg_match('/[\r\n`|;<>"\']/', $branch) === 1) {
@@ -75,10 +103,30 @@ class DeployCoreUpdateService
                 'backup_id' => '',
             ];
         }
+        $tag = $tag !== null ? trim($tag) : '';
+        if ($tag !== '' && !self::isValidTagName($tag)) {
+            return [
+                'success' => false,
+                'message' => (string)__('标签名称无效。'),
+                'output' => '',
+                'backup_id' => '',
+            ];
+        }
 
         $context = $this->buildPageContext();
         $deployRoot = (string)$context['deploy_root'];
         $backupId = '';
+
+        // 与业务 deploy:release 共用发布互斥锁：同一 deploy_root 不允许并发改写代码树。
+        if (!$this->flightGate->tryAcquire($deployRoot)) {
+            return [
+                'success' => false,
+                'busy' => true,
+                'message' => DeployReleaseFlightGate::BUSY_MESSAGE,
+                'output' => '',
+                'backup_id' => '',
+            ];
+        }
 
         try {
             if ($this->releaseControlService->isProductionSite()) {
@@ -86,12 +134,12 @@ class DeployCoreUpdateService
                     'environment' => 'prod',
                     'git_commit' => $this->runtimeService->getCurrent($deployRoot)['git_commit'] ?? '',
                     'deploy_version' => $this->runtimeService->getDeployVersion($deployRoot),
-                    'ref' => 'core:' . $branch,
+                    'ref' => $tag !== '' ? 'core:' . $tag : 'core:' . $branch,
                 ]);
                 $backupId = (string)$backup['backup_id'];
             }
 
-            $chain = self::buildCommandChain($deployRoot, $branch);
+            $chain = self::buildCommandChain($deployRoot, $branch, $tag !== '' ? $tag : null);
             $logFile = VAR_DIR . 'log' . DIRECTORY_SEPARATOR . 'core_update.log';
             $text = '';
             foreach ($chain as $step => $command) {
@@ -130,6 +178,8 @@ class DeployCoreUpdateService
                 'output' => '',
                 'backup_id' => $backupId,
             ];
+        } finally {
+            $this->flightGate->release();
         }
     }
 }

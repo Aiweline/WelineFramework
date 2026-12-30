@@ -127,8 +127,15 @@ refs/heads/main
 - `核心默认分支`：例如 `master`
 - `核心仓库用户名`：私有核心仓库需要时填写
 - `核心仓库 Token`：私有核心仓库 token，留空保存时不修改已有后台 token
+- `启用核心自动更新`：默认关闭。开启后每分钟轮询核心仓库 Tag，发现未应用的新 Tag 自动执行 `core:update -b <branch> -t <tag>`、`setup:upgrade` 与 `server:reload`；与业务 `deploy:release` 共用 `var/deploy/release.lock` 发布锁，并发时跳过本轮（`release_busy` 不计失败）。未配置核心仓库地址时依次尝试默认 GitHub/Gitee 仓库。应用状态独立写入 `var/deploy/core-auto-update.json`（不污染 `current.json`）；同一 Tag 失败后冷却 900 秒、最多尝试 3 次。
 
 后台核心仓库配置会覆盖 `app/etc/env.php` 的 `core_update` 和 `.env` 的 `CORE_UPDATE_*`。
+
+### 4.1 双发布通道（核心 / 业务）
+
+- **核心通道**：WelineFramework 核心仓库（`bin`、`setup`、`pub`、`app/code/Weline` 等）由 `core:update`（CLI 手动或后台开启「启用核心自动更新」后的 `DeployCoreAutoUpdate` Cron）更新，按 Tag 指定 `-t <tag>` 或增量更新分支；`core:update` 只同步核心路径，不触碰业务模块与 `app/design`。
+- **业务通道**：业务仓库（与框架同目录根，可叠加合并，包含 `app/code/<业务Vendor>` 与 `app/design`，不含 `app/code/Weline`）走现有 `deploy:release` Tag 通道。
+- **反向保护**：当发布目录被识别为业务仓（不跟踪 `app/code/Weline`）时，发布/回滚在 checkout 前校验目标引用树不得包含 `app/code/Weline`，否则拒绝发布；`deploy:build -f` 的 `git clean -fd` 排除 `/app/code/Weline`、`/var`、`/app/etc/env.php` 等路径，避免清理核心代码或生产配置。现状项目仓即 WelineFramework 仓时（跟踪 `app/code/Weline`）自动跳过该反向保护。
 
 核心更新会增量同步以下路径（Git 有变更的文件直接覆盖；其余按大小/hash 与源不一致则覆盖；`vendor` 不更新）。**只操作核心仓库涉及的代码，绝不覆盖或回撤业务模块**：
 
@@ -141,11 +148,13 @@ refs/heads/main
 
 冲突检测：与「上次已更新到本地的核心 commit」（`var/.../tmp/core-update` 缓存仓 HEAD）做内容对比。仅当本地**私自改过**核心文件时拒绝，并列出漂移文件；否则直接覆盖更新。可用 `-f/--force` 强制覆盖本地核心改动。
 
-以下项目级模块目录不会被 `php bin/w update:core` 拷贝到目标项目，目标项目如需使用应自行维护：
+以下项目级模块目录不会被 `php bin/w update:core` 拷贝到目标项目，目标项目如需使用应自行维护（由业务仓管理）：
 
 - `app/code/Aiweline`
+- `app/code/Amayum`
 - `app/code/GuoLaiRen`
 - `app/code/WeShop`
+- `app/design`（主题与媒体不进核心仓）
 
 以下文件若已存在于目标项目则不会被覆盖：
 

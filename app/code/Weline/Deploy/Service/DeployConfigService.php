@@ -56,6 +56,7 @@ class DeployConfigService
             'core_branch_default' => '',
             'core_repo_username' => '',
             'core_repo_token' => '',
+            'core_auto_update_enabled' => '0',
             'webhook_host' => '127.0.0.1',
             'webhook_port' => '9097',
             'webhook_path' => '',
@@ -103,9 +104,22 @@ class DeployConfigService
     }
 
     /**
+     * 核心自动更新（核心仓 Tag 轮询 → core:update -t）。默认关闭，只读 stored。
+     * 缺席即关闭：核心更新是高权限操作，不能像业务发布那样默认开启。
+     */
+    public function isCoreAutoUpdateEnabled(): bool
+    {
+        $stored = $this->getStoredSettings();
+
+        return array_key_exists('core_auto_update_enabled', $stored)
+            && (string)$stored['core_auto_update_enabled'] === '1';
+    }
+
+    /**
      * Persist channel defaults once so Config UI save cannot clobber legacy webhook.
      *
      * Product default (HARD): Cron + Tag — sites poll origin for new tags; Webhook is optional.
+     * Core auto-update is OFF by default (high-privilege channel, opt-in via backend).
      *
      * @return bool true when stored settings were written
      */
@@ -128,6 +142,10 @@ class DeployConfigService
             || !in_array((string)$stored['deploy_trigger_mode'], self::TRIGGER_MODES, true)
         ) {
             $stored['deploy_trigger_mode'] = self::TRIGGER_MODE_TAG;
+            $changed = true;
+        }
+        if (!array_key_exists('core_auto_update_enabled', $stored)) {
+            $stored['core_auto_update_enabled'] = '0';
             $changed = true;
         }
         if (!$changed) {

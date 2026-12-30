@@ -35,6 +35,7 @@ class Config extends BackendController
         // Bind checkboxes to stored/effective channel flags (post-ensure), not bare merge defaults.
         $settings['webhook_enabled'] = $this->deployConfigService->isWebhookEnabled() ? '1' : '0';
         $settings['cron_update_enabled'] = $this->deployConfigService->isCronUpdateEnabled() ? '1' : '0';
+        $settings['core_auto_update_enabled'] = $this->deployConfigService->isCoreAutoUpdateEnabled() ? '1' : '0';
 
         $this->assign('settings', $settings);
         $this->assign('saveUrl', $this->_url->getBackendUrl('deploy/backend/config/save'));
