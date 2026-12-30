@@ -188,8 +188,10 @@ moduleDescribe(test, MODULE, '真实继续支付通路', () => {
         expect(notice).not.toMatch(/购物车为空|Shopping cart is empty|cart is empty/i);
         const submit = page.locator('[data-submit]');
         await expect(submit).toBeEnabled({ timeout: 15000 });
-        const chromeText = ((await chrome.textContent()) || '');
-        expect(chromeText).toContain(orderUuid);
+        // Order UUID is filled asynchronously by continue-pay binding hydration (submit enablement
+        // is not its precondition). Condition-based wait keeps the same final assertion — chrome
+        // text must contain the real order UUID — without racing the fill.
+        await expect(chrome).toContainText(orderUuid, { timeout: 15000 });
         // Theme empty-cart CTA MutationObserver can storm under continue-pay force-reveal;
         // that DEV guard is not a payment-pathway failure.
         expect(pageErrors.filter((e) => !/favicon|third-party|Download the React|MutationObserver 反馈环|delivery_storm|Failed to load resource|status of 404/i.test(e)), JSON.stringify(pageErrors)).toEqual([]);
