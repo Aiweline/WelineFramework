@@ -1,0 +1,196 @@
+<?php
+/**
+ * 设备系统定位页：Blender 真实建模 + Draco 压缩 GLB + Three.js WebGL 前端交互播放 3D 爆炸图。
+ * 图下保留完整 BOM 文本表（爬虫与无 JS 兜底），3D 零件、HTML 件号标签、BOM 行与 RFQ 预填双向联动。
+ */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$eq = is_array($this->getData('equipment')) ? $this->getData('equipment') : [];
+$systems = is_array($this->getData('systems')) ? $this->getData('systems') : [];
+$usages = is_array($this->getData('usages')) ? $this->getData('usages') : [];
+$systemLabel = (string)$this->getData('system_label');
+$systemSlug = (string)$this->getData('system_slug');
+$eqSlug = (string)($eq['slug'] ?? '');
+$eqLabel = (string)($eq['brand'] ?? '') . ' ' . (string)($eq['model'] ?? '');
+$hasModel = (bool)$this->getData('has_3d_model');
+$modelUrl = (string)$this->getData('model_url');
+$posterUrl = (string)$this->getData('poster_url');
+$modelMeta = is_array($this->getData('model_meta')) ? $this->getData('model_meta') : [];
+$modelBytes = (int)($modelMeta['bytes'] ?? 0);
+$modelTris = (int)($modelMeta['triangles'] ?? 0);
+$modelKb = $modelBytes > 0 ? max(1, (int)round($modelBytes / 1024)) : 0;
+
+/* 模块 view/statics 官方公开 URL 前缀（DEV 与 PROD 均走 PublicStaticUrl 单一权威） */
+$staticRoot = rtrim(\Weline\Framework\View\PublicStaticUrl::fromModuleSource('Weline_MroParts::'), '/') . '/';
+$threeUrl = $staticRoot . 'js/vendor/three/three.module.js';
+$addonsUrl = $staticRoot . 'js/vendor/three/addons/';
+$dracoPath = $staticRoot . 'js/vendor/draco/';
+$viewerJsUrl = $staticRoot . 'js/mro-exploded-3d.js?v=20261230a';
+$importMapJson = json_encode([
+    'imports' => [
+        'three' => $threeUrl,
+        'three/addons/' => $addonsUrl,
+    ],
+], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+// 批量询价链接（把当前系统全部件号一次性预填带入）
+$allOems = implode(',', array_map(static fn(array $u): string => (string)$u['oem_no'], $usages));
+$bulkRfqUrl = '/rfq?part=' . rawurlencode($allOems) . '&model=' . rawurlencode((string)$eq['model']) . '&system=' . rawurlencode($systemLabel);
+?>
+<div class="mro-pg" data-theme-template="module-default" data-mro-page="equipment-system">
+    <nav class="mro-crumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span>/</span><a href="/equipment">Equipment</a><span>/</span>
+        <a href="/equipment/<?= $e($eqSlug) ?>"><?= $e($eqLabel) ?></a><span>/</span>
+        <strong><?= $e($systemLabel) ?></strong>
+    </nav>
+
+    <div class="mro-hero">
+        <span class="mro-mono-tag"><?= $e($eq['brand'] ?? '') ?> · Interactive 3D Exploded View</span>
+        <h1><?= $e($eqLabel) ?> — <?= $e($systemLabel) ?> Seals &amp; BOM</h1>
+        <p>Blender-modeled 3D assembly with compressed glTF delivery. Drag to rotate, scroll to zoom, slide Explode or press Play Explode. Click any seal or its OEM tag in 3D to lock the BOM match; click a BOM row to locate that part in 3D.</p>
+    </div>
+
+    <div class="mro-badges" style="margin-bottom:14px;">
+        <?php foreach ($systems as $sys):
+            $sSlug = (string)$sys['system_slug'];
+            $active = $sSlug === $systemSlug;
+            ?>
+            <a class="mro-btn <?= $active ? '' : 'mro-btn--secondary' ?>" style="padding:6px 12px;font-size:12px;" href="/equipment/<?= $e($eqSlug) ?>/<?= $e($sSlug) ?>">
+                <?= $e($sys['system_label']) ?> (<?= (int)$sys['part_count'] ?>)
+            </a>
+        <?php endforeach; ?>
+    </div>
+
+    <style>
+        .mro-sys-grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); gap:16px; align-items:start; }
+        @media (max-width: 1020px) { .mro-sys-grid { grid-template-columns: 1fr; } }
+        .mro-3d-card { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:12px; box-shadow:0 8px 24px rgba(15,23,42,.06); }
+        .mro-3d-toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
+        .mro-3d-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:#475569; }
+        .mro-3d-chip { display:inline-flex; align-items:center; gap:5px; background:#0f172a; color:#fde68a; font-family:ui-monospace,Menlo,monospace; font-size:11px; font-weight:600; padding:4px 9px; border-radius:999px; }
+        .mro-3d-actions { display:flex; flex-wrap:wrap; gap:6px; }
+        .mro-3d-btn { border:1px solid #cbd5e1; background:#f8fafc; color:#1e293b; font-size:12px; font-weight:600; padding:5px 10px; border-radius:7px; cursor:pointer; line-height:1.3; }
+        .mro-3d-btn:hover { background:#f1f5f9; }
+        .mro-3d-btn.is-on, .mro-3d-btn[aria-pressed="true"] { background:#fffbeb; border-color:#f59e0b; color:#92400e; }
+        .mro-3d-stage { position:relative; width:100%; height:560px; min-height:380px; border-radius:11px; overflow:hidden; background:#e8eef6; border:1px solid #cbd5e1; }
+        @media (max-width: 768px) { .mro-3d-stage { height:380px; min-height:340px; } .mro-3d-btn { padding:5px 8px; font-size:11.5px; } .mro-3d-statusbar span:last-child { display:none; } .mro-3d-chip { font-size:10px; } }
+        .mro-3d-canvas-host, .mro-3d-canvas-host canvas { position:absolute; inset:0; width:100% !important; height:100% !important; }
+        .mro-3d-canvas-host canvas { cursor:grab; }
+        .mro-3d-canvas-host canvas:active { cursor:grabbing; }
+        .mro-3d-poster { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; z-index:3; background:#e2e8f0; transition:opacity .45s ease; }
+        .mro-3d-poster.is-hidden { opacity:0; pointer-events:none; }
+        .mro-3d-loading { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:6; width:min(360px,80%); background:rgba(15,23,42,.88); border:1px solid rgba(245,158,11,.35); border-radius:12px; padding:16px 18px; color:#e2e8f0; text-align:center; font-size:13px; }
+        .mro-3d-progress { height:6px; background:rgba(148,163,184,.25); border-radius:999px; overflow:hidden; margin-top:10px; }
+        .mro-3d-progress > span { display:block; height:100%; width:8%; background:linear-gradient(90deg,#f59e0b,#fde68a); transition:width .2s ease; }
+        .mro-3d-statusbar { position:absolute; left:12px; right:12px; bottom:10px; z-index:5; pointer-events:none; display:flex; justify-content:space-between; gap:8px; font-size:11px; color:#334155; font-family:ui-monospace,Menlo,monospace; }
+        .mro-3d-statusbar span { background:rgba(255,255,255,.88); color:#334155; border:1px solid rgba(203,213,225,.9); padding:4px 9px; border-radius:6px; backdrop-filter:blur(4px); }
+        .mro-3d-labels { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
+        .mro-3d-pin { position:absolute; transform:translate(-50%,-100%); background:rgba(255,255,255,.96); color:#122844; border:1.5px solid #d97706; border-radius:999px; padding:4px 10px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; font-weight:700; letter-spacing:.01em; line-height:1.2; cursor:pointer; box-shadow:0 4px 12px rgba(15,23,42,.16); white-space:nowrap; transition:background .15s ease,color .15s ease,box-shadow .15s ease; }
+        .mro-3d-pin::after { content:""; position:absolute; left:50%; top:100%; width:1.5px; height:14px; background:#b45309; transform:translateX(-50%); }
+        .mro-3d-pin:hover, .mro-3d-pin.is-active { background:#f59e0b; color:#122844; border-color:#b45309; }
+        .mro-3d-pin.is-locked { background:#122844; color:#fde68a; border-color:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.32),0 6px 16px rgba(15,23,42,.24); }
+        .mro-3d-sliderbar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:12px; }
+        .mro-3d-sliderbar label { font-size:13px; font-weight:700; color:#1e293b; }
+        .mro-3d-sliderbar input[type=range] { flex:1; min-width:160px; accent-color:#d97706; cursor:pointer; }
+        .mro-bom-row.is-active td { background:rgba(245,158,11,.17) !important; }
+        .mro-bom-row.is-active td:first-child { box-shadow:inset 3px 0 0 #f59e0b; }
+        .mro-bom-row:hover td { background:rgba(148,163,184,.12); }
+    </style>
+
+    <div class="mro-sys-grid">
+        <div class="mro-3d-card"
+             data-mro-3d-viewer
+             data-mro3d-state="init"
+             data-model-url="<?= $e($modelUrl) ?>"
+             data-model-bytes="<?= (int)$modelBytes ?>"
+             data-draco-path="<?= $e($dracoPath) ?>"
+             data-equipment-model="<?= $e((string)$eq['model']) ?>"
+             data-system-label="<?= $e($systemLabel) ?>"
+             data-bom-count="<?= count($usages) ?>">
+            <div class="mro-3d-toolbar">
+                <div class="mro-3d-meta">
+                    <span class="mro-3d-chip">BLENDER 3D · GLB + DRACO</span>
+                    <?php if ($modelKb > 0): ?>
+                        <span><?= $modelKb ?> KB<?= $modelTris > 0 ? ' · ' . number_format($modelTris) . ' tris' : '' ?></span>
+                    <?php endif; ?>
+                </div>
+                <div class="mro-3d-actions">
+                    <button type="button" class="mro-3d-btn" data-mro-3d-assemble title="Collapse to assembled state">Assemble</button>
+                    <button type="button" class="mro-3d-btn" data-mro-3d-explode title="Full exploded view">Explode</button>
+                    <button type="button" class="mro-3d-btn" data-mro-3d-play aria-pressed="false">▶ Play Explode</button>
+                    <button type="button" class="mro-3d-btn" data-mro-3d-reset title="Reset camera angle">Reset View</button>
+                    <button type="button" class="mro-3d-btn" data-mro-3d-rotate aria-pressed="false" title="Turntable auto-rotate">Rotate</button>
+                    <button type="button" class="mro-3d-btn is-on" data-mro-3d-labels-btn aria-pressed="true" title="Toggle OEM labels">Labels</button>
+                    <button type="button" class="mro-3d-btn is-on" data-mro-3d-lines-btn aria-pressed="true" title="Toggle assembly leader lines">Lines</button>
+                </div>
+            </div>
+
+            <div class="mro-3d-stage" data-mro-3d-stage>
+                <?php if ($posterUrl !== ''): ?>
+                    <img class="mro-3d-poster" data-mro-3d-poster src="<?= $e($posterUrl) ?>" alt="<?= $e($eqLabel . ' ' . $systemLabel . ' 3D exploded view of seals and BOM positions') ?>" width="960" height="600">
+                <?php endif; ?>
+                <div class="mro-3d-canvas-host" data-mro-3d-canvas-host></div>
+                <div class="mro-3d-labels" data-mro-3d-labels></div>
+                <div class="mro-3d-loading" data-mro-3d-loading>
+                    <div>Loading Blender 3D exploded model…</div>
+                    <div class="mro-3d-progress"><span data-mro-3d-progress-bar></span></div>
+                </div>
+                <div class="mro-3d-statusbar">
+                    <span data-mro-3d-status-text>Initializing WebGL 3D viewer…</span>
+                    <span>Drag: rotate · Wheel: zoom · Click: lock</span>
+                </div>
+            </div>
+
+            <div class="mro-3d-sliderbar">
+                <label for="mro-explode-slider">Exploded View</label>
+                <input id="mro-explode-slider" type="range" min="0" max="100" value="0" step="1" data-mro-3d-slider aria-label="Exploded view percentage">
+                <span class="mro-mono" style="font-size:12px;color:#475569;">0% — 100%</span>
+            </div>
+            <p data-mro-3d-fallback-note hidden style="margin:10px 0 0;font-size:13px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;"></p>
+        </div>
+
+        <div>
+            <div class="mro-preview" id="mro-hotspot-preview" aria-live="polite">
+                <strong>Hover or click a seal on the 3D model</strong>
+                <p class="mro-muted" style="margin:6px 0 0;">Rotate, zoom or slide Explode to separate the assembly. Click a seal or its OEM tag to lock the preview; click a BOM row to find it in 3D.</p>
+            </div>
+            <div class="mro-card" style="margin-top:12px;">
+                <h3 style="font-size:15px;">Need several parts in this system?</h3>
+                <p class="mro-muted">Send all listed OEM numbers together in one RFQ — we consolidate cross-checks into one quote.</p>
+                <a class="mro-btn" href="<?= $e($bulkRfqUrl) ?>">Quote All <?= count($usages) ?> Listed Parts</a>
+            </div>
+            <div class="mro-card" style="margin-top:12px;">
+                <h3 style="font-size:14px;">About this 3D model</h3>
+                <p class="mro-muted" style="font-size:12px;line-height:1.55;">Self-built Blender 3D locator model exported as Draco-compressed glTF 2.0 (not OEM manual artwork). Dark cast/metal bodies and shafts are structural context; colored rubber, PTFE and gasket elements map to the listed OEM numbers. Verify serial break and pump tag before ordering.</p>
+            </div>
+        </div>
+    </div>
+
+    <h2 class="mro-h2">BOM Parts List — <?= $e($eqLabel) ?> / <?= $e($systemLabel) ?></h2>
+    <div class="mro-table-wrap">
+        <table class="mro-table" id="mro-bom-table">
+            <thead>
+            <tr><th>Locator</th><th>Part Type</th><th>OEM Part No.</th><th>Part Name</th><th>Qty / Assembly</th><th>Constraints &amp; Basis</th><th>Quote</th></tr>
+            </thead>
+            <tbody>
+            <?php foreach ($usages as $i => $u):
+                $oem = (string)$u['oem_no'];
+                ?>
+                <tr class="mro-bom-row" data-bom-idx="<?= (int)$i ?>" data-oem="<?= $e($oem) ?>" data-name="<?= $e($u['name']) ?>" data-kind="<?= $e((string)($u['part_kind'] ?? '')) ?>" data-url="/parts/<?= rawurlencode($oem) ?>" data-pos="<?= $e($u['position_no']) ?>">
+                    <td class="mro-mono"><strong>#<?= (int)($i + 1) ?></strong></td>
+                    <td><?= $u['position_no'] !== '' ? $e($u['position_no']) : $e(\Weline\MroParts\Service\SealSchematicSvg::kindLabel((string)($u['part_kind'] ?? ''), (string)$u['name'])) ?></td>
+                    <td><a class="mro-oem" style="font-size:15px;" href="/parts/<?= rawurlencode($oem) ?>"><?= $e($oem) ?></a></td>
+                    <td><?= $e($u['name']) ?><br><span style="font-size:12px;color:#64748b;"><?= $e(mb_strimwidth((string)($u['dimensions_text'] ?? ''), 0, 85, '…')) ?></span></td>
+                    <td class="mro-mono"><?= ((int)$u['qty'] > 0) ? (int)$u['qty'] : 'Confirm' ?></td>
+                    <td><?= $e($u['constraint_text']) ?><br><span style="font-size:11px;color:#64748b;"><?= $u['fitment_basis'] === 'bom_transitive' ? 'From kit BOM' : 'Listed directly' ?></span></td>
+                    <td><a class="mro-btn" style="padding:6px 10px;font-size:12px;" href="/rfq?part=<?= rawurlencode($oem) ?>&model=<?= rawurlencode((string)$eq['model']) ?>&system=<?= rawurlencode($systemLabel) ?>&position=<?= rawurlencode((string)$u['position_no']) ?>&qty=<?= (int)max(1, (int)$u['qty']) ?>">RFQ</a></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <?php if ($hasModel): ?>
+        <script type="importmap"><?= $importMapJson ?></script>
+        <script type="module" src="<?= $e($viewerJsUrl) ?>"></script>
+    <?php endif; ?>
+</div>

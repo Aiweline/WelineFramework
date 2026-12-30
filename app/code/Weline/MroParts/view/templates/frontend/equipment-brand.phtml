@@ -1,0 +1,25 @@
+<?php
+/** @var \Weline\Framework\View\Template $this */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$brandName = (string)$this->getData('brand_name');
+$brandSlug = (string)$this->getData('brand_slug');
+$rows = is_array($this->getData('equipment_list')) ? $this->getData('equipment_list') : [];
+?>
+<div class="mro-pg" data-mro-page="equipment-brand">
+    <nav class="mro-crumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><a href="/equipment">Equipment</a><span>/</span><strong><?= $e($brandName) ?></strong></nav>
+    <div class="mro-hero">
+        <span class="mro-mono-tag">Brand Equipment Library</span>
+        <h1><?= $e($brandName) ?> Tractor Models &amp; Seal Systems</h1>
+        <p>Choose a <?= $e($brandName) ?> model below to view verified hydraulic and steering seal fitment, cross references and system BOM position pages.</p>
+    </div>
+
+    <div class="mro-grid">
+        <?php foreach ($rows as $eq): ?>
+            <a class="mro-card" href="/equipment/<?= $e($eq['slug']) ?>">
+                <span class="mro-oem" style="font-size:24px;"><?= $e($eq['model']) ?></span>
+                <p class="mro-muted"><?= $e(mb_strimwidth((string)$eq['summary'], 0, 170, '…')) ?></p>
+                <div><strong><?= (int)($eq['part_count'] ?? 0) ?></strong> <span class="mro-muted">linked parts</span></div>
+            </a>
+        <?php endforeach; ?>
+    </div>
+</div>

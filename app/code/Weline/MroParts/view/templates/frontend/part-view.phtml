@@ -1,0 +1,197 @@
+<?php
+/** @var \Weline\Framework\View\Template $this */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$part = is_array($this->getData('part')) ? $this->getData('part') : [];
+$crosses = is_array($this->getData('crosses')) ? $this->getData('crosses') : [];
+$usages = is_array($this->getData('usages')) ? $this->getData('usages') : [];
+$sources = is_array($this->getData('sources')) ? $this->getData('sources') : [];
+$dimensions = is_array($this->getData('dimensions')) ? $this->getData('dimensions') : [];
+$related = is_array($this->getData('related')) ? $this->getData('related') : [];
+
+$oem = (string)($part['oem_no'] ?? '');
+$brand = (string)($part['brand'] ?? '');
+$pageType = (string)($part['page_type'] ?? 'quote');
+$firstModel = '';
+foreach ($usages as $u) {
+    $firstModel = (string)($u['equipment_model'] ?? '');
+    if ($firstModel !== '') {
+        break;
+    }
+}
+$rfqHref = '/rfq?part=' . rawurlencode($oem)
+    . ($firstModel !== '' ? '&model=' . rawurlencode($firstModel) : '')
+    . '&system=' . rawurlencode((string)($part['system_label'] ?? ''));
+
+$imgSlug = \Weline\MroParts\Service\SealSchematicSvg::fileBaseForOem($oem);
+$imgUrl = \Weline\Framework\View\PublicStaticUrl::fromModuleSource('Weline_MroParts::images/parts/' . $imgSlug . '.svg');
+$kindLabelText = \Weline\MroParts\Service\SealSchematicSvg::kindLabel((string)($part['part_kind'] ?? ''), (string)($part['name'] ?? ''));
+
+$relationLabels = [
+    'supersedes' => 'Replaces old OEM (supersession)',
+    'superseded_by' => 'Replaced by newer OEM',
+    'oem_cross' => 'Parallel OEM cross reference',
+    'aftermarket_equiv' => 'Aftermarket / supplier equivalent',
+    'related_assembly' => 'Related assembly / BOM link (NOT equivalent)',
+];
+
+$ctaLabel = match ($pageType) {
+    'direct' => 'Request Price & Stock for ' . $oem,
+    'custom' => 'Request Custom / Sample-Based Quote',
+    default => 'Request Cross-Checked Quote',
+};
+?>
+<div class="mro-pg" data-mro-page="part-view" data-oem="<?= $e($oem) ?>" data-theme-template="module-default">
+    <nav class="mro-crumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span>/</span>
+        <a href="/parts">Parts</a><span>/</span>
+        <span><?= $e($brand) ?></span><span>/</span>
+        <strong><?= $e($oem) ?></strong>
+    </nav>
+
+    <div class="mro-hero">
+        <span class="mro-mono-tag"><?= $e($brand) ?> · <?= $e($part['system_label'] ?? '') ?></span>
+        <h1><span class="mro-mono"><?= $e($oem) ?></span> — <?= $e($part['name'] ?? '') ?></h1>
+        <p>
+            <span class="mro-badge mro-badge--<?= $e($pageType) ?>"><?= $e($pageType) ?></span>
+            <?php if ((string)($part['lifecycle_status'] ?? '') !== 'current'): ?>
+                <span class="mro-badge mro-badge--life">Lifecycle: <?= $e($part['lifecycle_status']) ?></span>
+            <?php endif; ?>
+            <span style="display:inline-block;margin-top:8px;">Cross-reference verified seal &amp; gasket sourcing. Confirmed lead time, MOQ and supply channel are quoted per order after fitment checks.</span>
+        </p>
+    </div>
+
+    <div class="mro-split">
+        <div>
+            <div class="mro-figure">
+                <img src="<?= $e($imgUrl) ?>" alt="<?= $e($oem . ' ' . $kindLabelText . ' profile schematic') ?>" width="360" height="360" loading="eager">
+                <p style="font-size:12px;color:#475569;margin:10px 0 0;"><strong>Profile type:</strong> <?= $e($kindLabelText) ?>. Engineering profile schematic — not an OEM drawing, not to scale. Always match by OEM number and published dimensions.</p>
+            </div>
+            <div class="mro-card" style="margin-top:14px;">
+                <h3 style="font-size:15px;">Ready to check supply?</h3>
+                <p class="mro-muted">Part number and primary fitment are pre-filled on our RFQ form. Attach an old-part photo, pump tag or drawing for faster confirmation.</p>
+                <a class="mro-btn" style="text-align:center;" href="<?= $e($rfqHref) ?>"><?= $e($ctaLabel) ?></a>
+                <a class="mro-btn mro-btn--secondary" style="text-align:center;" href="/rfq?part=<?= rawurlencode($oem) ?>">Add More Part Numbers</a>
+            </div>
+        </div>
+
+        <div>
+            <h2 class="mro-h2" style="margin-top:0;">Part Reference &amp; Commercial Terms</h2>
+            <dl class="mro-kv">
+                <dt>OEM Part Number</dt><dd><strong class="mro-mono"><?= $e($oem) ?></strong></dd>
+                <dt>Equipment Brand</dt><dd><?= $e($brand) ?></dd>
+                <dt>System</dt><dd><?= $e($part['system_label'] ?? '') ?></dd>
+                <dt>Part Type</dt><dd><?= $e($kindLabelText) ?></dd>
+                <dt>Material</dt><dd><?= $e($part['material_text'] ?: 'Confirm compound by sample / OEM spec on RFQ') ?></dd>
+                <dt>Dimensions / Size</dt><dd><?= $e($part['dimensions_text'] ?: 'Refer to OEM drawing / old part measurement') ?></dd>
+                <dt>MOQ</dt><dd><?= $e($part['moq_text'] ?? 'Confirm on RFQ') ?> (confirmed with quotation)</dd>
+                <dt>Lead Time</dt><dd><?= $e($part['lead_time_text'] ?? 'Confirm on RFQ') ?> (confirmed with quotation)</dd>
+                <dt>Pricing</dt><dd>Quoted on RFQ — no unverified list price published</dd>
+            </dl>
+
+            <?php if (!empty($dimensions) && !empty($dimensions['conflict'])): ?>
+                <div class="mro-note">
+                    <strong>Published size conflict alert.</strong> Different public catalog sources list different inner diameters for this part.
+                    Do <u>not</u> order by catalog dimension alone: measure your old O-ring/ring or verify the seal groove before confirming an order. We confirm final dimensions on RFQ.
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <h2 class="mro-h2">Fitment Notes &amp; Anti-Mismatch Checks</h2>
+    <?php if (trim((string)($part['fitment_note'] ?? '')) !== ''): ?>
+        <div class="mro-info"><?= nl2br($e($part['fitment_note'])) ?></div>
+    <?php endif; ?>
+    <?php if (trim((string)($part['spec_note'] ?? '')) !== ''): ?>
+        <p style="line-height:1.7;color:#334155;"><?= nl2br($e($part['spec_note'])) ?></p>
+    <?php endif; ?>
+
+    <h2 class="mro-h2">Cross References &amp; Superseded Numbers (<?= count($crosses) ?>)</h2>
+    <?php if ($crosses === []): ?>
+        <p class="mro-muted">No public OEM-equivalent cross number is asserted for this listing. The OEM number <strong class="mro-mono"><?= $e($oem) ?></strong> itself is a verified manufacturer part number. Search alternatives via <a href="/cross-reference">Cross Reference</a> or send us your sample marking.</p>
+    <?php else: ?>
+        <div class="mro-table-wrap">
+            <table class="mro-table">
+                <thead>
+                <tr><th>Number</th><th>Relationship Type</th><th>Brand / Namespace</th><th>Evidence Note</th><th>Source</th></tr>
+                </thead>
+                <tbody>
+                <?php foreach ($crosses as $c):
+                    $relNo = (string)$c['related_no'];
+                    $rType = (string)$c['relation_type'];
+                    $relPath = $rType !== 'related_assembly' ? '/cross-reference/' . rawurlencode($relNo) : '';
+                    ?>
+                    <tr>
+                        <td class="mro-mono" style="font-weight:700;">
+                            <?php if ($relPath !== ''): ?>
+                                <a href="<?= $e($relPath) ?>"><?= $e($relNo) ?></a>
+                            <?php else: ?>
+                                <?= $e($relNo) ?>
+                            <?php endif; ?>
+                        </td>
+                        <td><?= $e($relationLabels[$rType] ?? $rType) ?></td>
+                        <td><?= $e($c['brand_ns']) ?></td>
+                        <td><?= $e($c['note']) ?></td>
+                        <td><?php if (!empty($c['evidence_url'])): ?><a href="<?= $e($c['evidence_url']) ?>" target="_blank" rel="nofollow noopener">Source ↗</a><?php endif; ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <p style="font-size:12px;color:#64748b;">Note: BOM component numbers inside a seal kit are listed as <em>Related assembly / BOM link</em> and are never treated as equivalent replacements for the complete kit.</p>
+    <?php endif; ?>
+
+    <h2 class="mro-h2">Compatible Equipment &amp; Fitment Notes</h2>
+    <?php if ($usages === []): ?>
+        <p class="mro-muted">Equipment binding is confirmed case-by-case on RFQ. Provide your tractor model, serial number and pump/valve tag.</p>
+    <?php else: ?>
+        <div class="mro-table-wrap">
+            <table class="mro-table">
+                <thead>
+                <tr><th>Equipment</th><th>System</th><th>Constraints</th><th>Fitment Basis</th></tr>
+                </thead>
+                <tbody>
+                <?php foreach ($usages as $u): ?>
+                    <tr>
+                        <td>
+                            <a href="/equipment/<?= $e($u['equipment_slug']) ?>">
+                                <strong><?= $e($u['equipment_brand']) ?> <?= $e($u['equipment_model']) ?></strong>
+                            </a>
+                        </td>
+                        <td><a href="/equipment/<?= $e($u['equipment_slug']) ?>/<?= $e($part['system_slug']) ?>"><?= $e($part['system_label']) ?></a></td>
+                        <td><?= $e($u['constraint_text']) ?></td>
+                        <td><?= ($u['fitment_basis'] === 'bom_transitive') ? 'Derived from verified kit BOM' : 'Directly listed for model' ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($sources !== []): ?>
+        <h2 class="mro-h2">Verified Evidence Sources</h2>
+        <ul style="line-height:1.9;font-size:14px;">
+            <?php foreach ($sources as $src):
+                $u = (string)($src['url'] ?? '');
+                if ($u === '') { continue; }
+                $host = (string)(parse_url($u, PHP_URL_HOST) ?: $u);
+                ?>
+                <li>
+                    <strong><?= $e($src['label'] ?? $host) ?></strong> —
+                    <a href="<?= $e($u) ?>" target="_blank" rel="nofollow noopener"><?= $e($host) ?></a>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    <?php endif; ?>
+
+    <?php if ($related !== []): ?>
+        <h2 class="mro-h2">Related Parts in <?= $e($part['system_label'] ?? 'System') ?></h2>
+        <div class="mro-grid-sm">
+            <?php foreach ($related as $rp): ?>
+                <a class="mro-card" href="/parts/<?= rawurlencode((string)$rp['oem_no']) ?>">
+                    <span class="mro-oem" style="font-size:16px;"><?= $e($rp['oem_no']) ?></span>
+                    <p class="mro-muted"><?= $e(mb_strimwidth((string)$rp['name'], 0, 70, '…')) ?></p>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</div>

@@ -1,0 +1,128 @@
+{
+  "generator": "Blender 4.2 LTS parametric bpy",
+  "compression": "KHR_draco_mesh_compression level 7",
+  "models": {
+    "case-ih-885/steering-cylinder": {
+      "file": "case-ih-885__steering-cylinder.glb",
+      "bytes": 204040,
+      "objects": 78,
+      "triangles": 63584,
+      "oems": [
+        "238-6137",
+        "379571R1",
+        "379959R1",
+        "55355C91"
+      ],
+      "bom_count": 4
+    },
+    "case-ih-885/hydraulic-pump": {
+      "file": "case-ih-885__hydraulic-pump.glb",
+      "bytes": 205904,
+      "objects": 67,
+      "triangles": 50774,
+      "oems": [
+        "401736R3",
+        "69352C1",
+        "K964831"
+      ],
+      "bom_count": 3
+    },
+    "case-ih-885/lift-hitch": {
+      "file": "case-ih-885__lift-hitch.glb",
+      "bytes": 195556,
+      "objects": 37,
+      "triangles": 36376,
+      "oems": [
+        "538649R93"
+      ],
+      "bom_count": 1
+    },
+    "case-ih-1494/hydraulic-steering": {
+      "file": "case-ih-1494__hydraulic-steering.glb",
+      "bytes": 176524,
+      "objects": 55,
+      "triangles": 44828,
+      "oems": [
+        "8281576"
+      ],
+      "bom_count": 1
+    },
+    "john-deere-4440/remote-coupler": {
+      "file": "john-deere-4440__remote-coupler.glb",
+      "bytes": 253080,
+      "objects": 106,
+      "triangles": 77124,
+      "oems": [
+        "AR82570",
+        "RE206776"
+      ],
+      "bom_count": 2
+    },
+    "john-deere-4455/remote-coupler": {
+      "file": "john-deere-4455__remote-coupler.glb",
+      "bytes": 252932,
+      "objects": 106,
+      "triangles": 77124,
+      "oems": [
+        "AR82570",
+        "RE66985"
+      ],
+      "bom_count": 2
+    },
+    "case-ih-1494/steering-cylinder": {
+      "file": "case-ih-1494__steering-cylinder.glb",
+      "bytes": 138008,
+      "objects": 44,
+      "triangles": 41316,
+      "oems": [
+        "K262193"
+      ],
+      "bom_count": 1
+    },
+    "john-deere-4455/hydraulic-pump": {
+      "file": "john-deere-4455__hydraulic-pump.glb",
+      "bytes": 180712,
+      "objects": 57,
+      "triangles": 45852,
+      "oems": [
+        "R26149",
+        "RE29107"
+      ],
+      "bom_count": 2
+    },
+    "john-deere-4440/hydraulic-pump": {
+      "file": "john-deere-4440__hydraulic-pump.glb",
+      "bytes": 287068,
+      "objects": 96,
+      "triangles": 90396,
+      "oems": [
+        "R26149",
+        "RE28790",
+        "RE29103",
+        "RE29104",
+        "RE29107"
+      ],
+      "bom_count": 5
+    },
+    "john-deere-4455/lift-hitch": {
+      "file": "john-deere-4455__lift-hitch.glb",
+      "bytes": 28932,
+      "objects": 15,
+      "triangles": 6032,
+      "oems": [
+        "R79779"
+      ],
+      "bom_count": 1
+    },
+    "john-deere-4440/scv-valve": {
+      "file": "john-deere-4440__scv-valve.glb",
+      "bytes": 132488,
+      "objects": 42,
+      "triangles": 41768,
+      "oems": [
+        "RE10924"
+      ],
+      "bom_count": 1
+    }
+  }
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<config xmlns:xs="http://www.w3.org/2001/XMLSchema-instance"
+        xs:noNamespaceSchemaLocation="urn:Weline_Framework::Event/etc/xsd/event.xsd"
+        xmlns="urn:Weline_Framework::Event/etc/xsd/event.xsd">
+    <event name="Weline_Framework_Router::process_uri_before">
+        <observer name="Weline_MroParts::apply_site_frontend_policy"
+                  instance="Weline\MroParts\Observer\ApplySiteFrontendPolicy"
+                  disabled="false"
+                  shared="true"
+                  sort="-32"/>
+        <observer name="Weline_MroParts::claim_mro_namespace_uri_before"
+                  instance="Weline\MroParts\Observer\ClaimMroNamespaceUriBefore"
+                  disabled="false"
+                  shared="true"
+                  sort="-16"/>
+    </event>
+</config>

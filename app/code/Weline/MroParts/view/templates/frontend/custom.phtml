@@ -1,0 +1,45 @@
+<?php
+/** @var \Weline\Framework\View\Template $this */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$customParts = is_array($this->getData('custom_parts')) ? $this->getData('custom_parts') : [];
+?>
+<div class="mro-pg" data-mro-page="custom">
+    <nav class="mro-crumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><strong>Custom Seals</strong></nav>
+    <div class="mro-hero">
+        <span class="mro-mono-tag">Custom by Drawing · Custom by Sample · Cross-Verified Substitutes</span>
+        <h1>Custom Seal &amp; Gasket Manufacturing on Request</h1>
+        <p>For obsolete or hard-to-source seals — PTFE backup rings, square-section piston rings, plain rubber packing rings, foam pump housing gaskets and composite lift cover gaskets — we quote custom production against verified dimensions or your old part.</p>
+    </div>
+
+    <h2 class="mro-h2">How a Custom Seal RFQ Runs</h2>
+    <div class="mro-grid-sm">
+        <div class="mro-card"><h3>1. Send Part Number / Sample</h3><p class="mro-muted">Provide OEM or cross number, equipment model, and clear photos of the old seal or a dimension sketch. Upload PDF/JPG/PNG on the RFQ form.</p></div>
+        <div class="mro-card"><h3>2. Dimension &amp; Material Check</h3><p class="mro-muted">We cross-check ID × OD × thickness (or cross-section), section profile and polymer/compound. Published source conflicts are flagged before quoting.</p></div>
+        <div class="mro-card"><h3>3. Process Route &amp; Confirmation</h3><p class="mro-muted">Machined/turned PTFE rings, die-cut foam or composite gaskets, or molded O-rings/packings are matched to your quantity. MOQ, sample and lead time are confirmed on the quote.</p></div>
+        <div class="mro-card"><h3>4. Batch Supply &amp; Traceability</h3><p class="mro-muted">Repeat orders reference the confirmed drawing revision and your equipment serial / nameplate record — no silent size substitutions.</p></div>
+    </div>
+
+    <h2 class="mro-h2">Custom-Ready Candidates Currently Documented (<?= count($customParts) ?>)</h2>
+    <div class="mro-grid">
+        <?php foreach ($customParts as $p):
+            $oem = (string)$p['oem_no'];
+            ?>
+            <div class="mro-card">
+                <div class="mro-badges"><span class="mro-badge mro-badge--custom">custom</span><span class="mro-badge"><?= $e($p['brand']) ?></span></div>
+                <div class="mro-oem"><?= $e($oem) ?></div>
+                <h3 style="font-size:15px;"><?= $e($p['name']) ?></h3>
+                <p class="mro-muted"><?= $e($p['dimensions_text']) ?></p>
+                <p class="mro-muted" style="font-size:12px;"><?= $e($p['material_text']) ?></p>
+                <div style="display:flex;gap:8px;margin-top:auto;">
+                    <a class="mro-btn mro-btn--secondary" style="padding:7px 12px;font-size:12px;" href="/parts/<?= rawurlencode($oem) ?>">View Specs</a>
+                    <a class="mro-btn" style="padding:7px 12px;font-size:12px;" href="/rfq?part=<?= rawurlencode($oem) ?>">Custom Quote</a>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+
+    <div class="mro-info" style="margin-top:26px;">
+        <strong>Have a part number that is not in this list?</strong> Send it with your old-part dimensions or photo — our RFQ accepts non-catalog OEM numbers and drawing-only inquiries.
+        <div style="margin-top:10px;"><a class="mro-btn" href="/rfq">Start Custom RFQ (Upload Drawing / Photo)</a></div>
+    </div>
+</div>

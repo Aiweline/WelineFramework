@@ -1,0 +1,110 @@
+<?php
+/** @var \Weline\Framework\View\Template $this */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$parts = is_array($this->getData('parts')) ? $this->getData('parts') : [];
+$brands = is_array($this->getData('brands')) ? $this->getData('brands') : [];
+$systems = is_array($this->getData('systems')) ? $this->getData('systems') : [];
+$filters = is_array($this->getData('filters')) ? $this->getData('filters') : ['q' => '', 'brand' => '', 'system' => '', 'page_type' => ''];
+$stats = is_array($this->getData('stats')) ? $this->getData('stats') : ['parts' => 0, 'crosses' => 0, 'equipment' => 0];
+?>
+<div class="mro-pg" data-mro-page="part-index">
+    <nav class="mro-crumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span>/</span><strong>Parts</strong>
+    </nav>
+
+    <div class="mro-hero">
+        <span class="mro-mono-tag">OEM Part Numbers · Cross References · Fitment Verified</span>
+        <h1>Equipment-Specific Seals &amp; Spare Parts by OEM Number</h1>
+        <p>Look up hydraulic pump seal kits, shaft seals, steering cylinder seal kits, backup rings and lift gaskets by exact OEM part number, superseded number or aftermarket cross. Currently listing <?= (int)$stats['parts'] ?> verified parts across <?= (int)$stats['equipment'] ?> equipment models with <?= (int)$stats['crosses'] ?> documented cross-reference links.</p>
+    </div>
+
+    <form class="mro-filter-bar" action="/parts" method="get" role="search">
+        <input class="mro-input" type="search" name="q" value="<?= $e($filters['q']) ?>" placeholder="OEM number, old number or keyword (e.g. RE29107, K962088)">
+        <select class="mro-select" name="brand" aria-label="Brand">
+            <option value="">All brands</option>
+            <?php foreach ($brands as $b): ?>
+                <option value="<?= $e($b) ?>" <?= ($filters['brand'] === $b) ? 'selected' : '' ?>><?= $e($b) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <select class="mro-select" name="system" aria-label="System">
+            <option value="">All systems</option>
+            <?php foreach ($systems as $slug => $label): ?>
+                <option value="<?= $e($slug) ?>" <?= ($filters['system'] === $slug) ? 'selected' : '' ?>><?= $e($label) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <select class="mro-select" name="page_type" aria-label="Page type">
+            <option value="">All page types</option>
+            <?php foreach (['direct' => 'Direct (standard lookup)', 'quote' => 'Quote (verify fitment)', 'custom' => 'Custom (drawing / sample)'] as $k => $label): ?>
+                <option value="<?= $k ?>" <?= ($filters['page_type'] === $k) ? 'selected' : '' ?>><?= $e($label) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <button class="mro-btn" type="submit">Find Part</button>
+        <?php if ($filters['q'] !== '' || $filters['brand'] !== '' || $filters['system'] !== '' || $filters['page_type'] !== ''): ?>
+            <a class="mro-btn mro-btn--secondary" href="/parts">Reset</a>
+        <?php endif; ?>
+    </form>
+
+    <?php if ($parts === []): ?>
+        <div class="mro-note">
+            <strong>No catalog part matched these filters.</strong>
+            You can still request a quote for any OEM or cross-reference number — our team verifies supersessions before quoting.
+            <div style="margin-top:12px;">
+                <a class="mro-btn" href="/rfq<?= $filters['q'] !== '' ? '?part=' . rawurlencode((string)$filters['q']) : '' ?>">Request Custom / Non-Catalog Quote</a>
+            </div>
+        </div>
+    <?php else: ?>
+        <div class="mro-table-wrap">
+            <table class="mro-table">
+                <thead>
+                <tr>
+                    <th>OEM Part No.</th>
+                    <th>Part Name &amp; Specification</th>
+                    <th>Brand / System</th>
+                    <th>Type</th>
+                    <th>Action</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($parts as $p):
+                    $oem = (string)$p['oem_no'];
+                    $pt = (string)$p['page_type'];
+                    ?>
+                    <tr>
+                        <td><a class="mro-oem" href="/parts/<?= rawurlencode($oem) ?>"><?= $e($oem) ?></a></td>
+                        <td>
+                            <strong><?= $e($p['name']) ?></strong><br>
+                            <span class="mro-muted" style="font-size:12px;color:#64748b;"><?= $e(mb_strimwidth((string)($p['dimensions_text'] ?: $p['spec_note']), 0, 110, '…')) ?></span>
+                        </td>
+                        <td><?= $e($p['brand']) ?><br><span style="font-size:12px;color:#64748b;"><?= $e($p['system_label']) ?></span></td>
+                        <td><span class="mro-badge mro-badge--<?= $e($pt) ?>"><?= $e($pt) ?></span></td>
+                        <td style="white-space:nowrap;">
+                            <a class="mro-btn mro-btn--secondary" style="padding:6px 12px;font-size:12px;" href="/parts/<?= rawurlencode($oem) ?>">Details</a>
+                            <a class="mro-btn" style="padding:6px 12px;font-size:12px;" href="/rfq?part=<?= rawurlencode($oem) ?>">Quote</a>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+
+    <h2 class="mro-h2">Lookup by Cross Reference or Equipment</h2>
+    <div class="mro-grid-sm">
+        <a class="mro-card" href="/cross-reference">
+            <h3>Cross Reference Directory</h3>
+            <p class="mro-muted">Search superseded numbers, OEM crosses and aftermarket codes.</p>
+        </a>
+        <a class="mro-card" href="/equipment/john-deere-4440">
+            <h3>John Deere 4440</h3>
+            <p class="mro-muted">Pump serial-plate checks, couplers and SCV seals.</p>
+        </a>
+        <a class="mro-card" href="/equipment/case-ih-885">
+            <h3>Case IH 885</h3>
+            <p class="mro-muted">Pump packs, lift cover gaskets and steering cylinder BOM.</p>
+        </a>
+        <a class="mro-card" href="/equipment/case-ih-1494">
+            <h3>Case IH 1494</h3>
+            <p class="mro-muted">FWA steering cylinder S/N breaks and early pump seals.</p>
+        </a>
+    </div>
+</div>

@@ -1,0 +1,55 @@
+<?php
+/** @var \Weline\Framework\View\Template $this */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$eq = is_array($this->getData('equipment')) ? $this->getData('equipment') : [];
+$systems = is_array($this->getData('systems')) ? $this->getData('systems') : [];
+$parts = is_array($this->getData('parts')) ? $this->getData('parts') : [];
+$brandSlug = (string)($eq['brand_slug'] ?? '');
+$eqSlug = (string)($eq['slug'] ?? '');
+?>
+<div class="mro-pg" data-mro-page="equipment-model">
+    <nav class="mro-crumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span>/</span><a href="/equipment">Equipment</a><span>/</span>
+        <a href="/equipment/<?= $e($brandSlug) ?>"><?= $e($eq['brand'] ?? '') ?></a><span>/</span>
+        <strong><?= $e($eq['model'] ?? '') ?></strong>
+    </nav>
+
+    <div class="mro-hero">
+        <span class="mro-mono-tag"><?= $e($eq['brand'] ?? '') ?> Equipment System Hub</span>
+        <h1><?= $e(($eq['brand'] ?? '') . ' ' . ($eq['model'] ?? '')) ?> Hydraulic &amp; Steering Seals</h1>
+        <p><?= $e($eq['summary'] ?? '') ?></p>
+    </div>
+
+    <h2 class="mro-h2">Systems with Interactive 3D Exploded Views (<?= count($systems) ?>)</h2>
+    <div class="mro-grid-sm">
+        <?php foreach ($systems as $sys):
+            $sysSlug = (string)$sys['system_slug'];
+            ?>
+            <a class="mro-card" href="/equipment/<?= $e($eqSlug) ?>/<?= $e($sysSlug) ?>">
+                <h3><?= $e($sys['system_label']) ?></h3>
+                <p class="mro-muted"><strong><?= (int)$sys['part_count'] ?></strong> linked OEM part(s) · 3D exploded view &amp; BOM table</p>
+                <span class="mro-btn mro-btn--secondary" style="margin-top:auto;font-size:12px;padding:6px 12px;">Open 3D Exploded View →</span>
+            </a>
+        <?php endforeach; ?>
+    </div>
+
+    <h2 class="mro-h2">All Parts Listed for <?= $e(($eq['brand'] ?? '') . ' ' . ($eq['model'] ?? '')) ?> (<?= count($parts) ?>)</h2>
+    <div class="mro-table-wrap">
+        <table class="mro-table">
+            <thead><tr><th>OEM Part No.</th><th>Part Name</th><th>System</th><th>Page Type</th><th>RFQ</th></tr></thead>
+            <tbody>
+            <?php foreach ($parts as $p):
+                $oem = (string)$p['oem_no'];
+                ?>
+                <tr>
+                    <td><a class="mro-oem" style="font-size:16px;" href="/parts/<?= rawurlencode($oem) ?>"><?= $e($oem) ?></a></td>
+                    <td><?= $e($p['name']) ?></td>
+                    <td><?= $e($p['system_label']) ?></td>
+                    <td><span class="mro-badge mro-badge--<?= $e($p['page_type']) ?>"><?= $e($p['page_type']) ?></span></td>
+                    <td><a class="mro-btn" style="padding:6px 12px;font-size:12px;" href="/rfq?part=<?= rawurlencode($oem) ?>&model=<?= rawurlencode((string)$eq['model']) ?>">Quote</a></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>

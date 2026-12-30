@@ -1,0 +1,35 @@
+<?php
+/** @var \Weline\Framework\View\Template $this */
+$e = static fn(mixed $v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$stats = is_array($this->getData('stats')) ? $this->getData('stats') : ['parts' => 0, 'crosses' => 0, 'equipment' => 0];
+?>
+<div class="mro-pg" data-mro-page="capabilities">
+    <nav class="mro-crumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><strong>Capabilities</strong></nav>
+    <div class="mro-hero">
+        <span class="mro-mono-tag">Materials · Cross Verification · Custom Sourcing</span>
+        <h1>Sealing Materials &amp; Fitment Verification Capabilities</h1>
+        <p>We focus on equipment-specific sealing parts for legacy agricultural and industrial machinery — matching exact OEM numbers, cross references and real dimensions instead of generic unnumbered rings.</p>
+    </div>
+
+    <h2 class="mro-h2">Material &amp; Seal Profile Scope</h2>
+    <div class="mro-grid">
+        <div class="mro-card"><h3>NBR / HNBR O-Rings &amp; Seal Kits</h3><p class="mro-muted">Nitrile and hydrogenated nitrile rubber O-rings and complete pump/coupler seal packs. Compound hardness and material certificates confirmed per order when specified.</p></div>
+        <div class="mro-card"><h3>PTFE Washers &amp; Polymer Seals</h3><p class="mro-muted">PTFE sealing washers for serial-plate hydraulic pumps, plain polymer load control seals, and machined split backup rings / square piston rings.</p></div>
+        <div class="mro-card"><h3>Reinforced Polymer &amp; Wiper Elements</h3><p class="mro-muted">Steering cylinder seals combining nitrile rubber and reinforced polymers (as documented in OEM kit specifications), including wipers and retainers via BOM cross-check.</p></div>
+        <div class="mro-card"><h3>Foam &amp; Composite Gaskets</h3><p class="mro-muted">Die-cut foam pump housing gaskets and composite hydraulic lift cover gasket kits (supplied with matching O-ring sets where specified by kit BOM).</p></div>
+    </div>
+
+    <h2 class="mro-h2">Cross-Reference Verification Discipline</h2>
+    <p style="line-height:1.75;">Every published cross link on this site carries a relationship type and an evidence source URL. We explicitly distinguish <strong>superseded old numbers</strong> (one part replaces a retired number), <strong>parallel OEM crosses</strong>, <strong>aftermarket supplier codes</strong> and <strong>related assemblies / kit BOM components</strong> — preventing the common catalog error of treating kit components or mixed pump displacements as interchangeable numbers.</p>
+
+    <div class="mro-grid-sm" style="margin-top:18px;">
+        <div class="mro-card"><div class="mro-oem"><?= (int)$stats['parts'] ?></div><p class="mro-muted">Verified OEM parts currently listed</p></div>
+        <div class="mro-card"><div class="mro-oem"><?= (int)$stats['crosses'] ?></div><p class="mro-muted">Documented cross-reference links</p></div>
+        <div class="mro-card"><div class="mro-oem"><?= (int)$stats['equipment'] ?></div><p class="mro-muted">Equipment model containers active</p></div>
+    </div>
+
+    <div class="mro-note" style="margin-top:24px;">
+        <strong>Transparent boundaries:</strong> We do not publish unverified stock counts, fabricated price lists or unconfirmed 24-hour shipping promises. MOQ, lead time, compound grade and supply channel (stocked aftermarket vs custom production) are confirmed on each RFQ after checking your part number and equipment details.
+        <div style="margin-top:12px;"><a class="mro-btn" href="/rfq">Discuss Your Part List</a></div>
+    </div>
+</div>
