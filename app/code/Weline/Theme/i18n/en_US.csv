@@ -884,29 +884,18 @@ FAQ/常见问题,FAQ
 参数保存成功,"Parameters saved successfully"
 参数保存失败,"Failed to save parameters"
 分类,Classification
-"Page %{1} of %{2}","Page %{1} of %{2}"
-收起悬浮,"Collapse float"
-展开悬浮,"Expand float"
-面包屑,"bread crumbs"
-查看更多,"View more"
-卡片内容,"Card content"
-拖入表单、表格、文本或按钮,"Drag in a form, table, text or button"
-卡片底部,"Card Bottom"
-拖入按钮或操作区,"Drag into button or action area"
-加载中,loading
-"WelineFramework Admin","WelineFramework Admin"
-抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
-您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
-请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
-SORRY,SORRY
-前往首页继续购物,"Continue shopping on the home page"
-返回上一页,"Go back"
-推荐产品,"Recommended product"
+分类展示图,"Category showcase image"
+查看全部,"View all"
+"浏览 %{1} 相关商品与配件","Browse %{1} products and accessories"
+打开所有类别菜单,"Open all categories menu"
+回到顶部,"Back to top"
+站点偏好,"Site preferences"
+法律与政策,"Law and Policy"
 展开社交媒体,"Expand social media"
 收起社交媒体,"Collapse social media"
 官方社交媒体,"Official social media"
-收起悬浮层,收起悬浮层
-展开悬浮层,展开悬浮层
+保留所有权利,"All rights reserved."
+帮助中心,"Help Center"
 商品,Products
 查看商品图,"View product image"
 查看规格图,"View spec images"
@@ -939,6 +928,50 @@ SORRY,SORRY
 已享包邮,"You've unlocked free shipping"
 展开明细,"Expand details"
 零售,Retail
+…,…
+登录,"Log in"
+注册,Register
+您好,Hello
+"您好, %{1}","Hello, %{1}"
+我的账户,"My account"
+我的订单,"My orders"
+地址管理,"Address Management"
+退出登录,"Log out"
+欢迎回来,"Welcome back"
+订单跟踪,"Order Tracking"
+加载中,loading
+"WelineFramework Admin","WelineFramework Admin"
+面包屑,"bread crumbs"
+查看更多,"View more"
+关闭通知,"Close notification"
+推荐产品,"Recommended product"
+"Path lost in the mist","Path lost in the mist"
+"This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path.","This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path."
+"页不在 · 园仍在","Page gone · garden remains"
+"Back to Home →","Back to Home →"
+"Browse Shop","Browse Shop"
+Shop,Shop
+"New arrivals & sets","New arrivals & sets"
+Forms,Forms
+"Ruqun · Mamian · Plus","Ruqun · Mamian · Plus"
+"Size Guide","Size Guide"
+"CM tables & fit tips","CM tables & fit tips"
+Journal,Journal
+"Essays on silhouette","Essays on silhouette"
+返回上一页,"Go back"
+捷径,捷径
+收起悬浮层,收起悬浮层
+展开悬浮层,展开悬浮层
+"Page %{1} of %{2}","Page %{1} of %{2}"
+收起悬浮,"Collapse float"
+展开悬浮,"Expand float"
+卡片内容,"Card content"
+拖入表单、表格、文本或按钮,"Drag in a form, table, text or button"
+卡片底部,"Card Bottom"
+拖入按钮或操作区,"Drag into button or action area"
+抱歉，找不到您要的页面,"Sorry, we couldn't find that page"
+您访问的链接可能已失效，或该页面已被移除。,"The link may be broken or the page may have been removed."
+请检查网址是否输入正确，或返回首页继续购物。,"Check the web address, or continue shopping from the home page."
 数据卡片,"data card"
 "近 7 日访问量 +18%","Number of visits in the past 7 days +18%"
 概览,Overview
@@ -1008,6 +1041,8 @@ NEW,NEW
 按分类浏览，或进入全部商品列表继续选购。,按分类浏览，或进入全部商品列表继续选购。
 浏览全部商品,"Shop All"
 按分类选购,"Shop by category"
+SORRY,SORRY
+前往首页继续购物,"Continue shopping on the home page"
 购物与浏览,购物与浏览
 全部商品,"Shop All"
 搜索,Search
@@ -1053,8 +1088,6 @@ NEW,NEW
 好的购物体验不靠运气：规格标注清楚、材质说明可信、尺码有据、物流可追踪。,好的购物体验不靠运气：规格标注清楚、材质说明可信、尺码有据、物流可追踪。
 团队围绕「买得到、用得上」打磨每一个关键路径——从首页发现到订单完成。,团队围绕「买得到、用得上」打磨每一个关键路径——从首页发现到订单完成。
 快捷入口,"Quick links"
-帮助中心,"Help Center"
-订单跟踪,"Order Tracking"
 加入我们,"Join Us"
 我们的价值观,"Our values"
 这些原则指导我们如何选品上架、如何服务顾客，以及如何持续打磨独立站体验。,这些原则指导我们如何选品上架、如何服务顾客，以及如何持续打磨独立站体验。
@@ -1081,9 +1114,7 @@ ERROR,ERROR
 我的,mine
 账户及心愿单,"Accounts and Wishlists"
 账户,Account
-我的订单,"My orders"
 账户设置,"Account settings"
-退出登录,"Log out"
 语言,language
 货币,currency
 Weline,Weline
@@ -1091,15 +1122,10 @@ Weline,Weline
 搜索商品...,"Search products..."
 切换语言,"Switch Language"
 切换货币,"Switch Currency"
-"浏览 %{1} 相关商品与配件","Browse %{1} products and accessories"
 "打开 %{1} 页面","Open the %{1} page"
-分类展示图,"Category showcase image"
-查看全部,"View all"
 导航菜单,"Navigation menu"
-我的账户,"My account"
 我的收藏,"My Favorites"
 浏览历史,"Browsing History"
-地址管理,"Address Management"
 账户安全,"Account security"
 "示例商品 1","Example Item 1"
 "示例商品 2","Example Item 2"
@@ -1140,7 +1166,6 @@ Weline,Weline
 "YouTube 视频","YouTube video"
 "Vimeo 视频","Vimeo video"
 "在左侧「视频地址」填入 YouTube / Vimeo 链接后即可预览","Enter a YouTube / Vimeo link in “Video URL” on the left to preview"
-欢迎回来,"Welcome back"
 登录后继续浏览优惠与订单,"Continue browsing deals and orders after signing in"
 "安全登录 · 订单与优惠同步","Secure sign-in · Orders and offers stay in sync"
 登录品牌文案,"Sign-in brand copy"
@@ -1181,7 +1206,6 @@ Weline,Weline
 主导航,"Main navigation"
 分类菜单,"Category menu"
 快捷导航,"Quick navigation"
-打开所有类别菜单,"Open all categories menu"
 请在部件配置中添加真实内容,"Add your verified content in the block settings"
 限时活动,"Limited-Time Event"
 活动已结束,"Event Ended"
@@ -1208,11 +1232,7 @@ Weline,Weline
 已添加,Added
 距离结束,"Ends in"
 精选轮播,"Featured Carousel"
-回到顶部,"Back to top"
 在线留言,"Leave a message"
-站点偏好,"Site preferences"
-法律与政策,"Law and Policy"
-保留所有权利,"All rights reserved."
 "Hero 轮播区域","Hero Carousel Area"
 拖放轮播图或促销横幅到此处,"Drag and drop carousel or promotion banner here"
 推荐区域,"Recommended Area"
@@ -1234,7 +1254,6 @@ Logo,Logo
 下一条,Next
 评分：%{1}/5,"Rating: %{1}/5"
 面包屑导航,Breadcrumbs
-关闭通知,"Close notification"
 国际配送，售后有保障,"International shipping with reliable after-sales support"
 收藏,Favorite
 热门分类,"Popular Categories"
@@ -1244,11 +1263,6 @@ Logo,Logo
 热卖,"Hot selling."
 新品,"New Product"
 促销活动,Promotions
-…,…
-登录,"Log in"
-注册,Register
-您好,Hello
-"您好, %{1}","Hello, %{1}"
 暂停轮播,"Pause slideshow"
 播放轮播,"Play slideshow"
 2026春季新品上市,"2026 spring new product launch"
@@ -2051,11 +2065,14 @@ AI目录加载失败,"AI directory loading failed"
 没有可回收的历史代次（keep=%{1}）,"No recyclable history generations (keep=%{1})"
 "dry-run：将删除 %{1}","dry-run: would delete %{1}"
 "已回收 %{1} 个代次：%{2}","Reclaimed %{1} generations: %{2}"
+"用法：theme:update site --site <website_code>","用法：theme:update site --site <website_code>"
+"站点 %{1} 主题编译未通过：%{2}","站点 %{1} 主题编译未通过：%{2}"
 未知子命令：,"Unknown subcommand:"
 已有更新在进行，本次已并入最后一次，不会并行再做一份。,"An update is already in progress; this one has been merged into the last one and will not run in parallel."
 "dry-run：将重建并切换主题 #%{1} 的更新代次（dirty=%{2} force=%{3}）","dry-run: would rebuild and switch update generation of theme #%{1} (dirty=%{2} force=%{3})"
 "主题 #%{1} 上次构建失败，退避中（重试时间 %{2}），本次跳过。","Theme #%{1} last build failed, backing off (retry at %{2}), skipped this run."
 "系统更新（setup:upgrade）正在运行，本次跳过；脏标记保留，升级结束后再跑 theme:update。","A system update (setup:upgrade) is running; skipping this run. The dirty flag is kept; run theme:update after the upgrade finishes."
+"主题 #%{1} 构建输入无变化，沿用当前代次 %{2}（不编译、不换世代）。","主题 #%{1} 构建输入无变化，沿用当前代次 %{2}（不编译、不换世代）。"
 构建校验未通过，未切换：,"Build validation failed; not switched:"
 "已切到代次 %{1}（epoch=%{2}）","Switched to generation %{1} (epoch=%{2})"
 "无脏标记主题：fleet-wide 收敛无需动作。","无脏标记主题：fleet-wide 收敛无需动作。"
@@ -2090,6 +2107,10 @@ AI目录加载失败,"AI directory loading failed"
 "主题 #%{1} 头部皮肤包校验未通过：页面会只拿到 tokens+storefront，没有皮肤 CSS。修好清单/叶文件后重跑。","Theme #%{1} header skin package validation failed: pages will only get tokens+storefront, no skin CSS. Fix the manifest/leaf files and rerun."
 "请用 -t/--theme 指定主题名，例如 -t hanfu","Please specify a theme name with -t/--theme, e.g. -t hanfu"
 未找到主题：,"Theme not found:"
+没有可回收的主题代次（keep=%{1}）,没有可回收的主题代次（keep=%{1}）
+跳过：%{1},跳过：%{1}
+"dry-run：%{1} 个范围，共 %{2} 个代次待删除（keep=%{3}）","dry-run：%{1} 个范围，共 %{2} 个代次待删除（keep=%{3}）"
+"已回收 %{1} 个范围，共 %{2} 个代次（keep=%{3}）","已回收 %{1} 个范围，共 %{2} 个代次（keep=%{3}）"
 "该主题尚无更新代次。构建并切换请执行：theme:update -t %{1}","This theme has no update generation yet. To build and switch, run: theme:update -t %{1}"
 当前代次：%{1},"Current generation: %{1}"
 回滚目标：%{1},"Rollback target: %{1}"
@@ -2497,20 +2518,9 @@ zone,zone
 "把各设计主题的 layout-critical 自动物化副本同步到当前基线（fork 主题跳过）！","Sync the auto-materialized copies of layout-critical files for each design theme to the current baseline (forked themes are skipped)!"
 "主题规范校验（head 预算 / 首屏图 / 字体 / SEO 单一出口）！","Theme spec validation (head budget / above-the-fold image / fonts / SEO single entry)!"
 编译主题资源（less、weline.modules.js等）,"Compile Theme Resources (less, weline.modules.js, etc.)"
-"Path lost in the mist","Path lost in the mist"
-"This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path.","This page drifted beyond the garden wall. Return home, open Forms, or ask the Size Guide for a clearer path."
-"页不在 · 园仍在","Page gone · garden remains"
-"Back to Home →","Back to Home →"
-"Browse Shop","Browse Shop"
-Shop,Shop
-"New arrivals & sets","New arrivals & sets"
-Forms,Forms
-"Ruqun · Mamian · Plus","Ruqun · Mamian · Plus"
-"Size Guide","Size Guide"
-"CM tables & fit tips","CM tables & fit tips"
-Journal,Journal
-"Essays on silhouette","Essays on silhouette"
-捷径,捷径
+Pagination,Pagination
+Previous,Previous
+Next,Next
 精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。,精选明制、宋制、唐制汉服与马面裙，服务日常、节庆与礼仪场景。
 长安汉服,长安汉服
 即刻寻衣,即刻寻衣
@@ -2709,9 +2719,6 @@ Scope,Scope
 组件参数,"Component Parameters"
 保存失败，请重试,"Save failed. Please try again"
 "更新主题静态资源（设计覆盖 + 模块 view/theme；省略 -t 时仅范围已绑定主题；默认正式+草稿；-f 另清店面 FPC/CDN）","Update theme static assets (design overrides + module view/theme; when -t is omitted, only bound themes are in scope; defaults to live + draft; -f also clears storefront FPC/CDN)"
-Pagination,Pagination
-Previous,Previous
-Next,Next
 圆领袍,"Round-Collar Robes"
 发簪与发冠,"Hairpins & Crowns"
 腰带与禁步,"Belts & Jinbu Charms"

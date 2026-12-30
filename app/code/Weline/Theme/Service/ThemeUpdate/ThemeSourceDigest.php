@@ -179,6 +179,10 @@ final class ThemeSourceDigest
 
     private function relative(string $absolute): string
     {
+        $overlay = \Weline\Theme\Service\ThemeDesignOverlay::canonicalDesignRelative($absolute);
+        if ($overlay !== '') {
+            return $overlay;
+        }
         $base = \rtrim(\str_replace('\\', '/', (string)BP), '/') . '/';
 
         return \str_starts_with($absolute . '/', $base) ? \substr($absolute, \strlen($base)) : $absolute;

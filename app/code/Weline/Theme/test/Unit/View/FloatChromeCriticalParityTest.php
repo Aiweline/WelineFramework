@@ -254,4 +254,58 @@ final class FloatChromeCriticalParityTest extends TestCase
             );
         }
     }
+
+    /**
+     * Marker: storefront-float-edge-chrome-skin-no-kill-v1
+     * 把「禁强藏 dismiss」从单主题单选择器推广到本机所有 design 主题的 CSS 文件，
+     * 覆盖 dismiss 与 recall 两枚边缘 chrome，堵住 hanfu-modern-mall 式的通用选择器绕检。
+     */
+    public function testAllDesignCssNeverHideFloatEdgeDismissOrRecall(): void
+    {
+        $files = \glob($this->repoRoot() . '/app/design/*/*/frontend/assets/css/*.css') ?: [];
+        self::assertNotEmpty($files, '本机应至少存在框架自带/本地主题 CSS；若仅跑精简 CI 需确认路径');
+
+        foreach ($files as $file) {
+            $css = (string)\preg_replace('#/\*.*?\*/#s', '', (string)\file_get_contents($file));
+            foreach ($this->edgeChromeVisibilityViolations($css) as $violation) {
+                self::fail(\basename($file) . ' 违规隐藏浮层边缘 chrome：' . $violation);
+            }
+        }
+        self::addToAssertionCount(1);
+    }
+
+    public function testFrameworkCriticalAndSheetDoNotHideEdgeChromeOutsideHiddenAttribute(): void
+    {
+        $sheet = $this->sheetCss();
+        $critical = (string)\preg_replace('#/\*.*?\*/#s', '', $this->emitterOutput());
+        self::assertSame([], $this->edgeChromeVisibilityViolations($sheet), '权威 sheet 不得强藏 dismiss/recall');
+        self::assertSame([], $this->edgeChromeVisibilityViolations($critical), 'critical emitter 不得强藏 dismiss/recall');
+    }
+
+    /** @return list<string> 命中「非 [hidden] 态却 display:none / visibility:hidden」的规则描述 */
+    private function edgeChromeVisibilityViolations(string $css): array
+    {
+        $out = [];
+        if (!\preg_match_all('/([^{}]+)\{([^{}]*)\}/s', $css, $matches, \PREG_SET_ORDER)) {
+            return $out;
+        }
+        foreach ($matches as $m) {
+            $selector = (string)\preg_replace('/\s+/', ' ', \trim($m[1]));
+            $body = $m[2];
+            if (!\preg_match('/w-storefront-float-edge__(?:dismiss|recall)\b|data-float-edge-(?:dismiss|recall)\b/', $selector)) {
+                continue;
+            }
+            // 原生 hidden 属性是 JS 切换 recall/dismiss 的合法状态通道；其余 display:none 均属杀 chrome。
+            if (!\str_contains($selector, '[hidden]')
+                && \preg_match('/display\s*:\s*none\b/', $body)) {
+                $out[] = $selector . ' { display:none }';
+            }
+            if (!\str_contains($selector, 'is-edge-collapsed')
+                && \preg_match('/visibility\s*:\s*hidden\b/', $body)) {
+                $out[] = $selector . ' { visibility:hidden }';
+            }
+        }
+
+        return $out;
+    }
 }

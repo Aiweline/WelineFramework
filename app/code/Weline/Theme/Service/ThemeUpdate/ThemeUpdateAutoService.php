@@ -26,8 +26,9 @@ final class ThemeUpdateAutoService
      * 按构建输入摘要收敛（跨机器可比，不依赖本机运行态脏标记）：
      *
      * - 摘要 = 当前代次清单记录的摘要、无脏标记、本机有产物 → unchanged，零构建、世代不变；
-     * - 摘要相同但本机缺产物（库从别处复制来）→ materialized：本机补齐当前代次，不换代、世代不变；
-     * - 其余（无代次 / 摘要不同 / 旧代次无摘要 / 有脏标记）→ compiled：增量构建新代次并切换。
+     * - 旧代次清单没有摘要（空串）只表示元数据缺失，不当成源码变化；无脏标记时保持当前世代；
+     * - 摘要相同或旧代次无摘要、但本机缺产物（库从别处复制来）→ materialized：本机补齐当前代次，不换代、世代不变；
+     * - 其余（无代次 / 摘要不同 / 有脏标记）→ compiled：增量构建新代次并切换。
      *
      * @return array{ok:bool,outcome:string,reason:string,batch_id:string,epoch:int,source_digest:string}
      */
@@ -36,9 +37,10 @@ final class ThemeUpdateAutoService
         $digest = $this->sourceDigest->forTheme($themeId);
         $state = $this->batches->pointerState($themeId);
         $current = $state['current'];
+        $storedDigest = $current !== '' ? $this->batches->batchSourceDigest($current) : '';
         $unchanged = $current !== ''
             && !ThemeUpdateRuntime::isDirty($themeId)
-            && $this->batches->batchSourceDigest($current) === $digest;
+            && ($storedDigest === $digest || $storedDigest === '');
 
         if (!$unchanged) {
             // 有标记交给 run（只有源文件标记时按摘要沿用，有发布内容按受影响布局增量）；

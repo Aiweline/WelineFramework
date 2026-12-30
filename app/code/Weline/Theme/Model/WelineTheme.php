@@ -302,6 +302,11 @@ class WelineTheme extends Model
                 return rtrim($path, DS) . DS;
             }
 
+            $overlay = \Weline\Theme\Service\ThemeDesignOverlay::resolveRelative(trim(str_replace('\\', '/', $path), '/'));
+            if ($overlay !== '') {
+                return rtrim($overlay, '/\\') . DS;
+            }
+
             return rtrim(Env::path_THEME_DESIGN_DIR, '/\\') . DS . trim($path, DS) . DS;
         }
         return App::Env('theme')['path'] ?? '';

@@ -111,4 +111,60 @@ final class HanfuQuickLoginPhoneVisibilityTest extends TestCase
         );
         self::assertCount(0, $s13, 'S13 critical/skin 冲突门禁必须为 0');
     }
+
+    /**
+     * 2026-12-28 回归：hanfu-modern-mall.css 曾以「去掉双关闭小 ×」为由写两条 dismiss{display:none(!important)}，
+     * 直接切断槽位贴边收起 × → is-edge-collapsed → recall 唤出整条闭环。用户收起是 12-25 既定契约，必须锁死。
+     * Marker: storefront-float-edge-chrome-skin-no-kill-v1
+     */
+    public function testHanfuSkinKeepsEdgeDismissRecallAndDockLoadContract(): void
+    {
+        foreach (['hanfu-modern-mall.css', 'hanfu-float-anchors.css', 'layout-critical-addendum.css'] as $file) {
+            $css = $this->readThemeCss($file);
+            \preg_match_all('/([^{}]+)\{([^{}]*)\}/s', $css, $blocks, \PREG_SET_ORDER);
+            foreach ($blocks as $block) {
+                $selector = (string)\preg_replace('/\s+/', ' ', \trim($block[1]));
+                $body = $block[2];
+                if (!\preg_match('/w-storefront-float-edge__(?:dismiss|recall)\b|data-float-edge-(?:dismiss|recall)\b/', $selector)) {
+                    continue;
+                }
+                if (!\str_contains($selector, '[hidden]')) {
+                    self::assertDoesNotMatchRegularExpression(
+                        '/display\s*:\s*none\b/',
+                        $body,
+                        $file . ' 选择器 ' . $selector . ' 不得 display:none 强藏边缘 chrome'
+                    );
+                }
+                if (!\str_contains($selector, 'is-edge-collapsed')) {
+                    self::assertDoesNotMatchRegularExpression(
+                        '/visibility\s*:\s*hidden\b/',
+                        $body,
+                        $file . ' 选择器 ' . $selector . ' 不得 visibility:hidden 强藏边缘 chrome'
+                    );
+                }
+            }
+        }
+
+        $footer = (string)\file_get_contents(
+            $this->appPath('design/Weline/hanfu/frontend/partials/footer/default.phtml')
+        );
+        self::assertMatchesRegularExpression(
+            '/id="w-storefront-float-layer"[^>]*data-weline-load="storefrontFloatLayer"/s',
+            $footer,
+            'hanfu 浮层宿主必须挂 storefrontFloatLayer 模块加载声明'
+        );
+        foreach (['start' => 'left', 'end' => 'right', 'side' => 'right', 'middle-start' => 'left'] as $slot => $dock) {
+            self::assertMatchesRegularExpression(
+                '/id="storefront-float-' . $slot . '"[^>]*data-float-dock="' . $dock . '"/',
+                $footer,
+                '关键浮层槽 ' . $slot . ' 必须保留贴边方向 data-float-dock=' . $dock
+            );
+        }
+
+        $contract = (string)\file_get_contents(
+            $this->appPath('code/Weline/Theme/doc/店面浮动层贴边收起契约.md')
+        );
+        self::assertStringContainsString('storefront-float-edge-chrome-skin-no-kill-v1', $contract);
+        self::assertStringContainsString('theme_edit_preserve_existing_functionality', $contract);
+    }
 }

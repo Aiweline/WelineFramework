@@ -176,6 +176,16 @@ class ThemePathResolver implements ThemePathResolverInterface, ProcessSharedInte
         }
 
         // 4. 如果继承链与顶层都没有找到，返回基础模块文件
+        if (\Weline\Theme\Service\ThemeDesignOverlay::overlayOwnsModuleTheme($modulePath)) {
+            $overlay = \Weline\Theme\Service\ThemeDesignOverlay::mapAppCodePath($modulePath);
+
+            return $overlay !== '' ? $overlay : $modulePath;
+        }
+        $overlay = \Weline\Theme\Service\ThemeDesignOverlay::overlayAppCodePath($modulePath);
+        if ($overlay !== '' && is_file($overlay)) {
+            return $overlay;
+        }
+
         return $modulePath;
     }
 
@@ -285,7 +295,18 @@ class ThemePathResolver implements ThemePathResolverInterface, ProcessSharedInte
             return null;
         }
 
-        return rtrim($ownerBasePath, DS) . DS . 'view' . DS . 'theme' . DS . $themeRelativePath;
+        $helperPath = rtrim($ownerBasePath, DS) . DS . 'view' . DS . 'theme' . DS . $themeRelativePath;
+        if (\Weline\Theme\Service\ThemeDesignOverlay::overlayOwnsModuleTheme($helperPath)) {
+            $overlay = \Weline\Theme\Service\ThemeDesignOverlay::mapAppCodePath($helperPath);
+
+            return ($overlay !== '' && is_file($overlay)) ? $overlay : null;
+        }
+        $overlay = \Weline\Theme\Service\ThemeDesignOverlay::overlayAppCodePath($helperPath);
+        if ($overlay !== '' && is_file($overlay)) {
+            return $overlay;
+        }
+
+        return $helperPath;
     }
 
     /**
