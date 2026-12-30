@@ -3,6 +3,18 @@
 结账可用支付方式列表旁路注入,"Payment methods available at checkout (bypass injection)"
 "PaymentQueryProvider 组装可用方式后派发；Observer 写入 incentive_savings_minor 等扁字段。","PaymentQueryProvider assembles available methods and dispatches; Observer writes flat fields like incentive_savings_minor."
 …,…
+"DevRelay 中继","DevRelay relay."
+"左：实时日志 · 右：发送","左：实时日志 · 右：发送"
+"worker 实时日志","worker 实时日志"
+"本机 SSE 重放","本机 SSE 重放"
+实时刷新,实时刷新
+"Provider Webhook（复制到支付后台）","Provider Webhook (copy to payment backend)."
+复制,Copy
+已复制,Copied
+"搜索支付方式 / Provider / 端点编码","Search for payment methods / Provider / endpoint codes."
+发送探测,发送探测
+刷新,刷新
+关闭,关闭
 Stripe,Stripe
 "使用 Stripe Checkout 完成卡与本地支付方式。","Complete card and local payment methods with Stripe Checkout."
 "Payment amount must be greater than zero.","Payment amount must be greater than zero."
@@ -59,17 +71,22 @@ PayPal,PayPal
 "Weline_Payment payment method registry and checkout availability provider.","Weline_Payment payment method registry and checkout availability provider."
 "显式后台目标 scope；可使用 global 或完整 website.store.channel","Explicit backend target scope; can use global or full website.store.channel"
 读取/预览返回的对象授权版本；提交前必须保持一致,"Authorized version of object returned by read/preview; must be consistent before submission"
+"weline 面板 DevRelay 中继","weline 面板 DevRelay 中继"
+"获取本机 DevRelay worker 状态与 Provider Webhook 列表","获取本机 DevRelay worker 状态与 Provider Webhook 列表"
+"保活本机 worker 并代发线上探针","保活本机 worker 并代发线上探针"
+"停止本机静默 worker（保留已记住凭证）","停止本机静默 worker（保留已记住凭证）"
+"按字节游标拉取 worker 日志增量与本机重放状态","按字节游标拉取 worker 日志增量与本机重放状态"
+"仅本地可查询静默 worker 状态。","Only the local environment can query the status of silent workers."
+仅本地面板可代发探针。,"Only the local panel can trigger probes."
+"请先启用 DevRelay。","Please enable DevRelay first."
+"仅本地可停止静默 worker。","Only the local environment can stop silent workers."
 "已检测到 PayPal 已启用或 Live Client。","PayPal enabled or Live Client detected."
 "沙盒连通后切 Live；迁站核对 return/cancel/webhook。","After sandbox connects, switch to Live; migration check return/cancel/webhook."
 支付,Payment
 "PayPal 收款","PayPal payout"
 支付方式指南,"Payment Methods Guide"
 查看各支付供应商的客户支付指南与支付政策。,"Browse customer payment guides and payment policies for each provider."
-"仅本地可查询静默 worker 状态。","Only the local environment can query the status of silent workers."
 "仅本地可启动静默 worker。","Only the local environment can start silent workers."
-"仅本地可停止静默 worker。","Only the local environment can stop silent workers."
-仅本地面板可代发探针。,"Only the local panel can trigger probes."
-"请先启用 DevRelay。","Please enable DevRelay first."
 "搜索并选择支付方式后，复制线上官方回调到对应支付后台 Webhook（勿填本机 *.test.weline.com，勿填 /payment/dev-relay/*）","After selecting a payment method, copy the official online Webhook URL (shell notify: /payment/frontend/callback/notify?endpoint_code=…; do not use local *.test.weline.com or /payment/dev-relay/*)"
 "Payment method, payable ID and amount are required.","Payment method, payable ID and amount are required."
 Payment,Payment
@@ -160,13 +177,6 @@ settings,settings
 更多支付说明,"More payment details"
 快捷支付暂不可用，请使用上方加入购物车或立即结账。,"Express checkout is temporarily unavailable. Please use Add to Cart or Checkout above."
 "使用 %{1} 快捷支付","Pay with %{1}"
-"DevRelay 中继","DevRelay relay."
-"左：SSE 日志 · 右：发送","Left: SSE logs · Right: Send."
-"SSE 实时详情","SSE real-time details."
-"Provider Webhook（复制到支付后台）","Provider Webhook (copy to payment backend)."
-复制,Copy
-已复制,Copied
-"搜索支付方式 / Provider / 端点编码","Search for payment methods / Provider / endpoint codes."
 查看各支付供应商的客户支付指南、支付政策与用户协议。,"Browse customer payment guides, payment policies, and user agreements for each provider."
 当前暂无已接入的支付供应商指南。,"No payment provider guides are available yet."
 查看支付指南,"View Payment Guide"
@@ -754,6 +764,8 @@ More,More
 "PayPal Developer Sandbox REST App Client ID","PayPal Developer Sandbox REST App Client ID"
 "PayPal Developer Sandbox REST App Secret","PayPal Developer Sandbox REST App Secret"
 仅检查平台沙箱凭据是否已就绪,"Only check if the platform sandbox credentials are ready"
+"左：SSE 日志 · 右：发送","Left: SSE logs · Right: Send."
+"SSE 实时详情","SSE real-time details."
 收起悬浮,"Collapse float"
 展开悬浮,"Expand float"
 "共 %{1} 个支付供应商","%{1} payment provider(s)"

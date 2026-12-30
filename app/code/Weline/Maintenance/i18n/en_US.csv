@@ -1,5 +1,17 @@
 ﻿维护模式,"Maintenance Mode"
 "在系统进入维护模式时触发，允许其他模块添加维护模式白名单URL。可以通过修改 white_urls 字段来添加白名单URL。","Triggered when the system enters maintenance mode, allowing other modules to add maintenance mode whitelist URLs. You can add whitelist URLs by modifying the white_urls field."
+维护页,"Maintenance page"
+"开发预览：此地址仅在 DEV 环境可用。点击下方链接在新标签页查看维护页，可在预览页内切换语言。","Dev preview only: use the links below to open the maintenance page in a new tab and switch languages there."
+打开维护页预览,"Open maintenance preview"
+"打开 JSON 预览","Open JSON preview"
+正在加载预览地址…,正在加载预览地址…
+预览地址加载失败，请稍后重试,预览地址加载失败，请稍后重试
+高级维护,"Advanced maintenance"
+"DEV 维护与连调入口","DEV maintenance and joint debugging entrance"
+选择下方子项查看维护页或中继工具,选择下方子项查看维护页或中继工具
+"weline 面板高级维护","weline 面板高级维护"
+获取维护页开发预览地址与说明文案,获取维护页开发预览地址与说明文案
+"维护页预览仅在 DEV 环境可用","维护页预览仅在 DEV 环境可用"
 开始发布维护模式静态页…,"Start publishing maintenance static page…"
 "维护模式静态页发布完成：共 %{count} 个快照","Maintenance static pages published: %{count} snapshots total"
 维护模式静态页发布失败：%{msg},"Maintenance static page publish failed: %{msg}"
@@ -38,12 +50,6 @@ trash,trash
 稍后再来,"Come back later"
 稍候片刻,"Please wait a moment."
 正在等待恢复…,"Waiting for recovery…"
-高级维护,"Advanced maintenance"
-维护页,"Maintenance page"
-"DEV 维护与连调入口","DEV maintenance and joint debugging entrance"
-"开发预览：此地址仅在 DEV 环境可用。点击下方链接在新标签页查看维护页，可在预览页内切换语言。","Dev preview only: use the links below to open the maintenance page in a new tab and switch languages there."
-打开维护页预览,"Open maintenance preview"
-"打开 JSON 预览","Open JSON preview"
 备份ID,"Backup ID"
 备份类型,"Backup Type"
 备份名称,"Backup name"

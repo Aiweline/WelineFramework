@@ -11,6 +11,7 @@
 下线当前身份的一个非当前设备。,"Sign out a non-current device for the current identity."
 circle,circle
 管理当前后台管理员自己的登录设备,"Manage the current administrator's own login devices"
+"Device management","Device management"
 查看与下线登录设备,"Review and sign out devices"
 系统,system
 用户与权限,"Users and permissions"

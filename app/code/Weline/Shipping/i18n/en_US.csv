@@ -203,6 +203,21 @@ grid,grid
 取件,Pickup
 到达,Arrival
 派送,Delivery
+快速添加地址,"Quick add address"
+收货人,Recipient
+电话,Phone
+详细地址,"Detailed address"
+同时用作结账地址,"Also use as checkout address"
+保存并使用,"Save and use"
+快送,"Local express"
+同仓发往本地区，通常更快送达（时效以结算页为准）,"Ships from a local warehouse—usually faster (checkout times are estimates)"
+跨境配送,"International delivery"
+制作或备货时间与国际运输时间分开计算,"Production or preparation time is separate from international transit time"
+标准配送,"Standard delivery"
+运费与预计时效以结算页为准,"Shipping fee and ETA are confirmed at checkout"
+下单前请联系客服核实所选款式及目的地的预计发货与运输时间,"Before ordering"
+收货地址,"Delivery Address"
+发货地址,"Shipping Address"
 发货地址加载失败，请稍后重试,"Failed to load shipping addresses. Please try again later."
 收货地址加载失败，请稍后重试,"Failed to load delivery addresses. Please try again later."
 中国,China
@@ -210,19 +225,11 @@ grid,grid
 省/州,State/Province
 城市,City
 区县,District
-详细地址,"Detailed address"
 关闭,Close
 "例如：华东仓 / 家","e.g., East China Warehouse / Home"
 请输入联系人,"Please enter the contact person"
 请输入联系电话,"Please enter contact phone"
-收货人,Recipient
-收货地址,"Delivery Address"
 联系人,Contact
-发货地址,"Shipping Address"
-快速添加地址,"Quick add address"
-电话,Phone
-同时用作结账地址,"Also use as checkout address"
-保存并使用,"Save and use"
 选择收货地址,"Select a shipping address"
 名,"Given name"
 姓,Surname
@@ -244,13 +251,6 @@ grid,grid
 电话号码格式不正确,"Invalid phone number format"
 电话号码格式不正确，示例：%{1},"Invalid phone number format, e.g. %{1}"
 请填写详细地址。,"Please enter the street address."
-快送,"Local express"
-同仓发往本地区，通常更快送达（时效以结算页为准）,"Ships from a local warehouse—usually faster (checkout times are estimates)"
-跨境配送,"International delivery"
-制作或备货时间与国际运输时间分开计算,"Production or preparation time is separate from international transit time"
-标准配送,"Standard delivery"
-运费与预计时效以结算页为准,"Shipping fee and ETA are confirmed at checkout"
-下单前请联系客服核实所选款式及目的地的预计发货与运输时间,"Before ordering"
 请先保存网站，再配置禁运区域。,"Save the website first, then configure embargo zones."
 请先保存网站，再配置可售目的地。,"Save the website first, then configure sellable destinations."
 请先保存渠道，再配置禁运区域。,"Save the channel first, then configure embargo zones."
@@ -277,6 +277,7 @@ grid,grid
 发货地址是店铺寄出地址，与顶部「配送至」不是同一套。,"Shipping addresses are outbound store addresses, not the same as the header Deliver-to picker."
 去收货地址查看顶部配送地址,"Go to receiving addresses for header Deliver-to"
 管理配送收货地址,"Manage delivery addresses"
+"Ship-from address","Ship-from address"
 管理发货地址,"Manage shipping addresses"
 帮助中心,"Help Center"
 本站由中国大陆仓库发往海外。本页说明制作或备货、国际运输、运费、跟踪与异常处理。下单前请核实具体款式与目的地的安排；预售或定制说明不限制您依法享有的权利。,"We ship overseas from a warehouse in mainland China. This page explains production or preparation, international transit, shipping charges, tracking and delivery issues. Confirm arrangements for your particular style and destination before ordering. Preorder or custom-order information does not restrict your legal rights."

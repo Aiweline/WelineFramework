@@ -19,6 +19,7 @@
 正文,正文
 类型,类型
 "站点错误监控主题 %{1} 的邮件渠道","站点错误监控主题 %{1} 的邮件渠道"
+时间维度参数错误，支持：%{1},时间维度参数错误，支持：%{1}
 "Visitor Query",访客查询
 "Provides frontend visitor tracking operations through the worker channel.",通过工作通道提供前端访客跟踪操作。
 "Track storefront visitor pixel events.",跟踪店面访客像素事件。
@@ -32,6 +33,13 @@
 "Create visitor A/B test config.","创建访客 A/B 测试配置。"
 "Seed or clean auditable AI/SEO acceptance pixel events.","种子或清理可审核的 AI/SEO 接受像素事件。"
 "Export visitor analytics data.",导出访客分析数据。
+"已启用 GTM 直连，GA4 gtag 直发按互斥规则关闭；如需 GA4 直发请先关闭 GTM。","已启用 GTM 直连，GA4 gtag 直发按互斥规则关闭；如需 GA4 直发请先关闭 GTM。"
+"未配置有效的 GA4 Measurement ID（G-XXXX）。","未配置有效的 GA4 Measurement ID（G-XXXX）。"
+"已填 Measurement ID 但 GA4 开关未开启。","已填 Measurement ID 但 GA4 开关未开启。"
+"GA4 已在站点范围配置并启用。","GA4 已在站点范围配置并启用。"
+基建,基建
+"GA4（Google Analytics 4）","GA4（Google Analytics 4）"
+"需要 GA4 后台（数据流）权限取得 Measurement ID，并在后台保存。","需要 GA4 后台（数据流）权限取得 Measurement ID，并在后台保存。"
 像素追踪,像素追踪
 像素追踪默认已开启（当前范围无覆盖关闭）。,像素追踪默认已开启（当前范围无覆盖关闭）。
 已继承上级范围开启访客像素追踪。,已继承上级范围开启访客像素追踪。
@@ -154,7 +162,6 @@ save,save
 "冷归档查询时间范围不能超过 %{1} 天","冷归档查询时间范围不能超过 %{1} 天"
 获取实时数据成功,获取实时数据成功
 获取实时数据失败：%{1},获取实时数据失败：%{1}
-时间维度参数错误，支持：%{1},时间维度参数错误，支持：%{1}
 获取商业价值分析成功,获取商业价值分析成功
 获取商业价值分析失败：%{1},获取商业价值分析失败：%{1}
 获取每日对比数据成功,获取每日对比数据成功

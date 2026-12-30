@@ -26,6 +26,9 @@
 "Dispatched while robots.txt is rendered so other modules can add global or User-agent:* directives.","Dispatched while robots.txt is rendered so other modules can add global or User-agent:* directives."
 "SEO trend sync completed",SEO趋势同步完成
 "Dispatched when trend data sync is completed.",趋势数据同步完成时调度。
+"正在加载 SEO 诊断…","正在加载 SEO 诊断…"
+"SEO 诊断加载失败","SEO 诊断加载失败"
+"SEO 面板接口返回了无效响应。","SEO 面板接口返回了无效响应。"
 "SEO 后台查询器不支持的操作：%{1}","SEO 后台查询器不支持的操作：%{1}"
 "分页列出指定站点的 Sitemap URL。","分页列出指定站点的 Sitemap URL。"
 "更新单条 Sitemap URL 的状态、更新频率或优先级。","更新单条 Sitemap URL 的状态、更新频率或优先级。"

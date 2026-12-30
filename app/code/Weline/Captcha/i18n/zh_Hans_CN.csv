@@ -45,7 +45,6 @@ cloud,云
 link,关联
 "撤销 Google reCAPTCHA Enterprise 授权","撤销 Google reCAPTCHA Enterprise 授权"
 刷新验证码,刷新验证码
-刷新,刷新
 "撤销 Google 授权","撤销 Google 授权"
 "此操作会撤销远端 Token，并删除本地 Access Token 与 Refresh Token；现有 Project 和 Site Key 不会被删除。","此操作会撤销远端 Token，并删除本地 Access Token 与 Refresh Token；现有 Project 和 Site Key 不会被删除。"
 确认撤销授权,确认撤销授权
@@ -77,6 +76,7 @@ link,关联
 "Google OAuth 请求失败：HTTP %{1} %{2}","Google OAuth 请求失败：HTTP %{1} %{2}"
 验证码提供者未注册：%{1},验证码提供者未注册：%{1}
 "不支持的验证码类型: %{1}","不支持的验证码类型: %{1}"
+刷新,刷新
 "mdi mdi-shield-check","mdi mdi 屏蔽检查"
 "mdi mdi-google","mdi mdi-google"
 "mdi mdi-login-variant","mdi mdi 登录变体"
