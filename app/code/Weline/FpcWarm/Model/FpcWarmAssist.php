@@ -26,6 +26,7 @@ class FpcWarmAssist extends Model
     public const STATUS_STOPPED = 'stopped';
     public const STATUS_DONE = 'done';
     public const STATUS_FAILED = 'failed';
+    public const STATUS_ORIGIN_DELETED = 'origin_deleted';
 
     #[Col('int', 11, primaryKey: true, autoIncrement: true, nullable: false, comment: 'ID')]
     public const schema_fields_ID = 'assist_id';
@@ -51,7 +52,7 @@ class FpcWarmAssist extends Model
     #[Col('varchar', 64, nullable: true, comment: '目标主题构建 id（register 回告）')]
     public const schema_fields_THEME_BUILD_ID = 'theme_build_id';
 
-    #[Col('varchar', 16, nullable: false, default: 'registered', comment: '状态')]
+    #[Col('varchar', 16, nullable: false, default: 'registered', comment: '状态；origin_deleted=被协助方已删除授权')]
     public const schema_fields_STATUS = 'status';
 
     #[Col('varchar', 16, nullable: false, default: 'ssh', comment: '协助模式 online/ssh/replica（默认 ssh，不可用时自动回退）')]

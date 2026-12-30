@@ -58,6 +58,7 @@ final class Render extends CommandAbstract implements CommandInterface
 
             return 2;
         }
+        $this->applyOriginStaticBuildId();
 
         // 常驻模式：一次 bootstrap 服务多页（同 WLS worker 生命周期），避免每页冷启动。
         if ($this->flagPresent($args, $data, ['serve'])) {
@@ -150,7 +151,7 @@ final class Render extends CommandAbstract implements CommandInterface
      *
      * @return array{ok:bool,html:string,status:int,error:string}
      */
-    private function renderPath(string $path, string $host, string $scheme): array
+    private function renderPath(string $path, string $host, string $scheme, int $hop = 0): array
     {
         $rawRequest = "GET {$path} HTTP/1.1\r\n"
             . "Host: {$host}\r\n"
@@ -173,6 +174,7 @@ final class Render extends CommandAbstract implements CommandInterface
             'REMOTE_ADDR' => '127.0.0.1',
             'WLS_REQUEST_COUNT' => 'fpc-warm',
             'X_FPC_WARM_RENDER' => '1',
+            'HTTP_X_FPC_WARM_RENDER' => '1',
         ];
 
         HeaderCollector::reset();
@@ -222,11 +224,47 @@ final class Render extends CommandAbstract implements CommandInterface
                 } catch (\Throwable) {
                 }
             }
+        } catch (\Weline\Framework\Http\ResponseTerminateException $e) {
+            $next = \Weline\FpcWarm\Service\FpcWarmRenderRedirect::nextPath(
+                $e->getStatusCode(),
+                $e->getHeaders(),
+                $path,
+                $host
+            );
+            if ($next !== null && $hop < \Weline\FpcWarm\Service\FpcWarmRenderRedirect::MAX_HOPS) {
+                return $this->renderPath($next, $host, $scheme, $hop + 1);
+            }
+
+            return ['ok' => false, 'html' => '', 'status' => $e->getStatusCode(), 'error' => $e->getMessage()];
         } catch (\Throwable $e) {
             return ['ok' => false, 'html' => '', 'status' => 0, 'error' => $e->getMessage()];
         }
 
+        if (\in_array($status, [301, 302, 303, 307, 308], true)) {
+            $headers = HeaderCollector::getInstance()->getHeaders();
+            $next = \Weline\FpcWarm\Service\FpcWarmRenderRedirect::nextPath($status, $headers, $path, $host);
+            if ($next !== null && $hop < \Weline\FpcWarm\Service\FpcWarmRenderRedirect::MAX_HOPS) {
+                return $this->renderPath($next, $host, $scheme, $hop + 1);
+            }
+        }
+
         return ['ok' => true, 'html' => $html, 'status' => $status, 'error' => ''];
+    }
+
+    /** 协助烘焙必须使用目标站 StaticBuildId，不能吃协助方本机 pub/static/.build.json。 */
+    private function applyOriginStaticBuildId(): void
+    {
+        $buildId = \trim((string)(\getenv('WELINE_STATIC_BUILD_ID') ?: ''));
+        if ($buildId === '') {
+            try {
+                $buildId = \trim((string)\Weline\Framework\App\Env::get('fpc_warm.theme_build_id', ''));
+            } catch (\Throwable) {
+                $buildId = '';
+            }
+        }
+        if ($buildId !== '') {
+            \Weline\Framework\Deploy\StaticBuildId::override($buildId);
+        }
     }
 
     private function option(array $args, array $data, string $key, string $default): string

@@ -82,6 +82,82 @@ final class FpcWarmReplicationService
         return (string)$this->cfg('mariadb_install_db', '/opt/homebrew/opt/mariadb@11.4/bin/mariadb-install-db');
     }
 
+    /**
+     * 本机 mysql/mariadb 客户端绝对路径。
+     * cron / WLS 的 PATH 通常只有 /usr/bin:/bin，裸命令 `mysql` 会匹配失败，
+     * 把仍在跑的从库误判成 replica_status_unavailable。
+     */
+    private function mysqlClientBin(): string
+    {
+        $configured = \trim((string)$this->cfg('mysql_bin', ''));
+        if ($configured !== '' && \is_file($configured)) {
+            return $configured;
+        }
+        $dir = \dirname($this->mariadbBin());
+        foreach (['mariadb', 'mysql'] as $name) {
+            $candidate = $dir . \DIRECTORY_SEPARATOR . $name;
+            if (\is_file($candidate)) {
+                return $candidate;
+            }
+        }
+        foreach ([
+            '/opt/homebrew/opt/mariadb@11.4/bin/mariadb',
+            '/opt/homebrew/bin/mysql',
+            '/usr/local/mysql/bin/mysql',
+            '/usr/local/bin/mysql',
+            '/usr/bin/mariadb',
+            '/usr/bin/mysql',
+        ] as $candidate) {
+            if (\is_file($candidate)) {
+                return $candidate;
+            }
+        }
+        $which = [];
+        \exec('command -v mysql 2>/dev/null', $which, $code);
+        if ($code === 0 && isset($which[0])) {
+            $found = \trim((string)$which[0]);
+            if ($found !== '' && \is_file($found)) {
+                return $found;
+            }
+        }
+
+        return 'mysql';
+    }
+
+    private function mysqlCli(): string
+    {
+        return \escapeshellarg($this->mysqlClientBin());
+    }
+
+    /** 本机从库 root 连接：socket 优先，失败再试回环 TCP。连不上返回 null。 */
+    private function replicaRootPdo(array $inst): ?\PDO
+    {
+        $opts = [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::ATTR_TIMEOUT => 3,
+        ];
+        $socket = (string)($inst['socket'] ?? '');
+        if ($socket !== '' && \file_exists($socket)) {
+            try {
+                return new \PDO('mysql:unix_socket=' . $socket, 'root', '', $opts);
+            } catch (\Throwable $e) {
+                unset($e);
+            }
+        }
+        try {
+            return new \PDO(
+                'mysql:host=127.0.0.1;port=' . (int)($inst['port'] ?? 0),
+                'root',
+                '',
+                $opts
+            );
+        } catch (\Throwable $e) {
+            unset($e);
+
+            return null;
+        }
+    }
+
     private function maxLagSeconds(): int
     {
         return (int)$this->cfg('max_lag_seconds', 300);
@@ -530,7 +606,7 @@ final class FpcWarmReplicationService
     /** 以 root 经 socket 执行 SQL；失败抛出带 mysql 原文的异常。 */
     private function rootExec(array $inst, string $sql, bool $tabular = false): string
     {
-        $cmd = ['mysql', '--socket=' . (string)$inst['socket'], '-uroot'];
+        $cmd = [$this->mysqlClientBin(), '--socket=' . (string)$inst['socket'], '-uroot'];
         if ($tabular) {
             $cmd[] = '-N';
             $cmd[] = '-B';
@@ -583,8 +659,14 @@ final class FpcWarmReplicationService
             }
         }
 
-        // 隧道端口不通 → 从库必然断流，直接判 broken 走修复。
-        if (!$this->portAlive('127.0.0.1', $inst['tunnel_port'])) {
+        // 隧道端口不通 → 先尝试轻量拉起 SSH 转发（不等同于完整 setup）。
+        if (!$this->portAlive('127.0.0.1', (int)$inst['tunnel_port'])) {
+            $sshTarget = \trim((string)($state['master_ssh'] ?? ''));
+            if ($sshTarget !== '') {
+                $this->ensureTunnel($sshTarget, $inst);
+            }
+        }
+        if (!$this->portAlive('127.0.0.1', (int)$inst['tunnel_port'])) {
             $out['state'] = self::STATE_ERROR;
             $out['reason'] = 'tunnel_down';
 
@@ -1072,13 +1154,13 @@ final class FpcWarmReplicationService
             . "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';"
             . "GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;"
             . 'FLUSH PRIVILEGES;';
-        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+        $cmd = $this->mysqlCli() . ' --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
         $out = [];
         $code = 1;
         \exec($cmd, $out, $code);
         if ($code !== 0) {
             // socket auth 失败时退 TCP root（normal auth 空密码）
-            $cmd2 = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+            $cmd2 = $this->mysqlCli() . ' -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
             $out2 = [];
             \exec($cmd2, $out2, $code);
         }
@@ -1100,7 +1182,7 @@ final class FpcWarmReplicationService
         // dump 自带 DROP TABLE IF EXISTS，重复导入幂等。
         // 建库
         $sql = 'CREATE DATABASE IF NOT EXISTS `' . $replicaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci';
-        \exec('mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1');
+        \exec($this->mysqlCli() . ' --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1');
         // dump|import 流式。MariaDB 的 GTID 引导参数是 --gtid --master-data=1
         // （dump 尾部输出 SET GLOBAL gtid_slave_pos='domain-server-seq'，
         // 导入即把从库已执行位点对齐到快照时刻，AUTO_POSITION 从该点续传；
@@ -1108,7 +1190,7 @@ final class FpcWarmReplicationService
         // 两端 stderr 都进 err 文件，失败可查。
         $dumpCmd = 'mysqldump --gtid --master-data=1 --single-transaction --quick --hex-blob'
             . ' --no-tablespaces --default-character-set=utf8mb4 ' . \escapeshellarg($prodDb);
-        $importCmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot '
+        $importCmd = $this->mysqlCli() . ' --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot '
             . \escapeshellarg($replicaDb);
         $errFile = \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/bootstrap-import.err';
         $pipeline = '( ssh -o ConnectTimeout=15 -o BatchMode=yes ' . \escapeshellarg($sshTarget)
@@ -1125,77 +1207,71 @@ final class FpcWarmReplicationService
     private function localDbExists(string $db, array $inst): ?bool
     {
         $db = \preg_replace('/[^A-Za-z0-9_]/', '', $db);
-        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -N -e '
-            . \escapeshellarg("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{$db}'") . ' 2>/dev/null';
-        $out = [];
-        \exec($cmd, $out, $code);
-        if ($code !== 0) {
-            // socket 不行试 TCP
-            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -N -e '
-                . \escapeshellarg("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='{$db}'") . ' 2>/dev/null';
-            $out = [];
-            \exec($cmd, $out, $code);
-            if ($code !== 0) {
-                return null;
-            }
+        $pdo = $this->replicaRootPdo($inst);
+        if ($pdo === null) {
+            return null;
         }
+        try {
+            $stmt = $pdo->prepare('SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?');
+            $stmt->execute([$db]);
+            $found = $stmt->fetchColumn();
 
-        return \in_array($db, \array_map('trim', $out), true);
+            return \is_string($found) && $found === $db;
+        } catch (\Throwable $e) {
+            unset($e);
+
+            return null;
+        }
     }
 
     /** 本机 mariadb 里库的表数量；连不上返回 -1。 */
     private function localDbTableCount(string $db, array $inst): int
     {
         $db = \preg_replace('/[^A-Za-z0-9_]/', '', $db);
-        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -N -e '
-            . \escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$db}'") . ' 2>/dev/null';
-        $out = [];
-        \exec($cmd, $out, $code);
-        if ($code !== 0 || !isset($out[0])) {
-            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -N -e '
-                . \escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{$db}'") . ' 2>/dev/null';
-            $out = [];
-            \exec($cmd, $out, $code);
-            if ($code !== 0 || !isset($out[0])) {
-                return -1;
-            }
+        $pdo = $this->replicaRootPdo($inst);
+        if ($pdo === null) {
+            return -1;
         }
+        try {
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ?');
+            $stmt->execute([$db]);
 
-        return (int)\trim((string)$out[0]);
+            return (int)$stmt->fetchColumn();
+        } catch (\Throwable $e) {
+            unset($e);
+
+            return -1;
+        }
     }
 
-    /** SHOW SLAVE STATUS（本机 mariadb，socket 优先）。 */
+    /** SHOW SLAVE STATUS（本机 mariadb）。走 PDO，不依赖 cron PATH 里的 mysql 客户端。 */
     private function replicaStatus(array $inst): ?array
     {
-        // 注意不能带 -N：-N 会让 \G 只输出值不带字段名，解析会拿到空 map。
-        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket'])
-            . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
-        $out = [];
-        \exec($cmd, $out, $code);
-        if ($code !== 0 || $out === []) {
-            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e "SHOW SLAVE STATUS\\G" 2>/dev/null';
-            $out = [];
-            \exec($cmd, $out, $code);
-            if ($code !== 0) {
-                return null;
-            }
+        $pdo = $this->replicaRootPdo($inst);
+        if ($pdo === null) {
+            return null;
+        }
+        try {
+            $row = $pdo->query('SHOW SLAVE STATUS')->fetch(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            unset($e);
+
+            return null;
+        }
+        if (!\is_array($row) || $row === []) {
+            return [];
         }
         $map = [];
-        foreach ($out as $line) {
-            if (\preg_match('/^([A-Za-z_]+):\s*(.*)$/', \trim($line), $m) === 1) {
-                $map[$m[1]] = \trim($m[2]);
+        foreach ($row as $key => $value) {
+            $map[(string)$key] = $value === null ? '' : (string)$value;
+        }
+        try {
+            $gtid = $pdo->query('SELECT @@global.gtid_slave_pos')->fetchColumn();
+            if ($gtid !== false && $gtid !== null) {
+                $map['gtid_slave_pos'] = \trim((string)$gtid);
             }
-        }
-        if ($map === []) {
-            return $map;
-        }
-        // SHOW SLAVE STATUS 不含已执行 GTID 位点，单独取全局变量补进指纹。
-        $gtidCmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket'])
-            . ' -uroot -N -e "SELECT @@global.gtid_slave_pos" 2>/dev/null';
-        $gtidOut = [];
-        \exec($gtidCmd, $gtidOut, $gtidCode);
-        if ($gtidCode === 0 && isset($gtidOut[0])) {
-            $map['gtid_slave_pos'] = \trim((string)$gtidOut[0]);
+        } catch (\Throwable $e) {
+            unset($e);
         }
 
         return $map;
@@ -1209,7 +1285,7 @@ final class FpcWarmReplicationService
             return false;
         }
         // STOP SLAVE 未配置时会报错但不影响后续 CHANGE——单独执行忽略返回码。
-        \exec('mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e "STOP SLAVE" 2>/dev/null');
+        \exec($this->mysqlCli() . ' --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e "STOP SLAVE" 2>/dev/null');
         // MariaDB 语法（与 MySQL 的 CHANGE REPLICATION SOURCE/AUTO_POSITION 不同）：
         // MASTER_USE_GTID=slave_pos 即 GTID 自动位点；MASTER_SSL=0 因为
         // MariaDB 11.4 复制客户端默认要 SSL 而 MariaDB 10.11 主库未启用。
@@ -1218,12 +1294,12 @@ final class FpcWarmReplicationService
             . "MASTER_USER='{$user}',MASTER_PASSWORD='{$pass}',MASTER_USE_GTID=slave_pos,MASTER_SSL=0;"
             . "START SLAVE;";
         // CHANGE/START 是服务器级命令，root 经 socket 执行
-        $cmd = 'mysql --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+        $cmd = $this->mysqlCli() . ' --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
         $out = [];
         $code = 1;
         \exec($cmd, $out, $code);
         if ($code !== 0) {
-            $cmd = 'mysql -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
+            $cmd = $this->mysqlCli() . ' -h127.0.0.1 -P' . (int)$inst['port'] . ' -uroot -e ' . \escapeshellarg($sql) . ' 2>&1';
             $out = [];
             \exec($cmd, $out, $code);
         }

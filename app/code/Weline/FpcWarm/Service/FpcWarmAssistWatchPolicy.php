@@ -15,6 +15,11 @@ namespace Weline\FpcWarm\Service;
  *  - push 道优先于 warm 道：outbox 有待传页或渲染完成标记在 → 该 push；
  *    warm 正在跑时 push 仍可并发（边烤边传是模块既定设计，warmed 集合
  *    要等 activate 才更新，此时再烤只会重复渲染同一批页）。
+ *  - stale_bake：目标站 commit / theme_build_id / 主题代次已前进，旧包再传
+ *    也会被 stage/activate 拒绝。此时禁止继续 push；若旧 warm/push 仍在跑，
+ *    先中止，空闲后再改走 warm 重烤。
+ *  - rejected_pack：混代/摘要拒绝后必须停传旧包并 `--fresh`。若 `--fresh`
+ *    重烤已经在跑，判定 `rejected_pack_rewarming`，不得再中止恢复进程。
  *  - warm 道只在「已排空」（无 outbox、无 render-complete）且 warm 空闲时
  *    才依据盘点结果决定，warm_pending<0（未盘点）一律不动作。
  *  - remote_busy 只有三态：true=实测超阈值繁忙（跳过）、false=实测正常、
@@ -34,7 +39,9 @@ final class FpcWarmAssistWatchPolicy
      *   outbox_pending:int,
      *   render_complete:bool,
      *   warm_pending:int,
-     *   remote_busy:?bool
+     *   remote_busy:?bool,
+     *   stale_bake?:bool,
+     *   rejected_pack?:bool
      * } $state
      * @return array{action:string,reason:string}
      */
@@ -47,6 +54,37 @@ final class FpcWarmAssistWatchPolicy
         $warmPending = (int)($state['warm_pending'] ?? -1);
         $remoteBusy = $state['remote_busy'] ?? null;
         $remoteBusy = \is_bool($remoteBusy) ? $remoteBusy : null;
+        $staleBake = !empty($state['stale_bake']);
+        $rejectedPack = !empty($state['rejected_pack']);
+
+        // 旧烤包身份已失效：再 push 只会整包重传后被 stage/activate 拒绝。
+        // 进行中的旧 warm/push 必须先中止，不能把「正在跑」当成已经在按新世代重烤。
+        if ($staleBake) {
+            if ($warmBusy || $pushBusy) {
+                return ['action' => self::ACTION_NONE, 'reason' => 'stale_bake_aborting'];
+            }
+            if ($remoteBusy === true) {
+                return ['action' => self::ACTION_NONE, 'reason' => 'remote_busy'];
+            }
+
+            return ['action' => self::ACTION_WARM, 'reason' => 'stale_bake_rewarm'];
+        }
+
+        // 输入摘要被目标站拒绝：同一包再传永远失败。停传，对齐目标站主题源后重烤。
+        // --fresh 重烤已经在跑时不得再中止：那是恢复，不是继续传混代包。
+        if ($rejectedPack) {
+            if ($warmBusy) {
+                return ['action' => self::ACTION_NONE, 'reason' => 'rejected_pack_rewarming'];
+            }
+            if ($pushBusy) {
+                return ['action' => self::ACTION_NONE, 'reason' => 'rejected_pack_aborting'];
+            }
+            if ($remoteBusy === true) {
+                return ['action' => self::ACTION_NONE, 'reason' => 'remote_busy'];
+            }
+
+            return ['action' => self::ACTION_WARM, 'reason' => 'rejected_pack_rewarm'];
+        }
 
         // push 道：有待传页或渲染已完成待激活。
         if ($outboxPending > 0 || $renderComplete) {

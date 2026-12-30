@@ -50,7 +50,7 @@ class FpcWarm extends BackendController
         return (string)$this->fetch();
     }
 
-    /** Tab1：生成授权（token 只展示一次）。 */
+    /** Tab1：生成授权。完整 token 密封保存，列表可再复制。 */
     #[Acl('Weline_FpcWarm::fpc_warm_grant_create', '生成协助授权', 'store', '生成 token 与同步地址')]
     public function postCreateGrant(): string
     {
@@ -73,7 +73,7 @@ class FpcWarm extends BackendController
             MessageManager::error((string)__('生成失败：%{1}', [(string)($result['reason'] ?? '')]));
         } else {
             $this->stashIssuedGrant($result, '已生成', $websiteCode);
-            MessageManager::success((string)__('授权已生成，请在下方「新签发授权」卡片一键复制同步地址与 token（仅显示一次）。'));
+            MessageManager::success((string)__('授权已生成，请复制同步地址与完整 token；之后也可在授权列表再次复制。'));
         }
 
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
@@ -90,7 +90,7 @@ class FpcWarm extends BackendController
             MessageManager::error((string)__('轮换失败。'));
         } else {
             $this->stashIssuedGrant($result, '已轮换');
-            MessageManager::success((string)__('已轮换，旧 token 立即失效。请在下方卡片复制新 token（仅显示一次）。'));
+            MessageManager::success((string)__('已轮换，旧 token 立即失效。请复制新的完整 token；之后也可在授权列表再次复制。'));
         }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
 
@@ -102,6 +102,24 @@ class FpcWarm extends BackendController
     {
         $grantId = (int)($this->request->getPost('grant_id') ?? 0);
         MessageManager::success($this->grantService->revoke($grantId) ? (string)__('已停用。') : (string)__('未找到授权。'));
+        $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
+
+        return '';
+    }
+
+    #[Acl('Weline_FpcWarm::fpc_warm_grant_delete', '删除授权', 'store', '删除协助授权并通知协助方')]
+    public function postDeleteGrant(): string
+    {
+        $grantId = (int)($this->request->getPost('grant_id') ?? 0);
+        $result = $this->grantService->delete($grantId);
+        if (empty($result['ok'])) {
+            MessageManager::error((string)__('未找到授权。'));
+        } else {
+            $notified = $this->assistService->markOriginDeletedByTokenHash((string)($result['token_hash'] ?? ''));
+            MessageManager::success($notified > 0
+                ? (string)__('已删除。协助方登记已标记为被协助方已删除，将停止预热。')
+                : (string)__('已删除。协助方下次查看同步端点时会得知原站已删除，并不再尝试预热。'));
+        }
         $this->redirect($this->_url->getBackendUrl('fpcwarm/backend/fpcwarm', ['tab' => 'grant']));
 
         return '';
@@ -169,6 +187,7 @@ class FpcWarm extends BackendController
                     'force_active' => !empty($a['force_active']),
                     'outbox_pending' => (int)($a['outbox_pending'] ?? 0),
                     'failed_pending' => (int)($a['failed_pending'] ?? 0),
+                    'last_push_reason' => (string)($a['last_push_reason'] ?? ''),
                     'job' => $last ? [
                         'status' => (string)($last['status'] ?? ''),
                         'deploy_id' => (string)($last['deploy_id'] ?? ''),
@@ -455,6 +474,8 @@ class FpcWarm extends BackendController
             $a['jobs'] = $this->jobsForAssist((int)$a['assist_id']);
             $a['outbox_pending'] = $this->assistService->outboxPending((int)$a['assist_id']);
             $a['failed_pending'] = $this->assistService->failurePendingCount((int)$a['assist_id']);
+            $pushResult = $this->assistService->readPushResult((string)($a['target_website'] ?? ''));
+            $a['last_push_reason'] = (string)($pushResult['reason'] ?? '');
             // 主从状态与 binlog 策略直接读状态文件（不 ssh、不连库，列表页零成本）。
             $site = (string)($a['target_website'] ?? '');
             $a['replication_state'] = $this->replicationService->readState($site);

@@ -167,6 +167,21 @@ final class SshLaneServiceTest extends TestCase
         $res = $lane->rsyncPayloadsParallel('/tmp/pkg', 'myhost', '/remote/x', ['a.br'], 1);
         self::assertFalse($res['ok']);
         self::assertStringContainsString('rsync_failed', (string)$res['error']);
+        self::assertStringContainsString('partial transfer', (string)$res['error'], 'rsync 失败必须保留 stderr/runner 原文');
+    }
+
+    public function testParallelRsyncKeepsCapturedStderr(): void
+    {
+        $src = (string)\file_get_contents((string)(new \ReflectionClass(FpcWarmSshLaneService::class))->getFileName());
+        self::assertStringNotContainsString(
+            '> /dev/null 2>&1',
+            $src,
+            '并行 rsync 不得把 stdout/stderr 丢进 /dev/null'
+        );
+        self::assertStringContainsString('fw-rsync-err-', $src, '并行 rsync 必须把 stderr 落到临时文件');
+        self::assertStringContainsString('retryTransfer', $src, 'SSH/rsync 瞬时失败必须重试');
+        self::assertStringContainsString('remote_chown_failed', $src, 'root 直传后 chown 失败必须失败关闭');
+        self::assertStringNotContainsString('chown -R weline:weline \' . \\escapeshellarg($remotePkgDir) . \' 2>/dev/null', $src);
     }
 
     public function testSshExecRunnerInjection(): void
@@ -354,6 +369,95 @@ final class SshLaneServiceTest extends TestCase
         self::assertStringNotContainsString('activate', $joined, 'stage 失败必须停在 activate 之前（半激活=灾难）');
         // 非 root 登录（weline）不做 su 包装
         self::assertStringNotContainsString('su -s', $joined);
+
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($tmpBp, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $f) {
+            $f->isDir() && !$f->isLink() ? @\rmdir($f->getPathname()) : @\unlink($f->getPathname());
+        }
+        @\rmdir($tmpBp);
+    }
+
+    public function testParseRemoteUserIgnoresSshBanner(): void
+    {
+        self::assertSame('root', FpcWarmSshLaneService::parseRemoteUser("Warning: Permanently added host\nroot\n"));
+        self::assertSame('weline', FpcWarmSshLaneService::parseRemoteUser("weline"));
+        self::assertSame('', FpcWarmSshLaneService::parseRemoteUser("Connection timed out\n"));
+    }
+
+    public function testShipAndActivateFailsClosedWhenRemoteUserUnknown(): void
+    {
+        $tmpBp = \sys_get_temp_dir() . '/fw-test-bp3-' . \getmypid();
+        $payloadRel = 'payloads/ab/' . \str_repeat('d3', 32) . '.html';
+        @\mkdir($tmpBp . '/var/fpc-warm/' . \dirname($payloadRel), 0775, true);
+        \file_put_contents($tmpBp . '/var/fpc-warm/' . $payloadRel, '<html><body>x</body></html>');
+
+        $calls = [];
+        $runner = static function (array $argv) use (&$calls): array {
+            $line = \implode(' ', $argv);
+            $calls[] = $line;
+            if (\str_contains($line, 'id -un')) {
+                return ['exit' => 255, 'output' => 'ssh: connect to host changanhanfu port 22: Connection timed out'];
+            }
+
+            return ['exit' => 0, 'output' => ''];
+        };
+        $lane = new FpcWarmSshLaneService($tmpBp, $runner);
+        $res = $lane->shipAndActivate('myhost', '/app', [[
+            'outbox_id' => 1, 'payload_relpath' => $payloadRel, 'path' => '/a', 'lang' => '', 'currency' => '',
+        ]], [
+            'deploy_id' => 'fw-unknown-user', 'origin' => 'https://x', 'website_code' => 'default',
+            'code_commit' => '', 'theme_build_id' => '',
+        ], 1);
+        self::assertFalse($res['ok']);
+        self::assertSame('remote_user_detect_failed', $res['error']);
+        $joined = \implode("\n", $calls);
+        self::assertStringNotContainsString('stage', $joined, '探测失败不得继续 stage');
+        self::assertStringNotContainsString('mkdir -p', $joined, '探测失败不得继续远端传输');
+
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($tmpBp, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $f) {
+            $f->isDir() && !$f->isLink() ? @\rmdir($f->getPathname()) : @\unlink($f->getPathname());
+        }
+        @\rmdir($tmpBp);
+    }
+
+    public function testShipAndActivateWrapsRootEvenWhenIdUnHasBanner(): void
+    {
+        $tmpBp = \sys_get_temp_dir() . '/fw-test-bp4-' . \getmypid();
+        $payloadRel = 'payloads/ab/' . \str_repeat('e4', 32) . '.html';
+        @\mkdir($tmpBp . '/var/fpc-warm/' . \dirname($payloadRel), 0775, true);
+        \file_put_contents($tmpBp . '/var/fpc-warm/' . $payloadRel, '<html><body>banner root page padding padding</body></html>');
+
+        $calls = [];
+        $runner = static function (array $argv) use (&$calls): array {
+            $line = \implode(' ', $argv);
+            $calls[] = $line;
+            if (\str_contains($line, 'id -un')) {
+                return ['exit' => 0, 'output' => "Warning: Permanently added 'changanhanfu'\nroot\n"];
+            }
+            if (\str_contains($line, 'fpc:warm') && \str_contains($line, 'stage')) {
+                return ['exit' => 0, 'output' => 'Staged generation=g1 imported=1'];
+            }
+
+            return ['exit' => 0, 'output' => ''];
+        };
+        $lane = new FpcWarmSshLaneService($tmpBp, $runner);
+        $res = $lane->shipAndActivate('myhost', '/app', [[
+            'outbox_id' => 1, 'payload_relpath' => $payloadRel, 'path' => '/a', 'lang' => 'en_US', 'currency' => 'CNY',
+        ]], [
+            'deploy_id' => 'fw-banner-root', 'origin' => 'https://x', 'website_code' => 'default',
+            'code_commit' => 'abc', 'theme_build_id' => 'def',
+        ], 1, false);
+        self::assertTrue($res['ok'], 'banner 后的 root 仍须识别并降级: ' . \json_encode($res, \JSON_UNESCAPED_SLASHES));
+        $joined = \implode("\n", $calls);
+        self::assertStringContainsString('su -s /bin/sh', $joined);
+        self::assertStringContainsString('chown -R weline:weline', $joined);
 
         $it = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($tmpBp, \FilesystemIterator::SKIP_DOTS),

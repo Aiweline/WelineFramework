@@ -39,6 +39,16 @@ final class SshLaneFallbackContractTest extends TestCase
         $posLoopVars = \strpos($src, '$pushRetries = 0;');
         self::assertNotFalse($posLoopVars);
         self::assertLessThan($posLoopVars, $posMode, 'mode=ssh 短路必须先于 HTTP 循环');
+        self::assertStringNotContainsString(
+            'falling back to HTTP lane',
+            $src,
+            'mode=ssh 失败不得回退 HTTP 分片（2 页/请求会把剩余页拖成滴灌）'
+        );
+        self::assertMatchesRegularExpression(
+            '/schema_fields_MODE\) === \'ssh\'\) \{\s*return \$this->pushViaSshLane/s',
+            $src,
+            'mode=ssh 必须直接返回 SSH 通道结果'
+        );
     }
 
     public function testFallbackClosureRequiresSshTarget(): void

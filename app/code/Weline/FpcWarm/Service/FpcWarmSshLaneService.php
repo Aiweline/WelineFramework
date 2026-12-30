@@ -174,17 +174,42 @@ final class FpcWarmSshLaneService
     }
 
     /**
-     * 探测远端 ssh 登录用户名（决定 root→weline 降级包装）。
-     * 返回 '' 表示探测失败（保守视为非 root，不做 su 包装）。
+     * 从 ssh `id -un` 输出里取出登录名。runner 会把 stderr 并进 stdout，
+     * 横幅/告警不得让 `root` 探测失败后退化成按当前用户跑框架命令。
+     */
+    public static function parseRemoteUser(string $output): string
+    {
+        $lines = \preg_split('/\R/', $output) ?: [];
+        for ($i = \count($lines) - 1; $i >= 0; $i--) {
+            $line = \trim((string)$lines[$i]);
+            if ($line !== '' && \preg_match('/^[A-Za-z_][A-Za-z0-9._-]*$/', $line) === 1) {
+                return $line;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * 探测远端 ssh 登录用户名（决定是否 su 到 weline）。
+     * 返回 '' 表示探测失败；调用方必须失败关闭，禁止按“非 root”跳过降级包装。
      */
     public function detectRemoteUser(string $sshTarget): string
     {
-        $res = $this->sshExec($sshTarget, 'id -un 2>/dev/null || echo unknown');
-        if ($res['exit'] !== 0) {
-            return '';
+        for ($attempt = 1; $attempt <= self::TRANSFER_ATTEMPTS; $attempt++) {
+            $res = $this->sshExec($sshTarget, 'id -un');
+            if ((int)($res['exit'] ?? 1) === 0) {
+                $user = self::parseRemoteUser((string)($res['output'] ?? ''));
+                if ($user !== '') {
+                    return $user;
+                }
+            }
+            if ($attempt < self::TRANSFER_ATTEMPTS && $this->realRunner) {
+                \sleep(2 * $attempt);
+            }
         }
 
-        return \trim($res['output']);
+        return '';
     }
 
     /**
@@ -201,15 +226,34 @@ final class FpcWarmSshLaneService
         int $parallel = 4,
         string $chown = '',
     ): array {
+        return $this->retryTransfer(
+            fn(): array => $this->rsyncPayloadsParallelOnce($localBaseDir, $sshTarget, $remoteDir, $files, $parallel, $chown)
+        );
+    }
+
+    /**
+     * @param list<string> $files
+     * @return array{ok:bool,error?:string}
+     */
+    private function rsyncPayloadsParallelOnce(
+        string $localBaseDir,
+        string $sshTarget,
+        string $remoteDir,
+        array $files,
+        int $parallel = 4,
+        string $chown = '',
+    ): array {
         if ($files === []) {
             return ['ok' => true];
         }
         $groups = self::splitFileGroups($files, \max(1, $parallel));
-        $procs = [];
+        $handles = [];
         $tmpFiles = [];
         foreach ($groups as $gi => $group) {
             $listFile = \tempnam(\sys_get_temp_dir(), 'fw-rsync-list-');
             if ($listFile === false) {
+                $this->drainProcHandles($handles);
+
                 return ['ok' => false, 'error' => 'tmpfile_create_failed'];
             }
             \file_put_contents($listFile, \implode("\n", $group) . "\n");
@@ -229,8 +273,8 @@ final class FpcWarmSshLaneService
             $argv[] = \rtrim($localBaseDir, '/') . '/.';
             $argv[] = $sshTarget . ':' . \rtrim($remoteDir, '/') . '/';
             if ($this->runnerIsDefault()) {
-                // 真实并发：proc_open 非阻塞句柄，统一 wait
-                $procs[] = $this->procOpen($argv);
+                // 真实并发：proc_open 非阻塞句柄，统一 wait；stdout/stderr 落到临时文件以免丢 255 原文
+                $handles[] = $this->procOpen($argv);
             } else {
                 // 注入 runner（测试）：同步执行
                 $res = ($this->runner)($argv);
@@ -243,20 +287,20 @@ final class FpcWarmSshLaneService
                 }
             }
         }
+        $failures = [];
         if ($this->runnerIsDefault()) {
-            foreach ($procs as $pi => $proc) {
-                $exit = $this->procWait($proc);
-                if ($exit !== 0) {
-                    foreach ($tmpFiles as $tf) {
-                        @\unlink($tf);
-                    }
-
-                    return ['ok' => false, 'error' => 'rsync_failed:exit' . $exit . ':group' . $pi];
+            foreach ($handles as $pi => $handle) {
+                $waited = $this->procWait($handle);
+                if ($waited['exit'] !== 0) {
+                    $failures[] = 'exit' . $waited['exit'] . ':group' . $pi . ':' . \substr($waited['output'], 0, 160);
                 }
             }
         }
         foreach ($tmpFiles as $tf) {
             @\unlink($tf);
+        }
+        if ($failures !== []) {
+            return ['ok' => false, 'error' => 'rsync_failed:' . \implode('|', $failures)];
         }
 
         return ['ok' => true];
@@ -270,22 +314,24 @@ final class FpcWarmSshLaneService
      */
     public function rsyncFiles(string $sshTarget, array $localFiles, string $remoteDir, string $chown = ''): array
     {
-        $argv = ['rsync', '-az', '--timeout=120'];
-        if ($chown !== '') {
-            $argv[] = '--chown=' . $chown;
-        }
-        $argv[] = '-e';
-        $argv[] = 'ssh -o ConnectTimeout=20 -o BatchMode=yes';
-        foreach ($localFiles as $f) {
-            $argv[] = $f;
-        }
-        $argv[] = $sshTarget . ':' . \rtrim($remoteDir, '/') . '/';
-        $res = ($this->runner)($argv);
-        if ($res['exit'] !== 0) {
-            return ['ok' => false, 'error' => 'rsync_failed:exit' . $res['exit'] . ':' . \substr($res['output'], 0, 160)];
-        }
+        return $this->retryTransfer(function () use ($sshTarget, $localFiles, $remoteDir, $chown): array {
+            $argv = ['rsync', '-az', '--timeout=120'];
+            if ($chown !== '') {
+                $argv[] = '--chown=' . $chown;
+            }
+            $argv[] = '-e';
+            $argv[] = 'ssh -o ConnectTimeout=20 -o BatchMode=yes';
+            foreach ($localFiles as $f) {
+                $argv[] = $f;
+            }
+            $argv[] = $sshTarget . ':' . \rtrim($remoteDir, '/') . '/';
+            $res = ($this->runner)($argv);
+            if ($res['exit'] !== 0) {
+                return ['ok' => false, 'error' => 'rsync_failed:exit' . $res['exit'] . ':' . \substr($res['output'], 0, 160)];
+            }
 
-        return ['ok' => true];
+            return ['ok' => true];
+        });
     }
 
     // ============ 编排（SSH 通道主推流程） ============
@@ -310,25 +356,36 @@ final class FpcWarmSshLaneService
             return ['ok' => false, 'error' => 'deploy_id_invalid'];
         }
 
-        // 1) 本地打包（brotli 预压缩，多进程并行）
+        // 1) 先探测远端登录用户。探测失败不得继续打包/传输，更不得按 root 跑 stage。
+        $remoteUser = $this->detectRemoteUser($sshTarget);
+        if ($remoteUser === '') {
+            return ['ok' => false, 'error' => 'remote_user_detect_failed'];
+        }
+        $isRoot = $remoteUser === 'root';
+        $dropToDeployUser = $remoteUser !== 'weline';
+        // macOS openrsync 2.6.9 不支持 --chown（2026-12-13 实测 unrecognized option），
+        // 改为传输完成后远端 chown 补刀（只对 root 登录场景，weline 直传天然属主正确）。
+        $chown = '';
+
+        // 2) 本地打包（brotli 预压缩，多进程并行）
         $pkgDir = \rtrim($this->bp, '\\/') . '/var/fpc-warm/ssh-pkg/' . $deployId;
         $build = $this->buildCompressedPackage($pkgDir, $rows, $identity, $compressWorkers);
         if (empty($build['ok'])) {
             return ['ok' => false, 'error' => (string)($build['error'] ?? 'package_build_failed')];
         }
 
-        // 2) 远端用户探测 + root 降级策略
-        $remoteUser = $this->detectRemoteUser($sshTarget);
-        $isRoot = $remoteUser === 'root';
-        // macOS openrsync 2.6.9 不支持 --chown（2026-12-13 实测 unrecognized option），
-        // 改为传输完成后远端 chown 补刀（只对 root 登录场景，weline 直传天然属主正确）。
-        $chown = '';
-
         // 3) 远端包目录
         $remotePkgDir = \rtrim($sshAppRoot, '/') . '/var/fpc-warm/inbox/ssh-' . $deployId;
-        $mk = $this->sshExec($sshTarget, 'mkdir -p ' . \escapeshellarg($remotePkgDir . '/payloads'));
-        if ($mk['exit'] !== 0) {
-            return ['ok' => false, 'error' => 'remote_mkdir_failed:' . \substr($mk['output'], 0, 120)];
+        $mk = $this->retryTransfer(function () use ($sshTarget, $remotePkgDir): array {
+            $res = $this->sshExec($sshTarget, 'mkdir -p ' . \escapeshellarg($remotePkgDir . '/payloads'));
+            if ($res['exit'] !== 0) {
+                return ['ok' => false, 'error' => 'remote_mkdir_failed:' . \substr($res['output'], 0, 120)];
+            }
+
+            return ['ok' => true];
+        });
+        if (empty($mk['ok'])) {
+            return ['ok' => false, 'error' => (string)($mk['error'] ?? 'remote_mkdir_failed')];
         }
 
         // 4) 传 manifest + entries
@@ -362,12 +419,18 @@ final class FpcWarmSshLaneService
 
         // 5b) root 登录直传：传输完成后把包属主补刀给 weline（框架 CLI 以 weline 身份读包）
         if ($isRoot) {
-            $this->sshExec($sshTarget, 'chown -R weline:weline ' . \escapeshellarg($remotePkgDir) . ' 2>/dev/null; true');
+            $chown = $this->sshExec($sshTarget, 'chown -R weline:weline ' . \escapeshellarg($remotePkgDir));
+            if ((int)($chown['exit'] ?? 1) !== 0) {
+                return [
+                    'ok' => false,
+                    'error' => 'remote_chown_failed:' . \substr((string)($chown['output'] ?? ''), 0, 160),
+                ];
+            }
         }
 
-        // 6) 远端 stage（root 登录时降级 weline 执行）
+        // 6) 远端 stage（非 weline 登录一律降级到部署用户）
         $stageCmd = self::remotePhpCommand($sshAppRoot, ['fpc:warm', 'stage', '--dir=' . $remotePkgDir]);
-        if ($isRoot) {
+        if ($dropToDeployUser) {
             $stageCmd = self::wrapDeployUser($stageCmd, 'weline');
         }
         $stage = $this->sshExec($sshTarget, $stageCmd);
@@ -390,7 +453,7 @@ final class FpcWarmSshLaneService
                 '--website=' . (string)$identity['website_code'],
                 '--origin=' . (string)$identity['origin'],
             ]);
-            if ($isRoot) {
+            if ($dropToDeployUser) {
                 $activateCmd = self::wrapDeployUser($activateCmd, 'weline');
             }
             $activateRes = $this->sshExec($sshTarget, $activateCmd);
@@ -412,6 +475,124 @@ final class FpcWarmSshLaneService
             'generation' => (string)($parsedActivate['generation'] ?? $parsedStage['generation'] ?? ''),
             'imported' => (int)($parsedStage['imported'] ?? 0),
             'activated' => $activate,
+        ];
+    }
+
+    /**
+     * 队列已排空但上次只 stage 未 activate：重传本地最后一包，复用 staging 后按 --dir 激活。
+     * 生产 CLI 仍只认 `fpc:warm activate --dir`，不得改走 HTTP。
+     *
+     * @param array{deploy_id:string,origin:string,website_code:string,code_commit:string,theme_build_id:string} $identity
+     * @return array{ok:bool,error?:string,generation?:string,imported?:int,activated?:bool}
+     */
+    public function activateExistingPackage(string $sshTarget, string $sshAppRoot, string $pkgDir, array $identity): array
+    {
+        if ($sshTarget === '' || $sshAppRoot === '') {
+            return ['ok' => false, 'error' => 'ssh_lane_not_configured'];
+        }
+        $deployId = self::sanitizeName((string)($identity['deploy_id'] ?? ''));
+        $pkgDir = \rtrim($pkgDir, '\\/');
+        if ($deployId === '' || !\is_file($pkgDir . '/manifest.json') || !\is_file($pkgDir . '/entries.jsonl')) {
+            return ['ok' => false, 'error' => 'activate_package_missing'];
+        }
+        $remoteUser = $this->detectRemoteUser($sshTarget);
+        if ($remoteUser === '') {
+            return ['ok' => false, 'error' => 'remote_user_detect_failed'];
+        }
+        $isRoot = $remoteUser === 'root';
+        $dropToDeployUser = $remoteUser !== 'weline';
+        $remotePkgDir = \rtrim($sshAppRoot, '/') . '/var/fpc-warm/inbox/ssh-' . $deployId;
+        $mk = $this->retryTransfer(function () use ($sshTarget, $remotePkgDir): array {
+            $res = $this->sshExec($sshTarget, 'mkdir -p ' . \escapeshellarg($remotePkgDir . '/payloads'));
+            if ($res['exit'] !== 0) {
+                return ['ok' => false, 'error' => 'remote_mkdir_failed:' . \substr($res['output'], 0, 120)];
+            }
+
+            return ['ok' => true];
+        });
+        if (empty($mk['ok'])) {
+            return ['ok' => false, 'error' => (string)($mk['error'] ?? 'remote_mkdir_failed')];
+        }
+        $meta = $this->rsyncFiles($sshTarget, [
+            $pkgDir . '/manifest.json',
+            $pkgDir . '/entries.jsonl',
+        ], $remotePkgDir, '');
+        if (empty($meta['ok'])) {
+            return ['ok' => false, 'error' => 'meta_transfer_' . (string)$meta['error']];
+        }
+        $relFiles = [];
+        $entriesRaw = (string)\file_get_contents($pkgDir . '/entries.jsonl');
+        foreach (\preg_split("/\r\n|\n|\r/", $entriesRaw) ?: [] as $line) {
+            $line = \trim($line);
+            if ($line === '') {
+                continue;
+            }
+            $entry = \json_decode($line, true);
+            if (\is_array($entry) && (string)($entry['body_relpath'] ?? '') !== '') {
+                $relFiles[] = (string)$entry['body_relpath'];
+            }
+        }
+        foreach ((new FpcWarmStaticDependencies())->packageFiles($pkgDir) as $rel) {
+            $relFiles[] = $rel;
+        }
+        $xfer = $this->rsyncPayloadsParallel(
+            $pkgDir,
+            $sshTarget,
+            $remotePkgDir,
+            \array_values(\array_unique($relFiles)),
+            4,
+            ''
+        );
+        if (empty($xfer['ok'])) {
+            return ['ok' => false, 'error' => 'payload_transfer_' . (string)$xfer['error']];
+        }
+        if ($isRoot) {
+            $chown = $this->sshExec($sshTarget, 'chown -R weline:weline ' . \escapeshellarg($remotePkgDir));
+            if ((int)($chown['exit'] ?? 1) !== 0) {
+                return [
+                    'ok' => false,
+                    'error' => 'remote_chown_failed:' . \substr((string)($chown['output'] ?? ''), 0, 160),
+                ];
+            }
+        }
+        $stageCmd = self::remotePhpCommand($sshAppRoot, ['fpc:warm', 'stage', '--dir=' . $remotePkgDir]);
+        if ($dropToDeployUser) {
+            $stageCmd = self::wrapDeployUser($stageCmd, 'weline');
+        }
+        $stage = $this->sshExec($sshTarget, $stageCmd);
+        $parsedStage = self::parseStageOutput($stage['output']);
+        if (empty($parsedStage['ok'])) {
+            return [
+                'ok' => false,
+                'error' => 'remote_stage_failed:' . (string)($parsedStage['reason'] ?? ('exit' . $stage['exit'] . ':' . \substr($stage['output'], 0, 160))),
+            ];
+        }
+        $activateCmd = self::remotePhpCommand($sshAppRoot, [
+            'fpc:warm', 'activate',
+            '--dir=' . $remotePkgDir,
+            '--code-commit=' . (string)($identity['code_commit'] ?? ''),
+            '--theme-build-id=' . (string)($identity['theme_build_id'] ?? ''),
+            '--website=' . (string)($identity['website_code'] ?? ''),
+            '--origin=' . (string)($identity['origin'] ?? ''),
+        ]);
+        if ($dropToDeployUser) {
+            $activateCmd = self::wrapDeployUser($activateCmd, 'weline');
+        }
+        $activateRes = $this->sshExec($sshTarget, $activateCmd);
+        $parsedActivate = self::parseActivateOutput($activateRes['output']);
+        if (empty($parsedActivate['ok'])) {
+            return [
+                'ok' => false,
+                'error' => 'remote_activate_failed:' . (string)($parsedActivate['reason'] ?? ('exit' . $activateRes['exit'] . ':' . \substr($activateRes['output'], 0, 160))),
+            ];
+        }
+        $this->sshExec($sshTarget, 'rm -rf ' . \escapeshellarg($remotePkgDir));
+
+        return [
+            'ok' => true,
+            'generation' => (string)($parsedActivate['generation'] ?? $parsedStage['generation'] ?? ''),
+            'imported' => (int)($parsedStage['imported'] ?? 0),
+            'activated' => true,
         ];
     }
 
@@ -649,9 +830,33 @@ final class FpcWarmSshLaneService
 
     // ============ runner 基础设施 ============
 
+    private const TRANSFER_ATTEMPTS = 3;
+
     private function runnerIsDefault(): bool
     {
         return $this->realRunner;
+    }
+
+    /**
+     * SSH/rsync 瞬时失败重试。注入 runner 的单测不 sleep。
+     *
+     * @param callable():array{ok:bool,error?:string} $once
+     * @return array{ok:bool,error?:string}
+     */
+    private function retryTransfer(callable $once): array
+    {
+        $last = ['ok' => false, 'error' => 'rsync_failed'];
+        for ($attempt = 1; $attempt <= self::TRANSFER_ATTEMPTS; $attempt++) {
+            $last = $once();
+            if (!empty($last['ok'])) {
+                return $last;
+            }
+            if ($attempt < self::TRANSFER_ATTEMPTS && $this->realRunner) {
+                \sleep(5 * $attempt);
+            }
+        }
+
+        return $last;
     }
 
     /**
@@ -674,26 +879,69 @@ final class FpcWarmSshLaneService
         return ['exit' => \is_int($exit) ? $exit : 127, 'output' => $output];
     }
 
-    /** @return resource|false */
-    private function procOpen(array $argv)
+    /**
+     * 并行 rsync 不能走未读管道（会堵死），改为把 stdout/stderr 落到临时文件，失败时保留原文。
+     *
+     * @return array{proc:resource|false,out:string,err:string}
+     */
+    private function procOpen(array $argv): array
     {
-        // stdin/stdout/stderr 全走 /dev/null 重定向——不开管道（rsync 不需要交互，
-        // 管道不读会堵死），proc_close 直接等退出码。
-        $cmd = \implode(' ', \array_map(static fn(string $a): string => \escapeshellarg($a), $argv));
-        $cmd .= ' < /dev/null > /dev/null 2>&1';
-        $pipes = [];
+        $outFile = \tempnam(\sys_get_temp_dir(), 'fw-rsync-out-');
+        $errFile = \tempnam(\sys_get_temp_dir(), 'fw-rsync-err-');
+        if ($outFile === false || $errFile === false) {
+            if (\is_string($outFile)) {
+                @\unlink($outFile);
+            }
+            if (\is_string($errFile)) {
+                @\unlink($errFile);
+            }
 
-        return \proc_open($cmd, [], $pipes);
+            return ['proc' => false, 'out' => '', 'err' => ''];
+        }
+        $cmd = \implode(' ', \array_map(static fn(string $a): string => \escapeshellarg($a), $argv));
+        $cmd .= ' < /dev/null > ' . \escapeshellarg($outFile) . ' 2> ' . \escapeshellarg($errFile);
+        $pipes = [];
+        $proc = \proc_open($cmd, [], $pipes);
+
+        return ['proc' => $proc, 'out' => $outFile, 'err' => $errFile];
     }
 
-    /** @param resource $proc */
-    private function procWait($proc): int
+    /**
+     * @param array{proc?:resource|false,out?:string,err?:string} $handle
+     * @return array{exit:int,output:string}
+     */
+    private function procWait(array $handle): array
     {
-        if (!\is_resource($proc)) {
-            return 127;
+        $proc = $handle['proc'] ?? false;
+        $outFile = (string)($handle['out'] ?? '');
+        $errFile = (string)($handle['err'] ?? '');
+        $exit = 127;
+        if (\is_resource($proc)) {
+            $closed = \proc_close($proc);
+            $exit = \is_int($closed) ? $closed : 127;
         }
-        $exit = \proc_close($proc);
+        $output = \trim(
+            ($outFile !== '' && \is_file($outFile) ? (string)\file_get_contents($outFile) : '')
+            . "\n"
+            . ($errFile !== '' && \is_file($errFile) ? (string)\file_get_contents($errFile) : '')
+        );
+        if ($outFile !== '') {
+            @\unlink($outFile);
+        }
+        if ($errFile !== '') {
+            @\unlink($errFile);
+        }
 
-        return \is_int($exit) ? $exit : 127;
+        return ['exit' => $exit, 'output' => $output];
+    }
+
+    /**
+     * @param list<array{proc?:resource|false,out?:string,err?:string}> $handles
+     */
+    private function drainProcHandles(array $handles): void
+    {
+        foreach ($handles as $handle) {
+            $this->procWait($handle);
+        }
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Weline\FpcWarm\Console\Fpc;
 
 use Weline\FpcWarm\Service\FpcWarmAssistService;
+use Weline\FpcWarm\Service\FpcWarmAssistVerifyService;
 use Weline\FpcWarm\Service\FpcWarmReceiverService;
 use Weline\Framework\Console\CommandAbstract;
 use Weline\Framework\Console\CommandInterface;
@@ -21,7 +22,7 @@ use Weline\Framework\Manager\ObjectManager;
  */
 final class Warm extends CommandAbstract implements CommandInterface
 {
-    public const ACTIONS = ['register', 'warm', 'push', 'purge', 'stage', 'activate', 'rollback', 'list', 'replication', 'inventory'];
+    public const ACTIONS = ['register', 'warm', 'push', 'purge', 'outbox-gc', 'stage', 'activate', 'rollback', 'list', 'replication', 'inventory', 'verify'];
 
     public function tip(): string
     {
@@ -34,7 +35,8 @@ final class Warm extends CommandAbstract implements CommandInterface
             'php bin/w fpc-warm:register --sync-url=... --token=... --website=CODE --origin=https://host --db-host=... --db-name=... --db-user=... --db-password=... [--sync-host=HOST --code-commit=... --theme-build-id=...]'
                 => (string)__('Register an assist target (writes var/fpc-warm/{site}.env.php, main env.php untouched; --sync-host for loopback sync URL)'),
             'php bin/w fpc-warm:warm --assist-id=N [--limit=N] [--concurrency=N] [--timeout=SEC] [--force]' => (string)__('Render sitemap locs (all by default; --limit for single-URL pilot), enqueue to outbox and write the render-complete marker; --force re-renders everything and skips online version assertions'),
-            'php bin/w fpc-warm:push --assist-id=N' => (string)__('Continuously drain the outbox (send chunks, clear each batch) and activate online once render is complete'),
+            'php bin/w fpc-warm:push --assist-id=N [--wait-for-renderer]' => (string)__('Drain the outbox (chunk/SSH) and activate once render is complete; --wait-for-renderer keeps draining while warm is still enqueueing (pipeline)'),
+            'php bin/w fpc-warm:outbox-gc --assist-id=N' => (string)__('Delete pending outbox rows (and local ssh-pkg dirs) for non-active deploys; keeps warm-state/current job deploy'),
             'php bin/w fpc-warm:stage --dir=PKG' => (string)__('Import package into the staging FPC generation'),
             'php bin/w fpc-warm:activate --dir=PKG [--code-commit=... --theme-build-id=... --website=... --origin=...]'
                 => (string)__('Assert version identity then promote staging to live'),
@@ -72,13 +74,44 @@ final class Warm extends CommandAbstract implements CommandInterface
             'warm' => $this->doWarm($args, $data),
             'push' => $this->doPush($args, $data),
             'purge' => $this->doPurge($args, $data),
+            'outbox-gc' => $this->doOutboxGc($args, $data),
             'stage' => $this->doStage($args, $data),
             'activate' => $this->doActivate($args, $data),
             'rollback' => $this->doRollback(),
             'list' => $this->doList(),
             'replication' => $this->doReplication($args, $data),
             'inventory' => $this->doInventory($args, $data),
+            'verify' => $this->doVerify($args, $data),
         };
+    }
+
+    private function doOutboxGc(array $args, array $data): int
+    {
+        $assistId = (int)$this->opt($args, $data, 'assist-id', '0');
+        if ($assistId <= 0) {
+            $this->printer->error((string)__('Required: --assist-id'));
+
+            return 2;
+        }
+        /** @var FpcWarmAssistService $svc */
+        $svc = ObjectManager::getInstance(FpcWarmAssistService::class);
+        $res = $svc->purgeStaleOutbox($assistId, true);
+        if (empty($res['ok'])) {
+            $this->printer->error((string)__('Outbox GC failed: %{1}', [(string)($res['reason'] ?? '')]));
+
+            return 1;
+        }
+        $this->printer->success((string)__('Outbox GC keep=%{1} removed_rows=%{2} stale_deploys=%{3} pkg_dirs=%{4}', [
+            (string)($res['keep_deploy'] ?? ''),
+            (string)($res['removed_rows'] ?? 0),
+            (string)\count((array)($res['removed_deploys'] ?? [])),
+            (string)\count((array)($res['removed_pkg_dirs'] ?? [])),
+        ]));
+        foreach ((array)($res['removed_deploys'] ?? []) as $deploy => $count) {
+            $this->printer->printing('  - ' . $deploy . ' × ' . $count);
+        }
+
+        return 0;
     }
 
     /**
@@ -213,7 +246,7 @@ final class Warm extends CommandAbstract implements CommandInterface
                 (string)($p['path'] ?? ''),
                 isset($p['ms']) ? \round((float)$p['ms']) : ''
             ));
-        }, null, [
+        }, $svc->identityShouldStop($assistId), [
             'limit' => (int)$this->opt($args, $data, 'limit', '0'),
             'concurrency' => (int)$this->opt($args, $data, 'concurrency', '0'),
             'timeout' => (int)$this->opt($args, $data, 'timeout', '0'),
@@ -260,14 +293,29 @@ final class Warm extends CommandAbstract implements CommandInterface
         }
         /** @var FpcWarmAssistService $svc */
         $svc = ObjectManager::getInstance(FpcWarmAssistService::class);
+        $waitForRenderer = isset($data['wait-for-renderer'])
+            || isset($data['wait_for_renderer'])
+            || \in_array('--wait-for-renderer', $args, true);
         $res = $svc->push($assistId, [
             'throttle' => (int)$this->opt($args, $data, 'throttle', '0'),
             'force' => (isset($data['force']) || \in_array('--force', $args, true)) ? 1 : 0,
+            'wait_for_renderer' => $waitForRenderer ? 1 : 0,
+            'should_stop' => $svc->identityShouldStop($assistId),
         ]);
         if (empty($res['ok'])) {
             $this->printer->error((string)__('Push failed: %{1}', [(string)($res['reason'] ?? '')]));
 
             return 1;
+        }
+        $reason = (string)($res['reason'] ?? '');
+        if ($reason === 'partial_pushed') {
+            $this->printer->success((string)__('Push partial (pipeline) pushed=%{1} chunks=%{2} generation=%{3}', [
+                (string)($res['pushed'] ?? 0),
+                (string)($res['chunks'] ?? 0),
+                (string)($res['activation']['generation'] ?? ''),
+            ]));
+
+            return 0;
         }
         $this->printer->success((string)__('Push done pushed=%{1} chunks=%{2} generation=%{3}', [
             (string)($res['pushed'] ?? 0),
@@ -373,6 +421,30 @@ final class Warm extends CommandAbstract implements CommandInterface
             return 1;
         }
         $this->printer->success((string)__('Rolled back to previous generation.'));
+
+        return 0;
+    }
+
+    private function doVerify(array $args, array $data): int
+    {
+        $assistId = (int)$this->opt($args, $data, 'assist-id', '0');
+        if ($assistId <= 0) {
+            $this->printer->error((string)__('Required: --assist-id'));
+
+            return 2;
+        }
+        $sample = (int)$this->opt($args, $data, 'sample', '3');
+        if ($sample < 1) {
+            $sample = 3;
+        }
+        $pathsRaw = $this->opt($args, $data, 'paths', '');
+        $paths = $pathsRaw !== '' ? \array_values(\array_filter(\array_map('trim', \explode(',', $pathsRaw)))) : [];
+        $svc = new FpcWarmAssistVerifyService((string)\BP);
+        $res = $svc->verify($assistId, $sample, $paths);
+        $this->printer->printing(\json_encode($res, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRETTY_PRINT));
+        if (empty($res['ok'])) {
+            return 1;
+        }
 
         return 0;
     }

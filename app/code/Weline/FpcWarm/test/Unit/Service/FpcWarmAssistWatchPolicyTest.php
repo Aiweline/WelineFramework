@@ -40,6 +40,8 @@ final class FpcWarmAssistWatchPolicyTest extends TestCase
             'render_complete' => false,
             'warm_pending' => -1,
             'remote_busy' => null,
+            'stale_bake' => false,
+            'rejected_pack' => false,
         ], $overrides);
     }
 
@@ -136,6 +138,70 @@ final class FpcWarmAssistWatchPolicyTest extends TestCase
         $d = FpcWarmAssistWatchPolicy::decide($this->state());
         self::assertSame('none', $d['action']);
         self::assertSame('inventory_unknown', $d['reason']);
+    }
+
+    public function testStaleBakeRewarmsInsteadOfPush(): void
+    {
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'stale_bake' => true,
+            'outbox_pending' => 2127,
+            'render_complete' => true,
+        ]));
+        self::assertSame('warm', $d['action']);
+        self::assertSame('stale_bake_rewarm', $d['reason']);
+    }
+
+    public function testStaleBakeAbortsInFlightWarmOrPush(): void
+    {
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'stale_bake' => true,
+            'warm_busy' => true,
+            'outbox_pending' => 2127,
+        ]));
+        self::assertSame('none', $d['action']);
+        self::assertSame('stale_bake_aborting', $d['reason']);
+
+        $pushing = FpcWarmAssistWatchPolicy::decide($this->state([
+            'stale_bake' => true,
+            'push_busy' => true,
+            'outbox_pending' => 2127,
+        ]));
+        self::assertSame('none', $pushing['action']);
+        self::assertSame('stale_bake_aborting', $pushing['reason']);
+    }
+
+    public function testRejectedPackRewarmsInsteadOfPush(): void
+    {
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'rejected_pack' => true,
+            'outbox_pending' => 6391,
+            'render_complete' => true,
+        ]));
+        self::assertSame('warm', $d['action']);
+        self::assertSame('rejected_pack_rewarm', $d['reason']);
+    }
+
+    public function testRejectedPackAbortsInFlightPush(): void
+    {
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'rejected_pack' => true,
+            'push_busy' => true,
+            'render_complete' => true,
+        ]));
+        self::assertSame('none', $d['action']);
+        self::assertSame('rejected_pack_aborting', $d['reason']);
+    }
+
+    public function testRejectedPackLetsFreshRewarmContinue(): void
+    {
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'rejected_pack' => true,
+            'warm_busy' => true,
+            'push_busy' => true,
+            'outbox_pending' => 975,
+        ]));
+        self::assertSame('none', $d['action']);
+        self::assertSame('rejected_pack_rewarming', $d['reason']);
     }
 
     public function testNullRemoteBusyDoesNotBlock(): void

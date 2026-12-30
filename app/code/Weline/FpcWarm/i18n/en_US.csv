@@ -1,0 +1,268 @@
+﻿生成失败：%{1},生成失败：%{1}
+"授权已生成，请复制同步地址与完整 token；之后也可在授权列表再次复制。","Grant created. Copy the sync URL and full token; you can copy them again later from the grant list."
+轮换失败。,轮换失败。
+"已轮换，旧 token 立即失效。请复制新的完整 token；之后也可在授权列表再次复制。","Rotated. The old token is invalid immediately. Copy the new full token; you can copy it again later from the grant list."
+已停用。,已停用。
+未找到授权。,未找到授权。
+已删除。协助方登记已标记为被协助方已删除，将停止预热。,"Deleted. The local assist record is marked as deleted by the assisted site and will stop warming."
+已删除。协助方下次查看同步端点时会得知原站已删除，并不再尝试预热。,"Deleted. The assisting party will learn on the next sync check that the origin site deleted the grant and will stop warming."
+"同步地址和 token 必填。","同步地址和 token 必填。"
+登记失败：%{1},登记失败：%{1}
+已登记：%{1},已登记：%{1}
+参数无效。,参数无效。
+"已切换为 %{1} 模式。","已切换为 %{1} 模式。"
+未找到登记。,未找到登记。
+预热失败：%{1},预热失败：%{1}
+"试运行：将预热 %{1} 条（范围 %{2}）。","试运行：将预热 %{1} 条（范围 %{2}）。"
+启动预热失败：%{1},启动预热失败：%{1}
+"已在后台开始预热，进度见列表（日志 %{1}）。","已在后台开始预热，进度见列表（日志 %{1}）。"
+启动失败重试失败：%{1},启动失败重试失败：%{1}
+"已在后台重试失败页，进度见列表（日志 %{1}）。","已在后台重试失败页，进度见列表（日志 %{1}）。"
+启动传输失败：%{1},启动传输失败：%{1}
+"已在后台传输并激活，结果见列表（日志 %{1}）。","已在后台传输并激活，结果见列表（日志 %{1}）。"
+清理失败：%{1},清理失败：%{1}
+"已清理 %{1} 条（分类 %{2}）","已清理 %{1} 条（分类 %{2}）"
+已中断。,已中断。
+预热域名已保存。,预热域名已保存。
+"新 token：%{1}","新 token：%{1}"
+"FPC 协助预热","FPC 协助预热"
+fire,fire
+"FPC 协助预热管理","FPC 协助预热管理"
+查看协助预热,查看协助预热
+"查看两个 Tab","查看两个 Tab"
+生成协助授权,生成协助授权
+store,store
+"生成 token 与同步地址","生成 token 与同步地址"
+"轮换 token","轮换 token"
+"作废旧 token 并签发新的","作废旧 token 并签发新的"
+停用授权,停用授权
+停用协助授权,停用协助授权
+删除授权,"Delete grant"
+删除协助授权并通知协助方,"Delete the assist grant and notify the assisting party"
+登记协助预热,登记协助预热
+"填 token 登记目标站","填 token 登记目标站"
+查看协助预热进度,查看协助预热进度
+切换协助模式,切换协助模式
+切换已登记条目的协助模式,切换已登记条目的协助模式
+立即预热,立即预热
+对已登记目标立即预热,对已登记目标立即预热
+失败重试,失败重试
+按分类重试失败页,按分类重试失败页
+传输并激活,传输并激活
+"回传 outbox 并激活线上世代","回传 outbox 并激活线上世代"
+清理缓存,清理缓存
+delete,delete
+"按分类清理线上 FPC 与 CDN","按分类清理线上 FPC 与 CDN"
+查看失败,查看失败
+read,read
+查看失败预热记录,查看失败预热记录
+"主从 binlog 管理","主从 binlog 管理"
+"配置 binlog 自动 GC 并手动清理","配置 binlog 自动 GC 并手动清理"
+中断预热,中断预热
+中断正在进行的预热,中断正在进行的预热
+保存预热域名,保存预热域名
+保存本地参与预热的域名,保存本地参与预热的域名
+让别人协助预热,让别人协助预热
+帮别人预热,帮别人预热
+"新 token（请立即复制；之后也可在授权列表再次复制）","New token (copy it now; you can copy it again later from the grant list)"
+复制登记命令,复制登记命令
+"请立即复制完整 token 交给协助方；之后也可在下方授权列表再次复制。","Copy the full token now and give it to the assisting party; you can also copy it again later from the grant list below."
+同步地址,同步地址
+复制地址,复制地址
+"复制 token","Copy token"
+已生成的授权,已生成的授权
+添加授权,添加授权
+暂无授权,暂无授权
+"站点 / 域名","站点 / 域名"
+"同步地址 / Token","同步地址 / Token"
+"状态 / 最后使用","状态 / 最后使用"
+操作,操作
+从未使用,从未使用
+点击复制域名：,点击复制域名：
++,+
+个域名,个域名
+"完整 token 可复制；列表仍只显示末位","The full token can be copied; the list still shows only the last digits"
+"此授权签发时未保存完整 token，请轮换后再复制","This grant was issued without a recoverable full token; rotate it before copying"
+授权已删除，协助方再次查看会得知原站已删除,"This grant is deleted; the assisting party will learn that on the next check"
+"复制完整 token","Copy full token"
+"旧授权无法还原完整 token，请点「轮换」","This older grant cannot restore the full token; click Rotate"
+最后使用：,最后使用：
+"轮换后旧 token 立即失效，需重新把新 token 交给协助方。确认轮换？","轮换后旧 token 立即失效，需重新把新 token 交给协助方。确认轮换？"
+轮换,轮换
+确认停用该授权？协助方将立即无法同步。,确认停用该授权？协助方将立即无法同步。
+停用,Disable
+确认删除该授权？删除后协助方会得知原站已删除，并不再尝试预热。,"Delete this grant? The assisting party will learn the origin site deleted it and will stop warming."
+删除,Delete
+"选站点与域名生成 token；列表可再次复制完整 token，轮换后旧 token 立即失效。","Choose a site and domains to generate a token; the grant list can copy the full token again"
+站点,站点
+协助域名（默认全选）,协助域名（默认全选）
+主域,主域
+允许的模式,允许的模式
+取消,取消
+"生成 token","生成 token"
+已登记的站点,已登记的站点
+添加协助,添加协助
+暂无登记,暂无登记
+目标,目标
+模式,模式
+状态与进度,状态与进度
+代码版本,代码版本
+代码,代码
+主题构建,主题构建
+主题,主题
+预热域名,预热域名
+保存域名选择,保存域名选择
+主从状态,主从状态
+未建立,未建立
+主从,主从
+"binlog 自动 GC","binlog 自动 GC"
+"binlog GC ≥ %{1}","binlog GC ≥ %{1}"
+已停止,Stopped
+"在线（HTTP 分片）","在线（HTTP 分片）"
+"上传（SSH 直传）","上传（SSH 直传）"
+从库,从库
+预热进度,预热进度
+总量,总量
+已渲染,已渲染
+待处理,待处理
+已传输,已传输
+待传,待传
+失败,失败
+传输原因,"Transfer reason"
+暂无任务,暂无任务
+被协助方已删除该授权，不再尝试预热。,"The assisted site deleted this grant; warming will not be retried."
+预热,预热
+传输,传输
+盘点,盘点
+清理,清理
+中断,中断
+添加协助目标,添加协助目标
+token,token
+下一步,下一步
+"SSH 目标（可选）","SSH 目标（可选）"
+"ssh config 别名或 user@host，如 changanhanfu","ssh config 别名或 user@host，如 changanhanfu"
+"配置后：online 模式 HTTP 通道失败时自动降级 SSH 直传；ssh 模式直接使用。","配置后：online 模式 HTTP 通道失败时自动降级 SSH 直传；ssh 模式直接使用。"
+上一步,上一步
+保存,保存
+正在拉取线上清单…,正在拉取线上清单…
+盘点仍在后台进行，请稍后重试。,"Inventory is still running in the background. Please try again later."
+盘点失败：,"Inventory failed:"
+未知原因,"Unknown reason"
+即将过期,"Expiring soon"
+现在需要重新排队,"Needs re-queue now"
+即将需要重新排队,"Will need re-queue soon"
+当前没有即将过期的页,"No pages are about to expire"
+"即将过期共 %1 页，清单仅列出前 %2 页。","%1 pages are about to expire; the list shows only the first %2."
+即将排队,"About to be queued"
+即将过期页,"Pages about to expire"
+盘点线上增量,盘点线上增量
+分类,分类
+总数,总数
+已预热,已预热
+未预热,未预热
+过期,过期
+永久拒绝,永久拒绝
+现在排队,"Queue now"
+"即将过期页当前不会被巡检自动排队，须等 TTL 真正过期；既有「补缺失 + 过期」不含即将过期。","Pages about to expire are not auto-queued by the scan; wait until TTL actually expires. The existing Fill missing + expired action does not include pages about to expire."
+路径,Path
+TTL,TTL
+剩余秒数,"Seconds remaining"
+预热时间,"Warm time"
+重新排队,Re-queue
+关闭,关闭
+只烤未预热,只烤未预热
+只烤过期,只烤过期
+重试失败,重试失败
+"补缺失 + 过期","补缺失 + 过期"
+预热范围,预热范围
+"缺失 + 过期（推荐）","缺失 + 过期（推荐）"
+只烤已过期,只烤已过期
+全量重烤（不推荐）,全量重烤（不推荐）
+"分类（不选 = 全部分类）","分类（不选 = 全部分类）"
+强制预热（临时：全量重烤并跳过线上版本断言）,强制预热（临时：全量重烤并跳过线上版本断言）
+只试算（不渲染）,只试算（不渲染）
+丢弃断点重新开始,丢弃断点重新开始
+条数上限,条数上限
+开始预热,开始预热
+"失败分类（不选 = 全部可重试）","失败分类（不选 = 全部可重试）"
+重试所选,重试所选
+失败记录,失败记录
+搜索路径/原因/分类,搜索路径/原因/分类
+待重试,待重试
+全部状态,全部状态
+已重试,已重试
+已忽略,已忽略
+搜索,搜索
+加载中…,加载中…
+上一页,上一页
+下一页,下一页
+开始传输并激活,开始传输并激活
+清理线上缓存,清理线上缓存
+"清理分类（不选 = 全部页面）","清理分类（不选 = 全部页面）"
+"同时清理 CDN 边缘缓存","同时清理 CDN 边缘缓存"
+清理所选,清理所选
+"数据库主从与 binlog","数据库主从与 binlog"
+刷新,刷新
+正在读取…,正在读取…
+延迟,延迟
+从库已执行位点,从库已执行位点
+"binlog 总占用","binlog 总占用"
+"binlog 文件","binlog 文件"
+"可安全 GC","可安全 GC"
+"开启自动 GC","开启自动 GC"
+阈值,阈值
+保留最后,保留最后
+份,份
+保存策略,保存策略
+"GC binlog","GC binlog"
+拉取失败：,拉取失败：
+"FPC assist warm: register/warm/stage/activate/rollback.","FPC assist warm: register/warm/stage/activate/rollback."
+"Register an assist target (writes var/fpc-warm/{site}.env.php, main env.php untouched; --sync-host for loopback sync URL)","Register an assist target (writes var/fpc-warm/{site}.env.php, main env.php untouched; --sync-host for loopback sync URL)"
+"Render sitemap locs (all by default; --limit for single-URL pilot), enqueue to outbox and write the render-complete marker; --force re-renders everything and skips online version assertions","Render sitemap locs (all by default; --limit for single-URL pilot), enqueue to outbox and write the render-complete marker; --force re-renders everything and skips online version assertions"
+"Drain the outbox (chunk/SSH) and activate once render is complete; --wait-for-renderer keeps draining while warm is still enqueueing (pipeline)","Drain the outbox (chunk/SSH) and activate once render is complete; --wait-for-renderer keeps draining while warm is still enqueueing (pipeline)"
+"Delete pending outbox rows (and local ssh-pkg dirs) for non-active deploys; keeps warm-state/current job deploy","Delete pending outbox rows (and local ssh-pkg dirs) for non-active deploys; keeps warm-state/current job deploy"
+"Import package into the staging FPC generation","Import package into the staging FPC generation"
+"Assert version identity then promote staging to live","Assert version identity then promote staging to live"
+"Abandon staging and switch live back to previous generation","Abandon staging and switch live back to previous generation"
+"List registered assist targets","List registered assist targets"
+"Unknown action. Use one of: %{1}","Unknown action. Use one of: %{1}"
+"Required: --assist-id","Required: --assist-id"
+"Outbox GC failed: %{1}","Outbox GC failed: %{1}"
+"Outbox GC keep=%{1} removed_rows=%{2} stale_deploys=%{3} pkg_dirs=%{4}","Outbox GC keep=%{1} removed_rows=%{2} stale_deploys=%{3} pkg_dirs=%{4}"
+"Replication panel failed: %{1}","Replication panel failed: %{1}"
+"Replication setup failed: %{1}","Replication setup failed: %{1}"
+"Replication ready: state=%{1}","Replication ready: state=%{1}"
+"Replication status failed: %{1}","Replication status failed: %{1}"
+"Required: --sync-url --token","Required: --sync-url --token"
+"Register failed: %{1}","Register failed: %{1}"
+"Registered assist_id=%{1} website=%{2}","Registered assist_id=%{1} website=%{2}"
+"Required: --db-name","Required: --db-name"
+"Dry run: %{1} pages pending","Dry run: %{1} pages pending"
+"Warm failed: %{1}","Warm failed: %{1}"
+"Warm done rendered=%{1} pushed=%{2} failed=%{3} package=%{4}","Warm done rendered=%{1} pushed=%{2} failed=%{3} package=%{4}"
+"Push failed: %{1}","Push failed: %{1}"
+"Push partial (pipeline) pushed=%{1} chunks=%{2} generation=%{3}","Push partial (pipeline) pushed=%{1} chunks=%{2} generation=%{3}"
+"Push done pushed=%{1} chunks=%{2} generation=%{3}","Push done pushed=%{1} chunks=%{2} generation=%{3}"
+"Purge failed: %{1}","Purge failed: %{1}"
+"Purge done purged=%{1} cdn=%{2}","Purge done purged=%{1} cdn=%{2}"
+"Required: --dir","Required: --dir"
+"Stage failed: %{1}","Stage failed: %{1}"
+"Staged generation=%{1} imported=%{2}","Staged generation=%{1} imported=%{2}"
+"Activate refused: %{1}","Activate refused: %{1}"
+"Activated generation=%{1}","Activated generation=%{1}"
+"CDN purge: ok=%{1} batches=%{2} purged=%{3} errors=%{4}","CDN purge: ok=%{1} batches=%{2} purged=%{3} errors=%{4}"
+"Rollback failed: %{1}","Rollback failed: %{1}"
+"Rolled back to previous generation.","Rolled back to previous generation."
+"Inventory failed: %{1}","Inventory failed: %{1}"
+"No assist targets.","No assist targets."
+"Render one storefront page through the full pipeline with a synthetic request (FPC assist warm child process).","Render one storefront page through the full pipeline with a synthetic request (FPC assist warm child process)."
+"Render and print HTML to stdout","Render and print HTML to stdout"
+"Request path, default /","Request path, default /"
+"Host header (the production domain being baked)","Host header (the production domain being baked)"
+"Request scheme, default https","Request scheme, default https"
+"Write HTML to file instead of stdout","Write HTML to file instead of stdout"
+"Print only the HTML body (no meta lines)","Print only the HTML body (no meta lines)"
+"Persistent mode: read paths from stdin, emit one JSON result per line (warm pool worker)","Persistent mode: read paths from stdin, emit one JSON result per line (warm pool worker)"
+"Continuously drain the outbox (send chunks, clear each batch) and activate online once render is complete","Continuously drain the outbox (send chunks, clear each batch) and activate online once render is complete"
+已删除,Deleted
+被协助方已删除,"Assisted site deleted this grant"

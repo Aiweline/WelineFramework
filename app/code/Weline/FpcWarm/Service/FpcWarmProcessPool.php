@@ -217,6 +217,19 @@ final class FpcWarmProcessPool
         return false;
     }
 
+    private function originStaticBuildId(): string
+    {
+        if (!\is_file($this->envFile)) {
+            return '';
+        }
+        $config = include $this->envFile;
+        if (!\is_array($config)) {
+            return '';
+        }
+
+        return \trim((string)($config['fpc_warm']['theme_build_id'] ?? ''));
+    }
+
     /**
      * 起一个常驻渲染 worker（fpc:render --serve）。
      *
@@ -238,6 +251,14 @@ final class FpcWarmProcessPool
 
         $env = $_ENV;
         $env['WELINE_ENV_FILE'] = $this->envFile;
+        $buildId = $this->originStaticBuildId();
+        if ($buildId !== '') {
+            $env['WELINE_STATIC_BUILD_ID'] = $buildId;
+        }
+        $overlay = \trim((string)(\getenv('WELINE_THEME_DESIGN_OVERLAY') ?: ''));
+        if ($overlay !== '') {
+            $env['WELINE_THEME_DESIGN_OVERLAY'] = $overlay;
+        }
 
         $descriptors = [
             0 => ['pipe', 'r'],

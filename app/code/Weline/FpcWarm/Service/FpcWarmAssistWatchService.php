@@ -96,6 +96,17 @@ final class FpcWarmAssistWatchService
 
             return $entry;
         }
+        if ($status === 'origin_deleted') {
+            $entry['reason'] = 'origin_deleted';
+
+            return $entry;
+        }
+        $originState = $this->assistService->refreshOriginGrantState($assistId);
+        if (!empty($originState['deleted'])) {
+            $entry['reason'] = 'origin_deleted';
+
+            return $entry;
+        }
         // mode=ssh 但 ssh_target/ssh_app_root 没配全：push 结构性不可能成功
         // （ssh_lane_not_configured），warm 只会让 outbox 越积越多——整条协助跳过。
         if ($mode === 'ssh' && ($sshTarget === '' || (string)($row['ssh_app_root'] ?? '') === '')) {
@@ -114,27 +125,60 @@ final class FpcWarmAssistWatchService
         $pushBusy = $this->senderService->isSiteBusy($site, 'push');
         $outboxPending = $this->assistService->outboxPending($assistId);
         $renderComplete = $this->senderService->hasRenderComplete($site);
-        $pushNeeded = $outboxPending > 0 || $renderComplete;
+        $staleBake = $this->assistService->isBakeIdentityStale($assistId, [
+            'code_commit' => (string)($originState['code_commit'] ?? ''),
+            'theme_build_id' => (string)($originState['theme_build_id'] ?? ''),
+            'theme_epochs' => (array)($originState['theme_epochs'] ?? []),
+        ]);
+        $rejectedPack = !$staleBake && $this->assistService->isBakePackRejected($site);
+        $needsRewarm = $staleBake || $rejectedPack;
+        $pushNeeded = !$needsRewarm && ($outboxPending > 0 || $renderComplete);
 
-        // 只在「可能要拉起」时才付盘点/探针成本：
-        // push 需求已明确，或排空且 warm 空闲时才查 inventory。
+        // 主从探针每轮都跑：列表页读状态文件，传输中也不能把旧的 error 挂着。
+        // probe 只走本地 PDO（隧道端口 + 本机 mariadb + SHOW SLAVE STATUS），不打远程。
+        $repl = $this->replication->probe($row);
+        $entry['replication'] = (string)$repl['state']
+            . (!empty($repl['reason']) && $repl['reason'] !== 'ok' ? '(' . $repl['reason'] . ')' : '');
+        // binlog 自动减缩：策略开启且超阈值时，按从库已执行位点清理（内部节流 + 位点未知即拒）。
+        if (!empty($repl['managed'])) {
+            $gc = $this->replication->maybeAutoGcBinlog($row);
+            if (($gc['action'] ?? '') !== 'disabled' && ($gc['action'] ?? '') !== 'none') {
+                $entry['binlog_gc'] = (string)$gc['action']
+                    . (!empty($gc['purged_bytes']) ? '(' . (int)$gc['purged_bytes'] . 'B)' : '');
+            }
+        }
+        if ($staleBake && ($warmBusy || $pushBusy)) {
+            $this->assistService->requestIdentityAbort($site);
+            $this->signalAssistJobs($assistId);
+            $entry['action'] = FpcWarmAssistWatchPolicy::ACTION_NONE;
+            $entry['reason'] = 'stale_bake_aborting';
+
+            return $entry;
+        }
+        // 混代/摘要拒绝后的 --fresh 恢复已经在烤：禁止把恢复进程当旧包再掐掉。
+        // 并行 push 自己会拒绝混代包并等新 deploy 入队，巡检不得 SIGTERM 这条流水线。
+        if ($rejectedPack && $warmBusy) {
+            $entry['action'] = FpcWarmAssistWatchPolicy::ACTION_NONE;
+            $entry['reason'] = 'rejected_pack_rewarming';
+
+            return $entry;
+        }
+        if ($rejectedPack && $pushBusy) {
+            $this->assistService->requestIdentityAbort($site);
+            $this->signalAssistJobs($assistId);
+            $entry['action'] = FpcWarmAssistWatchPolicy::ACTION_NONE;
+            $entry['reason'] = 'rejected_pack_aborting';
+
+            return $entry;
+        }
+
+        // 只在「可能要拉起预热」时才付盘点成本；传输中不因主从修复打断 push。
+        // 身份失效或烤包被拒时必须重烤，不能因为 outbox 还有旧页就跳过主从门禁。
         $warmPending = -1;
-        if (!$pushNeeded && !$warmBusy) {
+        if ((!$pushNeeded && !$warmBusy) || ($needsRewarm && !$warmBusy)) {
             // 主从门禁（纳管协助）：渲染数据源是本机 MariaDB 从库。
             // 从库断流/落后超阈值时渲染出来的是陈旧数据——宁可跳过本轮，
-            // 也不把旧库渲染的 HTML 推上生产。probe 只走本地廉价检查
-            // （隧道端口+本机 mariadb+SHOW REPLICA STATUS），不打远程。
-            $repl = $this->replication->probe($row);
-            $entry['replication'] = (string)$repl['state']
-                . (!empty($repl['reason']) && $repl['reason'] !== 'ok' ? '(' . $repl['reason'] . ')' : '');
-            // binlog 自动减缩：策略开启且超阈值时，按从库已执行位点清理（内部节流 + 位点未知即拒）。
-            if (!empty($repl['managed'])) {
-                $gc = $this->replication->maybeAutoGcBinlog($row);
-                if (($gc['action'] ?? '') !== 'disabled' && ($gc['action'] ?? '') !== 'none') {
-                    $entry['binlog_gc'] = (string)$gc['action']
-                        . (!empty($gc['purged_bytes']) ? '(' . (int)$gc['purged_bytes'] . 'B)' : '');
-                }
-            }
+            // 也不把旧库渲染的 HTML 推上生产。
             if (!empty($repl['managed']) && empty($repl['healthy'])) {
                 if ($this->replication->shouldSpawnSetup($site)) {
                     $this->replication->markSpawned($site);
@@ -156,16 +200,21 @@ final class FpcWarmAssistWatchService
 
                 return $entry;
             }
-            $inventory = $this->assistService->inventory($assistId);
-            if (empty($inventory['ok'])) {
-                $entry['reason'] = 'inventory_fail:' . (string)($inventory['reason'] ?? 'unknown');
+            if ($needsRewarm) {
+                $warmPending = 1;
+            } else {
+                $inventory = $this->assistService->inventory($assistId);
+                if (empty($inventory['ok'])) {
+                    $entry['reason'] = 'inventory_fail:' . (string)($inventory['reason'] ?? 'unknown');
 
-                return $entry;
+                    return $entry;
+                }
+                // 契约：自动预热待处理量只等于缺失 + 已过期。即将过期（expiring_soon / requeue_soon）只展示，禁止加进本式。
+                $warmPending = (int)($inventory['missing'] ?? 0) + (int)($inventory['expired'] ?? 0);
             }
-            $warmPending = (int)($inventory['missing'] ?? 0) + (int)($inventory['expired'] ?? 0);
         }
 
-        $needProbe = ($pushNeeded && !$pushBusy) || (!$pushNeeded && !$warmBusy && $warmPending > 0);
+        $needProbe = ($pushNeeded && !$pushBusy) || ((!$pushNeeded || $needsRewarm) && !$warmBusy && ($needsRewarm || $warmPending > 0));
         $remoteBusy = $needProbe ? $this->probeRemoteBusy($row) : null;
 
         $decision = FpcWarmAssistWatchPolicy::decide([
@@ -175,6 +224,8 @@ final class FpcWarmAssistWatchService
             'render_complete' => $renderComplete,
             'warm_pending' => $warmPending,
             'remote_busy' => $remoteBusy,
+            'stale_bake' => $staleBake,
+            'rejected_pack' => $rejectedPack,
         ]);
         $entry['action'] = (string)$decision['action'];
         $entry['reason'] = (string)$decision['reason'];
@@ -183,7 +234,12 @@ final class FpcWarmAssistWatchService
             return $entry;
         }
 
-        $entry['log'] = $this->spawn($assistId, (string)$entry['action'], $site);
+        $entry['log'] = $this->spawn(
+            $assistId,
+            (string)$entry['action'],
+            $site,
+            $needsRewarm && $entry['action'] === FpcWarmAssistWatchPolicy::ACTION_WARM
+        );
         $entry['spawned'] = true;
 
         return $entry;
@@ -260,7 +316,7 @@ final class FpcWarmAssistWatchService
      * 拉起 detached 的 fpc:warm 子进程（warm 带 --missing-only）。
      * 输出落 var/fpc-warm/watch-*.log；进程脱离本 cron worker 存活。
      */
-    private function spawn(int $assistId, string $action, string $site): string
+    private function spawn(int $assistId, string $action, string $site, bool $freshWarm = false): string
     {
         $logName = 'watch-' . \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site) . '-' . $assistId . '-' . $action . '-' . \date('YmdHis') . '.log';
         $logPath = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm' . \DIRECTORY_SEPARATOR . $logName;
@@ -269,17 +325,48 @@ final class FpcWarmAssistWatchService
             @\mkdir($dir, 0775, true);
         }
         $binW = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'bin' . \DIRECTORY_SEPARATOR . 'w';
+        // push 带 --wait-for-renderer：边烤边传时 outbox 短暂排空不退出，等渲染继续入队；
+        // 渲染完成标记出现后再 activate。手动后台「传输」不带此旗，无货立即返回。
         $sub = $action === FpcWarmAssistWatchPolicy::ACTION_WARM
-            ? 'warm --assist-id=' . $assistId . ' --missing-only'
-            : 'push --assist-id=' . $assistId;
+            ? 'warm --assist-id=' . $assistId . ($freshWarm ? ' --fresh' : ' --missing-only')
+            : 'push --assist-id=' . $assistId . ' --wait-for-renderer';
         // & 后台化：cron worker 立即返回，warm/push 由 flock 保证不重复。
         $cmd = \escapeshellarg(\PHP_BINARY)
             . ' -d opcache.enable_cli=0 -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
             . ' ' . \escapeshellarg($binW) . ' fpc:warm ' . $sub
             . ' > ' . \escapeshellarg($logPath) . ' 2>&1 &';
         \exec($cmd, $out, $code);
+        // 巡检拉起的 warm 也必须立刻边烤边传；不能等下一分钟才发现 outbox。
+        if ($action === FpcWarmAssistWatchPolicy::ACTION_WARM) {
+            $pushLog = \dirname($logPath) . \DIRECTORY_SEPARATOR
+                . 'watch-' . \preg_replace('/[^A-Za-z0-9_.-]/', '_', $site) . '-' . $assistId
+                . '-push-' . \date('YmdHis') . '.log';
+            $pushCmd = \escapeshellarg(\PHP_BINARY)
+                . ' -d opcache.enable_cli=0 -d mysqlnd.net_read_timeout=120 -d mysqlnd.net_connect_timeout=10'
+                . ' ' . \escapeshellarg($binW) . ' fpc:warm push --assist-id=' . $assistId
+                . ' --wait-for-renderer > ' . \escapeshellarg($pushLog) . ' 2>&1 &';
+            \exec($pushCmd);
+        }
 
         return $logPath;
+    }
+
+    /** 中止仍在跑旧世代的 warm/push；新进程自己会看 identity-abort 标记。 */
+    private function signalAssistJobs(int $assistId): void
+    {
+        foreach ([
+            'fpc:warm warm --assist-id=' . $assistId . '($| )',
+            'fpc:warm push --assist-id=' . $assistId . '($| )',
+        ] as $pattern) {
+            $pids = [];
+            \exec('pgrep -f ' . \escapeshellarg($pattern), $pids);
+            foreach ($pids as $pid) {
+                $pid = (int)$pid;
+                if ($pid > 1 && $pid !== \getmypid() && \function_exists('posix_kill')) {
+                    @\posix_kill($pid, \SIGTERM);
+                }
+            }
+        }
     }
 
     /**

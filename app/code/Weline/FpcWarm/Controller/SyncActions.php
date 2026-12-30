@@ -8,6 +8,7 @@ use Weline\FpcWarm\Model\FpcWarmJob;
 use Weline\FpcWarm\Service\FpcWarmGrantService;
 use Weline\FpcWarm\Service\FpcWarmPoolGate;
 use Weline\FpcWarm\Service\FpcWarmReceiverService;
+use Weline\FpcWarm\Service\FpcWarmThemeEpochSnapshot;
 use Weline\Framework\Manager\ObjectManager;
 
 /**
@@ -32,13 +33,18 @@ trait SyncActions
     {
         $action = \strtolower(\trim((string)$this->request->getParam('action', '')));
         $token = $this->bearerToken();
-        $grant = $this->grantService->verify($token);
-        if ($grant === null) {
-            if (!\headers_sent()) {
-                \http_response_code(403);
-            }
-
-            return $this->fetchJson(['ok' => false, 'error' => 'invalid_token']);
+        $inspected = $this->grantService->inspect($token);
+        if (($inspected['state'] ?? '') === 'deleted') {
+            return $this->fetchJsonStatus([
+                'ok' => false,
+                'error' => 'grant_deleted',
+                'deleted' => true,
+                'grant_exists' => false,
+            ], 410);
+        }
+        $grant = (($inspected['state'] ?? '') === 'active') ? (array)($inspected['grant'] ?? []) : null;
+        if ($grant === null || $grant === []) {
+            return $this->fetchJsonStatus(['ok' => false, 'error' => 'invalid_token'], 403);
         }
         $this->grantService->touch($token);
 
@@ -70,6 +76,10 @@ trait SyncActions
             'db_config' => (array)($grant['db_config'] ?? []),
             'code_commit' => $this->currentCommit(),
             'theme_build_id' => $this->currentThemeBuildId(),
+            'static_flat_urls' => $this->originStaticFlatUrls(),
+            'static_rand_version' => $this->originStaticRandVersion(),
+            'system_env' => $this->originSystemEnv(),
+            'system_deploy' => $this->originSystemDeploy(),
             // 当前端点支持的模式：online=HTTP 分片回传；ssh=上传/直传（rsync+stage）；
             // replica=从库模式（需线上开启 binlog 后可用）。
             'modes' => $this->supportedModes(),
@@ -685,6 +695,11 @@ trait SyncActions
             'pool_paused' => $gate->isPaused($websiteCode),
             'code_commit' => $this->currentCommit(),
             'theme_build_id' => $this->currentThemeBuildId(),
+            'theme_epochs' => FpcWarmThemeEpochSnapshot::current(),
+            'static_flat_urls' => $this->originStaticFlatUrls(),
+            'static_rand_version' => $this->originStaticRandVersion(),
+            'system_env' => $this->originSystemEnv(),
+            'system_deploy' => $this->originSystemDeploy(),
             'jobs' => $this->recentJobs(),
         ]);
     }
@@ -786,6 +801,44 @@ trait SyncActions
         }
     }
 
+    private function originStaticFlatUrls(): bool
+    {
+        try {
+            return (bool)\Weline\Framework\App\Env::dev('static_flat_urls', false);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function originStaticRandVersion(): bool
+    {
+        try {
+            return (bool)\Weline\Framework\App\Env::dev('static_rand_version', false);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function originSystemEnv(): string
+    {
+        try {
+            return \trim((string)\Weline\Framework\App\Env::system('env', 'prod'));
+        } catch (\Throwable) {
+            return 'prod';
+        }
+    }
+
+    private function originSystemDeploy(): string
+    {
+        try {
+            $deploy = \trim((string)\Weline\Framework\App\Env::system('deploy', 'prod'));
+
+            return $deploy !== '' ? $deploy : 'prod';
+        } catch (\Throwable) {
+            return 'prod';
+        }
+    }
+
     /** @return list<array<string,mixed>> */
     private function recentJobs(): array
     {
@@ -814,10 +867,29 @@ trait SyncActions
     /** 带状态码的 JSON 响应（fetchJson 只接受 payload，状态码在此处落）。 */
     private function jsonError(string $error, int $status, array $extra = []): string
     {
-        if (!\headers_sent()) {
-            \http_response_code($status);
+        return $this->fetchJsonStatus(['ok' => false, 'error' => $error] + $extra, $status);
+    }
+
+    /**
+     * WLS 下原生 http_response_code 不会进入框架 Response，必须把状态写进 Response::json。
+     *
+     * @param array<string,mixed> $data
+     */
+    private function fetchJsonStatus(array $data, int $status): string
+    {
+        $response = \Weline\Framework\Http\Response::json($data, $status);
+        $context = \Weline\Framework\Context::getCurrent();
+        if ($context !== null && $context->get('meta.type') === 'request') {
+            if (\Weline\Framework\Runtime\Runtime::isPersistent()) {
+                if (\Weline\Framework\Runtime\FiberOutputBuffer::hasActiveCapture()) {
+                    \Weline\Framework\Runtime\FiberOutputBuffer::resetCurrent();
+                }
+            } elseif (\ob_get_level() > 0 && \ob_get_length() > 0) {
+                \ob_clean();
+            }
+            throw new \Weline\Framework\Http\ResponseTerminateException($response);
         }
 
-        return $this->fetchJson(['ok' => false, 'error' => $error] + $extra);
+        return $response->getBody();
     }
 }

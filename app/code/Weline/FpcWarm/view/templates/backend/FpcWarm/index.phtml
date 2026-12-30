@@ -12,6 +12,8 @@ $statusLabel = static function (string $status): string {
     return match (strtolower(\trim($status))) {
         'active' => '已启用',
         'revoked' => '已停用',
+        'deleted' => '已删除',
+        'origin_deleted' => '被协助方已删除',
         'disabled' => '已停用',
         'inactive' => '已停用',
         'done' => '已完成',
@@ -34,7 +36,7 @@ $tone = static function (string $status): string {
         'active', 'done', 'received', 'activated' => 'success',
         'running', 'pushing', 'rendering', 'registered', 'queued', 'pending' => 'warning',
         'failed', 'error', 'stopped' => 'danger',
-        'revoked', 'disabled', 'inactive' => 'secondary',
+        'revoked', 'deleted', 'origin_deleted', 'disabled', 'inactive' => 'secondary',
         default => 'secondary',
     };
 };
@@ -107,12 +109,12 @@ $bytes = static function (int $n): string {
           <?php if ((string)($issuedGrant['website_code'] ?? '') !== ''): ?>
             <code><?= $attr((string)$issuedGrant['website_code']) ?></code> ·
           <?php endif; ?>
-          <?= __('新 token（仅本次显示，刷新后隐藏）') ?>
+          <?= __('新 token（请立即复制；之后也可在授权列表再次复制）') ?>
         </h2>
         <button type="button" class="w-button" data-size="sm" data-tone="primary" data-fw-copy="<?= $attr($issuedCmd) ?>"><?= __('复制登记命令') ?></button>
       </div>
       <div class="w-card__body">
-        <p class="w-alert" data-tone="warning" role="note"><?= __('完整 token 只显示这一次，请立即复制保存或交给协助方。') ?></p>
+        <p class="w-alert" data-tone="warning" role="note"><?= __('请立即复制完整 token 交给协助方；之后也可在下方授权列表再次复制。') ?></p>
         <div class="fw-issued__row">
           <span class="fw-issued__label"><?= __('同步地址') ?></span>
           <code class="fw-issued__val"><?= $attr($issuedSync) ?></code>
@@ -152,7 +154,10 @@ $bytes = static function (int $n): string {
               $domainsRest = array_slice($domainsAll, 2);
               $syncFull = (string)$g['sync_url'];
               $hint = (string)$g['token_hint'];
-              $isRevoked = strtolower((string)$g['status']) === 'revoked';
+              $copyToken = (string)($g['copy_token'] ?? '');
+              $grantStatus = strtolower((string)$g['status']);
+              $isRevoked = $grantStatus === 'revoked';
+              $isDeleted = $grantStatus === 'deleted';
               $lastUsed = trim((string)$g['last_used_at']);
               $lastUsedShort = $lastUsed !== '' ? date('m-d H:i', strtotime($lastUsed) ?: time()) : __('从未使用');
             ?>
@@ -185,8 +190,14 @@ $bytes = static function (int $n): string {
                   </div>
                   <div class="fw-sync-line" style="margin-top:.35rem;">
                     <span class="fw-muted">Token</span>
-                    <code title="<?= __('完整 token 仅签发/轮换时显示，此处仅末位标识') ?>">****<?= $attr($hint) ?></code>
-                    <button type="button" class="w-button fw-copy-btn" data-size="sm" data-variant="outline" data-fw-copy="<?= $attr('****' . $hint) ?>" title="<?= __('完整 token 仅签发/轮换时可见；点此处复制末位标识，或点「轮换」获取可复制的新 token') ?>"><?= __('复制末位') ?></button>
+                    <code title="<?= $copyToken !== '' ? __('完整 token 可复制；列表仍只显示末位') : __('此授权签发时未保存完整 token，请轮换后再复制') ?>">****<?= $attr($hint) ?></code>
+                    <?php if ($isDeleted): ?>
+                    <span class="fw-muted"><?= __('授权已删除，协助方再次查看会得知原站已删除') ?></span>
+                    <?php elseif ($copyToken !== ''): ?>
+                    <button type="button" class="w-button fw-copy-btn" data-size="sm" data-variant="outline" data-fw-copy="<?= $attr($copyToken) ?>" title="<?= __('复制完整 token') ?>"><?= __('复制 token') ?></button>
+                    <?php else: ?>
+                    <span class="fw-muted"><?= __('旧授权无法还原完整 token，请点「轮换」') ?></span>
+                    <?php endif; ?>
                   </div>
                 </td>
                 <td>
@@ -195,6 +206,7 @@ $bytes = static function (int $n): string {
                 </td>
                 <td>
                   <div class="fw-grant-actions">
+                    <?php if (!$isDeleted): ?>
                     <form method="post" action="<?= $attr($baseUrl) ?>/rotategrant" onsubmit="return confirm('<?= $attr(__('轮换后旧 token 立即失效，需重新把新 token 交给协助方。确认轮换？')) ?>');">
                       <input type="hidden" name="grant_id" value="<?= (int)$g['grant_id'] ?>">
                       <button class="w-button" data-size="sm" data-variant="outline"><?= __('轮换') ?></button>
@@ -203,6 +215,11 @@ $bytes = static function (int $n): string {
                       <form method="post" action="<?= $attr($baseUrl) ?>/revokegrant" onsubmit="return confirm('<?= $attr(__('确认停用该授权？协助方将立即无法同步。')) ?>');">
                         <input type="hidden" name="grant_id" value="<?= (int)$g['grant_id'] ?>">
                         <button class="w-button" data-size="sm" data-tone="danger" data-variant="outline"><?= __('停用') ?></button>
+                      </form>
+                    <?php endif; ?>
+                      <form method="post" action="<?= $attr($baseUrl) ?>/deletegrant" onsubmit="return confirm('<?= $attr(__('确认删除该授权？删除后协助方会得知原站已删除，并不再尝试预热。')) ?>');">
+                        <input type="hidden" name="grant_id" value="<?= (int)$g['grant_id'] ?>">
+                        <button class="w-button" data-size="sm" data-tone="danger" data-variant="outline"><?= __('删除') ?></button>
                       </form>
                     <?php endif; ?>
                   </div>
@@ -219,7 +236,7 @@ $bytes = static function (int $n): string {
   <dialog class="fw-dialog" id="fw-grant-dialog">
     <form method="post" action="<?= $attr($baseUrl) ?>/creategrant" class="w-stack" data-gap="md" data-fw-grant-form>
       <h3 class="w-card__title"><?= __('生成协助授权') ?></h3>
-      <p class="w-alert" data-tone="info" role="note"><?= __('选站点与域名生成 token；token 只显示一次，轮换后旧 token 立即失效。') ?></p>
+      <p class="w-alert" data-tone="info" role="note"><?= __('选站点与域名生成 token；列表可再次复制完整 token，轮换后旧 token 立即失效。') ?></p>
       <div class="w-field">
         <label class="w-field__label" for="fw-grant-website"><?= __('站点') ?></label>
         <select class="w-select" id="fw-grant-website" name="website_code" data-fw-grant-website>
@@ -281,6 +298,7 @@ $bytes = static function (int $n): string {
               $pctTone = $failed > 0 ? 'danger' : ($pct >= 100 ? 'success' : 'warning');
               $domains = (array)$a['target_domains'];
               $origin = (string)$a['target_origin'];
+              $originDeleted = strtolower((string)$a['status']) === 'origin_deleted';
             ?>
               <tr data-fw-assist-row="<?= (int)$a['assist_id'] ?>">
                 <td class="fw-target">
@@ -297,7 +315,7 @@ $bytes = static function (int $n): string {
                       <span class="fw-chip fw-chip--domain"><?= $attr((string)$d) ?></span>
                     <?php endforeach; ?>
                   </div>
-                  <?php if ($domains !== []): $sel = array_flip(array_map('strval', (array)($a['warm_domains_selected'] ?? $domains))); ?>
+                  <?php if ($domains !== [] && !$originDeleted): $sel = array_flip(array_map('strval', (array)($a['warm_domains_selected'] ?? $domains))); ?>
                     <details class="fw-domain-select">
                       <summary><?= __('预热域名') ?>（<?= count((array)($a['warm_domains_selected'] ?? $domains)) ?>/<?= count($domains) ?>）</summary>
                       <form method="post" action="<?= $attr($baseUrl) ?>/warmdomains" class="w-stack" data-gap="xs" style="margin-top:.35rem;">
@@ -334,6 +352,9 @@ $bytes = static function (int $n): string {
                   <?php endif; ?>
                 </td>
                 <td class="fw-mode">
+                  <?php if ($originDeleted): ?>
+                    <span class="fw-muted"><?= __('已停止') ?></span>
+                  <?php else: ?>
                   <form method="post" action="<?= $attr($baseUrl) ?>/switchmode" class="w-cluster" data-gap="xs" style="inline-size:10.5rem;">
                     <input type="hidden" name="assist_id" value="<?= (int)$a['assist_id'] ?>">
                     <select class="w-select" data-size="sm" name="mode" onchange="this.form.submit()">
@@ -342,6 +363,7 @@ $bytes = static function (int $n): string {
                       <?php endforeach; ?>
                     </select>
                   </form>
+                  <?php endif; ?>
                   <?php if ((string)($a['ssh_target'] ?? '') !== ''): ?>
                     <small class="w-text" data-tone="muted">ssh: <code><?= $attr((string)$a['ssh_target']) ?></code></small>
                   <?php endif; ?>
@@ -380,6 +402,11 @@ $bytes = static function (int $n): string {
                       <span><?= __('已传输') ?> <b data-fw-pushed><?= (int)$last['pushed'] ?></b></span>
                       <span><?= __('待传') ?> <b data-fw-outbox><?= (int)($a['outbox_pending'] ?? 0) ?></b></span>
                       <span data-tone="danger"><?= __('失败') ?> <b data-fw-failed><?= $failed ?></b></span>
+                      <?php if (\trim((string)($a['last_push_reason'] ?? '')) !== ''): ?>
+                      <span class="fw-muted" data-fw-push-reason title="<?= $attr((string)$a['last_push_reason']) ?>"><?= __('传输原因') ?> <b><?= $attr((string)$a['last_push_reason']) ?></b></span>
+                      <?php else: ?>
+                      <span class="fw-muted" data-fw-push-reason style="display:none"></span>
+                      <?php endif; ?>
                     </div>
                   <?php else: ?>
                     <div class="fw-progress__meta"><span class="fw-muted"><?= __('暂无任务') ?></span></div>
@@ -387,12 +414,17 @@ $bytes = static function (int $n): string {
                 </td>
                 <td class="fw-actions-cell">
                   <div class="fw-actions">
+                    <?php if ($originDeleted): ?>
+                    <p class="w-text" data-tone="muted"><?= __('被协助方已删除该授权，不再尝试预热。') ?></p>
+                    <?php else: ?>
                     <div class="fw-actions__row">
                       <button type="button" class="w-button" data-size="sm" data-tone="primary"
                               data-fw-warm="<?= (int)$a['assist_id'] ?>"><?= __('预热') ?></button>
                       <button type="button" class="w-button" data-size="sm" data-variant="outline"
                               data-fw-push="<?= (int)$a['assist_id'] ?>"><?= __('传输') ?></button>
                     </div>
+                    <?php endif; ?>
+                    <?php if (!$originDeleted): ?>
                     <div class="fw-actions__row">
                       <button type="button" class="w-button" data-size="sm" data-variant="outline"
                               data-fw-inventory="<?= (int)$a['assist_id'] ?>"><?= __('盘点') ?></button>
@@ -413,6 +445,7 @@ $bytes = static function (int $n): string {
                         <button class="w-button" data-size="sm" data-tone="warning" data-variant="outline"><?= __('中断') ?></button>
                       </form>
                     </div>
+                    <?php endif; ?>
                   </div>
                 </td>
               </tr>
@@ -464,7 +497,18 @@ $bytes = static function (int $n): string {
     </form>
   </dialog>
 
-  <dialog class="fw-dialog fw-dialog--wide" id="fw-inventory-dialog">
+  <dialog class="fw-dialog fw-dialog--wide" id="fw-inventory-dialog"
+    data-fw-i18n-fetching="<?= $attr(__('正在拉取线上清单…')) ?>"
+    data-fw-i18n-pending="<?= $attr(__('盘点仍在后台进行，请稍后重试。')) ?>"
+    data-fw-i18n-fail="<?= $attr(__('盘点失败：')) ?>"
+    data-fw-i18n-unknown="<?= $attr(__('未知原因')) ?>"
+    data-fw-i18n-soon="<?= $attr(__('即将过期')) ?>"
+    data-fw-i18n-requeue-now="<?= $attr(__('现在需要重新排队')) ?>"
+    data-fw-i18n-requeue-soon="<?= $attr(__('即将需要重新排队')) ?>"
+    data-fw-i18n-empty-soon="<?= $attr(__('当前没有即将过期的页')) ?>"
+    data-fw-i18n-trunc="<?= $attr(__('即将过期共 %1 页，清单仅列出前 %2 页。')) ?>"
+    data-fw-i18n-requeue-badge="<?= $attr(__('即将排队')) ?>"
+    data-fw-i18n-soon-title="<?= $attr(__('即将过期页')) ?>">
     <div class="w-stack" data-gap="md">
       <h3 class="w-card__title"><?= __('盘点线上增量') ?></h3>
       <p class="w-alert" data-tone="info" data-fw-inv-summary><?= __('正在拉取线上清单…') ?></p>
@@ -473,9 +517,25 @@ $bytes = static function (int $n): string {
           <thead><tr>
             <th><?= __('分类') ?></th><th><?= __('总数') ?></th><th><?= __('已预热') ?></th>
             <th><?= __('未预热') ?></th><th><?= __('过期') ?></th><th><?= __('失败') ?></th><th><?= __('永久拒绝') ?></th>
+            <th><?= __('即将过期') ?></th><th><?= __('现在排队') ?></th><th><?= __('即将排队') ?></th>
           </tr></thead>
           <tbody data-fw-inv-rows></tbody>
         </table>
+      </div>
+      <div class="w-stack" data-gap="sm" data-fw-inv-soon hidden>
+        <p class="w-alert" data-tone="warning" data-fw-inv-soon-note><?= __('即将过期页当前不会被巡检自动排队，须等 TTL 真正过期；既有「补缺失 + 过期」不含即将过期。') ?></p>
+        <h4 class="w-card__title"><?= __('即将过期页') ?></h4>
+        <p class="w-alert" data-tone="warning" data-fw-inv-soon-trunc hidden></p>
+        <p class="w-alert" data-tone="info" data-fw-inv-soon-empty hidden><?= __('当前没有即将过期的页') ?></p>
+        <div class="w-table-wrap" data-fw-inv-soon-wrap>
+          <table class="w-table">
+            <thead><tr>
+              <th><?= __('路径') ?></th><th><?= __('分类') ?></th><th><?= __('TTL') ?></th>
+              <th><?= __('剩余秒数') ?></th><th><?= __('预热时间') ?></th><th><?= __('重新排队') ?></th>
+            </tr></thead>
+            <tbody data-fw-inv-soon-rows></tbody>
+          </table>
+        </div>
       </div>
       <div class="w-cluster" data-justify="end" data-gap="sm">
         <button type="button" class="w-button" data-variant="outline" data-fw-close><?= __('关闭') ?></button>
@@ -871,35 +931,126 @@ $bytes = static function (int $n): string {
       box.appendChild(label);
     });
   };
+  const invDialog = document.getElementById('fw-inventory-dialog');
+  const invT = (key, fallback) => {
+    const v = invDialog ? invDialog.getAttribute('data-fw-i18n-' + key) : '';
+    return (v && String(v).trim() !== '') ? v : fallback;
+  };
+  const fmtInvWarmedAt = (raw) => {
+    const t = Number(raw) || 0;
+    if (t <= 0) { return '-'; }
+    const d = new Date(t * 1000);
+    return Number.isNaN(d.getTime()) ? String(raw) : d.toLocaleString();
+  };
+  const resetInventorySoon = () => {
+    if (!invDialog) { return; }
+    const soon = invDialog.querySelector('[data-fw-inv-soon]');
+    const soonRows = invDialog.querySelector('[data-fw-inv-soon-rows]');
+    const trunc = invDialog.querySelector('[data-fw-inv-soon-trunc]');
+    const empty = invDialog.querySelector('[data-fw-inv-soon-empty]');
+    const wrap = invDialog.querySelector('[data-fw-inv-soon-wrap]');
+    if (soon) { soon.hidden = true; }
+    if (soonRows) { soonRows.innerHTML = ''; }
+    if (trunc) { trunc.hidden = true; trunc.textContent = ''; }
+    if (empty) { empty.hidden = true; }
+    if (wrap) { wrap.hidden = true; }
+  };
   const summarize = (data) => {
-    if (!data || !data.ok) { return '盘点失败：' + ((data && data.reason) || 'unknown'); }
+    if (!data || !data.ok) {
+      return invT('fail', '盘点失败：') + ((data && data.reason) || invT('unknown', '未知原因'));
+    }
     return '线上 ' + data.total + ' 页 · 已预热 ' + data.warmed + ' · 未预热 ' + data.missing
       + ' · 过期 ' + data.expired + ' · 待重试失败 ' + data.failed + ' · 永久拒绝 ' + data.permanent
-      + ' · 待传 ' + (data.outbox_pending || 0);
+      + ' · 待传 ' + (data.outbox_pending || 0)
+      + ' · ' + invT('soon', '即将过期') + ' ' + (Number(data.expiring_soon) || 0)
+      + ' · ' + invT('requeue-now', '现在需要重新排队') + ' ' + (Number(data.requeue_now) || 0)
+      + ' · ' + invT('requeue-soon', '即将需要重新排队') + ' ' + (Number(data.requeue_soon) || 0);
   };
 
-  const invDialog = document.getElementById('fw-inventory-dialog');
   let invAssistId = 0;
   const showInventory = async (assistId) => {
     if (!invDialog) { return; }
     invAssistId = assistId;
     const sum = invDialog.querySelector('[data-fw-inv-summary]');
     const rows = invDialog.querySelector('[data-fw-inv-rows]');
-    sum.textContent = '正在拉取线上清单…';
+    sum.textContent = invT('fetching', '正在拉取线上清单…');
     rows.innerHTML = '';
+    resetInventorySoon();
     openDialog('fw-inventory-dialog');
     const data = await getInventory(assistId);
-    sum.textContent = (data && data.pending) ? '盘点仍在后台进行，请稍后重试。' : summarize(data);
-    if (data && data.ok && !data.pending) {
-      (data.categories || []).forEach((c) => {
+    if (data && data.pending) {
+      sum.textContent = invT('pending', '盘点仍在后台进行，请稍后重试。');
+      return;
+    }
+    sum.textContent = summarize(data);
+    if (!data || !data.ok) {
+      resetInventorySoon();
+      return;
+    }
+    (data.categories || []).forEach((c) => {
+      const tr = document.createElement('tr');
+      [c.key, c.total, c.warmed, c.missing, c.expired, c.failed, c.permanent,
+        Number(c.expiring_soon) || 0, Number(c.requeue_now) || 0, Number(c.requeue_soon) || 0].forEach((v) => {
+        const td = document.createElement('td');
+        td.textContent = String(v);
+        tr.appendChild(td);
+      });
+      rows.appendChild(tr);
+    });
+    const soonBox = invDialog.querySelector('[data-fw-inv-soon]');
+    const soonRows = invDialog.querySelector('[data-fw-inv-soon-rows]');
+    const trunc = invDialog.querySelector('[data-fw-inv-soon-trunc]');
+    const empty = invDialog.querySelector('[data-fw-inv-soon-empty]');
+    const wrap = invDialog.querySelector('[data-fw-inv-soon-wrap]');
+    const pages = Array.isArray(data.expiring_soon_pages) ? data.expiring_soon_pages : [];
+    const soonCount = Number(data.expiring_soon) || 0;
+    if (soonBox) { soonBox.hidden = false; }
+    if (pages.length === 0) {
+      if (empty) {
+        empty.hidden = soonCount > 0;
+        if (soonCount === 0) {
+          empty.textContent = invT('empty-soon', '当前没有即将过期的页');
+        }
+      }
+      if (wrap) { wrap.hidden = true; }
+    } else {
+      if (empty) { empty.hidden = true; }
+      if (wrap) { wrap.hidden = false; }
+      pages.forEach((p) => {
         const tr = document.createElement('tr');
-        [c.key, c.total, c.warmed, c.missing, c.expired, c.failed, c.permanent].forEach((v) => {
+        const cells = [
+          String(p.path ?? ''),
+          String(p.category ?? ''),
+          String(p.ttl ?? ''),
+          String(p.remaining_seconds ?? ''),
+          fmtInvWarmedAt(p.warmed_at),
+        ];
+        cells.forEach((v) => {
           const td = document.createElement('td');
-          td.textContent = String(v);
+          td.textContent = v;
           tr.appendChild(td);
         });
-        rows.appendChild(tr);
+        const tdNeed = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'w-badge';
+        const need = String(p.need_requeue || '');
+        if (need === 'soon') {
+          badge.setAttribute('data-tone', 'warning');
+          badge.textContent = invT('requeue-badge', '即将排队') + ' · soon';
+        } else {
+          badge.setAttribute('data-tone', 'secondary');
+          badge.textContent = need || '-';
+        }
+        tdNeed.appendChild(badge);
+        tr.appendChild(tdNeed);
+        if (soonRows) { soonRows.appendChild(tr); }
       });
+    }
+    if (trunc && soonCount > pages.length) {
+      trunc.hidden = false;
+      trunc.textContent = invT('trunc', '即将过期共 %1 页，清单仅列出前 %2 页。')
+        .replace('%1', String(soonCount))
+        .replace('%2', String(pages.length));
     }
   };
 
@@ -1203,13 +1354,13 @@ $bytes = static function (int $n): string {
   const statusLabel = (s) => ({
     active:'已启用', done:'已完成', received:'已接收', running:'运行中', pushing:'传输中',
     rendering:'渲染中', registered:'已登记', queued:'排队中', failed:'失败', stopped:'已停止',
-    activated:'已激活', pending:'待处理', error:'异常'
+    activated:'已激活', pending:'待处理', error:'异常', deleted:'已删除', origin_deleted:'被协助方已删除'
   })[String(s||'').toLowerCase()] || (s || '-');
   const statusTone = (s) => {
     s = String(s||'').toLowerCase();
     if (['active','done','received','activated'].includes(s)) return 'success';
     if (['running','pushing','rendering','registered','queued','pending'].includes(s)) return 'warning';
-    if (['failed','error','stopped'].includes(s)) return 'danger';
+    if (['failed','error','stopped','deleted','origin_deleted'].includes(s)) return 'danger';
     return 'secondary';
   };
   // 进行中的任务优先展示任务状态，避免“已完成/失败”掩盖正在渲染的真实状态。
@@ -1236,6 +1387,22 @@ $bytes = static function (int $n): string {
         if (st) { st.textContent = statusLabel(es0); st.dataset.tone = statusTone(es0); }
         const outbox = row.querySelector('[data-fw-outbox]');
         if (outbox) outbox.textContent = String(a.outbox_pending ?? 0);
+        const pushReason = row.querySelector('[data-fw-push-reason]');
+        if (pushReason) {
+          const reason = String(a.last_push_reason || '');
+          if (reason) {
+            pushReason.style.display = '';
+            pushReason.title = reason;
+            pushReason.innerHTML = '';
+            pushReason.append(document.createTextNode(<?= json_encode((string)__('传输原因'), JSON_UNESCAPED_UNICODE) ?> + ' '));
+            const b = document.createElement('b');
+            b.textContent = reason;
+            pushReason.append(b);
+          } else {
+            pushReason.style.display = 'none';
+            pushReason.textContent = '';
+          }
+        }
         const jobLine = row.querySelector('[data-fw-job-line]');
         if (jobLine) {
           if (job) {

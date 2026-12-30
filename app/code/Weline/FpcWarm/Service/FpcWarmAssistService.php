@@ -60,11 +60,19 @@ final class FpcWarmAssistService
             return ['ok' => false, 'reason' => 'database_incomplete'];
         }
 
-        $envOk = $this->envProfile->write($websiteCode, [
+        $envTarget = [
             'host' => $host,
             'origin' => $origin,
             'database' => $dbConn,
-        ]);
+            'theme_build_id' => (string)($identity['theme_build_id'] ?? ''),
+        ];
+        if (\array_key_exists('static_flat_urls', $identity) && $identity['static_flat_urls'] !== null) {
+            $envTarget['static_flat_urls'] = !empty($identity['static_flat_urls']);
+            $envTarget['static_rand_version'] = !empty($identity['static_rand_version']);
+            $envTarget['system_env'] = \trim((string)($identity['system_env'] ?? '')) ?: 'prod';
+            $envTarget['system_deploy'] = \trim((string)($identity['system_deploy'] ?? '')) ?: 'prod';
+        }
+        $envOk = $this->envProfile->write($websiteCode, $envTarget);
         if (!$envOk) {
             return ['ok' => false, 'reason' => 'env_profile_write_failed'];
         }
@@ -151,6 +159,10 @@ final class FpcWarmAssistService
             'code_commit' => (string)($handshake['code_commit'] ?? ''),
             'theme_build_id' => (string)($handshake['theme_build_id'] ?? ''),
             'app_root' => (string)($handshake['app_root'] ?? ''),
+            'static_flat_urls' => \array_key_exists('static_flat_urls', $handshake) ? !empty($handshake['static_flat_urls']) : null,
+            'static_rand_version' => \array_key_exists('static_rand_version', $handshake) ? !empty($handshake['static_rand_version']) : null,
+            'system_env' => (string)($handshake['system_env'] ?? ''),
+            'system_deploy' => (string)($handshake['system_deploy'] ?? ''),
         ];
 
         $result = $this->register($syncUrl, $token, $identity, $database);
@@ -185,6 +197,9 @@ final class FpcWarmAssistService
             return ['ok' => false, 'error' => 'curl:' . $err];
         }
         $json = \json_decode($resp, true);
+        if (\is_array($json) && ((string)($json['error'] ?? '') === 'grant_deleted' || !empty($json['deleted']))) {
+            return ['ok' => false, 'error' => 'grant_deleted', 'deleted' => true];
+        }
         if ($status < 200 || $status >= 300 || !\is_array($json)) {
             return ['ok' => false, 'error' => 'http_' . $status];
         }
@@ -215,6 +230,15 @@ final class FpcWarmAssistService
         ];
         $env = \getenv();
         $env['WELINE_ENV_FILE'] = $envFile;
+        $profile = include $envFile;
+        $buildId = \is_array($profile) ? \trim((string)($profile['fpc_warm']['theme_build_id'] ?? '')) : '';
+        if ($buildId !== '') {
+            $env['WELINE_STATIC_BUILD_ID'] = $buildId;
+        }
+        $overlay = \trim((string)(\getenv('WELINE_THEME_DESIGN_OVERLAY') ?: ''));
+        if ($overlay !== '') {
+            $env['WELINE_THEME_DESIGN_OVERLAY'] = $overlay;
+        }
         $proc = \proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $this->bp, $env);
         if (!\is_resource($proc)) {
             return ['ok' => false, 'reason' => 'theme_compile_spawn_failed'];
@@ -254,11 +278,39 @@ final class FpcWarmAssistService
         if (!$assist->getId()) {
             return ['ok' => false, 'reason' => 'assist_not_found'];
         }
+        if ((string)$assist->getData(FpcWarmAssist::schema_fields_STATUS) === FpcWarmAssist::STATUS_ORIGIN_DELETED) {
+            return ['ok' => false, 'reason' => 'origin_deleted'];
+        }
+        $alive = $this->refreshOriginGrantState($assistId);
+        if (($alive['deleted'] ?? false) === true) {
+            return ['ok' => false, 'reason' => 'origin_deleted'];
+        }
         $origin = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN);
         $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
         $prevStatus = (string)$assist->getData(FpcWarmAssist::schema_fields_STATUS);
         $force = !empty($options['force']) || $assist->isForceActive();
 
+        // 开烤前对齐目标站当前 commit / theme_build_id。身份变了必须新开 deploy，
+        // 否则旧页会带着过期 theme_batches 继续进 outbox。
+        $identity = $this->refreshRegisteredIdentity($assistId);
+        if (empty($identity['ok'])) {
+            return ['ok' => false, 'reason' => (string)($identity['reason'] ?? 'identity_refresh_failed')];
+        }
+        $assist = $this->load($assistId);
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $lastPush = $this->readPushResult($site);
+        $stalePages = !empty($identity['changed'])
+            || FpcWarmBakeIdentity::isStalePushReason((string)($lastPush['reason'] ?? ''))
+            || FpcWarmBakeIdentity::isRejectedPackReason((string)($lastPush['reason'] ?? ''))
+            || $this->isBakeContractMissing($site);
+        if ($stalePages) {
+            $options['fresh'] = 1;
+            $this->clearRenderCompleteMarker($site);
+        }
+        $bakeContract = $this->applyOriginBakeContract($assist);
+        if (empty($bakeContract['ok'])) {
+            return ['ok' => false, 'reason' => (string)($bakeContract['reason'] ?? 'origin_static_contract_missing')];
+        }
         // 数据源门禁：必须读本站本机主从从库（不再允许直连线上库）。
         // 从库未建/断流/落后时拒绝预热，避免把陈旧或远端数据渲染后推上生产。
         $replication = new FpcWarmReplicationService($this->bp, $this->envProfile);
@@ -270,11 +322,36 @@ final class FpcWarmAssistService
         }
 
         $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
-        // 要渲染时：从从库复制一个临时库，主题编译与渲染都连它（从库只读，绝不写回）；
-        // 本次预热结束（成功/失败/中断）即删除临时库与其本地运行态，下次重新复制。
         $renders = empty($options['dry_run']) && empty($options['push_only']);
-        $renderEnvFile = '';
         if ($renders) {
+            $warmLock = new FpcWarmSenderService($this->bp, $this->envProfile);
+            if (!$warmLock->tryAcquireSiteLock($websiteCode, 'warm')) {
+                return ['ok' => false, 'reason' => 'site_warm_busy'];
+            }
+            $overlay = (new FpcWarmOriginThemeSourceSync($this->bp))->syncForAssist($assist);
+            if (empty($overlay['ok'])) {
+                return ['ok' => false, 'reason' => (string)($overlay['reason'] ?? 'origin_theme_overlay_failed')];
+            }
+            if (!empty($overlay['overlay'])) {
+                (new FpcWarmOriginThemeSourceSync($this->bp))->applyOverlayEnv((string)$overlay['overlay']);
+            }
+        }
+        // 要渲染时：从从库复制临时库；渲染未完中断时保留临时库，续跑复用（勿每次全库复制）。
+        $renderEnvFile = '';
+        $reuseWarmClone = false;
+        $partialCheckpoint = !$force && empty($options['fresh']) ? $this->partialWarmCheckpoint($websiteCode) : null;
+        $cloneEnv = $this->envProfile->warmClonePath($websiteCode);
+        if ($renders && $partialCheckpoint !== null && \is_file($cloneEnv)) {
+            $reuseWarmClone = true;
+            $renderEnvFile = $cloneEnv;
+            if ($onProgress !== null) {
+                $onProgress([
+                    'ok' => true,
+                    'path' => 'warm clone reuse cursor=' . $partialCheckpoint['cursor'] . '/' . $partialCheckpoint['total'],
+                ]);
+            }
+        }
+        if ($renders && !$reuseWarmClone) {
             try {
                 $clone = $replication->openWarmClone($websiteCode);
             } catch (\Throwable $e) {
@@ -289,17 +366,61 @@ final class FpcWarmAssistService
             }
         }
 
+        $this->clearIdentityAbort($websiteCode);
+        if ($shouldStop === null) {
+            $shouldStop = $this->identityShouldStop($assistId);
+        }
+        $result = ['ok' => false, 'reason' => 'warm_not_started'];
         try {
-            return $this->warmWithRenderEnv($assist, $assistId, $websiteCode, $origin, $host, $prevStatus, $force, $renderEnvFile, $onProgress, $shouldStop, $options);
+            $result = $this->warmWithRenderEnv($assist, $assistId, $websiteCode, $origin, $host, $prevStatus, $force, $renderEnvFile, $onProgress, $shouldStop, $options);
+
+            return $result;
         } finally {
             try {
-                if ($renders) {
+                if ($renders && !$reuseWarmClone && !$this->shouldRetainWarmCloneAfterRun($result)) {
                     $replication->closeWarmClone($websiteCode);
                 }
             } finally {
                 $this->releaseWarmHeapInHostWorker();
             }
         }
+    }
+
+    /** @return array{cursor:int,total:int}|null */
+    private function partialWarmCheckpoint(string $websiteCode): ?array
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+        $path = \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.warm-state.json';
+        if (!\is_file($path)) {
+            return null;
+        }
+        $state = \json_decode((string)\file_get_contents($path), true);
+        if (!\is_array($state)) {
+            return null;
+        }
+        $cursor = (int)($state['cursor'] ?? 0);
+        $locs = (array)($state['locs'] ?? []);
+        $total = \count($locs);
+        if ($cursor > 0 && $total > 0 && $cursor < $total) {
+            return ['cursor' => $cursor, 'total' => $total];
+        }
+
+        return null;
+    }
+
+    /** 渲染未完成时保留临时库，供下轮 resumeBreakpoint 续烤。 */
+    private function shouldRetainWarmCloneAfterRun(array $result): bool
+    {
+        if (empty($result['ok']) && (string)($result['reason'] ?? '') === 'interrupted') {
+            return (int)($result['cursor'] ?? 0) > 0;
+        }
+        $total = (int)($result['total'] ?? 0);
+        $cursor = (int)($result['cursor'] ?? 0);
+        if ($total > 0 && $cursor > 0 && $cursor < $total) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -326,15 +447,55 @@ final class FpcWarmAssistService
         // 页面烘焙所在的代次（批次号 + 世代 + 输入摘要）随包上送；目标站沿用同一代次后才导入。
         $themeBatches = [];
         if ($renderEnvFile !== '') {
+            $seeded = $this->seedOriginGenerationState($assist, $renderEnvFile);
+            if (empty($seeded['ok'])) {
+                return ['ok' => false, 'reason' => (string)($seeded['reason'] ?? 'origin_generation_sync_failed')];
+            }
             $compiled = $this->compileSiteThemesInEnv($websiteCode, $renderEnvFile);
             if (empty($compiled['ok'])) {
                 return ['ok' => false, 'reason' => 'local_' . (string)($compiled['reason'] ?? 'theme_compile_failed')];
             }
+            $reseeded = $this->seedOriginGenerationState($assist, $renderEnvFile);
+            if (empty($reseeded['ok'])) {
+                return ['ok' => false, 'reason' => (string)($reseeded['reason'] ?? 'origin_generation_sync_failed')];
+            }
+            $this->clearPushResult($websiteCode);
+            $originThemes = new FpcWarmOriginThemeSourceSync($this->bp);
             foreach ((array)$compiled['themes'] as $t) {
-                $themeBatches[(string)(int)$t['theme_id']] = [
+                $themeId = (int)($t['theme_id'] ?? 0);
+                $digest = (string)($t['source_digest'] ?? '');
+                if ($themeId > 0 && (string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh') {
+                    $originDigest = $originThemes->readOriginDigest(
+                        \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET)),
+                        \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_APP_ROOT), '/'),
+                        $themeId
+                    );
+                    if (empty($originDigest['ok'])) {
+                        return ['ok' => false, 'reason' => (string)($originDigest['reason'] ?? 'origin_theme_digest_failed')];
+                    }
+                    if ($digest === '' || $digest !== (string)$originDigest['digest']) {
+                        return ['ok' => false, 'reason' => 'origin_theme_source_unaligned:' . $themeId];
+                    }
+                    $originEpoch = $originThemes->readOriginEpoch(
+                        \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET)),
+                        \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_APP_ROOT), '/'),
+                        $themeId
+                    );
+                    if (empty($originEpoch['ok'])) {
+                        return ['ok' => false, 'reason' => (string)($originEpoch['reason'] ?? 'origin_theme_epoch_failed')];
+                    }
+                    // 编译可能抬高本机 epoch，随后 reseed 又把 clone 指针写回目标站。
+                    // 两边不一致时继续渲染，stage 必因 HTML epoch 与线上不一致被拒。
+                    if ((int)($t['epoch'] ?? 0) !== (int)$originEpoch['epoch']) {
+                        return ['ok' => false, 'reason' => 'origin_theme_epoch_unaligned:' . $themeId
+                            . ':baked_e' . (int)($t['epoch'] ?? 0)
+                            . '_online_e' . (int)$originEpoch['epoch']];
+                    }
+                }
+                $themeBatches[(string)$themeId] = [
                     'batch_id' => (string)($t['batch_id'] ?? ''),
                     'epoch' => (int)($t['epoch'] ?? 0),
-                    'source_digest' => (string)($t['source_digest'] ?? ''),
+                    'source_digest' => $digest,
                 ];
                 if ($onProgress !== null) {
                     $onProgress([
@@ -384,6 +545,10 @@ final class FpcWarmAssistService
 
         // 渲染完成只代表「待回传」：真正 done 要等 push+activate；失败态才置 failed。
         $reason = (string)($result['reason'] ?? '');
+        if ($reason === 'interrupted' && $this->hasIdentityAbort($websiteCode)) {
+            $reason = 'identity_stale';
+            $result['reason'] = 'identity_stale';
+        }
         if (!empty($result['ok'])) {
             $nextStatus = match (true) {
                 $reason === 'render_complete_pending_push' => FpcWarmAssist::STATUS_PUSHING,
@@ -391,6 +556,7 @@ final class FpcWarmAssistService
                 default => FpcWarmAssist::STATUS_DONE,
             };
         } else {
+            // 世代中止不得标 stopped：巡检会尊重人工 halt，再也不会自动重烤。
             $nextStatus = $reason === 'interrupted' ? FpcWarmAssist::STATUS_STOPPED : FpcWarmAssist::STATUS_FAILED;
         }
         $assist->setData(FpcWarmAssist::schema_fields_STATUS, $nextStatus)
@@ -441,6 +607,24 @@ final class FpcWarmAssistService
                     $args[] = $flag;
                 }
             }
+        } elseif ($action === 'verify') {
+            $sample = (int)($options['sample'] ?? 3);
+            if ($sample < 1) {
+                $sample = 3;
+            }
+            $args[] = '--sample=' . $sample;
+        } elseif ($action === 'push') {
+            $siteForPush = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+            $senderForPush = new FpcWarmSenderService($this->bp, $this->envProfile);
+            $pipelinePush = !empty($options['wait_for_renderer']) || !empty($options['wait-for-renderer'])
+                || $senderForPush->isSiteBusy($siteForPush, 'warm')
+                || !$senderForPush->hasRenderComplete($siteForPush);
+            if ($pipelinePush) {
+                $args[] = '--wait-for-renderer';
+            }
+            if ((int)($options['force'] ?? 0) === 1 || $assist->isForceActive()) {
+                $args[] = '--force';
+            }
         } elseif ((int)($options['force'] ?? 0) === 1 || $assist->isForceActive()) {
             $args[] = '--force';
         }
@@ -473,7 +657,7 @@ final class FpcWarmAssistService
         } catch (\Throwable $e) {
             return ['ok' => false, 'reason' => 'spawn_exception:' . $e->getMessage()];
         }
-        $statusChanging = !\in_array($action, ['inventory', 'replication'], true);
+        $statusChanging = !\in_array($action, ['inventory', 'replication', 'verify'], true);
         if ($pid > 0 && $statusChanging) {
             // 立即标记状态，让页面重定向/SSE 能马上看到“已启动”。
             $next = $action === 'push' ? FpcWarmAssist::STATUS_PUSHING : FpcWarmAssist::STATUS_RUNNING;
@@ -509,9 +693,26 @@ final class FpcWarmAssistService
             }
         }
 
-        return $pid > 0
-            ? ['ok' => true, 'log' => $log, 'pid' => $pid]
-            : ['ok' => false, 'reason' => 'spawn_failed'];
+        if ($pid <= 0) {
+            return ['ok' => false, 'reason' => 'spawn_failed'];
+        }
+
+        // 边烤边传：真实预热启动时立刻并行拉起 push（wait_for_renderer），
+        // 与 warm 分锁，不依赖巡检分钟级才发现 outbox。dry-run / 只试算不拉。
+        $pipelinePush = null;
+        if ($action === 'warm' && empty($options['dry_run'])) {
+            $pipelinePush = $this->spawnBackground($assistId, 'push', [
+                'wait_for_renderer' => 1,
+                'force' => !empty($options['force']) ? 1 : 0,
+            ]);
+        }
+
+        $out = ['ok' => true, 'log' => $log, 'pid' => $pid];
+        if (\is_array($pipelinePush)) {
+            $out['pipeline_push'] = $pipelinePush;
+        }
+
+        return $out;
     }
 
     /**
@@ -678,6 +879,13 @@ final class FpcWarmAssistService
         if (!$assist->getId()) {
             return ['ok' => false, 'reason' => 'assist_not_found'];
         }
+        if ((string)$assist->getData(FpcWarmAssist::schema_fields_STATUS) === FpcWarmAssist::STATUS_ORIGIN_DELETED) {
+            return ['ok' => false, 'reason' => 'origin_deleted'];
+        }
+        $alive = $this->refreshOriginGrantState($assistId);
+        if (($alive['deleted'] ?? false) === true) {
+            return ['ok' => false, 'reason' => 'origin_deleted'];
+        }
         $origin = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN);
         $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
         $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
@@ -685,27 +893,116 @@ final class FpcWarmAssistService
         $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_PUSHING)
             ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
             ->save();
+        if ($this->isBakeIdentityStale($assistId)) {
+            $this->writePushResult($websiteCode, false, 'identity_stale');
+            $this->requestIdentityAbort($websiteCode);
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+            $this->invalidateInventory($assistId);
+            $senderBusy = (new FpcWarmSenderService($this->bp, $this->envProfile))->isSiteBusy($websiteCode, 'warm');
+            if (!$senderBusy) {
+                $this->spawnBackground($assistId, 'warm', ['fresh' => 1]);
+            }
+
+            return ['ok' => false, 'reason' => 'identity_stale', 'pushed' => 0];
+        }
+        if ($this->isBakePackRejected($websiteCode)) {
+            $senderForReject = new FpcWarmSenderService($this->bp, $this->envProfile);
+            $senderBusy = $senderForReject->isSiteBusy($websiteCode, 'warm');
+            $waitRejected = !empty($options['wait_for_renderer']) || !empty($options['wait-for-renderer'])
+                || $senderBusy
+                || !$senderForReject->hasRenderComplete($websiteCode);
+            // --fresh 恢复已经在烤：旧混代包不得再传，也不得 abort 恢复进程。
+            // 流水线等到新 deploy 清掉拒绝标记后再 stage。
+            if ($senderBusy && $waitRejected) {
+                $stop = $options['should_stop'] ?? $this->identityShouldStop($assistId);
+                while ($this->isBakePackRejected($websiteCode)) {
+                    if ($stop()) {
+                        return ['ok' => false, 'reason' => 'interrupted', 'pushed' => 0];
+                    }
+                    if (!$senderForReject->isSiteBusy($websiteCode, 'warm')) {
+                        break;
+                    }
+                    \sleep(10);
+                }
+            }
+            if ($this->isBakePackRejected($websiteCode)) {
+                $this->requestIdentityAbort($websiteCode);
+                $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
+                    ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                    ->save();
+                $this->invalidateInventory($assistId);
+                $senderBusy = $senderForReject->isSiteBusy($websiteCode, 'warm');
+                if (!$senderBusy) {
+                    $this->spawnBackground($assistId, 'warm', ['fresh' => 1]);
+                }
+
+                $rejectedReason = (string)($this->readPushResult($websiteCode)['reason'] ?? '');
+
+                return ['ok' => false, 'reason' => $rejectedReason !== '' ? $rejectedReason : 'rejected_pack', 'pushed' => 0];
+            }
+        }
         $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
         $force = !empty($options['force']) || $assist->isForceActive();
+        $shouldStop = $options['should_stop'] ?? null;
+        if ($shouldStop === null) {
+            $shouldStop = $this->identityShouldStop($assistId);
+        }
+        // 渲染还在跑或还没写出完成标记时，传输必须进入流水线：有页就 stage，
+        // 等后续入队，禁止当前队列推完就退出、把「已传输」停在 0 直到整站烤完。
+        $waitForRenderer = !empty($options['wait_for_renderer']) || !empty($options['wait-for-renderer']);
+        if (!$waitForRenderer
+            && ($sender->isSiteBusy($websiteCode, 'warm') || !$sender->hasRenderComplete($websiteCode))
+        ) {
+            $waitForRenderer = true;
+        }
         $res = $sender->drainOutboxAndActivate(
             $assist,
             $websiteCode,
             $origin,
             $host,
-            $options['should_stop'] ?? null,
+            $shouldStop,
             null,
             (int)($options['throttle'] ?? 0),
-            (bool)($options['wait_for_renderer'] ?? false),
+            $waitForRenderer,
             $force
         );
         $reason = (string)($res['reason'] ?? '');
-        if (!empty($res['ok'])) {
+        if ($reason === 'interrupted' && $this->hasIdentityAbort($websiteCode)) {
+            $reason = 'identity_stale';
+            $res['reason'] = 'identity_stale';
+            $this->writePushResult($websiteCode, false, 'identity_stale');
+        }
+        if (FpcWarmBakeIdentity::isStalePushReason($reason)
+            || FpcWarmBakeIdentity::isRejectedPackReason($reason)
+        ) {
+            $this->requestIdentityAbort($websiteCode);
+            $senderWarmBusy = (new FpcWarmSenderService($this->bp, $this->envProfile))->isSiteBusy($websiteCode, 'warm');
+            if (!$senderWarmBusy) {
+                $this->spawnBackground($assistId, 'warm', ['fresh' => 1]);
+            }
+        }
+        if (!empty($res['ok']) && $reason === 'partial_pushed') {
+            // SSH/HTTP 边烤边传：本轮只 stage 了已入队页，渲染还在继续——保持 running，
+            // 禁止标 done（否则巡检/UI 以为整单结束，后续待传无人再推）。
+            $keepRunning = \in_array($prevStatus, [
+                FpcWarmAssist::STATUS_RUNNING,
+                FpcWarmAssist::STATUS_PUSHING,
+            ], true) ? $prevStatus : FpcWarmAssist::STATUS_RUNNING;
+            $assist->setData(FpcWarmAssist::schema_fields_STATUS, $keepRunning)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+        } elseif (!empty($res['ok'])) {
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_DONE)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
-        } elseif (\in_array($reason, ['nothing_to_push', 'render_incomplete', 'site_push_busy', 'interrupted'], true)) {
+        } elseif (\in_array($reason, ['nothing_to_push', 'render_incomplete', 'site_push_busy', 'interrupted', 'identity_stale'], true)) {
             // 无待传/渲染未完成/站点忙/被中断：非致命，不把协助状态打成 failed。
-            $keep = $reason === 'interrupted' ? FpcWarmAssist::STATUS_STOPPED : $prevStatus;
+            // identity_stale 标 failed，让巡检按 stale_bake 重烤；禁止标 stopped。
+            $keep = $reason === 'interrupted'
+                ? FpcWarmAssist::STATUS_STOPPED
+                : ($reason === 'identity_stale' ? FpcWarmAssist::STATUS_FAILED : $prevStatus);
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, $keep)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
@@ -713,6 +1010,15 @@ final class FpcWarmAssistService
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
+        }
+        $this->writePushResult(
+            $websiteCode,
+            !empty($res['ok']),
+            (string)($res['reason'] ?? '')
+        );
+        if (!empty($res['ok']) && $reason === 'activated') {
+            $this->writeActivateProof($assistId, $res);
+            $this->spawnBackground($assistId, 'verify', ['sample' => 3]);
         }
         $this->invalidateInventory($assistId);
 
@@ -738,25 +1044,44 @@ final class FpcWarmAssistService
         return $result;
     }
 
-    /** 回传队列里还没传出去的页数（队列行传完即删）。 */
+    /**
+     * 回传队列里还没传出去的页数（队列行传完即删）。
+     *
+     * 必须走 ORM COUNT：pending 常上万行，无界 fetchArray 会触发
+     * Unbounded SELECT（阈值 10000）并被旧实现 catch 成 0——UI「待传」假 0、
+     * 巡检以为无货可推，边烤边传整条链断掉（2026-12-28 实测 assist=2 pending≈7 万）。
+     */
     public function outboxPending(int $assistId): int
     {
         if ($assistId <= 0) {
             return 0;
         }
-        try {
-            /** @var \Weline\FpcWarm\Model\FpcWarmOutbox $outbox */
-            $outbox = ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmOutbox::class);
-            $rows = $outbox->reset()
-                ->where(\Weline\FpcWarm\Model\FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
-                ->where(\Weline\FpcWarm\Model\FpcWarmOutbox::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmOutbox::STATUS_PENDING)
-                ->select()
-                ->fetchArray();
+        /** @var \Weline\FpcWarm\Model\FpcWarmOutbox $outbox */
+        $outbox = ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmOutbox::class);
 
-            return \count((array)$rows);
-        } catch (\Throwable) {
-            return 0;
+        return (int)$outbox->reset()
+            ->where(\Weline\FpcWarm\Model\FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+            ->where(\Weline\FpcWarm\Model\FpcWarmOutbox::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmOutbox::STATUS_PENDING)
+            ->count();
+    }
+
+    /**
+     * 清理本协助条目下「非当前 deploy」的 pending outbox / 本地 ssh-pkg 残留。
+     *
+     * @return array{ok:bool,reason?:string,keep_deploy?:string,removed_deploys?:array<string,int>,removed_rows?:int,removed_pkg_dirs?:list<string>}
+     */
+    public function purgeStaleOutbox(int $assistId, bool $removePkgDirs = true): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
         }
+        $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $sender = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $res = $sender->purgeStaleOutbox($assistId, $websiteCode, $removePkgDirs);
+        $this->invalidateInventory($assistId);
+
+        return $res;
     }
 
     /** @return array<string,mixed>|null */
@@ -1042,5 +1367,697 @@ final class FpcWarmAssistService
     private function sealToken(string $token): string
     {
         return FpcWarmTokenCipher::seal($this->bp, $token);
+    }
+
+    private function unsealToken(string $sealed): string
+    {
+        return FpcWarmTokenCipher::unseal($this->bp, $sealed);
+    }
+
+    /**
+     * 本机若有使用同一 token 哈希的协助登记，立即标为原站已删除。
+     */
+    public function markOriginDeletedByTokenHash(string $tokenHash): int
+    {
+        $tokenHash = \trim($tokenHash);
+        if ($tokenHash === '') {
+            return 0;
+        }
+        /** @var FpcWarmAssist $assist */
+        $assist = ObjectManager::getInstance(FpcWarmAssist::class);
+        $rows = $assist->reset()->limit(200)->select()->fetchArray();
+        $marked = 0;
+        foreach ((array)$rows as $row) {
+            $token = $this->unsealToken((string)($row[FpcWarmAssist::schema_fields_TOKEN_SECRET] ?? ''));
+            if ($token === '' || !\hash_equals($tokenHash, \hash('sha256', $token))) {
+                continue;
+            }
+            if ($this->markOriginDeleted((int)($row[FpcWarmAssist::schema_fields_ID] ?? 0))) {
+                $marked++;
+            }
+        }
+
+        return $marked;
+    }
+
+    public function markOriginDeleted(int $assistId): bool
+    {
+        if ($assistId <= 0) {
+            return false;
+        }
+        /** @var FpcWarmAssist $assist */
+        $assist = ObjectManager::getInstance(FpcWarmAssist::class);
+        $assist->reset()->where(FpcWarmAssist::schema_fields_ID, $assistId)->find()->fetch();
+        if (!$assist->getId()) {
+            return false;
+        }
+        $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_ORIGIN_DELETED)
+            ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+            ->save();
+
+        return true;
+    }
+
+    /**
+     * 协助方查看原站授权是否仍存在。已删除则落本地标记。
+     *
+     * @return array{ok:bool,deleted:bool,reason?:string}
+     */
+    /**
+     * 目标站当前身份已离开登记值/烤包身份，或上次 stage/activate 因代次门禁失败。
+     * 握手失败时只信上次 push 原因，不把网络抖动当成身份失效。
+     *
+     * @param array{code_commit?:string,theme_build_id?:string} $liveHint status 回告，避免巡检再打一次 register
+     * @param bool $includeContract 巡检/传输要把缺静态契约的旧烤包当 stale；进行中的 --fresh 重烤不得因此自杀
+     */
+    public function isBakeIdentityStale(int $assistId, array $liveHint = [], bool $includeContract = true): bool
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return false;
+        }
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $last = $this->readPushResult($site);
+        if (FpcWarmBakeIdentity::isStalePushReason((string)($last['reason'] ?? ''))) {
+            return true;
+        }
+        $liveCommit = \trim((string)($liveHint['code_commit'] ?? ''));
+        $liveTheme = \trim((string)($liveHint['theme_build_id'] ?? ''));
+        if ($liveCommit === '' && $liveTheme === '') {
+            $live = $this->liveIdentity($assist);
+            if (empty($live['ok'])) {
+                return false;
+            }
+            $liveCommit = (string)($live['code_commit'] ?? '');
+            $liveTheme = (string)($live['theme_build_id'] ?? '');
+        }
+        if (FpcWarmBakeIdentity::handshakeDrift(
+            (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
+            (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+            $liveCommit,
+            $liveTheme
+        )) {
+            return true;
+        }
+        $baked = $this->bakedIdentity($site);
+        if (FpcWarmBakeIdentity::bakeDrift(
+            (string)($baked['code_commit'] ?? ''),
+            (string)($baked['theme_build_id'] ?? ''),
+            $liveCommit,
+            $liveTheme
+        )) {
+            return true;
+        }
+        $liveEpochs = (array)($liveHint['theme_epochs'] ?? []);
+        if (FpcWarmBakeIdentity::themeBatchDrift((string)($baked['theme_batches'] ?? ''), $liveEpochs)) {
+            return true;
+        }
+
+        return $includeContract && $this->isBakeContractMissing($site);
+    }
+
+    public function isBakePackRejected(string $site): bool
+    {
+        $last = $this->readPushResult($site);
+
+        return FpcWarmBakeIdentity::isRejectedPackReason((string)($last['reason'] ?? ''));
+    }
+
+    /**
+     * 旧烤包没把目标站静态发布契约写进 overlay / warm-state。
+     * 即使 commit 与 theme_build_id 仍对得上，HTML 也会带着协助方本机静态代次。
+     */
+    public function isBakeContractMissing(string $site): bool
+    {
+        $baked = $this->bakedIdentity($site);
+        if (($baked['code_commit'] ?? '') === '' && ($baked['theme_build_id'] ?? '') === '') {
+            return false;
+        }
+        if (\trim((string)($baked['bake_contract'] ?? '')) === '') {
+            return true;
+        }
+        $profile = $this->envProfile->read($site);
+
+        return $profile === null || empty($profile['has_static_contract']);
+    }
+
+    /** @return array{ok:bool,reason?:string,changed?:bool,code_commit?:string,theme_build_id?:string} */
+    public function refreshRegisteredIdentity(int $assistId): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'reason' => 'assist_not_found'];
+        }
+        $live = $this->liveIdentity($assist);
+        if (empty($live['ok'])) {
+            return ['ok' => false, 'reason' => (string)($live['reason'] ?? 'handshake_failed')];
+        }
+        $commit = (string)($live['code_commit'] ?? '');
+        $theme = (string)($live['theme_build_id'] ?? '');
+        $changed = FpcWarmBakeIdentity::handshakeDrift(
+            (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
+            (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+            $commit,
+            $theme
+        );
+        if ($changed) {
+            $assist->setData(FpcWarmAssist::schema_fields_CODE_COMMIT, $commit)
+                ->setData(FpcWarmAssist::schema_fields_THEME_BUILD_ID, $theme)
+                ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                ->save();
+            $this->clearPushResult((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE));
+        }
+
+        return [
+            'ok' => true,
+            'changed' => $changed,
+            'code_commit' => $commit,
+            'theme_build_id' => $theme,
+        ];
+    }
+
+    /** @return array{ok?:bool,reason?:string,at?:string} */
+    public function readPushResult(string $websiteCode): array
+    {
+        $path = $this->pushResultPath($websiteCode);
+        if (!\is_file($path)) {
+            return [];
+        }
+        $json = \json_decode((string)@\file_get_contents($path), true);
+
+        return \is_array($json) ? $json : [];
+    }
+
+    public function refreshOriginGrantState(int $assistId): array
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return ['ok' => false, 'deleted' => false, 'reason' => 'assist_not_found'];
+        }
+        if ((string)$assist->getData(FpcWarmAssist::schema_fields_STATUS) === FpcWarmAssist::STATUS_ORIGIN_DELETED) {
+            return ['ok' => true, 'deleted' => true, 'reason' => 'origin_deleted'];
+        }
+        $token = $this->unsealToken((string)$assist->getData(FpcWarmAssist::schema_fields_TOKEN_SECRET));
+        $syncUrl = \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SYNC_URL), '/');
+        if ($token === '' || $syncUrl === '') {
+            return ['ok' => false, 'deleted' => false, 'reason' => 'assist_incomplete'];
+        }
+        $url = $syncUrl . '?action=status';
+        $headers = [
+            'Authorization: Bearer ' . $token,
+            'Accept: application/json',
+            'User-Agent: WelineFpcWarm/1.0',
+        ];
+        $targetHost = (string)(\parse_url((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN), \PHP_URL_HOST) ?: '');
+        if ($targetHost !== '') {
+            $headers[] = 'Host: ' . $targetHost;
+        }
+        $http = FpcWarmCooperativeHttp::get($url, $headers, 20, 8);
+        $json = \json_decode((string)($http['body'] ?? ''), true);
+        if (\is_array($json) && ((string)($json['error'] ?? '') === 'grant_deleted' || !empty($json['deleted']))) {
+            $this->markOriginDeleted($assistId);
+
+            return ['ok' => true, 'deleted' => true, 'reason' => 'grant_deleted'];
+        }
+
+        $httpError = \trim((string)($http['error'] ?? ''));
+        $httpStatus = (int)($http['status'] ?? 0);
+        $identityCommit = \is_array($json) ? \trim((string)($json['code_commit'] ?? '')) : '';
+        $identityTheme = \is_array($json) ? \trim((string)($json['theme_build_id'] ?? '')) : '';
+        $authCode = \is_array($json)
+            ? \strtolower(\trim((string)($json['error'] ?? $json['code'] ?? '')))
+            : '';
+        $authRejected = \in_array($authCode, ['invalid_token', 'unauthorized', 'forbidden', 'grant_deleted'], true);
+        // 维护页 / 非身份 JSON / 非 JSON 都不能当成「身份没变」。mode=ssh 时改走 SSH 回读。
+        if (($identityCommit === '' && $identityTheme === '') && !$authRejected) {
+            $httpReason = $httpError !== '' ? ('status_http:' . $httpError) : ('status_http:' . $httpStatus);
+            if ($authCode !== '') {
+                $httpReason .= ':' . $authCode;
+            }
+            $sync = new FpcWarmOriginThemeSourceSync($this->bp);
+            $sshIdentity = $sync->readOriginIdentity($assist);
+            if (!empty($sshIdentity['ok'])) {
+                $out = [
+                    'ok' => true,
+                    'deleted' => false,
+                    'reason' => $httpReason . ':ssh_fallback',
+                    'code_commit' => (string)($sshIdentity['code_commit'] ?? ''),
+                    'theme_build_id' => (string)($sshIdentity['theme_build_id'] ?? ''),
+                    'theme_epochs' => $this->themeEpochsFromSsh($assist, $sync, []),
+                ];
+                $this->writeOriginGrantSnapshot((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE), $out);
+
+                return $out;
+            }
+
+            return [
+                'ok' => false,
+                'deleted' => false,
+                'reason' => $httpReason,
+                'code_commit' => '',
+                'theme_build_id' => '',
+            ];
+        }
+        if (!\is_array($json) || $authRejected) {
+            return [
+                'ok' => false,
+                'deleted' => false,
+                'reason' => $authRejected ? $authCode : ('status_http:' . ($httpError !== '' ? $httpError : (string)$httpStatus)),
+                'code_commit' => '',
+                'theme_build_id' => '',
+            ];
+        }
+
+        $themeEpochs = \is_array($json['theme_epochs'] ?? null) ? (array)$json['theme_epochs'] : [];
+        $themeEpochs = $this->themeEpochsFromSsh($assist, new FpcWarmOriginThemeSourceSync($this->bp), $themeEpochs);
+
+        $out = [
+            'ok' => !empty($json['ok']) || $identityCommit !== '' || $identityTheme !== '',
+            'deleted' => false,
+            'reason' => (string)($json['error'] ?? ''),
+            'code_commit' => $identityCommit,
+            'theme_build_id' => $identityTheme,
+            'theme_epochs' => $themeEpochs,
+            'static_flat_urls' => \array_key_exists('static_flat_urls', $json) ? !empty($json['static_flat_urls']) : null,
+            'static_rand_version' => \array_key_exists('static_rand_version', $json) ? !empty($json['static_rand_version']) : null,
+            'system_env' => \trim((string)($json['system_env'] ?? '')),
+            'system_deploy' => \trim((string)($json['system_deploy'] ?? '')),
+        ];
+        if (($out['code_commit'] ?? '') !== '' || ($out['theme_build_id'] ?? '') !== '' || ($out['theme_epochs'] ?? []) !== []) {
+            $this->writeOriginGrantSnapshot((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE), $out);
+        }
+
+        return $out;
+    }
+
+    /**
+     * warm clone 的 env-scope 一开始没有目标站世代文件。
+     * 必须写入 origin `publish_state.json` 与主题指针，否则 HTML 的 generationUid 会退化成部署构建号。
+     *
+     * @return array{ok:bool,reason?:string,generation_uid?:string,scope?:string}
+     */
+    private function seedOriginGenerationState(FpcWarmAssist $assist, string $cloneEnvFile): array
+    {
+        return (new FpcWarmOriginGenerationSync($this->bp))->seedCloneScope($assist, $cloneEnvFile);
+    }
+
+    /**
+     * 烘焙进程用 WELINE_ENV_FILE 整文件替换本机 env.php。
+     * 必须把目标站 StaticBuildId 与 static_flat_urls 写进 overlay，否则 HTML 会带上协助方本机静态代次。
+     *
+     * @return array{ok:bool,reason?:string}
+     */
+    private function applyOriginBakeContract(FpcWarmAssist $assist): array
+    {
+        $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $status = $this->refreshOriginGrantState((int)$assist->getId());
+        $themeBuildId = \trim((string)($status['theme_build_id'] ?? $assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID)));
+        $flat = $status['static_flat_urls'] ?? null;
+        $rand = $status['static_rand_version'] ?? null;
+        $systemEnv = \trim((string)($status['system_env'] ?? ''));
+        $systemDeploy = \trim((string)($status['system_deploy'] ?? ''));
+        if ($flat === null || $systemDeploy === '') {
+            $remote = $this->readOriginStaticFlagsViaSsh($assist);
+            if (empty($remote['ok'])) {
+                return ['ok' => false, 'reason' => (string)($remote['reason'] ?? 'origin_static_contract_missing')];
+            }
+            $flat = !empty($remote['static_flat_urls']);
+            $rand = !empty($remote['static_rand_version']);
+            $systemEnv = \trim((string)($remote['system_env'] ?? '')) ?: 'prod';
+            $systemDeploy = \trim((string)($remote['system_deploy'] ?? '')) ?: 'prod';
+        }
+        if ($themeBuildId === '') {
+            return ['ok' => false, 'reason' => 'origin_theme_build_id_missing'];
+        }
+        if (!$this->envProfile->applyBakeContract($site, [
+            'theme_build_id' => $themeBuildId,
+            'static_flat_urls' => !empty($flat),
+            'static_rand_version' => !empty($rand),
+            'system_env' => $systemEnv !== '' ? $systemEnv : 'prod',
+            'system_deploy' => $systemDeploy !== '' ? $systemDeploy : 'prod',
+        ])) {
+            return ['ok' => false, 'reason' => 'bake_contract_write_failed'];
+        }
+
+        return ['ok' => true];
+    }
+
+    /** @return array{ok:bool,reason?:string,static_flat_urls?:bool,static_rand_version?:bool,system_env?:string,system_deploy?:string} */
+    private function readOriginStaticFlagsViaSsh(FpcWarmAssist $assist): array
+    {
+        $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
+        $appRoot = \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_APP_ROOT), '/');
+        if ($sshTarget === '' || $appRoot === '') {
+            return ['ok' => false, 'reason' => 'origin_static_contract_missing'];
+        }
+        $phpExpr = 'PHPBIN=' . \escapeshellarg($appRoot) . '/extend/server/php/bin/php; '
+            . '[ -x "$PHPBIN" ] || PHPBIN=php';
+        $inner = $phpExpr . '; cd ' . \escapeshellarg($appRoot)
+            . ' && HOME=' . \escapeshellarg('/home/weline')
+            . ' "$PHPBIN" -r ' . \escapeshellarg(
+                '$e=include "app/etc/env.php";'
+                . 'echo json_encode(['
+                . '"static_flat_urls"=>(bool)($e["dev"]["static_flat_urls"]??false),'
+                . '"static_rand_version"=>(bool)($e["dev"]["static_rand_version"]??false),'
+                . '"system_env"=>(string)($e["system"]["env"]??""),'
+                . '"system_deploy"=>(string)($e["system"]["deploy"]??"")'
+                . ']);'
+            );
+        $remote = FpcWarmSshLaneService::wrapDeployUser($inner, 'weline');
+        $cmd = 'ssh -o BatchMode=yes -o ConnectTimeout=15 ' . \escapeshellarg($sshTarget) . ' ' . \escapeshellarg($remote);
+        $out = [];
+        $exit = 0;
+        \exec($cmd . ' 2>&1', $out, $exit);
+        $text = \trim(\implode("\n", $out));
+        $json = \json_decode($text, true);
+        if ($exit !== 0 || !\is_array($json) || !\array_key_exists('static_flat_urls', $json)) {
+            return ['ok' => false, 'reason' => 'origin_static_contract_ssh_failed:' . \substr($text, 0, 160)];
+        }
+
+        return [
+            'ok' => true,
+            'static_flat_urls' => !empty($json['static_flat_urls']),
+            'static_rand_version' => !empty($json['static_rand_version']),
+            'system_env' => \trim((string)($json['system_env'] ?? '')),
+            'system_deploy' => \trim((string)($json['system_deploy'] ?? '')),
+        ];
+    }
+
+    /**
+     * 进行中的 warm/push 用来感知目标站世代变化或巡检发出的中止标记。
+     *
+     * @return callable():bool
+     */
+    public function identityShouldStop(int $assistId): callable
+    {
+        $lastPoll = 0;
+        $self = $this;
+
+        return static function () use ($assistId, $self, &$lastPoll): bool {
+            $assist = $self->load($assistId);
+            if (!$assist->getId()) {
+                return true;
+            }
+            $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+            if ((string)$assist->getData(FpcWarmAssist::schema_fields_STATUS) === FpcWarmAssist::STATUS_STOPPED) {
+                return true;
+            }
+            if ($self->hasIdentityAbort($site)) {
+                return true;
+            }
+            $now = \time();
+            if ($lastPoll > 0 && ($now - $lastPoll) < 15) {
+                return false;
+            }
+            $lastPoll = $now;
+            // 禁止在渲染主循环里同步 HTTP/SSH 拉身份：会卡住进程池 stdout 排空并与 worker 死锁。
+            // 巡检每分钟 refreshOriginGrantState 并写快照；漂移时由 watch 置 identity-abort。
+            $hint = $self->readOriginGrantSnapshot($site);
+            if ($hint === []) {
+                return false;
+            }
+            if ($self->isBakeIdentityStale($assistId, $hint, false)) {
+                $self->requestIdentityAbort($site);
+
+                return true;
+            }
+
+            return false;
+        };
+    }
+
+    /** 巡检/refresh 写入；warm 侧只读，避免进行中任务打远程。 */
+    public function writeOriginGrantSnapshot(string $websiteCode, array $originState): void
+    {
+        $commit = \trim((string)($originState['code_commit'] ?? ''));
+        $theme = \trim((string)($originState['theme_build_id'] ?? ''));
+        $epochs = (array)($originState['theme_epochs'] ?? []);
+        if ($commit === '' && $theme === '' && $epochs === []) {
+            return;
+        }
+        $path = $this->originGrantSnapshotPath($websiteCode);
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        $payload = [
+            'at' => \date('c'),
+            'code_commit' => $commit,
+            'theme_build_id' => $theme,
+            'theme_epochs' => $epochs,
+        ];
+        @\file_put_contents($path, (string)\json_encode($payload, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), \LOCK_EX);
+    }
+
+    /**
+     * @return array{code_commit?:string,theme_build_id?:string,theme_epochs?:array<string,array{batch_id:string,epoch:int}>}
+     */
+    public function readOriginGrantSnapshot(string $websiteCode, int $maxAgeSec = 120): array
+    {
+        $path = $this->originGrantSnapshotPath($websiteCode);
+        if (!\is_file($path)) {
+            return [];
+        }
+        $json = \json_decode((string)\file_get_contents($path), true);
+        if (!\is_array($json)) {
+            return [];
+        }
+        $at = \strtotime((string)($json['at'] ?? ''));
+        if ($at <= 0 || (\time() - $at) > $maxAgeSec) {
+            return [];
+        }
+
+        return [
+            'code_commit' => \trim((string)($json['code_commit'] ?? '')),
+            'theme_build_id' => \trim((string)($json['theme_build_id'] ?? '')),
+            'theme_epochs' => \is_array($json['theme_epochs'] ?? null) ? (array)$json['theme_epochs'] : [],
+        ];
+    }
+
+    private function originGrantSnapshotPath(string $websiteCode): string
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+
+        return \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.origin-grant-snapshot.json';
+    }
+
+    public function requestIdentityAbort(string $websiteCode): void
+    {
+        $path = $this->identityAbortPath($websiteCode);
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        @\file_put_contents($path, \date('c'), \LOCK_EX);
+    }
+
+    public function hasIdentityAbort(string $websiteCode): bool
+    {
+        return \is_file($this->identityAbortPath($websiteCode));
+    }
+
+    public function clearIdentityAbort(string $websiteCode): void
+    {
+        $path = $this->identityAbortPath($websiteCode);
+        if (\is_file($path)) {
+            @\unlink($path);
+        }
+    }
+
+    /** @return array{code_commit:string,theme_build_id:string,bake_contract:string,theme_batches:string} */
+    public function bakedIdentity(string $websiteCode): array
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+        $path = \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.warm-state.json';
+        if (!\is_file($path)) {
+            return ['code_commit' => '', 'theme_build_id' => '', 'bake_contract' => '', 'theme_batches' => ''];
+        }
+        $json = \json_decode((string)\file_get_contents($path), true);
+        $identity = \is_array($json) ? (array)($json['identity'] ?? []) : [];
+
+        return [
+            'code_commit' => (string)($identity['code_commit'] ?? ''),
+            'theme_build_id' => (string)($identity['theme_build_id'] ?? ''),
+            'bake_contract' => (string)($identity['bake_contract'] ?? ''),
+            'theme_batches' => (string)($identity['theme_batches'] ?? ''),
+        ];
+    }
+
+    private function identityAbortPath(string $websiteCode): string
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+
+        return \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.identity-abort';
+    }
+
+    /**
+     * @param array<string,array{batch_id?:string,epoch?:int}> $fromHttp
+     * @return array<string,array{batch_id:string,epoch:int}>
+     */
+    private function themeEpochsFromSsh(
+        FpcWarmAssist $assist,
+        FpcWarmOriginThemeSourceSync $sync,
+        array $fromHttp
+    ): array {
+        if ($fromHttp !== []) {
+            return $fromHttp;
+        }
+        if ((string)$assist->getData(FpcWarmAssist::schema_fields_MODE) !== 'ssh') {
+            return [];
+        }
+        $read = $sync->readOriginThemeEpochs($assist);
+        if (empty($read['ok'])) {
+            return [];
+        }
+
+        return (array)($read['theme_epochs'] ?? []);
+    }
+
+    /** @return array{ok:bool,reason?:string,code_commit?:string,theme_build_id?:string} */
+    private function liveIdentity(FpcWarmAssist $assist): array
+    {
+        $status = $this->refreshOriginGrantState((int)$assist->getId());
+        if (!empty($status['deleted'])) {
+            return ['ok' => false, 'reason' => 'origin_deleted'];
+        }
+        $commit = \trim((string)($status['code_commit'] ?? ''));
+        $theme = \trim((string)($status['theme_build_id'] ?? ''));
+        if ($commit !== '' || $theme !== '') {
+            return ['ok' => true, 'code_commit' => $commit, 'theme_build_id' => $theme];
+        }
+        // status 超时/隧道卡死时禁止再打 60s register：进行中的 warm 会被身份轮询拖死。
+        if (empty($status['ok'])) {
+            return ['ok' => false, 'reason' => (string)($status['reason'] ?? 'status_failed')];
+        }
+        $token = $this->unsealToken((string)$assist->getData(FpcWarmAssist::schema_fields_TOKEN_SECRET));
+        $syncUrl = \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SYNC_URL), '/');
+        if ($token === '' || $syncUrl === '') {
+            return ['ok' => false, 'reason' => 'assist_incomplete'];
+        }
+        $host = (string)(\parse_url((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN), \PHP_URL_HOST) ?: '');
+        $handshake = $this->handshake($syncUrl, $token, $host);
+        if (empty($handshake['ok'])) {
+            return ['ok' => false, 'reason' => 'handshake_failed:' . (string)($handshake['error'] ?? '')];
+        }
+
+        return [
+            'ok' => true,
+            'code_commit' => (string)($handshake['code_commit'] ?? ''),
+            'theme_build_id' => (string)($handshake['theme_build_id'] ?? ''),
+        ];
+    }
+
+    /**
+     * activate 成功后登记期望世代，供 fpc:warm verify 对比线上 HTML。
+     *
+     * @param array<string,mixed> $pushResult drainOutboxAndActivate 回包
+     */
+    public function writeActivateProof(int $assistId, array $pushResult): void
+    {
+        $assist = $this->load($assistId);
+        if (!$assist->getId()) {
+            return;
+        }
+        $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
+        $epochs = (new FpcWarmOriginThemeSourceSync($this->bp))->readOriginThemeEpochs($assist);
+        $themeEpochs = !empty($epochs['ok']) ? (array)($epochs['theme_epochs'] ?? []) : [];
+        $genSync = new FpcWarmOriginGenerationSync($this->bp);
+        $payload = $genSync->fetchOriginPayload($assist);
+        $expectedUid = \is_array($payload) && !empty($payload['ok'])
+            ? $genSync->firstGenerationUid((array)($payload['publish_state'] ?? []))
+            : '';
+        $activation = (array)($pushResult['activation'] ?? []);
+        $job = $this->lastJob($assistId);
+        $proof = [
+            'assist_id' => $assistId,
+            'deploy_id' => (string)($job['deploy_id'] ?? ''),
+            'disk_generation' => (string)($activation['generation'] ?? ''),
+            'expected_generation_uid' => $expectedUid,
+            'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
+            'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+            'theme_epochs' => $themeEpochs,
+            'activated_at' => \date('c'),
+        ];
+        $path = $this->activateProofPath($websiteCode);
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        @\file_put_contents(
+            $path,
+            (string)\json_encode($proof, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRETTY_PRINT),
+            \LOCK_EX
+        );
+    }
+
+    /** @return array<string,mixed> */
+    public function readActivateProof(string $websiteCode): array
+    {
+        $path = $this->activateProofPath($websiteCode);
+        if (!\is_file($path)) {
+            return [];
+        }
+        $json = \json_decode((string)\file_get_contents($path), true);
+
+        return \is_array($json) ? $json : [];
+    }
+
+    private function activateProofPath(string $websiteCode): string
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+
+        return \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.activate-proof.json';
+    }
+
+    private function writePushResult(string $websiteCode, bool $ok, string $reason): void
+    {
+        $path = $this->pushResultPath($websiteCode);
+        $dir = \dirname($path);
+        if (!\is_dir($dir)) {
+            @\mkdir($dir, 0775, true);
+        }
+        // 代次门禁失败必须留到下一次成功激活或新烤完成；nothing_to_push 不得把 stale 盖掉。
+        if (!$ok
+            && !FpcWarmBakeIdentity::isStalePushReason($reason)
+            && !FpcWarmBakeIdentity::isRejectedPackReason($reason)
+        ) {
+            $prev = $this->readPushResult($websiteCode);
+            $prevReason = (string)($prev['reason'] ?? '');
+            if (FpcWarmBakeIdentity::isStalePushReason($prevReason)
+                || FpcWarmBakeIdentity::isRejectedPackReason($prevReason)
+            ) {
+                return;
+            }
+        }
+        $payload = [
+            'ok' => $ok,
+            'reason' => $reason,
+            'at' => \date('c'),
+        ];
+        @\file_put_contents($path, (string)\json_encode($payload, \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), \LOCK_EX);
+    }
+
+    private function clearPushResult(string $websiteCode): void
+    {
+        $path = $this->pushResultPath($websiteCode);
+        if (\is_file($path)) {
+            @\unlink($path);
+        }
+    }
+
+    private function pushResultPath(string $websiteCode): string
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+
+        return \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.push-result.json';
+    }
+
+    private function clearRenderCompleteMarker(string $websiteCode): void
+    {
+        $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', \trim($websiteCode)) ?: 'default';
+        $path = \rtrim($this->bp, '\\/') . '/var/fpc-warm/' . $safe . '.render-complete';
+        if (\is_file($path)) {
+            @\unlink($path);
+        }
     }
 }

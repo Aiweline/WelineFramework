@@ -20,6 +20,7 @@ final class FpcWarmSenderService
 {
     private const BATCH_SIZE = 100;
     private const PUSH_CHUNK_LEAVES = 2; // 每片回传的页数（上行慢链路下单请求不宜过大，否则长时间占用线上 worker）
+    private const SSH_SHIP_BATCH = 100; // SSH 边烤边传：每轮只 stage 当前已入队的一批，禁止攒齐全部 pending 再传
     private const PUSH_PARALLEL = 1; // 并发分片数（单站单进程；多 TCP 连接才能线性提速）
 
     /** 站点级互斥锁句柄（进程生命周期内持有，防同站并发实例）。 */
@@ -105,11 +106,45 @@ final class FpcWarmSenderService
         if (!\in_array($scope, ['all', 'missing', 'expired', 'missing_expired', 'failed'], true)) {
             return ['ok' => false, 'reason' => 'invalid_scope:' . $scope];
         }
+        $statePath = $this->statePath($websiteCode);
+        $identity = [
+            'assist_id' => $assistId,
+            'origin' => $origin,
+            'host' => $host,
+            'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
+            'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+        ];
+        $profile = $this->envProfile->read($websiteCode);
+        if (\is_array($profile) && !empty($profile['has_static_contract'])) {
+            $identity['bake_contract'] = \json_encode([
+                'theme_build_id' => (string)($profile['theme_build_id'] ?? ''),
+                'static_flat_urls' => !empty($profile['static_flat_urls']),
+                'static_rand_version' => !empty($profile['static_rand_version']),
+                'system_deploy' => (string)($profile['system_deploy'] ?? ''),
+            ], \JSON_UNESCAPED_SLASHES);
+        }
+        $themeBatches = $this->normalizeThemeBatches((array)($target['theme_batches'] ?? []));
+        if ($themeBatches !== []) {
+            $identity['theme_batches'] = \json_encode($themeBatches);
+        }
+        // 渲染断点续跑：勿重新 SSH 拉全站 action=locs（万级 JSON 可卡数分钟）。
+        $checkpoint = empty($target['fresh']) && !$this->force ? $this->loadState($statePath, $identity) : null;
+        $resumeBreakpoint = false;
+        $locs = [];
+        if ($checkpoint !== null) {
+            $cursor = (int)($checkpoint['cursor'] ?? 0);
+            $savedLocs = (array)($checkpoint['locs'] ?? []);
+            if ($cursor > 0 && $savedLocs !== [] && $cursor < \count($savedLocs)) {
+                $resumeBreakpoint = true;
+                $locs = $savedLocs;
+            }
+        }
         $categories = $this->normalizeCategories($target['categories'] ?? [], (string)($target['category'] ?? ''));
         $retryPaths = \array_values(\array_filter(
             \array_map('strval', (array)($target['retry_paths'] ?? [])),
             static fn (string $p): bool => $p !== ''
         ));
+        if (!$resumeBreakpoint) {
         $this->wantTtl = \in_array($scope, ['missing', 'expired', 'missing_expired'], true);
         $this->wantCategories = $categories !== [] || $scope === 'failed' || !empty($target['with_categories']);
         $locs = $this->sitemapLocs($websiteCode, $assist, '');
@@ -144,6 +179,7 @@ final class FpcWarmSenderService
                 return ['ok' => true, 'reason' => 'nothing_missing', 'rendered' => 0, 'total' => 0];
             }
         }
+        }
 
         $limit = \max(0, (int)($target['limit'] ?? 0));
         if ($limit > 0 && \count($locs) > $limit) {
@@ -165,20 +201,7 @@ final class FpcWarmSenderService
 
         // 断点续跑：身份（assist/站点/版本）一致就复用上次的 deploy_id / spool / 游标，
         // 做一批是一批，连接断了不丢已完成的批次。
-        $statePath = $this->statePath($websiteCode);
-        $identity = [
-            'assist_id' => $assistId,
-            'origin' => $origin,
-            'host' => $host,
-            'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
-            'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
-        ];
-        // 渲染所依据的主题代次：换了代次的旧页不能续进同一部署（页面里烘焙的世代编码不同）。
-        $themeBatches = $this->normalizeThemeBatches((array)($target['theme_batches'] ?? []));
-        if ($themeBatches !== []) {
-            $identity['theme_batches'] = \json_encode($themeBatches);
-        }
-        $state = empty($target['fresh']) ? $this->loadState($statePath, $identity) : null;
+        $state = $resumeBreakpoint ? $checkpoint : (empty($target['fresh']) ? $this->loadState($statePath, $identity) : null);
         $resumedFrom = 0;
         if ($state === null) {
             $deployId = 'fw-' . $websiteCode . '-' . \date('YmdHis') . '-' . \bin2hex(\random_bytes(3));
@@ -210,17 +233,27 @@ final class FpcWarmSenderService
         if ($themeBatches !== [] && !$this->writeDeployThemeBatches($deployId, $themeBatches)) {
             return ['ok' => false, 'reason' => 'theme_batches_write_failed'];
         }
+        $this->saveState($statePath, $state);
+        if ($resumedFrom === 0) {
+            @\unlink($this->renderCompletePath($websiteCode));
+            $this->purgeStaleOutbox($assistId, $websiteCode, true);
+        }
 
         $job = $this->jobForState($state, $assistId, $websiteCode, \count($state['locs']));
         $jobId = (int)$job->getId();
         $state['job_id'] = $jobId;
 
+        // CLI/巡检未传或传 0 表示「用模块默认」，不能 max(1, 0) 压成单 worker / 单页一批。
+        $concurrency = (int)($target['concurrency'] ?? 0);
+        if ($concurrency <= 0) {
+            $concurrency = FpcWarmProcessPool::DEFAULT_CONCURRENCY;
+        }
         $pool = new FpcWarmProcessPool(
             $this->bp,
             $envPath,
             $host,
             (string)(\parse_url($origin, \PHP_URL_SCHEME) ?: 'https'),
-            \max(1, (int)($target['concurrency'] ?? FpcWarmProcessPool::DEFAULT_CONCURRENCY)),
+            $concurrency,
             \max(0, (int)($target['timeout'] ?? 0)) ?: FpcWarmProcessPool::DEFAULT_TIMEOUT_SEC,
             // 隧道看门狗回收隧道时 touch 此文件，池据此立刻换 worker（默认仓内 var）。
             (string)(\getenv('FPCWARM_TUNNEL_POISON_FILE') ?: (\rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR
@@ -243,7 +276,10 @@ final class FpcWarmSenderService
             return ['ok' => false, 'reason' => 'spool_open_failed'];
         }
 
-        $batchSize = \max(1, (int)($target['batch'] ?? self::BATCH_SIZE));
+        $batchSize = (int)($target['batch'] ?? 0);
+        if ($batchSize <= 0) {
+            $batchSize = self::BATCH_SIZE;
+        }
         $total = \count($state['locs']);
         // 续跑时 spool 里已完成的页不再重复渲染。
         $spoolDone = $this->spoolPathSet($spoolPath);
@@ -870,6 +906,17 @@ final class FpcWarmSenderService
     }
 
     /**
+     * 预热克隆/编译前先占 warm 锁。锁若只在 Sender::run 才拿，并发 warm 会同时
+     * DROP/CREATE 同一 `_warmrun` 库，编译就会撞上「表不存在」。
+     */
+    public function tryAcquireSiteLock(string $websiteCode, string $kind): bool
+    {
+        $kind = \in_array($kind, ['warm', 'push'], true) ? $kind : 'warm';
+
+        return $this->acquireSiteLock($websiteCode, $kind);
+    }
+
+    /**
      * 站点级互斥锁（flock，进程退出自动释放）：一站一进程，避免同站多实例串资源。
      * warm 与 push 用不同的锁，允许边烤边传。
      */
@@ -970,31 +1017,13 @@ final class FpcWarmSenderService
         $themeBuildId = (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID);
         $markerPath = $this->renderCompletePath($websiteCode);
 
-        // 默认 ssh 通道：ssh 不可用时自动回退到 HTTP 分片通道（不阻塞预热推送）。
+        // mode=ssh：只走 SSH 整包直传。通道失败把真实 rsync/ssh 原因返回，禁止回退 HTTP 分片。
         if ((string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh') {
-            $sshRes = $this->pushViaSshLane($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer);
-            if (!empty($sshRes['ok'])) {
-                return $sshRes;
-            }
-            $sshReason = (string)($sshRes['reason'] ?? $sshRes['error'] ?? '?');
-            // 真实业务结果（无待传/被中断）不回退；仅通道不可用/执行失败时回退 online。
-            if (!\in_array($sshReason, ['nothing_to_push', 'interrupted', 'render_incomplete', 'deploy_id_missing', 'site_push_busy'], true)) {
-                \fwrite(\STDERR, '[fpc-warm] SSH lane unavailable (' . $sshReason . '), falling back to HTTP lane...' . \PHP_EOL);
-                // 标记回退后继续走下面的 HTTP 通道。
-                $sshFallbackReason = $sshReason;
-            } else {
-                return $sshRes;
-            }
-        } else {
-            $sshFallbackReason = '';
+            return $this->pushViaSshLane($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer);
         }
-        // mode=online（或 ssh 回退）：HTTP 分片通道；配置了 ssh_target 时失败可降级到 ssh。
-        $trySshFallback = function (array $httpResult) use ($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer, $sshFallbackReason): array {
-            // 已经从 ssh 回退过来，不再回环。
-            if ($sshFallbackReason !== '' || (string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET) === '') {
-                if ($sshFallbackReason !== '' && !empty($httpResult['reason'])) {
-                    $httpResult['reason'] = 'ssh_unavailable:' . $sshFallbackReason . '|http_failed:' . (string)$httpResult['reason'];
-                }
+        // mode=online：HTTP 分片通道；配置了 ssh_target 时失败可降级到 ssh。
+        $trySshFallback = function (array $httpResult) use ($assist, $websiteCode, $origin, $shouldStop, $job, $waitForRenderer): array {
+            if ((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET) === '') {
                 return $httpResult;
             }
             \fwrite(\STDERR, '[fpc-warm] HTTP lane failed (' . (string)($httpResult['reason'] ?? '?')
@@ -1016,7 +1045,7 @@ final class FpcWarmSenderService
         $chunks = 0;
         $idle = 0;
         $pushRetries = 0;
-        $deployId = \is_file($markerPath) ? \trim((string)@\file_get_contents($markerPath)) : '';
+        $deployId = $this->resolveActiveDeployId($assistId, $websiteCode, $markerPath);
         if ($job === null && $assistId > 0 && $deployId !== '') {
             $job = $this->jobByDeploy($assistId, $deployId);
         }
@@ -1150,7 +1179,8 @@ final class FpcWarmSenderService
     }
 
     /**
-     * SSH 直传通道（降级通道）：整包 brotli 预压缩 + 并行 rsync + 服务端 CLI stage/activate。
+     * SSH 直传通道：整包 brotli 预压缩 + 并行 rsync + 服务端 CLI stage/activate。
+     * mode=ssh 的主路径；失败返回真实原因，不回退 HTTP 分片。
      *
      * 语义与 HTTP 通道对齐：成功后删除已传 outbox 行、清理渲染完成标记/spool/state，
      * 同一 deploy 的 staging 世代在服务端复用累积（HTTP 已传分片不丢）。
@@ -1172,130 +1202,381 @@ final class FpcWarmSenderService
         }
         $assistId = (int)$assist->getId();
         $markerPath = $this->renderCompletePath($websiteCode);
-
-        $deployId = \is_file($markerPath) ? \trim((string)@\file_get_contents($markerPath)) : '';
-        // 无 marker 时：允许边渲染边传输（消费已入队 outbox）；只有完全没待传行才返回。
-        if ($deployId === '') {
-            if (!$waitForRenderer) {
-                $model0 = ObjectManager::getInstance(FpcWarmOutbox::class);
-                $peek = (array)$model0->reset()
-                    ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
-                    ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
-                    ->order(FpcWarmOutbox::schema_fields_ID, 'ASC')
-                    ->limit(1)
-                    ->select()
-                    ->fetchArray();
-                $deployId = (string)($peek[0][FpcWarmOutbox::schema_fields_DEPLOY_ID] ?? '');
-                if ($deployId === '') {
-                    return ['ok' => false, 'reason' => 'render_incomplete'];
-                }
-            } else {
-                $idle = 0;
-                while (!\is_file($markerPath)) {
-                    if ($shouldStop !== null && $shouldStop()) {
-                        return ['ok' => false, 'reason' => 'interrupted'];
-                    }
-                    if (++$idle % 6 === 1) {
-                        \fwrite(\STDERR, '[fpc-warm] ssh lane: waiting for renderer...' . \PHP_EOL);
-                    }
-                    \sleep(10);
-                }
-                $deployId = \trim((string)@\file_get_contents($markerPath));
-                if ($deployId === '') {
-                    return ['ok' => false, 'reason' => 'deploy_id_missing'];
-                }
-            }
-        }
-        // 手动 push 时 job 为 null：drain 主路径的 jobByDeploy 在 mode 分支之后才执行，
-        // SSH lane 必须自己补齐（2026-12-13 验收实测：job 停在 pushing/pushed=0）。
-        if ($job === null && $assistId > 0) {
-            $job = $this->jobByDeploy($assistId, $deployId);
-        }
-
         /** @var FpcWarmOutbox $model */
         $model = ObjectManager::getInstance(FpcWarmOutbox::class);
+        $lane = new FpcWarmSshLaneService($this->bp);
+
+        $peekDeployId = function () use ($assistId, $websiteCode, $markerPath): string {
+            return $this->resolveActiveDeployId($assistId, $websiteCode, $markerPath);
+        };
+
+        $pushed = 0;
+        $imported = 0;
+        $generation = '';
+        $activated = false;
+        $idle = 0;
+        $deployId = '';
+
+        // 边烤边传：有 pending 就 stage（无 marker 不 activate）；等 marker 后再带 activate 收口。
+        // 禁止先空转等 marker——那会把已入队的上万页晾在 outbox 里（2026-12-28 根因链之一）。
+        while (true) {
+            if ($shouldStop !== null && $shouldStop()) {
+                return ['ok' => false, 'reason' => 'interrupted', 'pushed' => $pushed, 'lane' => 'ssh'];
+            }
+            if ($deployId === '') {
+                $deployId = $peekDeployId();
+            }
+            if ($deployId === '') {
+                if (!$waitForRenderer) {
+                    return ['ok' => false, 'reason' => 'render_incomplete', 'pushed' => $pushed, 'lane' => 'ssh'];
+                }
+                if (++$idle % 6 === 1) {
+                    \fwrite(\STDERR, '[fpc-warm] ssh lane: waiting for renderer/outbox...' . \PHP_EOL);
+                }
+                // 渲染进程已死且仍无 deploy：结束等待，避免永久挂住。
+                if ($idle >= 3 && !$this->isSiteBusy($websiteCode, 'warm')) {
+                    return [
+                        'ok' => $pushed > 0,
+                        'reason' => $pushed > 0 ? 'partial_pushed' : 'render_incomplete',
+                        'pushed' => $pushed,
+                        'lane' => 'ssh',
+                    ];
+                }
+                \sleep(10);
+                continue;
+            }
+            if ($job === null && $assistId > 0) {
+                $job = $this->jobByDeploy($assistId, $deployId);
+            }
+
+            $rows = $this->fetchPendingOutboxRows($model, $assistId, $deployId);
+            $drainReady = $this->sshLaneDrainReady($markerPath, $job);
+            if ($rows === []) {
+                if ($drainReady) {
+                    // 渲染完成且队列已空：若本轮已 stage 过，远端 staging 已有叶；
+                    // 无行可带 activate 的 ship 无法再跑——交 HTTP remoteActivate 不在本通道。
+                    // 已推过 → partial 交巡检/下轮；零推送 → nothing。
+                    break;
+                }
+                if (!$waitForRenderer) {
+                    return [
+                        'ok' => $pushed > 0,
+                        'reason' => $pushed > 0 ? 'partial_pushed' : 'nothing_to_push',
+                        'pushed' => $pushed,
+                        'lane' => 'ssh',
+                        'activation' => ['ok' => false, 'generation' => $generation, 'imported' => $imported],
+                    ];
+                }
+                if (++$idle % 6 === 1) {
+                    \fwrite(\STDERR, '[fpc-warm] ssh lane: outbox empty, waiting for renderer...' . \PHP_EOL);
+                }
+                if ($idle >= 3 && !$this->isSiteBusy($websiteCode, 'warm')) {
+                    break;
+                }
+                \sleep(10);
+                continue;
+            }
+            $idle = 0;
+            $rowIds = \array_values(\array_filter(\array_map(
+                static fn(array $r): int => (int)($r[FpcWarmOutbox::schema_fields_ID] ?? 0),
+                $rows
+            )));
+            $pendingLeft = $this->countPendingOutbox($model, $assistId, $deployId);
+            // 渲染完成也必须先把本 deploy 剩余 pending 传完，禁止首批带 activate 后直接返回。
+            // 已激活任务若仍有 pending，说明上次提前切换，剩余页传完后必须再激活一次。
+            $activateNow = $drainReady && $pendingLeft <= \count($rows);
+            \fwrite(\STDERR, '[fpc-warm] ssh lane: packaging ' . \count($rows)
+                . ' pages... (activate=' . ($activateNow ? 'yes' : 'no') . ")\n");
+            $result = $lane->shipAndActivate($sshTarget, $sshAppRoot, $rows, [
+                'deploy_id' => $deployId,
+                'origin' => $origin,
+                'website_code' => $websiteCode,
+                'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
+                'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+                'theme_batches' => $this->deployThemeBatches($deployId),
+            ], 4, $activateNow);
+            if (empty($result['ok'])) {
+                if ($job !== null && (int)$job->getId() > 0) {
+                    $this->setJobStatus($job, FpcWarmJob::STATUS_FAILED, []);
+                }
+
+                return ['ok' => false, 'reason' => (string)($result['error'] ?? 'ssh_lane_failed'), 'pushed' => $pushed, 'lane' => 'ssh'];
+            }
+            foreach ($rowIds as $id) {
+                if ($id > 0) {
+                    $model->reset()->load($id)->delete();
+                }
+            }
+            $batchPushed = (int)($result['pushed'] ?? \count($rowIds));
+            $pushed += $batchPushed;
+            $imported += (int)($result['imported'] ?? 0);
+            $generation = (string)($result['generation'] ?? $generation);
+            $activated = !empty($result['activated']);
+            if ($job !== null && (int)$job->getId() > 0) {
+                $fresh = ObjectManager::getInstance(FpcWarmJob::class);
+                $fresh->reset()->where(FpcWarmJob::schema_fields_ID, (int)$job->getId())->find()->fetch();
+                if ((int)$fresh->getId() > 0) {
+                    $fresh->setData(FpcWarmJob::schema_fields_PUSHED, (int)$fresh->getData(FpcWarmJob::schema_fields_PUSHED) + $batchPushed)
+                        ->setData(FpcWarmJob::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                        ->save();
+                }
+                if ($activated) {
+                    $this->setJobStatus($job, FpcWarmJob::STATUS_ACTIVATED, ['pushed' => $pushed]);
+                }
+            }
+            if ($activated) {
+                @\unlink($markerPath);
+                $statePath = $this->statePath($websiteCode);
+                $st = \json_decode((string)@\file_get_contents($statePath), true);
+                if (\is_array($st) && !empty($st['spool'])) {
+                    @\unlink((string)$st['spool']);
+                }
+                @\unlink($statePath);
+                $this->gcPayloads();
+                \fwrite(\STDERR, '[fpc-warm] ssh lane: activated generation ' . $generation
+                    . ' pushed=' . $pushed . \PHP_EOL);
+
+                return [
+                    'ok' => true,
+                    'reason' => 'activated',
+                    'pushed' => $pushed,
+                    'lane' => 'ssh',
+                    'activation' => [
+                        'ok' => true,
+                        'generation' => $generation,
+                        'imported' => $imported,
+                    ],
+                ];
+            }
+            // 渲染未完成时，手动传输推完当前 pending 即返回；渲染已完成则继续排空再激活。
+            if (!$waitForRenderer && !$drainReady) {
+                $this->gcPayloads();
+                \fwrite(\STDERR, '[fpc-warm] ssh lane: staged_partial pushed=' . $pushed . \PHP_EOL);
+
+                return [
+                    'ok' => true,
+                    'reason' => 'partial_pushed',
+                    'pushed' => $pushed,
+                    'lane' => 'ssh',
+                    'activation' => [
+                        'ok' => false,
+                        'generation' => $generation,
+                        'imported' => $imported,
+                    ],
+                ];
+            }
+            // wait 模式：继续消费后续入队页，直到 marker + 排空后 activate。
+        }
+
+        if ($deployId !== '' && $this->sshLaneDrainReady($markerPath, $job)
+            && $this->countPendingOutbox($model, $assistId, $deployId) === 0
+        ) {
+            $pkgDir = \rtrim($this->bp, '\\/') . '/var/fpc-warm/ssh-pkg/' . $deployId;
+            \fwrite(\STDERR, '[fpc-warm] ssh lane: outbox drained, activating last package...' . \PHP_EOL);
+            $close = $lane->activateExistingPackage($sshTarget, $sshAppRoot, $pkgDir, [
+                'deploy_id' => $deployId,
+                'origin' => $origin,
+                'website_code' => $websiteCode,
+                'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
+                'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
+            ]);
+            if (empty($close['ok'])) {
+                if ($job !== null && (int)$job->getId() > 0) {
+                    $this->setJobStatus($job, FpcWarmJob::STATUS_FAILED, []);
+                }
+
+                return ['ok' => false, 'reason' => (string)($close['error'] ?? 'ssh_activate_failed'), 'pushed' => $pushed, 'lane' => 'ssh'];
+            }
+            if ($job !== null && (int)$job->getId() > 0) {
+                $this->setJobStatus($job, FpcWarmJob::STATUS_ACTIVATED, ['pushed' => $pushed > 0 ? $pushed : (int)$job->getData(FpcWarmJob::schema_fields_PUSHED)]);
+            }
+            @\unlink($markerPath);
+            $statePath = $this->statePath($websiteCode);
+            @\unlink($statePath);
+            $this->gcPayloads();
+            $generation = (string)($close['generation'] ?? $generation);
+            \fwrite(\STDERR, '[fpc-warm] ssh lane: activated generation ' . $generation
+                . ' pushed=' . $pushed . \PHP_EOL);
+
+            return [
+                'ok' => true,
+                'reason' => 'activated',
+                'pushed' => $pushed,
+                'lane' => 'ssh',
+                'activation' => [
+                    'ok' => true,
+                    'generation' => $generation,
+                    'imported' => (int)($close['imported'] ?? $imported),
+                ],
+            ];
+        }
+
+        $this->gcPayloads();
+        if ($pushed <= 0) {
+            return ['ok' => false, 'reason' => 'nothing_to_push', 'pushed' => 0, 'lane' => 'ssh'];
+        }
+        \fwrite(\STDERR, '[fpc-warm] ssh lane: staged_partial pushed=' . $pushed . \PHP_EOL);
+
+        return [
+            'ok' => true,
+            'reason' => 'partial_pushed',
+            'pushed' => $pushed,
+            'lane' => 'ssh',
+            'activation' => [
+                'ok' => false,
+                'generation' => $generation,
+                'imported' => $imported,
+            ],
+        ];
+    }
+
+    /**
+     * 拉取本 deploy 当前可传的一批 pending。边烤边传：有页就 stage，
+     * 禁止把当前全部 pending 攒成一大包再传。单次 limit 低于 Unbounded SELECT 阈值。
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function fetchPendingOutboxRows(FpcWarmOutbox $model, int $assistId, string $deployId, int $limit = self::SSH_SHIP_BATCH): array
+    {
+        $limit = \max(1, \min($limit, 2000));
         $rows = (array)$model->reset()
             ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
             ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
             ->where(FpcWarmOutbox::schema_fields_DEPLOY_ID, $deployId)
             ->order(FpcWarmOutbox::schema_fields_ID, 'ASC')
-            ->limit(500000)
+            ->limit($limit)
             ->select()
             ->fetchArray();
-        if ($rows === []) {
-            return ['ok' => false, 'reason' => 'nothing_to_push'];
+
+        return \array_values($rows);
+    }
+
+    /**
+     * 本 deploy 可否收口激活：渲染完成标记在，或任务已激活但仍有剩余 pending。
+     */
+    private function sshLaneDrainReady(string $markerPath, ?FpcWarmJob $job): bool
+    {
+        if (\is_file($markerPath)) {
+            return true;
         }
-        $rowIds = \array_values(\array_filter(\array_map(
-            static fn(array $r): int => (int)($r[FpcWarmOutbox::schema_fields_ID] ?? 0),
-            $rows
-        )));
-
-        $renderComplete = \is_file($this->renderCompletePath($websiteCode));
-        \fwrite(\STDERR, '[fpc-warm] ssh lane: packaging ' . \count($rows) . ' pages... (activate=' . ($renderComplete ? 'yes' : 'no') . ")\n");
-        $lane = new FpcWarmSshLaneService($this->bp);
-        $result = $lane->shipAndActivate($sshTarget, $sshAppRoot, $rows, [
-            'deploy_id' => $deployId,
-            'origin' => $origin,
-            'website_code' => $websiteCode,
-            'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
-            'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
-            'theme_batches' => $this->deployThemeBatches($deployId),
-        ], 4, $renderComplete);
-        if (empty($result['ok'])) {
-            if ($job !== null && (int)$job->getId() > 0) {
-                $this->setJobStatus($job, FpcWarmJob::STATUS_FAILED, []);
-            }
-
-            return ['ok' => false, 'reason' => (string)($result['error'] ?? 'ssh_lane_failed')];
+        if ($job === null || (int)$job->getId() <= 0) {
+            return false;
         }
 
-        // 成功：删除已传行（与 HTTP 通道同一收口语义）
-        foreach ($rowIds as $id) {
-            if ($id > 0) {
-                $model->reset()->load($id)->delete();
-            }
+        return (string)$job->getData(FpcWarmJob::schema_fields_STATUS) === FpcWarmJob::STATUS_ACTIVATED;
+    }
+
+    /**
+     * 本 deploy 仍待传页数。激活前必须确认排空，禁止用无界 fetchArray。
+     */
+    private function countPendingOutbox(FpcWarmOutbox $model, int $assistId, string $deployId): int
+    {
+        if ($assistId <= 0 || $deployId === '') {
+            return 0;
         }
-        $pushed = (int)($result['pushed'] ?? \count($rowIds));
-        $activated = !empty($result['activated']);
-        if ($job !== null && (int)$job->getId() > 0) {
-            $fresh = ObjectManager::getInstance(FpcWarmJob::class);
-            $fresh->reset()->where(FpcWarmJob::schema_fields_ID, (int)$job->getId())->find()->fetch();
-            if ((int)$fresh->getId() > 0) {
-                $fresh->setData(FpcWarmJob::schema_fields_PUSHED, (int)$fresh->getData(FpcWarmJob::schema_fields_PUSHED) + $pushed)
-                    ->setData(FpcWarmJob::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
-                    ->save();
+
+        return (int)$model->reset()
+            ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+            ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
+            ->where(FpcWarmOutbox::schema_fields_DEPLOY_ID, $deployId)
+            ->count();
+    }
+
+    /**
+     * 清理「非当前 deploy」的 pending outbox（历史未完成推送残留）。
+     *
+     * 保留：render-complete / warm-state / 最新 rendering|pushing job 指向的 deploy。
+     * 可选删对应本地 ssh-pkg 目录；payload 走 gcPayloads。
+     *
+     * @return array{ok:bool,reason?:string,keep_deploy?:string,removed_deploys?:array<string,int>,removed_rows?:int,removed_pkg_dirs?:list<string>}
+     */
+    public function purgeStaleOutbox(int $assistId, string $websiteCode, bool $removePkgDirs = true): array
+    {
+        if ($assistId <= 0 || \trim($websiteCode) === '') {
+            return ['ok' => false, 'reason' => 'assist_or_site_missing'];
+        }
+        $markerPath = $this->renderCompletePath($websiteCode);
+        $keep = $this->resolveActiveDeployId($assistId, $websiteCode, $markerPath);
+        if ($keep === '') {
+            return ['ok' => false, 'reason' => 'no_active_deploy'];
+        }
+
+        /** @var FpcWarmOutbox $model */
+        $model = ObjectManager::getInstance(FpcWarmOutbox::class);
+        $staleCounts = [];
+        foreach ($model->reset()
+            ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+            ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
+            ->select()
+            ->fetchIterator() as $r
+        ) {
+            $deploy = (string)($r[FpcWarmOutbox::schema_fields_DEPLOY_ID] ?? '');
+            if ($deploy === '' || $deploy === $keep) {
+                continue;
             }
-            if ($activated) {
-                $this->setJobStatus($job, FpcWarmJob::STATUS_ACTIVATED, ['pushed' => $pushed]);
+            $staleCounts[$deploy] = ($staleCounts[$deploy] ?? 0) + 1;
+        }
+
+        $removedRows = 0;
+        foreach ($staleCounts as $deploy => $count) {
+            $model->reset()
+                ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+                ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
+                ->where(FpcWarmOutbox::schema_fields_DEPLOY_ID, $deploy)
+                ->delete();
+            $removedRows += (int)$count;
+        }
+
+        $removedPkgDirs = [];
+        if ($removePkgDirs && $staleCounts !== []) {
+            $pkgRoot = \rtrim($this->bp, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR
+                . 'fpc-warm' . \DIRECTORY_SEPARATOR . 'ssh-pkg';
+            foreach (\array_keys($staleCounts) as $deploy) {
+                $safe = \preg_replace('/[^A-Za-z0-9_.-]/', '_', $deploy) ?: '';
+                if ($safe === '' || $safe !== $deploy) {
+                    continue;
+                }
+                $dir = $pkgRoot . \DIRECTORY_SEPARATOR . $safe;
+                if (\is_dir($dir)) {
+                    $this->removeDirRecursive($dir);
+                    $removedPkgDirs[] = $safe;
+                }
             }
         }
 
-        if ($activated) {
-            // 收尾清理现场（与 HTTP 通道一致）
-            @\unlink($markerPath);
-            $statePath = $this->statePath($websiteCode);
-            $st = \json_decode((string)@\file_get_contents($statePath), true);
-            if (\is_array($st) && !empty($st['spool'])) {
-                @\unlink((string)$st['spool']);
-            }
-            @\unlink($statePath);
-        }
         $this->gcPayloads();
-
-        \fwrite(\STDERR, '[fpc-warm] ssh lane: ' . ($activated ? 'activated' : 'staged_partial')
-            . ' generation ' . (string)($result['generation'] ?? '') . ' pushed=' . $pushed . \PHP_EOL);
 
         return [
             'ok' => true,
-            'reason' => $activated ? 'activated' : 'partial_pushed',
-            'pushed' => $pushed,
-            'lane' => 'ssh',
-            'activation' => [
-                'ok' => $activated,
-                'generation' => (string)($result['generation'] ?? ''),
-                'imported' => (int)($result['imported'] ?? 0),
-            ],
+            'keep_deploy' => $keep,
+            'removed_deploys' => $staleCounts,
+            'removed_rows' => $removedRows,
+            'removed_pkg_dirs' => $removedPkgDirs,
         ];
+    }
+
+    /** @internal 仅供 stale ssh-pkg 目录清理 */
+    private function removeDirRecursive(string $dir): void
+    {
+        if (!\is_dir($dir)) {
+            return;
+        }
+        $items = @\scandir($dir);
+        if (!\is_array($items)) {
+            return;
+        }
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $dir . \DIRECTORY_SEPARATOR . $item;
+            if (\is_dir($path)) {
+                $this->removeDirRecursive($path);
+            } else {
+                @\unlink($path);
+            }
+        }
+        @\rmdir($dir);
     }
 
     /** 清理不再被 outbox 引用的 payload 文件（payload 目录多站共享，不能整目录删）。 */
@@ -2111,7 +2392,9 @@ final class FpcWarmSenderService
     }
 
     /**
-     * 盘点：线上总页数 / 已预热 / 未预热 / 已过期 / 失败（按分类分组）。
+     * 盘点：线上总页数 / 已预热 / 未预热 / 已过期 / 即将过期 / 重新排队展示 / 失败（按分类分组）。
+     * 失败时只返回 {ok:false, reason}，不得用全 0 冒充成功空态。
+     * 即将过期仅展示：不进入巡检 warm_pending，也不进入 missing_expired。
      *
      * @param list<string> $categories 只统计这些分类（空=全部）
      * @return array<string,mixed>
@@ -2176,7 +2459,8 @@ final class FpcWarmSenderService
         }
 
         $rowsByCategory = [];
-        $totals = ['total' => 0, 'warmed' => 0, 'missing' => 0, 'expired' => 0];
+        $totals = ['total' => 0, 'warmed' => 0, 'missing' => 0, 'expired' => 0, 'expiring_soon' => 0];
+        $soonPages = [];
         foreach ($locs as $p) {
             $p = (string)$p;
             $cat = $this->categoryForPath($p);
@@ -2187,6 +2471,7 @@ final class FpcWarmSenderService
                     'warmed' => 0,
                     'missing' => 0,
                     'expired' => 0,
+                    'expiring_soon' => 0,
                     'failed' => (int)($failedByCategory[$cat] ?? 0),
                     'permanent' => (int)($permanentByCategory[$cat] ?? 0),
                 ];
@@ -2200,9 +2485,21 @@ final class FpcWarmSenderService
                 $totals['warmed']++;
                 $ttl = (int)($ttls[$p] ?? 0);
                 $at = (int)($warmedAtByPath[$p] ?? 0);
-                if ($ttl > 0 && $at > 0 && ($now - $at) >= $ttl) {
+                // 过期公式保持：ttl>0 且 warmed_at>0 且 (now-at)>=ttl。即将过期只作展示，且与过期互斥。
+                if (FpcWarmTtlInventory::isExpired($isWarmed, $ttl, $at, $now)) {
                     $row['expired']++;
                     $totals['expired']++;
+                } elseif (FpcWarmTtlInventory::isExpiringSoon($isWarmed, $ttl, $at, $now)) {
+                    $row['expiring_soon']++;
+                    $totals['expiring_soon']++;
+                    $soonPages[] = [
+                        'path' => $p,
+                        'category' => $cat,
+                        'ttl' => $ttl,
+                        'remaining_seconds' => FpcWarmTtlInventory::remainingSeconds($ttl, $at, $now),
+                        'warmed_at' => $at,
+                        'need_requeue' => 'soon',
+                    ];
                 }
             } else {
                 $row['missing']++;
@@ -2215,11 +2512,20 @@ final class FpcWarmSenderService
             if (!isset($rowsByCategory[$cat])) {
                 $rowsByCategory[$cat] = [
                     'key' => $cat, 'total' => 0, 'warmed' => 0, 'missing' => 0,
-                    'expired' => 0, 'failed' => $count, 'permanent' => (int)($permanentByCategory[$cat] ?? 0),
+                    'expired' => 0, 'expiring_soon' => 0, 'failed' => $count,
+                    'permanent' => (int)($permanentByCategory[$cat] ?? 0),
                 ];
             }
         }
+        foreach ($rowsByCategory as &$catRow) {
+            $catRow['expiring_soon'] = (int)($catRow['expiring_soon'] ?? 0);
+            $catRow['requeue_now'] = (int)$catRow['missing'] + (int)$catRow['expired'];
+            $catRow['requeue_soon'] = $catRow['expiring_soon'];
+        }
+        unset($catRow);
         \usort($rowsByCategory, static fn (array $a, array $b): int => $b['total'] <=> $a['total']);
+
+        $expiringSoon = (int)$totals['expiring_soon'];
 
         return [
             'ok' => true,
@@ -2227,9 +2533,13 @@ final class FpcWarmSenderService
             'warmed' => $totals['warmed'],
             'missing' => $totals['missing'],
             'expired' => $totals['expired'],
+            'expiring_soon' => $expiringSoon,
+            'requeue_now' => (int)$totals['missing'] + (int)$totals['expired'],
+            'requeue_soon' => $expiringSoon,
             'failed' => \array_sum($failedByCategory),
             'permanent' => \array_sum($permanentByCategory),
             'categories' => \array_values($rowsByCategory),
+            'expiring_soon_pages' => FpcWarmTtlInventory::sortAndLimitPages($soonPages),
         ];
     }
 
@@ -2299,8 +2609,65 @@ final class FpcWarmSenderService
         $http = FpcWarmCooperativeHttp::get(\rtrim($syncUrl, '/') . $query, $headers, 120, 10);
         $resp = $http['body'];
         $json = \json_decode($resp, true);
+        if (\is_array($json) && !empty($json['ok'])) {
+            return $json;
+        }
+        $authCode = \is_array($json)
+            ? \strtolower(\trim((string)($json['error'] ?? $json['code'] ?? '')))
+            : '';
+        if (\in_array($authCode, ['invalid_token', 'unauthorized', 'forbidden', 'grant_deleted'], true)) {
+            return null;
+        }
+        // HTTPS 隧道断开、回环 403、或公网 sync 不可达时，mode=ssh 改走目标机回环，
+        // 盘点/增量预热不得因为本机 18080 掉线就停摆。
+        if ((string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh') {
+            return $this->syncGetViaSsh($assist, $syncUrl, $query, $token, $targetHost);
+        }
 
-        return \is_array($json) && !empty($json['ok']) ? $json : null;
+        return null;
+    }
+
+    /**
+     * @return array<string,mixed>|null
+     */
+    private function syncGetViaSsh(
+        FpcWarmAssist $assist,
+        string $syncUrl,
+        string $query,
+        string $token,
+        string $targetHost
+    ): ?array {
+        $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
+        if ($sshTarget === '' || $token === '') {
+            return null;
+        }
+        $path = (string)(\parse_url($syncUrl, \PHP_URL_PATH) ?: '');
+        if ($path === '' || !\str_starts_with($path, '/')) {
+            return null;
+        }
+        $host = $targetHost !== '' ? $targetHost : (string)(\parse_url($syncUrl, \PHP_URL_HOST) ?: '');
+        if ($host === '' || \in_array(\strtolower($host), ['127.0.0.1', 'localhost', '::1'], true)) {
+            $host = (string)(\parse_url((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN), \PHP_URL_HOST) ?: '');
+        }
+        if ($host === '') {
+            return null;
+        }
+        $remoteUrl = 'https://127.0.0.1' . $path . $query;
+        $inner = 'curl -sk --max-time 60'
+            . ' -H ' . \escapeshellarg('Host: ' . $host)
+            . ' -H ' . \escapeshellarg('Authorization: Bearer ' . $token)
+            . ' -H ' . \escapeshellarg('Accept: application/json')
+            . ' -H ' . \escapeshellarg('User-Agent: WelineFpcWarm/1.0')
+            . ' ' . \escapeshellarg($remoteUrl);
+        $cmd = 'ssh -o BatchMode=yes -o ConnectTimeout=15 '
+            . \escapeshellarg($sshTarget) . ' '
+            . \escapeshellarg(FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'));
+        $out = [];
+        $exit = 0;
+        \exec($cmd . ' 2>&1', $out, $exit);
+        $json = \json_decode(\trim(\implode("\n", $out)), true);
+
+        return $exit === 0 && \is_array($json) && !empty($json['ok']) ? $json : null;
     }
 
     /** 本机库的 sitemap locs（自烤场景）。 @return list<string> */
@@ -2405,6 +2772,71 @@ final class FpcWarmSenderService
     }
 
     /**
+     * 边烤边传时选定「当前该推」的 deploy：
+     * marker → warm-state → 最新任务若仍 rendering/pushing → outbox 最旧 pending。
+     * 禁止默认吃历史残留 deploy（会把正在烤的那单晾着）；旧 rendering/pushing 行不得盖过最新已激活单。
+     */
+    private function resolveActiveDeployId(int $assistId, string $websiteCode, string $markerPath): string
+    {
+        if (\is_file($markerPath)) {
+            $fromMarker = \trim((string)@\file_get_contents($markerPath));
+            if ($fromMarker !== '') {
+                return $fromMarker;
+            }
+        }
+        $statePath = $this->statePath($websiteCode);
+        if (\is_file($statePath)) {
+            $st = \json_decode((string)@\file_get_contents($statePath), true);
+            $fromState = \is_array($st) ? \trim((string)($st['deploy_id'] ?? '')) : '';
+            if ($fromState !== '') {
+                return $fromState;
+            }
+        }
+        if ($assistId > 0) {
+            try {
+                /** @var FpcWarmJob $jobModel */
+                $jobModel = ObjectManager::getInstance(FpcWarmJob::class);
+                $latest = (array)$jobModel->reset()
+                    ->where(FpcWarmJob::schema_fields_ASSIST_ID, $assistId)
+                    ->order(FpcWarmJob::schema_fields_ID, 'DESC')
+                    ->limit(1)
+                    ->select()
+                    ->fetchArray();
+                $latestStatus = (string)($latest[0][FpcWarmJob::schema_fields_STATUS] ?? '');
+                $fromJob = (string)($latest[0][FpcWarmJob::schema_fields_DEPLOY_ID] ?? '');
+                // 只认最新任务。旧 rendering/pushing 残留不得盖过已激活单上仍待传的 outbox。
+                if (\in_array($latestStatus, [
+                    FpcWarmJob::STATUS_RENDERING,
+                    FpcWarmJob::STATUS_PUSHING,
+                ], true) && $fromJob !== '' && !\str_starts_with($fromJob, 'queued-')) {
+                    return $fromJob;
+                }
+            } catch (\Throwable) {
+                // 任务表不可用时退到 outbox peek。
+            }
+        }
+        /** @var FpcWarmOutbox $model */
+        $model = ObjectManager::getInstance(FpcWarmOutbox::class);
+        $peek = (array)$model->reset()
+            ->where(FpcWarmOutbox::schema_fields_ASSIST_ID, $assistId)
+            ->where(FpcWarmOutbox::schema_fields_STATUS, FpcWarmOutbox::STATUS_PENDING)
+            ->order(FpcWarmOutbox::schema_fields_ID, 'ASC')
+            ->limit(1)
+            ->select()
+            ->fetchArray();
+        $fromPeek = (string)($peek[0][FpcWarmOutbox::schema_fields_DEPLOY_ID] ?? '');
+        if ($fromPeek !== '') {
+            return $fromPeek;
+        }
+        // 队列已空时仍回到最新任务 deploy，便于把已 stage 的世代收口激活。
+        if (isset($fromJob) && $fromJob !== '' && !\str_starts_with($fromJob, 'queued-')) {
+            return $fromJob;
+        }
+
+        return '';
+    }
+
+    /**
      * 读断点状态：身份（assist/站点/版本）一致才复用。
      *
      * @param array<string,mixed> $identity
@@ -2421,7 +2853,7 @@ final class FpcWarmSenderService
             return null;
         }
         $saved = (array)($state['identity'] ?? []);
-        foreach (['assist_id', 'origin', 'host', 'code_commit', 'theme_build_id'] as $k) {
+        foreach (['assist_id', 'origin', 'host', 'code_commit', 'theme_build_id', 'bake_contract'] as $k) {
             if ((string)($saved[$k] ?? '') !== (string)($identity[$k] ?? '')) {
                 return null;
             }
@@ -2648,24 +3080,37 @@ final class FpcWarmSenderService
 
     private function setJobStatus(FpcWarmJob $job, string $status, array $fields = []): void
     {
-        $job->setData(FpcWarmJob::schema_fields_STATUS, $status)
+        $id = (int)$job->getId();
+        if ($id <= 0) {
+            return;
+        }
+        // 渲染进程手里的 $job 是开烤时的快照，pushed 仍是 0。整行 save 会把
+        // 流水线刚写上的已传输计数盖掉，列表就会在边烤边传时显示「已传输 0」。
+        /** @var FpcWarmJob $fresh */
+        $fresh = ObjectManager::getInstance(FpcWarmJob::class);
+        $fresh->reset()->where(FpcWarmJob::schema_fields_ID, $id)->find()->fetch();
+        if ((int)$fresh->getId() <= 0) {
+            return;
+        }
+        $fresh->setData(FpcWarmJob::schema_fields_STATUS, $status)
             ->setData(FpcWarmJob::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'));
         if (isset($fields['rendered'])) {
-            $job->setData(FpcWarmJob::schema_fields_RENDERED, (int)$fields['rendered']);
+            $fresh->setData(FpcWarmJob::schema_fields_RENDERED, (int)$fields['rendered']);
         }
         if (isset($fields['pushed'])) {
-            $job->setData(FpcWarmJob::schema_fields_PUSHED, (int)$fields['pushed']);
+            $fresh->setData(FpcWarmJob::schema_fields_PUSHED, (int)$fields['pushed']);
         }
         if (isset($fields['failed'])) {
-            $job->setData(FpcWarmJob::schema_fields_FAILED, (int)$fields['failed']);
+            $fresh->setData(FpcWarmJob::schema_fields_FAILED, (int)$fields['failed']);
         }
         if (isset($fields['failures'])) {
-            $job->setData(FpcWarmJob::schema_fields_FAILURES, \json_encode(
+            $fresh->setData(FpcWarmJob::schema_fields_FAILURES, \json_encode(
                 \array_slice((array)$fields['failures'], 0, 200),
                 \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES
             ));
         }
-        $job->save();
+        $fresh->save();
+        $job->setData($fresh->getData());
     }
 
     private function loadAssist(int $assistId): FpcWarmAssist

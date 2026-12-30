@@ -30,7 +30,8 @@ final class ThemeBatchAdoptionContractTest extends TestCase
     public function testAssistPassesCompiledBatchesToSender(): void
     {
         $body = $this->methodSource(FpcWarmAssistService::class, 'warmWithRenderEnv');
-        self::assertStringContainsString("'source_digest' => (string)(\$t['source_digest'] ?? '')", $body);
+        self::assertStringContainsString("\$digest = (string)(\$t['source_digest'] ?? '');", $body);
+        self::assertStringContainsString("'source_digest' => \$digest", $body);
         self::assertStringContainsString("'theme_batches' => \$themeBatches", $body);
     }
 
@@ -79,7 +80,8 @@ final class ThemeBatchAdoptionContractTest extends TestCase
     public function testConvergeSkipsWhenDigestUnchanged(): void
     {
         $converge = $this->methodSource(ThemeUpdateAutoService::class, 'converge');
-        self::assertStringContainsString('->batchSourceDigest($current) === $digest', $converge);
+        self::assertStringContainsString('->batchSourceDigest($current)', $converge);
+        self::assertStringContainsString('$storedDigest === $digest || $storedDigest === \'\'', $converge);
         self::assertStringContainsString("'unchanged'", $converge);
         self::assertStringContainsString("'materialize' => true", $converge, '本机缺产物只补齐当前代次');
     }

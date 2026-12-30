@@ -37,6 +37,7 @@ final class FpcWarmCooperativeHttp
             \CURLOPT_HTTPHEADER => $headers,
             \CURLOPT_TIMEOUT => $timeoutSec,
             \CURLOPT_CONNECTTIMEOUT => $connectTimeoutSec,
+            \CURLOPT_NOSIGNAL => true,
             \CURLOPT_SSL_VERIFYPEER => false,
             \CURLOPT_SSL_VERIFYHOST => 0,
         ]);
@@ -59,6 +60,7 @@ final class FpcWarmCooperativeHttp
             }
         } while ($running > 0 && $status === \CURLM_OK);
 
+        $stillRunning = $running > 0;
         $body = (string)\curl_multi_getcontent($ch);
         $httpStatus = (int)\curl_getinfo($ch, \CURLINFO_RESPONSE_CODE);
         $err = (string)\curl_error($ch);
@@ -66,6 +68,9 @@ final class FpcWarmCooperativeHttp
         \curl_multi_close($mh);
         \curl_close($ch);
 
+        if ($stillRunning && $err === '') {
+            $err = 'timeout';
+        }
         if ($body === '' && $err === '' && \microtime(true) >= $deadline) {
             $err = 'timeout';
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\FpcWarm\Cron;
 
+use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Cron\CronTaskInterface;
 use Weline\FpcWarm\Service\FpcWarmAssistWatchService;
 use Weline\Framework\Manager\ObjectManager;
@@ -13,8 +14,11 @@ use Weline\Framework\Manager\ObjectManager;
  * 需要时以 detached 子进程拉起既有 `fpc:warm` CLI；目标机实测繁忙自动跳过。
  * 纳管协助（ssh+本地 mysql 副本）先过主从健康门禁：从库断流/落后超阈值
  * 本轮不渲染，按需拉起 replication setup 修复。详见 {@see FpcWarmAssistWatchService}。
+ *
+ * 高负载 shed 必须放行：巡检本身只做身份/盘点/拉起，重活在 detached CLI。
+ * 若被 shed，主题换代、新 URL、TTL 过期页都会停在未预热，店面持续 MISS。
  */
-class FpcWarmAssistWatch implements CronTaskInterface
+class FpcWarmAssistWatch implements CronTaskInterface, CronTaskHostLoadExemptInterface
 {
     public function name(): string
     {
@@ -63,6 +67,11 @@ class FpcWarmAssistWatch implements CronTaskInterface
         return 'FPC 协助巡检: ' . ($parts === [] ? '无协助关系' : \implode(' ', $parts))
             . '，spawned=' . (int)($report['spawned'] ?? 0)
             . '，耗时 ' . $duration . 's';
+    }
+
+    public function isHostLoadExempt(): bool
+    {
+        return true;
     }
 
     public function unlock_timeout(int $minute = 30): int
