@@ -330,7 +330,12 @@ final class FlowRunner
                 try {
                     $skillManager = ObjectManager::getInstance(SkillPackageManager::class);
                     $permissionValidator = ObjectManager::getInstance(PermissionValidator::class);
-                    $detachedTools = $skillManager->getToolsForRole($role, []);
+                    $nodeSkillCodes = self::normalizeNodeSkillCodes($node);
+                    if ($nodeSkillCodes !== []) {
+                        $detachedTools = $skillManager->getToolsForCodes($nodeSkillCodes);
+                    } else {
+                        $detachedTools = $skillManager->getToolsForRole($role, []);
+                    }
                     $detachedTools = array_values(array_filter(
                         $detachedTools,
                         static fn(array $t): bool => $permissionValidator->canEverUse((string)($t['name'] ?? ''), $role)
@@ -347,7 +352,7 @@ final class FlowRunner
                 // system_prompt（节点纪律须写进节点 prompt_override 自身，不能只写角色层）。
                 $detachedSystemPrompt = (string)($node['prompt_override'] ?? '');
                 try {
-                    $detachedSystemPrompt = ObjectManager::getInstance(ContextBuilder::class)->buildSystemPrompt($role, [
+                    $detachedPromptOpts = [
                         'system_prompt_override' => (string)($node['prompt_override'] ?? ''),
                         'flow_node' => [
                             'position' => $position,
@@ -356,7 +361,12 @@ final class FlowRunner
                         ],
                         'project_id' => (int)$run->getData(AgentFlowRun::schema_fields_PROJECT_ID),
                         'unattended' => true,
-                    ]);
+                    ];
+                    // 与工具面同源：节点非空 skill_codes=replace，空则 ContextBuilder 回退角色技能广告
+                    if ($nodeSkillCodes !== []) {
+                        $detachedPromptOpts['skill_codes'] = $nodeSkillCodes;
+                    }
+                    $detachedSystemPrompt = ObjectManager::getInstance(ContextBuilder::class)->buildSystemPrompt($role, $detachedPromptOpts);
                 } catch (\Throwable) {
                 }
                 $detachedContext = [
@@ -506,6 +516,12 @@ final class FlowRunner
             $nodeModel = trim((string)($node['model_code'] ?? ''));
             if ($nodeModel !== '') {
                 $turnOpts['model_code'] = $nodeModel;
+            }
+            $nodeSkillCodes = self::normalizeNodeSkillCodes($node);
+            if ($nodeSkillCodes !== []) {
+                // 节点显式配置技能 = 覆盖角色默认清单（流程内给角色配技能）
+                $turnOpts['skill_codes'] = $nodeSkillCodes;
+                $turnOpts['skill_codes_mode'] = 'replace';
             }
             $override = trim((string)($node['prompt_override'] ?? ''));
             if ($override !== '') {
@@ -1419,6 +1435,29 @@ final class FlowRunner
      * run91 实测节点反复 "File not found / 路径越界" 读不到 playbook 空转。
      * 项目 config_json.site_cabinet 指向站柜相对框架根的路径，绝对化后并入只读白名单。
      *
+     * 节点技能覆盖清单：空=沿用角色默认；非空=本节点工具面覆盖角色。
+     *
+     * @param array<string,mixed> $node
+     * @return list<string>
+     */
+    private static function normalizeNodeSkillCodes(array $node): array
+    {
+        $raw = $node['skill_codes'] ?? null;
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach ($raw as $code) {
+            $c = strtolower(trim((string)$code));
+            if ($c !== '' && !in_array($c, $out, true)) {
+                $out[] = $c;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * @param list<string> $materialReadPaths @资料 授权的只读路径
      * @return array<string,mixed>|null
      */

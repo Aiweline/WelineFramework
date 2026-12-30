@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
     'name' => 'Weline_Agent',
-    'version' => '2.21.1',
+    'version' => '2.21.2',
     'requires' => [
         'Weline_Ai' => '*',
         'Weline_Backend' => '*',

@@ -62,9 +62,41 @@ class SkillPackageManager
 
     public function getToolsForRole(AgentRole $role, array $extraSkillCodes = []): array
     {
-        $skills = $this->getSkillsForRole($role, $extraSkillCodes);
-        $tools = [];
+        return $this->toolsFromSkills($this->getSkillsForRole($role, $extraSkillCodes));
+    }
 
+    /**
+     * 仅按技能码解析工具表（流程节点 skill_codes 覆盖角色清单时用）。
+     *
+     * @param list<string> $skillCodes
+     * @return list<array{name:string,description:string,parameters:array}>
+     */
+    public function getToolsForCodes(array $skillCodes): array
+    {
+        $codes = array_values(array_unique(array_filter(array_map(
+            static fn($c) => strtolower(trim((string)$c)),
+            $skillCodes
+        ))));
+        if ($codes === []) {
+            return [];
+        }
+
+        $skills = $this->skillModel->reset()
+            ->where(AgentSkill::schema_fields_CODE, $codes, 'IN')
+            ->where(AgentSkill::schema_fields_IS_ACTIVE, 1)
+            ->select()
+            ->fetch();
+
+        return $this->toolsFromSkills($skills->toModels());
+    }
+
+    /**
+     * @param list<AgentSkill> $skills
+     * @return list<array{name:string,description:string,parameters:array}>
+     */
+    private function toolsFromSkills(array $skills): array
+    {
+        $tools = [];
         foreach ($skills as $skill) {
             // schema 单一事实源是技能类：DB parameters/description 只是注册快照，
             // 类迭代后快照漂移会让模型永远看不见新动作（org.route 实测漂移过两轮）。

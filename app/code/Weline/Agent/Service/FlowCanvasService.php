@@ -125,6 +125,8 @@ class FlowCanvasService
                     ? trim((string)$node['output_contract'])
                     : FlowLintService::DEFAULT_OUTPUT_CONTRACT,
                 'label' => trim((string)($node['label'] ?? '')),
+                // 节点技能覆盖：空数组=沿用角色；非空=本节点工具面覆盖角色清单
+                'skill_codes' => self::normalizeSkillCodes($node['skill_codes'] ?? null),
                 // 巡检间隔三态（2026-12-05 流程韧性立法）：null=自动（系统默认节奏）、
                 // 显式 0=不巡检、>0=自定义秒数。缺省不得落 0——0 是「显式关闭」语义
                 'inspect_interval' => isset($node['inspect_interval']) && is_numeric($node['inspect_interval'])
@@ -309,7 +311,7 @@ class FlowCanvasService
                 }
                 $out[] = "  {$f}: {$v}";
             }
-            $out[] = '可修改字段（patch ops.update_node.fields）：label/role_id/flow_id/node_type/agent_code/model_code/prompt_override/output_contract/inspect_interval/max_iterations/requires_input/input_prompt';
+            $out[] = '可修改字段（patch ops.update_node.fields）：label/role_id/flow_id/node_type/agent_code/model_code/prompt_override/output_contract/skill_codes/inspect_interval/max_iterations/requires_input/input_prompt';
             return implode("\n", $out);
         }
         return '节点不存在：' . $nodeKey;
@@ -692,6 +694,26 @@ class FlowCanvasService
         return $ops;
     }
 
+    /**
+     * @param mixed $raw
+     * @return list<string>
+     */
+    public static function normalizeSkillCodes(mixed $raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach ($raw as $code) {
+            $c = strtolower(trim((string)$code));
+            if ($c !== '' && !in_array($c, $out, true)) {
+                $out[] = $c;
+            }
+        }
+
+        return $out;
+    }
+
     private function findNodeIdx(array $nodes, string $key): int
     {
         foreach ($nodes as $i => $n) {
@@ -790,6 +812,7 @@ class FlowCanvasService
             'output_contract' => trim((string)($node['output_contract'] ?? '')) !== ''
                 ? trim((string)$node['output_contract']) : FlowLintService::DEFAULT_OUTPUT_CONTRACT,
             'label' => trim((string)($node['label'] ?? '')),
+            'skill_codes' => self::normalizeSkillCodes($node['skill_codes'] ?? null),
             // 三态同 normalizeGraphShape：缺省 null=自动巡检节奏
             'inspect_interval' => isset($node['inspect_interval']) && is_numeric($node['inspect_interval'])
                 ? max(0, min(2592000, (int)$node['inspect_interval'])) : null,
@@ -834,11 +857,14 @@ class FlowCanvasService
         $fields = is_array($op['fields'] ?? null) ? $op['fields'] : [];
         $allowed = ['label', 'role_id', 'flow_id', 'node_type', 'agent_code', 'model_code',
                     'prompt_override', 'output_contract', 'inspect_interval', 'max_iterations',
-                    'requires_input', 'input_prompt'];
+                    'requires_input', 'input_prompt', 'skill_codes'];
         $n = $nodes[$idx];
         foreach ($fields as $f => $v) {
             if (!in_array($f, $allowed, true)) {
                 continue;
+            }
+            if ($f === 'skill_codes') {
+                $v = self::normalizeSkillCodes($v);
             }
             if ($f === 'role_id') {
                 $v = (int)$v;

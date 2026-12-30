@@ -257,11 +257,12 @@
         var self = this;
         this.root = root;
         this.roles = [];
+        this.skills = []; // 启用技能目录（节点 skill_codes 覆盖勾选）
         this.models = [];
         this.flows = [];
         this.flowId = 0;
         this.flowVersion = 0;
-        this.nodes = []; // {node_key, role_id, prompt_override, label, x, y, expanded}
+        this.nodes = []; // {node_key, role_id, skill_codes?, prompt_override, label, x, y, expanded}
         this.running = false;
         // SSE 流事件即时节点状态（本窗口运行）node_key → running|done|error；
         // deriveNodeBadge 作为 DB 轮询未覆盖时的回退
@@ -808,9 +809,11 @@
             apiGetRetry(API + '/flows').catch(function () { return null; }),
             apiGetRetry(API + '/models').catch(function () { return null; }),
             apiGetRetry('/agent/api/v1/project/projects').catch(function () { return null; }),
+            apiGetRetry(API + '/skills').catch(function () { return null; }),
         ]).then(function (res) {
-            var agentsRes = res[0], flowsRes = res[1], modelsRes = res[2], projectsRes = res[3];
+            var agentsRes = res[0], flowsRes = res[1], modelsRes = res[2], projectsRes = res[3], skillsRes = res[4];
             if (agentsRes && agentsRes.success) self.agents = (agentsRes.data && agentsRes.data.agents) || [];
+            if (skillsRes && skillsRes.success) self.skills = (skillsRes.data && skillsRes.data.skills) || [];
             if (projectsRes && projectsRes.success) {
                 self.projects = (projectsRes.data && (projectsRes.data.list || projectsRes.data.projects)) || [];
                 self.fillProjectSelect();
@@ -891,6 +894,30 @@
     FlowApp.prototype.rolePrompt = function (roleId) {
         var r = this.roles.find(function (x) { return x.role_id === roleId; });
         return r ? (r.system_prompt || '') : '';
+    };
+
+    FlowApp.prototype.roleSkills = function (roleId) {
+        var r = this.roles.find(function (x) { return x.role_id === roleId; });
+        return (r && Array.isArray(r.skills)) ? r.skills.slice() : [];
+    };
+
+    FlowApp.prototype.normalizeSkillCodes = function (raw) {
+        if (!Array.isArray(raw)) return [];
+        var out = [];
+        raw.forEach(function (c) {
+            var s = String(c || '').trim().toLowerCase();
+            if (s && out.indexOf(s) < 0) out.push(s);
+        });
+        return out;
+    };
+
+    FlowApp.prototype._skillOverrideHint = function (node) {
+        var n = (node && Array.isArray(node.skill_codes)) ? node.skill_codes.length : 0;
+        if (n > 0) {
+            return '已覆盖 ' + n + ' 个技能（运行时以此清单为准，不再并集角色默认）';
+        }
+        var rs = this.roleSkills(node && node.role_id);
+        return '留空=角色默认（' + rs.length + ' 个）。勾选后覆盖角色工具面。';
     };
 
     FlowApp.prototype.flowName = function (flowId) {
@@ -2324,6 +2351,7 @@
                     prompt_override: n.prompt_override || '',
                     output_contract: n.output_contract || '',
                     model_code: n.model_code || '',
+                    skill_codes: self.normalizeSkillCodes(n.skill_codes),
                     label: n.label || '',
                     // 三态：null=自动巡检节奏、显式 0=不巡检、>0=自定义秒数
                     inspect_interval: (n.inspect_interval === null || n.inspect_interval === undefined || n.inspect_interval === '')
@@ -3200,10 +3228,87 @@
         sel.addEventListener('change', function () {
             node.role_id = parseInt(sel.value, 10) || 0;
             self.refreshNodeTitle(node);
+            // 切换角色时若节点尚未显式覆盖技能，提示区刷新角色默认技能数
+            try { if (skillHint) skillHint.textContent = self._skillOverrideHint(node); } catch (e) {}
         });
         sel.addEventListener('click', function (e) { e.stopPropagation(); });
         roleField.appendChild(sel);
         card.appendChild(roleField);
+
+        // 节点技能覆盖：空=角色默认；勾选后覆盖角色工具面（FlowRunner skill_codes_mode=replace）
+        var skillHint = null;
+        if (node.node_type !== 'flow') {
+            if (!Array.isArray(node.skill_codes)) node.skill_codes = [];
+            var skillField = el('div', 'af-field');
+            skillField.appendChild(el('label', null, '技能（节点覆盖）'));
+            skillHint = el('div', 'af-node-hint', self._skillOverrideHint(node));
+            skillField.appendChild(skillHint);
+            var skillBox = el('div', 'af-skill-grid');
+            skillBox.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px 10px;max-height:140px;overflow:auto;padding:4px 0;';
+            var catalog = (self.skills && self.skills.length) ? self.skills : [];
+            if (!catalog.length) {
+                skillField.appendChild(el('div', 'af-node-hint', '技能目录未加载——刷新页面后重试'));
+            } else {
+                var selected = {};
+                (node.skill_codes || []).forEach(function (c) { selected[c] = 1; });
+                catalog.forEach(function (sk) {
+                    var code = String(sk.code || '');
+                    if (!code) return;
+                    var lab = document.createElement('label');
+                    lab.style.cssText = 'display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;';
+                    lab.title = (sk.description || sk.name || code);
+                    var cb = document.createElement('input');
+                    cb.type = 'checkbox';
+                    cb.value = code;
+                    cb.checked = !!selected[code];
+                    cb.addEventListener('change', function () {
+                        var next = [];
+                        skillBox.querySelectorAll('input[type=checkbox]').forEach(function (x) {
+                            if (x.checked) next.push(x.value);
+                        });
+                        node.skill_codes = next;
+                        skillHint.textContent = self._skillOverrideHint(node);
+                        self.queueAutoSave();
+                    });
+                    cb.addEventListener('click', function (e) { e.stopPropagation(); });
+                    lab.appendChild(cb);
+                    lab.appendChild(document.createTextNode(sk.name ? (sk.name + ' · ' + code) : code));
+                    lab.addEventListener('click', function (e) { e.stopPropagation(); });
+                    skillBox.appendChild(lab);
+                });
+                skillField.appendChild(skillBox);
+                var skillBtns = el('div', 'af-node-sub');
+                var fromRole = el('button', 'af-import-btn', '从角色导入');
+                fromRole.type = 'button';
+                fromRole.title = '把当前角色默认技能写入本节点覆盖清单';
+                fromRole.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var rs = self.roleSkills(node.role_id);
+                    node.skill_codes = rs.slice();
+                    skillBox.querySelectorAll('input[type=checkbox]').forEach(function (x) {
+                        x.checked = rs.indexOf(x.value) >= 0;
+                    });
+                    skillHint.textContent = self._skillOverrideHint(node);
+                    self.queueAutoSave();
+                });
+                var clearSkills = el('button', 'af-import-btn', '清空=角色默认');
+                clearSkills.type = 'button';
+                clearSkills.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    node.skill_codes = [];
+                    skillBox.querySelectorAll('input[type=checkbox]').forEach(function (x) { x.checked = false; });
+                    skillHint.textContent = self._skillOverrideHint(node);
+                    self.queueAutoSave();
+                });
+                [fromRole, clearSkills].forEach(function (b) {
+                    b.addEventListener('click', function (e) { e.stopPropagation(); });
+                    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+                    skillBtns.appendChild(b);
+                });
+                skillField.appendChild(skillBtns);
+            }
+            card.appendChild(skillField);
+        }
 
         legend('执行');
         // 节点执行模型：留空 = 角色默认模型；FlowRunner 按 node.model_code 覆盖
@@ -3989,6 +4094,7 @@
             agent_code: '',
             prompt_override: '',
             model_code: '',
+            skill_codes: [],
             label: '',
             // null=自动巡检（系统默认 30 分钟节奏）；用户显式填 0 才是不巡检
             inspect_interval: null,
@@ -4047,6 +4153,7 @@
                 model_code: n.model_code || '',
                 prompt_override: n.prompt_override || '',
                 output_contract: n.output_contract || '',
+                skill_codes: Array.isArray(n.skill_codes) ? n.skill_codes : [],
                 label: n.label || '',
                 // 三态透传：null=自动（后端落 null 不落 0），0=显式不巡检
                 inspect_interval: (n.inspect_interval === null || n.inspect_interval === undefined) ? null : n.inspect_interval,

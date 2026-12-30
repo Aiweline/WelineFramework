@@ -169,6 +169,13 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 在聊天控制台的侧边栏区域触发，允许其他模块在侧边栏添加自定义内容，如快捷指令、历史会话列表等。,"Triggered in the chat console sidebar so other modules can add custom content such as quick commands and session history."
 消息工具栏扩展,"Message toolbar extension"
 在聊天消息的工具栏区域触发，允许其他模块为消息添加自定义操作按钮，如复制、重新生成、收藏等。,"Triggered in the message toolbar so other modules can add actions such as copy, regenerate, and bookmark."
+角色流程,"Role workflow"
+新建流程,新建流程
+流程,Process
+建站助手,建站助手
+智能体空闲,智能体空闲
+描述你要建的站点/页面…,描述你要建的站点/页面…
+直接运行流程,直接运行流程
 "SEO 助手","SEO Assistant"
 "面向关键词研究、内容优化、元数据与技术 SEO 检查的适配器。","Adapter tuned for keyword research, content optimization, metadata, and technical SEO checks."
 "IT 运维助手","IT Ops Assistant"
@@ -197,6 +204,10 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 查看交付物列表,"View deliverables list"
 删除交付物,"Delete deliverable"
 删除交付物（含孤儿产物清理）,"Delete deliverable (with orphan artifact cleanup)"
+智能体概览,智能体概览
+智能体运行统计概览,智能体运行统计概览
+概览页,概览页
+查看智能体统计概览,查看智能体统计概览
 "插件扫描完成：扫描 %d，登记 %d，缺失 %d","Plugin scan complete: scanned %d, registered %d, missing %d"
 导入插件,导入插件
 插件不存在,"Plugin does not exist"
@@ -396,6 +407,7 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 已删除,Deleted
 已标记已读,"Marked as read"
 扫描供应商,扫描供应商
+自动,自动
 模型目录加载失败，列表可能不完整,模型目录加载失败，列表可能不完整
 读取会话上下文,读取会话上下文
 音频数据为空,"Audio data is empty"
@@ -403,6 +415,10 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 语音转写,语音转写
 保存自定义模型,保存自定义模型
 模型已保存，可直接选择,模型已保存，可直接选择
+模型代码不能为空,模型代码不能为空
+移除自定义模型,移除自定义模型
+"模型已移除（Ai 后台仍可恢复）","模型已移除（Ai 后台仍可恢复）"
+未找到该自定义模型,未找到该自定义模型
 "role 只允许 user/assistant","role 只允许 user/assistant"
 内容为空或过大,内容为空或过大
 写入失败：%{1},写入失败：%{1}
@@ -526,11 +542,13 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 "缺少 node_keys","缺少 node_keys"
 拆解失败,拆解失败
 拆解完成,拆解完成
+加载驾驶舱数据,加载驾驶舱数据
 默认（跟随角色）,"Default (follow role)"
 智能体,Agent
 新会话,"New session"
 聊天,Chat
 团队,Team
+驾驶舱,Cockpit
 会话,Sessions
 筛选会话…,"Filter sessions…"
 个人中心,"User Center"
@@ -558,12 +576,13 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 产物,Artifact
 "执行模式：点击切换 服务器 / 脱壳","执行模式：点击切换 服务器 / 脱壳"
 脱壳模式,脱壳模式
-"团队任务 / 审批","Team tasks / Approval"
+"任务 / 审批","Tasks / approvals"
+切换本会话/本项目任务,"Toggle this-session / this-project tasks"
+本会话,"This session"
 "协作动态（@ 派单 / 互相通知）","Collaboration activity (@ dispatch / mutual notifications)"
 产物管理,"Artifact management"
 搜索名称/路径/链接…,"Search name/path/link…"
 切换本会话/全部产物,"Switch between this session / all artifacts"
-本会话,"This session"
 恢复进行中的任务…,"Restoring in-progress tasks…"
 "放弃恢复该回合,直接开始新对话","Discard restoring this turn and start a new chat"
 放弃,Discard
@@ -595,19 +614,49 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 思考过程,"Thinking process"
 (事件积压超限，过程展示可能不完整),"(Event backlog exceeded, process display may be incomplete)"
 复制,Copy
-团队平台,"Team Platform"
+一屏看懂,"At a glance"
+"项目 · 流程 · 审批 · 今日待办。数据每 30 秒自动刷新，也可手动刷新。","Projects, flows, approvals and today. Auto-refreshes every 30s."
+刷新数据,Refresh
+"流程 · 审批 · 今日待办","Flows · Approvals · Today"
+全部项目,"All projects"
+窗口,Window
+"近 7 天","Last 7 days"
+"近 14 天","Last 14 days"
+"近 30 天","Last 30 days"
+刷新,Refresh
+"每 30 秒自动刷新","Auto refresh every 30s"
+关键指标,"Key metrics"
+总览,Overview
+待办审批,Approvals
+流程矩阵,"Flow matrix"
+今日待办,Today
+全部,All
+任务审批,Tasks
+产物复核,Deliverables
+工具授权,Tools
+启用,Active
+进行中,Running
+近期失败,Failed
+暂停/停用,"Paused / Disabled"
+"筛选流程名 / 项目…","Filter flows…"
+正在加载驾驶舱数据…,"Loading cockpit data…"
+重试,重试
+子菜单,子菜单
 组织,Organization
-流程,Process
 资料,Profile
 监控,Monitoring
 产出,Output
+团队平台,"Team Platform"
 跳转到后台管理端（新窗口）,"Open admin panel in new window"
 后台·角色,"Admin · Roles"
 后台·监控,"Admin · Monitoring"
-刷新,Refresh
-全部项目,"All projects"
+"新建一个组织 / 团队（项目）分组","新建一个组织 / 团队（项目）分组"
+新建组织,新建组织
+新增一个没有上级的顶级角色（组织根节点）,新增一个没有上级的顶级角色（组织根节点）
+顶级角色,顶级角色
 全局角色,"Global roles"
 "＋ 新建角色","＋ New Role"
+"新建项目 / 组织","新建项目 / 组织"
 全部状态,"All Statuses"
 运行中,Running
 草稿,Draft
@@ -642,7 +691,14 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 节点,Node
 手工,手工
 （未归属）,（未归属）
-角色流程,"Role workflow"
+智能体工作中,智能体工作中
+展开菜单,展开菜单
+快捷菜单,快捷菜单
+展开面板,展开面板
+收起消息,收起消息
+向右收起,向右收起
+展开/收起侧栏,展开/收起侧栏
+收起侧栏,收起侧栏
 "＋ 新建流程","＋ New Process"
 保存,Save
 "组织 / 项目","Organization / Project"
@@ -666,7 +722,6 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 "收起 ▾","Collapse ▾"
 流程名称,"Process name"
 描述（可选）,"Description (optional)"
-启用,Active
 暂停,Pause
 停用,Disable
 所属项目（派单/节点任务需要绑定项目）,"Associated project (dispatch/node tasks require a bound project)"
@@ -700,19 +755,22 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 "② 点画布上的「+」按钮添加角色节点","② Click the ""+"" button on the canvas to add role nodes"
 "③ 「▶ 运行流程」把需求依次传给各节点角色","③ ""Run flow"" passes the requirement to each node role in order"
 也可以点左侧已有流程行，直接在画布上编排,"Or click an existing flow on the left to edit it on the canvas"
+"告诉建站助手你要什么：描述站点/页面，聊天即可创建节点…（⌘/Ctrl+Enter 发送）","告诉建站助手你要什么：描述站点/页面，聊天即可创建节点…（⌘/Ctrl+Enter 发送）"
 收起运行面板为胶囊,收起运行面板为胶囊
-输入需求（整个流程的原始输入，会依次传给各节点）,"Enter requirement (raw input for the whole workflow, passed to each node in order)"
-"▶ 运行流程","▶ Run workflow"
+建站助手待命：描述你要建的站点/页面，我会创建节点。,建站助手待命：描述你要建的站点/页面，我会创建节点。
 展开运行面板（输入需求/查看运行日志）,展开运行面板（输入需求/查看运行日志）
 运行,Run
 画布会话,"Canvas session"
 点击展开画布助手,"Click to expand Canvas Assistant"
 展开,Expand
+画布生成,画布生成
+节点助手,"Node Assistant"
+角色对话,角色对话
 在会话工作台打开,"Open in Session Workbench"
 折叠为窄条,"Collapse to narrow bar"
-生成,Generate
-节点助手,"Node Assistant"
-对话,Chat
+角色对话：与选中的节点角色对话、下达一次性任务,角色对话：与选中的节点角色对话、下达一次性任务
+画布生成：全局描述需求，直接创建/修改画布节点（不绑定节点）,画布生成：全局描述需求，直接创建/修改画布节点（不绑定节点）
+节点助手：绑定单个节点，优化它的提示词、技能与配置,节点助手：绑定单个节点，优化它的提示词、技能与配置
 点击定位节点,"Click to locate node"
 解除节点绑定,"Unbind Node"
 模型,Model
@@ -725,6 +783,12 @@ true=用户明确说「直接运行/不用补充」时按流程既定目标启�
 异常,异常
 "💬 角色对话","💬 Character Chat"
 "🧭 节点助手","🧭 Node Assistant"
+画布生成：全局模式，描述需求即可创建/修改画布节点（不绑定节点）。,画布生成：全局模式，描述需求即可创建/修改画布节点（不绑定节点）。
+节点助手：先选中一个节点，针对该节点优化提示词、技能与配置。,节点助手：先选中一个节点，针对该节点优化提示词、技能与配置。
+角色对话：与选中的节点角色对话、下达一次性任务。,角色对话：与选中的节点角色对话、下达一次性任务。
+实时会话：与该节点正在运行的智能体实例对话。,实时会话：与该节点正在运行的智能体实例对话。
+派单：一次性把任务派给节点角色，发送后回切。,派单：一次性把任务派给节点角色，发送后回切。
+提示词优化：对当前节点提示词做一次性优化。,提示词优化：对当前节点提示词做一次性优化。
 未知,Unknown
 编辑调度,"Edit Schedule"
 返回列表,"Back to list"
@@ -996,7 +1060,6 @@ tokens,tokens
 输入要问智能体的话…,"Enter what you want to ask the agent…"
 项目交付物台账：流程节点产出自动登记于此，支持按项目/类型/状态筛选。,"Project deliverables ledger: process node outputs are registered here automatically; filter by project/type/status."
 孤儿产物,"Orphan artifacts"
-全部,All
 只看孤儿（来源已删除）,"Show orphans only (source deleted)"
 版本,Version
 来源,Source
@@ -1036,6 +1099,19 @@ tokens,tokens
 全局,全局
 还没有知识块,还没有知识块
 "智能体在任务中输出 SOP 反思标记后，知识会自动沉淀到这里。","智能体在任务中输出 SOP 反思标记后，知识会自动沉淀到这里。"
+智能体统计概览,智能体统计概览
+后台只做统计与台账；团队、角色、项目、流程等用户级配置请在前台管理。,后台只做统计与台账；团队、角色、项目、流程等用户级配置请在前台管理。
+今日/总会话,今日/总会话
+活跃/总流程,活跃/总流程
+"近 7 日成本","近 7 日成本"
+今日告警,今日告警
+"按项目（近 %{1} 天）","按项目（近 %{1} 天）"
+"近 %{1} 天暂无数据。","近 %{1} 天暂无数据。"
+"按角色（近 %{1} 天）","按角色（近 %{1} 天）"
+工时(分钟),工时(分钟)
+"按模型（近 %{1} 天）","按模型（近 %{1} 天）"
+熔断跳过,熔断跳过
+平均耗时,平均耗时
 工具,Tools
 会话详情,"Session Detail"
 回放完整对话时间线，便于排查角色行为与上下文。,"Replay the full conversation timeline to troubleshoot role behaviour and context."
@@ -1082,6 +1158,15 @@ tokens,tokens
 租约载荷无效,租约载荷无效
 "租约类型不匹配（需要 %{1}）","租约类型不匹配（需要 %{1}）"
 租约已过期，请在线续签,租约已过期，请在线续签
+"任务 #%{1}","Task #%{1}"
+"流程运行 #%{1}","Flow run #%{1}"
+工具审批,"Tool approval"
+已超时,Expired
+等待授权,"Awaiting authorization"
+待复核,"In review"
+"流程运行失败 #%{1}","Flow run failed #%{1}"
+"流程运行中 #%{1}","Flow run in progress #%{1}"
+"疑似卡住（超过 30 分钟无进展）","Possibly stuck (no progress for over 30 minutes)"
 在路径下按模式搜索文件，返回匹配行及其文件路径与行号。,"Search for a pattern in files under path. Returns matching lines with file path and line number."
 搜索模式（支持正则）,"Search pattern (regex supported)"
 "搜索目录（相对项目根），默认 app/code","Directory to search (relative to project root), default app/code"
@@ -1197,6 +1282,11 @@ tokens,tokens
 "== 目录范式智能体 ==","== Directory Paradigm Agents =="
 "== 属性技能 ==","== Attribute Skills =="
 "完成：%d 个目录智能体，%d 个属性技能\n","Done: %d directory agents, %d attribute skills\n"
+"团队任务 / 审批","Team tasks / Approval"
+输入需求（整个流程的原始输入，会依次传给各节点）,"Enter requirement (raw input for the whole workflow, passed to each node in order)"
+"▶ 运行流程","▶ Run workflow"
+生成,Generate
+对话,Chat
 "组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_get·deliverable_set_status·deliverable_tag 项目交付物登记查询流转打标签 / projects 按名查项目ID / tasks 检查任务工作现场 / flow_list 列项目流程 / flow_merge 合并多个流程（牵头人询问用户，超时按最优解） / flow_split 拆解流程子链独立","组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_get·deliverable_set_status·deliverable_tag 项目交付物登记查询流转打标签 / projects 按名查项目ID / tasks 检查任务工作现场 / flow_list 列项目流程 / flow_merge 合并多个流程（牵头人询问用户，超时按最优解） / flow_split 拆解流程子链独立"
 "操作类型：create=创建新流程（name 必填，ops 可同批初始编排，不需 flow_id——「从零建流程」唯一合法入口，建完即拿到 flow_id） list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁","操作类型：create=创建新流程（name 必填，ops 可同批初始编排，不需 flow_id——「从零建流程」唯一合法入口，建完即拿到 flow_id） list=发现可用流程（不需 flow_id） overview=流程全貌 node_detail=节点详情 roles=可用角色目录 patch=应用 ops 补丁"
 "组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场","组织协作路由：chart 查看组织位置 / dispatch 向直属下属派单 / escalate 向上级反馈决策 / report 完工汇报 / deliverable_register·deliverable_list·deliverable_set_status 项目交付物登记查询流转 / projects 按名查项目ID / tasks 检查任务工作现场"
@@ -1355,38 +1445,4 @@ ID,ID
 仍有未解析变量,"Still has unresolved variables"
 变量已补全,"Variables completed"
 稍后填写,"Fill in later"
-驾驶舱,Cockpit
-流程 · 审批 · 今日待办,"Flows · Approvals · Today"
-窗口,Window
-近 7 天,"Last 7 days"
-近 14 天,"Last 14 days"
-近 30 天,"Last 30 days"
-每 30 秒自动刷新,"Auto refresh every 30s"
-关键指标,Key metrics
-总览,Overview
-待办审批,Approvals
-流程矩阵,"Flow matrix"
-今日待办,Today
-任务审批,Tasks
-产物复核,Deliverables
-工具授权,Tools
-进行中,Running
-近期失败,Failed
-暂停/停用,"Paused / Disabled"
-筛选流程名 / 项目…,"Filter flows…"
-一屏看懂,"At a glance"
-项目 · 流程 · 审批 · 今日待办。数据每 30 秒自动刷新，也可手动刷新。,"Projects, flows, approvals and today. Auto-refreshes every 30s."
-正在加载驾驶舱数据…,"Loading cockpit data…"
-刷新数据,Refresh
-任务 #%{1},Task #%{1}
-流程运行 #%{1},Flow run #%{1}
-工具审批,"Tool approval"
-待复核,"In review"
-等待授权,"Awaiting authorization"
-已超时,Expired
-流程运行失败 #%{1},Flow run failed #%{1}
-流程运行中 #%{1},Flow run in progress #%{1}
-疑似卡住（超过 30 分钟无进展）,Possibly stuck (no progress for over 30 minutes)
-任务 / 审批,"Tasks / approvals"
-切换本会话/本项目任务,"Toggle this-session / this-project tasks"
 本项目,"This project"

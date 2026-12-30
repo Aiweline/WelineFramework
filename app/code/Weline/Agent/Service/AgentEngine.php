@@ -1333,11 +1333,18 @@ class AgentEngine
         }
 
         $extraCodes = $turnOpts['skill_codes'] ?? [];
+        $extraCodes = is_array($extraCodes) ? array_values(array_filter(array_map(
+            static fn($c) => strtolower(trim((string)$c)),
+            $extraCodes
+        ))) : [];
         $execTier = strtolower(trim((string)($turnOpts['exec_tier'] ?? 'code')));
-        $tools = $this->skillManager->getToolsForRole(
-            $role,
-            is_array($extraCodes) ? $extraCodes : []
-        );
+        // 流程节点 skill_codes：mode=replace 且非空 → 覆盖角色技能清单；否则与角色取并集
+        $skillMode = strtolower(trim((string)($turnOpts['skill_codes_mode'] ?? 'union')));
+        if ($skillMode === 'replace' && $extraCodes !== []) {
+            $tools = $this->skillManager->getToolsForCodes($extraCodes);
+        } else {
+            $tools = $this->skillManager->getToolsForRole($role, $extraCodes);
+        }
         // 执行档位工具白名单：ask 无工具；plan 排除危险/需确认技能；code 全量
         if ($execTier === 'ask') {
             $tools = [];

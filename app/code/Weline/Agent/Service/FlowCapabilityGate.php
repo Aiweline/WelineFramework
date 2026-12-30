@@ -89,7 +89,18 @@ class FlowCapabilityGate
                 continue;
             }
 
-            $skills = array_values(array_filter(array_map('strval', (array)($role['skills'] ?? []))));
+            $roleSkills = array_values(array_filter(array_map('strval', (array)($role['skills'] ?? []))));
+            $nodeSkills = [];
+            if (is_array($node['skill_codes'] ?? null)) {
+                foreach ($node['skill_codes'] as $code) {
+                    $c = strtolower(trim((string)$code));
+                    if ($c !== '' && !in_array($c, $nodeSkills, true)) {
+                        $nodeSkills[] = $c;
+                    }
+                }
+            }
+            // 节点显式 skill_codes → 覆盖角色清单做体检；空则沿用角色
+            $skills = $nodeSkills !== [] ? $nodeSkills : $roleSkills;
             $permissions = array_values(array_filter(array_map('strval', (array)($role['permissions'] ?? []))));
 
             $usableCount = 0;
@@ -111,9 +122,12 @@ class FlowCapabilityGate
             }
 
             if ($skills === [] || $usableCount === 0) {
+                $fix = $nodeSkills !== []
+                    ? '在画布节点「技能」里勾选可用技能，或清空节点技能覆盖以回退角色默认清单；并确认角色 permissions 覆盖这些技能'
+                    : '用 role.manage save 给角色配置 skills（执行岗基线：org.route + todo.write + todo.read + filesystem.read + filesystem.write）并同步补 permissions 授权；也可在画布节点直接勾选技能覆盖';
                 $issues[] = $this->issue('error', $nodeKey, $roleId, '',
-                    "节点「{$label}」角色零可用技能——节点拿不到任何工具，只能空谈空转",
-                    '用 role.manage save 给角色配置 skills（执行岗基线：org.route + todo.write + todo.read + filesystem.read + filesystem.write）并同步补 permissions 授权');
+                    "节点「{$label}」" . ($nodeSkills !== [] ? '节点技能覆盖' : '角色') . "零可用技能——节点拿不到任何工具，只能空谈空转",
+                    $fix);
                 continue;
             }
 

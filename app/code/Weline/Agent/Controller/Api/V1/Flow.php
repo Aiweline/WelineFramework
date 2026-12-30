@@ -24,7 +24,8 @@ use Weline\Framework\Manager\ObjectManager;
  * 端点：
  *  GET  /agent/api/v1/flow/flows            流程列表
  *  GET  /agent/api/v1/flow/flow?id=         流程详情（含 graph_json）
- *  GET  /agent/api/v1/flow/roles            角色目录（节点选择器 + 提示词导入）
+ *  GET  /agent/api/v1/flow/roles            角色目录（节点选择器 + 提示词导入 + 默认技能）
+ *  GET  /agent/api/v1/flow/skills           启用技能目录（节点技能覆盖勾选）
  *  POST /agent/api/v1/flow/save             新建/更新流程
  *  GET  /agent/api/v1/flow/runs?flow_id=    运行记录列表
  *  GET  /agent/api/v1/flow/run?id=          单条运行详情（含节点运行）
@@ -501,6 +502,20 @@ class Flow extends FrontendController
             if ($projectId > 0 && $rid > 0 && $rid !== $projectId) {
                 continue;
             }
+            $skillsRaw = $row[AgentRole::schema_fields_SKILLS] ?? [];
+            if (is_string($skillsRaw)) {
+                $decoded = json_decode($skillsRaw, true);
+                $skillsRaw = is_array($decoded) ? $decoded : [];
+            }
+            $skills = [];
+            if (is_array($skillsRaw)) {
+                foreach ($skillsRaw as $sc) {
+                    $c = strtolower(trim((string)$sc));
+                    if ($c !== '' && !in_array($c, $skills, true)) {
+                        $skills[] = $c;
+                    }
+                }
+            }
             $roles[] = [
                 'role_id' => (int)($row[AgentRole::schema_fields_ROLE_ID] ?? 0),
                 'code' => (string)($row[AgentRole::schema_fields_CODE] ?? ''),
@@ -510,10 +525,48 @@ class Flow extends FrontendController
                 'parent_role_id' => (int)($row[AgentRole::schema_fields_PARENT_ROLE_ID] ?? 0),
                 'project_id' => $rid,
                 'agent_code' => (string)($row[AgentRole::schema_fields_AGENT_CODE] ?? ''),
+                'skills' => $skills,
             ];
         }
 
         return $this->fetchJson(['success' => true, 'data' => ['roles' => $roles]]);
+    }
+
+    /**
+     * 启用技能目录：节点「技能覆盖」勾选器
+     * GET /agent/api/v1/flow/skills
+     */
+    public function getSkills()
+    {
+        $skills = [];
+        try {
+            $rows = ObjectManager::getInstance(\Weline\Agent\Model\AgentSkill::class)->reset()
+                ->where(\Weline\Agent\Model\AgentSkill::schema_fields_IS_ACTIVE, 1)
+                ->order(\Weline\Agent\Model\AgentSkill::schema_fields_CATEGORY, 'ASC')
+                ->order(\Weline\Agent\Model\AgentSkill::schema_fields_CODE, 'ASC')
+                ->limit(500)
+                ->select()
+                ->fetchArray();
+            foreach ((array)$rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $code = trim((string)($row[\Weline\Agent\Model\AgentSkill::schema_fields_CODE] ?? ''));
+                if ($code === '') {
+                    continue;
+                }
+                $skills[] = [
+                    'code' => $code,
+                    'name' => (string)($row[\Weline\Agent\Model\AgentSkill::schema_fields_NAME] ?? $code),
+                    'category' => (string)($row[\Weline\Agent\Model\AgentSkill::schema_fields_CATEGORY] ?? ''),
+                    'description' => (string)($row[\Weline\Agent\Model\AgentSkill::schema_fields_DESCRIPTION] ?? ''),
+                ];
+            }
+        } catch (\Throwable $e) {
+            \Weline\Agent\Service\ExceptionHumanizer::swallow($e, 'flow_skills_catalog');
+        }
+
+        return $this->fetchJson(['success' => true, 'data' => ['skills' => $skills]]);
     }
 
     /**
