@@ -80,8 +80,11 @@ final class OutboxPendingCountContractTest extends TestCase
     public function testWatchPushWaitsForRenderer(): void
     {
         $spawn = $this->methodSource(FpcWarmAssistWatchService::class, 'spawn');
-        self::assertStringContainsString('spawnBackground', $spawn);
-        self::assertStringContainsString("'wait_for_renderer' => 1", $spawn);
+        // 巡检 spawn 为独立后台拉起（watch-*.log 命名为巡检特有，不走 spawnBackground）；
+        // 行为契约不变：warm 动作必须并行拉起带 --wait-for-renderer 的 push（边烤边传）。
+        self::assertStringContainsString('ACTION_WARM', $spawn);
+        self::assertStringContainsString('--wait-for-renderer', $spawn);
+        self::assertStringContainsString("2>&1 &'", $spawn);
         $bg = $this->methodSource(FpcWarmAssistService::class, 'spawnBackground');
         self::assertStringContainsString('--wait-for-renderer', $bg);
         self::assertStringContainsString('createDetachedPhpArgv', $bg);

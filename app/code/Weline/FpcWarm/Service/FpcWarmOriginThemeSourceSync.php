@@ -93,6 +93,89 @@ final class FpcWarmOriginThemeSourceSync
     }
 
     /**
+     * 列出源站模块主题目录（fail-closed：仅认规范的 app/code/<Vendor>/<Module>/view/theme 路径，
+     * 拒绝 ..、绝对路径与其它目录——模块主题覆盖通道与 design 主题通道同源对齐）。
+     *
+     * @return array{ok:bool,paths?:array<int,string>,reason?:string}
+     */
+    public function listOriginModuleThemePaths(string $sshTarget, string $appRoot): array
+    {
+        $marker = '__ORIGIN_MODULE_THEME_PATHS__';
+        $inner = 'cd ' . \escapeshellarg(\rtrim($appRoot, '/'))
+            . ' && echo ' . $marker
+            . ' && find app/code -mindepth 4 -maxdepth 4 -type d -path "*/view/theme" 2>/dev/null';
+        $result = ($this->runner)([
+            'ssh',
+            '-o', 'BatchMode=yes',
+            '-o', 'ConnectTimeout=15',
+            $sshTarget,
+            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
+        ]);
+        if ((int)($result['exit'] ?? 1) !== 0) {
+            return ['ok' => false, 'reason' => 'origin_theme_overlay_module_list_failed'];
+        }
+        $output = (string)($result['output'] ?? '');
+        $pos = \strpos($output, $marker);
+        if ($pos === false) {
+            return ['ok' => false, 'reason' => 'origin_theme_overlay_module_marker_missing'];
+        }
+        $lines = \preg_split('/\R/', (string)\substr($output, $pos + \strlen($marker))) ?: [];
+        $paths = [];
+        foreach ($lines as $line) {
+            $line = \trim($line);
+            if ($line === '') {
+                continue;
+            }
+            // fail-closed：仅认规范模块主题目录；任何越界路径整批拒绝，不部分采纳。
+            if (!\preg_match('#^app/code/[A-Za-z0-9_]+/[A-Za-z0-9_]+/view/theme$#', $line)) {
+                return ['ok' => false, 'reason' => 'origin_theme_overlay_module_path_invalid:' . \substr($line, 0, 120)];
+            }
+            $paths[] = $line;
+        }
+
+        return ['ok' => true, 'paths' => $paths];
+    }
+
+    /**
+     * 把源站模块主题目录逐个 rsync 到本机 overlay（源尾斜杠=目录内容，参数风格与 syncForAssist 的 design 主题通道一致）。
+     *
+     * @return array{ok:bool,reason?:string,paths?:array<int,string>}
+     */
+    public function syncOriginModuleThemes(string $sshTarget, string $appRoot, string $overlayDir): array
+    {
+        $listed = $this->listOriginModuleThemePaths($sshTarget, $appRoot);
+        if (empty($listed['ok'])) {
+            return ['ok' => false, 'reason' => (string)($listed['reason'] ?? 'origin_theme_overlay_module_list_failed')];
+        }
+        \putenv('COPYFILE_DISABLE=1');
+        $appRoot = \rtrim($appRoot, '/');
+        foreach ($listed['paths'] as $relative) {
+            $dest = $overlayDir . '/' . $relative;
+            if (!\is_dir($dest) && !@\mkdir($dest, 0775, true) && !\is_dir($dest)) {
+                return ['ok' => false, 'reason' => 'origin_theme_overlay_mkdir_failed:' . $relative];
+            }
+            $rsyncArgv = [
+                'rsync',
+                '-a',
+                '--inplace',
+                '--delete',
+                '--exclude',
+                '._*',
+                '-e',
+                'ssh -o BatchMode=yes -o ConnectTimeout=15',
+                $sshTarget . ':' . $appRoot . '/' . $relative . '/',
+                $dest . '/',
+            ];
+            $rsync = ($this->runner)($rsyncArgv);
+            if ((int)($rsync['exit'] ?? 1) !== 0) {
+                return ['ok' => false, 'reason' => 'origin_theme_overlay_rsync_failed:' . $relative];
+            }
+        }
+
+        return ['ok' => true, 'paths' => $listed['paths']];
+    }
+
+    /**
      * @return array{ok:bool,reason?:string,code_commit?:string,theme_build_id?:string}
      */
     public function readOriginIdentity(FpcWarmAssist $assist): array
