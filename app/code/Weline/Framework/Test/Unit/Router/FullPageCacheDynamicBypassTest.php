@@ -33,6 +33,9 @@ final class FullPageCacheDynamicBypassTest extends TestCase
 
         $_SERVER = ['HTTP_X_WLS_FPC_BYPASS' => '1'];
         self::assertTrue($coordinator->shouldBypassForDynamicFirstRender());
+
+        $_SERVER = ['HTTP_X_FPC_WARM_RENDER' => '1'];
+        self::assertTrue($coordinator->shouldBypassForDynamicFirstRender());
     }
 
     public function testRegularRequestDoesNotBypassFpc(): void

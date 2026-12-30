@@ -24,6 +24,84 @@
 "WorkerPolicyKernel 在 CanonicalClientIdentity 默认剥链后、封禁计费前派发；可选 CDN 适配器在命中本厂商标头时写入 client_ip + resolved_by。","Dispatched by WorkerPolicyKernel after CanonicalClientIdentity default XFF peel and before ban accounting; optional CDN adapters may set client_ip + resolved_by when their vendor headers match."
 服务器启动后,"After the server starts"
 "WLS Master 全部必需服务 READY 且 lifecycle 已标 running 后派发一次；供缓存预热等 Observer。fail-open。","Dispatched once after WLS Master has all required services READY and lifecycle marked running; for cache warmup Observers. fail-open."
+"WLS 服务","WLS 服务"
+"WLS (Weline Server) 服务与性能诊断","WLS (Weline Server) 服务与性能诊断"
+刷新,Refresh
+"检测 WLS 服务...","检测 WLS 服务..."
+"检测 WLS 服务时发生错误","检测 WLS 服务时发生错误"
+"WLS 可能正在运行","WLS 可能正在运行"
+"健康检查接口仅允许本机访问。您通过外网或 Nginx 反向代理访问时，此处无法获取详情。","健康检查接口仅允许本机访问。您通过外网或 Nginx 反向代理访问时，此处无法获取详情。"
+"未检测到 WLS 服务","未检测到 WLS 服务"
+"当前页面可能由 Apache/Nginx 或 PHP 内置服务器提供","当前页面可能由 Apache/Nginx 或 PHP 内置服务器提供"
+"WLS 使用指南","WLS 使用指南"
+"Server 模块文档","Server 模块文档"
+请求处理,请求处理
+"Worker 分配","Worker 分配"
+安全监控,安全监控
+快速链接,快速链接
+性能诊断,性能诊断
+当前请求处理信息,当前请求处理信息
+"● 运行中","● Running"
+当前请求,当前请求
+端口,Port
+实例,Instance
+已处理请求,已处理请求
+当前连接,当前连接
+活跃请求,"Active Requests"
+内存使用,内存使用
+运行时间,运行时间
+"各 Worker 分配次数","各 Worker 分配次数"
+最近请求,最近请求
+"刷新页面或点击「刷新」多次，即可看到各 Worker 被分配的次数。","刷新页面或点击「刷新」多次，即可看到各 Worker 被分配的次数。"
+刷新攻击统计,刷新攻击统计
+健康检查,"Health Check"
+放行健康检查（开发模式）,"Allow health check (dev mode)"
+监控面板,监控面板
+攻击日志,"Attack Log"
+"WLS 性能诊断","WLS 性能诊断"
+等待加载性能快照...,等待加载性能快照...
+"正在加载 WLS 性能快照...","正在加载 WLS 性能快照..."
+"等待加载 WLS 性能明细...","等待加载 WLS 性能明细..."
+"正在加载 WLS 性能明细...","正在加载 WLS 性能明细..."
+"WLS 性能诊断加载失败","WLS 性能诊断加载失败"
+刷新快照,刷新快照
+"发布 AI 报告","发布 AI 报告"
+刷新明细,刷新明细
+"AI 报告已写入 window.__WELINE_PANEL_REPORT__ 和 script#weline-panel-report","AI 报告已写入 window.__WELINE_PANEL_REPORT__ 和 script#weline-panel-report"
+总攻击,总攻击
+已拦截,Blocked
+CDN通知,"CDN notification"
+按类型,按类型
+扫描特征警告,"Scan feature warnings"
+加载失败,"Failed to load"
+安全探针,"Security probe"
+加载安全探针会话…,加载安全探针会话…
+攻击用例快速测试,"Attack case quick test"
+"默认带探针豁免 token：返回 403/400 但不 ban。需要验收真实封禁时，打开下方「实战封禁」。","默认带探针豁免 token：返回 403/400 但不 ban。需要验收真实封禁时，打开下方「实战封禁」。"
+全部运行,"Run all"
+重跑失败,"Rerun failed"
+刷新会话,刷新会话
+运行,Run
+实战封禁（危险）,"Live ban (dangerous)"
+"开启后请求不带探针豁免，命中规则会锁定当前 IP。可用「解封本机」凭面板授权解除，再访问店面查看锁定表现。","开启后请求不带探针豁免，命中规则会锁定当前 IP。可用「解封本机」凭面板授权解除，再访问店面查看锁定表现。"
+"不带豁免 token（真实封禁）","Without exemption token (real ban)"
+"解封本机 IP","Unban local IP"
+本机已锁定,"Local locked"
+本机未锁定,"Local unlocked"
+"Token 头","Token header"
+过期时间,"Expiration time"
+用例数,"Use case count"
+本轮结果,"Round results"
+"未能签发探针 token，请点「刷新会话」重试。","未能签发探针 token，请点「刷新会话」重试。"
+期望状态码：,期望状态码：
+尚未运行,"Not run yet"
+运行中…,Running…
+通过,Passed
+未通过,Failed
+请求失败：,请求失败：
+状态,Status
+解封失败，请刷新会话后重试。,解封失败，请刷新会话后重试。
+缺少实战封禁凭证，请先点「刷新会话」。,缺少实战封禁凭证，请先点「刷新会话」。
 "Session query provider unsupported operation: %{1}","Session query provider unsupported operation: %{1}"
 "Session Query","Session Query"
 "Unified shared session facade query entry","Unified shared session facade query entry"
@@ -177,6 +255,17 @@
 内存服务垃圾回收已执行,"Memory service garbage collection executed"
 内存服务垃圾回收执行失败,"Memory service garbage collection execution failed"
 "WLS performance panel is only available in development or authorized debug mode","WLS performance panel is only available in development or authorized debug mode"
+"WLS 面板接口","WLS 面板接口"
+"WLS 服务诊断、性能追踪、攻击统计与安全探针面板接口","WLS 服务诊断、性能追踪、攻击统计与安全探针面板接口"
+"Unsupported operation","Unsupported operation"
+操作失败,"Operation failed"
+"请求 ID 无效。","请求 ID 无效。"
+"WLS 请求链路已加载。","WLS 请求链路已加载。"
+"未找到 WLS 请求链路。","未找到 WLS 请求链路。"
+探针凭证签发失败。,探针凭证签发失败。
+"（本连接 peer，由 Worker 解封）","（本连接 peer，由 Worker 解封）"
+"已请求解封本机 IP。","Local IP unban requested."
+"解封命令未确认成功，请稍后重试或使用 CLI。","解封命令未确认成功，请稍后重试或使用 CLI。"
 包太大：%{1},"Package too large: %{1}"
 "onMessage 错误：%{1}","onMessage error: %{1}"
 "onClose 错误：%{1}","onClose error: %{1}"
@@ -256,7 +345,6 @@ store,store
 "WLS 安全策略审计","WLS Security Policy Audit"
 "WLS 安全探针","WLS security probe"
 "无法识别客户端 IP。","Cannot identify client IP."
-"已请求解封本机 IP。","Local IP unban requested."
 解封未确认成功。,"Unban not confirmed."
 托管项目保存失败。,"Failed to save managed project."
 托管项目删除失败。,"Managed project deletion failed."
@@ -394,9 +482,7 @@ minus,minus
 压测失败,"Stress Test Failed"
 "请传入有效的压测记录 ID。","Please provide a valid stress test record ID."
 未找到对应的压测记录。,"Corresponding stress test record not found."
-攻击日志,"Attack Log"
 "WLS API 文档","WLS API Documentation"
-健康检查,"Health Check"
 基础健康检查,"Basic Health Check"
 "返回 Worker 基础健康状态","Return Worker basic health status"
 详细健康检查,"Detailed health check"
@@ -475,7 +561,6 @@ SSL握手异常,SSL握手异常
 "Project name is required.","Project name is required."
 "Project domain is invalid.","Project domain is invalid."
 "Project URL must start with http:// or https://.","Project URL must start with http:// or https://."
-放行健康检查（开发模式）,"Allow health check (dev mode)"
 同步域名,"Sync Domains"
 申请证书,"Request Certificate"
 证书总数,"Total Certificates"
@@ -490,7 +575,6 @@ SSL握手异常,SSL握手异常
 证书列表,"Certificate List"
 暂无证书记录,"No certificate records"
 "点击""申请证书""开始为您的域名申请 SSL 证书","Click ""Apply for Certificate"" to start applying for an SSL certificate for your domain"
-状态,Status
 HTTPS,HTTPS
 强制HTTPS,"Force HTTPS"
 根域→www,"Root domain → www"
@@ -543,7 +627,6 @@ LiteSSL,LiteSSL
 正在批量续签，请稍候...,"Batch renewing, please wait..."
 加载中...,Loading...
 正在加载优化指南...,"Loading optimization guide..."
-加载失败,"Failed to load"
 重试,Retry
 未知错误,"Unknown error"
 "基于您当前的 PHP 环境自动生成的优化建议","Optimization suggestions automatically generated based on your current PHP environment"
@@ -590,7 +673,6 @@ LiteSSL,LiteSSL
 "当前页面已聚焦到 Session 管理，仅展示会话相关管理能力。","The current page is focused on Session management, displaying only session-related management capabilities."
 返回实例管理,"Return to Instance Management"
 服务器状态,"Server Status"
-刷新,Refresh
 优化指南,"Optimization Guide"
 运行中,Running
 实例总数,"Total Instances"
@@ -602,7 +684,6 @@ LiteSSL,LiteSSL
 服务器实例,"Server Instance"
 启动新实例,"Start new instance"
 暂无服务器实例,"No server instances"
-运行,Run
 启动服务器,"Start server"
 实例名称,"Instance name"
 监听地址,"Listen address"
@@ -656,7 +737,6 @@ LiteSSL,LiteSSL
 "确认销毁该 Session 吗？此操作会让对应用户立即失效。","Are you sure you want to destroy this session? This action will immediately invalidate the corresponding user."
 "销毁 Session","Destroy Session"
 确认销毁,"Confirm Destroy"
-操作失败,"Operation failed"
 销毁失败,"Destroy Failed"
 "Session 持久化成功","Session persistence successful"
 "Session 垃圾回收","Session garbage collection"
@@ -716,7 +796,6 @@ LiteSSL,LiteSSL
 安全,Safety
 项目安全策略,"Project security policy"
 策略审计,"Policy audit"
-安全探针,"Security probe"
 项目,project
 仪表盘,Dashboard
 暗色,"dark color"
@@ -797,7 +876,6 @@ LiteSSL,LiteSSL
 已迁至缓存服务,"Moved to the cache service"
 "FPC 开关与打穿章运维统一在「系统服务 → 缓存服务 → 全页缓存 (FPC)」。若仍看到本页，请使用下方入口。","FPC toggles and pierce-stamp operations now live under ""System Services → Cache Service → Full Page Cache (FPC)"". If you still see this page, use the entry below."
 "打开全页缓存 (FPC)","Open Full Page Cache (FPC)"
-扫描特征警告,"Scan feature warnings"
 "7 天事件","7 days event"
 "7 天拦截","7 days interception"
 "7 天严重","7 days severe"
@@ -927,7 +1005,6 @@ AttackDetector,AttackDetector
 最近攻击日志,"Recent attack logs"
 打开完整日志,"Open full log"
 项目范围,"Project scope"
-实例,Instance
 全部实例,"All Instances"
 IP,IP
 严重级别,"Severity level"
@@ -943,35 +1020,18 @@ IP,IP
 重置,reset
 未找到攻击事件。,"No attacks found."
 "WLS 检查流量后，会在这里列出最近的 AttackDetector 事件。","After WLS inspects traffic, the most recent AttackDetector events are listed here."
-已拦截,Blocked
 已观察,Observed
 "正在显示 %{2} 条攻击日志中的 %{1} 条","Showing %{1} of %{2} attack logs"
 攻击日志分页,"Attack log paging"
 "第 %{1} 页，共 %{2} 页","Page %{1} of %{2}"
 安全攻击用例探针,"Security attack case probe"
-攻击用例快速测试,"Attack case quick test"
 "默认带探针豁免 token：返回 403/400 但不 ban。验收真实封禁请打开下方「实战封禁」。","Default includes probe exemption token: returns 403/400 without ban. For real ban acceptance enable ""Live ban"" below."
-全部运行,"Run all"
-重跑失败,"Rerun failed"
-实战封禁（危险）,"Live ban (dangerous)"
 "开启后请求不带探针豁免，命中规则会锁定当前 IP。可用「解封本机」解除后再访问店面查看锁定表现。","When on, requests omit probe exemption; hitting rules locks current IP. Use ""Unban local"" then visit storefront to see lock behavior."
-"不带豁免 token（真实封禁）","Without exemption token (real ban)"
-本机已锁定,"Local locked"
-本机未锁定,"Local unlocked"
-"解封本机 IP","Unban local IP"
 探针会话,"Probe session"
-"Token 头","Token header"
-过期时间,"Expiration time"
-用例数,"Use case count"
-本轮结果,"Round results"
 "探针 token 警告","Probe token warning"
 "未能签发探针 token，请刷新本页重试。","Could not issue probe token; refresh this page and retry."
 条,Item
 期望状态码：%{1},"Expected status code: %{1}"
-尚未运行,"Not run yet"
-通过,Passed
-运行中…,Running…
-未通过,Failed
 请求失败,"Request failed"
 缺少实战封禁凭证，请刷新本页。,"Missing live-ban credential; please refresh this page."
 解封地址不可用。,"Unban address unavailable."
@@ -1235,7 +1295,6 @@ PHP,PHP
 "Worker 进程列表","Worker process list"
 "暂无 Worker 状态数据","No Worker Status Data"
 "启动 WLS 服务器后将自动收集状态","Status will be automatically collected after starting the WLS server"
-端口,Port
 连接,Connect
 请求,Request
 进程明细（实时）,"Process details (real-time)"
@@ -1252,7 +1311,6 @@ Fiber,Fiber
 "日志保留默认 7 天","Logs are retained for 7 days by default"
 时间,Time
 进程ID,"Process ID"
-活跃请求,"Active Requests"
 最后错误,"Last Error"
 "Master API 接口","Master API interface"
 完整文档,"Full Documentation"
@@ -1320,7 +1378,6 @@ Host,Host
 "PHP 示例","PHP Example"
 "检查 WLS 是否运行","Checking if WLS is running"
 攻击IP数,"Number of Attacking IPs"
-CDN通知,"CDN notification"
 攻击日志列表,"Attack Log List"
 "共 %{1} 条","Total %{1} Entries"
 URI,URI
@@ -2564,7 +2621,6 @@ pending,pending
 没有运行中的服务器实例,"No running server instances"
 ╔══════════════════════════════════════════════════════════════╗,╔══════════════════════════════════════════════════════════════╗
 ╚══════════════════════════════════════════════════════════════╝,╚══════════════════════════════════════════════════════════════╝
-"● 运行中","● Running"
 "◐ 部分运行","◐ Partially running"
 "○ 已停止","○ Stopped"
 workers,workers

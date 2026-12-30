@@ -1537,6 +1537,7 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             'HTTP_X_WLS_INTERNAL_DYNAMIC_WARMUP',
             'HTTP_X_WLS_DYNAMIC_BENCHMARK',
             'HTTP_X_WLS_FPC_PRIME',
+            'HTTP_X_FPC_WARM_RENDER',
             // Defensive aliases accepted by WorkerFullPageCacheFastPath.
             'HTTP_WLS_FPC_BYPASS',
             'HTTP_WLS_INTERNAL_DYNAMIC_WARMUP',

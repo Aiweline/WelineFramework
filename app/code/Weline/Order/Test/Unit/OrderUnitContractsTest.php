@@ -83,6 +83,9 @@ private function assert_OrderNoticeWidget_testOrderNoticeScriptUsesAsyncOrderApi
     self::assertStringContainsString('async function orderApi()', $source);
     self::assertStringContainsString("resource('order')", $source);
     self::assertStringContainsString('await orderApi()', $source);
+    self::assertStringContainsString("if (String(input.value || '') !== '')", $source);
+    self::assertStringContainsString('Late widget boot must not wipe text the shopper already typed.', $source);
+    self::assertStringContainsString('scheduleSave();', $source);
 }
 
 private function assert_OrderListMenuSignal_testProviderTargetsOrderListAndViewDeepLink(): void

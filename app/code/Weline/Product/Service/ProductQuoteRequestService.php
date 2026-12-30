@@ -96,12 +96,14 @@ final class ProductQuoteRequestService implements ProductQuoteRequestSubmitInter
         $row->save();
 
         $quoteRequestId = (int)$row->getId();
-        $this->eventsManager->dispatch('Weline_Product::quote_request_submitted', [
+        // EventsManager::dispatch 第二参数按引用传递，必须先绑定到变量再传入，禁止直接传数组字面量
+        $quoteRequestEventData = [
             'quote_request_id' => $quoteRequestId,
             'quote_request' => $row,
             'status' => ProductQuoteRequest::STATUS_NEW,
             'customer_id' => $customerId > 0 ? $customerId : null,
-        ]);
+        ];
+        $this->eventsManager->dispatch('Weline_Product::quote_request_submitted', $quoteRequestEventData);
 
         return [
             'accepted' => true,

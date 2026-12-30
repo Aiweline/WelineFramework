@@ -320,6 +320,45 @@ final class SetupUpgradeMetrics
         return $this->phases;
     }
 
+    /**
+     * 可落盘的阶段耗时快照（供 UpgradeSession::recordMetrics 写入 report.json）。
+     * 不关闭 open phase、不打印，可在 printOverview() 前后任意调用。
+     *
+     * @return array<string, mixed>
+     */
+    public function snapshot(): array
+    {
+        if (!$this->started) {
+            return [];
+        }
+        $phases = [];
+        foreach ($this->phases as $name => $seconds) {
+            $phases[(string)$name] = \round((float)$seconds * 1000, 3);
+        }
+        if ($this->openPhase !== '') {
+            $openMs = \max(0.0, $this->now() - $this->openPhaseAt) * 1000;
+            $phases[$this->openPhase] = \round(($phases[$this->openPhase] ?? 0.0) + $openMs, 3);
+        }
+        $cpuParts = $this->cpuParts();
+        $snapshot = [
+            'total_ms' => \round(\max(0.0, $this->now() - $this->startedAt) * 1000, 3),
+            'phases_ms' => $phases,
+            'memory_peak_mb' => \function_exists('memory_get_peak_usage')
+                ? (int)\round(\memory_get_peak_usage(true) / 1048576)
+                : 0,
+            'memory_current_mb' => \function_exists('memory_get_usage')
+                ? (int)\round(\memory_get_usage(true) / 1048576)
+                : 0,
+            'cpu_user_seconds' => $cpuParts === null ? null : \round($cpuParts['user'], 3),
+            'cpu_sys_seconds' => $cpuParts === null ? null : \round($cpuParts['sys'], 3),
+            'peak_observed_cpu_percent' => \round($this->peakObservedCpuPercent, 1),
+            'interrupted' => $this->interrupted,
+            'operation_id' => $this->operationId,
+        ];
+
+        return $snapshot;
+    }
+
     private function sampleBoundary(): void
     {
         $now = $this->now();

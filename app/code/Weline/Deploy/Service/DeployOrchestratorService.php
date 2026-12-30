@@ -27,6 +27,11 @@ class DeployOrchestratorService
         'var/log',
     ];
 
+    /**
+     * 核心仓路径：业务仓（不含核心）发布时不得跟踪/检出该路径，避免覆盖旁路部署的核心代码。
+     */
+    private const CORE_REPO_RELATIVE_PATH = 'app/code/Weline';
+
     private bool $isWindows;
 
     public function __construct(
@@ -710,21 +715,34 @@ class DeployOrchestratorService
         $remote = (string)($config['GIT_REMOTE_NAME'] ?? 'origin');
         $remote = trim($remote) !== '' ? trim($remote) : 'origin';
         $snapshotId = $this->snapshotProtectedPaths($deployRoot);
+        $protectCorePaths = $this->isRepoWithoutCore($deployRoot);
 
         try {
             $this->assertNoSkipWorktree($deployRoot, 'release');
 
             if ($refType === 'commit' && $gitCheckout !== null && trim($gitCheckout) !== '') {
-                $this->gitService->checkoutCommit(trim($gitCheckout), $remote, $deployRoot);
+                $commit = trim($gitCheckout);
+                if ($protectCorePaths) {
+                    $this->gitService->fetch(true, $remote, $deployRoot);
+                    $this->assertRefDoesNotTrackCore($deployRoot, $commit);
+                }
+                $this->gitService->checkoutCommit($commit, $remote, $deployRoot);
                 return;
             }
 
             if ($refType === 'tag' && $gitTag !== null) {
+                if ($protectCorePaths) {
+                    $this->gitService->fetch(true, $remote, $deployRoot);
+                    $this->assertRefDoesNotTrackCore($deployRoot, $gitTag);
+                }
                 $this->gitService->checkoutTag($gitTag, $remote, $deployRoot);
                 return;
             }
 
             $this->gitService->fetch(false, $remote, $deployRoot);
+            if ($protectCorePaths) {
+                $this->assertRefDoesNotTrackCore($deployRoot, $remote . '/' . $branch);
+            }
 
             if ($force || $updateMode === 'reset') {
                 $this->gitService->resetHard($branch, $remote, $deployRoot);
@@ -738,6 +756,36 @@ class DeployOrchestratorService
     }
 
     /**
+     * 当前仓库是否为「业务仓」（不跟踪核心路径 app/code/Weline）。
+     * 现状项目仓=WelineFramework 仓时跟踪核心路径，返回 false，跳过核心反向保护。
+     */
+    private function isRepoWithoutCore(string $deployRoot): bool
+    {
+        return !$this->gitService->hasTrackedFilesUnder(self::CORE_REPO_RELATIVE_PATH, $deployRoot);
+    }
+
+    /**
+     * 业务仓反向保护：拒绝任何跟踪核心路径的目标引用，避免 deploy:release 覆盖核心代码。
+     */
+    private function assertRefDoesNotTrackCore(string $deployRoot, string $ref): void
+    {
+        $ref = trim($ref);
+        $tracked = $this->gitService->listTrackedFilesUnderRef($ref, self::CORE_REPO_RELATIVE_PATH, $deployRoot);
+        if ($tracked === null) {
+            throw new \RuntimeException((string)__(
+                '业务仓库校验失败：无法读取目标引用 %{1} 的树对象，已拒绝发布。',
+                [$ref]
+            ));
+        }
+        if ($tracked !== []) {
+            throw new \RuntimeException((string)__(
+                '业务仓库不得包含核心路径 app/code/Weline（目标引用 %{1} 跟踪了 %{2} 个文件），已拒绝发布。',
+                [$ref, count($tracked)]
+            ));
+        }
+    }
+
+    /**
      * @param array<string, mixed> $config
      * @return array{deploy_version:string,git_branch:string}
      */
@@ -745,12 +793,17 @@ class DeployOrchestratorService
     {
         $remote = trim((string)($config['GIT_REMOTE_NAME'] ?? 'origin')) ?: 'origin';
         $snapshotId = $this->snapshotProtectedPaths($deployRoot);
+        $protectCorePaths = $this->isRepoWithoutCore($deployRoot);
 
         try {
             $this->assertNoSkipWorktree($deployRoot, 'rollback');
 
             if ($refType === 'tag') {
                 $tag = $this->rollbackTagName($rollbackRef);
+                if ($protectCorePaths) {
+                    $this->gitService->fetch(true, $remote, $deployRoot);
+                    $this->assertRefDoesNotTrackCore($deployRoot, $tag);
+                }
                 $this->gitService->checkoutTag($tag, $remote, $deployRoot);
                 return [
                     'deploy_version' => $tag,
@@ -760,6 +813,10 @@ class DeployOrchestratorService
 
             if ($refType === 'branch') {
                 $branch = $this->rollbackBranchName($rollbackRef);
+                if ($protectCorePaths) {
+                    $this->gitService->fetch(false, $remote, $deployRoot);
+                    $this->assertRefDoesNotTrackCore($deployRoot, $remote . '/' . $branch);
+                }
                 $this->gitService->checkoutRemoteBranch($branch, $remote, $deployRoot);
                 return [
                     'deploy_version' => $this->gitService->getShortCommit($deployRoot),
@@ -767,6 +824,10 @@ class DeployOrchestratorService
                 ];
             }
 
+            if ($protectCorePaths) {
+                $this->gitService->fetch(true, $remote, $deployRoot);
+                $this->assertRefDoesNotTrackCore($deployRoot, trim($rollbackRef));
+            }
             $this->gitService->checkoutCommit($rollbackRef, $remote, $deployRoot);
             return [
                 'deploy_version' => $this->gitService->getShortCommit($deployRoot) ?: $rollbackRef,

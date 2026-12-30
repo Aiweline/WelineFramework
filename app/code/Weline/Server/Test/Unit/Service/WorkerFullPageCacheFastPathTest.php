@@ -310,6 +310,7 @@ final class WorkerFullPageCacheFastPathTest extends TestCase
         self::assertFalse($mustBypass->invoke($fastPath, ['authorization' => '']));
         self::assertFalse($mustBypass->invoke($fastPath, []));
         self::assertTrue($mustBypass->invoke($fastPath, ['x-wls-fpc-bypass' => '1'], '/'));
+        self::assertTrue($mustBypass->invoke($fastPath, ['x-fpc-warm-render' => '1'], '/'));
         self::assertFalse($mustBypass->invoke($fastPath, ['cookie' => 'weline_preview_token=abc'], '/'));
         self::assertFalse($mustBypass->invoke($fastPath, [], '/?editor_mode=1'));
         self::assertFalse($mustBypass->invoke($fastPath, ['cache-control' => 'no-cache'], '/'));

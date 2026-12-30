@@ -11,14 +11,15 @@
     }
 
     async function init(root) {
-        if (!root || root.dataset.orderNoticeReady === '1') {
+        if (!root || root.dataset.orderNoticeReady === '1' || root.dataset.orderNoticeBooting === '1') {
             return;
         }
-        root.dataset.orderNoticeReady = '1';
+        root.dataset.orderNoticeBooting = '1';
 
         var input = root.querySelector('[data-order-notice-input]');
         var messageEl = root.querySelector('[data-order-notice-message]');
         if (!input || !window.Weline || !window.Weline.Api) {
+            delete root.dataset.orderNoticeBooting;
             return;
         }
 
@@ -26,8 +27,11 @@
         try {
             client = await orderApi();
         } catch (e) {
+            delete root.dataset.orderNoticeBooting;
             return;
         }
+        root.dataset.orderNoticeReady = '1';
+        delete root.dataset.orderNoticeBooting;
 
         function setMessage(text, isError) {
             if (!messageEl) {
@@ -57,15 +61,23 @@
         }
 
         client.getCheckoutRemark({}).then(function (response) {
-            if (response && response.success && typeof response.remark === 'string') {
-                input.value = response.remark;
+            if (!(response && response.success && typeof response.remark === 'string')) {
+                return;
             }
+            // Late widget boot must not wipe text the shopper already typed.
+            if (String(input.value || '') !== '') {
+                return;
+            }
+            input.value = response.remark;
         }).catch(function () {
             // ignore preload failures
         });
 
         input.addEventListener('input', scheduleSave);
         input.addEventListener('blur', scheduleSave);
+        if (String(input.value || '') !== '') {
+            scheduleSave();
+        }
     }
 
     function boot() {

@@ -59,6 +59,8 @@ final class WorkerPolicyKernel
         'css' => true,
         'eot' => true,
         'gif' => true,
+        'glb' => true,
+        'gltf' => true,
         'ico' => true,
         'jpeg' => true,
         'jpg' => true,
@@ -93,8 +95,14 @@ final class WorkerPolicyKernel
     /** @var list<string> */
     private const SAFE_ATTACK_LOG_HEADERS = [
         'accept',
+        'accept-language',
         'content-type',
+        'host',
         'origin',
+        'referer',
+        'sec-fetch-dest',
+        'sec-fetch-mode',
+        'sec-fetch-site',
         'user-agent',
         'x-forwarded-host',
         'x-original-url',
@@ -2139,6 +2147,7 @@ final class WorkerPolicyKernel
                 break;
             }
         }
+        $safeHeaders = $this->safeAttackLogHeaders($headersIn);
         @\error_log(\json_encode([
             'channel' => 'wls.policy.deny',
             'reason' => $reason,
@@ -2150,6 +2159,8 @@ final class WorkerPolicyKernel
             'method' => (string)($parsed['method'] ?? 'GET'),
             'path' => (string)($parsed['path'] ?? '/'),
             'instance' => $this->instanceName,
+            'user_agent' => (string)($headersIn['user-agent'] ?? ''),
+            'headers' => $safeHeaders,
         ], \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) ?: (
             '[wls.policy.deny] reason=' . $reason
             . ' digest=' . $this->loadedDigest

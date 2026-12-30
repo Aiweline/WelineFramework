@@ -351,7 +351,11 @@ class Build extends CommandAbstract
             $this->printer->warning(__('⚠ 强制模式：将丢弃本地修改'));
             $this->system->exec('cd ' . escapeshellarg(BP) . ' && git fetch origin');
             $this->system->exec('cd ' . escapeshellarg(BP) . ' && git reset --hard origin/' . escapeshellarg($branch));
-            $this->system->exec('cd ' . escapeshellarg(BP) . ' && git clean -fd');
+            $this->system->exec(
+                'cd ' . escapeshellarg(BP)
+                . ' && git clean -fd -e /app/code/Weline -e /app/etc/env.php -e /app/etc/modules.php'
+                . ' -e /app/etc/module_dependencies.php -e /.env -e /dev/deploy/.config -e /var'
+            );
         } else {
             // 正常拉取
             try {

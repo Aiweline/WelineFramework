@@ -212,6 +212,27 @@ final class Connector extends Query implements
         $lease?->discard();
     }
 
+    protected function reconnectAfterDisconnect(\PDOException $exception): bool
+    {
+        unset($exception);
+
+        // 物理连接已断：服务端会话（事务、用户级 GET_LOCK 等）已随之终止，
+        // 不能走 close() 把死连接归还空闲池，必须 discard 当前租约后重新 create。
+        $this->physicalTableAdvisoryLockDepth = [];
+        try {
+            $this->discardCurrentConnection();
+        } catch (\Throwable) {
+            // detachCurrentConnection 已先清空本地 lease/link/wrappedConnection，可继续尝试新建连接。
+        }
+
+        try {
+            $this->create();
+            return $this->link instanceof PDO;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     private function detachCurrentConnection(): ?ConnectionLease
     {
         $lease = $this->lease;

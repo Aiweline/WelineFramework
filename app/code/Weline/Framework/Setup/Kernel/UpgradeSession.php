@@ -13,6 +13,8 @@ final class UpgradeSession
     private array $stages = [];
     private array $skips = [];
     private array $fatal = [];
+    /** @var array<string, mixed> */
+    private array $metrics = [];
     private string $startedAt;
     private bool $began = false;
 
@@ -42,6 +44,7 @@ final class UpgradeSession
         $session->stages = is_array($data['stages'] ?? null) ? $data['stages'] : [];
         $session->skips = is_array($data['skips'] ?? null) ? $data['skips'] : [];
         $session->fatal = is_array($data['fatal'] ?? null) ? array_values($data['fatal']) : [];
+        $session->metrics = is_array($data['metrics'] ?? null) ? $data['metrics'] : [];
         $session->startedAt = (string)($data['started_at'] ?? date('c'));
         $session->began = true;
         return $session;
@@ -91,6 +94,23 @@ final class UpgradeSession
         $this->writeProgress();
     }
 
+    /**
+     * 写入本次升级的阶段耗时汇总（SetupUpgradeMetrics::snapshot()），
+     * 供 report.json 归因，不参与 stage 完成状态判定。
+     *
+     * @param array<string, mixed> $metrics
+     */
+    public function recordMetrics(array $metrics): void
+    {
+        $this->metrics = $metrics;
+        $this->writeProgress();
+    }
+
+    public function metrics(): array
+    {
+        return $this->metrics;
+    }
+
     public function hasFatal(): bool
     {
         return !empty($this->fatal);
@@ -123,6 +143,7 @@ final class UpgradeSession
             'stages' => $this->stages,
             'skips' => $this->skips,
             'fatal' => $this->fatal,
+            'metrics' => $this->metrics,
         ];
         file_put_contents($this->reportPath(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         return ($this->hasFatal() || !$maintenanceClosed) ? 1 : 0;
@@ -146,6 +167,7 @@ final class UpgradeSession
             'stages' => $this->stages,
             'skips' => $this->skips,
             'fatal' => $this->fatal,
+            'metrics' => $this->metrics,
         ];
         file_put_contents($this->progressPath(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }

@@ -1495,6 +1495,7 @@ code,code
 "文件读取失败: %{1}","Failed to read file: %{1}"
 "文件读取异常，重试第 %{1} 次: %{2} - %{3}","File read exception, retry attempt %{1}: %{2} - %{3}"
 "文件读取最终失败: %{1} - %{2}","Final file read failure: %{1} - %{2}"
+进程名不能为空,"Process name cannot be empty"
 "未显式配置主数据库，使用默认 PostgreSQL 开发连接（127.0.0.1:5432 / weline）。","The master database is not explicitly configured, using the default PostgreSQL development connection (127.0.0.1:5432/weline)."
 "沙盒数据库未配置，使用隔离开发专用 SQLite。","The sandbox database is not configured and uses isolated development-specific SQLite."
 数据库,database
@@ -1963,6 +1964,8 @@ Transport,Transport
 "参数 id 必填","Parameter id is required"
 未找到要更新的数据,"Data to update not found"
 未找到要删除的数据,"Data to delete not found"
+穿章无效或未授权，请重新输入穿章,穿章无效或未授权，请重新输入穿章
+开发人员穿章,开发人员穿章
 "缺少 operation 参数","Missing operation parameter"
 后台实时流证明无效，请刷新页面后重试。,"The background live stream proves invalid, please refresh the page and try again."
 后台实时流暂未启用，请使用普通后台请求。,"Background real-time streaming is not enabled yet, please use ordinary background requests."
@@ -2267,8 +2270,8 @@ source_id与parent_source不能相同！,"source_id and parent_source cannot be 
 月,Month
 季度,Quarter
 模板编译产物回收,"Template compiled artifact collection"
-"对 generated/complicate 执行 cache:complicateGc 同等回收：保留最近 6 小时产物、按内容硬链接去重、清理孤儿 opcache_file_cache 字节码。执行频率：每 6 小时。","Performs the same collection as cache:complicateGc on generated/complicate: keeps artifacts from the last 6 hours, deduplicates by content via hard links, and cleans up orphaned opcache_file_cache bytecode. Frequency: every 6 hours."
-"模板编译产物回收完成（keep=6h + dedupe + bin-gc）。","Template compiled artifact collection completed (keep=6h + dedupe + bin-gc)."
+"单遍按 mtime 回收 generated/complicate：保留最近 6 小时产物，清理孤儿 opcache_file_cache 字节码（不读文件内容、不做哈希去重，防高负载卡死）。执行频率：每 6 小时。","单遍按 mtime 回收 generated/complicate：保留最近 6 小时产物，清理孤儿 opcache_file_cache 字节码（不读文件内容、不做哈希去重，防高负载卡死）。执行频率：每 6 小时。"
+"模板编译产物回收完成（单遍 keep=6h mtime 删除 + bin-gc，不读内容）。","模板编译产物回收完成（单遍 keep=6h mtime 删除 + bin-gc，不读内容）。"
 应用日志目录清理,"Application log directory cleanup"
 "按 log.rotate.max_size 对 var/log/**/*.log 与 var/cron.log 做 copytruncate，并保留 max_files 个归档；清理 cron/history 过期快照。","Use copytruncate on var/log/**/*.log and var/cron.log according to log.rotate.max_size, and keep max_files archives; clean up expired cron/history snapshots."
 "执行频率：每 30 分钟。覆盖 php_error 等绕过框架 Logger 的文件。","Execution frequency: every 30 minutes. Covers files such as php_error that bypass the framework Logger."
@@ -2338,6 +2341,8 @@ source_id与parent_source不能相同！,"source_id and parent_source cannot be 
 "检查模板是否在 required injection 槽旁再 fetch 同部件","Check whether templates fetch the same widget beside a required injection slot"
 编译产物已是最新，无需重建。,"Build artifacts are up to date; no rebuild needed."
 编译产物已失效，已重建并通过校验。,"Build artifacts were stale and have been rebuilt and verified."
+"已有框架编译正在执行，本次 --ensure 已按单飞合并跳过。","已有框架编译正在执行，本次 --ensure 已按单飞合并跳过。"
+"框架编译处于冷却/退避窗口内，本次 --ensure 已跳过。","框架编译处于冷却/退避窗口内，本次 --ensure 已跳过。"
 编译产物自愈失败：,"Build artifact self-healing failed:"
 "框架编译完成：%{1} 个模块，%{2} 个 QueryProvider，%{3} 个延迟 Provider。","Framework compilation completed: %{1} modules, %{2} QueryProviders, %{3} delay providers."
 "编译模块依赖图和 QueryProvider 运行时索引","Compile module dependency graph and QueryProvider runtime index"
@@ -2558,11 +2563,12 @@ Operation：%{1}.%{2},Operation：%{1}.%{2}
 路由路径,"Route path"
 HTTP方法,"HTTP method"
 控制器,Controller
+"对 generated/complicate 执行 cache:complicateGc 同等回收：保留最近 6 小时产物、按内容硬链接去重、清理孤儿 opcache_file_cache 字节码。执行频率：每 6 小时。","Performs the same collection as cache:complicateGc on generated/complicate: keeps artifacts from the last 6 hours, deduplicates by content via hard links, and cleans up orphaned opcache_file_cache bytecode. Frequency: every 6 hours."
+"模板编译产物回收完成（keep=6h + dedupe + bin-gc）。","Template compiled artifact collection completed (keep=6h + dedupe + bin-gc)."
 即将执行信息：,"Information about to be executed:"
 调试信息,"Debug information"
 调试位置,"Debug location"
 调试内容,"Debug content"
-进程名不能为空,"Process name cannot be empty"
 "每分钟推进店面 FPC 预热相位 A→B(Sitemap 文档)→C(补源)→D(地图 loc)；真机 busy 门禁；进度账本续跑。系统权威时钟与账本世代不一致时立即标记需要预热并从相位 A 重跑。WLS Worker 不再编排店面预热。","Each minute, advance the storefront FPC warm-up phases A→B (Sitemap documents)→C (source backfill)→D (map loc) for the storefront; real-device busy gating; the progress ledger resumes. When the system authoritative clock and ledger generation mismatch, immediately mark warm-up as needed and restart from phase A. The WLS Worker no longer orchestrates storefront warm-up."
 "必须指定清理范围：-w <站点> / -t <主题> / -f（全部）","A purge scope must be specified: -w <site> / -t <theme> / -f (all)"
 "FPC 已清理：站点 %{1}（host=%{2}）%{3}","FPC cleared: site %{1} (host=%{2}) %{3}"

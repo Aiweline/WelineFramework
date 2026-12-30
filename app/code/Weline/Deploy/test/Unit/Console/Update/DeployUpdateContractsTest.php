@@ -208,6 +208,7 @@ private function assert_CoreUpdateScope_testBusinessModulesAreExplicitlyExcluded
     $excluded = $this->readPrivateConstant_CoreUpdateScope('CORE_UPDATE_EXCLUDED_PATHS');
     self::assertContains('app/code/GuoLaiRen', $excluded);
     self::assertContains('app/code/Aiweline', $excluded);
+    self::assertContains('app/code/Amayum', $excluded);
     self::assertContains('app/code/WeShop', $excluded);
 }
 

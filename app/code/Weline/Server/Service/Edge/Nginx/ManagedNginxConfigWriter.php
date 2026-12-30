@@ -317,7 +317,7 @@ NGINX;
         "~^/static/[0-9a-f]{12}(?:/|\$)" 1;
         "~^/static/[^/]+/v[0-9]+/[0-9a-f]{12}(?:/|\$)" 1;
         "~^/static/tu-[A-Za-z0-9-]+(?:/|\$)" 1;
-        "~*/[0-9a-f]{32,64}\.(?:css|js|mjs|map|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|txt|xml|wasm|mp4|webm|mp3|ogg|wav)\$" 1;
+        "~*/[0-9a-f]{32,64}\.(?:css|js|mjs|map|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|txt|xml|wasm|mp4|webm|mp3|ogg|wav|glb|gltf)\$" 1;
     }
     map \$args \$wls_static_arg_versioned {
         default 0;
@@ -600,7 +600,7 @@ NGINX;
         // FPC static mirror: generated/static/live/{Host}{uri} (WLS fills on cold).
         // Do NOT proxy_cache @wls_static_origin: a cache HIT skips WLS and never
         // remirrors into the FPC disk tree (DEV module-prefix URLs would stick on origin).
-        $staticBinaryExt = 'avif|eot|gif|ico|jpe?g|m4a|aac|mp3|mp4|ogg|otf|png|ttf|wasm|wav|webm|webp|woff2?';
+        $staticBinaryExt = 'avif|eot|gif|ico|jpe?g|m4a|aac|mp3|mp4|ogg|otf|png|ttf|wasm|wav|webm|webp|woff2?|glb|gltf';
         $fpcBrCommon = <<<NGINX
 {$httpRedirectLocation}
             root {$quotedProjectRoot};

@@ -37,6 +37,33 @@ class FiberScheduler
      */
     private array $ioWaiters = [];
 
+    /**
+     * Fiber → pending timer ids, so hasWaker()/cancelTimersForFiber() do not
+     * scan the whole timer table for every request Fiber.
+     *
+     * @var \WeakMap<\Fiber, array<int, true>>|null
+     */
+    private ?\WeakMap $fiberTimers = null;
+
+    /**
+     * Fiber → pending I/O waiter ids.
+     *
+     * @var \WeakMap<\Fiber, array<int, true>>|null
+     */
+    private ?\WeakMap $fiberIoWaiters = null;
+
+    /**
+     * "stream resource id:direction" → waiter id. Kept separately from the
+     * waiter payload so diagnostics and reflection consumers see the same
+     * waiter shape as before.
+     *
+     * @var array<string, int>
+     */
+    private array $ioWaiterStreamIndex = [];
+
+    /** @var array<int, string> waiter id → stream index key (survives stream close) */
+    private array $ioWaiterStreamKeys = [];
+
     private int $nextTimerId = 0;
     private int $nextIoWaiterId = 0;
     private int $activeFiberCount = 0;
@@ -58,6 +85,29 @@ class FiberScheduler
             'deadline' => self::monotonicSeconds() + $delaySeconds,
             'fiber' => $fiber,
         ];
+        $this->fiberTimers ??= new \WeakMap();
+        $ids = $this->fiberTimers[$fiber] ?? [];
+        $ids[$id] = true;
+        $this->fiberTimers[$fiber] = $ids;
+    }
+
+    private function removeTimer(int $id): void
+    {
+        if (!isset($this->timers[$id])) {
+            return;
+        }
+        $fiber = $this->timers[$id]['fiber'];
+        unset($this->timers[$id]);
+        if ($this->fiberTimers === null || !isset($this->fiberTimers[$fiber])) {
+            return;
+        }
+        $ids = $this->fiberTimers[$fiber];
+        unset($ids[$id]);
+        if ($ids === []) {
+            unset($this->fiberTimers[$fiber]);
+        } else {
+            $this->fiberTimers[$fiber] = $ids;
+        }
     }
 
     public function addYieldTimer(\Fiber $fiber): void
@@ -92,27 +142,57 @@ class FiberScheduler
     private function addIoWaiter(\Fiber $fiber, mixed $stream, string $direction, float $timeoutSec, ?\stdClass $ioTiming = null): void
     {
         $direction = $direction === 'write' ? 'write' : 'read';
+        $streamKey = \is_resource($stream)
+            ? \get_resource_id($stream) . ':' . $direction
+            : null;
 
-        foreach ($this->ioWaiters as $id => $waiter) {
-            if ($waiter['fiber'] === $fiber
-                && $waiter['stream'] === $stream
-                && $waiter['direction'] === $direction
-            ) {
-                $this->ioWaiters[$id]['deadline'] = self::monotonicSeconds() + \max(0.0, $timeoutSec);
-                $this->ioWaiters[$id]['result'] = null;
-                self::attachIoTiming($this->ioWaiters[$id], $ioTiming);
-                return;
+        if ($streamKey !== null) {
+            $indexedId = $this->ioWaiterStreamIndex[$streamKey] ?? null;
+            if ($indexedId !== null) {
+                $indexed = $this->ioWaiters[$indexedId] ?? null;
+                if ($indexed === null
+                    || !\is_resource($indexed['stream'])
+                    || $indexed['stream'] !== $stream
+                    || $indexed['direction'] !== $direction
+                ) {
+                    unset($this->ioWaiterStreamIndex[$streamKey]);
+                } elseif ($indexed['fiber'] === $fiber) {
+                    $this->ioWaiters[$indexedId]['deadline'] = self::monotonicSeconds() + \max(0.0, $timeoutSec);
+                    $this->ioWaiters[$indexedId]['result'] = null;
+                    self::attachIoTiming($this->ioWaiters[$indexedId], $ioTiming);
+                    return;
+                } else {
+                    throw new \RuntimeException('Duplicate I/O waiter on shared stream');
+                }
             }
-            if (\is_resource($stream)
-                && $waiter['stream'] === $stream
-                && $waiter['direction'] === $direction
-                && $waiter['fiber'] !== $fiber
-            ) {
-                throw new \RuntimeException('Duplicate I/O waiter on shared stream');
+        }
+
+        if ($streamKey === null) {
+            // Closed/non-resource streams cannot be indexed by resource id;
+            // keep the original same-fiber re-registration semantics.
+            foreach ($this->ioWaiters as $id => $waiter) {
+                if ($waiter['fiber'] === $fiber
+                    && $waiter['stream'] === $stream
+                    && $waiter['direction'] === $direction
+                ) {
+                    $this->ioWaiters[$id]['deadline'] = self::monotonicSeconds() + \max(0.0, $timeoutSec);
+                    $this->ioWaiters[$id]['result'] = null;
+                    self::attachIoTiming($this->ioWaiters[$id], $ioTiming);
+                    return;
+                }
             }
         }
 
         $id = $this->nextIoWaiterId++;
+        $this->fiberIoWaiters ??= new \WeakMap();
+        $ids = $this->fiberIoWaiters[$fiber] ?? [];
+        $ids[$id] = true;
+        $this->fiberIoWaiters[$fiber] = $ids;
+        if ($streamKey !== null) {
+            $this->ioWaiterStreamIndex[$streamKey] = $id;
+            $this->ioWaiterStreamKeys[$id] = $streamKey;
+        }
+
         if (!\is_resource($stream)) {
             // Resolve on next tick with false so the Fiber never hangs.
             $this->ioWaiters[$id] = [
@@ -134,6 +214,31 @@ class FiberScheduler
             'result' => null,
         ];
         self::attachIoTiming($this->ioWaiters[$id], $ioTiming);
+    }
+
+    private function removeIoWaiter(int $id): void
+    {
+        if (!isset($this->ioWaiters[$id])) {
+            return;
+        }
+        $fiber = $this->ioWaiters[$id]['fiber'];
+        unset($this->ioWaiters[$id]);
+        if ($this->fiberIoWaiters !== null && isset($this->fiberIoWaiters[$fiber])) {
+            $ids = $this->fiberIoWaiters[$fiber];
+            unset($ids[$id]);
+            if ($ids === []) {
+                unset($this->fiberIoWaiters[$fiber]);
+            } else {
+                $this->fiberIoWaiters[$fiber] = $ids;
+            }
+        }
+        if (isset($this->ioWaiterStreamKeys[$id])) {
+            $key = $this->ioWaiterStreamKeys[$id];
+            unset($this->ioWaiterStreamKeys[$id]);
+            if (($this->ioWaiterStreamIndex[$key] ?? null) === $id) {
+                unset($this->ioWaiterStreamIndex[$key]);
+            }
+        }
     }
 
     /** Attach only caller-owned diagnostics; waiter state remains authoritative. */
@@ -208,6 +313,19 @@ class FiberScheduler
      */
     public function collectIoWaitStreams(array &$read, array &$write, ?array &$ioTimings = null): void
     {
+        $readIds = [];
+        foreach ($read as $existing) {
+            if (\is_resource($existing)) {
+                $readIds[\get_resource_id($existing)] = true;
+            }
+        }
+        $writeIds = [];
+        foreach ($write as $existing) {
+            if (\is_resource($existing)) {
+                $writeIds[\get_resource_id($existing)] = true;
+            }
+        }
+
         foreach ($this->ioWaiters as $waiter) {
             if ($waiter['result'] !== null) {
                 continue;
@@ -217,11 +335,17 @@ class FiberScheduler
                 continue;
             }
             if ($waiter['direction'] === 'write') {
-                if (!\in_array($stream, $write, true)) {
+                $streamId = \get_resource_id($stream);
+                if (!isset($writeIds[$streamId])) {
                     $write[] = $stream;
+                    $writeIds[$streamId] = true;
                 }
-            } elseif (!\in_array($stream, $read, true)) {
-                $read[] = $stream;
+            } else {
+                $streamId = \get_resource_id($stream);
+                if (!isset($readIds[$streamId])) {
+                    $read[] = $stream;
+                    $readIds[$streamId] = true;
+                }
             }
             if ($ioTimings !== null
                 && isset($waiter['io_timing'])
@@ -247,6 +371,19 @@ class FiberScheduler
             return;
         }
 
+        $readyReadIds = [];
+        foreach ($readyRead as $ready) {
+            if (\is_resource($ready)) {
+                $readyReadIds[\get_resource_id($ready)] = true;
+            }
+        }
+        $readyWriteIds = [];
+        foreach ($readyWrite as $ready) {
+            if (\is_resource($ready)) {
+                $readyWriteIds[\get_resource_id($ready)] = true;
+            }
+        }
+
         foreach ($this->ioWaiters as $id => $waiter) {
             if ($waiter['result'] !== null) {
                 continue;
@@ -261,14 +398,14 @@ class FiberScheduler
                 continue;
             }
             if ($waiter['direction'] === 'write') {
-                if (\in_array($stream, $readyWrite, true)) {
+                if (isset($readyWriteIds[\get_resource_id($stream)])) {
                     $this->ioWaiters[$id]['result'] = true;
                     if (isset($waiter['io_timing'])) {
                         $waiter['io_timing']->resolved_ns = \hrtime(true);
                         $waiter['io_timing']->resolution = 'ready';
                     }
                 }
-            } elseif (\in_array($stream, $readyRead, true)) {
+            } elseif (isset($readyReadIds[\get_resource_id($stream)])) {
                 $this->ioWaiters[$id]['result'] = true;
                 if (isset($waiter['io_timing'])) {
                     $waiter['io_timing']->resolved_ns = \hrtime(true);
@@ -369,7 +506,7 @@ class FiberScheduler
                 }
             }
 
-            unset($this->timers[$id]);
+            $this->removeTimer($id);
 
             /** @var \Fiber $fiber */
             $fiber = $timer['fiber'];
@@ -425,7 +562,7 @@ class FiberScheduler
                 }
             }
 
-            unset($this->ioWaiters[$id]);
+            $this->removeIoWaiter($id);
             $this->resumeFiber(
                 $waiter['fiber'],
                 $waiter['result'] === true,
@@ -472,9 +609,10 @@ class FiberScheduler
             // A new await may have suspended during resume(). The previous carrier
             // belongs to the already returned await and must not receive these stamps.
             $nextIoTiming = null;
-            if ($fiber->isSuspended()) {
-                foreach ($this->ioWaiters as $pendingWaiter) {
-                    if (isset($pendingWaiter['io_timing']) && $pendingWaiter['fiber'] === $fiber) {
+            if ($fiber->isSuspended() && $this->fiberIoWaiters !== null) {
+                foreach (\array_keys($this->fiberIoWaiters[$fiber] ?? []) as $waiterId) {
+                    $pendingWaiter = $this->ioWaiters[$waiterId] ?? null;
+                    if ($pendingWaiter !== null && isset($pendingWaiter['io_timing'])) {
                         $nextIoTiming = $pendingWaiter['io_timing'];
                         break;
                     }
@@ -518,15 +656,11 @@ class FiberScheduler
 
     public function hasWaker(\Fiber $fiber): bool
     {
-        foreach ($this->timers as $timer) {
-            if ($timer['fiber'] === $fiber) {
-                return true;
-            }
+        if ($this->fiberTimers !== null && isset($this->fiberTimers[$fiber])) {
+            return true;
         }
-        foreach ($this->ioWaiters as $waiter) {
-            if ($waiter['fiber'] === $fiber) {
-                return true;
-            }
+        if ($this->fiberIoWaiters !== null && isset($this->fiberIoWaiters[$fiber])) {
+            return true;
         }
 
         return false;
@@ -546,14 +680,14 @@ class FiberScheduler
 
     public function cancelTimersForFiber(\Fiber $fiber): void
     {
-        foreach ($this->timers as $id => $timer) {
-            if ($timer['fiber'] === $fiber) {
-                unset($this->timers[$id]);
+        if ($this->fiberTimers !== null && isset($this->fiberTimers[$fiber])) {
+            foreach (\array_keys($this->fiberTimers[$fiber]) as $id) {
+                $this->removeTimer($id);
             }
         }
-        foreach ($this->ioWaiters as $id => $waiter) {
-            if ($waiter['fiber'] === $fiber) {
-                unset($this->ioWaiters[$id]);
+        if ($this->fiberIoWaiters !== null && isset($this->fiberIoWaiters[$fiber])) {
+            foreach (\array_keys($this->fiberIoWaiters[$fiber]) as $id) {
+                $this->removeIoWaiter($id);
             }
         }
     }
@@ -572,6 +706,10 @@ class FiberScheduler
     {
         $this->timers = [];
         $this->ioWaiters = [];
+        $this->fiberTimers = null;
+        $this->fiberIoWaiters = null;
+        $this->ioWaiterStreamIndex = [];
+        $this->ioWaiterStreamKeys = [];
         $this->activeFiberCount = 0;
     }
 }

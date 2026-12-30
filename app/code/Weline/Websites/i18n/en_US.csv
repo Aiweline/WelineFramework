@@ -964,7 +964,6 @@ trash,trash
 创建失败：,"Creation failed:"
 默认网站不允许删除,"Default Website Cannot Be Deleted"
 网站删除成功,"Site deleted successfully"
-确定删除网站「%{1}」吗？删除后不可恢复。,Delete website %{1}? This cannot be undone.
 "网站删除失败: %{1}","Failed to delete site: %{1}"
 首页入口路由无效,"Invalid homepage entry route"
 网站身份无效,"Invalid website identity"
@@ -1448,6 +1447,8 @@ lock,lock
 暂无网站,"No websites"
 折叠/展开,Collapse/Expand
 只读,Read-only
+确定删除网站「%{1}」吗？删除后不可恢复。,"Delete website %{1}? This cannot be undone."
+删除失败,"Delete failed"
 "保存网站会清理本站本地缓存与 CDN。若未调整关键信息，不建议保存。","Saving the website clears this site's local cache and CDN. If you did not change critical information, saving is not recommended."
 保存后可翻译多语言,"Save the theme first to translate locales"
 "前台品牌字标权威来源；留空或系统占位名时前台不展示硬编码品牌。已选语言将默认 LocalModel 翻译。","Authoritative storefront brand wordmark; blank or system placeholder names are not hardcoded. Selected languages default to LocalModel translate."
@@ -1718,7 +1719,6 @@ DNS管理,"DNS management"
 添加成功,"Add Success"
 确认删除,"Confirm Delete"
 确定删除此DNS记录吗？,"Are you sure you want to delete this DNS record?"
-删除失败,"Delete failed"
 "确定要删除根域「%{1}」吗？该根域下的所有子域名（域名池记录）和 DNS 解析记录将一并删除，且不可恢复。","Are you sure you want to delete the root domain ""%{1}""? All subdomains (domain pool records) and DNS resolution records under this root domain will be deleted together and cannot be recovered."
 "确定要删除选中的 %{1} 个根域吗？每个根域下的所有子域名（域名池记录）和 DNS 解析记录将一并删除，且不可恢复。","Are you sure you want to delete the selected %{1} root domains? All subdomains (domain pool records) and DNS resolution records under each root domain will be deleted together and cannot be recovered."
 正在自动解析到本服务器...,"Auto-resolving to this server..."

@@ -29,6 +29,8 @@ final class WlsTransportFpcBypassProvider implements FpcBypassRuleProviderInterf
                         'http-x-wls-fpc-bypass',
                         'http-x-wls-dynamic-warmup',
                         'http-x-wls-dynamic-benchmark',
+                        'x-fpc-warm-render',
+                        'http-x-fpc-warm-render',
                     ],
                 ],
                 'effect' => 'bypass_serve_and_publish',

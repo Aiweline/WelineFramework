@@ -884,6 +884,7 @@ private function assert_FpcBypassAndStore_testEvaluatorBypassesEditorQueryAndLiv
     // Legacy preview cookie alone must NOT bypass — identity is /~preview/{token}/ or query/header.
     self::assertFalse(FpcBypassEvaluator::shouldBypass(['cookie_header' => 'a=1; weline_preview_token_w0=abc; b=2'], $rules));
     self::assertTrue(FpcBypassEvaluator::shouldBypass(['headers' => ['x-wls-fpc-bypass' => '1']], $rules));
+    self::assertTrue(FpcBypassEvaluator::shouldBypass(['headers' => ['x-fpc-warm-render' => '1']], $rules));
     self::assertTrue(FpcBypassEvaluator::shouldBypass(['request_path' => '/~preview/pv_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG/~site/grocery/'], $rules));
     // Deploy /~wh~: pierce required (same gate as diag); bare path must not bypass.
     self::assertFalse(FpcBypassEvaluator::shouldBypass(['request_path' => '/~wh~deadbeef'], $rules));
@@ -943,6 +944,20 @@ private function assert_FpcBypassAndStore_testThemeAndWlsProvidersShareBuiltinFa
         self::assertContains($id, $builtinIds);
     }
     self::assertContains('theme.live_preview_path_prefix', $themeIds);
+    $wlsHeaders = [];
+    foreach ((new WlsTransportFpcBypassProvider())->rules() as $rule) {
+        foreach (($rule['match']['request_headers'] ?? []) as $header) {
+            $wlsHeaders[] = (string)$header;
+        }
+    }
+    $builtinHeaders = [];
+    foreach (FpcBypassEvaluator::builtinFallbackRules() as $rule) {
+        foreach (($rule['match']['request_headers'] ?? []) as $header) {
+            $builtinHeaders[] = (string)$header;
+        }
+    }
+    self::assertContains('x-fpc-warm-render', $wlsHeaders);
+    self::assertContains('x-fpc-warm-render', $builtinHeaders);
 }
 
 private function assert_FpcBypassAndStore_testCollectorNormalizesUriPathPrefixes(): void

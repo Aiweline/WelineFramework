@@ -495,7 +495,85 @@ class DeployGitMetadataService
             return null;
         }
 
-        $raw = trim((string)($result['stdout'] ?? ''));
+        return $this->parseRemoteTagOutput((string)($result['stdout'] ?? ''));
+    }
+
+    /**
+     * Remote tag names with a hard timeout (cron-safe; URL or remote name accepted).
+     * Returns null on timeout/git failure (caller should fail-open).
+     *
+     * @return list<string>|null
+     */
+    public function listRemoteTagNamesWithTimeout(string $remote, ?string $root = null, int $timeoutSeconds = 20): ?array
+    {
+        $remote = trim($remote);
+        if ($remote === '') {
+            return null;
+        }
+        $root = $this->normalizeRoot($root);
+        if (!is_dir($root)) {
+            return null;
+        }
+        $timeoutSeconds = max(1, $timeoutSeconds);
+        $env = $this->processEnvironment();
+        $env['GIT_TERMINAL_PROMPT'] = '0';
+        $process = @proc_open(
+            [$this->gitBinary, 'ls-remote', '--tags', $remote],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $root,
+            $env,
+            ['bypass_shell' => true]
+        );
+        if (!is_resource($process)) {
+            return null;
+        }
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+        $stdout = '';
+        $startedAt = time();
+        $exitCode = null;
+        while (true) {
+            $stdout .= (string)stream_get_contents($pipes[1]);
+            // Drain stderr so the child can never block on a full pipe.
+            stream_get_contents($pipes[2]);
+            $status = proc_get_status($process);
+            if (!$status['running']) {
+                $exitCode = (int)$status['exitcode'];
+                break;
+            }
+            if ((time() - $startedAt) >= $timeoutSeconds) {
+                @proc_terminate($process);
+                usleep(100000);
+                $status = proc_get_status($process);
+                if (!empty($status['running'])) {
+                    @proc_terminate($process, 9);
+                }
+                fclose($pipes[1]);
+                fclose($pipes[2]);
+                @proc_close($process);
+
+                return null;
+            }
+            usleep(100000);
+        }
+        $stdout .= (string)stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        @proc_close($process);
+        if (($exitCode ?? 1) !== 0) {
+            return null;
+        }
+
+        return $this->parseRemoteTagOutput($stdout);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function parseRemoteTagOutput(string $stdout): array
+    {
+        $raw = trim($stdout);
         $names = [];
         if ($raw !== '') {
             foreach (explode("\n", $raw) as $line) {
@@ -522,6 +600,72 @@ class DeployGitMetadataService
         sort($out, SORT_NATURAL | SORT_FLAG_CASE);
 
         return $out;
+    }
+
+    public function getRemoteUrl(string $remote = 'origin', ?string $root = null): string
+    {
+        $remote = trim($remote) !== '' ? trim($remote) : 'origin';
+
+        return trim($this->readGitOutput(['remote', 'get-url', $remote], $root));
+    }
+
+    /**
+     * Whether the working tree's git index tracks any file under $relativePath.
+     */
+    public function hasTrackedFilesUnder(string $relativePath, ?string $root = null): bool
+    {
+        $relativePath = trim(str_replace('\\', '/', $relativePath), '/');
+        if ($relativePath === '') {
+            return false;
+        }
+        $root = $this->normalizeRoot($root);
+        try {
+            $result = $this->runGit(['ls-files', '-z', '--', $relativePath], $root);
+        } catch (\Throwable) {
+            return false;
+        }
+        if (($result['exit_code'] ?? 1) !== 0) {
+            return false;
+        }
+
+        return trim((string)($result['stdout'] ?? '')) !== '';
+    }
+
+    /**
+     * List files tracked under $relativePath by a given git ref (tag/branch/commit).
+     * Returns null when the ref/tree cannot be resolved (callers can fail closed).
+     *
+     * @return list<string>|null
+     */
+    public function listTrackedFilesUnderRef(string $ref, string $relativePath, ?string $root = null): ?array
+    {
+        $ref = trim($ref);
+        $relativePath = trim(str_replace('\\', '/', $relativePath), '/');
+        if ($ref === '' || $relativePath === '' || preg_match('/[\r\n`|;<>"\']/', $ref) === 1) {
+            return null;
+        }
+        $root = $this->normalizeRoot($root);
+        try {
+            $result = $this->runGit(['ls-tree', '-r', '--name-only', '-z', $ref, '--', $relativePath], $root);
+        } catch (\Throwable) {
+            return null;
+        }
+        if (($result['exit_code'] ?? 1) !== 0) {
+            return null;
+        }
+        $raw = (string)($result['stdout'] ?? '');
+        if ($raw === '') {
+            return [];
+        }
+        $files = [];
+        foreach (explode("\0", $raw) as $file) {
+            $file = trim($file);
+            if ($file !== '') {
+                $files[] = $file;
+            }
+        }
+
+        return $files;
     }
 
     /**

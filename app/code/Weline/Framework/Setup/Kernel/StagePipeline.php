@@ -65,8 +65,10 @@ class StagePipeline
                 $this->session->recordSkip($key, 'shouldRun=false');
                 continue;
             }
+            $startedNs = \hrtime(true);
             $result = $stage->run();
-            $this->session->recordStage($key, $result->status(), 0.0, $result->meta());
+            $durationMs = (\hrtime(true) - $startedNs) / 1_000_000;
+            $this->session->recordStage($key, $result->status(), $durationMs, $result->meta());
             if ($result->isFatal()) {
                 return $this->session->closeout(false);
             }

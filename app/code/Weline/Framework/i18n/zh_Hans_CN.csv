@@ -1495,6 +1495,7 @@ code,代码
 "文件读取失败: %{1}","文件读取失败: %{1}"
 "文件读取异常，重试第 %{1} 次: %{2} - %{3}","文件读取异常，重试第 %{1} 次: %{2} - %{3}"
 "文件读取最终失败: %{1} - %{2}","文件读取最终失败: %{1} - %{2}"
+进程名不能为空,进程名不能为空
 "未显式配置主数据库，使用默认 PostgreSQL 开发连接（127.0.0.1:5432 / weline）。","未显式配置主数据库，使用默认 PostgreSQL 开发连接（127.0.0.1:5432 / weline）。"
 "沙盒数据库未配置，使用隔离开发专用 SQLite。","沙盒数据库未配置，使用隔离开发专用 SQLite。"
 数据库,数据库
@@ -1963,6 +1964,8 @@ Transport,运输
 "参数 id 必填","参数 id 必填"
 未找到要更新的数据,未找到要更新的数据
 未找到要删除的数据,未找到要删除的数据
+穿章无效或未授权，请重新输入穿章,穿章无效或未授权，请重新输入穿章
+开发人员穿章,开发人员穿章
 "缺少 operation 参数","缺少 operation 参数"
 后台实时流证明无效，请刷新页面后重试。,后台实时流证明无效，请刷新页面后重试。
 后台实时流暂未启用，请使用普通后台请求。,后台实时流暂未启用，请使用普通后台请求。
@@ -2267,8 +2270,8 @@ source_id与parent_source不能相同！,source_id与parent_source不能相同�
 月,月
 季度,季度
 模板编译产物回收,模板编译产物回收
-"对 generated/complicate 执行 cache:complicateGc 同等回收：保留最近 6 小时产物、按内容硬链接去重、清理孤儿 opcache_file_cache 字节码。执行频率：每 6 小时。","对 generated/complicate 执行 cache:complicateGc 同等回收：保留最近 6 小时产物、按内容硬链接去重、清理孤儿 opcache_file_cache 字节码。执行频率：每 6 小时。"
-"模板编译产物回收完成（keep=6h + dedupe + bin-gc）。","模板编译产物回收完成（keep=6h + dedupe + bin-gc）。"
+"单遍按 mtime 回收 generated/complicate：保留最近 6 小时产物，清理孤儿 opcache_file_cache 字节码（不读文件内容、不做哈希去重，防高负载卡死）。执行频率：每 6 小时。","单遍按 mtime 回收 generated/complicate：保留最近 6 小时产物，清理孤儿 opcache_file_cache 字节码（不读文件内容、不做哈希去重，防高负载卡死）。执行频率：每 6 小时。"
+"模板编译产物回收完成（单遍 keep=6h mtime 删除 + bin-gc，不读内容）。","模板编译产物回收完成（单遍 keep=6h mtime 删除 + bin-gc，不读内容）。"
 应用日志目录清理,应用日志目录清理
 "按 log.rotate.max_size 对 var/log/**/*.log 与 var/cron.log 做 copytruncate，并保留 max_files 个归档；清理 cron/history 过期快照。","按 log.rotate.max_size 对 var/log/**/*.log 与 var/cron.log 做 copytruncate，并保留 max_files 个归档；清理 cron/history 过期快照。"
 "执行频率：每 30 分钟。覆盖 php_error 等绕过框架 Logger 的文件。","执行频率：每 30 分钟。覆盖 php_error 等绕过框架 Logger 的文件。"
@@ -2338,6 +2341,8 @@ source_id与parent_source不能相同！,source_id与parent_source不能相同�
 "检查模板是否在 required injection 槽旁再 fetch 同部件","检查模板是否在 required injection 槽旁再 fetch 同部件"
 编译产物已是最新，无需重建。,编译产物已是最新，无需重建。
 编译产物已失效，已重建并通过校验。,编译产物已失效，已重建并通过校验。
+"已有框架编译正在执行，本次 --ensure 已按单飞合并跳过。","已有框架编译正在执行，本次 --ensure 已按单飞合并跳过。"
+"框架编译处于冷却/退避窗口内，本次 --ensure 已跳过。","框架编译处于冷却/退避窗口内，本次 --ensure 已跳过。"
 编译产物自愈失败：,编译产物自愈失败：
 "框架编译完成：%{1} 个模块，%{2} 个 QueryProvider，%{3} 个延迟 Provider。","框架编译完成：%{1} 个模块，%{2} 个 QueryProvider，%{3} 个延迟 Provider。"
 "编译模块依赖图和 QueryProvider 运行时索引","编译模块依赖图和 QueryProvider 运行时索引"
@@ -2558,11 +2563,12 @@ Operation：%{1}.%{2},操作：%{1}.%{2}
 路由路径,路由路径
 HTTP方法,HTTP方法
 控制器,控制器
+"对 generated/complicate 执行 cache:complicateGc 同等回收：保留最近 6 小时产物、按内容硬链接去重、清理孤儿 opcache_file_cache 字节码。执行频率：每 6 小时。","对 generated/complicate 执行 cache:complicateGc 同等回收：保留最近 6 小时产物、按内容硬链接去重、清理孤儿 opcache_file_cache 字节码。执行频率：每 6 小时。"
+"模板编译产物回收完成（keep=6h + dedupe + bin-gc）。","模板编译产物回收完成（keep=6h + dedupe + bin-gc）。"
 即将执行信息：,即将执行信息：
 调试信息,调试信息
 调试位置,调试位置
 调试内容,调试内容
-进程名不能为空,进程名不能为空
 "每分钟推进店面 FPC 预热相位 A→B(Sitemap 文档)→C(补源)→D(地图 loc)；真机 busy 门禁；进度账本续跑。系统权威时钟与账本世代不一致时立即标记需要预热并从相位 A 重跑。WLS Worker 不再编排店面预热。","每分钟推进店面 FPC 预热相位 A→B(Sitemap 文档)→C(补源)→D(地图 loc)；真机 busy 门禁；进度账本续跑。系统权威时钟与账本世代不一致时立即标记需要预热并从相位 A 重跑。WLS Worker 不再编排店面预热。"
 "必须指定清理范围：-w <站点> / -t <主题> / -f（全部）","必须指定清理范围：-w <站点> / -t <主题> / -f（全部）"
 "FPC 已清理：站点 %{1}（host=%{2}）%{3}","FPC 已清理：站点 %{1}（host=%{2}）%{3}"

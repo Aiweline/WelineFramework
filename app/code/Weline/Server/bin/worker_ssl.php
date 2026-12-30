@@ -13333,6 +13333,7 @@ function handleStaticFile(string $uri, string $rawRequest, ?int $maxPreAdmission
         'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
         'txt', 'json', 'xml',
         'zip', 'rar', '7z', 'gz', 'tar', 'apk', 'ipa',
+        'glb', 'gltf', 'wasm',
     ];
     
     // MIME 类型映射
@@ -13371,6 +13372,9 @@ function handleStaticFile(string $uri, string $rawRequest, ?int $maxPreAdmission
         'apk' => 'application/vnd.android.package-archive',
         'ipa' => 'application/octet-stream',
         'gz' => 'application/gzip',
+        'glb' => 'model/gltf-binary',
+        'gltf' => 'model/gltf+json',
+        'wasm' => 'application/wasm',
     ];
     
     // 解析文件扩展名（去除查询字符串；URL 解码以支持中文等非 ASCII 文件名）

@@ -43,6 +43,37 @@ final class SetupUpgradeMetricsTest extends TestCase
         self::assertStringContainsString('阶段 Top', $src);
     }
 
+    public function testSnapshotReportsMillisecondsWithoutClosingOpenPhase(): void
+    {
+        $metrics = new SetupUpgradeMetrics(null);
+        $metrics->start('op-snapshot');
+        $metrics->measure('phase.a', static function (): void {
+            \usleep(15_000);
+        });
+        $metrics->begin('phase.open');
+        \usleep(5_000);
+
+        $snapshot = $metrics->snapshot();
+        self::assertSame('op-snapshot', $snapshot['operation_id']);
+        self::assertGreaterThan(10.0, $snapshot['phases_ms']['phase.a']);
+        self::assertArrayHasKey('phase.open', $snapshot['phases_ms']);
+        self::assertGreaterThanOrEqual(0.0, $snapshot['phases_ms']['phase.open']);
+        self::assertGreaterThan(0.0, $snapshot['total_ms']);
+        self::assertArrayHasKey('memory_peak_mb', $snapshot);
+        self::assertArrayHasKey('cpu_user_seconds', $snapshot);
+        self::assertFalse($snapshot['interrupted']);
+
+        // snapshot() 不得结束 open phase：仍可正常 end 并累计
+        $metrics->end('phase.open');
+        self::assertArrayHasKey('phase.open', $metrics->getPhases());
+        self::assertGreaterThan(0.0, $metrics->getPhases()['phase.open']);
+    }
+
+    public function testSnapshotIsEmptyBeforeStart(): void
+    {
+        self::assertSame([], (new SetupUpgradeMetrics(null))->snapshot());
+    }
+
     public function testUpgradeWiresMetricsOverview(): void
     {
         $src = (string)\file_get_contents(

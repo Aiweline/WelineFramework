@@ -816,9 +816,15 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
                         $this->printing->warning(__('续跑：未找到运行记录，按全量执行。'));
                     }
                 }
+                $discoverStartedNs = \hrtime(true);
                 $this->changeSet = $this->buildChangeSet($this->readSetupState(), $this->snapshotModuleState());
                 $this->registrationState = RegistrationState::fromChangeSet($this->changeSet);
-                $this->upgradeSession->recordStage('discover', 'ok', 0.0, $this->changeSet->toArray());
+                $this->upgradeSession->recordStage(
+                    'discover',
+                    'ok',
+                    (\hrtime(true) - $discoverStartedNs) / 1_000_000,
+                    $this->changeSet->toArray(),
+                );
                 $this->metrics()->start($this->setupOperationId);
                 $lockFile = $this->getLockFile();
                 // ========== 准备阶段 ==========
@@ -838,12 +844,23 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
                     $this->metrics()->begin('executeUpgradeProcess');
                     try {
                         $this->upgradeSession->recordStage('execute', 'running', 0.0);
-                        $this->executeUpgradeProcess($args, $data, $maintenanceEnabled);
-                        $this->upgradeSession->recordStage('execute', 'ok', 0.0);
-                    } catch (\Exception $e) {
-                        $this->upgradeSession->recordStage('execute', 'failed', 0.0);
-                        $this->upgradeSession->fatal($e->getMessage());
-                        throw $e;
+                        $executeStartedNs = \hrtime(true);
+                        try {
+                            $this->executeUpgradeProcess($args, $data, $maintenanceEnabled);
+                        } catch (\Exception $e) {
+                            $this->upgradeSession->recordStage(
+                                'execute',
+                                'failed',
+                                (\hrtime(true) - $executeStartedNs) / 1_000_000,
+                            );
+                            $this->upgradeSession->fatal($e->getMessage());
+                            throw $e;
+                        }
+                        $this->upgradeSession->recordStage(
+                            'execute',
+                            'ok',
+                            (\hrtime(true) - $executeStartedNs) / 1_000_000,
+                        );
                     } finally {
                         $this->metrics()->end('executeUpgradeProcess');
                     }
@@ -904,6 +921,7 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
         if ($this->upgradeSession === null) {
             return $exitCode;
         }
+        $this->upgradeSession->recordMetrics($this->metrics()->snapshot());
         $sessionExit = $this->upgradeSession->closeout($this->maintenanceClosed);
         $this->upgradeSession = null;
         if ($exitCode === 0 && $sessionExit === 0) {

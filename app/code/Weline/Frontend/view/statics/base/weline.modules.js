@@ -14,9 +14,9 @@
             description: "框架核心国际化：字典 / translate / switchLang / Weline.i18n"
         },
         captchaLazy: {
-            origin_paths: ["app/code/Weline/Captcha/view/statics/js/captcha-lazy.js?v=20260909-mo-guard1"],
-            paths: ["Weline_Captcha::js/captcha-lazy.js?v=20260909-mo-guard1"],
-            globalVar: null,
+            origin_paths: ["app/code/Weline/Captcha/view/statics/js/captcha-lazy.js?v=20261227-captcha-global1"],
+            paths: ["Weline_Captcha::js/captcha-lazy.js?v=20261227-captcha-global1"],
+            globalVar: "Weline.Captcha",
             description: "FPC-safe lazy captcha client runtime (Weline.Captcha)"
         },
         aiIndex: {

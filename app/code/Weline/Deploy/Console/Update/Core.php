@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Weline\Deploy\Console\Update;
 
 use Weline\Deploy\Service\DeployConfigService;
+use Weline\Deploy\Service\DeployCoreUpdateService;
 use Weline\Framework\App\Env;
 use Weline\Framework\App\System;
 use Weline\Framework\App\SystemUpdateActivity;
@@ -66,6 +67,7 @@ class Core extends CommandAbstract
     /** 显式排除：即使误落在允许前缀下也绝不覆盖 */
     private const CORE_UPDATE_EXCLUDED_PATHS = [
         'app/code/Aiweline',
+        'app/code/Amayum',
         'app/code/GuoLaiRen',
         'app/code/WeShop',
     ];
@@ -166,7 +168,7 @@ class Core extends CommandAbstract
                 '强制更新' => __('传 -f 不再删除缓存仓、也不再整树覆盖：缓存仓照旧 fetch 前进到线上 tip，拷贝面 = Git 变更 ∪ 本地私改文件 ∪ 本地缺失文件。只有缓存仓缺 HEAD/取不到 diff 才整包重克并全树覆盖。成功后缓存仓 HEAD 即成为下次对比基线'),
                 '缓存仓位置' => __('缓存仓常驻 var/cache/core-update（不是 var/backup/tmp 临时目录，部署整理清理不会把它删掉）；始终用独立仓操作，不碰项目 Git 仓库'),
                 '版本验证' => '如果指定了标签但不存在，命令会报错并退出',
-                '排除目录' => __('不会拷贝 app/code/Aiweline、GuoLaiRen、WeShop；这些由目标项目自行管理'),
+                '排除目录' => __('不会拷贝业务模块目录 app/code/Aiweline、Amayum、GuoLaiRen、WeShop；这些由业务仓自行管理'),
                 '保护文件' => 'app/etc/env.php、modules.php、module_dependencies.php、.env、dev/deploy/.config 等已存在时不覆盖',
                 '生产后续' => __('core:update 不算静态发布完成；生产环境须再执行 php bin/w setup:upgrade（!DEV 触发 Deploy\\Upgrade）或显式 php bin/w deploy:upgrade'),
             ],
@@ -210,6 +212,13 @@ class Core extends CommandAbstract
         $config = $this->getCoreUpdateConfig();
         $branch = $this->getBranch($args, $config);
         $tag = $args['tag'] ?? $args['t'] ?? null;
+        if ($tag !== null) {
+            $tag = is_scalar($tag) ? trim((string)$tag) : '';
+            if ($tag === '' || !DeployCoreUpdateService::isValidTagName($tag)) {
+                $this->printer->error(__('错误：标签名称无效（不允许以 - 开头或包含 .. 等非法字符）'));
+                throw new \RuntimeException(__('错误：标签名称无效'));
+            }
+        }
         $this->repoCandidates = $this->resolveRepoCandidates($args, $config, $branch);
         $repo = $this->repoCandidates[0];
 

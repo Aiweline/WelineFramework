@@ -116,6 +116,7 @@ final class FpcBypassFactsBuilder
             'HTTP_X_WLS_INTERNAL_FPC_BYPASS' => 'x-wls-internal-fpc-bypass',
             'HTTP_X_WLS_DYNAMIC_WARMUP' => 'x-wls-dynamic-warmup',
             'HTTP_X_WLS_DYNAMIC_BENCHMARK' => 'x-wls-dynamic-benchmark',
+            'HTTP_X_FPC_WARM_RENDER' => 'x-fpc-warm-render',
         ] as $serverKey => $headerName) {
             $value = (string)WelineEnv::server($serverKey, '');
             if ($value !== '') {

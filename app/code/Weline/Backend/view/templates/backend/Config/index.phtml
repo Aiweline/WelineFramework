@@ -36,7 +36,7 @@ $usesDefaultLogo = trim((string)($configs['logo_dark'] ?? '')) === ''
         <div class="w-card">
             <div class="w-card__body">
                 <h4 class="w-card__title"><lang>外观与 Logo</lang></h4>
-                <p class="w-text" data-tone="muted"><lang>配置全站 Logo 与站点图标：未填写 Logo 时默认使用与登录页一致的 W 字母黄色丝带标识；填写后前后台顶栏、登录页与浏览器标签页将统一使用此处配置。</lang></p>
+                <p class="w-text" data-tone="muted"><lang>配置后台全局 Logo 与站点图标：未填写 Logo 时，后台顶栏与登录页默认使用与登录页一致的 W 字母黄色丝带标识。各站店面 Logo 与 Favicon 在主题编辑器「基础信息」按作用范围配置；未设置时按渠道、店铺、网站、全局逐级继承。</lang></p>
                 <?php if ($usesDefaultLogo): ?>
                     <div class="w-alert w-cluster" role="status" data-tone="muted">
                         <img src="/Weline/Theme/view/theme/backend/assets/images/theme/logo.png" alt="<?= __('默认 Weline Logo') ?>" width="96" height="75" style="object-fit: contain;">
@@ -90,7 +90,7 @@ $usesDefaultLogo = trim((string)($configs['logo_dark'] ?? '')) === ''
                                     <input type="hidden" class="w-input" id="site_icon" name="config[site_icon]" value="{{configs.site_icon}}">
                                     <file-manager target='#site_icon' title='@lang(选择站点图标)' vars='configs' preview="1" path='backend/icon/' value='configs.site_icon' multi='0' ext="jpg,jpeg,png,gif,webp,svg,ico" size="1024000" w='128' h='128'  identity_root="config" identity_code="site_icon" identity_scope="default.default.default" identity_kind="media" identity_field="site_icon" identity_component="backend" ref_mode="single" strong_ref="1" />
                                     <small class="w-field__hint w-text" data-tone="muted">
-                                        <lang>前后台浏览器标签页图标；留空则使用 Theme 默认 icon（与 Logo 同源）。</lang>
+                                        <lang>后台浏览器标签页图标；店面 Favicon 在主题编辑器「基础信息」配置。留空则使用 Theme 默认 icon。</lang>
                                     </small>
                                 </div>
                             </div>

@@ -96,6 +96,8 @@ final class StaticPublicSurface
         'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
         // 归档 / 安装包
         'zip', 'rar', '7z', 'gz', 'tar', 'apk', 'ipa',
+        // 3D 模型与 WebAssembly 解码器（glTF 2.0 二进制 / JSON、WebGL WASM 解码器）
+        'glb', 'gltf', 'wasm',
         // 历史遗留（旧版 nginx 模板与存量资源仍在用）
         'swf',
     ];
@@ -117,6 +119,7 @@ final class StaticPublicSurface
         'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
         'txt', 'json', 'xml',
         'zip', 'rar', '7z', 'gz', 'tar', 'apk', 'ipa',
+        'glb', 'gltf', 'wasm',
     ];
 
     /**
@@ -293,7 +296,7 @@ final class StaticPublicSurface
             return true;
         }
         $basename = \basename($path);
-        if (\preg_match('/^[0-9a-f]{32,64}\.(?:css|js|mjs|map|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|txt|xml|wasm|mp4|webm|mp3|ogg|wav)$/i', $basename) === 1) {
+        if (\preg_match('/^[0-9a-f]{32,64}\.(?:css|js|mjs|map|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|txt|xml|wasm|mp4|webm|mp3|ogg|wav|glb|gltf)$/i', $basename) === 1) {
             return true;
         }
 

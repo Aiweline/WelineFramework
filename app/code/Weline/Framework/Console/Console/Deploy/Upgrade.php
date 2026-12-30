@@ -184,6 +184,7 @@ class Upgrade extends CommandAbstract
             'css', 'js', 'mjs', 'json', 'map', 'svg', 'png', 'jpg', 'jpeg', 'gif',
             'webp', 'avif', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'txt',
             'xml', 'webmanifest', 'wasm', 'mp4', 'webm', 'mp3', 'ogg', 'wav',
+            'glb', 'gltf',
         ];
 
         $moduleJobs = [];

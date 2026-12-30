@@ -40,7 +40,13 @@ final class Category extends FrontendController
 
         $page = $this->categories->resolvePage($publicPath);
         if ($page === null) {
-            $page = $this->categories->synthesizePageFromPublicPath($publicPath);
+            $unknownCategoryMode = $this->resolveUnknownCategoryMode();
+            if ($unknownCategoryMode === 'not_found') {
+                return $this->renderUnknownCategoryNotFound($publicPath);
+            }
+            if ($unknownCategoryMode === 'synthesize') {
+                $page = $this->categories->synthesizePageFromPublicPath($publicPath);
+            }
         }
         if ($page === null) {
             $this->getMessageManager()->addError(__('分类不存在或当前不可用。'));
@@ -327,5 +333,56 @@ final class Category extends FrontendController
         $requestHost = strtolower((string)strtok((string)($this->request->getServer('HTTP_HOST') ?? ''), ':'));
 
         return $valid($requestHost) ? $requestHost : '';
+    }
+
+    /**
+     * 通用未知分类处理策略（默认 synthesize，保持框架原有软合成行为不变）：
+     * - synthesize：未命中真实分类时调用 synthesizePageFromPublicPath 生成聚合落地页；
+     * - not_found：未命中真实分类时直接返回带主题 not_found 布局的 HTTP 404；
+     * - redirect：不合成，回退到原有跳转 products 列表逻辑。
+     */
+    public static function normalizeUnknownCategoryMode(mixed $mode): string
+    {
+        $normalized = strtolower(trim((string)($mode ?? 'synthesize')));
+
+        return in_array($normalized, ['synthesize', 'not_found', 'redirect'], true)
+            ? $normalized
+            : 'synthesize';
+    }
+
+    private function resolveUnknownCategoryMode(): string
+    {
+        try {
+            /** @var \Weline\SystemConfig\Api\ConfigStore $configStore */
+            $configStore = \Weline\Framework\Manager\ObjectManager::getInstance(
+                \Weline\SystemConfig\Api\ConfigStore::class
+            );
+            $value = $configStore->getConfig(
+                'unknown_category_mode',
+                'Weline_Product',
+                'frontend',
+                'synthesize'
+            );
+
+            return self::normalizeUnknownCategoryMode($value);
+        } catch (\Throwable) {
+            return 'synthesize';
+        }
+    }
+
+    private function renderUnknownCategoryNotFound(string $publicPath): string
+    {
+        $html = \Weline\Framework\Http\ErrorPageRenderer::render(404, 'Category not found: ' . $publicPath, [
+            'area' => 'frontend',
+            'lang' => (string)(\Weline\Framework\Env\WelineEnv::getLang() ?: 'en_US'),
+            'website_code' => (string)(\Weline\Framework\Runtime\RequestContext::getWelineWebsiteCode() ?: ''),
+        ]);
+        $response = $this->request->getResponse();
+        $response->setHttpResponseCode(404);
+        $response->setHeader('Content-Type', 'text/html; charset=UTF-8');
+        $response->setHeader('Cache-Control', 'no-store');
+        $response->setHeader('X-Robots-Tag', 'noindex, nofollow');
+        $response->setBody($html);
+        throw $response->terminate();
     }
 }

@@ -17,6 +17,7 @@ use Weline\Framework\Database\Connection\Api\Sql\Dialect\DefaultIdentifierFormat
 use Weline\Framework\Database\Connection\Api\Sql\Dialect\DefaultTableNameStrategy;
 use Weline\Framework\Database\Connection\Api\Sql\Dialect\IdentifierFormatterInterface;
 use Weline\Framework\Database\Connection\Api\Sql\Dialect\TableNameStrategyInterface;
+use Weline\Framework\Database\Connection\Api\ConnectorInterface;
 use Weline\Framework\Database\Connection\Pool\ConnectionPool;
 use Weline\Framework\Database\Exception\DbException;
 use Weline\Framework\Database\Transaction\TransactionCoordinator;
@@ -928,7 +929,7 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
         $this->reset();
         $this->sql = $sql;
         $this->fetch_type = __FUNCTION__;
-        $this->PDOStatement = $this->getConnectionInterface()->prepare($sql);
+        $this->PDOStatement = $this->prepareStatementWithDisconnectRecovery($sql);
         $this->preparedSqlText = $sql;
         return $this;
     }
@@ -1004,7 +1005,8 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
             return false;
         }
         try {
-            if ($this->connection === null || TransactionContext::transactionState($this->connection) !== null) {
+            $logicalConnector = $this->resolveLogicalConnectorForDisconnect();
+            if ($logicalConnector === null || TransactionContext::transactionState($logicalConnector) !== null) {
                 return false;
             }
             if ($this->getConnectionInterface()->getDriverType() !== 'mysql') {
@@ -1031,22 +1033,112 @@ abstract class QueryAst implements WriteIntentQueryInterface, PhysicalTableQuery
     private function reconnectConnectionForReadRetry(): bool
     {
         try {
-            $connector = $this->getConnector();
-            try {
-                $oldPdo = $connector->getWrappedConnection()->getPdo();
-                ConnectionPool::discardConnection($oldPdo, $connector->getConfigProvider());
-            } catch (\Throwable) {
-                // 旧连接已不可读时直接走 close 释放本地引用。
-            }
-            $connector->close();
             $this->PDOStatement = null;
             $this->preparedSqlText = '';
+            if ($this instanceof ConnectorInterface) {
+                // Connector 自身即 Query 时 SqlTrait::$connection 为 null，物理租约在本对象上：
+                // 必须走 discard + create 丢弃死 PDO，不能走 close() 把死连接还回空闲池。
+                if (!$this->reconnectAfterDisconnect(new \PDOException('mysql read reconnect'))) {
+                    return false;
+                }
+            } else {
+                $connector = $this->getConnector();
+                try {
+                    $oldPdo = $connector->getWrappedConnection()->getPdo();
+                    ConnectionPool::discardConnection($oldPdo, $connector->getConfigProvider());
+                } catch (\Throwable) {
+                    // 旧连接已不可读时直接走 close 释放本地引用。
+                }
+                $connector->close();
+            }
             // 触发 create() 获取新物理连接，并在新连接上重新 prepare：
             // fetch() 入口有 PDOStatement===null 直接 return false 的护栏，不能留空递归。
             $this->PDOStatement = $this->getConnectionInterface()->prepare((string)$this->sql);
             $this->preparedSqlText = (string)$this->sql;
 
-            return $this->PDOStatement !== null;
+            return $this->PDOStatement instanceof PDOStatement;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * 当前查询对应的逻辑 Connector：Connector 自身即 Query 时 SqlTrait::$connection 为 null，
+     * 需要返回 $this；普通包装查询返回注入的 $this->connection。
+     */
+    private function resolveLogicalConnectorForDisconnect(): ?ConnectorInterface
+    {
+        if ($this instanceof ConnectorInterface) {
+            return $this;
+        }
+
+        return $this->connection instanceof ConnectorInterface ? $this->connection : null;
+    }
+
+    /**
+     * 断连物理重连钩子（与 Pgsql 适配器契约一致）：默认不重连，
+     * 由持有物理租约的 Connector 覆盖实现（丢弃死租约后重新 create）。
+     */
+    protected function reconnectAfterDisconnect(\PDOException $exception): bool
+    {
+        unset($exception);
+
+        return false;
+    }
+
+    /**
+     * 带一次断连恢复的 prepare：prepare() 本身不执行 SQL，非事务态重试对读写都没有重复写入风险。
+     * 背景：MySQL 会话被 wait_timeout 回收时 prepare() 直接抛 2006（在 prepareSql 阶段，进不到 fetch 的重试），
+     * 旧实现既不丢弃死 PDO 也不重连，导致同一 Connector 后续所有查询持续 2006。
+     * 事务态连接已断即服务端已回滚，绝不重连（避免新连接提交空事务造成假象），标记 rollback-only 后抛出原异常。
+     */
+    protected function prepareStatementWithDisconnectRecovery(string $sql): PDOStatement
+    {
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                $statement = $this->getLink()->prepare($sql);
+                if ($statement instanceof PDOStatement) {
+                    return $statement;
+                }
+                throw new DbException('数据库预处理语句失败：PDO::prepare 返回 false');
+            } catch (\Throwable $e) {
+                if ($attempt > 0 || !ConnectionPool::isDisconnectException($e)) {
+                    throw $e;
+                }
+
+                $this->markStatementConnectionUnhealthyOnDisconnect($e);
+                if ($this->isInTransactionForDisconnect()) {
+                    try {
+                        TransactionCoordinator::markQueryRollbackOnly($this, $e);
+                    } catch (\Throwable) {
+                        // 标记失败不能覆盖原始断连异常。
+                    }
+                    throw $e;
+                }
+                if (!$e instanceof \PDOException || !$this->reconnectAfterDisconnect($e)) {
+                    throw $e;
+                }
+                $this->PDOStatement = null;
+                $this->preparedSqlText = '';
+            }
+        }
+
+        throw new DbException('数据库预处理语句断连恢复失败');
+    }
+
+    private function isInTransactionForDisconnect(): bool
+    {
+        try {
+            $logicalConnector = $this->resolveLogicalConnectorForDisconnect();
+            if ($logicalConnector !== null && TransactionContext::transactionState($logicalConnector) !== null) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // 纯单测无 RequestContext 时回退 PDO 原生 inTransaction()。
+        }
+
+        try {
+            return $this->getLink()->inTransaction();
         } catch (\Throwable) {
             return false;
         }

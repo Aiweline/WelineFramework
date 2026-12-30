@@ -37,6 +37,10 @@ final class StaticBuildId
         if (self::$override !== null) {
             return self::$override;
         }
+        $envId = \trim((string)\getenv('WELINE_STATIC_BUILD_ID'));
+        if ($envId !== '' && \preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$/', $envId) === 1) {
+            return $envId;
+        }
         $root = self::normalizeRoot($staticRoot ?? self::defaultRoot());
         $cached = self::$cache[$root] ?? null;
         if (\is_array($cached) && (\time() - (int)$cached['at']) < self::CACHE_TTL_SECONDS) {
