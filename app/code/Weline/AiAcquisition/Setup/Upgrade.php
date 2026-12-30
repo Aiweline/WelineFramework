@@ -23,6 +23,8 @@ use Weline\Framework\Setup\UpgradeInterface;
 class Upgrade implements UpgradeInterface
 {
     public const AGENT_ROLE_VERSION = '1.1.0';
+    /** 1.1.1：directory_catalog 技能 + 长安汉服每日寻客流程 */
+    public const HANFU_DAILY_FLOW_VERSION = '1.1.1';
 
     /** @return array<string, array{type:string, length:string|int, options:string, comment:string, after:string}> */
     private const LEAD_NEW_COLUMNS = [
@@ -45,6 +47,10 @@ class Upgrade implements UpgradeInterface
             // Agent 模块未安装时 Seeder 内部 ObjectManager 取角色失败静默跳过。
             (new CareRoleSeeder())->ensure();
             (new AcquisitionRoleSeeder())->ensure();
+        }
+        if ($from === '' || \version_compare($from, self::HANFU_DAILY_FLOW_VERSION, '<')) {
+            (new AcquisitionRoleSeeder())->ensure();
+            (new HanfuDailyAcquisitionFlowSeeder())->ensure();
         }
     }
 

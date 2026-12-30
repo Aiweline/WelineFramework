@@ -102,7 +102,14 @@ class SaveLeadTool implements ToolInterface
             $payload['ai_score'] = $score;
         }
 
-        $payload['entry_channel'] = Lead::ENTRY_CHANNEL_AI_SELECT;
+        // 录入渠道：调用方显式传入（流程节点 → agent_flow；获客技能脚本 → skill）优先；
+        // 未指定时默认 ai_select（AI 智能体工具面）。whitelist 由 LeadNormalizer 校验。
+        $explicitChannel = strtolower(trim((string)($payload['entry_channel'] ?? $args['entry_channel'] ?? '')));
+        if ($explicitChannel !== '' && isset(Lead::ENTRY_CHANNELS[$explicitChannel])) {
+            $payload['entry_channel'] = $explicitChannel;
+        } else {
+            $payload['entry_channel'] = Lead::ENTRY_CHANNEL_AI_SELECT;
+        }
         // 归属站点：模型不感知 website_id，由运行上下文（RunScope）注入；
         // 调用方显式给值时以显式值为准。
         if ((int)($payload['website_id'] ?? 0) <= 0 && \Weline\AiAcquisition\Service\Scan\RunScope::hasWebsite()) {

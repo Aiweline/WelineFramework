@@ -53,11 +53,14 @@ class Lead extends Model
     public const ENTRY_CHANNEL_BROWSER_MODEL = 'browser_model';
     public const ENTRY_CHANNEL_AI_SELECT = 'ai_select';
     public const ENTRY_CHANNEL_SKILL = 'skill';
+    /** Agent 流程节点入库（定时/画布流程跑出的线索） */
+    public const ENTRY_CHANNEL_AGENT_FLOW = 'agent_flow';
     public const ENTRY_CHANNELS = [
         self::ENTRY_CHANNEL_DEFAULT => '默认录入',
         self::ENTRY_CHANNEL_BROWSER_MODEL => '浏览器模型录入',
         self::ENTRY_CHANNEL_AI_SELECT => 'AI 选择录入',
         self::ENTRY_CHANNEL_SKILL => '获客技能录入',
+        self::ENTRY_CHANNEL_AGENT_FLOW => '来自agent流程',
     ];
 
     public const LEAD_TYPE_RETAILER = 'retailer';

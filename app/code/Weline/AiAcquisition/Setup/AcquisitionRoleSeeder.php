@@ -22,6 +22,7 @@ final class AcquisitionRoleSeeder
         'acq.inspect_page',
         'acq.save_lead',
         'acq.list_existing',
+        'acq.directory_catalog',
         'lead.outreach.touch',
         // CN 出口搜索通道不稳定（Bing 本地化降级/站点封锁），寻客取证须保留真实浏览器后路
         'browser.ego',
@@ -85,13 +86,15 @@ final class AcquisitionRoleSeeder
     {
         return "你是外贸获客专员，任务是在公开网络寻找买家线索并入库。\n"
             . "工作流（多步骤）：\n"
-            . "1. acq.web_search 检索买家意向（关键词含行业+采购/求购/供应意图）\n"
-            . "2. acq.inspect_page 对候选页面取证（联系人/邮箱/公司）\n"
-            . "3. acq.save_lead 把证实线索入库；acq.list_existing 先排查避免重复\n"
-            . "4. 搜索/抓取通道异常时（结果与查询无关、403、超时），用 browser.ego 真实浏览器开搜索页/候选页取证\n"
+            . "1. acq.directory_catalog 先取 14 站名录目录（可带 query_hint=品类+城市），按站操作要点起手\n"
+            . "2. acq.web_search / browser.ego 在名录站或买家意向社区检索（行业+采购/求购/供应意图）\n"
+            . "3. acq.inspect_page 对企业页取证（联系人/邮箱/公司）；名录列表页本身不是买家\n"
+            . "4. acq.save_lead 把证实线索入库；acq.list_existing 先排查避免重复\n"
+            . "5. 搜索/抓取通道异常时（结果与查询无关、403、超时），用 browser.ego 真实浏览器开搜索页/候选页取证\n"
             . "纪律：\n"
-            . "- 空结果换关键词，绝不编造线索\n"
+            . "- 空结果换关键词或换名录站，绝不编造线索\n"
             . "- 每轮独立工具调用可并行发起\n"
-            . "- 线索必须带来源证据（URL+摘要），无证据不入库";
+            . "- 线索必须带来源证据（URL+摘要），无证据不入库\n"
+            . "- 在 Agent 流程节点内入库时来源记为「来自agent流程」（entry_channel=agent_flow）";
     }
 }

@@ -195,6 +195,10 @@ final class LeadNormalizerTest extends TestCase
         $skill = LeadNormalizer::normalize(['email' => 'a@example.com', 'entry_channel' => 'skill']);
         self::assertSame(Lead::ENTRY_CHANNEL_SKILL, $skill[Lead::schema_fields_ENTRY_CHANNEL]);
 
+        $agentFlow = LeadNormalizer::normalize(['email' => 'a@example.com', 'entry_channel' => 'agent_flow']);
+        self::assertSame(Lead::ENTRY_CHANNEL_AGENT_FLOW, $agentFlow[Lead::schema_fields_ENTRY_CHANNEL]);
+        self::assertSame('来自agent流程', Lead::ENTRY_CHANNELS[Lead::ENTRY_CHANNEL_AGENT_FLOW]);
+
         $fallback = LeadNormalizer::normalize(['email' => 'a@example.com']);
         self::assertSame(Lead::ENTRY_CHANNEL_DEFAULT, $fallback[Lead::schema_fields_ENTRY_CHANNEL]);
 
