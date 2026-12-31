@@ -1,6 +1,64 @@
 {
   "routes": [
     {
+      "requirement": "将长安汉服 Telegram bot 配置（notification_channel 行）复制到所有线上 Weline 站点：源行核验 → 逐站备份写入 → 回读全等核对 → 按属主身份清缓存 → WLS reload 判定 → 清理与三态汇报",
+      "steps": [
+        "读 websites/config-migrate/SKILL.md §C 权威流程，确认 raw-copy.php 不适用（本任务是 notification_channel 行迁移，非原始文件拷贝）",
+        "源机核验源行：读 changanhanfu.com 该行全文，记 sha256（汇报只报前 12 位）+ masked JSON，token 全文不得再进会话",
+        "目标机预检：表 schema 一致、env.php db.master 可读、站根/var 属主 stat 实测（server.md 旧快照不作数），据此定每站运行用户（weline 或 www）",
+        "逐站写入：无行→备份空表后 INSERT；有旧行→备份旧行后 UPDATE；备份一律落 /root/backups/config-migrate-<时间戳>/；SQL 值走绑定参数，凭据从各站 env.php 读取且不进命令行/聊天",
+        "逐站回读：全文 sha256 与源行比对，只报 match=YES/NO + sha256 前 12 位",
+        "清缓存：su -l -s /bin/sh <站属主> -c \"cd <站根> && php bin/w cache:clear --pools-only\"，逐站记 exit code 与 WLS 送达输出原文",
+        "server:reload -n 判定：仅当 WLS 未清完才执行；cache:clear 输出已含「已向 N 个运行中的 WLS 实例发送 缓存清理」即条件未触发，且 weline-deploy(2026-12-29) 禁 SSH server:*，不触发就不执行",
+        "收口：删远端 /tmp 临时脚本（rm 后 ls 复核）、备份目录 ls 复核在位、df 水位取新数、var 属主 ls -lad 复核防 root 污染",
+        "三态汇报：每站 命令+exit code+stdout 原文片段+ISO8601(+08:00) 时间；不可达/不适用站逐条列 blocked；结论分 已验证/推断/未验证"
+      ],
+      "pitfalls": [
+        "dump/apply 脚本必须在托管源库的机器上执行：误写到目标机会 BAD_PAYLOAD exit=2（无副作用），改在正确机器重跑即可，不要带着坏 payload 继续",
+        "站点运行用户由 站根属主 + WLS master 进程身份 实测裁决：center.aiweline.com=www、www.aiweline.com=weline，与 server.md(2026-10-20 快照) 记载相反——以本轮 stat/ps 实测为准并在报告注明冲突",
+        "bot_token 全文一旦泄入会话，全程只报 masked 与 sha256 前 12 位，禁止任何形式复现全文",
+        "cache:clear --pools-only 自带向运行中 WLS 实例送达清缓存命令，§C.7 的 server:reload -n 通常不必执行；reload 属 SSH server:* 受 weline-deploy 禁令约束，条件未触发时不得执行",
+        "无表站点（如 weline.aiweline.com TABLE_MISSING）不建表硬写，进 blocked 清单；无 env.php 或 WordPress 站同样只登记不强行",
+        "不可达机（SSH connect/banner timeout）重试 ≤2 次后记 blocked，附原始错误串，不用常识顶替",
+        "写入机磁盘 99% 时先报水位建议 housekeeping，但 housekeeping 是独立任务不得顺手执行"
+      ],
+      "files": [
+        "websites/config-migrate/SKILL.md"
+      ],
+      "tags": [
+        "operations",
+        "config-migration",
+        "weline",
+        "notification-channel"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-31T14:37:11.006Z"
+    },
+    {
+      "requirement": "修复长安汉服主题分类页顶部布局混乱：CSS 响应式断点问题，移动端/平板端 header 布局错误",
+      "steps": [
+        "诊断页面布局问题：用浏览器 DOM 量测 header 各元素位置",
+        "定位 CSS 根因：检查编译后的 CSS 中 .ca-header 规则的 media query 上下文",
+        "修复主题 CSS 源文件",
+        "本地浏览器复验多档视口",
+        "部署主题到生产（rsync + theme:update）",
+        "FPC 协助预热",
+        "线上验证"
+      ],
+      "pitfalls": [],
+      "files": [],
+      "tags": [
+        "debug",
+        "ui",
+        "theme",
+        "responsive",
+        "css",
+        "deploy"
+      ],
+      "uses": 0,
+      "recordedAt": "2026-12-31T07:55:00.820Z"
+    },
+    {
       "requirement": "汉服站询盘表单/动态功能全站失效排查：Weline.Api 报 deploy_reload_required（主题已发布新版本）。根因=FPC html-disk 烘焙页的 themePublishedVersionId 与 SSR 现渲不一致：烘焙链路产出 .v3.e95 或无 epoch .v3，而 SSR 产出 .v3.e96；collectAcceptableStorefrontGenerationIds 把当前 epoch 追加到所有候选，acceptable 只有 .e96，旧 token 永不在列。烘焙 epoch=0 源于 ThemeUpdateRuntime::epochForTheme 依赖 pointerMapFromFile/env，烘焙子进程或离线 bake-import 取不到。验证法：单 URL fpc:clear 后 SSR 重渲页面询盘表单恢复。框架代码只读，已上报 R_obc_pm。",
       "steps": [
         "店面动态功能失效先在页面内直接调 Weline.load('api').resource('<provider>').<op>() 拿真实 error.code，区分业务错误与世代失配（deploy_reload_required）",
