@@ -85,6 +85,13 @@ return [
 ];
 PHP);
 
+        $legacyBusinessModule = $appCode . '/Aiweline/LegacyOnly';
+        mkdir($legacyBusinessModule, 0777, true);
+        file_put_contents($legacyBusinessModule . '/register.php', <<<'PHP'
+<?php
+Register::register(Register::MODULE, 'Aiweline_LegacyOnly', __DIR__, '1.0.0', 'Legacy only', ['Weline_Framework']);
+PHP);
+
         $reader = new ModuleManifestReader();
         $coreOnly = $reader->readAll($appCode . '/Weline');
         self::assertArrayHasKey('Weline_Demo', $coreOnly);
@@ -97,6 +104,7 @@ PHP);
             ['theme.public_route.site' => 'Aiweline\\SiteModule\\Controller\\Router'],
             $withBusiness['Aiweline_SiteModule']->provides,
         );
+        self::assertArrayNotHasKey('Aiweline_LegacyOnly', $withBusiness);
     }
 
     private function removeDirectory(string $directory): void

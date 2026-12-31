@@ -22,7 +22,8 @@ final class ModuleManifestReader
                 $roots[] = $namespaceRoot;
             }
         }
-        foreach ($roots as $root) {
+        foreach ($roots as $rootIndex => $root) {
+            $isPrimaryRoot = $rootIndex === 0;
             $iterator = new \DirectoryIterator($root);
             foreach ($iterator as $entry) {
                 if (!$entry->isDir() || $entry->isDot()) {
@@ -30,7 +31,9 @@ final class ModuleManifestReader
                 }
 
                 $modulePath = $entry->getPathname();
-                if (!is_file($modulePath . '/register.php') && !is_file($modulePath . '/etc/module.php')) {
+                $hasManifest = is_file($modulePath . '/etc/module.php');
+                // 业务命名空间只纳入权威清单模块；仅 register.php 的旧模块不参与编译注册表。
+                if (!$hasManifest && (!$isPrimaryRoot || !is_file($modulePath . '/register.php'))) {
                     continue;
                 }
 
