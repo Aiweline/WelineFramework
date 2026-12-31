@@ -542,6 +542,39 @@ body:has(#weline-consent-banner:not([hidden])):has(.weline-social-quick-bar:not(
   }
 }
 
+/* storefront-float-grid-overlap-yield-v2 — 商品网格让位（2026-12-31 ego 多宽度实测）。
+ * 槽位 absolute 贴视口缘，目录页网格内容缘距视口缘过近，实测三处压内容：
+ *   slot--start（左下音乐板 172×131）≤834 整块压第 1 商品图；
+ *   slot--middle-start（左社条 w≈43–45）768–901 压部门/筛选卡左缘 ow8–9；
+ *   slot--end（右下客服/快捷登录 60×60）1180–1512 压最右商品图 ow21–60。
+ * 处置：对应宽度带内整槽 display:none——槽位 SSR 为空、部件由 JS 注入，
+ * 隐藏槽位即隐藏其内部件；宽度带取实测值并留余量（start ≤834 → ≤900）。
+ * v2（2026-12-31）：让位规则必须带 !important，否则输给页面 SSR 内联发布样式。
+ * 内联发布样式（浮层槽位布局 <style>，含
+ * `body #w-storefront-float-layer .w-storefront-float-layer__slot--start { display: flex; … }`）
+ * 带 ID 选择器，特异性 (1,2,1) 压过本文件普通类规则 (0,1,0)；
+ * 实测 375px start 槽 computedDisplay 仍为 flex、继续压商品卡
+ * （middle-start/end 两槽无内联 display 竞争，故 v1 恰好生效、start 独失效）。
+ * 内联规则无 !important（CSSOM getPropertyPriority 实测为空），让位规则加 !important
+ * 按重要性层直接胜出；三条统一加，防内联发布样式扩到其它槽位时同类覆盖复发。 */
+@media (max-width: 900px) {
+  .w-storefront-float-layer__slot--start {
+    display: none !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 901px) {
+  .w-storefront-float-layer__slot--middle-start {
+    display: none !important;
+  }
+}
+
+@media (min-width: 1180px) and (max-width: 1512px) {
+  .w-storefront-float-layer__slot--end {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .w-storefront-float-layer__slot {
     transition: none;
