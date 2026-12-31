@@ -69,6 +69,11 @@ final class CronHostLoadGate
         // solidify_drain 同属「不跑链就死」类：扫描是只读 stat+哈希对比，
         // 无变化时零写零网络，不加重负载。
         'theme_layout_origin_watch',
+        // 2026-12-31 部署链路哨兵：deploy_webhook_expect/drain 是 tag 部署的唯一入口，
+        // 不跑 = 永远不部署。它们极轻（ls-remote + 入队 / 消费队列），不加重负载，
+        // 属「不跑链就死」哨兵同级。生产 execute_name 为 snake_case（类当前返回值）。
+        'deploy_webhook_expect',
+        'deploy_webhook_drain',
     ];
 
     /**
