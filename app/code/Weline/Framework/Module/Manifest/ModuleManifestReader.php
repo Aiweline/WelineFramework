@@ -9,33 +9,73 @@ final class ModuleManifestReader
     /**
      * @return array<string, ModuleManifest>
      */
-    public function readAll(string $modulesRoot, bool $allowLegacy = false): array
+    public function readAll(string $modulesRoot, bool $allowLegacy = false, bool $includeSiblingNamespaces = false): array
     {
         if (!is_dir($modulesRoot)) {
             throw new \InvalidArgumentException("Modules root does not exist: {$modulesRoot}");
         }
 
         $manifests = [];
-        $iterator = new \DirectoryIterator($modulesRoot);
-        foreach ($iterator as $entry) {
-            if (!$entry->isDir() || $entry->isDot()) {
-                continue;
+        $roots = [$modulesRoot];
+        if ($includeSiblingNamespaces) {
+            foreach ($this->siblingNamespaceRoots($modulesRoot) as $namespaceRoot) {
+                $roots[] = $namespaceRoot;
             }
+        }
+        foreach ($roots as $root) {
+            $iterator = new \DirectoryIterator($root);
+            foreach ($iterator as $entry) {
+                if (!$entry->isDir() || $entry->isDot()) {
+                    continue;
+                }
 
-            $modulePath = $entry->getPathname();
-            if (!is_file($modulePath . '/register.php') && !is_file($modulePath . '/etc/module.php')) {
-                continue;
-            }
+                $modulePath = $entry->getPathname();
+                if (!is_file($modulePath . '/register.php') && !is_file($modulePath . '/etc/module.php')) {
+                    continue;
+                }
 
-            $manifest = $this->read($modulePath, $allowLegacy);
-            if (isset($manifests[$manifest->name])) {
-                throw new \RuntimeException("Duplicate module name {$manifest->name} in {$manifest->path}.");
+                $manifest = $this->read($modulePath, $allowLegacy);
+                if (isset($manifests[$manifest->name])) {
+                    throw new \RuntimeException("Duplicate module name {$manifest->name} in {$manifest->path}.");
+                }
+                $manifests[$manifest->name] = $manifest;
             }
-            $manifests[$manifest->name] = $manifest;
         }
         ksort($manifests);
 
         return $manifests;
+    }
+
+    /**
+     * app/code 下除传入命名空间（如 Weline）之外的业务命名空间目录（如 Aiweline/PlayinChina）。
+     * 业务模块不进 Weline 编译根，但它们的 etc/module.php provides（含 theme.public_route.*）
+     * 必须进入同一份编译注册表，否则系统更新后模块路由不生成。
+     *
+     * @return list<string>
+     */
+    private function siblingNamespaceRoots(string $modulesRoot): array
+    {
+        $root = rtrim($modulesRoot, '/\\');
+        $parent = \dirname($root);
+        if (\strcasecmp(\basename($parent), 'code') !== 0 || !\is_dir($parent)) {
+            return [];
+        }
+        $self = \realpath($root) ?: $root;
+        $roots = [];
+        $iterator = new \DirectoryIterator($parent);
+        foreach ($iterator as $namespaceDir) {
+            if (!$namespaceDir->isDir() || $namespaceDir->isDot()) {
+                continue;
+            }
+            $namespacePath = $namespaceDir->getPathname();
+            $canonical = \realpath($namespacePath) ?: $namespacePath;
+            if ($canonical === $self) {
+                continue;
+            }
+            $roots[] = $namespacePath;
+        }
+
+        return $roots;
     }
 
     public function read(string $modulePath, bool $allowLegacy = false): ModuleManifest

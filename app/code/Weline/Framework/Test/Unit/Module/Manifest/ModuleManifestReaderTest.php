@@ -60,6 +60,45 @@ PHP);
         (new ModuleManifestReader())->read($this->temporaryDirectory);
     }
 
+    public function testSiblingBusinessNamespaceModulesJoinCompiledRegistryOnlyWhenRequested(): void
+    {
+        $appCode = $this->temporaryDirectory . '/code';
+        $welineModule = $appCode . '/Weline/Demo';
+        $businessModule = $appCode . '/Aiweline/SiteModule';
+        mkdir($welineModule . '/etc', 0777, true);
+        mkdir($businessModule . '/etc', 0777, true);
+        file_put_contents($welineModule . '/etc/module.php', <<<'PHP'
+<?php
+return [
+    'name' => 'Weline_Demo',
+    'version' => '1.0.0',
+    'requires' => ['Weline_Framework' => '*'],
+];
+PHP);
+        file_put_contents($businessModule . '/etc/module.php', <<<'PHP'
+<?php
+return [
+    'name' => 'Aiweline_SiteModule',
+    'version' => '1.0.0',
+    'requires' => ['Weline_Framework' => '*'],
+    'provides' => ['theme.public_route.site' => 'Aiweline\\SiteModule\\Controller\\Router'],
+];
+PHP);
+
+        $reader = new ModuleManifestReader();
+        $coreOnly = $reader->readAll($appCode . '/Weline');
+        self::assertArrayHasKey('Weline_Demo', $coreOnly);
+        self::assertArrayNotHasKey('Aiweline_SiteModule', $coreOnly);
+
+        $withBusiness = $reader->readAll($appCode . '/Weline', false, true);
+        self::assertArrayHasKey('Weline_Demo', $withBusiness);
+        self::assertArrayHasKey('Aiweline_SiteModule', $withBusiness);
+        self::assertSame(
+            ['theme.public_route.site' => 'Aiweline\\SiteModule\\Controller\\Router'],
+            $withBusiness['Aiweline_SiteModule']->provides,
+        );
+    }
+
     private function removeDirectory(string $directory): void
     {
         if (!is_dir($directory)) {

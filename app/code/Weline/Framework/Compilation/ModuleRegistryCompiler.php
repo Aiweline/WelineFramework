@@ -30,7 +30,9 @@ final class ModuleRegistryCompiler
      */
     public function compile(string $modulesRoot, string $target): array
     {
-        $manifests = $this->manifestReader->readAll($modulesRoot);
+        // 业务命名空间（app/code/Aiweline 等）模块的 provides 与 Weline 内核同表编译，
+        // 系统更新后模块公开路由（theme.public_route.*）才会生成。
+        $manifests = $this->manifestReader->readAll($modulesRoot, false, true);
         $errors = array_merge(
             $this->graphValidator->validate($manifests),
             $this->validateProviderImplementations($manifests),
