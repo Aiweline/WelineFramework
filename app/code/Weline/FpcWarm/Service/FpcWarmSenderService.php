@@ -904,17 +904,63 @@ final class FpcWarmSenderService
 
         // 锁被持有但没有任何 fpc:warm warm|push 进程在跑 → 是渲染子进程继承了主进程的 flock
         // （主进程被中止后锁留在常驻 fpc:render --serve 上）。此时若照旧判「忙」，巡检会永远
-        // 停在 stale_bake_aborting / warm_running 而不再动作。判空闲是安全的：真去启动时
-        // tryAcquireSiteLock() 仍会撞锁，只会得到 site_warm_busy，不会出现两个预热同时跑。
-        return $this->hasLiveSiteProcess($kind);
+        // 停在 stale_bake_aborting / warm_running 而不再动作。
+        // 处理：确认无 warm/push 进程后，终止继承锁的孤儿渲染进程释放锁，再判空闲。
+        // 判空闲是安全的：真去启动时 tryAcquireSiteLock() 仍会撞锁，只会得到 site_warm_busy。
+        if ($this->hasLiveSiteProcess($kind)) {
+            return true;
+        }
+        $this->releaseInheritedSiteLock($websiteCode, $kind);
+
+        return false;
     }
 
     private function hasLiveSiteProcess(string $kind): bool
     {
-        $pids = [];
-        \exec('pgrep -f ' . \escapeshellarg('fpc:warm ' . $kind . ' --assist-id=') . ' 2>/dev/null', $pids);
+        $lines = [];
+        // 用 ps 输出整条命令行再由 PHP 过滤：pgrep -f 会把承载 pattern 的 shell 自身也匹配上，
+        // 导致「永远有进程」的假忙。这里显式排除 ps/pgrep 自身的命令行。
+        \exec('ps -eo args= 2>/dev/null', $lines);
+        $needle = 'fpc:warm ' . $kind . ' --assist-id=';
+        foreach ($lines as $line) {
+            if (!\str_contains($line, $needle)) {
+                continue;
+            }
+            if (\str_contains($line, 'ps -eo') || \str_contains($line, 'pgrep')) {
+                continue;
+            }
 
-        return $pids !== [];
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * 终止继承了站点锁 fd 的孤儿渲染进程（只动 fpc:render，不碰其他进程）。
+     */
+    private function releaseInheritedSiteLock(string $websiteCode, string $kind): void
+    {
+        if (!\is_dir('/proc')) {
+            return;
+        }
+        $lock = $this->siteLockPath($websiteCode, $kind);
+        if (!\is_file($lock)) {
+            return;
+        }
+        $pids = [];
+        \exec('lsof -t ' . \escapeshellarg($lock) . ' 2>/dev/null', $pids);
+        foreach ($pids as $pid) {
+            $pid = (int)$pid;
+            if ($pid <= 1 || $pid === \getmypid() || !\function_exists('posix_kill')) {
+                continue;
+            }
+            $cmdline = (string)@\file_get_contents('/proc/' . $pid . '/cmdline');
+            if (!\str_contains($cmdline, 'fpc:render')) {
+                continue;
+            }
+            @\posix_kill($pid, \SIGTERM);
+        }
     }
 
     /** 渲染完成、待 activate 的标记是否存在（巡检判定 push 需求用）。 */

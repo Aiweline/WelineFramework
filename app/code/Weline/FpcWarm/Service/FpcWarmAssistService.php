@@ -954,15 +954,18 @@ final class FpcWarmAssistService
             ->save();
         // 只比真实身份/代次漂移：push-result 里上次失败的 identity_stale 不能再当成「当前仍陈旧」，
         // 否则 push 一失败就自我判 stale 死循环（每次都被上次记录挡回）。
-        if ($this->isBakeIdentityStale($assistId, [], true, false)) {
+        // 重烤（--fresh）正在跑时必须让路：它启动后才会把登记身份刷到最新，push 若此刻判 stale
+        // 并请求中止，会把刚开始的重烤当场掐死（发布后「自动重烤」永远起步失败）。
+        $senderForStale = new FpcWarmSenderService($this->bp, $this->envProfile);
+        $warmInFlight = $senderForStale->isSiteBusy($websiteCode, 'warm');
+        if (!$warmInFlight && $this->isBakeIdentityStale($assistId, [], true, false)) {
             $this->writePushResult($websiteCode, false, 'identity_stale');
             $this->requestIdentityAbort($websiteCode);
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
                 ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
                 ->save();
             $this->invalidateInventory($assistId);
-            $senderBusy = (new FpcWarmSenderService($this->bp, $this->envProfile))->isSiteBusy($websiteCode, 'warm');
-            if (!$senderBusy) {
+            if (!$senderForStale->isSiteBusy($websiteCode, 'warm')) {
                 $this->spawnBackground($assistId, 'warm', ['fresh' => 1]);
             }
 
