@@ -192,8 +192,13 @@ final class FpcHtmlDiskStore
         // 请求期只读：仅当 `pg/current` 缺失时初始化一次，已存在绝不覆盖。
         // 否则仍在渲染的旧 worker 会把指针拉回自己的 token（A-B-A 抖动），
         // 前端拿到的 token 与实际桶错配 → HTML 与静态资源不一致。
-        $token = self::pageGenerationToken();
-        if (!self::currentPageGenExists($base, $resolved['host'])) {
+        //
+        // 2027-01-01（流式预热）：预热导入期可把写路径**钉在 current 指向的页桶**上，
+        // 这样每片叶落盘即被 Nginx 直出（不需要重指 `pg/current`，也不会造成
+        // 「未推到的页全部 miss 打 PHP」）。指针本身不动，故上面的 D11 契约不变。
+        $forcedSlot = self::$forcedWriteSlot;
+        $token = $forcedSlot ?? self::pageGenerationToken();
+        if ($forcedSlot === null && !self::currentPageGenExists($base, $resolved['host'])) {
             self::pointHostSlot($base, $resolved['host'], $token);
         }
         $slotted = self::withPageGenSlot($rel, $token);
@@ -542,8 +547,11 @@ final class FpcHtmlDiskStore
             if ((bool)Env::get('wls.performance.fpc_supersede_purge', true)
                 && self::stagingGenerationId() === null
             ) {
-                // 只保刚落新叶的那个页桶（写入 token 由本方法决定），其它页桶/世代的同 URL 叶全删。
-                self::purgeSupersededLeaves($fullUri, self::pageGenerationToken());
+                // 只保刚落新叶的那个页桶（流式预热锁定页桶时以锁定值为准），其它页桶/世代的同 URL 叶全删。
+                self::purgeSupersededLeaves(
+                    $fullUri,
+                    self::$forcedWriteSlot ?? self::pageGenerationToken()
+                );
             }
 
             return true;
@@ -2518,6 +2526,41 @@ final class FpcHtmlDiskStore
         }
 
         return $rebuilt !== '' ? $rebuilt : $fullUri;
+    }
+
+    /**
+     * 流式预热写路径锁：非 null 时 `publish()` 写入该页桶，而不是
+     * `pageGenerationToken()` 算出来的（新）页桶。
+     *
+     * 只由预热接收方在一次导入期间设置，导入结束必须复位（`forceWriteSlot(null)`）。
+     * 目的：让每片叶落盘即被 Nginx 直出——既不重指 `pg/current`（不造成未推送页
+     * 全量 miss），也不把新叶写进 Nginx 读不到的桶。
+     */
+    private static ?string $forcedWriteSlot = null;
+
+    public static function forceWriteSlot(?string $slot): void
+    {
+        if ($slot === null || \trim($slot) === '') {
+            self::$forcedWriteSlot = null;
+
+            return;
+        }
+        $slot = \strtolower(\trim($slot));
+        if (!self::isPageGenerationSlotToken($slot)) {
+            throw new \RuntimeException('fpc_html_disk_forced_slot_token');
+        }
+        self::$forcedWriteSlot = $slot;
+    }
+
+    public static function forcedWriteSlot(): ?string
+    {
+        return self::$forcedWriteSlot;
+    }
+
+    /** live 树某 host 上 `pg/current` 指向的页桶 token（空=还没有指针）。 */
+    public static function currentLiveSlotToken(string $host): string
+    {
+        return self::liveCurrentSlotToken(\strtolower(\trim($host)));
     }
 
     /**

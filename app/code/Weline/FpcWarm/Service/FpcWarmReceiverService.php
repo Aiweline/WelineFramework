@@ -77,15 +77,22 @@ final class FpcWarmReceiverService
         }
 
         if ($this->streamingEnabled()) {
-            // 流式落地（2027-01-01）：直接写 live 当前页桶，推一片生效一片，
-            // 不建 staging、不做整代原子切换。每片叶发布时由 FpcHtmlDiskStore::publish()
-            // 顺带删掉同 URL 的旧叶，读侧永远「有新的用新的，没有才回源」。
+            // 流式落地（2027-01-01）：直接写 live **current 指向的页桶**，推一片生效一片。
+            // 1）不建 staging、不做整代原子切换；
+            // 2）不重指 pg/current —— 未推送到的 URL 继续由 Nginx 直出旧叶（零 PHP 参与），
+            //    推到的 URL 立刻换成新叶，这就是「推送了谁就用谁」；
+            // 3）每片叶发布时由 FpcHtmlDiskStore::publish() 顺带删同 URL 的旧叶。
             if (FpcHtmlDiskStore::stagingGenerationId() !== null) {
                 // 残留 staging 会让写基准停在不可见的世代树上——流式模式下必须清掉。
                 FpcHtmlDiskStore::abandonStagingGeneration();
                 @\unlink($markerPath);
             }
             $genId = FpcHtmlDiskStore::currentGenerationId();
+            $packageHost = \strtolower((string)(\parse_url($origin, \PHP_URL_HOST) ?: ''));
+            $currentSlot = $packageHost !== '' ? FpcHtmlDiskStore::currentLiveSlotToken($packageHost) : '';
+            if ($currentSlot !== '') {
+                FpcHtmlDiskStore::forceWriteSlot($currentSlot);
+            }
         } elseif ($reused) {
             $genId = (string)FpcHtmlDiskStore::stagingGenerationId();
         } else {
@@ -111,7 +118,12 @@ final class FpcWarmReceiverService
 
         /** @var FpcOfflineBakeImporter $importer */
         $importer = ObjectManager::getInstance(FpcOfflineBakeImporter::class);
-        $result = $importer->import($packageDir, $websiteCode, $origin, false);
+        try {
+            $result = $importer->import($packageDir, $websiteCode, $origin, false);
+        } finally {
+            // 写路径锁只覆盖本次导入，异常/中途退出也必须复位。
+            FpcHtmlDiskStore::forceWriteSlot(null);
+        }
         if (empty($result['ok'])) {
             if (!$reused && !$this->streamingEnabled()) {
                 FpcHtmlDiskStore::abandonStagingGeneration();
@@ -135,7 +147,10 @@ final class FpcWarmReceiverService
 
         // 叶子按当前页代 token 落桶；从 live 播种来的 pg/current 可能仍指旧 token
         //（页代含静态构建号，部署换构建即换 token），不重指则激活后整批叶不可见。
-        FpcHtmlDiskStore::alignWriteBaseToCurrentPageGeneration();
+        // 流式模式下叶就直接写在 current 桶里，重指反而会把整站指针挪到别的桶。
+        if (!$this->streamingEnabled()) {
+            FpcHtmlDiskStore::alignWriteBaseToCurrentPageGeneration();
+        }
 
         // 累积已导入 URL，activate 时回写 fpc_warm 元数据
         $this->appendWarmedUrls($deployId, $packageDir);
@@ -755,13 +770,15 @@ final class FpcWarmReceiverService
     }
 
     /**
-     * 流式落地开关：接片即写 live 当前页桶（推一片生效一片），不再 staging + 整代 promote。
+     * 流式落地开关：接片即写 live current 页桶（推一片生效一片），不再 staging + 整代 promote。
      *
-     * 默认关闭——开启前必须确认「旧静态构建产物仍可访问」：未推送到的 URL 仍由上一份叶
-     * 渲染，那些叶引用的是旧构建的 /static/... 路径。静态产物按内容寻址保留即可开启。
+     * 默认开启（2027-01-01 用户指定：「本地流式推送不是一次性切换，推送了谁就用谁」）。
+     * 前提是旧静态构建产物在推送窗口内仍可访问：未推送到的 URL 仍由上一份叶渲染，
+     * 那些叶引用的是旧构建的 /static/... 路径；静态产物按 `StaticBuildGc`
+     * （keepLast=2 + 7 天）保留，推送窗口内安全。
      */
     private function streamingEnabled(): bool
     {
-        return (bool)Env::get('wls.performance.fpc_warm_streaming', false);
+        return (bool)Env::get('wls.performance.fpc_warm_streaming', true);
     }
 }

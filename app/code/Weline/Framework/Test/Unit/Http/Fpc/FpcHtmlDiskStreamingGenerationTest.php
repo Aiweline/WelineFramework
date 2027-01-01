@@ -157,6 +157,52 @@ final class FpcHtmlDiskStreamingGenerationTest extends TestCase
         self::assertFileExists($freshDir . DIRECTORY_SEPARATOR . 'index.html', '未过期的叶不得被驱逐');
     }
 
+    public function testForcedWriteSlotLandsInCurrentBucketWithoutMovingPointer(): void
+    {
+        $dir = $this->liveLeafDir(self::SLOT_CUR, 'category/forced');
+        $this->writeLeaf($dir, 'OLD-LEAF', \time(), 3600);
+        $this->pointCurrent(self::SLOT_CUR);
+        self::assertSame(self::SLOT_CUR, FpcHtmlDiskStore::currentLiveSlotToken(self::HOST));
+
+        FpcHtmlDiskStore::forceWriteSlot(self::SLOT_CUR);
+        try {
+            if (!FpcHtmlDiskStore::publish(
+                'https://' . self::HOST . '/category/forced',
+                self::doc('NEW-LEAF'),
+                ''
+            )) {
+                self::markTestSkipped('html-disk publish did not accept this body');
+            }
+        } finally {
+            FpcHtmlDiskStore::forceWriteSlot(null);
+        }
+        self::assertNull(FpcHtmlDiskStore::forcedWriteSlot(), '导入结束必须复位写路径锁');
+
+        // 指针不动（未推送到的 URL 继续由 Nginx 直出旧叶），新内容就在 current 桶里。
+        self::assertSame(self::SLOT_CUR, FpcHtmlDiskStore::currentLiveSlotToken(self::HOST));
+        $hit = FpcHtmlDiskStore::read(
+            'https://' . self::HOST . '/category/forced',
+            '',
+            self::SLOT_CUR,
+            3600
+        );
+        self::assertNotNull($hit);
+        $body = ($hit['encoding'] ?? null) === 'br'
+            ? (string)\brotli_uncompress((string)$hit['body'])
+            : (string)$hit['body'];
+        self::assertStringContainsString('NEW-LEAF', $body, '新叶必须落在 current 桶，Nginx 才读得到');
+
+        // 写入 token 桶不是当前桶时，不得在那边留叶（否则 Nginx 读不到、还多一份垃圾）。
+        $token = FpcHtmlDiskStore::pageGenerationToken();
+        if ($token !== self::SLOT_CUR) {
+            self::assertFileDoesNotExist(
+                $this->livePgDir() . \DIRECTORY_SEPARATOR . $token
+                . \DIRECTORY_SEPARATOR . 'category' . \DIRECTORY_SEPARATOR . 'forced'
+                . \DIRECTORY_SEPARATOR . 'index.html.br'
+            );
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** 满足 admitDocument 的最小完整文档（≥1024B + </body> + </html>）。 */

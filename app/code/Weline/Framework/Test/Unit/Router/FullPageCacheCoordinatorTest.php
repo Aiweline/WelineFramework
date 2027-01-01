@@ -333,10 +333,10 @@ final class FullPageCacheCoordinatorTest extends TestCase
 
         self::assertNull($coordinator->getCachedResponse('GET'));
         self::assertTrue($pool->has($staleKey));
-        self::assertSame(
-            'STALE',
-            $coordinator->getStaleCachedResponseForRebuild('GET')?->getHeader('X-Weline-FPC'),
-        );
+        $stale = $coordinator->getStaleCachedResponseForRebuild('GET');
+        self::assertSame('STALE', $stale?->getHeader('X-Weline-FPC'));
+        // 过期副本必须打标：Core 据此把它降级为持有态（拿锁就重建），否则 TTL 一到永久 STALE。
+        self::assertSame('1', $stale?->getHeader('X-Weline-FPC-Expired'));
     }
 
     public function testExpiredReadCannotDeleteAConcurrentFreshPublication(): void
