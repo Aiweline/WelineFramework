@@ -918,6 +918,62 @@ final class FpcHtmlDiskStore
     }
 
     /**
+     * 把一枚「跨代命中但仍然新鲜」的叶收养进 live 的 `pg/current` 页桶。
+     *
+     * 为什么需要：Nginx 只读 `pg/current`。跨代降级（DEGRADED）虽然能给用户正确内容，
+     * 但每次都要绕到 PHP——那正是「尽可能都走 FPC」要消灭的成本。把叶硬链进当前桶后，
+     * 下一次请求就由 Nginx 直出；叶自带 `.ok` 的 TTL，到期仍由 fpc:leaf-ttl-gc 驱逐。
+     *
+     * 语义边界：内容与刚刚 DEGRADED 出去的那一份完全相同，只是换了交付路径；
+     * purge 水位/完整性的闸在读取侧已经过（这里再校验一次闭包），不会复活已作废内容。
+     *
+     * @param string $sourceLeafPath 已通过读侧闸的叶文件路径（.br 或 plaintext）
+     * @return bool true=当前桶已有可用叶（本就存在或收养成功）
+     */
+    public static function adoptLeafIntoCurrentSlot(string $urlOrPath, string $sourceLeafPath): bool
+    {
+        $sourceLeafPath = \trim($sourceLeafPath);
+        if ($sourceLeafPath === '' || !\is_file($sourceLeafPath)) {
+            return false;
+        }
+        $target = self::logicalLiveBodyPath($urlOrPath, true);
+        if ($target === null) {
+            return false;
+        }
+        if (\is_file($target) || \is_file(\substr($target, 0, -\strlen('.br')))) {
+            // 当前桶已有叶（可能是更早收养/更新的），不覆盖：写入权归发布流程。
+            return true;
+        }
+        $sourceIsBrotli = \str_ends_with(\strtolower($sourceLeafPath), '.br');
+        $targetBr = $target;
+        $targetPlain = \substr($target, 0, -\strlen('.br'));
+        $destination = $sourceIsBrotli ? $targetBr : $targetPlain;
+        $dir = \dirname($destination);
+        if (!self::ensureDirectory($dir)) {
+            return false;
+        }
+        if (!@\link($sourceLeafPath, $destination)) {
+            $bytes = @\file_get_contents($sourceLeafPath);
+            if (!\is_string($bytes) || $bytes === '' || !self::writeAtomic($destination, $bytes)) {
+                return false;
+            }
+        }
+        // 完整性标记必须同时到位，否则下一次 read() 会把它当半成品自医删掉。
+        $sourceOk = \dirname($sourceLeafPath) . \DIRECTORY_SEPARATOR . 'index.html.ok';
+        $targetOk = ($sourceIsBrotli ? $targetPlain : $destination) . '.ok';
+        if (\is_file($sourceOk) && !\is_file($targetOk)) {
+            if (!@\link($sourceOk, $targetOk)) {
+                $okBytes = @\file_get_contents($sourceOk);
+                if (\is_string($okBytes) && $okBytes !== '') {
+                    self::writeAtomic($targetOk, $okBytes);
+                }
+            }
+        }
+
+        return \is_file($destination);
+    }
+
+    /**
      * 新叶落地后，删除「同一 URL」在其它页桶与更早世代里的旧叶。
      *
      * 这是「推了谁就用谁，旧的删掉」的落地面：新叶一旦完整落盘（`.ok` 已写），

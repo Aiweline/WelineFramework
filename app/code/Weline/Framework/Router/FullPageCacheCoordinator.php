@@ -1962,6 +1962,14 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                     );
                     RequestContext::set('wls.fpc.hit_source', 'generation-fallback');
                     RequestContext::set('wls.fpc.degraded', true);
+                    // 收养进当前页桶：下一次请求由 Nginx 直出，不再绕 PHP 走降级读。
+                    // 内容与刚发出去的这份完全相同，只是换交付路径。
+                    if ((bool)Env::get('wls.performance.fpc_leaf_adopt', true)) {
+                        FpcHtmlDiskStore::adoptLeafIntoCurrentSlot(
+                            $fullUri,
+                            (string)($htmlDisk['path'] ?? '')
+                        );
+                    }
                 } elseif ($mode === 'always-online') {
                     $response->setHeader('X-Weline-FPC', 'ALWAYS-ONLINE');
                     $response->setHeader('X-Weline-FPC-Source', 'html-disk');

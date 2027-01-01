@@ -203,6 +203,41 @@ final class FpcHtmlDiskStreamingGenerationTest extends TestCase
         }
     }
 
+    public function testAdoptLeafIntoCurrentSlotMakesItEdgeReadable(): void
+    {
+        // 当前桶空；新鲜叶只在旧页桶（DEGRADED 命中形态）。
+        $oldDir = $this->liveLeafDir(self::SLOT_OLD, 'category/adopt');
+        $this->writeLeaf($oldDir, 'ADOPTED-LEAF', \time(), 3600);
+        $curSlotDir = $this->livePgDir() . \DIRECTORY_SEPARATOR . self::SLOT_CUR;
+        self::assertTrue(@\mkdir($curSlotDir, 0775, true) || \is_dir($curSlotDir), 'mkdir failed: ' . $curSlotDir);
+        $this->pointCurrent(self::SLOT_CUR);
+
+        $source = FpcHtmlDiskStore::readFreshGenerationLeaf('https://' . self::HOST . '/category/adopt', 60);
+        self::assertNotNull($source);
+        self::assertSame(self::SLOT_OLD, $source['slot']);
+
+        self::assertTrue(
+            FpcHtmlDiskStore::adoptLeafIntoCurrentSlot(
+                'https://' . self::HOST . '/category/adopt',
+                (string)$source['path']
+            )
+        );
+
+        // 收养成功后：current 桶能按 current 页桶读到同一份内容（Nginx 也就读得到）。
+        $hit = FpcHtmlDiskStore::read(
+            'https://' . self::HOST . '/category/adopt',
+            '',
+            null,
+            3600
+        );
+        self::assertNotNull($hit);
+        $body = ($hit['encoding'] ?? null) === 'br'
+            ? (string)\brotli_uncompress((string)$hit['body'])
+            : (string)$hit['body'];
+        self::assertStringContainsString('ADOPTED-LEAF', $body);
+        self::assertFileExists($this->liveLeafDir(self::SLOT_CUR, 'category/adopt') . '/index.html.ok');
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** 满足 admitDocument 的最小完整文档（≥1024B + </body> + </html>）。 */
