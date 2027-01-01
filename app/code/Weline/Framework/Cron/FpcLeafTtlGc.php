@@ -49,6 +49,14 @@ class FpcLeafTtlGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
         if (!(bool)Env::get('wls.performance.fpc_leaf_ttl_gc', true)) {
             return __('整页缓存过期叶清理已关闭（wls.performance.fpc_leaf_ttl_gc=false）。');
         }
+        // 负载闸：驱逐过期叶会把该 URL 赶回源站渲染。机器已经过载时渲染拿不到准入槽
+        //（实测生产 load 20+ 时 /about 被驱逐后直接 503），此时宁可不驱逐——叶留在盘上
+        // 只是「旧一点」，比让用户吃 503 好。下一轮负载回落继续。
+        $gate = $this->loadGate();
+        if (!$gate['ok']) {
+            return __('整页缓存过期叶清理按负载跳过。')
+                . ' ' . __('load=%{1} cores=%{2} 阈值=%{3}/核', $gate['load'], $gate['cores'], $gate['max']);
+        }
         $stats = FpcHtmlDiskStore::evictExpiredLeaves($this->fallbackTtl(), $this->maxLeaves());
         $msg = __('整页缓存过期叶清理完成。');
         $msg .= ' ' . __('扫描: %{1}', $stats['scanned']);
@@ -56,6 +64,47 @@ class FpcLeafTtlGc implements CronTaskInterface, CronTaskHostLoadExemptInterface
         $msg .= '，' . __('保留: %{1}', $stats['kept']);
 
         return $msg;
+    }
+
+    /**
+     * 单核负载闸（<=0 关闭闸门）。
+     *
+     * @return array{ok:bool,load:float,cores:int,max:float}
+     */
+    private function loadGate(): array
+    {
+        $max = (float)Env::get('wls.performance.fpc_leaf_ttl_gc_max_load_per_core', 4.0);
+        $load = (float)(\sys_getloadavg()[0] ?? 0.0);
+        $cores = $this->cpuCores();
+        if ($max <= 0 || $cores <= 0) {
+            return ['ok' => true, 'load' => $load, 'cores' => $cores, 'max' => $max];
+        }
+
+        return [
+            'ok' => ($load / $cores) <= $max,
+            'load' => $load,
+            'cores' => $cores,
+            'max' => $max,
+        ];
+    }
+
+    private function cpuCores(): int
+    {
+        static $cores = null;
+        if (\is_int($cores)) {
+            return $cores;
+        }
+        $cores = 0;
+        $cpuinfo = @\file('/proc/cpuinfo', \FILE_IGNORE_NEW_LINES | \FILE_SKIP_EMPTY_LINES);
+        if (\is_array($cpuinfo)) {
+            foreach ($cpuinfo as $line) {
+                if (\str_starts_with($line, 'processor')) {
+                    $cores++;
+                }
+            }
+        }
+
+        return $cores;
     }
 
     public function unlock_timeout(int $minute = 30): int
