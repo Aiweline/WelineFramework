@@ -153,6 +153,115 @@ final class FpcWarmLocalOriginSource
         ];
     }
 
+    /**
+     * 站点在线 sitemap 的 loc 清单（与 SyncActions::doLocs 同源）。
+     *
+     * 自协助时巡检必须拿到 ttls：过期/即将过期的判定靠「warmed_at + 路由 TTL」，
+     * 回环 HTTP 拿不到 locs 时只回退裸清单会把 TTL 全丢 → expired/expiring_soon 恒 0，
+     * 于是「TTL 到期自动协助」永远不触发。
+     *
+     * @return array{ok:bool,reason?:string,locs:list<string>,default_lang:string,ttls:array<string,int>,categories:array<string,string>}
+     */
+    public function locs(string $websiteCode, bool $withTtl = false, bool $withCategories = false): array
+    {
+        $empty = ['locs' => [], 'default_lang' => '', 'ttls' => [], 'categories' => []];
+        $websiteId = $this->websiteIdByCode($websiteCode);
+        if ($websiteId < 0) {
+            return ['ok' => false, 'reason' => 'website_not_found:' . $websiteCode] + $empty;
+        }
+        try {
+            /** @var \Weline\Seo\Api\Sitemap\SitemapBakeSource $source */
+            $source = ObjectManager::getInstance(\Weline\Seo\Api\Sitemap\SitemapBakeSource::class);
+            $locs = \array_values(\array_map('strval', (array)$source->listActiveLocs($websiteId)));
+        } catch (\Throwable) {
+            return ['ok' => false, 'reason' => 'sitemap_query_failed'] + $empty;
+        }
+
+        $defaultLang = '';
+        try {
+            $website = ObjectManager::getInstance(\Weline\Websites\Model\Website::class);
+            $row = $website->reset()
+                ->where(\Weline\Websites\Model\Website::schema_fields_CODE, $websiteCode)
+                ->limit(1)
+                ->select()
+                ->fetchArray();
+            $defaultLang = (string)($row[0][\Weline\Websites\Model\Website::schema_fields_DEFAULT_LANGUAGE] ?? '');
+        } catch (\Throwable) {
+            $defaultLang = '';
+        }
+
+        return [
+            'ok' => true,
+            'website_id' => $websiteId,
+            'locs' => $locs,
+            'default_lang' => $defaultLang,
+            'ttls' => $withTtl ? $this->resolveTtls($locs, $websiteId) : [],
+            'categories' => $withCategories ? $this->categoryMapByUrl($websiteId) : [],
+        ];
+    }
+
+    /**
+     * 每条 URL 的 FPC TTL（0/缺省 = 路由未声明 TTL，走世代逻辑）。
+     *
+     * @param list<string> $locs
+     * @return array<string,int> path => ttl
+     */
+    private function resolveTtls(array $locs, int $websiteId): array
+    {
+        $ttls = [];
+        try {
+            $scope = \Weline\Framework\Runtime\ScopeIdentity::websiteById($websiteId);
+            /** @var \Weline\Framework\Controller\Extra\ExtraPolicyResolver $resolver */
+            $resolver = ObjectManager::getInstance(\Weline\Framework\Controller\Extra\ExtraPolicyResolver::class);
+            // 按路径前缀（前 3 段）记忆化：几千条 URL 通常只对应几十~几百个路由形态。
+            // 另设 5 秒预算：超时未解析的 URL 不带 TTL，落到世代逻辑（保守、正确）。
+            $memo = [];
+            $deadline = \microtime(true) + 5.0;
+            foreach ($locs as $u) {
+                if (\microtime(true) > $deadline) {
+                    break;
+                }
+                $path = (string)(\parse_url($u, \PHP_URL_PATH) ?: '/');
+                $segments = \array_values(\array_filter(\explode('/', \trim($path, '/')), static fn (string $s): bool => $s !== ''));
+                $memoKey = \implode('/', \array_slice($segments, 0, 3));
+                if (!\array_key_exists($memoKey, $memo)) {
+                    $policy = $resolver->resolveFpcForPath($path, $scope);
+                    $memo[$memoKey] = \is_array($policy)
+                        ? (int)($policy['ttl'] ?? ($policy['attributes']['ttl'] ?? 0))
+                        : 0;
+                }
+                $ttl = (int)$memo[$memoKey];
+                if ($ttl > 0) {
+                    $ttls[$path] = $ttl;
+                }
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return $ttls;
+    }
+
+    /** @return array<string,string> URL => 分类键（entity_type 优先，否则 module） */
+    private function categoryMapByUrl(int $websiteId): array
+    {
+        $map = [];
+        foreach ($this->sitemapRows($websiteId) as $r) {
+            $url = (string)($r[\Weline\Seo\Model\SitemapUrl::schema_fields_URL] ?? '');
+            if ($url === '') {
+                continue;
+            }
+            $entity = \strtolower(\trim((string)($r['entity_type'] ?? '')));
+            $module = \strtolower(\trim((string)($r['module'] ?? '')));
+            $key = $entity !== '' ? $entity : $module;
+            if ($key !== '') {
+                $map[$url] = $key;
+            }
+        }
+
+        return $map;
+    }
+
     private function websiteIdByCode(string $code): int
     {
         $code = \trim($code);

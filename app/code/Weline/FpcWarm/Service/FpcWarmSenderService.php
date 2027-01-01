@@ -1956,6 +1956,29 @@ final class FpcWarmSenderService
     /** sitemap 全量 locs（相对路径），保留语言/币种段；默认语言优先。 @return list<string> */
     private function sitemapLocs(string $websiteCode, FpcWarmAssist $assist, string $category = ''): array
     {
+        // 自协助（协助目标就是本机站点）：loc 清单 / 路由 TTL / 分类直接读本站，不再绕回环 HTTP。
+        // 回环被 WLS 准入 shed 成 503 时只回退裸清单会把 TTL 全丢 → expired/expiring_soon 恒 0，
+        // 「TTL 到期自动协助」就永远不触发。
+        if (FpcWarmLocalOriginSource::modelAllowsLocalRead($assist)) {
+            $local = (new FpcWarmLocalOriginSource($this->bp))
+                ->locs($websiteCode, $this->wantTtl, $this->wantCategories);
+            if (!empty($local['ok'])) {
+                $this->lastTtls = (array)$local['ttls'];
+                $this->lastCategoriesByPath = [];
+                foreach ((array)$local['categories'] as $url => $cat) {
+                    $p = (string)(\parse_url((string)$url, \PHP_URL_PATH) ?: '');
+                    if ($p !== '') {
+                        $this->lastCategoriesByPath[$p] = \strtolower((string)$cat);
+                    }
+                }
+                $locs = (array)$local['locs'];
+                if ($category !== '') {
+                    $locs = $this->filterLocsByCategories($locs, [\strtolower($category)]);
+                }
+
+                return $this->pathsOfLocs($locs, (string)($local['default_lang'] ?? ''));
+            }
+        }
         // 本机协助线上：loc 清单以线上为准（stale 的本地克隆不能决定烤哪些页）。
         $remote = $this->remoteLocs($assist, $category);
         if ($remote !== null) {
@@ -1965,6 +1988,18 @@ final class FpcWarmSenderService
             $locs = $this->localSitemapLocs($websiteCode);
             $defaultLang = '';
         }
+
+        return $this->pathsOfLocs($locs, $defaultLang);
+    }
+
+    /**
+     * loc 清单归一成 path（带 query）并按默认语言优先排序。
+     *
+     * @param list<string> $locs
+     * @return list<string>
+     */
+    private function pathsOfLocs(array $locs, string $defaultLang): array
+    {
         $paths = [];
         foreach ($locs as $loc) {
             $parts = \parse_url((string)$loc);

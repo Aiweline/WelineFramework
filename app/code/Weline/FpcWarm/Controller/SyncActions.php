@@ -122,30 +122,6 @@ trait SyncActions
     private function doLocs(array $grant): string
     {
         $websiteCode = (string)($grant['website_code'] ?? '');
-        $websiteId = $this->websiteIdByCode($websiteCode);
-        if ($websiteId < 0) {
-            return $this->jsonError('website_not_found:' . $websiteCode, 404);
-        }
-        try {
-            /** @var \Weline\Seo\Api\Sitemap\SitemapBakeSource $source */
-            $source = ObjectManager::getInstance(\Weline\Seo\Api\Sitemap\SitemapBakeSource::class);
-            $locs = (array)$source->listActiveLocs($websiteId);
-        } catch (\Throwable) {
-            return $this->jsonError('sitemap_query_failed', 500);
-        }
-        $defaultLang = '';
-        try {
-            $website = ObjectManager::getInstance(\Weline\Websites\Model\Website::class);
-            $row = $website->reset()
-                ->where(\Weline\Websites\Model\Website::schema_fields_CODE, $websiteCode)
-                ->limit(1)
-                ->select()
-                ->fetchArray();
-            $defaultLang = (string)($row[0][\Weline\Websites\Model\Website::schema_fields_DEFAULT_LANGUAGE] ?? '');
-        } catch (\Throwable) {
-            $defaultLang = '';
-        }
-
         // 按项目分类过滤（供应商/实体类型，如 blog、product、category、faq）。
         // categories=blog,product 支持多选；category 保留单值兼容。
         $category = \strtolower(\trim((string)$this->request->getParam('category', '')));
@@ -159,12 +135,18 @@ trait SyncActions
         if ($category !== '') {
             $categoryList[$category] = true;
         }
-        $categoryMap = [];
         $withCategories = (string)$this->request->getParam('with_categories', '') !== ''
             || $categoryList !== [];
-        if ($withCategories) {
-            $categoryMap = $this->categoryMapByUrl($websiteId);
+        $withTtl = (string)$this->request->getParam('with_ttl', '') !== '';
+
+        // 取数与巡检的本地直读共用同一实现：两边口径必须一致，否则自协助会「缺 TTL」漏烤过期页。
+        $local = (new FpcWarmLocalOriginSource())->locs($websiteCode, $withTtl, $withCategories);
+        if (empty($local['ok'])) {
+            return $this->jsonError((string)($local['reason'] ?? 'sitemap_query_failed'), 404);
         }
+        $websiteId = (int)($local['website_id'] ?? -1);
+        $locs = (array)$local['locs'];
+        $categoryMap = (array)$local['categories'];
         if ($categoryList !== []) {
             $locs = \array_values(\array_filter(
                 \array_values(\array_map('strval', $locs)),
@@ -177,12 +159,6 @@ trait SyncActions
                     return isset($categoryList[$key]);
                 }
             ));
-        }
-
-        // 可选：带上每条 URL 的 FPC TTL（路由 @Extra type=fpc ttl=…），供 TTL 感知的预热判定。
-        $ttls = [];
-        if ((string)$this->request->getParam('with_ttl', '') !== '') {
-            $ttls = $this->resolveTtls($locs, $websiteId);
         }
 
         $categoriesByPath = [];
@@ -202,80 +178,14 @@ trait SyncActions
             'ok' => true,
             'website_code' => $websiteCode,
             'website_id' => $websiteId,
-            'default_lang' => $defaultLang,
+            'default_lang' => (string)($local['default_lang'] ?? ''),
             'category' => $category,
             'categories_filter' => \array_keys($categoryList),
             'count' => \count($locs),
             'locs' => \array_values(\array_map('strval', $locs)),
-            'ttls' => $ttls,
+            'ttls' => (array)$local['ttls'],
             'categories' => $categoriesByPath,
         ]);
-    }
-
-    /**
-     * URL → 分类键（entity_type 优先，否则 module 小写），与 categories 动作同口径。
-     *
-     * @return array<string,string>
-     */
-    private function categoryMapByUrl(int $websiteId): array
-    {
-        $map = [];
-        foreach ($this->sitemapRows($websiteId) as $r) {
-            $url = (string)($r[\Weline\Seo\Model\SitemapUrl::schema_fields_URL] ?? '');
-            if ($url === '') {
-                continue;
-            }
-            $entity = \strtolower(\trim((string)($r['entity_type'] ?? '')));
-            $module = \strtolower(\trim((string)($r['module'] ?? '')));
-            $key = $entity !== '' ? $entity : $module;
-            if ($key !== '') {
-                $map[$url] = $key;
-            }
-        }
-
-        return $map;
-    }
-
-    /**
-     * 解析每条 URL 的 FPC TTL（0/缺省 = 路由未声明 TTL，走世代逻辑）。
-     *
-     * @param array<int,mixed> $locs
-     * @return array<string,int> path => ttl
-     */
-    private function resolveTtls(array $locs, int $websiteId): array
-    {
-        $ttls = [];
-        try {
-            $scope = \Weline\Framework\Runtime\ScopeIdentity::websiteById($websiteId);
-            /** @var \Weline\Framework\Controller\Extra\ExtraPolicyResolver $resolver */
-            $resolver = ObjectManager::getInstance(\Weline\Framework\Controller\Extra\ExtraPolicyResolver::class);
-            // 按路径前缀（前 3 段）记忆化：6340 条 URL 通常只对应几十~几百个路由形态。
-            // 另设 5 秒预算：超时未解析的 URL 不带 TTL，落到世代逻辑（保守、正确）。
-            $memo = [];
-            $deadline = \microtime(true) + 5.0;
-            foreach ($locs as $u) {
-                if (\microtime(true) > $deadline) {
-                    break;
-                }
-                $path = (string)(\parse_url((string)$u, \PHP_URL_PATH) ?: '/');
-                $segments = \array_values(\array_filter(\explode('/', \trim($path, '/')), static fn (string $s): bool => $s !== ''));
-                $memoKey = \implode('/', \array_slice($segments, 0, 3));
-                if (!\array_key_exists($memoKey, $memo)) {
-                    $policy = $resolver->resolveFpcForPath($path, $scope);
-                    $memo[$memoKey] = \is_array($policy)
-                        ? (int)($policy['ttl'] ?? ($policy['attributes']['ttl'] ?? 0))
-                        : 0;
-                }
-                $ttl = (int)$memo[$memoKey];
-                if ($ttl > 0) {
-                    $ttls[$path] = $ttl;
-                }
-            }
-        } catch (\Throwable) {
-            return [];
-        }
-
-        return $ttls;
     }
 
     /**
