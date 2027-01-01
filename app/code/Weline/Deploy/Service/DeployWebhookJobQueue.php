@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Weline\Deploy\Service;
 
+use Weline\Framework\App\Env;
+
 /**
  * Durable webhook release jobs — survive WLS HTTP worker teardown without sudo/systemd-run.
  * Drain via Cron or `php bin/w deploy:webhook:drain` (CLI process tree, not the request cgroup).
@@ -104,6 +106,18 @@ class DeployWebhookJobQueue
             if ($onlyOlderThanSeconds !== null) {
                 $age = $now - $this->incompleteAgeAnchor($job);
                 if ($age < $onlyOlderThanSeconds) {
+                    continue;
+                }
+                // 2027-01-01：长发布（静态烘焙 40–60 分钟，或机器高负载）远超 30 分钟陈旧阈值，
+                // 但「进程还活着」就等于「还在干活」，不是陈旧。按 age 一刀切会把跑得好好的
+                // 发布腰斩并留下 WLS 停服（实测两次）。只对死进程/无主任务弃单，
+                // 另设硬上限防僵尸（默认 6 小时，可用 env 调）。
+                $pid = (int)($job['pid'] ?? 0);
+                $hardCeiling = \max(
+                    (int)$onlyOlderThanSeconds,
+                    (int)Env::get('deploy.webhook.abandon_hard_ceiling_seconds', 21600)
+                );
+                if ($pid > 0 && $age < $hardCeiling && $this->isProcessAlive($pid)) {
                     continue;
                 }
             }

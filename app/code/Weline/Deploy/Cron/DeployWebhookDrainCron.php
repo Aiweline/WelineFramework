@@ -51,6 +51,9 @@ class DeployWebhookDrainCron implements CronTaskInterface
 
     public function unlock_timeout(int $minute = 30): int
     {
-        return $minute;
+        // 2027-01-01：一次完整发布（git 对齐 + setup:upgrade + 静态烘焙）在负载高的站点
+        // 要 40–60 分钟；按 30 分钟解租会让下一次 tick 抢跑/腰斩在跑的发布。
+        // 保底 90 分钟，且不小于任务配置值。
+        return \max($minute, 90);
     }
 }

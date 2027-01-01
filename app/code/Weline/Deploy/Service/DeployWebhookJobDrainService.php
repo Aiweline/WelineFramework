@@ -81,7 +81,14 @@ class DeployWebhookJobDrainService
                 break;
             }
 
-            if (!$this->queue->updateJob($jobId, ['status' => 'running', 'started_at' => time()])) {
+            if (!$this->queue->updateJob($jobId, [
+                'status' => 'running',
+                'started_at' => time(),
+                // 记录执行者 PID：队列的陈旧判定只在「进程已死」时才弃单，
+                // 长发布（静态烘焙 40–60 分钟）不会再被 30 分钟阈值腰斩。
+                'pid' => \getmypid(),
+                'transport' => 'inline',
+            ])) {
                 $failed++;
                 $messages[] = $jobId . ': mark_running_failed';
                 continue;
