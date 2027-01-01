@@ -106,7 +106,12 @@ final class FpcWarmAssistWatchPolicy
             return ['action' => self::ACTION_NONE, 'reason' => 'inventory_unknown'];
         }
         if ($warmPending > 0) {
-            if ($remoteBusy === true) {
+            // 小批量补烤（TTL 刚到期的几页）的成本远低于一次巡检测活，繁忙时也照做：
+            // 否则「TTL 到期就自动协助」在长期高负载的机器上永远等不到空闲窗口。
+            // 只豁免 warm 道的小批量；身份失效/混代包的全量 --fresh 重烤仍受繁忙门禁保护。
+            $smallBatchLimit = \max(0, (int)($state['small_batch_limit'] ?? 0));
+            $smallBatchExempt = $smallBatchLimit > 0 && $warmPending <= $smallBatchLimit;
+            if ($remoteBusy === true && !$smallBatchExempt) {
                 return ['action' => self::ACTION_NONE, 'reason' => 'remote_busy'];
             }
 

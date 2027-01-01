@@ -213,4 +213,29 @@ final class FpcWarmAssistWatchPolicyTest extends TestCase
         ]));
         self::assertSame('warm', $d['action']);
     }
+
+    public function testSmallWarmBatchBypassesBusyGate(): void
+    {
+        // TTL 刚到期的几页：补烤成本远低于一次巡检测活，繁忙时也照做，
+        // 否则长期高负载的机器上「TTL 到期自动协助」永远等不到窗口。
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'warm_pending' => 2,
+            'remote_busy' => true,
+            'small_batch_limit' => 50,
+        ]));
+        self::assertSame('warm', $d['action']);
+        self::assertSame('warm_due', $d['reason']);
+    }
+
+    public function testLargeWarmBatchStillBlockedWhenBusy(): void
+    {
+        // 大批量（含全量重烤）不得借小批量豁免绕过繁忙门禁。
+        $d = FpcWarmAssistWatchPolicy::decide($this->state([
+            'warm_pending' => 500,
+            'remote_busy' => true,
+            'small_batch_limit' => 50,
+        ]));
+        self::assertSame('none', $d['action']);
+        self::assertSame('remote_busy', $d['reason']);
+    }
 }

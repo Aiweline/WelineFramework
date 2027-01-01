@@ -337,11 +337,15 @@ final class FpcWarmAssistService
             }
         }
         // 要渲染时：从从库复制临时库；渲染未完中断时保留临时库，续跑复用（勿每次全库复制）。
+        // 自协助（协助目标就是本机站点）不需要隔离克隆：本机库就是线上正在服务的那个库，
+        // 直接只读渲染即可。硬走 openWarmClone 会因目标站不是 MariaDB 主从（如 PostgreSQL）
+        // 直接报 fpc_warm_mysql_failed，TTL 到期后的补烤永远起不来。
+        $localDb = FpcWarmLocalOriginSource::modelAllowsLocalRead($assist);
         $renderEnvFile = '';
         $reuseWarmClone = false;
         $partialCheckpoint = !$force && empty($options['fresh']) ? $this->partialWarmCheckpoint($websiteCode) : null;
         $cloneEnv = $this->envProfile->warmClonePath($websiteCode);
-        if ($renders && $partialCheckpoint !== null && \is_file($cloneEnv)) {
+        if ($renders && !$localDb && $partialCheckpoint !== null && \is_file($cloneEnv)) {
             $reuseWarmClone = true;
             $renderEnvFile = $cloneEnv;
             if ($onProgress !== null) {
@@ -351,7 +355,7 @@ final class FpcWarmAssistService
                 ]);
             }
         }
-        if ($renders && !$reuseWarmClone) {
+        if ($renders && !$localDb && !$reuseWarmClone) {
             try {
                 $clone = $replication->openWarmClone($websiteCode);
             } catch (\Throwable $e) {

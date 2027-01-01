@@ -241,6 +241,9 @@ final class FpcWarmAssistWatchService
             'remote_busy' => $remoteBusy,
             'stale_bake' => $staleBake,
             'rejected_pack' => $rejectedPack,
+            // 待处理页很少（TTL 刚到期的几页）时不受繁忙门禁拦截：补烤成本低，
+            // 而主机长期高负载时这段等待窗口可能永远不出现。
+            'small_batch_limit' => \max(0, (int)Env::get('wls.fpc_warm.assist_busy_small_batch', 50)),
         ]);
         $entry['action'] = (string)$decision['action'];
         $entry['reason'] = (string)$decision['reason'];
