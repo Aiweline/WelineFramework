@@ -71,10 +71,23 @@ final class FpcWarmBakeIdentity
             $liveBatch = \trim((string)($live['batch_id'] ?? ''));
             $bakedEpoch = \max(0, (int)($batch['epoch'] ?? 0));
             $liveEpoch = \max(0, (int)($live['epoch'] ?? 0));
-            if ($bakedBatch !== '' && $liveBatch !== '' && $bakedBatch !== $liveBatch) {
+            if ($bakedEpoch > 0 && $liveEpoch > 0) {
+                // 同代：批次号必须一致（同 epoch 不同批次=又重编过，旧包已过期）。
+                if ($bakedEpoch === $liveEpoch) {
+                    if ($bakedBatch !== '' && $liveBatch !== '' && $bakedBatch !== $liveBatch) {
+                        return true;
+                    }
+                    continue;
+                }
+                // 恰好领先一代：新批次随包上送，接收端 adoptThemeBatches 以 CAS 推进一代。
+                // 其余偏差（落后 / 超前多代）stage 必拒，按漂移处理。
+                if ($bakedEpoch === $liveEpoch + 1) {
+                    continue;
+                }
+
                 return true;
             }
-            if ($bakedEpoch > 0 && $liveEpoch > 0 && $bakedEpoch !== $liveEpoch) {
+            if ($bakedBatch !== '' && $liveBatch !== '' && $bakedBatch !== $liveBatch) {
                 return true;
             }
         }

@@ -102,13 +102,16 @@ final class FpcWarmOriginGenerationSync
                 . '], JSON_UNESCAPED_SLASHES);'
             );
         $remote = FpcWarmSshLaneService::wrapDeployUser($inner, 'weline');
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=15',
-            $sshTarget,
-            $remote,
-        ]);
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            [
+                '-o', 'BatchMode=yes',
+                '-o', 'ConnectTimeout=15',
+                $sshTarget,
+                $remote,
+            ]
+        ));
         $text = \trim((string)($result['output'] ?? ''));
         $json = \json_decode($text, true);
         if ((int)($result['exit'] ?? 1) !== 0 || !\is_array($json)) {

@@ -9,6 +9,9 @@ namespace Weline\FpcWarm\Test\Unit\Service;
 \defined('APP_PATH') || \define('APP_PATH', BP . 'app' . DS);
 \defined('APP_CODE_PATH') || \define('APP_CODE_PATH', APP_PATH . 'code' . DS);
 \defined('APP_ETC_PATH') || \define('APP_ETC_PATH', APP_PATH . 'etc' . DS);
+// DeployStagingSession::staticRoot() 在没有 staging 会话时回落到 PUB；
+// 本测试直接实例化 lane 服务，必须补这个常量，否则 staticRoot 抛 Undefined constant。
+\defined('PUB') || \define('PUB', BP . 'pub' . DS);
 
 use PHPUnit\Framework\TestCase;
 use Weline\FpcWarm\Service\FpcWarmSshLaneService;
@@ -412,7 +415,11 @@ final class SshLaneServiceTest extends TestCase
             'code_commit' => '', 'theme_build_id' => '',
         ], 1);
         self::assertFalse($res['ok']);
-        self::assertSame('remote_user_detect_failed', $res['error']);
+        // 错误必须携带 ssh 诊断（exit code + 截断输出），不再是旧的不透明串——
+        // 否则后台无法区分网络层拒绝与配置/鉴权问题（2026-12-31 changanhanfu 事故）。
+        self::assertStringStartsWith('remote_user_detect_failed:', $res['error']);
+        self::assertStringContainsString('exit255', $res['error']);
+        self::assertStringContainsString('Connection timed out', $res['error']);
         $joined = \implode("\n", $calls);
         self::assertStringNotContainsString('stage', $joined, '探测失败不得继续 stage');
         self::assertStringNotContainsString('mkdir -p', $joined, '探测失败不得继续远端传输');

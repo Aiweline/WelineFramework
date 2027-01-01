@@ -70,8 +70,14 @@ final class OriginThemeModuleOverlaySyncTest extends TestCase
         self::assertTrue($synced['ok']);
         self::assertCount(2, $seen);
         self::assertSame('rsync', $seen[1][0] ?? '');
-        self::assertContains('origin:/www/wwwroot/site/app/code/Weline/Product/view/theme/', $seen[1]);
-        self::assertContains($overlay . '/app/code/Weline/Product/view/theme/', $seen[1]);
+        self::assertContains('-R', $seen[1]);
+        self::assertContains('origin:/www/wwwroot/site/./app/code/Weline/Product/view/theme/', $seen[1]);
+        self::assertContains($overlay . '/', $seen[1]);
+        self::assertFileExists($overlay . '/.fpc-module-themes.json');
+        self::assertSame(
+            ['app/code/Weline/Product/view/theme'],
+            \json_decode((string)\file_get_contents($overlay . '/.fpc-module-themes.json'), true)
+        );
 
         $this->removeTree($overlay);
     }

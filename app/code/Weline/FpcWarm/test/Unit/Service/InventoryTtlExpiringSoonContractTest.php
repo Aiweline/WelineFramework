@@ -16,10 +16,10 @@ use Weline\FpcWarm\Service\FpcWarmSenderService;
 use Weline\FpcWarm\Service\FpcWarmTtlInventory;
 
 /**
- * 盘点即将过期展示契约（DISPLAY only）：
+ * 盘点 TTL 即将过期契约（到期前立刻重烤）：
  * 即将过期与已过期互斥；无 TTL / 缺 warmed_at 不按时间分类；
  * 窗宽 max(60, floor(ttl*10%))；清单最多 200 条且完整计数保留；
- * 巡检 warm_pending 仍只等于 missing + expired。
+ * 巡检 warm_pending = missing + expired + expiring_soon，missing_expired 范围包含即将过期页。
  */
 final class InventoryTtlExpiringSoonContractTest extends TestCase
 {
@@ -141,31 +141,28 @@ final class InventoryTtlExpiringSoonContractTest extends TestCase
         );
     }
 
-    public function testWatchWarmPendingStaysMissingPlusExpired(): void
+    public function testWatchWarmPendingIncludesExpiringSoon(): void
     {
         $src = $this->methodSource(FpcWarmAssistWatchService::class, 'tickAssist');
         self::assertNotSame('', $src);
-        self::assertStringContainsString(
-            "\$warmPending = (int)(\$inventory['missing'] ?? 0) + (int)(\$inventory['expired'] ?? 0);",
-            $src
-        );
-        self::assertStringNotContainsString("\$inventory['expiring_soon']", $src);
-        self::assertStringNotContainsString("\$inventory['requeue_soon']", $src);
-        self::assertDoesNotMatchRegularExpression(
-            '/\$warmPending\s*=\s*[^;]*expiring_soon/',
+        self::assertStringContainsString("\$inventory['missing']", $src);
+        self::assertStringContainsString("\$inventory['expired']", $src);
+        self::assertStringContainsString("\$inventory['expiring_soon']", $src);
+        self::assertMatchesRegularExpression(
+            '/\$warmPending\s*=\s*[^;]*\$inventory\[\'missing\'\][^;]*\$inventory\[\'expired\'\][^;]*\$inventory\[\'expiring_soon\'\]/',
             $src
         );
     }
 
-    public function testScopeLocsMissingExpiredDoesNotIncludeSoon(): void
+    public function testScopeLocsMissingExpiredIncludesSoon(): void
     {
         $src = $this->methodSource(FpcWarmSenderService::class, 'scopeLocs');
         self::assertStringContainsString(
             '$expired = $isWarmed && $ttl > 0 && $at > 0 && ($now - $at) >= $ttl;',
             $src
         );
-        self::assertStringNotContainsString('isExpiringSoon', $src);
-        self::assertStringNotContainsString('expiring_soon', $src);
+        self::assertStringContainsString('FpcWarmTtlInventory::isExpiringSoon', $src);
+        self::assertStringContainsString('return !$isWarmed || $expired || $expiringSoon;', $src);
     }
 
     private function methodSource(string $class, string $method): string

@@ -35,9 +35,10 @@ final class FpcWarmOriginThemeSourceSync
     }
 
     /**
+     * @param int $themeId 0=按站点当前主题链解析（禁止写死默认主题 id：非默认主题站点会查错主题）
      * @return array{ok:bool,reason?:string,overlay?:string,origin_digest?:string}
      */
-    public function syncForAssist(FpcWarmAssist $assist, int $themeId = 2): array
+    public function syncForAssist(FpcWarmAssist $assist, int $themeId = 0): array
     {
         $mode = (string)$assist->getData(FpcWarmAssist::schema_fields_MODE);
         $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
@@ -55,27 +56,22 @@ final class FpcWarmOriginThemeSourceSync
         if ($paths === []) {
             return ['ok' => false, 'reason' => 'origin_theme_overlay_paths_missing'];
         }
+        // 一次 rsync 批量拉取（-R 保留相对路径，源锚点 appRoot/./）：
+        // 每起一个 rsync 都要付一次远端进程启动（实测 ~6s），逐个主题目录起会拖到分钟级。
+        $argv = ['rsync', '-a', '--inplace', '--delete', '--exclude', '._*', '-R', '-e', FpcWarmSshLaneService::rsyncSshCommand(15)];
         foreach ($paths as $relative) {
-            $dest = $overlay . '/' . $relative;
-            if (!\is_dir($dest) && !@\mkdir($dest, 0775, true) && !\is_dir($dest)) {
-                return ['ok' => false, 'reason' => 'origin_theme_overlay_mkdir_failed'];
-            }
-            $rsyncArgv = [
-                'rsync',
-                '-a',
-                '--inplace',
-                '--delete',
-                '--exclude',
-                '._*',
-                '-e',
-                'ssh -o BatchMode=yes -o ConnectTimeout=15',
-                $sshTarget . ':' . $appRoot . '/app/design/' . $relative . '/',
-                $dest . '/',
-            ];
-            $rsync = ($this->runner)($rsyncArgv);
-            if ((int)($rsync['exit'] ?? 1) !== 0) {
-                return ['ok' => false, 'reason' => 'origin_theme_overlay_rsync_failed:' . \substr(\trim((string)($rsync['output'] ?? '')), 0, 160)];
-            }
+            $argv[] = $sshTarget . ':' . $appRoot . '/./app/design/' . $relative . '/';
+        }
+        $argv[] = \rtrim($overlay, '/') . '/';
+        $rsync = ($this->runner)($argv);
+        if ((int)($rsync['exit'] ?? 1) !== 0) {
+            return ['ok' => false, 'reason' => 'origin_theme_overlay_rsync_failed:' . \substr(\trim((string)($rsync['output'] ?? '')), 0, 160)];
+        }
+        // 模块 view/theme 也是主题构建输入（ThemeSourceDigest 计入、ThemePathResolver 渲染时走 overlay）：
+        // 不把目标站模块主题拉进 overlay，本机较新的模块主题会让摘要与线上失配（origin_theme_source_unaligned）。
+        $modules = $this->syncOriginModuleThemes($sshTarget, $appRoot, $overlay);
+        if (empty($modules['ok'])) {
+            return ['ok' => false, 'reason' => (string)($modules['reason'] ?? 'origin_theme_overlay_module_sync_failed')];
         }
         if ($themeId < 1) {
             $themeId = $this->websiteThemeId($site);
@@ -101,16 +97,27 @@ final class FpcWarmOriginThemeSourceSync
     public function listOriginModuleThemePaths(string $sshTarget, string $appRoot): array
     {
         $marker = '__ORIGIN_MODULE_THEME_PATHS__';
-        $inner = 'cd ' . \escapeshellarg(\rtrim($appRoot, '/'))
-            . ' && echo ' . $marker
-            . ' && find app/code -mindepth 4 -maxdepth 4 -type d -path "*/view/theme" 2>/dev/null';
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=15',
-            $sshTarget,
-            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
-        ]);
+        // 只列目标站「已启用模块」的 view/theme（与目标机 ThemeSourceDigest 的模块根口径一致）：
+        // 磁盘上残留的未启用模块主题目录不计入摘要，同步进 overlay 会让本机摘要多出根 → 跨机假失配。
+        $inner = $this->phpBootstrapExpr($appRoot)
+            . ' "$PHPBIN" -d opcache.enable_cli=0 -r ' . \escapeshellarg(
+                'require "app/bootstrap.php";'
+                . '$bp=rtrim(str_replace("\\\\","/",(string)BP),"/");'
+                . '$out=[];'
+                . 'foreach(Weline\\Framework\\App\\Env::getInstance()->getActiveModules() as $m){'
+                . '$b=rtrim(str_replace("\\\\","/",(string)($m["base_path"]??"")),"/");'
+                . 'if($b===""||!is_dir($b."/view/theme")){continue;}'
+                . '$rel=($bp!==""&&str_starts_with($b,$bp."/"))?substr($b,strlen($bp)+1):$b;'
+                . '$out[]=$rel."/view/theme";'
+                . '}'
+                . '$out=array_values(array_unique($out));sort($out);'
+                . 'echo "__ORIGIN_MODULE_THEME_PATHS__\\n".implode("\\n",$out);'
+            );
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $sshTarget, FpcWarmSshLaneService::wrapDeployUser($inner, 'weline')]
+        ));
         if ((int)($result['exit'] ?? 1) !== 0) {
             return ['ok' => false, 'reason' => 'origin_theme_overlay_module_list_failed'];
         }
@@ -149,27 +156,26 @@ final class FpcWarmOriginThemeSourceSync
         }
         \putenv('COPYFILE_DISABLE=1');
         $appRoot = \rtrim($appRoot, '/');
-        foreach ($listed['paths'] as $relative) {
-            $dest = $overlayDir . '/' . $relative;
-            if (!\is_dir($dest) && !@\mkdir($dest, 0775, true) && !\is_dir($dest)) {
-                return ['ok' => false, 'reason' => 'origin_theme_overlay_mkdir_failed:' . $relative];
+        $paths = (array)($listed['paths'] ?? []);
+        if ($paths !== []) {
+            // 批量单次 rsync（-R 保留 app/code/<Vendor>/<Module>/view/theme 相对路径）：
+            // 逐个模块起 rsync 时每次远端启动 ~6s，20+ 模块会把主题源同步拖到 150s+。
+            $argv = ['rsync', '-a', '--inplace', '--delete', '--exclude', '._*', '-R', '-e', FpcWarmSshLaneService::rsyncSshCommand(15)];
+            foreach ($paths as $relative) {
+                $argv[] = $sshTarget . ':' . $appRoot . '/./' . $relative . '/';
             }
-            $rsyncArgv = [
-                'rsync',
-                '-a',
-                '--inplace',
-                '--delete',
-                '--exclude',
-                '._*',
-                '-e',
-                'ssh -o BatchMode=yes -o ConnectTimeout=15',
-                $sshTarget . ':' . $appRoot . '/' . $relative . '/',
-                $dest . '/',
-            ];
-            $rsync = ($this->runner)($rsyncArgv);
+            $argv[] = \rtrim($overlayDir, '/') . '/';
+            $rsync = ($this->runner)($argv);
             if ((int)($rsync['exit'] ?? 1) !== 0) {
-                return ['ok' => false, 'reason' => 'origin_theme_overlay_rsync_failed:' . $relative];
+                return ['ok' => false, 'reason' => 'origin_theme_overlay_rsync_failed:' . \substr(\trim((string)($rsync['output'] ?? '')), 0, 160)];
             }
+        }
+        // 目标站启用模块主题清单落盘：overlay 里残留的历史目录不再被摘要误计，
+        // 本机摘要的模块根集合严格等于目标站启用模块集合。
+        $manifest = \rtrim($overlayDir, '/') . '/.fpc-module-themes.json';
+        $encoded = \json_encode(\array_values($listed['paths']), \JSON_UNESCAPED_SLASHES);
+        if ($encoded === false || @\file_put_contents($manifest, $encoded, \LOCK_EX) === false) {
+            return ['ok' => false, 'reason' => 'origin_theme_overlay_manifest_write_failed'];
         }
 
         return ['ok' => true, 'paths' => $listed['paths']];
@@ -287,13 +293,11 @@ final class FpcWarmOriginThemeSourceSync
                 . '$d=Weline\\Framework\\Manager\\ObjectManager::getInstance(Weline\\Theme\\Service\\ThemeUpdate\\ThemeSourceDigest::class);'
                 . 'echo $d->forTheme(' . $themeId . ');'
             );
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=15',
-            $sshTarget,
-            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
-        ]);
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $sshTarget, FpcWarmSshLaneService::wrapDeployUser($inner, 'weline')]
+        ));
         $text = \trim((string)($result['output'] ?? ''));
         $digest = self::parseSha256DigestFromSshOutput($text);
         if ($digest !== '') {
@@ -333,13 +337,11 @@ final class FpcWarmOriginThemeSourceSync
                 'require "app/bootstrap.php";'
                 . 'echo (string)Weline\\Theme\\Service\\ThemeUpdate\\ThemeUpdateRuntime::epochForTheme(' . $themeId . ');'
             );
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=15',
-            $sshTarget,
-            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
-        ]);
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $sshTarget, FpcWarmSshLaneService::wrapDeployUser($inner, 'weline')]
+        ));
         $text = \trim((string)($result['output'] ?? ''));
         if ((int)($result['exit'] ?? 1) !== 0 || !\preg_match('/^[0-9]+$/', $text)) {
             return ['ok' => false, 'reason' => 'origin_theme_epoch_ssh_failed:' . \substr($text, 0, 160)];
@@ -464,13 +466,11 @@ final class FpcWarmOriginThemeSourceSync
      */
     private function sshJson(string $sshTarget, string $inner): array
     {
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=15',
-            $sshTarget,
-            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
-        ]);
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $sshTarget, FpcWarmSshLaneService::wrapDeployUser($inner, 'weline')]
+        ));
         $text = \trim((string)($result['output'] ?? ''));
         $json = \json_decode($text, true);
         if ((int)($result['exit'] ?? 1) !== 0 || !\is_array($json)) {

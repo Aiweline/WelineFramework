@@ -41,6 +41,9 @@ final class FpcWarmSenderService
     /** @var array<int,array<string,array{id:int,status:string}>> assist_id => path => 台账行（避免逐页查库） */
     private array $failureIndex = [];
 
+    /** 最近一次 syncGet 失败是否确定性（404/403 等：重试不会变好，盘点须快速失败不再空转）。 */
+    private bool $lastSyncDeterministicFailure = false;
+
     // 连接类错误的重试轮数：隧道可能长时间抖动，宁可多等几轮也不要把页判死。
     private const MAX_CONN_RETRIES = 30;
     private const MAX_RECONCILE_PASSES = 3;
@@ -1287,14 +1290,31 @@ final class FpcWarmSenderService
             $activateNow = $drainReady && $pendingLeft <= \count($rows);
             \fwrite(\STDERR, '[fpc-warm] ssh lane: packaging ' . \count($rows)
                 . ' pages... (activate=' . ($activateNow ? 'yes' : 'no') . ")\n");
-            $result = $lane->shipAndActivate($sshTarget, $sshAppRoot, $rows, [
+            $shipIdentity = [
                 'deploy_id' => $deployId,
                 'origin' => $origin,
                 'website_code' => $websiteCode,
                 'code_commit' => (string)$assist->getData(FpcWarmAssist::schema_fields_CODE_COMMIT),
                 'theme_build_id' => (string)$assist->getData(FpcWarmAssist::schema_fields_THEME_BUILD_ID),
                 'theme_batches' => $this->deployThemeBatches($deployId),
-            ], 4, $activateNow);
+            ];
+            $result = $lane->shipAndActivate($sshTarget, $sshAppRoot, $rows, $shipIdentity, 4, $activateNow);
+            // SSH 瞬时故障有界重试（2026-12-31 changanhanfu 事故：一次 sshd 拒连即
+            // 整任务失败关闭，132 页失败且诊断全被丢弃）：
+            //  - 只重试白名单瞬时签名（可短期自愈的网络层故障），永久错误立即失败关闭不重试；
+            //  - 硬上限 MAX_RETRIES + 指数退避，worker 生命周期有界；
+            //  - rows 只在成功后才从 outbox 移除，重试同一批是幂等的。
+            $shipRetryCount = 0;
+            while (empty($result['ok'])
+                && FpcWarmSshRetryPolicy::shouldRetry((string)($result['error'] ?? ''), $shipRetryCount)) {
+                $backoff = FpcWarmSshRetryPolicy::backoffSeconds($shipRetryCount + 1);
+                \fwrite(\STDERR, '[fpc-warm] ssh lane: transient ship failure, retry ' . ($shipRetryCount + 1)
+                    . '/' . FpcWarmSshRetryPolicy::MAX_RETRIES . ' in ' . $backoff . 's: '
+                    . (string)($result['error'] ?? '') . \PHP_EOL);
+                \sleep($backoff);
+                ++$shipRetryCount;
+                $result = $lane->shipAndActivate($sshTarget, $sshAppRoot, $rows, $shipIdentity, 4, $activateNow);
+            }
             if (empty($result['ok'])) {
                 if ($job !== null && (int)$job->getId() > 0) {
                     $this->setJobStatus($job, FpcWarmJob::STATUS_FAILED, []);
@@ -2113,6 +2133,15 @@ final class FpcWarmSenderService
     /** 线上已成功入包激活过的 URL 集合（--missing-only 用）。 @return list<string>|null */
     private function remoteWarmed(FpcWarmAssist $assist): ?array
     {
+        // 自协助（协助目标就是本机站点）：warmed 清单直接读本站磁盘。
+        // 回环 HTTP 会被繁忙时的 WLS 准入 shed 成 503，巡检就会一直停在
+        // warmed_list_unavailable，TTL 到期与版本漂移都触发不了协助。
+        if (FpcWarmLocalOriginSource::modelAllowsLocalRead($assist)) {
+            $local = (new FpcWarmLocalOriginSource($this->bp))
+                ->warmed((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE));
+
+            return ['urls' => $local['urls'], 'times' => $local['times']];
+        }
         $json = $this->syncGet($assist, 'warmed');
         if (!\is_array($json['urls'] ?? null)) {
             return null;
@@ -2198,20 +2227,24 @@ final class FpcWarmSenderService
     }
 
     /**
-     * 按范围过滤 locs（missing=未预热；expired=已预热且 TTL 到期；missing_expired=并集）。
+     * 按范围过滤 locs（missing=未预热；expired=已预热且 TTL 到期；missing_expired=未预热∪已过期∪TTL 即将到期）。
      *
      * @param list<string> $locs
      * @return list<string>|null null=线上 warmed 清单取不到
      */
     private function scopeLocs(FpcWarmAssist $assist, array $locs, string $scope): ?array
     {
-        // 线上端点会偶发 503：多轮重试再判不可用。
+        // 线上端点会偶发 503：多轮重试再判不可用。但 404/403（路由缺失/被拒）等确定性失败
+        // 重试不会变好，立即失败（否则每轮巡检白等 6×15s=90s，拖垮 cron）。
         $warmed = null;
         for ($attempt = 0; $attempt < 6 && $warmed === null; $attempt++) {
             if ($attempt > 0) {
                 \sleep(15);
             }
             $warmed = $this->remoteWarmed($assist);
+            if ($warmed === null && $this->lastSyncDeterministicFailure) {
+                return null;
+            }
         }
         if ($warmed === null) {
             return null;
@@ -2245,8 +2278,9 @@ final class FpcWarmSenderService
             if ($scope === 'expired') {
                 return $expired;
             }
+            $expiringSoon = FpcWarmTtlInventory::isExpiringSoon($isWarmed, $ttl, $at, $now);
 
-            return !$isWarmed || $expired;
+            return !$isWarmed || $expired || $expiringSoon;
         }));
     }
 
@@ -2394,7 +2428,7 @@ final class FpcWarmSenderService
     /**
      * 盘点：线上总页数 / 已预热 / 未预热 / 已过期 / 即将过期 / 重新排队展示 / 失败（按分类分组）。
      * 失败时只返回 {ok:false, reason}，不得用全 0 冒充成功空态。
-     * 即将过期仅展示：不进入巡检 warm_pending，也不进入 missing_expired。
+     * 即将过期页进入巡检 warm_pending 与 missing_expired 范围（TTL 要到即立刻重烤）。
      *
      * @param list<string> $categories 只统计这些分类（空=全部）
      * @return array<string,mixed>
@@ -2485,7 +2519,8 @@ final class FpcWarmSenderService
                 $totals['warmed']++;
                 $ttl = (int)($ttls[$p] ?? 0);
                 $at = (int)($warmedAtByPath[$p] ?? 0);
-                // 过期公式保持：ttl>0 且 warmed_at>0 且 (now-at)>=ttl。即将过期只作展示，且与过期互斥。
+                // 过期公式保持：ttl>0 且 warmed_at>0 且 (now-at)>=ttl。即将过期与过期互斥，
+                // 并计入巡检 warm_pending（TTL 要到即立刻重烤）。
                 if (FpcWarmTtlInventory::isExpired($isWarmed, $ttl, $at, $now)) {
                     $row['expired']++;
                     $totals['expired']++;
@@ -2586,6 +2621,7 @@ final class FpcWarmSenderService
      */
     private function syncGet(FpcWarmAssist $assist, string $action, array $extra = []): ?array
     {
+        $this->lastSyncDeterministicFailure = false;
         $syncUrl = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SYNC_URL));
         $sealed = (string)$assist->getData(FpcWarmAssist::schema_fields_TOKEN_SECRET);
         if ($syncUrl === '' || $sealed === '') {
@@ -2606,16 +2642,38 @@ final class FpcWarmSenderService
                 $query .= '&' . \rawurlencode((string)$k) . '=' . \rawurlencode((string)$v);
             }
         }
+        $isSshMode = (string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh';
+        $syncHost = \strtolower((string)(\parse_url($syncUrl, \PHP_URL_HOST) ?: ''));
+        $syncScheme = \strtolower((string)(\parse_url($syncUrl, \PHP_URL_SCHEME) ?: 'https'));
+        $syncPort = (int)(\parse_url($syncUrl, \PHP_URL_PORT) ?: ($syncScheme === 'https' ? 443 : 80));
+        // 回环 sync 依赖本地 SSH 转发隧道：端口已死时跳过 HTTP（否则每次白等 10s 连接超时），直接走 SSH 兜底。
+        if ($isSshMode && \in_array($syncHost, ['127.0.0.1', 'localhost', '::1'], true)) {
+            $probeHost = $syncHost === 'localhost' ? '127.0.0.1' : $syncHost;
+            $fp = @\fsockopen($probeHost, $syncPort, $errno, $errstr, 0.3);
+            if (!\is_resource($fp)) {
+                return $this->syncGetViaSsh($assist, $syncUrl, $query, $token, $targetHost);
+            }
+            \fclose($fp);
+        }
         $http = FpcWarmCooperativeHttp::get(\rtrim($syncUrl, '/') . $query, $headers, 120, 10);
         $resp = $http['body'];
         $json = \json_decode($resp, true);
         if (\is_array($json) && !empty($json['ok'])) {
             return $json;
         }
+        $status = (int)($http['status'] ?? 0);
+        $code = \is_array($json)
+            ? \strtolower(\trim((string)($json['code'] ?? $json['error'] ?? '')))
+            : '';
+        if (\in_array($status, [401, 403, 404, 405, 410, 502, 504], true) || $code === 'maintenance') {
+            $this->lastSyncDeterministicFailure = true;
+        }
         $authCode = \is_array($json)
             ? \strtolower(\trim((string)($json['error'] ?? $json['code'] ?? '')))
             : '';
         if (\in_array($authCode, ['invalid_token', 'unauthorized', 'forbidden', 'grant_deleted'], true)) {
+            $this->lastSyncDeterministicFailure = true;
+
             return null;
         }
         // HTTPS 隧道断开、回环 403、或公网 sync 不可达时，mode=ssh 改走目标机回环，
@@ -2653,19 +2711,44 @@ final class FpcWarmSenderService
             return null;
         }
         $remoteUrl = 'https://127.0.0.1' . $path . $query;
-        $inner = 'curl -sk --max-time 60'
+        $inner = 'curl -sk --max-time 60 -w ' . \escapeshellarg("\n%{http_code}")
             . ' -H ' . \escapeshellarg('Host: ' . $host)
             . ' -H ' . \escapeshellarg('Authorization: Bearer ' . $token)
             . ' -H ' . \escapeshellarg('Accept: application/json')
             . ' -H ' . \escapeshellarg('User-Agent: WelineFpcWarm/1.0')
             . ' ' . \escapeshellarg($remoteUrl);
-        $cmd = 'ssh -o BatchMode=yes -o ConnectTimeout=15 '
-            . \escapeshellarg($sshTarget) . ' '
+        $cmd = FpcWarmSshLaneService::sshCommandPrefix(15)
+            . ' ' . \escapeshellarg($sshTarget) . ' '
             . \escapeshellarg(FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'));
         $out = [];
         $exit = 0;
         \exec($cmd . ' 2>&1', $out, $exit);
-        $json = \json_decode(\trim(\implode("\n", $out)), true);
+        $text = \trim(\implode("\n", $out));
+        $httpStatus = 0;
+        if (\preg_match('/\n?(\d{3})$/', $text, $m) === 1) {
+            $httpStatus = (int)$m[1];
+            $text = \trim((string)\preg_replace('/\n?\d{3}$/', '', $text));
+        }
+        $json = \json_decode($text, true);
+        $code = \is_array($json)
+            ? \strtolower(\trim((string)($json['code'] ?? $json['error'] ?? '')))
+            : '';
+        if (\in_array($httpStatus, [401, 403, 404, 405, 410, 502, 504], true) || $code === 'maintenance') {
+            // 路由未注册/被拒/维护模式/网关 502·504 等确定性失败：本轮重试不会变好，盘点须立刻判不可用
+            // （否则 6 轮重试空转 90s+，拖垮每分钟巡检）。
+            $this->lastSyncDeterministicFailure = true;
+
+            return null;
+        }
+        if (\is_array($json) && \in_array(
+            \strtolower(\trim((string)($json['error'] ?? $json['code'] ?? ''))),
+            ['invalid_token', 'unauthorized', 'forbidden', 'grant_deleted'],
+            true
+        )) {
+            $this->lastSyncDeterministicFailure = true;
+
+            return null;
+        }
 
         return $exit === 0 && \is_array($json) && !empty($json['ok']) ? $json : null;
     }

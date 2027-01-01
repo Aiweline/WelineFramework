@@ -279,11 +279,11 @@ final class FpcWarmAssistService
             return ['ok' => false, 'reason' => 'assist_not_found'];
         }
         if ((string)$assist->getData(FpcWarmAssist::schema_fields_STATUS) === FpcWarmAssist::STATUS_ORIGIN_DELETED) {
-            return ['ok' => false, 'reason' => 'origin_deleted'];
+            return $this->warmFailed($assistId, 'origin_deleted');
         }
         $alive = $this->refreshOriginGrantState($assistId);
         if (($alive['deleted'] ?? false) === true) {
-            return ['ok' => false, 'reason' => 'origin_deleted'];
+            return $this->warmFailed($assistId, 'origin_deleted');
         }
         $origin = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN);
         $host = (string)(\parse_url($origin, \PHP_URL_HOST) ?: '');
@@ -294,7 +294,7 @@ final class FpcWarmAssistService
         // 否则旧页会带着过期 theme_batches 继续进 outbox。
         $identity = $this->refreshRegisteredIdentity($assistId);
         if (empty($identity['ok'])) {
-            return ['ok' => false, 'reason' => (string)($identity['reason'] ?? 'identity_refresh_failed')];
+            return $this->warmFailed($assistId, (string)($identity['reason'] ?? 'identity_refresh_failed'));
         }
         $assist = $this->load($assistId);
         $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
@@ -309,7 +309,7 @@ final class FpcWarmAssistService
         }
         $bakeContract = $this->applyOriginBakeContract($assist);
         if (empty($bakeContract['ok'])) {
-            return ['ok' => false, 'reason' => (string)($bakeContract['reason'] ?? 'origin_static_contract_missing')];
+            return $this->warmFailed($assistId, (string)($bakeContract['reason'] ?? 'origin_static_contract_missing'));
         }
         // 数据源门禁：必须读本站本机主从从库（不再允许直连线上库）。
         // 从库未建/断流/落后时拒绝预热，避免把陈旧或远端数据渲染后推上生产。
@@ -318,7 +318,7 @@ final class FpcWarmAssistService
             (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE)
         );
         if (empty($replica['ok'])) {
-            return ['ok' => false, 'reason' => (string)$replica['reason']];
+            return $this->warmFailed($assistId, (string)$replica['reason']);
         }
 
         $websiteCode = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
@@ -326,11 +326,11 @@ final class FpcWarmAssistService
         if ($renders) {
             $warmLock = new FpcWarmSenderService($this->bp, $this->envProfile);
             if (!$warmLock->tryAcquireSiteLock($websiteCode, 'warm')) {
-                return ['ok' => false, 'reason' => 'site_warm_busy'];
+                return $this->warmFailed($assistId, 'site_warm_busy');
             }
             $overlay = (new FpcWarmOriginThemeSourceSync($this->bp))->syncForAssist($assist);
             if (empty($overlay['ok'])) {
-                return ['ok' => false, 'reason' => (string)($overlay['reason'] ?? 'origin_theme_overlay_failed')];
+                return $this->warmFailed($assistId, (string)($overlay['reason'] ?? 'origin_theme_overlay_failed'));
             }
             if (!empty($overlay['overlay'])) {
                 (new FpcWarmOriginThemeSourceSync($this->bp))->applyOverlayEnv((string)$overlay['overlay']);
@@ -355,10 +355,10 @@ final class FpcWarmAssistService
             try {
                 $clone = $replication->openWarmClone($websiteCode);
             } catch (\Throwable $e) {
-                return ['ok' => false, 'reason' => 'warm_clone_failed:' . $e->getMessage()];
+                return $this->warmFailed($assistId, 'warm_clone_failed:' . $e->getMessage());
             }
             if (empty($clone['ok'])) {
-                return ['ok' => false, 'reason' => 'warm_clone_failed:' . (string)$clone['reason']];
+                return $this->warmFailed($assistId, 'warm_clone_failed:' . (string)$clone['reason']);
             }
             $renderEnvFile = (string)$clone['env_file'];
             if ($onProgress !== null) {
@@ -373,6 +373,11 @@ final class FpcWarmAssistService
         $result = ['ok' => false, 'reason' => 'warm_not_started'];
         try {
             $result = $this->warmWithRenderEnv($assist, $assistId, $websiteCode, $origin, $host, $prevStatus, $force, $renderEnvFile, $onProgress, $shouldStop, $options);
+            // 任何失败（含 site_warm_busy 撞锁、interrupted 被中止）都要收口占位任务行，
+            // 否则该 queued-* 行成为最新任务，页面永远停在「排队中」。
+            if (empty($result['ok'])) {
+                $this->failQueuedPlaceholderJobs($assistId, (string)($result['reason'] ?? 'warm_failed'));
+            }
 
             return $result;
         } finally {
@@ -383,6 +388,49 @@ final class FpcWarmAssistService
             } finally {
                 $this->releaseWarmHeapInHostWorker();
             }
+        }
+    }
+
+    /**
+     * 预热提前失败：把后台点击「立即预热」时写入的占位任务行（deploy_id=queued-*）
+     * 收口为失败，避免页面永远停在「排队中」。
+     */
+    private function warmFailed(int $assistId, string $reason): array
+    {
+        if ($assistId > 0) {
+            $this->failQueuedPlaceholderJobs($assistId, $reason);
+        }
+
+        return ['ok' => false, 'reason' => $reason];
+    }
+
+    private function failQueuedPlaceholderJobs(int $assistId, string $reason): void
+    {
+        if ($assistId <= 0) {
+            return;
+        }
+        try {
+            /** @var \Weline\FpcWarm\Model\FpcWarmJob $job */
+            $job = ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmJob::class);
+            $rows = $job->reset()
+                ->where(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_ASSIST_ID, $assistId)
+                ->where(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmJob::STATUS_QUEUED)
+                ->select()
+                ->fetchArray();
+            foreach ((array)$rows as $row) {
+                $deployId = (string)($row[\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_DEPLOY_ID] ?? '');
+                if (!\str_starts_with($deployId, 'queued-')) {
+                    continue;
+                }
+                $job->reset()
+                    ->load((int)($row[\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_ID] ?? 0))
+                    ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_STATUS, \Weline\FpcWarm\Model\FpcWarmJob::STATUS_FAILED)
+                    ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_FAILURES, \json_encode([['reason' => $reason]], \JSON_UNESCAPED_UNICODE))
+                    ->setData(\Weline\FpcWarm\Model\FpcWarmJob::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
+                    ->save();
+            }
+        } catch (\Throwable) {
+            // 任务行收口失败不阻断预热主流程
         }
     }
 
@@ -485,11 +533,15 @@ final class FpcWarmAssistService
                         return ['ok' => false, 'reason' => (string)($originEpoch['reason'] ?? 'origin_theme_epoch_failed')];
                     }
                     // 编译可能抬高本机 epoch，随后 reseed 又把 clone 指针写回目标站。
-                    // 两边不一致时继续渲染，stage 必因 HTML epoch 与线上不一致被拒。
-                    if ((int)($t['epoch'] ?? 0) !== (int)$originEpoch['epoch']) {
+                    // 允许两种对齐：与线上同代（沿用），或恰好领先一代（输入摘要已与线上一致，
+                    // 新批次随包上送，接收端 stage/activate 用 adoptThemeBatches 以 CAS 推进一代）。
+                    // 其余偏差（落后 / 超前多代）stage 必被拒，fail-closed 提前中止。
+                    $compiledEpoch = (int)($t['epoch'] ?? 0);
+                    $originEpochValue = (int)$originEpoch['epoch'];
+                    if ($compiledEpoch !== $originEpochValue && $compiledEpoch !== $originEpochValue + 1) {
                         return ['ok' => false, 'reason' => 'origin_theme_epoch_unaligned:' . $themeId
-                            . ':baked_e' . (int)($t['epoch'] ?? 0)
-                            . '_online_e' . (int)$originEpoch['epoch']];
+                            . ':baked_e' . $compiledEpoch
+                            . '_online_e' . $originEpochValue];
                     }
                 }
                 $themeBatches[(string)$themeId] = [
@@ -893,7 +945,9 @@ final class FpcWarmAssistService
         $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_PUSHING)
             ->setData(FpcWarmAssist::schema_fields_UPDATED_AT, \date('Y-m-d H:i:s'))
             ->save();
-        if ($this->isBakeIdentityStale($assistId)) {
+        // 只比真实身份/代次漂移：push-result 里上次失败的 identity_stale 不能再当成「当前仍陈旧」，
+        // 否则 push 一失败就自我判 stale 死循环（每次都被上次记录挡回）。
+        if ($this->isBakeIdentityStale($assistId, [], true, false)) {
             $this->writePushResult($websiteCode, false, 'identity_stale');
             $this->requestIdentityAbort($websiteCode);
             $assist->setData(FpcWarmAssist::schema_fields_STATUS, FpcWarmAssist::STATUS_FAILED)
@@ -1427,10 +1481,12 @@ final class FpcWarmAssistService
      * 目标站当前身份已离开登记值/烤包身份，或上次 stage/activate 因代次门禁失败。
      * 握手失败时只信上次 push 原因，不把网络抖动当成身份失效。
      *
-     * @param array{code_commit?:string,theme_build_id?:string} $liveHint status 回告，避免巡检再打一次 register
+     * @param array{code_commit?:string,theme_build_id?:string,theme_epochs?:array<string,array{batch_id?:string,epoch?:int}>} $liveHint status 回告，避免巡检再打一次 register
      * @param bool $includeContract 巡检/传输要把缺静态契约的旧烤包当 stale；进行中的 --fresh 重烤不得因此自杀
+     * @param bool $includePushReason 上次 push 原因属于代次门禁也判 stale（触发 --fresh 重烤）。
+     *        进行中的重烤自身必须传 false：否则上次失败的 identity_stale 会把正在修复的 --fresh 进程自己掐死（死循环）。
      */
-    public function isBakeIdentityStale(int $assistId, array $liveHint = [], bool $includeContract = true): bool
+    public function isBakeIdentityStale(int $assistId, array $liveHint = [], bool $includeContract = true, bool $includePushReason = true): bool
     {
         $assist = $this->load($assistId);
         if (!$assist->getId()) {
@@ -1438,7 +1494,7 @@ final class FpcWarmAssistService
         }
         $site = (string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE);
         $last = $this->readPushResult($site);
-        if (FpcWarmBakeIdentity::isStalePushReason((string)($last['reason'] ?? ''))) {
+        if ($includePushReason && FpcWarmBakeIdentity::isStalePushReason((string)($last['reason'] ?? ''))) {
             return true;
         }
         $liveCommit = \trim((string)($liveHint['code_commit'] ?? ''));
@@ -1557,6 +1613,27 @@ final class FpcWarmAssistService
         if ((string)$assist->getData(FpcWarmAssist::schema_fields_STATUS) === FpcWarmAssist::STATUS_ORIGIN_DELETED) {
             return ['ok' => true, 'deleted' => true, 'reason' => 'origin_deleted'];
         }
+        // 自协助（无 ssh 远端 + sync_url 回环）：origin 就是本机，身份直接读本站。
+        // 不再绕回环 HTTP——机器繁忙时它会被 WLS 准入 shed 成 503（x-wls-admission: timeout），
+        // 巡检每轮都拿不到身份，版本漂移就永远触发不了 --fresh 重烤。
+        if (FpcWarmLocalOriginSource::modelAllowsLocalRead($assist)) {
+            $local = (new FpcWarmLocalOriginSource($this->bp))->status();
+            $out = [
+                'ok' => true,
+                'deleted' => false,
+                'reason' => 'self_assist_local',
+                'code_commit' => (string)$local['code_commit'],
+                'theme_build_id' => (string)$local['theme_build_id'],
+                'theme_epochs' => (array)$local['theme_epochs'],
+                'static_flat_urls' => (bool)$local['static_flat_urls'],
+                'static_rand_version' => (bool)$local['static_rand_version'],
+                'system_env' => (string)$local['system_env'],
+                'system_deploy' => (string)$local['system_deploy'],
+            ];
+            $this->writeOriginGrantSnapshot((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_WEBSITE), $out);
+
+            return $out;
+        }
         $token = $this->unsealToken((string)$assist->getData(FpcWarmAssist::schema_fields_TOKEN_SECRET));
         $syncUrl = \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SYNC_URL), '/');
         if ($token === '' || $syncUrl === '') {
@@ -1572,7 +1649,25 @@ final class FpcWarmAssistService
         if ($targetHost !== '') {
             $headers[] = 'Host: ' . $targetHost;
         }
-        $http = FpcWarmCooperativeHttp::get($url, $headers, 20, 8);
+        $syncHost = \strtolower((string)(\parse_url($syncUrl, \PHP_URL_HOST) ?: ''));
+        $syncScheme = \strtolower((string)(\parse_url($syncUrl, \PHP_URL_SCHEME) ?: 'https'));
+        $syncPort = (int)(\parse_url($syncUrl, \PHP_URL_PORT) ?: ($syncScheme === 'https' ? 443 : 80));
+        $loopbackDead = false;
+        if ((string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh'
+            && \in_array($syncHost, ['127.0.0.1', 'localhost', '::1'], true)
+        ) {
+            $probeHost = $syncHost === 'localhost' ? '127.0.0.1' : $syncHost;
+            $fp = @\fsockopen($probeHost, $syncPort, $errno, $errstr, 0.3);
+            if (\is_resource($fp)) {
+                \fclose($fp);
+            } else {
+                $loopbackDead = true;
+            }
+        }
+        // 回环隧道已死时跳过 HTTP（避免每轮白等连接超时），直接走 SSH 身份回读。
+        $http = $loopbackDead
+            ? ['body' => '', 'status' => 0, 'error' => 'sync_tunnel_down']
+            : FpcWarmCooperativeHttp::get($url, $headers, 20, 8);
         $json = \json_decode((string)($http['body'] ?? ''), true);
         if (\is_array($json) && ((string)($json['error'] ?? '') === 'grant_deleted' || !empty($json['deleted']))) {
             $this->markOriginDeleted($assistId);
@@ -1724,7 +1819,7 @@ final class FpcWarmAssistService
                 . ']);'
             );
         $remote = FpcWarmSshLaneService::wrapDeployUser($inner, 'weline');
-        $cmd = 'ssh -o BatchMode=yes -o ConnectTimeout=15 ' . \escapeshellarg($sshTarget) . ' ' . \escapeshellarg($remote);
+        $cmd = FpcWarmSshLaneService::sshCommandPrefix(15) . ' ' . \escapeshellarg($sshTarget) . ' ' . \escapeshellarg($remote);
         $out = [];
         $exit = 0;
         \exec($cmd . ' 2>&1', $out, $exit);
@@ -1776,7 +1871,9 @@ final class FpcWarmAssistService
             if ($hint === []) {
                 return false;
             }
-            if ($self->isBakeIdentityStale($assistId, $hint, false)) {
+            // 只看真实身份/烘焙代次漂移，不看上次 push 原因：本次 --fresh 重烤正是在修复它，
+            // 否则 push-result 里的 identity_stale 会让重烤进程每 15s 把自己掐死（永远修不完）。
+            if ($self->isBakeIdentityStale($assistId, $hint, false, false)) {
                 $self->requestIdentityAbort($site);
 
                 return true;

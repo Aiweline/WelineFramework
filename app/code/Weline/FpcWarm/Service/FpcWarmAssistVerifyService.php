@@ -209,13 +209,16 @@ final class FpcWarmAssistVerifyService
                 'require "app/bootstrap.php";'
                 . 'echo Weline\\Framework\\Http\\Fpc\\FpcPierceStamp::buildQuerySuffix();'
             );
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=15',
-            $sshTarget,
-            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
-        ]);
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            [
+                '-o', 'BatchMode=yes',
+                '-o', 'ConnectTimeout=15',
+                $sshTarget,
+                FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
+            ]
+        ));
         $text = \trim((string)($result['output'] ?? ''));
         if ((int)($result['exit'] ?? 1) !== 0 || $text === '' || !\str_contains($text, FpcPierceStamp::QUERY_NAME . '=')) {
             return '';
@@ -237,13 +240,16 @@ final class FpcWarmAssistVerifyService
             . '-H ' . \escapeshellarg('Host: ' . $host) . ' '
             . '-H ' . \escapeshellarg('User-Agent: WelineFpcWarmVerify/1.0') . ' '
             . \escapeshellarg($url);
-        $result = ($this->runner)([
-            'ssh',
-            '-o', 'BatchMode=yes',
-            '-o', 'ConnectTimeout=20',
-            $sshTarget,
-            FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
-        ]);
+        $result = ($this->runner)(\array_merge(
+            ['ssh'],
+            FpcWarmSshLaneService::sshMuxOptions(),
+            [
+                '-o', 'BatchMode=yes',
+                '-o', 'ConnectTimeout=20',
+                $sshTarget,
+                FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'),
+            ]
+        ));
         $raw = (string)($result['output'] ?? '');
         if ((int)($result['exit'] ?? 1) !== 0 || $raw === '') {
             return ['ok' => false, 'reason' => 'loopback_curl_failed:' . \substr($raw, 0, 120)];

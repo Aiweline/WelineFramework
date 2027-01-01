@@ -158,6 +158,70 @@ final class FpcWarmSshLaneService
         return ['ok' => false, 'reason' => 'activate_output_unrecognized:' . \substr(\trim($output), 0, 200)];
     }
 
+    // ============ SSH 连接复用（巡检/状态回读/rsync 共用） ============
+
+    /**
+     * SSH 连接复用参数：同一 ssh_target 复用一条已认证的控制连接。
+     *
+     * 实测单次握手 6~9s，复用后 0.2~2s；巡检每分钟多站多次 ssh（状态回读/盘点/主题源），
+     * 不复用会让单轮 tick 上百秒（cron 被拖垮 → 定时不生效）。ControlPersist=600 让
+     * 控制连接跨 tick 存活（每分钟一轮 < 600s），下一轮首个 ssh 直接复用。
+     *
+     * @return list<string>
+     */
+    public static function sshMuxOptions(): array
+    {
+        return [
+            '-o', 'ControlMaster=auto',
+            '-o', 'ControlPath=' . self::sshControlPath(),
+            '-o', 'ControlPersist=600',
+        ];
+    }
+
+    public static function sshControlPath(): string
+    {
+        // ControlPath 长度上限 104 字节，且 `%C` 会展开成 40 位 hash：
+        // macOS 的 sys_get_temp_dir()（/var/folders/...）展开后必超限（ssh 直接 255 失败），
+        // 故固定用短路径 /tmp（macOS 上是 /private/tmp 的符号链接）。
+        return '/tmp/weline-fpc-ssh-%C';
+    }
+
+    /** rsync 专用控制连接：大包传输独占一条 mux 通道，不把状态查询/SSH 探针挤在同一条连接上。 */
+    public static function rsyncControlPath(): string
+    {
+        return '/tmp/weline-fpc-rsync-%C';
+    }
+
+    /** rsync `-e` 用的 ssh 命令串（与 sshMuxOptions 同源）。 */
+    public static function rsyncSshCommand(int $connectTimeout = 20): string
+    {
+        $opts = [
+            '-o', 'ControlMaster=auto',
+            '-o', 'ControlPath=' . self::rsyncControlPath(),
+            '-o', 'ControlPersist=600',
+            '-o', 'ConnectTimeout=' . $connectTimeout,
+            '-o', 'BatchMode=yes',
+        ];
+        $parts = ['ssh'];
+        foreach ($opts as $opt) {
+            $parts[] = \escapeshellarg($opt);
+        }
+
+        return \implode(' ', $parts);
+    }
+
+    /** 内联 ssh 命令前缀（exec 用）：ssh <mux> -o BatchMode=yes -o ConnectTimeout=N */
+    public static function sshCommandPrefix(int $connectTimeout = 15): string
+    {
+        $opts = \array_merge(self::sshMuxOptions(), ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=' . $connectTimeout]);
+        $parts = ['ssh'];
+        foreach ($opts as $opt) {
+            $parts[] = \escapeshellarg($opt);
+        }
+
+        return \implode(' ', $parts);
+    }
+
     // ============ 副作用操作（runner 注入可测） ============
 
     /**
@@ -167,10 +231,11 @@ final class FpcWarmSshLaneService
      */
     public function sshExec(string $sshTarget, string $remoteCommand): array
     {
-        return ($this->runner)([
-            'ssh', '-o', 'ConnectTimeout=20', '-o', 'BatchMode=yes',
-            $sshTarget, $remoteCommand,
-        ]);
+        return ($this->runner)(\array_merge(
+            ['ssh'],
+            self::sshMuxOptions(),
+            ['-o', 'ConnectTimeout=20', '-o', 'BatchMode=yes', $sshTarget, $remoteCommand]
+        ));
     }
 
     /**
@@ -192,16 +257,23 @@ final class FpcWarmSshLaneService
 
     /**
      * 探测远端 ssh 登录用户名（决定是否 su 到 weline）。
-     * 返回 '' 表示探测失败；调用方必须失败关闭，禁止按“非 root”跳过降级包装。
+     * 失败时 user=''，并携带最后一次 ssh 的 exit code 与截断输出，
+     * 调用方必须失败关闭，且把诊断拼进任务原因
+     * （2026-12-31 changanhanfu 事故：诊断被整体丢弃，后台只见
+     * remote_user_detect_failed 一个不透明串，无法区分网络层拒绝与配置/鉴权问题）。
      */
-    public function detectRemoteUser(string $sshTarget): string
+    public function detectRemoteUser(string $sshTarget): array
     {
+        $lastExit = -1;
+        $lastOutput = '';
         for ($attempt = 1; $attempt <= self::TRANSFER_ATTEMPTS; $attempt++) {
             $res = $this->sshExec($sshTarget, 'id -un');
-            if ((int)($res['exit'] ?? 1) === 0) {
+            $lastExit = (int)($res['exit'] ?? 1);
+            $lastOutput = \substr(\trim((string)($res['output'] ?? '')), 0, 160);
+            if ($lastExit === 0) {
                 $user = self::parseRemoteUser((string)($res['output'] ?? ''));
                 if ($user !== '') {
-                    return $user;
+                    return ['user' => $user, 'exit' => 0, 'output' => $user];
                 }
             }
             if ($attempt < self::TRANSFER_ATTEMPTS && $this->realRunner) {
@@ -209,7 +281,7 @@ final class FpcWarmSshLaneService
             }
         }
 
-        return '';
+        return ['user' => '', 'exit' => $lastExit, 'output' => $lastOutput];
     }
 
     /**
@@ -268,7 +340,7 @@ final class FpcWarmSshLaneService
                 $argv[] = '--chown=' . $chown;
             }
             $argv[] = '-e';
-            $argv[] = 'ssh -o ConnectTimeout=20 -o BatchMode=yes';
+            $argv[] = self::rsyncSshCommand(20);
             // 源目录以 /. 结尾：files-from 的相对路径基于它
             $argv[] = \rtrim($localBaseDir, '/') . '/.';
             $argv[] = $sshTarget . ':' . \rtrim($remoteDir, '/') . '/';
@@ -320,7 +392,7 @@ final class FpcWarmSshLaneService
                 $argv[] = '--chown=' . $chown;
             }
             $argv[] = '-e';
-            $argv[] = 'ssh -o ConnectTimeout=20 -o BatchMode=yes';
+            $argv[] = self::rsyncSshCommand(20);
             foreach ($localFiles as $f) {
                 $argv[] = $f;
             }
@@ -357,9 +429,11 @@ final class FpcWarmSshLaneService
         }
 
         // 1) 先探测远端登录用户。探测失败不得继续打包/传输，更不得按 root 跑 stage。
-        $remoteUser = $this->detectRemoteUser($sshTarget);
+        // 失败时把 ssh exit code 与截断输出拼进原因，后台可区分网络层拒绝与配置/鉴权问题。
+        $detect = $this->detectRemoteUser($sshTarget);
+        $remoteUser = $detect['user'];
         if ($remoteUser === '') {
-            return ['ok' => false, 'error' => 'remote_user_detect_failed'];
+            return ['ok' => false, 'error' => 'remote_user_detect_failed:exit' . $detect['exit'] . ':' . $detect['output']];
         }
         $isRoot = $remoteUser === 'root';
         $dropToDeployUser = $remoteUser !== 'weline';
@@ -495,9 +569,10 @@ final class FpcWarmSshLaneService
         if ($deployId === '' || !\is_file($pkgDir . '/manifest.json') || !\is_file($pkgDir . '/entries.jsonl')) {
             return ['ok' => false, 'error' => 'activate_package_missing'];
         }
-        $remoteUser = $this->detectRemoteUser($sshTarget);
+        $detect = $this->detectRemoteUser($sshTarget);
+        $remoteUser = $detect['user'];
         if ($remoteUser === '') {
-            return ['ok' => false, 'error' => 'remote_user_detect_failed'];
+            return ['ok' => false, 'error' => 'remote_user_detect_failed:exit' . $detect['exit'] . ':' . $detect['output']];
         }
         $isRoot = $remoteUser === 'root';
         $dropToDeployUser = $remoteUser !== 'weline';

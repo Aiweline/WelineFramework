@@ -156,7 +156,7 @@ final class OutboxPendingCountContractTest extends TestCase
         self::assertStringContainsString('countPendingOutbox', $lane);
         self::assertStringContainsString('sshLaneDrainReady', $lane);
         self::assertStringContainsString('$activateNow = $drainReady && $pendingLeft <= \\count($rows)', $lane);
-        self::assertStringContainsString('], 4, $activateNow)', $lane);
+        self::assertStringContainsString('$shipIdentity, 4, $activateNow)', $lane);
         self::assertStringNotContainsString('$renderComplete = \\is_file($markerPath);', $lane);
         self::assertStringContainsString('!$waitForRenderer && !$drainReady', $lane);
         $count = $this->methodSource(FpcWarmSenderService::class, 'countPendingOutbox');

@@ -125,11 +125,16 @@ final class FpcWarmAssistWatchService
         $pushBusy = $this->senderService->isSiteBusy($site, 'push');
         $outboxPending = $this->assistService->outboxPending($assistId);
         $renderComplete = $this->senderService->hasRenderComplete($site);
-        $staleBake = $this->assistService->isBakeIdentityStale($assistId, [
+        $originHint = [
             'code_commit' => (string)($originState['code_commit'] ?? ''),
             'theme_build_id' => (string)($originState['theme_build_id'] ?? ''),
             'theme_epochs' => (array)($originState['theme_epochs'] ?? []),
-        ]);
+        ];
+        $staleBake = $this->assistService->isBakeIdentityStale($assistId, $originHint);
+        // 真实身份/代次漂移（不含上次 push 失败原因与契约缺失）：
+        // push-result 里的 identity_stale 是「上次失败」信号，正在跑的 --fresh 重烤正是在修它，
+        // 若拿它判中止，每分钟都会把重烤进程掐掉 → stale_bake_aborting 死循环永远修不完。
+        $staleBakeLive = $this->assistService->isBakeIdentityStale($assistId, $originHint, false, false);
         $rejectedPack = !$staleBake && $this->assistService->isBakePackRejected($site);
         $needsRewarm = $staleBake || $rejectedPack;
         $pushNeeded = !$needsRewarm && ($outboxPending > 0 || $renderComplete);
@@ -147,11 +152,18 @@ final class FpcWarmAssistWatchService
                     . (!empty($gc['purged_bytes']) ? '(' . (int)$gc['purged_bytes'] . 'B)' : '');
             }
         }
-        if ($staleBake && ($warmBusy || $pushBusy)) {
+        if ($staleBakeLive && ($warmBusy || $pushBusy)) {
             $this->assistService->requestIdentityAbort($site);
             $this->signalAssistJobs($assistId);
             $entry['action'] = FpcWarmAssistWatchPolicy::ACTION_NONE;
             $entry['reason'] = 'stale_bake_aborting';
+
+            return $entry;
+        }
+        // 上次 push 失败（identity_stale 等）触发的重烤/重传已在跑：等恢复流水线自己收口。
+        if ($staleBake && ($warmBusy || $pushBusy)) {
+            $entry['action'] = FpcWarmAssistWatchPolicy::ACTION_NONE;
+            $entry['reason'] = $warmBusy ? 'stale_bake_rewarming' : 'stale_bake_repushing';
 
             return $entry;
         }
@@ -209,8 +221,11 @@ final class FpcWarmAssistWatchService
 
                     return $entry;
                 }
-                // 契约：自动预热待处理量只等于缺失 + 已过期。即将过期（expiring_soon / requeue_soon）只展示，禁止加进本式。
-                $warmPending = (int)($inventory['missing'] ?? 0) + (int)($inventory['expired'] ?? 0);
+                // 契约：自动预热待处理量 = 缺失 + 已过期 + 即将过期（TTL 要到）。
+                // 即将过期页必须在到期前立刻重烤，否则到期瞬间线上只剩 MISS 冷渲染。
+                $warmPending = (int)($inventory['missing'] ?? 0)
+                    + (int)($inventory['expired'] ?? 0)
+                    + (int)($inventory['expiring_soon'] ?? 0);
             }
         }
 

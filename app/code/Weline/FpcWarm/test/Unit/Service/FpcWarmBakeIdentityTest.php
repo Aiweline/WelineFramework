@@ -48,6 +48,14 @@ final class FpcWarmBakeIdentityTest extends TestCase
         self::assertFalse(FpcWarmBakeIdentity::themeBatchDrift($baked, [
             '2' => ['batch_id' => 'tu-20261228-075235-9e2d4f', 'epoch' => 105],
         ]));
+        // 恰好领先一代：新批次随包上送，接收端 adoptThemeBatches 以 CAS 推进一代（不判漂移）。
+        self::assertFalse(FpcWarmBakeIdentity::themeBatchDrift($baked, [
+            '2' => ['batch_id' => 'tu-20261229-141440-03052b', 'epoch' => 104],
+        ]));
+        // 领先多代：stage 必拒（epoch_gap），必须判漂移重烤。
+        self::assertTrue(FpcWarmBakeIdentity::themeBatchDrift($baked, [
+            '2' => ['batch_id' => 'tu-20261229-141440-03052b', 'epoch' => 103],
+        ]));
         self::assertFalse(FpcWarmBakeIdentity::themeBatchDrift('', ['2' => ['batch_id' => 'tu-x', 'epoch' => 1]]));
     }
 

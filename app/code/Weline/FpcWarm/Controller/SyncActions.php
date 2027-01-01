@@ -6,6 +6,7 @@ namespace Weline\FpcWarm\Controller;
 
 use Weline\FpcWarm\Model\FpcWarmJob;
 use Weline\FpcWarm\Service\FpcWarmGrantService;
+use Weline\FpcWarm\Service\FpcWarmLocalOriginSource;
 use Weline\FpcWarm\Service\FpcWarmPoolGate;
 use Weline\FpcWarm\Service\FpcWarmReceiverService;
 use Weline\FpcWarm\Service\FpcWarmThemeEpochSnapshot;
@@ -347,49 +348,14 @@ trait SyncActions
      */
     private function doWarmed(array $grant): string
     {
-        $dir = \rtrim((string)\BP, '\\/') . \DIRECTORY_SEPARATOR . 'var' . \DIRECTORY_SEPARATOR . 'fpc-warm';
-        $urls = [];
-        foreach ((array)\glob($dir . \DIRECTORY_SEPARATOR . 'warmed-*.jsonl') as $file) {
-            $fh = @\fopen((string)$file, 'rb');
-            if ($fh === false) {
-                continue;
-            }
-            while (($line = \fgets($fh)) !== false) {
-                $line = \trim($line);
-                if ($line !== '') {
-                    $urls[$line] = true;
-                }
-            }
-            \fclose($fh);
-        }
-
-        $times = [];
-        try {
-            $websiteId = $this->websiteIdByCode((string)($grant['website_code'] ?? ''));
-            if ($websiteId >= 0) {
-                foreach ($this->sitemapRows($websiteId) as $r) {
-                    $url = (string)($r[\Weline\Seo\Model\SitemapUrl::schema_fields_URL] ?? '');
-                    if ($url === '') {
-                        continue;
-                    }
-                    $meta = (string)($r[\Weline\Seo\Model\SitemapUrl::schema_fields_METADATA] ?? '');
-                    $decoded = $meta !== '' ? \json_decode($meta, true) : [];
-                    $warmedAt = \is_array($decoded) ? (string)($decoded['fpc_warm']['warmed_at'] ?? '') : '';
-                    if ($warmedAt !== '') {
-                        $times[$url] = $warmedAt;
-                    }
-                }
-            }
-        } catch (\Throwable) {
-            $times = [];
-        }
+        $warmed = (new FpcWarmLocalOriginSource())->warmed((string)($grant['website_code'] ?? ''));
 
         return $this->fetchJson([
             'ok' => true,
             'website_code' => (string)($grant['website_code'] ?? ''),
-            'count' => \count($urls),
-            'urls' => \array_keys($urls),
-            'times' => $times,
+            'count' => \count($warmed['urls']),
+            'urls' => $warmed['urls'],
+            'times' => $warmed['times'],
         ]);
     }
 
@@ -688,18 +654,19 @@ trait SyncActions
     {
         $websiteCode = (string)$grant['website_code'];
         $gate = new FpcWarmPoolGate();
+        $origin = (new FpcWarmLocalOriginSource())->status();
 
         return $this->fetchJson([
             'ok' => true,
             'website_code' => $websiteCode,
             'pool_paused' => $gate->isPaused($websiteCode),
-            'code_commit' => $this->currentCommit(),
-            'theme_build_id' => $this->currentThemeBuildId(),
-            'theme_epochs' => FpcWarmThemeEpochSnapshot::current(),
-            'static_flat_urls' => $this->originStaticFlatUrls(),
-            'static_rand_version' => $this->originStaticRandVersion(),
-            'system_env' => $this->originSystemEnv(),
-            'system_deploy' => $this->originSystemDeploy(),
+            'code_commit' => (string)$origin['code_commit'],
+            'theme_build_id' => (string)$origin['theme_build_id'],
+            'theme_epochs' => (array)$origin['theme_epochs'],
+            'static_flat_urls' => (bool)$origin['static_flat_urls'],
+            'static_rand_version' => (bool)$origin['static_rand_version'],
+            'system_env' => (string)$origin['system_env'],
+            'system_deploy' => (string)$origin['system_deploy'],
             'jobs' => $this->recentJobs(),
         ]);
     }
