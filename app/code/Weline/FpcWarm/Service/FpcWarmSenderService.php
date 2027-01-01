@@ -898,8 +898,23 @@ final class FpcWarmSenderService
             \flock($fh, \LOCK_UN);
         }
         @\fclose($fh);
+        if (!$busy) {
+            return false;
+        }
 
-        return $busy;
+        // 锁被持有但没有任何 fpc:warm warm|push 进程在跑 → 是渲染子进程继承了主进程的 flock
+        // （主进程被中止后锁留在常驻 fpc:render --serve 上）。此时若照旧判「忙」，巡检会永远
+        // 停在 stale_bake_aborting / warm_running 而不再动作。判空闲是安全的：真去启动时
+        // tryAcquireSiteLock() 仍会撞锁，只会得到 site_warm_busy，不会出现两个预热同时跑。
+        return $this->hasLiveSiteProcess($kind);
+    }
+
+    private function hasLiveSiteProcess(string $kind): bool
+    {
+        $pids = [];
+        \exec('pgrep -f ' . \escapeshellarg('fpc:warm ' . $kind . ' --assist-id=') . ' 2>/dev/null', $pids);
+
+        return $pids !== [];
     }
 
     /** 渲染完成、待 activate 的标记是否存在（巡检判定 push 需求用）。 */

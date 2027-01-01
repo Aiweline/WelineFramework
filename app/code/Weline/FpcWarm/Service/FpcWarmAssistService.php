@@ -386,7 +386,10 @@ final class FpcWarmAssistService
             return $result;
         } finally {
             try {
-                if ($renders && !$reuseWarmClone && !$this->shouldRetainWarmCloneAfterRun($result)) {
+                // 自协助没建隔离克隆（本机库就是线上库），收尾时也不能去 drop 那个不存在的克隆库：
+                // rootExec 连不上 /tmp/weline-fpc-replica.sock 会在 finally 抛异常，
+                // 把本来成功的预热结果覆盖成 fpc_warm_mysql_failed。
+                if ($renders && !$localDb && !$reuseWarmClone && !$this->shouldRetainWarmCloneAfterRun($result)) {
                     $replication->closeWarmClone($websiteCode);
                 }
             } finally {
