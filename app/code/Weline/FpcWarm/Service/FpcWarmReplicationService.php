@@ -328,6 +328,51 @@ final class FpcWarmReplicationService
     }
 
     /**
+     * 本次协助是否是「本机自协助」：无 SSH 远端 + sync_url 指向回环。
+     *
+     * 只有这种形态才允许直接读本站库预热——有远端目标时，本机库可能是陈旧副本，必须走主从门禁。
+     */
+    private function isSelfAssistSite(string $site): bool
+    {
+        if (!(bool)\Weline\Framework\App\Env::get('fpc_warm.allow_self_assist_local_db', true)) {
+            return false;
+        }
+        try {
+            $rows = \Weline\Framework\Manager\ObjectManager::getInstance(\Weline\FpcWarm\Model\FpcWarmAssist::class)
+                ->reset()
+                ->where(\Weline\FpcWarm\Model\FpcWarmAssist::schema_fields_TARGET_WEBSITE, $site)
+                ->limit(1)
+                ->select()
+                ->fetchArray();
+        } catch (\Throwable) {
+            return false;
+        }
+        if (empty($rows[0]) || !\is_array($rows[0])) {
+            return false;
+        }
+
+        return self::selfAssistRowAllowsLocalDb($rows[0]);
+    }
+
+    /**
+     * 纯判定：协助行是否属于「本机自协助」。
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function selfAssistRowAllowsLocalDb(array $row): bool
+    {
+        $sshTarget = \trim((string)($row['ssh_target'] ?? ''));
+        if ($sshTarget !== '') {
+            return false;
+        }
+        $syncHost = \strtolower((string)(\parse_url((string)($row['sync_url'] ?? ''), \PHP_URL_HOST) ?: ''));
+        // IPv6 字面量带方括号（parse_url 保留 [::1]），归一后再判回环。
+        $syncHost = \trim($syncHost, '[]');
+
+        return \in_array($syncHost, ['127.0.0.1', 'localhost', '::1'], true);
+    }
+
+    /**
      * 预热数据源门禁：必须是本机主从从库（不再允许直连线上库）。
      *
      * 判定：env 是 mysql 系 + 回环地址 + 指向本站专属实例端口 + SHOW SLAVE STATUS 两线程 Yes 且不落后。
@@ -340,6 +385,13 @@ final class FpcWarmReplicationService
         $profile = $this->envProfile->read($site);
         if ($profile === null) {
             return ['ok' => false, 'reason' => 'replica_required:no_env_profile'];
+        }
+        // 自协助（协助目标就是本机站点：没有 ssh 远端、sync_url 走回环）：渲染数据源就是
+        // 本站正在服务的同一个库，不存在「远端/陈旧库」风险，因此不要求主从从库。
+        // PostgreSQL 站点也根本建不出 MariaDB 从库——这条豁免让「TTL 过期/版本变化自动协助」
+        // 在本机自协助形态下能真正跑起来。
+        if ($this->isSelfAssistSite($site)) {
+            return ['ok' => true, 'reason' => 'self_assist_local_db'];
         }
         $db = (array)($profile['db'] ?? []);
         $type = \strtolower((string)($db['type'] ?? ''));
@@ -809,7 +861,12 @@ final class FpcWarmReplicationService
                 return ['ok' => false, 'reason' => 'tunnel_establish_failed'];
             }
             // 2) 线上状态（sync token 通道）：binlog / 版本 / 库名
-            $remote = $this->remoteStatus($syncUrl, $token, $site);
+            //    HTTP 通道不可达（本机 180xx 隧道掉线/被限流）时 mode=ssh 改走 SSH 只读回读，
+            //    不得让主从修复卡在一条会掉线的本地隧道上。
+            $remote = $this->remoteStatus($syncUrl, $token, $site, $assist);
+            if (empty($remote['ok']) && (string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh') {
+                $remote = $this->remoteStatusViaSsh($assist, $syncUrl, $token);
+            }
             if (empty($remote['ok'])) {
                 $this->writeState($site, ['status' => self::STATE_ERROR, 'last_reason' => 'remote_status:' . (string)($remote['reason'] ?? '')]);
 
@@ -953,7 +1010,11 @@ final class FpcWarmReplicationService
         if ($this->portAlive('127.0.0.1', (int)$inst['tunnel_port'])) {
             return true;
         }
+        // 隧道连接独立 ControlPath（ControlPersist=yes 常驻），避免共享 mux master 空闲退出连带断隧道。
+        // 必须用短路径 /tmp：ControlPath 展开 %C 后有 104 字节上限（macOS sys_get_temp_dir 必超限）。
+        $tunnelCtl = '/tmp/weline-fpc-tunnel-%C';
         $cmd = 'ssh -fN -L 127.0.0.1:' . (int)$inst['tunnel_port'] . ':127.0.0.1:3306'
+            . ' -o ControlMaster=auto -o ControlPath=' . \escapeshellarg($tunnelCtl) . ' -o ControlPersist=yes'
             . ' -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -o BatchMode=yes'
             . ' -o ServerAliveInterval=30 -o ServerAliveCountMax=3'
             . ' ' . \escapeshellarg($sshTarget) . ' >/dev/null 2>&1 &';
@@ -969,9 +1030,19 @@ final class FpcWarmReplicationService
     }
 
     /** 线上 replication_status（sync token 通道，只读）。 */
-    private function remoteStatus(string $syncUrl, string $token, string $site): array
+    private function remoteStatus(string $syncUrl, string $token, string $site, ?FpcWarmAssist $assist = null): array
     {
         $url = \rtrim($syncUrl, '/') . '?action=replication_status';
+        // 回环 sync 依赖本地 SSH 转发隧道；端口已死时不必等 curl 连接超时，直接交给 SSH 兜底。
+        $syncHost = \strtolower((string)(\parse_url($syncUrl, \PHP_URL_HOST) ?: ''));
+        $syncPort = (int)(\parse_url($syncUrl, \PHP_URL_PORT) ?: 443);
+        if ($assist !== null
+            && (string)$assist->getData(FpcWarmAssist::schema_fields_MODE) === 'ssh'
+            && \in_array($syncHost, ['127.0.0.1', 'localhost', '::1'], true)
+            && !$this->portAlive($syncHost === 'localhost' ? '127.0.0.1' : $syncHost, $syncPort)
+        ) {
+            return ['ok' => false, 'reason' => 'sync_tunnel_down'];
+        }
         $ch = \curl_init($url);
         if ($ch === false) {
             return ['ok' => false, 'reason' => 'curl_init_failed'];
@@ -1019,6 +1090,65 @@ final class FpcWarmReplicationService
         return $json;
     }
 
+    /**
+     * 线上 replication_status 的 SSH 只读兜底：经 ssh_target 在目标机本机读 env + MySQL 变量，
+     * 不依赖协助方本地 HTTP 隧道（180xx 掉线时主从修复仍可自愈）。
+     *
+     * @return array<string,mixed>
+     */
+    private function remoteStatusViaSsh(FpcWarmAssist $assist, string $syncUrl, string $token): array
+    {
+        $sshTarget = \trim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_TARGET));
+        $appRoot = \rtrim((string)$assist->getData(FpcWarmAssist::schema_fields_SSH_APP_ROOT), '/');
+        if ($sshTarget === '' || $appRoot === '') {
+            return ['ok' => false, 'reason' => 'ssh_lane_not_configured'];
+        }
+        // 优先在目标机回环打同步端点（与 syncGetViaSsh 同口径，拿到的是端点权威结果）；
+        // 回环也失败时再退回直接读目标机 env + MySQL 变量。
+        $path = (string)(\parse_url($syncUrl, \PHP_URL_PATH) ?: '');
+        $originHost = (string)(\parse_url((string)$assist->getData(FpcWarmAssist::schema_fields_TARGET_ORIGIN), \PHP_URL_HOST) ?: '');
+        if ($path !== '' && \str_starts_with($path, '/') && $originHost !== '') {
+            $inner = 'curl -sk --max-time 30'
+                . ' -H ' . \escapeshellarg('Host: ' . $originHost)
+                . ' -H ' . \escapeshellarg('Authorization: Bearer ' . $token)
+                . ' -H ' . \escapeshellarg('Accept: application/json')
+                . ' -H ' . \escapeshellarg('User-Agent: WelineFpcWarm/1.0')
+                . ' ' . \escapeshellarg('https://127.0.0.1' . $path . '?action=replication_status');
+            [$ok, $out] = $this->sshExec($sshTarget, FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'), 45);
+            $json = \json_decode(\trim($out), true);
+            if ($ok && \is_array($json) && !empty($json['ok'])) {
+                return $json;
+            }
+        }
+        $phpExpr = 'PHPBIN=' . \escapeshellarg($appRoot) . '/extend/server/php/bin/php; '
+            . '[ -x "$PHPBIN" ] || PHPBIN=php';
+        $script = 'require "app/bootstrap.php";'
+            . '$m=(array)Weline\\Framework\\App\\Env::get("db.master",[]);'
+            . '$out=["ok"=>true,"log_bin"=>"unknown","server_id"=>0,"gtid_domain_id"=>0,"binlog_format"=>"","version"=>"",'
+            . '"db_name"=>(string)($m["database"]??""),"db_prefix"=>(string)($m["prefix"]??"w_"),"mysql_port"=>(int)($m["hostport"]??3306)];'
+            . 'if($out["db_name"]===""){echo json_encode($out+["ok"=>false,"error"=>"db_name_missing"]);exit(0);}'
+            . 'mysqli_report(MYSQLI_REPORT_OFF);'
+            . '$li=@new mysqli((string)($m["hostname"]??"127.0.0.1"),(string)($m["username"]??""),(string)($m["password"]??""),$out["db_name"],(int)($m["hostport"]??3306));'
+            . 'if($li->connect_errno!==0){echo json_encode($out+["ok"=>false,"error"=>"db_connect_failed:".$li->connect_error]);exit(0);}'
+            . '$r=$li->query("SELECT @@global.log_bin AS log_bin, @@global.server_id AS server_id, @@global.gtid_domain_id AS gtid_domain_id, @@global.binlog_format AS binlog_format, VERSION() AS version");'
+            . '$row=$r?$r->fetch_assoc():null;$li->close();'
+            . 'if(!is_array($row)){echo json_encode($out+["ok"=>false,"error"=>"vars_query_failed"]);exit(0);}'
+            . '$out["log_bin"]=(string)$row["log_bin"];$out["server_id"]=(int)$row["server_id"];'
+            . '$out["gtid_domain_id"]=(int)$row["gtid_domain_id"];$out["binlog_format"]=(string)$row["binlog_format"];'
+            . '$out["version"]=(string)$row["version"];echo json_encode($out);';
+        $inner = $phpExpr . '; cd ' . \escapeshellarg($appRoot)
+            . ' && HOME=' . \escapeshellarg('/home/weline')
+            . ' "$PHPBIN" -d opcache.enable_cli=0 -r ' . \escapeshellarg($script);
+        [$ok, $out] = $this->sshExec($sshTarget, FpcWarmSshLaneService::wrapDeployUser($inner, 'weline'), 60);
+        $json = \json_decode(\trim($out), true);
+        if ($ok && \is_array($json) && !empty($json['ok'])) {
+            return $json;
+        }
+        $reason = \is_array($json) ? (string)($json['error'] ?? 'ssh_status_refused') : 'ssh_status_failed';
+
+        return ['ok' => false, 'reason' => 'ssh_fallback_' . $reason];
+    }
+
     /** 等线上 binlog 生效（写 cnf+重启后轮询 remoteStatus）。 */
     private function waitRemoteBinlog(string $syncUrl, string $token, string $site, int $timeoutSec): bool
     {
@@ -1038,7 +1168,7 @@ final class FpcWarmReplicationService
     /** ssh 执行远程命令，返回 [ok, output]。ServerAlive 让卡死的连接 ~30s 自断，不无限挂住请求。 */
     private function sshExec(string $sshTarget, string $remoteCmd, int $timeout = 60): array
     {
-        $cmd = 'ssh -o ConnectTimeout=15 -o BatchMode=yes'
+        $cmd = FpcWarmSshLaneService::sshCommandPrefix(15)
             . ' -o ServerAliveInterval=15 -o ServerAliveCountMax=2 '
             . \escapeshellarg($sshTarget)
             . ' ' . \escapeshellarg($remoteCmd) . ' 2>&1';
@@ -1193,7 +1323,7 @@ final class FpcWarmReplicationService
         $importCmd = $this->mysqlCli() . ' --socket=' . \escapeshellarg((string)$inst['socket']) . ' -uroot '
             . \escapeshellarg($replicaDb);
         $errFile = \rtrim($this->bp, '\\/') . '/var/fpc-warm/replication/bootstrap-import.err';
-        $pipeline = '( ssh -o ConnectTimeout=15 -o BatchMode=yes ' . \escapeshellarg($sshTarget)
+        $pipeline = '( ' . FpcWarmSshLaneService::sshCommandPrefix(15) . ' ' . \escapeshellarg($sshTarget)
             . ' ' . \escapeshellarg($dumpCmd) . ' ) 2>>' . \escapeshellarg($errFile)
             . ' | ' . $importCmd . ' 2>>' . \escapeshellarg($errFile);
         $out = [];
