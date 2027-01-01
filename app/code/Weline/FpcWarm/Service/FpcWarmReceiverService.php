@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Weline\FpcWarm\Service;
 
+use Weline\Framework\App\Env;
 use Weline\Framework\Http\Fpc\FpcHtmlDiskStore;
 use Weline\Framework\Http\Fpc\OfflineBake\FpcOfflineBakeImporter;
 use Weline\Framework\Http\Fpc\OfflineBake\FpcOfflineBakeSchema;
@@ -75,7 +76,17 @@ final class FpcWarmReceiverService
             return ['ok' => false, 'reason' => (string)$verified['reason']];
         }
 
-        if ($reused) {
+        if ($this->streamingEnabled()) {
+            // 流式落地（2027-01-01）：直接写 live 当前页桶，推一片生效一片，
+            // 不建 staging、不做整代原子切换。每片叶发布时由 FpcHtmlDiskStore::publish()
+            // 顺带删掉同 URL 的旧叶，读侧永远「有新的用新的，没有才回源」。
+            if (FpcHtmlDiskStore::stagingGenerationId() !== null) {
+                // 残留 staging 会让写基准停在不可见的世代树上——流式模式下必须清掉。
+                FpcHtmlDiskStore::abandonStagingGeneration();
+                @\unlink($markerPath);
+            }
+            $genId = FpcHtmlDiskStore::currentGenerationId();
+        } elseif ($reused) {
             $genId = (string)FpcHtmlDiskStore::stagingGenerationId();
         } else {
             if (FpcHtmlDiskStore::stagingGenerationId() !== null) {
@@ -102,7 +113,7 @@ final class FpcWarmReceiverService
         $importer = ObjectManager::getInstance(FpcOfflineBakeImporter::class);
         $result = $importer->import($packageDir, $websiteCode, $origin, false);
         if (empty($result['ok'])) {
-            if (!$reused) {
+            if (!$reused && !$this->streamingEnabled()) {
                 FpcHtmlDiskStore::abandonStagingGeneration();
                 @\unlink($markerPath);
             }
@@ -114,7 +125,7 @@ final class FpcWarmReceiverService
         //（2026-12-13 长安汉服实测：密集编辑期同包同命令连败/连赢不定）。
         $skipped = (int)($result['skipped_missing'] ?? 0);
         if ((int)($result['imported'] ?? 0) + $skipped < (int)($manifest['entry_count'] ?? 0)) {
-            if (!$reused) {
+            if (!$reused && !$this->streamingEnabled()) {
                 FpcHtmlDiskStore::abandonStagingGeneration();
                 @\unlink($markerPath);
             }
@@ -321,7 +332,8 @@ final class FpcWarmReceiverService
             return ['ok' => false, 'reason' => 'identity_mismatch'];
         }
 
-        if (FpcHtmlDiskStore::stagingGenerationId() === null) {
+        // 流式落地模式下叶在 stage 阶段已直接写 live，不再要求存在 staging 世代。
+        if (FpcHtmlDiskStore::stagingGenerationId() === null && !$this->streamingEnabled()) {
             return ['ok' => false, 'reason' => 'no_staging_generation'];
         }
         // 激活前复验主题代次：stage 到 activate 之间可能隔了多个分片/长时间，线上指针若已漂移，
@@ -334,7 +346,8 @@ final class FpcWarmReceiverService
                 return ['ok' => false, 'reason' => (string)$aligned['reason']];
             }
         }
-        if (!FpcHtmlDiskStore::promoteStagingGeneration()) {
+        // 流式模式下叶已在 stage 阶段直接落 live（推一片生效一片），这里不再整代切换。
+        if (!$this->streamingEnabled() && !FpcHtmlDiskStore::promoteStagingGeneration()) {
             return ['ok' => false, 'reason' => 'promote_failed'];
         }
 
@@ -402,7 +415,8 @@ final class FpcWarmReceiverService
             return ['ok' => false, 'reason' => 'incomplete:' . \count($urls) . '/' . $expectedCount];
         }
 
-        if (FpcHtmlDiskStore::stagingGenerationId() === null) {
+        // 流式落地模式下叶在 stage 阶段已直接写 live，不再要求存在 staging 世代。
+        if (FpcHtmlDiskStore::stagingGenerationId() === null && !$this->streamingEnabled()) {
             return ['ok' => false, 'reason' => 'no_staging_generation'];
         }
         // 分片激活前同样复验主题代次（若调用方携带了主题批次身份）。
@@ -414,7 +428,8 @@ final class FpcWarmReceiverService
                 return ['ok' => false, 'reason' => (string)$aligned['reason']];
             }
         }
-        if (!FpcHtmlDiskStore::promoteStagingGeneration()) {
+        // 流式模式下叶已在 stage 阶段直接落 live（推一片生效一片），这里不再整代切换。
+        if (!$this->streamingEnabled() && !FpcHtmlDiskStore::promoteStagingGeneration()) {
             return ['ok' => false, 'reason' => 'promote_failed'];
         }
 
@@ -737,5 +752,16 @@ final class FpcWarmReceiverService
     public function fingerprint(string $websiteCode, string $commit, string $themeBuildId): string
     {
         return \hash('sha256', $themeBuildId . '|' . $commit . '|' . $websiteCode);
+    }
+
+    /**
+     * 流式落地开关：接片即写 live 当前页桶（推一片生效一片），不再 staging + 整代 promote。
+     *
+     * 默认关闭——开启前必须确认「旧静态构建产物仍可访问」：未推送到的 URL 仍由上一份叶
+     * 渲染，那些叶引用的是旧构建的 /static/... 路径。静态产物按内容寻址保留即可开启。
+     */
+    private function streamingEnabled(): bool
+    {
+        return (bool)Env::get('wls.performance.fpc_warm_streaming', false);
     }
 }

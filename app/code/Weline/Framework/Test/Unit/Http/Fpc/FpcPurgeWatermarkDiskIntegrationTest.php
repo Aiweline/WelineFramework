@@ -42,16 +42,18 @@ final class FpcPurgeWatermarkDiskIntegrationTest extends TestCase
     public function testPublishWritesV2SidecarWithTimestamp(): void
     {
         $url = 'https://' . self::HOST . '/wm-v2-check';
-        if (FpcHtmlDiskStore::publish($url, $this->doc('V2-LEAF')) !== true) {
+        if (FpcHtmlDiskStore::publish($url, $this->doc('V2-LEAF'), '', 3600) !== true) {
             self::markTestSkipped('html-disk publish did not accept this body');
         }
         $okFile = $this->currentLeafDir('wm-v2-check') . DIRECTORY_SEPARATOR . 'index.html.ok';
         self::assertFileExists($okFile);
         $raw = (string)file_get_contents($okFile);
-        self::assertStringStartsWith('v2:', $raw, 'sidecar 必须升 v2');
+        // v3 = v2 + 内容 TTL（按 URL 流式世代切换：叶自带 TTL，读侧与 GC 都只认 sidecar）。
+        self::assertStringStartsWith('v3:', $raw, 'sidecar 必须升 v3');
         $parts = explode(':', trim($raw));
-        self::assertCount(4, $parts);
+        self::assertCount(5, $parts);
         self::assertEqualsWithDelta(time(), (int)$parts[3], 5, '嵌戳必须是发布时刻');
+        self::assertSame('3600', $parts[4], '第四段必须是内容 TTL（秒）');
     }
 
     public function testReadSelfHealsLeafPredatingWatermark(): void

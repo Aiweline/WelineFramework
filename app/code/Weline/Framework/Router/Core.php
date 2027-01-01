@@ -2045,10 +2045,12 @@ class Core
                         // Same-generation stale may short-circuit rebuild. Cross-generation
                         // soft-serve (homepage receipt 与 A1 全页面 slot 叶同族) must only
                         // cover readers while a new generation single-flight rebuild continues.
+                        // 内容 TTL 已过的 STALE 同属「必须重建」族：Core 拿到重建锁就自己渲，
+                        // 只有锁被 peer 占着才把旧页交给读者——否则 TTL 一到就永久 STALE。
                         if (\str_starts_with(
                             (string)$cachedResponse->getHeader('X-Weline-FPC-Source'),
                             'previous-generation'
-                        )) {
+                        ) || (string)$cachedResponse->getHeader('X-Weline-FPC-Expired') === '1') {
                             $previousGenerationSoftServe = $cachedResponse;
                         } else {
                             $this->is_match = true;

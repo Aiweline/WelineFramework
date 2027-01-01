@@ -1887,20 +1887,35 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         // never overwrite the path-only Nginx try_files leaf.
 
 
+        $policyTtl = (int)($this->effectiveFpcPolicy($fullUri)['ttl'] ?? self::MAX_STALE_TTL_SECONDS);
+        if ($policyTtl <= 0) {
+            $policyTtl = self::MAX_STALE_TTL_SECONDS;
+        }
+
         $htmlDisk = FpcHtmlDiskStore::read(
             $fullUri,
             $acceptEncoding !== '' ? $acceptEncoding : $this->clientAcceptEncodingHeader(),
             $requestedGen['token'],
+            $policyTtl,
         );
+        // 按 URL 流式世代切换：当前页桶没有叶（刚部署/刚被 TTL 驱逐）时，先看其它页桶与
+        // previous/previous2 里**仍未过期**的同 URL 叶——有就直接出，不让用户等 SSR。
+        // 这就是「推了谁就用谁、没推到的先降级用上一份」的读侧落地。
+        $degradedGeneration = '';
+        if (!\is_array($htmlDisk)
+            && (bool)Env::get('wls.performance.fpc_generation_fallback', true)
+        ) {
+            $freshCrossGen = FpcHtmlDiskStore::readFreshGenerationLeaf($fullUri, $policyTtl);
+            if (\is_array($freshCrossGen)) {
+                $htmlDisk = $freshCrossGen;
+                $degradedGeneration = (string)($freshCrossGen['generation'] ?? '');
+            }
+        }
         if (\is_array($htmlDisk)) {
             $raw = (string)$htmlDisk['body'];
             $encoding = ($htmlDisk['encoding'] ?? null) === 'br'
                 ? self::FPC_BODY_FILE_ENCODING_BROTLI
                 : self::FPC_BODY_FILE_ENCODING_IDENTITY;
-            $policyTtl = (int)($this->effectiveFpcPolicy($fullUri)['ttl'] ?? self::MAX_STALE_TTL_SECONDS);
-            if ($policyTtl <= 0) {
-                $policyTtl = self::MAX_STALE_TTL_SECONDS;
-            }
             $payload = [
                 KeyBuilder::UNIFIED_CACHE_STATUS_KEY => 200,
                 KeyBuilder::UNIFIED_CACHE_HEADERS_KEY => [
@@ -1933,7 +1948,21 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
                     $this->ensureVaryAcceptEncoding($response);
                 }
                 $this->ensureVaryHeader($response, 'Cookie');
-                if ($mode === 'always-online') {
+                if ($degradedGeneration !== '') {
+                    // 跨代命中：内容仍在自己的 TTL 内，是「有效内容」而不是陈旧兜底，
+                    // 所以不设 STALE、也不让 Core 持有等重建（重建只在全链无新鲜叶时发生）。
+                    // 边缘 TTL 取短值：旧世代叶被新叶取代后要尽快换掉。
+                    $response->setHeader('X-Weline-FPC', 'DEGRADED');
+                    $response->setHeader('X-Weline-FPC-Source', 'generation-fallback');
+                    $response->setHeader('X-Weline-FPC-Gen', $degradedGeneration);
+                    $response->setHeader('X-WLS-Degrade', 'generation-fallback');
+                    $response->setHeader(
+                        'Cache-Control',
+                        'public, max-age=30, must-revalidate, stale-while-revalidate=60'
+                    );
+                    RequestContext::set('wls.fpc.hit_source', 'generation-fallback');
+                    RequestContext::set('wls.fpc.degraded', true);
+                } elseif ($mode === 'always-online') {
                     $response->setHeader('X-Weline-FPC', 'ALWAYS-ONLINE');
                     $response->setHeader('X-Weline-FPC-Source', 'html-disk');
                     $response->setHeader(
@@ -2182,6 +2211,12 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return null;
         }
 
+        // 内容 TTL 闸：过期副本仍可作 soft-serve（拿不到重建锁的跟随者需要有页可看），
+        // 但必须打 `X-Weline-FPC-Expired: 1` 告知 Core「这是过期内容」——Core 据此把
+        // 响应降级为持有态：拿到锁就重建，只有锁被 peer 占着才把这份旧页交出去。
+        // 没有这道标记，TTL 一到就会永久 STALE、永不重建。
+        $stalePastContentTtl = $this->payloadPastContentTtl($cached);
+
         if (!$this->payloadHasAuthoritativeBody($cached)) {
             return null;
         }
@@ -2227,6 +2262,9 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             $this->ensureVaryAcceptEncoding($response);
         }
         $response->setHeader('X-Weline-FPC', 'STALE');
+        if ($stalePastContentTtl) {
+            $response->setHeader('X-Weline-FPC-Expired', '1');
+        }
         if ($previousGenerationSoftServe) {
             $response->setHeader('X-Weline-FPC-Source', 'previous-generation-receipt');
         }
@@ -4524,6 +4562,21 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
             return null;
         }
 
+        // 内容 TTL 闸（按 URL 流式世代切换）：共享/进程副本过了自身 expires_at 就必须重新生成，
+        // 否则 TTL 形同虚设（persist-until-purge 会让页面永远停在旧内容上）。
+        // 只 miss 不删：stale 副本还留给「别人正在重建」时的兜底。
+        if ((bool)Env::get('wls.performance.fpc_ttl_expiry_rebuild', true)
+            && $this->payloadPastContentTtl($cached)
+        ) {
+            FpcDiag::event('fpc_read_reject', [
+                'reason' => 'past_content_ttl',
+                'cache_source' => $cacheSource,
+                'expires_at' => (float)($cached[self::UNIFIED_CACHE_EXPIRES_AT_KEY] ?? 0),
+            ]);
+            RequestContext::set('wls.fpc.hit_source', 'expired');
+            return null;
+        }
+
         if (!$this->payloadHasAuthoritativeBody($cached)) {
             FpcDiag::event('fpc_read_reject', [
                 'reason' => 'no_authoritative_body',
@@ -4612,6 +4665,9 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         if ($cachePayloadFetched || $cachePayloadUpdated) {
             $this->setProcessCachedPayload($cacheKey, $cached);
         }
+        // 叶自愈：共享/进程命中但盘上没有叶（GC 驱逐、世代轮转、手工删叶）时，
+        // 用命中正文把叶补回 live 当前页桶——否则该 URL 会永远绕过 Nginx 直打 PHP。
+        $this->selfHealDiskLeaf($this->getCacheKeyFullUri(), $cached);
         $cachedVariant = $cached[self::VARIANT_PAYLOAD_KEY] ?? null;
         if (\is_array($cachedVariant)) {
             $this->registerLocalizedHomepageProcessReceipt(
@@ -4908,6 +4964,59 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         $published = (float)$expiresAt - (float)$ttl;
 
         return $published > 0 ? $published : 0.0;
+    }
+
+    /**
+     * 内容是否已过自身 TTL（`fpc_expires_at` < now）。
+     *
+     * 缺 expires_at 的旧格式 payload 一律按「未过期」处理——不误伤存量副本，
+     * 交给 purge/TTL 驱逐自然淘汰。
+     *
+     * @param array<mixed> $payload
+     */
+    private function payloadPastContentTtl(array $payload): bool
+    {
+        $expiresAt = $payload[self::UNIFIED_CACHE_EXPIRES_AT_KEY] ?? null;
+        if (!\is_numeric($expiresAt)) {
+            return false;
+        }
+
+        return (float)$expiresAt <= \microtime(true);
+    }
+
+    /**
+     * 命中副本存在但盘叶缺失时，用副本正文把叶补回 live 当前页桶。
+     *
+     * 语义边界：只补「本来就应该有叶」的命中——purge 水位/准入闸在调用点之前已把
+     * 作废内容挡掉；没有 br 权威正文时不写（避免留下 plaintext-only 叶）。
+     *
+     * @param array<mixed> $payload
+     */
+    private function selfHealDiskLeaf(string $fullUri, array $payload): void
+    {
+        if ($fullUri === '' || !KeyBuilder::isValidFullPageCacheKey($fullUri)) {
+            return;
+        }
+        if (!(bool)Env::get('wls.performance.fpc_leaf_self_heal', true)) {
+            return;
+        }
+        // 私有会话（登录态）正文绝不能落成共享叶——那是把个人化 HTML 写给所有人。
+        $variant = $payload[self::VARIANT_PAYLOAD_KEY] ?? null;
+        if (\is_array($variant) && $this->privateSessionTokenFromVariant($variant) !== '') {
+            return;
+        }
+        if ($this->canUsePrivateSessionFpc()) {
+            return;
+        }
+        if (FpcHtmlDiskStore::logicalLiveLeafExists($fullUri)) {
+            return;
+        }
+        $brotli = $this->resolveCachedBrotliBody($payload);
+        if ($brotli === null || $brotli === '') {
+            return;
+        }
+        $ttl = (int)($payload['policy_ttl'] ?? 0);
+        FpcHtmlDiskStore::publish($fullUri, '', $brotli, $ttl > 0 ? $ttl : null);
     }
 
     private function payloadHasAuthoritativeBody(?array $cached): bool
@@ -6689,12 +6798,19 @@ final class FullPageCacheCoordinator implements ProcessSharedInterface
         string $fullUriForPathIndex = '',
     ): array {
         // $cacheKey kept for call-site / Reflect signature; new writes never touch hash leaves.
-        $publishHtmlDisk = function (string $plain, string $brotli) use ($fullUriForPathIndex): ?array {
+        $publishHtmlDisk = function (string $plain, string $brotli) use ($fullUriForPathIndex, $payload): ?array {
             if ($fullUriForPathIndex === '' || ($plain === '' && $brotli === '')) {
                 return null;
             }
+            // 叶自带内容 TTL：读侧 TTL 闸与 fpc:leaf-ttl-gc 都只认 sidecar，不需要现场解析策略。
+            $leafTtl = (int)($payload['policy_ttl'] ?? 0);
             // Canonical query URI → Store ~q/{sha1} leaf (path-only leaf untouched).
-            if (!FpcHtmlDiskStore::publish($fullUriForPathIndex, $plain, $brotli)) {
+            if (!FpcHtmlDiskStore::publish(
+                $fullUriForPathIndex,
+                $plain,
+                $brotli,
+                $leafTtl > 0 ? $leafTtl : null
+            )) {
                 return null;
             }
             // Staging window: disk leaf is under generations/{staging}; Shared must

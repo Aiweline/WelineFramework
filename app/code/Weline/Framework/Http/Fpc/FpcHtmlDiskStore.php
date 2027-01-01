@@ -405,7 +405,25 @@ final class FpcHtmlDiskStore
         return $brotli ? ($html . '.br') : $html;
     }
 
-    public static function publish(string $fullUri, string $html, string $brotli = ''): bool
+    /**
+     * live 当前页桶里是否存在该 URL 的叶（br 或 plaintext 任一即可）。
+     * 只做两次 stat，不做目录创建/指针修正——可放在请求热路径。
+     */
+    public static function logicalLiveLeafExists(string $urlOrPath): bool
+    {
+        $br = self::logicalLiveBodyPath($urlOrPath, true);
+        if ($br === null) {
+            return false;
+        }
+
+        return \is_file($br) || \is_file(\substr($br, 0, -\strlen('.br')));
+    }
+
+    /**
+     * @param int|null $ttlSeconds 该叶的内容有效期（秒）；null/0 = 不按 TTL 过期（persist-until-purge）。
+     *        写入 `.ok` sidecar v3 第四段，供读侧 TTL 闸与 `fpc:leaf-ttl-gc` 驱逐使用。
+     */
+    public static function publish(string $fullUri, string $html, string $brotli = '', ?int $ttlSeconds = null): bool
     {
         $htmlPath = self::htmlPath($fullUri);
         if ($htmlPath === null) {
@@ -510,7 +528,23 @@ final class FpcHtmlDiskStore
             // (purged) on next read instead of being served head-only forever.
             // D-FW-41-B：sidecar 升 v2 追加发布时间戳（purge 水位比对用）；
             // v1 旧叶解析出 0=无戳——水位判据下永不误判作废，自然淘汰。
-            self::writeAtomic($htmlPath . '.ok', 'v2:' . \strlen($plainForLocale) . ':' . \crc32($plainForLocale) . ':' . \time());
+            // 2027-01-01（按 URL 流式世代切换）：升 v3 追加内容 TTL（秒，0=不过期），
+            // 让「TTL 到期即重新生成」不再依赖策略在请求期可解析——GC 与读侧
+            // 都只靠 sidecar 就能判定该叶是否还新鲜。
+            self::writeAtomic(
+                $htmlPath . '.ok',
+                'v3:' . \strlen($plainForLocale) . ':' . \crc32($plainForLocale) . ':' . \time()
+                . ':' . \max(0, (int)$ttlSeconds)
+            );
+            // 新叶已完整落盘（.ok 已写）：同一 URL 在旧页桶/旧世代里的叶到此没有任何价值——
+            // 留着只会让跨代新鲜读命中旧内容，或在页桶回退时复活。这就是
+            // 「推了谁就用谁，旧的删掉」的落地点（渲染发布与预热导入共用此收口）。
+            if ((bool)Env::get('wls.performance.fpc_supersede_purge', true)
+                && self::stagingGenerationId() === null
+            ) {
+                // 只保刚落新叶的那个页桶（写入 token 由本方法决定），其它页桶/世代的同 URL 叶全删。
+                self::purgeSupersededLeaves($fullUri, self::pageGenerationToken());
+            }
 
             return true;
         }
@@ -529,7 +563,7 @@ final class FpcHtmlDiskStore
     /**
      * @return array{body:string,encoding:?string,path:string}|null
      */
-    public static function read(string $fullUri, string $acceptEncoding = '', ?string $pageGenToken = null): ?array
+    public static function read(string $fullUri, string $acceptEncoding = '', ?string $pageGenToken = null, ?int $ttlSeconds = null): ?array
     {
         // Readers always follow live (promoted) tree — not an in-flight staging gen.
         // $acceptEncoding is retained for call-site compatibility; .br is returned
@@ -557,6 +591,22 @@ final class FpcHtmlDiskStore
         }
         $htmlPath = self::liveRoot() . \DIRECTORY_SEPARATOR . $slotted . \DIRECTORY_SEPARATOR . 'index.html';
         $brPath = $htmlPath . '.br';
+        // 内容 TTL 闸（按 URL 流式世代切换）：叶自身声明的有效期已过 → 自医删除并 miss，
+        // 让源站按当前策略重新渲染并落新叶。过期叶不参与任何降级读取。
+        // 放在 br/plain 分支之前：plaintext-only 叶同样受 TTL 约束。
+        if ($ttlSeconds !== null && $ttlSeconds > 0
+            && \is_file($htmlPath . '.ok')
+            && !self::leafIsFresh($htmlPath . '.ok', $ttlSeconds)
+        ) {
+            @\unlink($brPath);
+            @\unlink($htmlPath . '.ok');
+            @\unlink($htmlPath);
+            if (\function_exists('w_log_warning')) {
+                \w_log_warning('[FpcHtmlDiskStore] purged expired leaf (past content TTL) for ' . $fullUri);
+            }
+
+            return null;
+        }
         if (\is_file($brPath)) {
             // Self-heal: a leaf without the completeness marker predates the document gate
             // (or came from a render that died mid-head). Drop it and miss so the page is
@@ -579,6 +629,7 @@ final class FpcHtmlDiskStore
 
                 return null;
             }
+            // 内容 TTL 闸已在 br/plain 分支前统一执行（见上）。
             $raw = @\file_get_contents($brPath);
             if (\is_string($raw) && $raw !== '') {
                 return ['body' => $raw, 'encoding' => 'br', 'path' => $brPath];
@@ -668,6 +719,8 @@ final class FpcHtmlDiskStore
         string $rel,
         bool $skipCurrentSlot,
         string $watermarkUrl = '',
+        int $requireFreshTtl = 0,
+        ?string &$slotOut = null,
     ): ?array {
         $pgDir = $generationBase . \DIRECTORY_SEPARATOR . $host . \DIRECTORY_SEPARATOR . self::PAGE_GEN_DIR;
         if (!\is_dir($pgDir)) {
@@ -715,8 +768,15 @@ final class FpcHtmlDiskStore
             unset($mtime);
             $leafDir = $pgDir . \DIRECTORY_SEPARATOR . $slot
                 . ($restRel === '' ? '' : \DIRECTORY_SEPARATOR . $restRel);
+            if ($requireFreshTtl > 0
+                && !self::leafIsFresh($leafDir . \DIRECTORY_SEPARATOR . 'index.html.ok', $requireFreshTtl)
+            ) {
+                continue;
+            }
             $hit = self::readCompletedLeafAt($leafDir, $watermarkUrl);
             if ($hit !== null) {
+                $slotOut = $slot;
+
                 return $hit;
             }
         }
@@ -728,6 +788,10 @@ final class FpcHtmlDiskStore
      * 解析 .ok sidecar 发布时间戳：v2=len:crc:published_at 取第四段；
      * v1（或无戳/损坏）返回 0——水位判据下 0=永不误判作废，旧叶自然淘汰。
      */
+    /**
+     * 解析 .ok sidecar 发布时间戳：v2/v3=len:crc:published_at[:ttl] 取第四段；
+     * v1（或无戳/损坏）返回 0——水位判据下 0=永不误判作废，旧叶自然淘汰。
+     */
     private static function sidecarPublishedAt(string $okPath): int
     {
         $raw = @\file_get_contents($okPath);
@@ -735,7 +799,7 @@ final class FpcHtmlDiskStore
             return 0;
         }
         $parts = \explode(':', \trim($raw));
-        if (($parts[0] ?? '') !== 'v2') {
+        if (($parts[0] ?? '') !== 'v2' && ($parts[0] ?? '') !== 'v3') {
             return 0;
         }
 
@@ -781,6 +845,255 @@ final class FpcHtmlDiskStore
     }
 
     /**
+     * 跨世代「仍未过期」叶读取（按 URL 流式世代切换的主读口）。
+     *
+     * 与 {@see readPreviousGenerationLeaf()} 的差异：
+     * 1. 只返回**内容 TTL 未过**的叶——过期叶一律不参与降级，交给源站重新渲染；
+     * 2. 返回值带 generation/slot，调用方可据此打 DEGRADED 观测头；
+     * 3. 语义是「优先最新、仍然有效」，不是「兜底陈旧」：拿到即可直接出给用户，
+     *    不需要 Core 持有等重建（重建只发生在整条链都没有新鲜叶时）。
+     *
+     * 扫描序：live 的非 current 页桶（mtime 新→旧）→ previous → previous2。
+     * 显式 `w_pg` 探针不算降级命中（探针要的是精确真相）。
+     *
+     * @return array{body:string,encoding:?string,path:string,generation:string,slot:string}|null
+     */
+    public static function readFreshGenerationLeaf(string $fullUri, int $ttlSeconds): ?array
+    {
+        if ($ttlSeconds <= 0) {
+            return null;
+        }
+        if (self::requestedPageGeneration($fullUri)['present']) {
+            return null;
+        }
+        $stripped = self::stripPageGenerationQuery($fullUri);
+        $resolved = self::resolveHostPath($stripped);
+        if ($resolved === null) {
+            return null;
+        }
+        $host = $resolved['host'];
+        $rel = self::relativePageDir($host, $resolved['path']);
+        if ($rel === null) {
+            return null;
+        }
+
+        $slot = null;
+        $hit = self::scanPreviousGenerationSlotLeaf(
+            self::liveRoot(),
+            $host,
+            $rel,
+            true,
+            $stripped,
+            $ttlSeconds,
+            $slot
+        );
+        if ($hit !== null) {
+            return $hit + ['generation' => self::currentGenerationId(), 'slot' => (string)$slot];
+        }
+        foreach ([self::PREVIOUS_NAME, self::PREVIOUS2_NAME] as $linkName) {
+            $genId = self::readSymlinkGenerationId($linkName);
+            if ($genId === null || !self::isSafeGenerationId($genId)) {
+                continue;
+            }
+            $genBase = self::generationsRoot() . \DIRECTORY_SEPARATOR . $genId;
+            if (!\is_dir($genBase)) {
+                continue;
+            }
+            $slot = null;
+            $hit = self::scanPreviousGenerationSlotLeaf($genBase, $host, $rel, false, $stripped, $ttlSeconds, $slot);
+            if ($hit !== null) {
+                return $hit + ['generation' => $genId, 'slot' => (string)$slot];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 新叶落地后，删除「同一 URL」在其它页桶与更早世代里的旧叶。
+     *
+     * 这是「推了谁就用谁，旧的删掉」的落地面：新叶一旦完整落盘（`.ok` 已写），
+     * 旧叶就没有任何存在价值——留着只会让跨代新鲜读命中旧内容，或在页桶回退时复活。
+     * 调用方必须先确认 `publish()` 返回 true，再调用本方法。
+     *
+     * 保留域：live 树 `pg/current` 指向的页桶（就是刚落新叶的那个桶）。
+     * 其它一切（live 的旧页桶、previous/previous2、孤儿/staging 世代）里该 URL 的叶全删。
+     *
+     * @param string $keepLiveSlot 刚落新叶的 live 页桶 token（publish 传入自己的写入 token；
+     *        不传则回落到 `pg/current` 指向的桶）
+     * @return int 实际删除的叶数量（0 = 本来就没有旧叶）
+     */
+    public static function purgeSupersededLeaves(string $fullUri, string $keepLiveSlot = ''): int
+    {
+        $resolved = self::resolveHostPath($fullUri);
+        if ($resolved === null) {
+            return 0;
+        }
+        $rel = self::relativePageDir($resolved['host'], $resolved['path']);
+        if ($rel === null) {
+            return 0;
+        }
+        $cascade = !self::urlHasNonEmptyQuery($fullUri);
+        $liveReal = \realpath(self::liveRoot());
+        $stagingId = self::stagingGenerationId();
+        $stagingReal = $stagingId !== null
+            ? \realpath(self::generationsRoot() . \DIRECTORY_SEPARATOR . $stagingId)
+            : false;
+        $keepSlot = self::isPageGenerationSlotToken(\strtolower(\trim($keepLiveSlot)))
+            ? \strtolower(\trim($keepLiveSlot))
+            : self::liveCurrentSlotToken($resolved['host']);
+        $removed = 0;
+        foreach (self::purgeSweepRoots() as $genRoot) {
+            $real = \realpath($genRoot);
+            // 正在写入的 staging 世代不参与「旧叶回收」：那是下一位协助方/下一次发布的工作区。
+            if (\is_string($stagingReal) && $real === $stagingReal) {
+                continue;
+            }
+            $isLive = \is_string($liveReal) && $real === $liveReal;
+            $removed += self::purgeUrlLeafInRoot(
+                $genRoot,
+                $resolved['host'],
+                $rel,
+                $cascade,
+                $isLive ? $keepSlot : ''
+            );
+        }
+
+        return $removed;
+    }
+
+    /**
+     * 删除 live 树中内容 TTL 已过的叶（供 `fpc:leaf-ttl-gc` 定时任务调用）。
+     *
+     * 为什么必须由 GC 做：Nginx 直出 `live/{host}/pg/{token}/…/index.html.br` 只判
+     * 文件存在，不看 TTL。叶不消失，用户就永远看到同一份 HTML——「TTL 到期重新生成」
+     * 在边缘层根本无从触发。GC 删叶 → Nginx miss → 源站渲染 → 落新叶（带新 TTL）。
+     *
+     * 两条防同步雪崩措施：
+     * 1. 抖动：过期点 = published_at + ttl + hash(url) % (ttl/jitterRatio)，
+     *    同一批烘焙的叶不会在同一秒集体消失；
+     * 2. 单轮上限 `$maxLeaves`：一次只放走有限个 URL 回源，剩下的下一轮再走。
+     *
+     * @param int $fallbackTtlSeconds sidecar 没写 TTL（v2 旧叶）时使用的兜底有效期；<=0 表示不动旧叶
+     * @param string $host 只扫某个 host（空=全站）
+     * @return array{scanned:int,evicted:int,kept:int}
+     */
+    public static function evictExpiredLeaves(
+        int $fallbackTtlSeconds,
+        int $maxLeaves = 500,
+        int $jitterRatio = 10,
+        string $host = '',
+    ): array {
+        $stats = ['scanned' => 0, 'evicted' => 0, 'kept' => 0];
+        $now = \time();
+        $root = self::liveRoot();
+        $host = \strtolower(\trim($host));
+        if ($host !== '') {
+            if (\preg_match('/^[a-z0-9._:-]+$/D', $host) !== 1) {
+                return $stats;
+            }
+            $root .= \DIRECTORY_SEPARATOR . $host;
+        }
+        self::walkTreeResilient($root, static function (string $path, bool $isDir) use (
+            &$stats,
+            $now,
+            $fallbackTtlSeconds,
+            $maxLeaves,
+            $jitterRatio
+        ): void {
+            if ($isDir || !\str_ends_with($path, 'index.html.ok')) {
+                return;
+            }
+            $stats['scanned']++;
+            $expiresAt = self::leafExpiresAt($path, $fallbackTtlSeconds, $jitterRatio);
+            if ($expiresAt <= 0 || $expiresAt >= $now) {
+                $stats['kept']++;
+
+                return;
+            }
+            if ($stats['evicted'] >= $maxLeaves) {
+                $stats['kept']++;
+
+                return;
+            }
+            $leafDir = \dirname($path);
+            $html = $leafDir . \DIRECTORY_SEPARATOR . 'index.html';
+            @\unlink($html . '.br');
+            @\unlink($html);
+            @\unlink($path);
+            $stats['evicted']++;
+        });
+
+        return $stats;
+    }
+
+    /**
+     * 叶的绝对过期时刻（含抖动）；<=0 表示「不按 TTL 过期」。
+     */
+    private static function leafExpiresAt(string $okPath, int $fallbackTtlSeconds, int $jitterRatio = 10): int
+    {
+        $publishedAt = self::sidecarPublishedAt($okPath);
+        if ($publishedAt <= 0) {
+            return 0;
+        }
+        $ttl = self::sidecarTtl($okPath);
+        if ($ttl <= 0) {
+            $ttl = $fallbackTtlSeconds;
+        }
+        if ($ttl <= 0) {
+            return 0;
+        }
+        $jitter = 0;
+        if ($jitterRatio > 1) {
+            $span = \max(1, (int)\floor($ttl / $jitterRatio));
+            $jitter = \crc32(\dirname($okPath)) % $span;
+        }
+
+        return $publishedAt + $ttl + $jitter;
+    }
+
+    /**
+     * 叶是否仍在内容有效期内（读侧 TTL 闸）。
+     *
+     * `$fallbackTtlSeconds` 只在 sidecar 没写 TTL（v2 旧叶）时生效；
+     * 无发布时间戳（v1 旧叶）一律按新鲜处理——不误伤历史叶，交给自然淘汰。
+     */
+    public static function leafIsFresh(string $okPath, int $fallbackTtlSeconds): bool
+    {
+        $expiresAt = self::leafExpiresAt($okPath, $fallbackTtlSeconds);
+
+        return $expiresAt <= 0 || $expiresAt >= \time();
+    }
+
+    /** sidecar 声明的内容 TTL（秒）；0 = 未声明/旧格式。 */
+    private static function sidecarTtl(string $okPath): int
+    {
+        $raw = @\file_get_contents($okPath);
+        if (!\is_string($raw) || $raw === '') {
+            return 0;
+        }
+        $parts = \explode(':', \trim($raw));
+        if (($parts[0] ?? '') !== 'v3') {
+            return 0;
+        }
+
+        return \is_numeric($parts[4] ?? null) ? \max(0, (int)$parts[4]) : 0;
+    }
+
+    /** live 树某个 host 的 `pg/current` 指向的页桶 token（无则空串）。 */
+    private static function liveCurrentSlotToken(string $host): string
+    {
+        $link = self::liveRoot() . \DIRECTORY_SEPARATOR . $host . \DIRECTORY_SEPARATOR
+            . self::PAGE_GEN_DIR . \DIRECTORY_SEPARATOR . self::PAGE_GEN_CURRENT;
+        if (!\is_link($link)) {
+            return '';
+        }
+        $target = \strtolower(\trim((string)@\readlink($link)));
+
+        return self::isPageGenerationSlotToken($target) ? $target : '';
+    }
+
+    /**
      * URL-level soft invalidate: drop leaves in **every surviving generation**
      * (live + previous + previous2 + retained/orphan/staging alike), across all
      * page-generation slots. Path-only URLs also cascade-delete sibling `~q/*`
@@ -820,9 +1133,19 @@ final class FpcHtmlDiskStore
     /**
      * Purge one resolved leaf within a single generation root: every pg slot
      * plus the legacy direct host-root layout.
+     *
+     * @param string $skipSlot 该根下要保留的页桶 token（live 树传 `pg/current` 目标，
+     *        用于「新叶落地后删旧叶」——刚落的新叶就在这个桶里，不能一起删）
+     * @return int 实际删除的叶数
      */
-    private static function purgeUrlLeafInRoot(string $genRoot, string $host, string $rel, bool $cascadeVariants): void
-    {
+    private static function purgeUrlLeafInRoot(
+        string $genRoot,
+        string $host,
+        string $rel,
+        bool $cascadeVariants,
+        string $skipSlot = '',
+    ): int {
+        $removed = 0;
         $parts = \explode(\DIRECTORY_SEPARATOR, $rel);
         \array_shift($parts); // host itself — rel is withPageGenSlot-shaped input minus slot
         $restRel = \implode(\DIRECTORY_SEPARATOR, $parts);
@@ -835,6 +1158,9 @@ final class FpcHtmlDiskStore
                     if (!self::isPageGenerationSlotToken($slot)) {
                         continue;
                     }
+                    if ($skipSlot !== '' && $slot === $skipSlot) {
+                        continue;
+                    }
                     $slotDir = $pgRoot . \DIRECTORY_SEPARATOR . $slot;
                     if (!\is_dir($slotDir) || \is_link($slotDir)) {
                         continue;
@@ -843,6 +1169,7 @@ final class FpcHtmlDiskStore
                     if (!\is_dir($leafDir) || \is_link($leafDir)) {
                         continue;
                     }
+                    $removed += self::countLeafFiles($leafDir);
                     self::unlinkPageFiles($leafDir);
                     if ($cascadeVariants) {
                         self::purgeQueryVariantChildren($leafDir);
@@ -855,12 +1182,28 @@ final class FpcHtmlDiskStore
         $legacyDir = $genRoot . \DIRECTORY_SEPARATOR . $host
             . ($restRel === '' ? '' : \DIRECTORY_SEPARATOR . $restRel);
         if (\is_dir($legacyDir) && !\is_link($legacyDir)) {
+            $removed += self::countLeafFiles($legacyDir);
             self::unlinkPageFiles($legacyDir);
             if ($cascadeVariants) {
                 self::purgeQueryVariantChildren($legacyDir);
             }
             self::removeEmptyParents($legacyDir, $genRoot);
         }
+
+        return $removed;
+    }
+
+    /** 该目录下是否存在叶文件（index.html / .br / .ok / index.bq*）。 */
+    private static function countLeafFiles(string $leafDir): int
+    {
+        $count = 0;
+        foreach (['index.html', 'index.html.br', 'index.html.ok', self::BQ_BASENAME, self::BQ_BASENAME . '.br'] as $name) {
+            if (\is_file($leafDir . \DIRECTORY_SEPARATOR . $name)) {
+                $count++;
+            }
+        }
+
+        return $count > 0 ? 1 : 0;
     }
 
     /**
