@@ -72,6 +72,7 @@ private function assert_CaptchaProviderCspDirectives_testBuiltInProvidersDeclare
     self::assertContains('https://www.google.com', $g['script-src'] ?? []);
     self::assertContains('https://www.gstatic.com', $g['script-src'] ?? []);
     self::assertContains('https://www.recaptcha.net', $g['script-src'] ?? []);
+    self::assertContains('https://www.gstatic.cn', $g['script-src'] ?? []);
     self::assertContains('https://www.google.com', $g['frame-src'] ?? []);
     self::assertContains('https://recaptcha.google.com', $g['frame-src'] ?? []);
     self::assertContains('https://www.google.com', $g['connect-src'] ?? []);

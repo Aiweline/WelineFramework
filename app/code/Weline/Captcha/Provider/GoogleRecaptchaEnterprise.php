@@ -33,17 +33,21 @@ final class GoogleRecaptchaEnterprise implements VerificationProviderInterface
                 'https://www.google.com',
                 'https://www.gstatic.com',
                 'https://www.recaptcha.net',
+                // recaptcha.net loader serves CN clients from www.gstatic.cn (geo-redirect inside loader).
+                'https://www.gstatic.cn',
             ],
             'frame-src' => [
                 'https://www.google.com',
                 'https://www.gstatic.com',
                 'https://recaptcha.google.com',
                 'https://www.recaptcha.net',
+                'https://www.gstatic.cn',
             ],
             'connect-src' => [
                 'https://www.google.com',
                 'https://www.gstatic.com',
                 'https://www.recaptcha.net',
+                'https://www.gstatic.cn',
                 // Server-side CreateAssessment also needs this when browser tooling proxies; harmless for FE.
                 'https://recaptchaenterprise.googleapis.com',
             ],
@@ -51,6 +55,7 @@ final class GoogleRecaptchaEnterprise implements VerificationProviderInterface
                 'https://www.gstatic.com',
                 'https://www.google.com',
                 'https://www.recaptcha.net',
+                'https://www.gstatic.cn',
             ],
         ];
     }
