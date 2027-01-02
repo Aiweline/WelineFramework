@@ -292,6 +292,11 @@ class Run implements CommandInterface
                     // 类自声明豁免：GC/清理类任务实现 CronTaskHostLoadExemptInterface
                     // 并返回 true 即放行，不再依赖 execute_name 名单登记
                     // （2026-12-17 实证：cache_cleanup 不在名单，连续多日 02:00 被 shed）。
+                    // 但越过硬天花板时不再放行：重任务（如 fpc_warm_assist_watch 每分钟
+                    // 整框架冷启动）自声明豁免会把硬天花板打穿，继续饿死前端 worker。
+                    if ($cronLoadHardCeiling) {
+                        return false;
+                    }
                     $class = (string)$taskModel->getData($taskModel::schema_fields_CLASS);
                     if ($class === '' || !\is_subclass_of($class, CronTaskHostLoadExemptInterface::class)) {
                         return false;
