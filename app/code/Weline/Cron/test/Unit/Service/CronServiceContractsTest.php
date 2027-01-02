@@ -312,7 +312,11 @@ private function assert_ManagedChildAdmission_testSoftAdmissionRemovedFromRunDis
     self::assertStringNotContainsString('受管计划任务并发已达上限', $src);
     self::assertStringContainsString('claimTaskLaunch(', $src);
     self::assertStringContainsString('requiresManagedChildSerialization', $src);
-    self::assertStringContainsString('no soft', $src);
+    // 2027-01-02：旧「按本轮可派发数」软闸仍然禁止（会饿死每分钟任务）；
+    // 改为「在跑子进程数」的宿主容量闸：自动调度轮按核数限并发，超限任务保持 due 顺延。
+    self::assertStringContainsString('CronChildConcurrencyPolicy', $src);
+    self::assertStringContainsString('CronChildConcurrencyPolicy::UNLIMITED', $src);
+    self::assertFileExists(\BP . 'app/code/Weline/Cron/Service/CronChildConcurrencyPolicy.php');
     self::assertFileDoesNotExist(\BP . 'app/code/Weline/Cron/Service/ManagedChildAdmission.php');
     self::assertFileDoesNotExist(\BP . 'app/code/Weline/Cron/Service/HostCapacityProbe.php');
 }

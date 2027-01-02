@@ -80,4 +80,64 @@ final class CronHostLoadGateExemptionTest extends TestCase
         self::assertTrue($gate->isExempt('  wls_error_scanner  '));
         self::assertFalse($gate->isExempt(''));
     }
+
+    public function testLightSentinelsSurviveHardCeiling(): void
+    {
+        $gate = new CronHostLoadGate(null, static fn(): ?array => null);
+
+        // 极轻哨兵（纯文件/DB 小查询）任何负载都必须跑，否则证死站死。
+        foreach ([
+            'server_certificate_auto_renew',
+            'server_attack_signal_monitor',
+            'wls_error_scanner',
+            'process_gc',
+            '攻击信号监控',
+            'WLS错误扫描',
+        ] as $name) {
+            self::assertTrue($gate->isExempt($name, false), $name . ' 常态 shed 必须豁免');
+            self::assertTrue($gate->isExempt($name, true), $name . ' 硬天花板下仍必须豁免');
+        }
+    }
+
+    public function testHeavySentinelsAreShedAboveHardCeiling(): void
+    {
+        $gate = new CronHostLoadGate(null, static fn(): ?array => null);
+
+        // 2027-01-02 长安汉服 503 事故：这些「重哨兵」都是整框架冷启动
+        // （deploy_webhook_expect 实测 70% CPU），5 站每分钟并发把 2 核机压到 load 22，
+        // 前端 worker 拿不到 CPU → x-wls-admission: timeout 503。常态放行、硬天花板 shed。
+        foreach ([
+            'deploy_webhook_expect',
+            'deploy_webhook_drain',
+            'bt_server_health_check',
+            'theme_layout_solidify_drain',
+            'theme_layout_origin_watch',
+            'agent_schedule_runner',
+            'websites_operations_maintenance',
+        ] as $name) {
+            self::assertTrue($gate->isExempt($name, false), $name . ' 常态高负载仍应放行');
+            self::assertFalse($gate->isExempt($name, true), $name . ' 越过硬天花板必须 shed');
+        }
+    }
+
+    public function testHardCeilingDetectionUsesSeparateThreshold(): void
+    {
+        // 2 核 load1=6.2 → 310%，越过默认硬天花板 300%，但远高于常态阈值 70%。
+        $hot = new CronHostLoadGate(
+            null,
+            static fn(): ?array => ['cores' => 2, 'load1' => 6.2],
+            70,
+            300,
+        );
+        self::assertTrue($hot->exceedsHardCeiling($hot->measure()));
+
+        // load1=5.0 → 250%，超常态阈值但未越硬天花板：重哨兵仍要跑。
+        $warm = new CronHostLoadGate(
+            null,
+            static fn(): ?array => ['cores' => 2, 'load1' => 5.0],
+            70,
+            300,
+        );
+        self::assertFalse($warm->exceedsHardCeiling($warm->measure()));
+    }
 }

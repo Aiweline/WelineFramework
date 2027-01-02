@@ -20,6 +20,7 @@ use Weline\Cron\CronTaskHostLoadExemptInterface;
 use Weline\Cron\Helper\CronStatus;
 use Weline\Cron\Helper\Process;
 use Weline\Cron\Model\CronTask;
+use Weline\Cron\Service\CronChildConcurrencyPolicy;
 use Weline\Cron\Service\CronCpuBudgetPolicy;
 use Weline\Cron\Service\CronCpuGovernor;
 use Weline\Cron\Service\CronHostLoadGate;
@@ -175,19 +176,26 @@ class Run implements CommandInterface
         # 显式入口（-f / 指定任务名 / -p 受管子进程 / 后台手动 SSE）不经过本闸门。
         # 2026-11-26 长安汉服事故：负载 95-130% 期间一刀切跳过，证书续签+健康检查全停。
         $cronLoadShedActive = false;
+        $cronLoadHardCeiling = false;
         $cronHostLoadGate = null;
         if (!$process && !$force && $task_names === [] && !$manualSse) {
             $cronHostLoadGate = ObjectManager::getInstance(CronHostLoadGate::class);
             $loadBlock = $cronHostLoadGate->blocksAutomation();
             if ($loadBlock !== null) {
                 $cronLoadShedActive = true;
+                // 越过硬天花板：连「重哨兵」（deploy_webhook_*/bt_server_health_check 等
+                // 整框架冷启动）也 shed，只留极轻哨兵，先把 CPU 还给前端 worker。
+                $cronLoadHardCeiling = $cronHostLoadGate->exceedsHardCeiling($cronHostLoadGate->measure());
                 $this->printing->note((string)__(
-                    '主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），本轮仅执行豁免白名单（证书/健康/攻击/扫描/GC），其余任务 shed。',
+                    $cronLoadHardCeiling
+                        ? '主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），且越过硬天花板 %{5}%：本轮只执行极轻哨兵（证书/攻击/扫描/GC），含重哨兵在内全部 shed。'
+                        : '主机负载 %{1}% 超过计划任务自动运行上限 %{2}%（load1=%{3} / %{4} 核），本轮仅执行豁免白名单（证书/健康/攻击/扫描/GC），其余任务 shed。',
                     [
                         \number_format($loadBlock['percent'], 1, '.', ''),
                         $loadBlock['threshold'],
                         \number_format($loadBlock['load1'], 2, '.', ''),
                         $loadBlock['cores'],
+                        $cronHostLoadGate->hardMaxPercent(),
                     ],
                 ));
             }
@@ -276,9 +284,9 @@ class Run implements CommandInterface
         if ($cronLoadShedActive && $cronHostLoadGate !== null) {
             $tasks = \array_values(\array_filter(
                 $tasks,
-                static function ($taskModel) use ($cronHostLoadGate): bool {
+                static function ($taskModel) use ($cronHostLoadGate, $cronLoadHardCeiling): bool {
                     $executeName = (string)$taskModel->getData($taskModel::schema_fields_EXECUTE_NAME);
-                    if ($cronHostLoadGate->isExempt($executeName)) {
+                    if ($cronHostLoadGate->isExempt($executeName, $cronLoadHardCeiling)) {
                         return true;
                     }
                     // 类自声明豁免：GC/清理类任务实现 CronTaskHostLoadExemptInterface
@@ -315,6 +323,14 @@ class Run implements CommandInterface
         $taskRunTickAt = $requestTime > 0 ? $requestTime : \time();
         $isAutoScheduleTick = !$process && !$force && $task_names === [] && !$manualSse;
         $misfireWindowSeconds = $isAutoScheduleTick ? $this->resolveMisfireWindowSeconds() : 0;
+        // 受管子进程并发闸：只在自动调度轮生效（-f/-p/指定任务/后台手动 SSE 不限）。
+        // 超限的到期任务不 claim、不 spawn，保持 due 顺延到下一轮。
+        $childConcurrencyPolicy = $isAutoScheduleTick
+            ? ObjectManager::getInstance(CronChildConcurrencyPolicy::class)
+            : null;
+        $childConcurrencyCap = $childConcurrencyPolicy?->cap() ?? CronChildConcurrencyPolicy::UNLIMITED;
+        $childConcurrencyNotePending = $childConcurrencyCap > CronChildConcurrencyPolicy::UNLIMITED;
+        $runningChildren = null;
         /** @var list<array{task_id:int,execute_name:string,run_start:string,handoff_token:string,pid:int,spawned_mono:float}> $pendingLaunches */
         $pendingLaunches = [];
         /**@var CronTask $taskModel */
@@ -530,9 +546,28 @@ class Run implements CommandInterface
                                 continue;
                             }
                         }
-                        // PG/MySQL/MariaDB: due tasks claim+spawn independently (no soft
-                        // global concurrency gate — that starved * * * * * fleets).
+                        // PG/MySQL/MariaDB: due tasks claim+spawn independently.
                         // SQLite still serializes via $serializeManagedChildren below.
+                        // 并发不再「不限」：自动调度轮按宿主核数限同时在跑的子进程数，
+                        // 超限顺延到下一轮（见 CronChildConcurrencyPolicy 事故注释）。
+                        if ($childConcurrencyPolicy !== null
+                            && $childConcurrencyCap > CronChildConcurrencyPolicy::UNLIMITED
+                        ) {
+                            $runningChildren ??= (int)$cronTask->reset()
+                                ->where(CronTask::schema_fields_STATUS, CronStatus::RUNNING->value)
+                                ->count('id');
+                            if (!$childConcurrencyPolicy->allows($runningChildren)) {
+                                if ($childConcurrencyNotePending) {
+                                    $childConcurrencyNotePending = false;
+                                    $this->printing->note((string)__(
+                                        '计划任务并发已达上限 %{1}，本轮剩余到期任务顺延到下一轮（宿主 %{2} 核）。',
+                                        [$childConcurrencyCap, CronHostLoadGate::detectCores()],
+                                    ));
+                                }
+                                break;
+                            }
+                            $runningChildren++;
+                        }
                         $runStart = sprintf('%.6F', microtime(true));
                         $handoffToken = SetupDatabaseAccessLock::newSharedHandoffToken();
                         if (!$this->claimTaskLaunch(
