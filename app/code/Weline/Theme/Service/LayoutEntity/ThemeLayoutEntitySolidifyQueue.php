@@ -224,17 +224,32 @@ final class ThemeLayoutEntitySolidifyQueue
     }
 
     /**
-     * Cron / tests: drain up to $limit durable jobs.
+     * Cron / tests: drain up to $limit durable jobs within an optional time budget.
      *
-     * @return array{processed:int,skipped:int,failed:int,folded?:array{folded:int,removed:int,slots:int}}
+     * 每个 job 是一次槽位级固化烘焙（整页 rematerialize + mini-cart + chrome），
+     * 单次可能数十秒；旧实现固定 16 个串行 = 单轮可吃 600+ 秒。队列本身是增量的
+     * （只有闸门判定 stale 的槽位才有 job），但一轮不能无限拉长：超出预算即停，
+     * 剩余 job 留在 pending，下一轮继续（不丢任务）。
+     *
+     * @param int|null $budgetSeconds 本轮时间预算（秒）；null 取 env theme.layout_solidify.drain_budget_seconds，默认 15
+     * @return array{processed:int,skipped:int,failed:int,deferred:int,folded?:array{folded:int,removed:int,slots:int}}
      */
-    public function drainPendingJobs(int $limit = 16): array
+    public function drainPendingJobs(int $limit = 16, ?int $budgetSeconds = null): array
     {
+        $budgetSeconds ??= $this->drainBudgetSeconds();
+        $startedAt = \microtime(true);
         $fold = $this->jobs->foldLegacyMultiVersionJobs();
         $processed = 0;
         $skipped = 0;
         $failed = 0;
-        foreach ($this->jobs->listPending($limit) as $job) {
+        $deferred = 0;
+        $jobs = $this->jobs->listPending($limit);
+        foreach ($jobs as $index => $job) {
+            // 至少处理 1 个 job 再判预算，避免预算过小导致永远不动队头。
+            if ($index > 0 && $budgetSeconds > 0 && (\microtime(true) - $startedAt) >= $budgetSeconds) {
+                $deferred = \count($jobs) - $index;
+                break;
+            }
             $key = $job['key'];
             $status = $this->drainOne($key, (string)($job['expected_fp'] ?? ''));
             if ($status === 'ok') {
@@ -250,8 +265,25 @@ final class ThemeLayoutEntitySolidifyQueue
             'processed' => $processed,
             'skipped' => $skipped,
             'failed' => $failed,
+            'deferred' => $deferred,
             'folded' => $fold,
         ];
+    }
+
+    /**
+     * 单轮排水时间预算（秒）；默认 15，可用 env theme.layout_solidify.drain_budget_seconds 覆盖。
+     */
+    private function drainBudgetSeconds(): int
+    {
+        try {
+            $value = Env::get('theme.layout_solidify.drain_budget_seconds', 15);
+            if (\is_numeric($value) && (int)$value > 0) {
+                return (int)$value;
+            }
+        } catch (\Throwable) {
+        }
+
+        return 15;
     }
 
     /**
