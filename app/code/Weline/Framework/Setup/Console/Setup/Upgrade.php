@@ -979,6 +979,19 @@ class Upgrade implements \Weline\Framework\Console\CommandInterface
                 return true;
             }
             $result = $dispatchService->setMaintenanceMode($enabled);
+            // 控制面在负载高时可能短暂读超时（"读取控制命令响应失败"）：启用维护模式
+            // 重试几次，避免一次读超时直接打断整个 setup:upgrade 把站点留在半发布态。
+            if ($enabled && empty($result['success']) && !empty($result['attempted'] ?? [])) {
+                for ($attempt = 1; $attempt <= 2; $attempt++) {
+                    \Weline\Framework\Runtime\SchedulerSystem::usleep(1500000);
+                    $retry = $dispatchService->setMaintenanceMode($enabled);
+                    if (!empty($retry['success'])) {
+                        $result = $retry;
+                        break;
+                    }
+                    $result = $retry;
+                }
+            }
 
             $skipped = $result['skipped_by_instance'] ?? [];
             if ($skipped !== []) {
