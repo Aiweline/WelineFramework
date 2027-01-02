@@ -1,2 +1,4 @@
 # Blender 自动备份文件（不进 Git，保留在磁盘）
 *.blend1
+# 非公开的 Blender 源工程（仅本地保留，生产只发导出的 GLB/WebP）
+tools/blender/blend/
