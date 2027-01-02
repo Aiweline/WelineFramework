@@ -61,6 +61,31 @@ final class AdministratorAuthorizationSessionTest extends TestCase
         self::assertSame([], $commands);
     }
 
+    public function testNonInteractiveLinuxRunsSudoNonInteractivelyForNopasswdSudoers(): void
+    {
+        $commands = [];
+        $session = new AdministratorAuthorizationSession(
+            commandRunner: static function (array $command, ?array $environment = null) use (&$commands): int {
+                $commands[] = $command;
+
+                return 0;
+            },
+            interactiveProbe: static fn(): bool => false,
+            effectiveUidProbe: static fn(): int => 501,
+            sudoBinary: '/test/sudo',
+            osFamily: 'Linux',
+            askpassPathResolver: static fn(): ?string => null,
+        );
+
+        // Linux 非交互（cron/daemon）：weline 配 NOPASSWD sudo 时直接 sudo -n 即可；
+        // 不能再因无 TTY 的 authorize() 直接 needs_admin 导致自启脚本永远装不上。
+        self::assertTrue($session->runPrivileged(['/test/php', '-n', '/test/installer.php', '--request=/tmp/r.json']));
+        self::assertSame(
+            [['/test/sudo', '-n', '--', '/test/php', '-n', '/test/installer.php', '--request=/tmp/r.json']],
+            $commands,
+        );
+    }
+
     public function testNonInteractiveDarwinUsesGuiAskpassOnceThenReusesTicket(): void
     {
         $commands = [];

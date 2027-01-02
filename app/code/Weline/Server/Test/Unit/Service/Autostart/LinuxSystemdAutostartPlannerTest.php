@@ -57,6 +57,18 @@ final class LinuxSystemdAutostartPlannerTest extends TestCase
         );
         self::assertStringContainsString('systemctl start "$SERVICE_UNIT"', $plan['health_script_body']);
         self::assertStringContainsString('exec "$START" start', $plan['health_script_body']);
+        // 启动宽限：activating/刚 active 不得重启，且重启期间持有 health 锁避免叠加重启。
+        self::assertStringContainsString('STARTUP_GRACE_SEC=300', $plan['health_script_body']);
+        self::assertStringContainsString('startup_grace_active()', $plan['health_script_body']);
+        self::assertStringContainsString('if [ "$st" = "activating" ]; then', $plan['health_script_body']);
+        self::assertStringContainsString('ExecMainStartTimestampMonotonic', $plan['health_script_body']);
+        self::assertStringContainsString('WLS startup grace active', $plan['health_script_body']);
+        self::assertStringContainsString('heal cooldown remaining', $plan['health_script_body']);
+        self::assertStringNotContainsString('exec 9>&-', $plan['health_script_body']);
+        self::assertStringContainsString('exec systemctl restart "$SERVICE_UNIT"', $plan['health_script_body']);
+        self::assertStringContainsString('exec systemctl start "$SERVICE_UNIT"', $plan['health_script_body']);
+        // 健康服务自身必须给足等待 WLS 启动完成的超时（默认 90s 会提前杀掉 systemctl）。
+        self::assertStringContainsString('TimeoutStartSec=660', $plan['health_service_body']);
         self::assertTrue($planner->isInstallSatisfied(
             [
                 $plan['service_unit'] => $plan['service_body'],
@@ -218,6 +230,18 @@ final class LinuxSystemdAutostartPlannerTest extends TestCase
             self::assertSame(0, $rc, '生成的自启脚本 bash -n 失败：' . implode("\n", $out));
         } finally {
             @unlink($tmp);
+        }
+
+        // health 脚本同样必须通过 bash -n
+        $tmpHealth = tempnam(sys_get_temp_dir(), 'wls-autostart-health-sh-');
+        self::assertIsString($tmpHealth);
+        try {
+            file_put_contents($tmpHealth, $plan['health_script_body']);
+            $outHealth = [];
+            exec('bash -n ' . escapeshellarg($tmpHealth) . ' 2>&1', $outHealth, $rcHealth);
+            self::assertSame(0, $rcHealth, '生成的 health 脚本 bash -n 失败：' . implode("\n", $outHealth));
+        } finally {
+            @unlink($tmpHealth);
         }
 
         // 模拟 server:status 只有 sidecar 运行、HTTP Worker 全停：grep 行级过滤后不应命中

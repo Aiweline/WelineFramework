@@ -16,8 +16,12 @@ final class LinuxSystemdAutostartPlanner
      *
      * v5：edge_adapter=nginx 时 health 脚本追加边缘探针。nginx 死了只重启 nginx，
      *     不再让「WLS 活着、nginx 死了」的场景变成 521 长夜（2026-11-26 长安汉服事故）。
+     * v7：health 脚本加启动宽限期（activating 永不重启；active 且距 ExecMainStart
+     *     < STARTUP_GRACE_SEC 不重启），cooldown 覆盖所有 heal 路径，并在等待
+     *     systemctl restart/start 完成期间持有 health 锁，避免启动未完成时叠加重启
+     *     形成重启风暴（2027-01-02 长安汉服 521 / 3040 次重启事故）。
      */
-    public const GENERATOR_VERSION = 6;
+    public const GENERATOR_VERSION = 7;
 
     public const MARKER = 'X-Weline-Wls-Autostart';
     public const MARKER_VALUE = '1';
@@ -170,6 +174,9 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 KillMode=process
+# 脚本在 heal 时 exec systemctl restart 并等其完成（WLS TimeoutStartSec=600）；
+# 默认 90s 会先杀掉等待中的 systemctl，必须给足超过 600s 的启动超时。
+TimeoutStartSec=660
 ExecStart={$healthScriptPath}
 UNIT;
 
@@ -433,6 +440,7 @@ PROJECT={$escapedRoot}
 SERVICE_UNIT={$escapedServiceUnit}
 COOLDOWN=/run/weline-wls-health-\$(basename {$escapedStart}).cooldown
 COOLDOWN_SEC=300
+STARTUP_GRACE_SEC=300
 FAILCOUNT=/run/weline-wls-health-\$(basename {$escapedStart}).failcount
 UA="Mozilla/5.0 (compatible; weline-wls-health/1.1)"
 HDR="\$(mktemp /tmp/weline-wls-health-hdr.XXXXXX)"
@@ -490,25 +498,69 @@ probe_worker() {
   probe_worker_once
 }
 
+# 启动宽限期：systemd 正在拉起的 oneshot（activating）绝不重启；
+# 已 active 但距本次 ExecStart 不足 STARTUP_GRACE_SEC 也不重启。
+# 2027-01-02 实测：server:start 耗时 135s，启动期间 worker 尚未监听端口，
+# 旧脚本每 60s 判 missing :port 并 systemctl restart，且 exec 前释放锁允许叠加重启，
+# 形成「启动未完成→重启」自持风暴（单日 3040 次）。
+startup_grace_active() {
+  if [ "\$(id -u)" != "0" ] || ! command -v systemctl >/dev/null 2>&1; then
+    return 1
+  fi
+  local st start_us uptime_s now_us age_s
+  st="\$(systemctl is-active "\$SERVICE_UNIT" 2>/dev/null || true)"
+  if [ "\$st" = "activating" ]; then
+    return 0
+  fi
+  if [ "\$st" != "active" ]; then
+    return 1
+  fi
+  start_us="\$(systemctl show -p ExecMainStartTimestampMonotonic --value "\$SERVICE_UNIT" 2>/dev/null || echo 0)"
+  case "\$start_us" in ""|*[!0-9]*) return 1 ;; esac
+  if [ "\$start_us" -le 0 ]; then
+    return 1
+  fi
+  uptime_s="\$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)"
+  case "\$uptime_s" in ""|*[!0-9]*) return 1 ;; esac
+  now_us=\$((uptime_s * 1000000))
+  age_s=\$(((now_us - start_us) / 1000000))
+  if [ "\$age_s" -ge 0 ] && [ "\$age_s" -lt "\$STARTUP_GRACE_SEC" ]; then
+    return 0
+  fi
+  return 1
+}
+
 heal_wls() {
   rm -f "\$FAILCOUNT"
+  if startup_grace_active; then
+    log "unhealthy; WLS startup grace active (grace=\${STARTUP_GRACE_SEC}s); skip heal"
+    return 0
+  fi
+  now="\$(date +%s)"
+  if [[ -f "\$COOLDOWN" ]]; then
+    last="\$(cat "\$COOLDOWN" 2>/dev/null || echo 0)"
+    case "\$last" in ""|*[!0-9]*) last=0 ;; esac
+    if [[ \$((now - last)) -lt "\$COOLDOWN_SEC" ]]; then
+      log "unhealthy; heal cooldown remaining \$((COOLDOWN_SEC - (now - last)))s"
+      return 0
+    fi
+  fi
+  printf "%s" "\$now" > "\$COOLDOWN"
   if [ "\$(id -u)" = "0" ] && command -v systemctl >/dev/null 2>&1; then
     local st
     st="\$(systemctl is-active "\$SERVICE_UNIT" 2>/dev/null || true)"
-    if [ "\$st" = "active" ] || [ "\$st" = "activating" ]; then
+    if [ "\$st" = "active" ]; then
       # Type=oneshot RemainAfterExit=yes 在 active(exited) 时 systemctl start 是 no-op，必须 restart。
+      # 不关闭 fd 9：systemctl restart 等待启动完成期间持有 health 锁，避免下一个 60s tick 叠加重启。
       log "unhealthy; systemctl restart \$SERVICE_UNIT (state=\$st)"
-      exec 9>&-
       exec systemctl restart "\$SERVICE_UNIT"
     fi
     systemctl reset-failed "\$SERVICE_UNIT" >/dev/null 2>&1 || true
     log "unhealthy; systemctl start \$SERVICE_UNIT"
-    exec 9>&-
     exec systemctl start "\$SERVICE_UNIT"
   fi
 
   log "unhealthy; invoking \$START start"
-  exec 9>&-
   exec "\$START" start
 }
 {$edgeHealthyFn}
@@ -531,19 +583,9 @@ if port_listening "\$PROBE_PORT" && pgrep -f "weline-wls-master-" >/dev/null 2>&
     log "worker HTTP probe failed but master alive and :\${PROBE_PORT} listening (consecutive=\${fails}/3); skip WLS heal"
     exit 0
   fi
-  now="\$(date +%s)"
-  if [[ -f "\$COOLDOWN" ]]; then
-    last="\$(cat "\$COOLDOWN" 2>/dev/null || echo 0)"
-    case "\$last" in ""|*[!0-9]*) last=0 ;; esac
-    if [[ \$((now - last)) -lt "\$COOLDOWN_SEC" ]]; then
-      log "unhealthy; heal cooldown remaining \$((COOLDOWN_SEC - (now - last)))s"
-      exit 0
-    fi
-  fi
-  printf "%s" "\$now" > "\$COOLDOWN"
 fi
 
-# 端口未监听或 Master 已退出：真宕机立即拉起，不受 cooldown 阻挡。
+# 端口未监听 / Master 已退出 / 连续 3 次 HTTP 失败：统一走 heal_wls（启动宽限 + cooldown 保护）。
 heal_wls
 SH;
     }

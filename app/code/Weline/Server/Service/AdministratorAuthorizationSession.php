@@ -57,6 +57,18 @@ final class AdministratorAuthorizationSession
         if ($this->effectiveUid() === 0) {
             return $this->runCommand($command) === 0;
         }
+        if (!$this->interactive() && $this->osFamily() !== 'Darwin') {
+            // Linux cron/daemon 无 TTY：生产 weline 配 NOPASSWD sudo，`sudo -n` 即真实
+            // 能力探测——有权限就执行，需要密码则立即失败（不会挂起）。不能先走
+            // authorize()：它在 Linux 非交互直接返回 false，导致 WLS 自启脚本指纹
+            // 升级永远 needs_admin、健康脚本永远停留在旧版本（2027-01-02 实测）。
+            return $this->runCommand([
+                $this->sudoBinary,
+                '-n',
+                '--',
+                ...$command,
+            ]) === 0;
+        }
         if (!$this->authorize()) {
             return false;
         }

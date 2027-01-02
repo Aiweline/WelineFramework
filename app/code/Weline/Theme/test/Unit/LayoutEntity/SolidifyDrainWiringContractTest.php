@@ -98,7 +98,9 @@ final class SolidifyDrainWiringContractTest extends TestCase
             '豁免白名单缺排水 = 高负载期唯一消费通道被护栏杀死'
         );
         // 哨兵原有意图不得被破坏：白名单仍是显式名单而非全放行。
-        self::assertStringContainsString('EXEMPT_EXECUTE_NAMES', self::$cronGateSource);
+        // （2027-01-02 硬天花板重构后拆成 ALWAYS_EXECUTE_NAMES + BOUNDED_EXECUTE_NAMES。）
+        self::assertStringContainsString('ALWAYS_EXECUTE_NAMES', self::$cronGateSource);
+        self::assertStringContainsString('BOUNDED_EXECUTE_NAMES', self::$cronGateSource);
         self::assertStringContainsString('server_certificate_auto_renew', self::$cronGateSource);
     }
 
