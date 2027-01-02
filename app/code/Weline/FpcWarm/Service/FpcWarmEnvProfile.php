@@ -30,6 +30,76 @@ final class FpcWarmEnvProfile
     }
 
     /**
+     * 线上自烘焙开关（默认关）。
+     *
+     * 烘焙是协助方的活：协助方（本机）把页面烤好推上来，线上只负责接收/激活。
+     * 只有确实没有协助方时，才显式打开本开关让站点把自己当执行端。
+     */
+    public static function selfBakeEnabled(): bool
+    {
+        try {
+            return (bool)\Weline\Framework\App\Env::get('fpc_warm.self_bake_enabled', false);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * 烘焙档案指向本机库 ⇒ 这是「站点给自己烘焙」的自协助档案。
+     */
+    public function isOwnTarget(string $siteKey): bool
+    {
+        $profile = $this->read($siteKey);
+        if ($profile === null) {
+            return false;
+        }
+
+        return self::matchesOwnDatabase((array)($profile['db'] ?? []));
+    }
+
+    /**
+     * 目标库是否就是本机库（同库名 + 同主机/回环）。
+     *
+     * @param array<string,mixed> $db 目标库：{host|hostname, name|database}
+     * @param array<string,mixed>|null $own 本机 db.master；空则现读 Env
+     */
+    public static function matchesOwnDatabase(array $db, ?array $own = null): bool
+    {
+        $own ??= self::ownDatabase();
+        $targetName = \trim((string)($db['name'] ?? $db['database'] ?? ''));
+        $ownName = \trim((string)($own['name'] ?? $own['database'] ?? ''));
+        if ($targetName === '' || $ownName === '' || $targetName !== $ownName) {
+            return false;
+        }
+        // 协助方用隧道时目标库也写成回环地址；库类型不同（本机 pgsql / 线上 mysql）
+        // 就说明不是同一套库，不能判成自烘焙。
+        $targetType = \strtolower(\trim((string)($db['type'] ?? '')));
+        $ownType = \strtolower(\trim((string)($own['type'] ?? '')));
+        if ($targetType !== '' && $ownType !== '' && $targetType !== $ownType) {
+            return false;
+        }
+        $targetHost = \strtolower(\trim((string)($db['host'] ?? $db['hostname'] ?? '')));
+        $ownHost = \strtolower(\trim((string)($own['host'] ?? $own['hostname'] ?? '')));
+        $loopback = ['127.0.0.1', 'localhost', '::1'];
+
+        return $targetHost === $ownHost
+            || \in_array($targetHost, $loopback, true)
+            || \in_array($ownHost, $loopback, true);
+    }
+
+    /** @return array<string,mixed> 本机 db.master */
+    private static function ownDatabase(): array
+    {
+        try {
+            $config = \Weline\Framework\App\Env::getInstance()->getDbConfig();
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return (array)($config['master'] ?? []);
+    }
+
+    /**
      * @param array{host:string,origin:string,database:array{host:string,port:int,name:string,user:string,password:string,type?:string,prefix?:string},theme_build_id?:string,static_flat_urls?:bool,static_rand_version?:bool,system_env?:string,system_deploy?:string} $target
      */
     public function write(string $siteKey, array $target): bool

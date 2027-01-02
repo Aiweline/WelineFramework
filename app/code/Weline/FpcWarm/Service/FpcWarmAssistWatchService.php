@@ -120,6 +120,14 @@ final class FpcWarmAssistWatchService
 
             return $entry;
         }
+        // 自烘焙门禁：烘焙档案指向本机库 ⇒ 这是站点给自己烤（自协助）。
+        // 烘焙归协助方，线上不重复烤；只有确实没有协助方时才开
+        // fpc_warm.self_bake_enabled=1 由站点自己兜底。
+        if (!FpcWarmEnvProfile::selfBakeEnabled() && $this->envProfile->isOwnTarget($site)) {
+            $entry['reason'] = 'self_bake_disabled';
+
+            return $entry;
+        }
 
         $warmBusy = $this->senderService->isSiteBusy($site, 'warm');
         $pushBusy = $this->senderService->isSiteBusy($site, 'push');

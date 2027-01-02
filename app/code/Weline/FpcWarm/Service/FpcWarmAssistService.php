@@ -59,6 +59,12 @@ final class FpcWarmAssistService
         if ($dbConn['host'] === '' || $dbConn['name'] === '') {
             return ['ok' => false, 'reason' => 'database_incomplete'];
         }
+        // 自烘焙门禁：目标库就是本机库 ⇒ 登记方与执行端是同一台（站点给自己烤）。
+        // 烘焙由协助方负责，线上不再重复烤；只有确实没有协助方时才开
+        // fpc_warm.self_bake_enabled=1。
+        if (!FpcWarmEnvProfile::selfBakeEnabled() && FpcWarmEnvProfile::matchesOwnDatabase($dbConn)) {
+            return ['ok' => false, 'reason' => 'self_bake_disabled'];
+        }
 
         $envTarget = [
             'host' => $host,
