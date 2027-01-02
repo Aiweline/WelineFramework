@@ -52,10 +52,14 @@ final class CronChildConcurrencyPolicy
         return $cap <= self::UNLIMITED || $runningChildren < $cap;
     }
 
-    /** 未配置时的自适应默认：每核一个子进程，至少 2（避免单核机完全串行）。 */
+    /** 未配置时的自适应默认：每 4 核允许 1 个并发子进程，至少 2（8 核 → 2）。
+     *
+     * 不要按「核数」给满：子进程是整框架冷启动，会和前端 WLS worker 抢 CPU。
+     * 5 站同机时按站点各自计数，总额 = 站数 × cap，必须留出 Web 的余量。
+     */
     public static function defaultCap(int $cores): int
     {
-        return \max(self::MIN_CAP, $cores);
+        return \max(self::MIN_CAP, (int)\ceil(\max(1, $cores) / 4));
     }
 
     private function configuredCap(): int

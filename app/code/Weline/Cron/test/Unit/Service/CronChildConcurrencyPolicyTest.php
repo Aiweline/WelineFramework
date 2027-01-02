@@ -21,9 +21,11 @@ final class CronChildConcurrencyPolicyTest extends TestCase
 {
     public function testDefaultCapFollowsCoresWithFloorOfTwo(): void
     {
+        // 子进程是整框架冷启动，默认按「每 4 核 1 个」给，避免把 Web 的 CPU 吃干。
         self::assertSame(2, CronChildConcurrencyPolicy::defaultCap(1));
         self::assertSame(2, CronChildConcurrencyPolicy::defaultCap(2));
-        self::assertSame(8, CronChildConcurrencyPolicy::defaultCap(8));
+        self::assertSame(2, CronChildConcurrencyPolicy::defaultCap(8));
+        self::assertSame(4, CronChildConcurrencyPolicy::defaultCap(16));
     }
 
     public function testAllowsWhileBelowCap(): void

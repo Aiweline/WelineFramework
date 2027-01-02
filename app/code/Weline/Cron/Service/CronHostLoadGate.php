@@ -34,7 +34,8 @@ final class CronHostLoadGate
      * 「重哨兵」在极端负载下停掉，等负载回落再恢复（deploy 由 webhook 直投，不依赖轮询）。
      */
     public const KEY_HARD_MAX_PERCENT = 'cron/load/hard_max_percent';
-    public const DEFAULT_HARD_MAX_PERCENT = 300;
+    /** 越过即 shed 重哨兵。150% ≈ load1 = 1.5×核数：Web 机到这个水位前端已明显劣化。 */
+    public const DEFAULT_HARD_MAX_PERCENT = 150;
 
     /**
      * 极轻哨兵：任何负载下都放行（纯文件/DB 小查询，不加重负载，不跑会站死）。
