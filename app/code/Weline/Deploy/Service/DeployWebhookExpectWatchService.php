@@ -128,9 +128,19 @@ class DeployWebhookExpectWatchService
 
     /**
      * 版本号优先（v1.2.3 / release-1.2.3），解析不出号段时退回自然序。
+     *
+     * 历史遗留的「9 递增」标签（release-999999…-<sha>，当年为压过排队标签而造）会被
+     * 数字段永久压在最顶，导致后来正常的 release-YYYYMMDDHHMM-<sha> 永远选不中。
+     * 这类纯重复数字的填充标签统一排在正常标签之后。
      */
     public static function compareTags(string $a, string $b): int
     {
+        $paddedA = self::isLegacyPaddedTag($a);
+        $paddedB = self::isLegacyPaddedTag($b);
+        if ($paddedA !== $paddedB) {
+            return $paddedA ? -1 : 1;
+        }
+
         $hasA = \preg_match('/\d+(?:\.\d+)*/', $a, $matchA) === 1;
         $hasB = \preg_match('/\d+(?:\.\d+)*/', $b, $matchB) === 1;
         if ($hasA && $hasB) {
@@ -141,5 +151,13 @@ class DeployWebhookExpectWatchService
         }
 
         return \strnatcasecmp($a, $b);
+    }
+
+    /**
+     * 历史「9 递增」填充标签：release- 后跟 10 位以上相同数字（如 999999999999-…）。
+     */
+    private static function isLegacyPaddedTag(string $tag): bool
+    {
+        return \preg_match('/^release-(\d)\1{9,}(?:-|$)/', $tag) === 1;
     }
 }
