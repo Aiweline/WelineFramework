@@ -103,6 +103,97 @@ final class I18nDictionaryCollectIncrementalTest extends TestCase
         self::assertSame([], $fingerprint->changedModules());
     }
 
+    public function testMtimeOnlyChangeWithoutContentChangeIsNotReported(): void
+    {
+        $moduleDir = $this->makeModule('Acme_Stable');
+        $fingerprint = new I18nCollectFingerprint($this->stateFile, ['Acme_Stable' => $moduleDir]);
+        $fingerprint->remember(['Acme_Stable']);
+        self::assertSame([], $fingerprint->changedModules());
+
+        // 仅 touch（如 git checkout / 部署落盘）改 mtime，内容哈希不变 ⇒ 不应重收。
+        $php = $moduleDir . '/Controller/Index.php';
+        \touch($php, \time() + 120);
+        self::assertSame([], $fingerprint->changedModules());
+    }
+
+    public function testContentChangeWithSameMtimeAndSizeIsReported(): void
+    {
+        $moduleDir = $this->makeModule('Acme_Sneaky');
+        $php = $moduleDir . '/Controller/Index.php';
+        \file_put_contents($php, "<?php\n// a\n");
+        $mtime = \time() - 60;
+        \touch($php, $mtime);
+        $fingerprint = new I18nCollectFingerprint($this->stateFile, ['Acme_Sneaky' => $moduleDir]);
+        $fingerprint->remember(['Acme_Sneaky']);
+        self::assertSame([], $fingerprint->changedModules());
+
+        // 内容变了，但字节数与 mtime 都保持不变：内容哈希必须能发现。
+        \file_put_contents($php, "<?php\n// b\n");
+        \touch($php, $mtime);
+        self::assertSame(['Acme_Sneaky'], $fingerprint->changedModules());
+    }
+
+    public function testLegacyV1StateMigratesWithoutFullRecollect(): void
+    {
+        $stable = $this->makeModule('Acme_LegacyStable');
+        $changed = $this->makeModule('Acme_LegacyChanged');
+        // 旧版 v1 指纹公式：sha256("1|max_mtime|file_count|total_bytes")
+        $legacyFingerprint = static function (string $dir): string {
+            $maxMtime = 0;
+            $count = 0;
+            $bytes = 0;
+            $iterator = new \RecursiveIteratorIterator(
+                new \RecursiveCallbackFilterIterator(
+                    new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                    static fn (\SplFileInfo $f): bool => true,
+                ),
+            );
+            foreach ($iterator as $file) {
+                $stat = @\stat($file->getPathname());
+                if (!\is_array($stat)) {
+                    continue;
+                }
+                $maxMtime = \max($maxMtime, (int)$stat['mtime']);
+                $count++;
+                $bytes += (int)$stat['size'];
+            }
+
+            return \hash('sha256', '1|' . $maxMtime . '|' . $count . '|' . $bytes);
+        };
+        \mkdir(\dirname($this->stateFile), 0777, true);
+        \file_put_contents($this->stateFile, \json_encode([
+            'version' => 1,
+            'updated_at' => '2027-01-01T00:00:00+08:00',
+            'modules' => [
+                'Acme_LegacyStable' => [
+                    'fingerprint' => $legacyFingerprint($stable),
+                    'max_mtime' => 0,
+                    'file_count' => 0,
+                    'total_bytes' => 0,
+                    'collected_at' => '2027-01-01T00:00:00+08:00',
+                ],
+                'Acme_LegacyChanged' => [
+                    'fingerprint' => 'deadbeef-not-matching',
+                    'max_mtime' => 0,
+                    'file_count' => 0,
+                    'total_bytes' => 0,
+                    'collected_at' => '2027-01-01T00:00:00+08:00',
+                ],
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+
+        $fingerprint = new I18nCollectFingerprint(
+            $this->stateFile,
+            ['Acme_LegacyStable' => $stable, 'Acme_LegacyChanged' => $changed],
+        );
+        self::assertSame(['Acme_LegacyChanged'], $fingerprint->changedModules());
+        // 迁移后状态升级为 v2，未变化模块已写入内容哈希指纹（变化模块仍待收集）。
+        $state = \json_decode((string)\file_get_contents($this->stateFile), true);
+        self::assertSame(2, (int)($state['version'] ?? 0));
+        self::assertIsArray($state['modules']['Acme_LegacyStable']['files'] ?? null);
+        self::assertSame(['Acme_LegacyChanged'], $fingerprint->changedModules());
+    }
+
     private function makeModule(string $name): string
     {
         $dir = $this->root . '/' . $name;

@@ -40,6 +40,10 @@ final class Collect implements CommandInterface
         $rewriteCsv = !in_array('--no-rewrite-csv', $args, true)
             && (($data['no-rewrite-csv'] ?? false) !== true)
             && (($data['rewrite_csv'] ?? true) !== false);
+        // 批量按模块增量收集时，每模块都清缓存+广播会让 N 个模块付 N 次等待；
+        // 传 --no-cache-clear 由调用方在整批结束后统一调用 flushTranslationCaches() 一次。
+        $deferCacheClear = in_array('--no-cache-clear', $args, true)
+            || (($data['no-cache-clear'] ?? false) === true);
 
         if ($moduleName !== null && $moduleName !== '') {
             $this->printing->note(__('正在收集模块：%{1}', [$moduleName]));
@@ -95,6 +99,20 @@ final class Collect implements CommandInterface
             return 1;
         }
 
+        if (!$deferCacheClear) {
+            $this->flushTranslationCaches();
+        }
+
+        return 0;
+    }
+
+    /**
+     * 清理翻译缓存并广播到运行中的 WLS 实例（等待完成）。
+     *
+     * 批量收集场景（--no-cache-clear）由调用方在所有模块收集完成后调用一次。
+     */
+    public function flushTranslationCaches(): void
+    {
         $this->printing->note(__('正在清理翻译缓存...'));
         try {
             DictionaryCompiler::clearTranslationCaches();
@@ -113,8 +131,6 @@ final class Collect implements CommandInterface
                 __('翻译缓存清理失败：%{1}，但翻译收集已完成', [$exception->getMessage()]),
             );
         }
-
-        return 0;
     }
 
     public function tip(): string
@@ -133,6 +149,7 @@ final class Collect implements CommandInterface
                 '--no-prune-stale' => __('全量收集后不剥离不在收集集中的短语冗余原词'),
                 '--republish-all' => __('单模块收集时仍导出全部发布语种（默认仅源语+en_US）'),
                 '--no-rewrite-csv' => __('源码扫描后不回写模块 i18n/*.csv'),
+                '--no-cache-clear' => __('不立即清理/广播翻译缓存（批量收集后由调用方统一清理）'),
             ],
             [],
             [],

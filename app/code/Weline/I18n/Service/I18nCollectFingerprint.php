@@ -7,7 +7,7 @@ namespace Weline\I18n\Service;
 use Weline\Framework\App\Env;
 
 /**
- * I18n 收集增量指纹：按模块记录「该模块被收集实际扫描的源文件集合」的 mtime/文件数/总字节，
+ * I18n 收集增量指纹：按模块记录「该模块被收集实际扫描的源文件集合」的**内容哈希**，
  * 用于 cron 按模块增量收集，避免每小时全量重扫。
  *
  * 扫描口径与 {@see TranslationCollector::collectLazy()}（源码扫描）及
@@ -17,13 +17,20 @@ use Weline\Framework\App\Env;
  * - 跳过 0 字节与超过 512KB 的文件（TranslationCollector::MAX_FILE_SIZE）；
  * - 额外包含模块 i18n/ 下的 CSV（收集读取的源语言包；收集成功后会回写，故 remember() 必须在收集之后调用）。
  *
- * 上述三个常量是 TranslationCollector 的私有常量，这里用反射取值并保留本地兜底，
- * 避免复制常量后与扫描口径漂移。
+ * 增量口径（v2）：
+ * - 模块指纹 = 该模块所有被扫描文件 `相对路径:sha256` 排序后的哈希（每次扫描重算内容哈希）；
+ * - 因此「只改了 mtime、内容没变」（git checkout / 部署落盘）不会触发重收，
+ *   「内容变了但 mtime/size 恰好没变」也能被发现；
+ * - 旧版 v1（max_mtime|file_count|total_bytes）状态自动迁移：旧指纹一致的模块直接迁成 v2 指纹
+ *   而不重收，避免升级后首轮把全部模块重收一遍。
  */
 final class I18nCollectFingerprint
 {
-    /** 状态文件格式版本：口径变更时递增，旧状态整体视为「有变化」。 */
-    private const STATE_VERSION = 1;
+    /** 状态文件格式版本：口径变更时递增，旧状态走迁移/视为「有变化」。 */
+    private const STATE_VERSION = 2;
+
+    /** 旧版（v1）指纹公式版本号，仅用于迁移比对。 */
+    private const LEGACY_VERSION = 1;
 
     private const DEFAULT_MAX_FILE_SIZE = 524288;
 
@@ -69,7 +76,7 @@ final class I18nCollectFingerprint
     }
 
     /**
-     * 需要重扫的模块名（指纹缺失或不一致的活跃模块）。
+     * 需要重扫的模块名（内容哈希指纹缺失或不一致的活跃模块）。
      *
      * @return list<string>
      */
@@ -82,13 +89,45 @@ final class I18nCollectFingerprint
         }
 
         $state = $this->readState();
+        $legacyState = (int)($state['version'] ?? 0) < self::STATE_VERSION;
+        $modulesState = $state['modules'];
         $changed = [];
+        $stateDirty = false;
         foreach ($directories as $module => $directory) {
-            $fingerprint = $this->describe($directory)['fingerprint'];
-            $recorded = $state['modules'][$module]['fingerprint'] ?? null;
-            if (!\is_string($recorded) || $recorded !== $fingerprint) {
-                $changed[] = (string)$module;
+            $module = (string)$module;
+            $record = $modulesState[$module] ?? null;
+            $previousFiles = \is_array($record['files'] ?? null) ? $record['files'] : null;
+            $desc = $this->describe($directory, $previousFiles);
+            $recorded = \is_array($record) ? ($record['fingerprint'] ?? null) : null;
+            if ($legacyState) {
+                // v1 → v2 迁移：旧指纹（mtime/数量/字节）一致 ⇒ 自上次收集后源未变，
+                // 直接写入 v2 内容哈希指纹，不触发重收。
+                if (\is_string($recorded) && \hash_equals($recorded, $desc['legacy_fingerprint'])) {
+                    $modulesState[$module] = $this->moduleRecord($desc, (string)($record['collected_at'] ?? ''));
+                    $stateDirty = true;
+                    continue;
+                }
+                // 有变化（或从未收集）：保留旧记录，等待本轮 remember() 写入 v2 指纹。
+                $changed[] = $module;
+                continue;
             }
+            if (!\is_string($recorded) || !\hash_equals($recorded, $desc['fingerprint'])) {
+                $changed[] = $module;
+                continue;
+            }
+            // 内容未变但 mtime/size 漂移：刷新 stat 缓存，避免下轮重复读文件算哈希。
+            if ($previousFiles !== $desc['files']) {
+                $modulesState[$module] = $this->moduleRecord($desc, (string)($record['collected_at'] ?? ''));
+                $stateDirty = true;
+            }
+        }
+
+        if ($stateDirty) {
+            $this->writeState([
+                'version' => self::STATE_VERSION,
+                'updated_at' => \date('c'),
+                'modules' => $modulesState,
+            ]);
         }
 
         \sort($changed);
@@ -113,6 +152,7 @@ final class I18nCollectFingerprint
 
         \clearstatcache(true);
         $state = $this->readState();
+        $modulesState = $state['modules'];
         $now = \date('c');
         $dirty = false;
         foreach ($modules as $module) {
@@ -120,47 +160,99 @@ final class I18nCollectFingerprint
             if ($module === '' || !isset($directories[$module])) {
                 continue;
             }
-            $state['modules'][$module] = $this->describe($directories[$module]) + ['collected_at' => $now];
+            $record = $modulesState[$module] ?? null;
+            $previousFiles = \is_array($record['files'] ?? null) ? $record['files'] : null;
+            $desc = $this->describe($directories[$module], $previousFiles);
+            $modulesState[$module] = $this->moduleRecord($desc, $now);
             $dirty = true;
         }
         if (!$dirty) {
             return;
         }
 
-        $state['version'] = self::STATE_VERSION;
-        $state['updated_at'] = $now;
-        $this->writeState($state);
+        $this->writeState([
+            'version' => self::STATE_VERSION,
+            'updated_at' => $now,
+            'modules' => $modulesState,
+        ]);
     }
 
     /**
-     * @return array{fingerprint: string, max_mtime: int, file_count: int, total_bytes: int}
+     * @param array{fingerprint: string, max_mtime: int, file_count: int, total_bytes: int, files: array<string, array{mtime:int,size:int,sha256:string}>} $desc
+     * @return array<string, mixed>
      */
-    private function describe(string $directory): array
+    private function moduleRecord(array $desc, string $collectedAt): array
+    {
+        return [
+            'fingerprint' => $desc['fingerprint'],
+            'max_mtime' => $desc['max_mtime'],
+            'file_count' => $desc['file_count'],
+            'total_bytes' => $desc['total_bytes'],
+            'files' => $desc['files'],
+            'collected_at' => $collectedAt,
+        ];
+    }
+
+    /**
+     * @param array<string, array{mtime?:int,size?:int,sha256?:string}>|null $previousFiles 保留参数（兼容调用方），不参与哈希短路
+     * @return array{
+     *   fingerprint: string,
+     *   legacy_fingerprint: string,
+     *   max_mtime: int,
+     *   file_count: int,
+     *   total_bytes: int,
+     *   files: array<string, array{mtime:int,size:int,sha256:string}>
+     * }
+     */
+    private function describe(string $directory, ?array $previousFiles = null): array
     {
         $maxMtime = 0;
         $fileCount = 0;
         $totalBytes = 0;
+        $files = [];
+        $prefix = \rtrim(\str_replace('\\', '/', $directory), '/') . '/';
 
         foreach ($this->scanFiles($directory) as $file) {
             $stat = @\stat($file);
             if (!\is_array($stat)) {
                 continue;
             }
-            $maxMtime = \max($maxMtime, (int)($stat['mtime'] ?? 0));
+            $mtime = (int)($stat['mtime'] ?? 0);
+            $size = (int)($stat['size'] ?? 0);
+            $normalized = \str_replace('\\', '/', $file);
+            $relative = \str_starts_with($normalized, $prefix)
+                ? \substr($normalized, \strlen($prefix))
+                : $normalized;
+            // 始终按文件内容重算哈希：mtime/size 只作诊断记录，不作为「内容未变」的短路依据，
+            // 否则同 mtime 同字节数的内容改动会被漏掉（用户要求「增量哈希变化才处理」）。
+            $sha = @\hash_file('sha256', $file) ?: '';
+            $files[$relative] = ['mtime' => $mtime, 'size' => $size, 'sha256' => $sha];
+            $maxMtime = \max($maxMtime, $mtime);
             $fileCount++;
-            $totalBytes += (int)($stat['size'] ?? 0);
+            $totalBytes += $size;
+        }
+
+        \ksort($files);
+        $digestLines = [];
+        foreach ($files as $relative => $meta) {
+            $digestLines[] = $relative . ':' . $meta['sha256'];
         }
 
         return [
-            'fingerprint' => \hash('sha256', self::STATE_VERSION . '|' . $maxMtime . '|' . $fileCount . '|' . $totalBytes),
+            'fingerprint' => \hash('sha256', 'v2|' . \implode("\n", $digestLines)),
+            'legacy_fingerprint' => \hash(
+                'sha256',
+                self::LEGACY_VERSION . '|' . $maxMtime . '|' . $fileCount . '|' . $totalBytes
+            ),
             'max_mtime' => $maxMtime,
             'file_count' => $fileCount,
             'total_bytes' => $totalBytes,
+            'files' => $files,
         ];
     }
 
     /**
-     * 产出该模块被收集扫描的文件绝对路径（只 stat，不读文件内容）。
+     * 产出该模块被收集扫描的文件绝对路径（只遍历目录，不读文件内容）。
      *
      * @return \Generator<int, string>
      */
@@ -289,31 +381,32 @@ final class I18nCollectFingerprint
     }
 
     /**
-     * @return array{version?: int, updated_at?: string, modules: array<string, array<string, mixed>>}
+     * @return array{version: int, modules: array<string, array<string, mixed>>}
      */
     private function readState(): array
     {
         $file = $this->stateFilePath();
         if ($file === '' || !\is_file($file)) {
-            return ['modules' => []];
+            return ['version' => 0, 'modules' => []];
         }
         $raw = @\file_get_contents($file);
         if (!\is_string($raw) || $raw === '') {
-            return ['modules' => []];
+            return ['version' => 0, 'modules' => []];
         }
         $state = \json_decode($raw, true);
         if (!\is_array($state)) {
-            return ['modules' => []];
+            return ['version' => 0, 'modules' => []];
         }
-        if ((int)($state['version'] ?? 0) !== self::STATE_VERSION) {
-            // 口径版本变化：旧状态不可比，全部当作有变化。
-            return ['modules' => []];
+        $version = (int)($state['version'] ?? 0);
+        if ($version < self::LEGACY_VERSION || $version > self::STATE_VERSION) {
+            // 未知版本：旧状态不可比，全部当作有变化。
+            return ['version' => 0, 'modules' => []];
         }
         if (!\is_array($state['modules'] ?? null)) {
-            return ['modules' => []];
+            return ['version' => 0, 'modules' => []];
         }
 
-        return $state;
+        return ['version' => $version, 'modules' => $state['modules']];
     }
 
     /**

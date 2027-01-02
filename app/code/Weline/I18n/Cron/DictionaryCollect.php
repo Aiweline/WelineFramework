@@ -89,10 +89,17 @@ class DictionaryCollect implements CronTaskInterface, CronTaskPreflightInterface
                 // 同 CLI：php bin/w i18n:collect --module=<模块> --no-rewrite-csv
                 // 定时任务只做「源码扫描 → 词典编译入 DB」，不回写模块 i18n/*.csv：
                 // 词条写入 CSV 由开发者在国际化后台（词典收集 SSE）手动触发，cron 不参与。
-                $exitCode = $this->collectCommand->execute(['module' => $module, '--no-rewrite-csv'], []);
+                // --no-cache-clear：整批结束后统一清理/广播一次，避免 N 个模块付 N 次等待。
+                $exitCode = $this->collectCommand->execute(
+                    ['module' => $module, '--no-rewrite-csv', '--no-cache-clear'],
+                    []
+                );
                 if ((int)$exitCode === 75) {
                     // 单飞锁：已有收集进行中，记下已成功的模块后立即停止本轮
                     $this->fingerprint->remember($succeeded);
+                    if ($succeeded !== []) {
+                        $this->collectCommand->flushTranslationCaches();
+                    }
                     $duration = round(microtime(true) - $startTime, 2);
 
                     return 'I18n 词典收集跳过：已有收集进行中（单飞锁），耗时 ' . $duration . ' 秒';
@@ -106,6 +113,9 @@ class DictionaryCollect implements CronTaskInterface, CronTaskPreflightInterface
             }
 
             $this->fingerprint->remember($succeeded);
+            if ($succeeded !== []) {
+                $this->collectCommand->flushTranslationCaches();
+            }
             $duration = round(microtime(true) - $startTime, 2);
             $summary = 'I18n 词典收集完成（按模块增量）：待收集 ' . \count($modules) . ' 个模块，成功 '
                 . \count($succeeded) . ' 个，耗时 ' . $duration . ' 秒';
